@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "890de82d83a3"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrEN91Xg2SvXwYRtXdTUe6gp"
+approved_at: "2026-12-30T07:41:12Z"
+approved_choice: "现在上线，1 月 4 日后补考"
 implementation: in_progress
 supersedes: "https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0404-a-second-graphics-card-may-come-from-farther-away.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0408-voice-calls-may-answer-from-farther-away.md, https://github.com/sixianli/himawari-agent/blob/0d6ab8dd11f0c97a3e5f2dffa5cc17c57e792929/docs/adr/0423-a-voice-call-answers-at-once-while-the-graphics-card-starts.md"
 superseded_by: ""
