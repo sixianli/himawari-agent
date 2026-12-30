@@ -67,6 +67,18 @@ it("[ADR-0428-D7] 正聊着别的，只说一声“退下”：发给模型的�
   expect(hangUp).toContain("哪怕只有一两个字");
 });
 
+it("[ADR-0428-D13] 发给模型的规矩写明：说了去记、去查就要在同一次回复里真的调工具；叫停一件没在做的事不出声", async () => {
+  const c = await conversation([{ text: "好。" }]);
+  await c.says(inCall("m1", "下个礼拜我都在外地出差"));
+
+  const asked = JSON.stringify(c.sent()[0]);
+  const [work, silence] = ["2. 去办", "3. 不出声"].map((rule) =>
+    asked.slice(asked.indexOf(rule), asked.indexOf("\\n", asked.indexOf(rule))),
+  );
+  expect(work).toContain("就必须真的调那个工具；不打算调，就不说");
+  expect(silence).toContain("要是你并没有在做，那也是对身边别人说的");
+});
+
 it("[ADR-0428-D7] 反向：不在通话里却选挂断，什么都没挂，接着把回答写出来", async () => {
   const c = await conversation([{ tools: [call("end_call")] }, { text: "好，有事再叫我。" }]);
   c.tools.live = false;
