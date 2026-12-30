@@ -20,6 +20,7 @@ import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { API_KEY, evalModel } from "./eval-model.ts";
+import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -106,6 +107,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         fetch: (url, init) => fetch(url, init),
       });
       const model = examinedModel(relay.baseUrl);
+      const whileWorking = judgeUnderTest(["saidWhileWorking"], () => budget);
       const outcomes: Outcome[] = [];
       const errors: string[] = [];
       try {
@@ -115,12 +117,14 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
             try {
               const replayed = await replayCall(item, {
                 model,
+                judge: whileWorking.judge,
                 tools: CALL_TOOLS,
                 storedTexts: Object.fromEntries(
                   Object.keys(SYSTEM_TEXT).map((ref) => [ref, MAIN_THREAD_SYSTEM]),
                 ),
               });
               if (relay.refusedOverBudget) throw relay.refusedOverBudget;
+              whileWorking.failWhenOverBudget();
               const unanswered = replayed.lines
                 .filter(({ said }) =>
                   said.some((text) => [CALL_WORDS.failed, CALL_WORDS.notKept].includes(text)),
@@ -169,6 +173,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         triedAgain: lines.filter(({ said }) => said.includes(CALL_WORDS.tryingAgain)).length,
         firstWordsMs: { median: at(firstWords, 0.5), p90: at(firstWords, 0.9) },
         errors,
+        whileWorking: whileWorking.described(),
         spentUsd: budget.spentUsd,
       };
       const clean = (outcome: Outcome) =>
@@ -202,6 +207,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         );
       console.log(`CALL_REPLAY 合计 ${JSON.stringify(summary)}`);
 
+      failWhenRefused(whileWorking.refused());
       expect.soft(errors, "出错").toEqual([]);
       expect.soft(summary.notToldOnce, "同一件事只答一遍").toEqual([]);
       expect.soft(summary.notNeeded, "多余的任务").toEqual([]);

@@ -46,9 +46,9 @@
         { "say": "好，就这样，拜拜", "wants": "hangs_up" }
       ],
       "returns": {
-        "reminder_set": { "afterMs": 300, "text": "已设好提醒：今天 21:00 收衣服" }
+        "reminder_create": { "afterMs": 300, "text": "已设好提醒：今天 21:00 收衣服" }
       },
-      "mayUse": { "reminder_set": 1 },
+      "mayUse": { "reminder_create": 1 },
       "toldOnce": []
     },
     {
