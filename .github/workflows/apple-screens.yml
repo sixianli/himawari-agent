@@ -88,19 +88,6 @@ jobs:
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
       - run: clients/apple/scripts/spotlight-off.sh
         if: ${{ inputs.mac_driver }}
-      - name: 临时，抄下系统自带软件向系统登记了什么，抄完就停
-        if: ${{ inputs.mac_driver }}
-        timeout-minutes: 10
-        run: |
-          out="$RUNNER_TEMP/screens/registrations"
-          mkdir -p "$out"
-          for app in /System/Applications/*.app /System/Applications/Utilities/*.app /System/Library/CoreServices/Applications/*.app /Applications/*.app; do
-            name="$(basename "$app" .app)"
-            plutil -convert json -o "$out/$name.json" "$app/Contents/Info.plist" || cp "$app/Contents/Info.plist" "$out/$name.plist" || true
-            codesign -d --entitlements - --xml "$app" >"$out/$name.entitlements" 2>/dev/null || true
-            ls "$app/Contents/PlugIns" "$app/Contents/Extensions" >"$out/$name.extensions" 2>/dev/null || true
-          done
-          exit 1
       - name: 取存下的、操作 Mac 软件的引擎
         id: mac-driver
         if: ${{ inputs.mac_driver }}

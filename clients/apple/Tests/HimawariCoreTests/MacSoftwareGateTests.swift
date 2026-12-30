@@ -130,6 +130,31 @@ import Testing
         #expect(try Self.kind(Self.app(app, extension: ("PlugIns", ["NSExtension": ["NSExtensionPointIdentifier": "com.apple.widgetkit-extension"]]))) == .ordinary)
     }
 
+    @Test func anAppThatTakesInPasswordsCodesOrKeychainsKeepsPasswords() throws {
+        let links: (String) -> [String: Any] = { ["CFBundleIdentifier": "a", "CFBundleURLTypes": [["CFBundleURLSchemes": [$0, "apple-\($0)"]]]] }
+        let activities: (String) -> [String: Any] = { ["CFBundleIdentifier": "a", "NSUserActivityTypes": [$0]] }
+        let types: (String) -> [String: Any] = { ["CFBundleIdentifier": "a", "CFBundleDocumentTypes": [["CFBundleTypeRole": "Editor", "LSItemContentTypes": [$0]]]] }
+        #expect(try Self.kind(Self.app(links("otpauth"))) == .passwords)
+        #expect(try Self.kind(Self.app(activities("ASCredentialExchangeActivity"))) == .passwords)
+        #expect(try Self.kind(Self.app(activities("NSUserActivityTypeBrowsingWeb"))) == .ordinary)
+        #expect(try Self.kind(Self.app(types("com.apple.keychain"))) == .passwords)
+        #expect(try Self.kind(Self.app(types("public.plain-text"))) == .ordinary)
+    }
+
+    #if os(macOS)
+    @Test(arguments: [
+        ("/System/Applications/Passwords.app", MacAppKind.passwords),
+        ("/System/Library/CoreServices/Applications/Keychain Access.app", .passwords),
+        ("/System/Applications/Utilities/Terminal.app", .terminal),
+        ("/System/Applications/System Settings.app", .systemSettings),
+        ("/System/Applications/TextEdit.app", .ordinary),
+        ("/System/Applications/Calculator.app", .ordinary),
+    ])
+    func theAppsThatComeWithTheMacAreRecognised(_ path: String, _ kind: MacAppKind) throws {
+        #expect(try #require(MacAppRegistration(app: URL(fileURLWithPath: path))).kind == kind)
+    }
+    #endif
+
     @Test func anAppThatRunsCommandFilesIsATerminal() throws {
         let types: (String) -> [String: Any] = { ["CFBundleIdentifier": "a", "CFBundleDocumentTypes": [["CFBundleTypeRole": "Editor"], ["CFBundleTypeRole": $0]]] }
         #expect(try Self.kind(Self.app(types("Shell"))) == .terminal)
