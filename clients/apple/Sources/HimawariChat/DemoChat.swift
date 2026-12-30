@@ -1585,7 +1585,9 @@ public extension DemoChatFixtures {
             "text:health-answer": scene == .firstOutOfSight ? health + "\n\n" + liveAnswer : health,
         ]
         if answered {
-            messages.append(message("where-answer", 4, role: "agent", runId: whereRunId, at: asked.addingTimeInterval(50)))
+            var answer = message("where-answer", 4, role: "agent", runId: whereRunId, at: asked.addingTimeInterval(50))
+            answer["answersBelow"] = scene == .secondAnsweredFirst
+            messages.append(answer)
             texts["text:where-answer"] = whereAnswer
         }
         return osaka(messages: messages, runs: [first, .done("run:own:health", for: "health").received(at: asked.addingTimeInterval(12))], texts: texts)
