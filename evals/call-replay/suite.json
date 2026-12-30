@@ -1,0 +1,33 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "整通语音电话照先后重放：同一件事只答一遍，不多办一件，不念固定的垫场话，说走就挂",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/call-replay-eval/dataset.json",
+      "list": "calls",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/runtime-pi/src/call-rules.ts",
+    "packages/application/src/services/voice-call.ts",
+    "packages/application/src/services/run-execution-input-service.ts",
+    "apps/agent-service/src/production-voice.ts",
+    "scripts/evals/main-thread-system.ts",
+    "scripts/evals/call-tools.ts",
+    "test/fixtures/replayed-call.ts",
+    "scripts/evals/call-replay-live.eval.ts"
+  ],
+  "prompts": ["chat.identity", "chat.call-rules", "tools.reply-skip", "tools.end-call"],
+  "judges": ["scripts/evals/call-replay-live.eval.ts", "test/fixtures/replayed-call.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/call-replay-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.2
+  }
+}

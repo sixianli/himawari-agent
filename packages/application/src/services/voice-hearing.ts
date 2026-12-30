@@ -5,7 +5,7 @@ export interface VoiceHeardPiece {
   readonly final: boolean;
 }
 
-function middle(piece: VoiceHeardPiece): number {
+export function middleOf(piece: VoiceHeardPiece): number {
   return (piece.fromMs + piece.toMs) / 2;
 }
 
@@ -20,42 +20,30 @@ export class VoicePhoneHearing {
   #settled: VoiceHeardPiece[] = [];
   #unsettled: VoiceHeardPiece | null = null;
   #takenThroughMs = 0;
-  #settledThroughMs = 0;
 
   hear(piece: VoiceHeardPiece): void {
     if (piece.final) {
       if (this.#unsettled && piece.toMs > this.#unsettled.fromMs) this.#unsettled = null;
-      this.#settledThroughMs = Math.max(this.#settledThroughMs, piece.toMs);
       const again = this.#settled.some(
         ({ fromMs, toMs }) => fromMs === piece.fromMs && toMs === piece.toMs,
       );
-      if (!again && middle(piece) > this.#takenThroughMs) this.#settled.push(piece);
+      if (!again && middleOf(piece) > this.#takenThroughMs) this.#settled.push(piece);
     } else this.#unsettled = piece;
   }
 
-  settled(throughMs: number): void {
-    this.#settledThroughMs = Math.max(this.#settledThroughMs, throughMs);
-  }
-
-  hasSettled(throughMs: number): boolean {
-    return this.#settledThroughMs >= throughMs;
-  }
-
-  waiting(afterMs = 0): string {
+  waiting(): string {
     const unsettled = this.#unsettled;
-    return joined(
-      [
-        ...this.#settled,
-        ...(unsettled && middle(unsettled) > this.#takenThroughMs ? [unsettled] : []),
-      ].filter((piece) => middle(piece) > afterMs),
-    );
+    return joined([
+      ...this.#settled,
+      ...(unsettled && middleOf(unsettled) > this.#takenThroughMs ? [unsettled] : []),
+    ]);
   }
 
   take(throughMs: number): string {
-    const taken = this.#settled.filter((piece) => middle(piece) <= throughMs);
-    this.#settled = this.#settled.filter((piece) => middle(piece) > throughMs);
+    const taken = this.#settled.filter((piece) => middleOf(piece) <= throughMs);
+    this.#settled = this.#settled.filter((piece) => middleOf(piece) > throughMs);
     const unsettled = this.#unsettled;
-    if (unsettled && middle(unsettled) <= throughMs && middle(unsettled) > this.#takenThroughMs)
+    if (unsettled && middleOf(unsettled) <= throughMs && middleOf(unsettled) > this.#takenThroughMs)
       taken.push(unsettled);
     this.#takenThroughMs = Math.max(this.#takenThroughMs, throughMs);
     return joined(taken);
@@ -66,6 +54,12 @@ const SILENT_LETTERS = /[\s\p{P}\p{S}]/u;
 
 export function spokenLetters(text: string): number {
   return [...text].filter((letter) => !SILENT_LETTERS.test(letter)).length;
+}
+
+export function sameSpokenLetters(one: string, other: string): boolean {
+  const letters = (text: string) =>
+    [...text].filter((letter) => !SILENT_LETTERS.test(letter)).join("");
+  return letters(one) === letters(other);
 }
 
 export function firstSpokenLetters(text: string, count: number): string {

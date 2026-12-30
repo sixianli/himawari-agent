@@ -27,7 +27,6 @@ import { OWNER_MESSAGE_INBOX_KIND } from "../ports/inbox.js";
 import type { ClockPort } from "../ports/system.js";
 import type {
   CallSpeechRef,
-  KeepCallLinesInput,
   OwnerWordsMoved,
   StopCallReadingInput,
   ThreadRepositoryPort,
@@ -335,26 +334,6 @@ export class ThreadCommandService {
         ...(input.role ? { role: input.role } : {}),
       }),
       committedAt: this.dependencies.clock.now(),
-      authority: this.dependencies.authority(),
-    });
-  }
-
-  keepCallLines(
-    input: Omit<
-      KeepCallLinesInput,
-      "idempotencyKey" | "semanticFingerprint" | "authority" | "saidAt"
-    > & { readonly idempotencyKey: string },
-  ) {
-    return this.dependencies.repository.keepCallLines({
-      ...input,
-      idempotencyKey: createIdempotencyKey(input.idempotencyKey),
-      semanticFingerprint: threadCommandFingerprint({
-        type: "thread.call.keep_lines",
-        threadId: input.threadId,
-        callId: input.callId,
-        lines: input.lines,
-      }),
-      saidAt: this.dependencies.clock.now(),
       authority: this.dependencies.authority(),
     });
   }

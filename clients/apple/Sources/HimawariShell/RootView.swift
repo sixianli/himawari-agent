@@ -59,7 +59,7 @@ public struct HimawariRootView: View {
     private var app: some View {
         Group {
             if model.phase == .active, let chat = model.chat {
-                MainShell(model: model, chat: chat).handTrial(api: model.api)
+                MainShell(model: model, chat: chat)
             } else {
                 SignInView(model: model)
             }
@@ -97,20 +97,6 @@ public struct HimawariRootView: View {
             guard let count else { return }
             Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
         }
-        #endif
-    }
-}
-
-extension View {
-    @ViewBuilder func handTrial(api: DeviceAPI) -> some View {
-        #if os(iOS) && canImport(ScreenCaptureKit)
-        if #available(iOS 27.0, *) {
-            modifier(HandTrialEntry(api: api))
-        } else {
-            self
-        }
-        #else
-        self
         #endif
     }
 }

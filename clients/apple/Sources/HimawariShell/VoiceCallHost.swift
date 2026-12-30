@@ -3,7 +3,6 @@ import HimawariChat
 import HimawariCore
 import HimawariListen
 import HimawariListenUI
-import HimawariManage
 
 @MainActor
 final class VoiceCallHost {
@@ -19,12 +18,11 @@ final class VoiceCallHost {
         }
     }
 
-    init(api: DeviceAPI, chat: ChatStore, actions: DeviceActionsModel) {
+    init(api: DeviceAPI, chat: ChatStore) {
         let room = VoiceCallRoom()
         self.room = room
         let conversation = VoiceConversation(
             connect: { threadId, callId in try await api.voiceCall(threadId: threadId, callId: callId) },
-            usage: { try await api.voiceUsage() },
             gear: {
                 VoiceCallAudio(
                     likeness: room.listening?.ownerLikeness(),
@@ -37,12 +35,7 @@ final class VoiceCallHost {
         self.conversation = conversation
         card = VoiceCallLiveCard(
             call: conversation,
-            status: { [weak chat, weak actions] in
-                conversation.status(
-                    working: conversation.threadId.flatMap { chat?.isAnswering(in: $0) } ?? false,
-                    ownerAwaited: (actions?.waitingCount ?? 0) > 0
-                )
-            },
+            status: { conversation.status },
             surface: VoiceCallLockScreen()
         )
         VoiceCallCommandCenter.shared.handler = { [weak conversation] command in

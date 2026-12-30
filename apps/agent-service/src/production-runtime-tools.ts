@@ -100,6 +100,8 @@ import {
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_TRIAL_TOOL_FAILED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
+  TOOL_RESULT_VIEW_LOOK_FAILED,
+  TOOL_RESULT_VIEW_LOOK_INPUT_INVALID,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
@@ -160,6 +162,8 @@ import {
   resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
 import {
+  END_CALL_CAPABILITY_REF,
+  endCallDescriptor,
   OWNER_TELL_CAPABILITY_REF,
   ownerTellDescriptor,
   REPLY_SKIP_CAPABILITY_REF,
@@ -338,6 +342,11 @@ import {
   VaultToolInputError,
   vaultToolDescriptors,
 } from "./production-vault-tools.js";
+import {
+  type ProductionViewLook,
+  ViewLookInputError,
+  viewLookDescriptor,
+} from "./production-view-look.js";
 import { SkillReadingToolError } from "./skill-reading-test.js";
 import { SkillPlanningToolError } from "./skill-trial-planner.js";
 import { saveToolDisplayImage } from "./tool-display-images.js";
@@ -353,6 +362,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-memory": { prefix: "memory-recall", reasonCode: "MEMORY_RECALL_OWNER_SCOPE" },
   "owner-conversation": { prefix: "conversation", reasonCode: "CONVERSATION_OWNER_SCOPE" },
   "owner-memory-record": { prefix: "memory-open", reasonCode: "MEMORY_OPEN_OWNER_SCOPE" },
+  "owner-view": { prefix: "view-look", reasonCode: "VIEW_LOOK_OWNER_SCOPE" },
   "owner-reminder": { prefix: "reminder", reasonCode: "REMINDER_OWNER_SCOPE" },
   "owner-memory-write": { prefix: "memory-write", reasonCode: "MEMORY_WRITE_OWNER_SCOPE" },
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
@@ -866,6 +876,8 @@ export interface ProductionRuntimeToolsOptions {
   readonly quietRun?: (runId: string) => boolean;
   readonly talkOnlyRun?: (runId: string) => boolean;
   readonly mayStaySilent?: (runId: string) => Promise<boolean>;
+  readonly spokenInCall?: (runId: string) => Promise<boolean>;
+  readonly viewLook?: Pick<ProductionViewLook, "look">;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
@@ -1147,6 +1159,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
     const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
+    if (this.#options.viewLook && kind !== "subthread") descriptors.push(viewLookDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
     if (this.#options.phoneCalls && kind !== "subthread")
@@ -1204,7 +1217,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 toolSearchDescriptor(),
                 ...(readOnly || kind === "subthread"
                   ? []
-                  : [ownerTellDescriptor(), replySkipDescriptor()]),
+                  : [ownerTellDescriptor(), replySkipDescriptor(), endCallDescriptor()]),
                 ...conversations,
               ],
               {
@@ -1304,6 +1317,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#conversation(invocation, gate);
     if (row.targetType === "owner-memory-record" && this.#options.memoryOpen)
       return (invocation, gate) => this.#memoryOpen(invocation, gate);
+    if (row.targetType === "owner-view" && this.#options.viewLook)
+      return (invocation, gate, _gateFor, signal) => this.#viewLook(invocation, gate, signal);
     if (row.targetType === "owner-reminder" && this.#options.reminders)
       return (invocation, gate) => this.#reminder(invocation, gate);
     if (row.targetType === "owner-memory-write" && this.#options.memoryWrite)
@@ -1996,6 +2011,31 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             },
     );
   }
+  async #viewLook(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+    signal: AbortSignal | undefined,
+  ): Promise<RuntimeToolExecutionResult> {
+    const viewLook = this.#options.viewLook;
+    return this.#ownerScoped(
+      invocation,
+      "view",
+      gate,
+      viewLook
+        ? async (call) => ({
+            value: await viewLook.look(call, signal ?? new AbortController().signal),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) =>
+        error instanceof ViewLookInputError
+          ? {
+              errorCode: "VIEW_LOOK_INPUT_INVALID",
+              note: TOOL_RESULT_VIEW_LOOK_INPUT_INVALID.text,
+            }
+          : { errorCode: "VIEW_LOOK_FAILED", note: TOOL_RESULT_VIEW_LOOK_FAILED.text },
+    );
+  }
   async #reminder(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -2396,6 +2436,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "recall"
       | "conversation"
       | "memory"
+      | "view"
       | "reminder"
       | "rule"
       | "perception"
@@ -2454,6 +2495,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "recall"
       | "conversation"
       | "memory"
+      | "view"
       | "reminder"
       | "rule"
       | "perception"
@@ -2700,6 +2742,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `reply-skip:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "REPLY_SKIP_OWNER_WAITS",
+        };
+      if (
+        row.capabilityRef === END_CALL_CAPABILITY_REF &&
+        !(await this.#options.spokenInCall?.(invocation.runId))
+      )
+        return {
+          allowed: false,
+          permissionDecisionRef: `end-call:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: "END_CALL_NOT_IN_CALL",
         };
       const legacy = BUILTIN_PREFLIGHT[row.targetType] ?? {
         prefix: "owner-scope",

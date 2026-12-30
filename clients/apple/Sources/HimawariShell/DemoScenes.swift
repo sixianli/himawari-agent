@@ -270,6 +270,7 @@ enum DemoScene: String, CaseIterable {
     case chatEmptyFlower = "next-6-chat-empty"
     case backgroundEntry = "next-8-background"
     case backgroundNone = "next-8-background-none"
+    case backgroundReadingBack = "next-8-background-reading-back"
     case backgroundSheet = "next-8-background-sheet"
     case backgroundSubthread = "next-8-background-subthread"
     case backgroundExchanges = "next-8-background-exchanges"
@@ -346,8 +347,9 @@ enum DemoScene: String, CaseIterable {
     case voiceAsking = "voice-5-asking"
     case voiceReconnecting = "voice-6-reconnecting"
     case voiceLockScreen = "voice-7-lock-screen"
-    case voiceUsedUp = "voice-8-used-up"
-    case voicePhoneOnly = "voice-9-phone-only"
+    case voiceThinking = "voice-8-thinking"
+    case voiceToldToLeave = "voice-9-told-to-leave"
+    case voiceLongCall = "voice-11-long-call"
     case chatPassword = "next-24-chat-password"
     case chatPasswordHeld = "next-24-chat-password-held"
     case chatPasswordInside = "next-24-chat-password-inside"
@@ -718,6 +720,9 @@ struct DemoSceneView: View {
             DemoJobsChat(DemoChatFixtures.backgroundWork(), actions: .demo())
         case .backgroundNone:
             DemoJobsChat(DemoChatFixtures.backgroundWork(empty: true), actions: .demo(empty: true))
+        case .backgroundReadingBack:
+            DemoJobsChat(DemoChatFixtures.backgroundWorkReadingBack(), actions: .demo(empty: true))
+                .environment(\.transcriptScrollsToTopAfter, 1)
         case .backgroundSheet:
             DemoTasksPage(state: DemoChatFixtures.backgroundWork())
         case .backgroundOwn:
@@ -838,10 +843,12 @@ struct DemoSceneView: View {
             DemoVoiceChat(moment: .reconnecting)
         case .voiceLockScreen:
             DemoVoiceLockScreen(clock: DemoChatFixtures.now)
-        case .voiceUsedUp:
-            DemoVoiceChat(moment: .usedUp)
-        case .voicePhoneOnly:
-            DemoVoiceChat(moment: .phoneOnly)
+        case .voiceThinking:
+            DemoVoiceChat(moment: .thinking)
+        case .voiceToldToLeave:
+            DemoVoiceChat(moment: .toldToLeave)
+        case .voiceLongCall:
+            DemoVoiceChat(moment: .longCall)
         case .chatPassword:
             DemoPasswordChat()
         case .chatPasswordHeld:

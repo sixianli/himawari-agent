@@ -19,6 +19,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   PhoneTalkModelPort,
+  PictureGlancePort,
   ProactiveModelInvoker,
   ProductConfiguration,
   RuntimeRequest,
@@ -55,7 +56,7 @@ import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
 } from "./production-step-results.js";
-import { type VoicePictureModels, voicePictureModels } from "./production-voice-pictures.js";
+import { viewEye as viewEyeOf } from "./production-view-eye.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -67,7 +68,7 @@ export type AuxiliaryTextRequest = Pick<
 >;
 
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
-const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
+const QUICK_WORDS_PURPOSE = "other" satisfies ModelUsagePurpose;
 const PHONE_PURPOSE = "phone-call" satisfies ModelUsagePurpose;
 const PHOTO_LOOK_PURPOSE = "chat" satisfies ModelUsagePurpose;
 
@@ -171,8 +172,7 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
-  voiceTalk?(modelRef: string): PhoneTalkModelPort;
-  voicePictures?(view: VoiceCallViewConfiguration): VoicePictureModels;
+  viewEye?(view: VoiceCallViewConfiguration): PictureGlancePort;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   phoneTalk?(
     settings: Pick<
@@ -696,7 +696,7 @@ export function createProductionModelComposition(
       .catch(options.usage.onFailure);
   };
 
-  const quickWords = (modelRef: string, name: string): PhoneTalkModelPort =>
+  const thoughtTalk = (modelRef: string): PhoneTalkModelPort =>
     new PiPhoneTalk({
       ...PHONE_TALK_LIMITS,
       modelRef,
@@ -707,14 +707,12 @@ export function createProductionModelComposition(
         agentId: options.agentId,
         threadId: null,
         source: "chat",
-        purpose: VOICE_TALK_PURPOSE,
+        purpose: QUICK_WORDS_PURPOSE,
       },
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
-      onUsage: recordUsage(VOICE_TALK_PURPOSE, name),
+      onUsage: recordUsage(QUICK_WORDS_PURPOSE, "thought-told"),
     });
-  const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
-  const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
 
   const lookAtPhotos = photoLook({
     models: piModels,
@@ -731,8 +729,8 @@ export function createProductionModelComposition(
     onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "photo-look"),
   });
 
-  const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
-    voicePictureModels({
+  const viewEye: NonNullable<ProductionModelComposition["viewEye"]> = (view) =>
+    viewEyeOf({
       models: piModels,
       view,
       egress: options.egress,
@@ -741,11 +739,11 @@ export function createProductionModelComposition(
         agentId: options.agentId,
         threadId: null,
         source: "chat",
-        purpose: VOICE_TALK_PURPOSE,
+        purpose: QUICK_WORDS_PURPOSE,
       },
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
-      onUsage: recordUsage(VOICE_TALK_PURPOSE, "voice-picture"),
+      onUsage: recordUsage(QUICK_WORDS_PURPOSE, "voice-picture"),
     });
 
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
@@ -786,8 +784,7 @@ export function createProductionModelComposition(
   return Object.freeze({
     model,
     judge,
-    voiceTalk,
-    voicePictures,
+    viewEye,
     thoughtTalk,
     phoneTalk,
     lookAtPhotos,

@@ -73,7 +73,6 @@ public struct ChatView: View {
     @State private var microphoneDenied = false
     @State private var dictation = DictationDraft()
     @State private var typingInCall = false
-    @State private var voiceUsedUp: VoiceUsedUp?
     @State private var shownSteps: ShownSteps?
     @State private var shownReceipt: ShownReceipt?
     @State private var toastCount = 0
@@ -273,7 +272,7 @@ public struct ChatView: View {
 
     private var layers: some View {
         ZStack {
-            ChatTranscript(store: store, threadId: threadId, state: transcriptState, call: call, approvals: approvals, actions: rowActions, doors: doors)
+            ChatTranscript(store: store, threadId: threadId, state: transcriptState, call: call, reconnecting: reconnecting, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
                 .chatTextSetting()
                 .accessibilityHidden(showsBrowser)
@@ -476,12 +475,14 @@ public struct ChatView: View {
     private var inCall: Bool { call?.active(in: threadId) ?? false }
 
     private var reconnecting: Bool {
-        store.offlineShown || (inCall && call?.connection == .reconnecting)
+        let callIsLost = inCall && call?.connection == .reconnecting
+        let callBarSaysSo = callIsLost && !typingInCall
+        return !callBarSaysSo && (store.offlineShown || callIsLost)
     }
 
     private var callStatus: VoiceStatus? {
         guard let call, inCall else { return nil }
-        return call.status(working: store.isAnswering(in: threadId), ownerAwaited: awaitingOwner > 0)
+        return call.status
     }
 
     private var talking: ComposerTalk? {
@@ -505,9 +506,6 @@ public struct ChatView: View {
 
     private func show(_ notice: VoiceConversation.Notice?) {
         switch notice {
-        case let .usedUp(spokenSeconds):
-            voiceUsedUp = VoiceUsedUp(spokenSeconds: spokenSeconds)
-            return
         case .microphoneDenied:
             microphoneDenied = true
         case .microphoneFailed:
@@ -525,8 +523,7 @@ public struct ChatView: View {
     }
 
     private var avatarMood: AvatarMood {
-        if let callStatus { return callStatus.mood }
-        return .chat(
+        .chat(
             line: store.newestLine(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
@@ -629,12 +626,6 @@ public struct ChatView: View {
         withAlerts
             .onChange(of: call?.notice, initial: true) { _, notice in show(notice) }
             .onChange(of: inCall) { _, _ in typingInCall = false }
-            .sheet(item: $voiceUsedUp, onDismiss: { call?.notice = nil }) { shown in
-                VoiceUsedUpSheet(spokenSeconds: shown.spokenSeconds) { voiceUsedUp = nil }
-                    .presentationDetents([.medium, .large])
-                    .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-                    .presentationBackground(Color.hmBackground)
-            }
     }
 
     private var withFeed: some View {
@@ -893,7 +884,7 @@ public struct ChatView: View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 if !insidePage {
-                    ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
+                    ChatPuck(state: transcriptState, mood: callStatus?.mood ?? avatarMood, step: avatarStep, open: openHerPage)
                 }
                 let strip = insidePage ? nil : store.ongoing(in: threadId).strip
                 if reconnecting || strip != nil {

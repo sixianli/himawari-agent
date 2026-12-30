@@ -15,6 +15,17 @@ export const THINKING_LIMITS: ThinkingLimits = Object.freeze({
   stopThinkingAfterMs: 20_000,
 });
 
+export interface CallLimits extends ThinkingLimits {
+  readonly noAnswerAfterMs: number;
+}
+
+export const CALL_LIMITS: CallLimits = Object.freeze({
+  ...THINKING_LIMITS,
+  otherRouteAfterMs: 2_500,
+  stopThinkingAfterMs: 8_000,
+  noAnswerAfterMs: 8_000,
+});
+
 const thoughtIn = ({ content }: AssistantMessage): string =>
   content.flatMap((part) => (part.type === "thinking" ? [part.thinking] : [])).join("\n");
 

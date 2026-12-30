@@ -1496,6 +1496,12 @@ public extension DemoChatFixtures {
     static let backgroundOwnQuietId = "thread-sub-0000000000000000000000000000001b"
     static let backgroundFlightsId = "thread-sub-0000000000000000000000000000000b"
 
+    static func backgroundWorkReadingBack() -> DemoChatState {
+        var state = longConversation()
+        state.backgroundWork = backgroundWork().backgroundWork
+        return state
+    }
+
     static func backgroundWork(empty: Bool = false) -> DemoChatState {
         var state = answered()
         guard !empty else {

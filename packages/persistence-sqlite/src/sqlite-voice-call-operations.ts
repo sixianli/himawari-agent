@@ -1,4 +1,4 @@
-import type { VoiceCallRecord, VoiceCallStorePort } from "@himawari-agent/application";
+import type { VoiceCallStorePort } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
 
@@ -28,16 +28,10 @@ export class SqliteVoiceCallOperations {
     switch (operation) {
       case "voiceCalls.asked":
         return this.asked(payload as Input<"asked">);
-      case "voiceCalls.metered":
-        return this.metered(payload as Input<"metered">);
-      case "voiceCalls.ready":
-        return this.ready(payload as Input<"ready">);
       case "voiceCalls.ended":
         return this.ended(payload as Input<"ended">);
       case "voiceCalls.endLeftOver":
         return this.endLeftOver(payload as Input<"endLeftOver">);
-      case "voiceCalls.since":
-        return this.since(payload as Input<"since">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown voice call operation ${operation}`);
     }
@@ -59,40 +53,9 @@ export class SqliteVoiceCallOperations {
          WHERE id = ? AND owner_id = ? AND agent_id = ?`,
       )
       .get(input.callId, input.ownerId, input.agentId) as
-      | Pick<VoiceCallRecord, "endReason">
+      | Omit<Awaited<ReturnType<VoiceCallStorePort["asked"]>>, "fresh">
       | undefined;
     return { fresh: false, endReason: known?.endReason ?? null };
-  }
-
-  private metered(input: Input<"metered">): void {
-    this.changed(
-      input.callId,
-      this.database
-        .prepare(
-          `UPDATE voice_calls SET metered_micros = ? WHERE id = ? AND owner_id = ? AND agent_id = ?`,
-        )
-        .run(input.meteredMicros, input.callId, input.ownerId, input.agentId).changes,
-    );
-  }
-
-  private ready(input: Input<"ready">): void {
-    this.time(input.readyAt);
-    this.changed(
-      input.callId,
-      this.database
-        .prepare(
-          `UPDATE voice_calls SET ready_at = ?, hourly_micros = ?, idle_seconds = ?
-           WHERE id = ? AND owner_id = ? AND agent_id = ?`,
-        )
-        .run(
-          input.readyAt,
-          input.hourlyMicros,
-          input.idleSeconds,
-          input.callId,
-          input.ownerId,
-          input.agentId,
-        ).changes,
-    );
   }
 
   private ended(input: Input<"ended">): void {
@@ -116,19 +79,6 @@ export class SqliteVoiceCallOperations {
          WHERE owner_id = ? AND agent_id = ? AND ended_at IS NULL`,
       )
       .run(input.endedAt, input.ownerId, input.agentId).changes;
-  }
-
-  private since(input: Input<"since">): readonly VoiceCallRecord[] {
-    this.time(input.at);
-    return this.database
-      .prepare(
-        `SELECT id AS callId, asked_at AS askedAt, metered_micros AS meteredMicros,
-           ready_at AS readyAt, hourly_micros AS hourlyMicros, idle_seconds AS idleSeconds,
-           ended_at AS endedAt, end_reason AS endReason
-         FROM voice_calls WHERE owner_id = ? AND agent_id = ? AND asked_at >= ?
-         ORDER BY asked_at, id`,
-      )
-      .all(input.ownerId, input.agentId, input.at) as VoiceCallRecord[];
   }
 
   private time(value: string): void {

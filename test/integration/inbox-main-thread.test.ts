@@ -198,7 +198,7 @@ describe("outside events in the main conversation", () => {
         VALUES (?, ?, ?, ?, 'holder-inbox-main', 1, 1, ?, '2026-11-26T00:00:00.000Z')`,
       )
       .run(LEASE_ID, OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
-    database.close();
+    closers.push(async () => void database.close());
     const clock = { value: START };
     const now = () => clock.value;
     const repository = await SqliteProductStateRepository.open({
@@ -528,12 +528,7 @@ describe("outside events in the main conversation", () => {
       await monitor.refresh();
     };
     const setRunStatus = (runId: ReturnType<typeof createRunId>, status: string) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
-      } finally {
-        handle.close();
-      }
+      database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
     };
     const failRun = (runId: ReturnType<typeof createRunId>) => setRunStatus(runId, "failed");
     const unhandledBoard = new ProductionInboxUnhandledBoard({
@@ -563,14 +558,8 @@ describe("outside events in the main conversation", () => {
         }),
       );
     };
-    const query = <T>(sql: string, ...parameters: unknown[]) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        return handle.prepare(sql).all(...parameters) as T[];
-      } finally {
-        handle.close();
-      }
-    };
+    const query = <T>(sql: string, ...parameters: unknown[]) =>
+      database.prepare(sql).all(...parameters) as T[];
     const admitted = async () => {
       for (;;) {
         const runs = query<{ id: string; status: string }>(
