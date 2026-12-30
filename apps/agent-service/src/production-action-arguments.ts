@@ -55,6 +55,19 @@ export function missingArguments(
     .map((field) => ({ field, problem: "missing" }));
 }
 
+export const unfitArgument = (field: string, value: unknown) =>
+  wrongArgument(
+    field,
+    missingArguments({ [field]: value }, [field]).length > 0 ? "missing" : "not_allowed_value",
+  );
+
+export function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
+  const problems = Object.keys(args)
+    .filter((field) => !allowed.includes(field))
+    .map((field) => ({ field, problem: "not_for_this_action" as const }));
+  if (problems.length > 0) throw new ActionArgumentsError(problems);
+}
+
 export function actionArguments<Action extends string>(
   given: Readonly<Record<string, unknown>>,
   actions: Readonly<Record<Action, ActionFields>>,

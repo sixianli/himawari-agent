@@ -207,7 +207,6 @@ describe("[P1-1] signed device API", () => {
     const device = await h.repository.pairedDevices().readDevice(client.deviceId);
     const service = new PairedDeviceService({
       store: h.repository.pairedDevices(),
-      sessions: h.repository.sessionDeviceState(),
       configuration: () => h.configuration.current,
       ownerActive: async () => true,
       now: () => new Date(h.clock.now()),
@@ -279,6 +278,112 @@ describe("[P1-1] signed device API", () => {
       (await send(h, signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" })))
         .statusCode,
     ).toBe(200);
+    await h.repository.close();
+  });
+
+  it("answers a signed request while the product database cannot take a write", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const busy = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    busy.exec("BEGIN IMMEDIATE");
+    const request = signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" });
+    const first = await send(h, request);
+    const replay = await send(h, request);
+    busy.exec("ROLLBACK");
+    busy.close();
+    expect(first.statusCode, first.body).toBe(200);
+    expect(replay.json()).toMatchObject({ error: { code: "DEVICE_NONCE_REPLAYED" } });
+    await h.repository.close();
+  });
+
+  it("lets only one of two identical requests through when they arrive together", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const request = signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" });
+    const answers = await Promise.all([send(h, request), send(h, request)]);
+    expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([200, 401]);
+    await h.repository.close();
+  });
+
+  it("still rejects a replay after the service has been replaced by a new process", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const request = signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" });
+    expect((await send(h, request)).statusCode).toBe(200);
+    const stored = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    await expect
+      .poll(
+        () =>
+          stored
+            .prepare("SELECT count(*) AS kept FROM device_request_nonces WHERE device_id = ?")
+            .get(client.deviceId),
+        { interval: 5 },
+      )
+      .toEqual({ kept: 1 });
+    stored.close();
+    const next = new PairedDeviceService({
+      store: h.repository.pairedDevices(),
+      configuration: () => h.configuration.current,
+      ownerActive: async () => true,
+      now: () => new Date(h.clock.now()),
+    });
+    const url = new URL(request.url);
+    await expect(
+      next.authenticate({
+        request: {
+          method: "GET",
+          authority: "himawari.example",
+          path: url.pathname,
+          rawQuery: "",
+          signatureInput: request.headers["signature-input"],
+          signature: request.headers["signature"],
+          contentDigest: undefined,
+          contentType: undefined,
+          body: Buffer.alloc(0),
+        },
+        expectedAuthority: "himawari.example",
+      }),
+    ).rejects.toMatchObject({ code: "DEVICE_NONCE_REPLAYED" });
+    await h.repository.close();
+  });
+
+  it("shows when a device was last seen after its request has been answered", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    h.clock.advance(5_000);
+    const seenAt = h.clock.now();
+    await send(h, signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" }));
+    await expect
+      .poll(
+        async () => (await h.repository.pairedDevices().readDevice(client.deviceId))?.lastSeenAt,
+        {
+          interval: 5,
+        },
+      )
+      .toBe(seenAt);
+    await h.repository.close();
+  });
+
+  it("keeps no replay guards for a device that has been revoked", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const store = h.repository.pairedDevices();
+    const device = await store.readDevice(client.deviceId);
+    await store.revokeDevice({
+      ownerId: ownerId as never,
+      agentId: agentId as never,
+      deviceId: client.deviceId,
+      expectedRevision: device?.revision ?? 0,
+      now: h.clock.now(),
+    });
+    await store.recordRequests([
+      {
+        deviceId: client.deviceId,
+        lastSeenAt: h.clock.now(),
+        nonces: [{ nonce: "nonce-after-revoking", expiresAt: "2999-01-01T00:00:00.000Z" }],
+      },
+    ]);
+    expect(await store.listNonces(client.deviceId)).toEqual([]);
     await h.repository.close();
   });
 
@@ -1022,6 +1127,44 @@ describe("[P1-1] device client routes", () => {
       await h.repository.close();
     },
   );
+
+  it("stops following a conversation as soon as the phone hangs up, long before the next heartbeat", async () => {
+    class CountedLiveFeed extends ExecutionLiveFeed {
+      followers = 0;
+      override subscribe(listener: Parameters<ExecutionLiveFeed["subscribe"]>[0]) {
+        const stop = super.subscribe(listener);
+        this.followers += 1;
+        return () => {
+          this.followers -= 1;
+          stop();
+        };
+      }
+    }
+    const live = new CountedLiveFeed();
+    const h = await harness({ live });
+    h.configuration.current = { ...h.configuration.current, heartbeatSeconds: 30 };
+    const client = await pairAndConfirm(h);
+    const threadId = (
+      await post(h, client, "threads", { requestId: "device-request-0034", answerLocale: "en" })
+    ).json().payload.threadId as string;
+    const request = signedRequest(h, client, {
+      method: "GET",
+      path: `/api/device/v1/threads/${threadId}/execution-stream`,
+    });
+    const response = await h.app.inject({
+      method: "GET",
+      url: new URL(request.url).pathname,
+      headers: request.headers,
+      payloadAsStream: true,
+    });
+    const stream = response.stream();
+    stream.on("error", () => undefined);
+    stream.resume();
+    await expect.poll(() => live.followers, { interval: 5 }).toBe(1);
+    response.raw.res.destroy();
+    await expect.poll(() => live.followers, { interval: 5, timeout: 2_000 }).toBe(0);
+    await h.repository.close();
+  });
 
   it("lets a new stream from the same device replace its oldest one when every slot is taken", async () => {
     const h = await harness();

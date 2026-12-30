@@ -325,27 +325,6 @@ struct FrameLog {
     }
 }
 
-enum CPUClock {
-    @MainActor
-    static func mainThread() -> Double {
-        var info = thread_basic_info()
-        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
-        let thread = mach_thread_self()
-        defer { mach_port_deallocate(mach_task_self_, thread) }
-        let status = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count) }
-        }
-        guard status == KERN_SUCCESS else { return 0 }
-        return Double(info.user_time.seconds + info.system_time.seconds) + Double(info.user_time.microseconds + info.system_time.microseconds) / 1_000_000
-    }
-
-    static func process() -> Double {
-        var usage = rusage()
-        getrusage(RUSAGE_SELF, &usage)
-        return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
-    }
-}
-
 struct CPUSpan {
     var mainSeconds: Double = 0
     var processSeconds: Double = 0
@@ -367,7 +346,7 @@ struct CPUSpan {
     private var jumpButtonsAtStart = 0
     private var answerLayoutsAtStart = 0
     private var pageBuildsAtStart = 0
-    private var started: (main: Double, process: Double, wall: CFTimeInterval)?
+    private var started: (processor: ProcessorTime?, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
     @MainActor
@@ -381,14 +360,16 @@ struct CPUSpan {
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         pageBuildsAtStart = PageBuilds.total
         chatViewsAtStart = Self.chatViewsSoFar
-        started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
+        started = (ProcessorTime.used(), CACurrentMediaTime())
     }
 
     @MainActor
     mutating func stop() {
         guard let started else { return }
-        mainSeconds = CPUClock.mainThread() - started.main
-        processSeconds = CPUClock.process() - started.process
+        if let before = started.processor, let used = ProcessorTime.used()?.since(before) {
+            mainSeconds = used.thread
+            processSeconds = used.process
+        }
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
         pageBuilds = PageBuilds.total - pageBuildsAtStart
@@ -508,7 +489,7 @@ final class ScrollDriver: NSObject {
         return await withCheckedContinuation { continuation in
             finish = continuation
             started = CACurrentMediaTime()
-            workSeen = MainWork.shared.totals
+            workSeen = MainWork.shared.reading()
             report.cpu.start()
             if inSheet { CoveringScroll.shared.began(ScrollBench.argument) }
             ScrollBench.markStarted()
@@ -524,7 +505,7 @@ final class ScrollDriver: NSObject {
         let now = link.timestamp
         guard let frame = pace.tick(shown: now, due: link.targetTimestamp) else { return }
         let delta = frame.interval
-        let done = MainWork.shared.totals
+        let done = MainWork.shared.reading()
         let work = done.since(workSeen)
         workSeen = done
         if goingUp { report.up.add(delta, expected: frame.promised, work: work) } else { report.down.add(delta, expected: frame.promised, work: work) }
@@ -622,7 +603,7 @@ final class IdleDriver: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
         if started == nil { started = now }
-        let done = MainWork.shared.totals
+        let done = MainWork.shared.reading()
         if let frame = pace.tick(shown: now, due: link.targetTimestamp) {
             report.up.add(frame.interval, expected: frame.promised, work: done.since(workSeen))
         }
