@@ -2527,6 +2527,7 @@ export async function startTenantRuntime(
         timeZone: ownerTimeZone,
         mainThread: mainThreadOf,
         backoff: inboxRetrySettings(configuration),
+        onChanged: (threadId) => threadSignals.noticesChanged(threadId),
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5193,7 +5194,9 @@ export async function startTenantRuntime(
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
+        waitNotices: recovery,
         owedControl: new ProductionOwedControl({
+          waits: recovery,
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           store: requireValue(repository).owed(),

@@ -1513,11 +1513,20 @@ const owedItemSchema = object({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
+export const RECOVERY_WAIT_WHAT_LIMIT = 500;
+export const RECOVERY_WAIT_TOOL_LIMIT = 128;
+const recoveryWaitSchema = object({
+  itemId: machineString,
+  what: codePointString(RECOVERY_WAIT_WHAT_LIMIT),
+  tool: codePointString(RECOVERY_WAIT_TOOL_LIMIT),
+  until: timestamp,
+});
 const owedQuerySchema = object({ ...envelope("query", "owed.read"), payload: object({}) });
 const owedSnapshotSchema = object({
   ...envelope("snapshot", "owed.snapshot"),
   payload: object({
     items: array(owedItemSchema),
+    waits: array(recoveryWaitSchema),
     more: booleanValue,
     generatedAt: timestamp,
   }),

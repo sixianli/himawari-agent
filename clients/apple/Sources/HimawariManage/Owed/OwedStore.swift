@@ -19,6 +19,7 @@ public final class OwedStore {
 
     public private(set) var phase: Phase = .loading
     public private(set) var items: [OwedThing] = []
+    public private(set) var waits: [ToolWait] = []
     public private(set) var working: Set<String> = []
     public var failedChange = false
 
@@ -42,14 +43,15 @@ public final class OwedStore {
         }
     }
 
-    init(items: [OwedThing]?, failing: Bool = false) {
-        let backend = OwedDemoBackend(items: items ?? [])
+    init(items: [OwedThing]?, waits: [ToolWait] = [], failing: Bool = false) {
+        let backend = OwedDemoBackend(items: items ?? [], waits: waits)
         read = {
             guard items != nil else { throw ManageGatewayError.unknownType(.v2, "owed.read") }
-            return OwedSnapshot(items: backend.items)
+            return OwedSnapshot(items: backend.items, waits: backend.waits)
         }
         send = { id, change in
             if failing { throw ManageGatewayError.rejected(status: 409, code: nil) }
+            backend.waits.removeAll { $0.itemId == id }
             backend.change(id) { thing in
                 thing.status = change == .drop ? .dropped : thing.question == nil ? .owed : .asked
             }
@@ -62,13 +64,14 @@ public final class OwedStore {
         }
         if let items {
             self.items = items
+            self.waits = waits
             phase = .loaded
         } else {
             phase = .unsupported
         }
     }
 
-    public var everOwed: Bool { !items.isEmpty }
+    public var everOwed: Bool { !items.isEmpty || !waits.isEmpty }
     public var ready: [OwedThing] { OwedList.ready(items) }
     public var groups: [OwedGroup] { OwedList.groups(items) }
     public var past: [OwedThing] { OwedList.past(items) }
@@ -77,7 +80,9 @@ public final class OwedStore {
 
     public func load() async {
         do {
-            items = try await read().items
+            let snapshot = try await read()
+            items = snapshot.items
+            waits = snapshot.waits
             phase = .loaded
         } catch let error as ManageGatewayError where TimersStore.isUnsupported(error) {
             phase = .unsupported
@@ -87,18 +92,22 @@ public final class OwedStore {
     }
 
     public func change(_ item: OwedThing, _ change: Change) async {
-        await perform(on: item) { try await self.send(item.itemId, change) }
+        await perform(on: item.itemId) { try await self.send(item.itemId, change) }
+    }
+
+    public func stopWaiting(_ wait: ToolWait) async {
+        await perform(on: wait.itemId) { try await self.send(wait.itemId, .drop) }
     }
 
     public func accept(_ item: OwedThing) async {
         guard let question = item.question, let option = question.item else { return }
-        await perform(on: item) { try await self.answer(question, option) }
+        await perform(on: item.itemId) { try await self.answer(question, option) }
     }
 
-    private func perform(on item: OwedThing, _ operation: () async throws -> Void) async {
-        guard !working.contains(item.itemId) else { return }
-        working.insert(item.itemId)
-        defer { working.remove(item.itemId) }
+    private func perform(on itemId: String, _ operation: () async throws -> Void) async {
+        guard !working.contains(itemId) else { return }
+        working.insert(itemId)
+        defer { working.remove(itemId) }
         do {
             try await operation()
         } catch {
@@ -111,9 +120,11 @@ public final class OwedStore {
 @MainActor
 private final class OwedDemoBackend {
     var items: [OwedThing]
+    var waits: [ToolWait]
 
-    init(items: [OwedThing]) {
+    init(items: [OwedThing], waits: [ToolWait]) {
         self.items = items
+        self.waits = waits
     }
 
     func change(_ id: String, _ edit: (inout OwedThing) -> Void) {

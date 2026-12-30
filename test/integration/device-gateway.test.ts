@@ -26,6 +26,7 @@ import {
   scopedSettingsChangeRecords,
 } from "../../apps/agent-service/src/production-settings-tools.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
 import {
   agentId,
   authority,
@@ -962,6 +963,12 @@ describe("[ADR-0377] 手机“欠着的事”经设备通道", () => {
         Object.assign(wired, { owed, commands });
         return new ProductionOwedControl({
           ...shared,
+          waits: new ProductionToolRecovery({
+            ...shared,
+            store: repository.toolRecovery(),
+            actions: productionToolActionRegistry(),
+            backoff: { firstRetryMs: 60_000, longestRetryMs: 3_600_000 },
+          }),
           store,
           owed,
           threads: repository.threadRepository(),
