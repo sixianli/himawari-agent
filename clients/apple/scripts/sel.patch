@@ -76,7 +76,7 @@ index c992d3dee5..ccac5b0954 100644
          let scale = CGFloat(image.width) / frame.width
          let x = min(max(0, Int(((point.x - frame.minX) * scale).rounded())), image.width - 1)
 diff --git a/clients/apple/Sources/HimawariChat/AnswerSelection.swift b/clients/apple/Sources/HimawariChat/AnswerSelection.swift
-index 67ee30ddf2..002ec95288 100644
+index 67ee30ddf2..61b1656aa5 100644
 --- a/clients/apple/Sources/HimawariChat/AnswerSelection.swift
 +++ b/clients/apple/Sources/HimawariChat/AnswerSelection.swift
 @@ -1,199 +1,143 @@
@@ -168,7 +168,7 @@ index 67ee30ddf2..002ec95288 100644
 -    private let targets: [Target]
 +    func caret(at offset: Int, scrolled: [Int: CGFloat] = [:]) -> CGRect? {
 +        func standing(_ x: CGFloat, in row: WordRow) -> CGRect {
-+            CGRect(x: x - row.shift(scrolled), y: row.top, width: 0, height: row.bottom - row.top)
++            CGRect(x: x - row.shift(scrolled), y: row.top, width: .zero, height: row.bottom - row.top)
 +        }
 +        if let row = rows.first(where: { NSLocationInRange(offset, $0.range) }) {
 +            return standing(row.lefts[offset - row.start], in: row)

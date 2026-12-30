@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - if: ${{ matrix.code == 'old' }}
-        run: git fetch origin main && git checkout origin/main -- clients/apple/Sources
+        run: git fetch origin main && git checkout "$(git merge-base origin/main HEAD)" -- clients/apple/Sources
       - if: ${{ matrix.code == 'sel' }}
         run: git apply clients/apple/scripts/sel.patch
       - if: ${{ matrix.on == 'phone' }}
@@ -81,7 +81,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - if: ${{ matrix.code == 'old' }}
-        run: git fetch origin main && git checkout origin/main -- clients/apple/Sources
+        run: git fetch origin main && git checkout "$(git merge-base origin/main HEAD)" -- clients/apple/Sources
       - if: ${{ matrix.code == 'sel' }}
         run: git apply clients/apple/scripts/sel.patch
       - if: ${{ matrix.code != 'sel' }}
