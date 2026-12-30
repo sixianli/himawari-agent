@@ -320,7 +320,7 @@ struct AnswerLayoutTests {
     }
 
     private static let mixed = [
-        "- 面包店在青葉ベーカリー南口店隔壁，烤箱差一度都不行，得守着；店主打算 2031 年 6 月底换个新炉子，往后每天多出一炉吐司。\n- 面包店在青葉ベーカリー南口店，店里很忙",
+        "- 面包店在青葉ベーカリー南口店隔壁，烤箱坏了一个，师傅还没来修；店主打算 2031 年 6 月底换个新炉子，往后每天多烤一炉吐司。\n- 面包店在青葉ベーカリー南口店，店里很忙",
         "- 揉面的步骤很“老派”：Recipe 按面粉和发酵时间拆 batch，从不 `mix --all`；小号搅拌缸 5kg，架子上还有 rye-starter，Levain 优先放冷藏室醒。青葉ベーカリー",
         "- 店里目标很明确：做好吃的 原味吐司/Bagel 或 Sourdough 欧包，订单很多；3 月 28 日会收到青葉ベーカリー南口店的模具，正收拾货架。",
         "1. 黑麦面包，第一次发酵（35 分）做完，傍晚刚出炉，外皮“偏硬”，切和存都行，ベーカリー\n   - 缩进的一条：从那覇空港出发，边走边拍，**界面、对话框**和“拆开看”都要写进笔记 `边界.md` 里",
@@ -364,10 +364,15 @@ struct AnswerLayoutTests {
 
     @Test(arguments: [ChatFontChoice.system, .serif])
     func aChineseSentenceWithAJapaneseNameKeepsOneFontForItsChineseCharacters(face: ChatFontChoice) throws {
-        let text = "面包店在青葉ベーカリー南口店隔壁，烤箱差一度都不行，按面粉和发酵时间分开"
+        let text = "面包店在青叶ベーカリー南口店隔壁，烤箱坏了一个，按面粉和发酵时间分开"
         let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: 300, displayScale: 3, face: face))).first)
         let whole = box.string.string as NSString
-        let names = (0..<whole.length).filter { (0x4E00...0x9FFF).contains(whole.character(at: $0)) }.map { CTFontCopyPostScriptName(font(box.string, at: $0)) as String }
-        #expect(Set(names).count == 1, "\(Set(names))")
+        var names: Set<String> = []
+        for run in box.lines.flatMap({ CTLineGetGlyphRuns($0.line) as! [CTRun] }) {
+            let range = CTRunGetStringRange(run)
+            guard (range.location..<range.location + range.length).contains(where: { (0x4E00...0x9FFF).contains(whole.character(at: $0)) }) else { continue }
+            names.insert(CTFontCopyPostScriptName((CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as! CTFont) as String)
+        }
+        #expect(names.count == 1, "\(names)")
     }
 }

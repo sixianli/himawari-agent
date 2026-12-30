@@ -536,7 +536,8 @@ enum AnswerLayoutEngine {
 
     private static func spans(of range: NSRange, in lines: [AnswerLine], string: NSAttributedString) -> [(range: NSRange, from: CGFloat, to: CGFloat, baseline: CGFloat)] {
         lines.compactMap { line in
-            let shared = NSIntersectionRange(range, line.range)
+            guard let last = AnswerFlow.lastVisible(in: line.range, of: string) else { return nil }
+            let shared = NSIntersectionRange(range, NSRange(location: line.range.location, length: last + 1 - line.range.location))
             guard shared.length > 0 else { return nil }
             let start = CTLineGetOffsetForStringIndex(line.line, shared.location, nil)
             let end = CTLineGetOffsetForStringIndex(line.line, NSMaxRange(shared), nil) - max(0, string.kern(at: NSMaxRange(shared) - 1))
