@@ -389,6 +389,7 @@ export interface PiModelBinding {
     readonly pricing: ModelInvocationPricing;
     readonly estimatedCostMicros: number;
   };
+  readonly answersAs?: string;
   readonly pricingOfAnswer?: (answeredBy: string) => ModelInvocationPricing | null;
   readonly resolveSecret?: () => Promise<string>;
 }

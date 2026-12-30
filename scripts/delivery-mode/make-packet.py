@@ -384,7 +384,8 @@ def interpret_discovery(facts, instance, label=None):
     }
 
 
-SPEECH_TARGET_KEYS = {'adapter', 'magpieModelRef', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
+SPEECH_TARGET_KEYS = {'adapter', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
+SPEECH_ROUTES = ({'magpieModelRef'}, {'baseUrl', 'secretRef'})
 SPEECH_ADAPTERS = ('dashscope-qwen-tts',)
 EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions', 'artifactSha256'}
 EMBEDDING_PROFILES = {
@@ -406,9 +407,11 @@ def speech_target(target):
     if target is None:
         return 'null'
     reference = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}')
-    if not isinstance(target, dict) or set(target) != SPEECH_TARGET_KEYS or target['adapter'] not in SPEECH_ADAPTERS:
+    if not isinstance(target, dict) or set(target) not in [SPEECH_TARGET_KEYS | route for route in SPEECH_ROUTES] or target['adapter'] not in SPEECH_ADAPTERS:
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
-    if not all(isinstance(target[key], str) and reference.fullmatch(target[key]) for key in ('magpieModelRef', 'model', 'voice')):
+    if not all(isinstance(target[key], str) and reference.fullmatch(target[key]) for key in {'magpieModelRef', 'secretRef', 'model', 'voice'} & set(target)):
+        refuse('PACKET_SPEECH_TARGET_INVALID', target)
+    if 'baseUrl' in target and (not isinstance(target['baseUrl'], str) or not re.fullmatch(r'https://[A-Za-z0-9.-]+(?::\d+)?(?:/[A-Za-z0-9._~/-]*)?', target['baseUrl'])):
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
     if not isinstance(target['provider'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', target['provider']) or not isinstance(target['languageType'], str) or not re.fullmatch(r'[A-Za-z]{2,32}', target['languageType']):
         refuse('PACKET_SPEECH_TARGET_INVALID', target)

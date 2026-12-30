@@ -717,6 +717,7 @@ describe("[ADR-0403] what a judgment costs", () => {
       });
       const ref = `magpie:${JUDGE}`;
       const availability = new ModelAvailability({
+        connection: "magpie",
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
         catalog: () => [{ ref, provider: "jev" }],
