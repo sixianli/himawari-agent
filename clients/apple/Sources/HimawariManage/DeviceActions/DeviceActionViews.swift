@@ -291,13 +291,13 @@ public struct ApprovalsView: View {
     let opening: HerOpening?
     let openThread: ((String) -> Void)?
     let close: () -> Void
-    @State private var segment = 0
-    @Environment(\.openBrowserLive) private var openBrowserLive
+    @State private var segment: Int
     @State private var opened: PendingApproval?
     @State private var passwordAsk: PasswordAsk?
     @State private var revealed: HerOpening?
 
-    public init(model: DeviceActionsModel, opening: HerOpening? = nil, openThread: ((String) -> Void)? = nil, close: @escaping () -> Void) {
+    public init(model: DeviceActionsModel, opening: HerOpening? = nil, startsHandled: Bool = false, openThread: ((String) -> Void)? = nil, close: @escaping () -> Void) {
+        _segment = State(initialValue: startsHandled ? 1 : 0)
         self.model = model
         self.opening = opening
         self.openThread = openThread
@@ -306,12 +306,7 @@ public struct ApprovalsView: View {
 
     public var body: some View {
         list
-            .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
-            .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
-                if let opened {
-                    ApprovalDetailView(model: model, approval: opened, openThread: openThread) { self.opened = nil }
-                }
-            }
+            .modifier(OpensWaitingAnswers(model: model, opened: $opened, passwordAsk: $passwordAsk, openThread: openThread))
         .task(id: opening) {
             let reading = model.readAgain()
             reveal(in: model.pending)
@@ -343,49 +338,16 @@ public struct ApprovalsView: View {
             }
             if segment == 0 {
                 readState(model.pendingPhase, empty: nothingWaiting ? "approval.empty" : nil)
-                ForEach(model.pending) { approval in
-                    if approval.display?.passwordAsk != nil {
-                        HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }, takeOver: {}) {
-                            Task { await model.respond(approval, approved: false) }
-                        }
-                    } else if let opening = BrowserLiveOpening(takingOver: approval) {
-                        HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: askPassword(approval, opening)) {
-                            takeOver(opening)
-                        } decline: {
-                            Task { await model.respond(approval, approved: false) }
-                        }
-                    } else if approval.hasThreeAnswers {
-                        ThreeAnswerCard(model: model, approval: approval)
-                    } else {
-                        ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
-                            Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
-                        }
-                    }
-                }
-                ForEach(model.waiting.agents) { agent in
-                    WaitingAgentCard(store: model.waiting, agent: agent)
-                }
-                ForEach(model.waiting.projects) { project in
-                    WaitingProjectCard(store: model.waiting, project: project)
-                }
+                WaitingAnswers(model: model, opened: $opened, passwordAsk: $passwordAsk, openThread: openThread)
             } else {
                 handled
             }
-            if !leftovers.isEmpty {
-                Section {
-                    ForEach(leftovers, id: \.self) { FailureNote($0) }
-                }
-            }
+            WaitingLeftovers(model: model)
         }
         .refreshable {
             await model.refresh()
             await model.loadHandled()
         }
-    }
-
-    private var leftovers: [String] {
-        let texts = [model.problem].compactMap { $0 } + model.noticesWithoutRequest() + model.waiting.noticesWithoutCard
-        return Set(texts).sorted()
     }
 
     private var nothingWaiting: Bool {
@@ -444,9 +406,41 @@ public struct ApprovalsView: View {
             }
         }
     }
+}
 
-    private func open(_ approval: PendingApproval) {
-        opened = approval
+struct WaitingAnswers: View {
+    let model: DeviceActionsModel
+    @Binding var opened: PendingApproval?
+    @Binding var passwordAsk: PasswordAsk?
+    let openThread: ((String) -> Void)?
+    @Environment(\.openBrowserLive) private var openBrowserLive
+
+    var body: some View {
+        ForEach(model.pending) { approval in
+            if approval.display?.passwordAsk != nil {
+                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }, takeOver: {}) {
+                    Task { await model.respond(approval, approved: false) }
+                }
+            } else if let opening = BrowserLiveOpening(takingOver: approval) {
+                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: askPassword(approval, opening)) {
+                    takeOver(opening)
+                } decline: {
+                    Task { await model.respond(approval, approved: false) }
+                }
+            } else if approval.hasThreeAnswers {
+                ThreeAnswerCard(model: model, approval: approval)
+            } else {
+                ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { opened = approval }) { approved, allowFor in
+                    Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                }
+            }
+        }
+        ForEach(model.waiting.agents) { agent in
+            WaitingAgentCard(store: model.waiting, agent: agent)
+        }
+        ForEach(model.waiting.projects) { project in
+            WaitingProjectCard(store: model.waiting, project: project)
+        }
     }
 
     private func takeOver(_ opening: BrowserLiveOpening) {
@@ -456,6 +450,40 @@ public struct ApprovalsView: View {
     private func askPassword(_ approval: PendingApproval, _ opening: BrowserLiveOpening) -> (() -> Void)? {
         guard approval.display?.handOver?.signIn != nil else { return nil }
         return { passwordAsk = PasswordAsk(approval: approval) { takeOver(opening) } }
+    }
+}
+
+struct WaitingLeftovers: View {
+    let model: DeviceActionsModel
+
+    var body: some View {
+        if !leftovers.isEmpty {
+            Section {
+                ForEach(leftovers, id: \.self) { FailureNote($0) }
+            }
+        }
+    }
+
+    private var leftovers: [String] {
+        let texts = [model.problem].compactMap { $0 } + model.noticesWithoutRequest() + model.waiting.noticesWithoutCard
+        return Set(texts).sorted()
+    }
+}
+
+struct OpensWaitingAnswers: ViewModifier {
+    let model: DeviceActionsModel?
+    @Binding var opened: PendingApproval?
+    @Binding var passwordAsk: PasswordAsk?
+    let openThread: ((String) -> Void)?
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
+            .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
+                if let model, let opened {
+                    ApprovalDetailView(model: model, approval: opened, openThread: openThread) { self.opened = nil }
+                }
+            }
     }
 }
 

@@ -7,11 +7,31 @@ extension M {
     static var timersEmptyDetail: String { text("在主对话里说“明早 8 点提醒我…”就能设", ja: "メインの会話で「明日の朝 8 時に知らせて…」と言えば設定できます", en: "Say “Remind me at 8 tomorrow…” in the main chat to set one") }
     static var timersLoadFailed: String { text("读不到定时提醒", ja: "リマインダーを読み込めません", en: "Couldn't Load Reminders") }
 
+    static var timersTimed: String { text("到点的", ja: "時間が決まっているもの", en: "At a Set Time") }
+
     static func timerStage(_ stage: TimerGroup.Stage) -> String {
         switch stage {
         case .next: text("接下来", ja: "これから", en: "Coming Up")
         case .waiting: text("等条件满足", ja: "条件を待っている", en: "Waiting for a Condition")
         case .paused: text("暂停了", ja: "一時停止中", en: "Paused")
+        }
+    }
+
+    static func timerHappens(_ timer: OwnerTimer) -> String {
+        let what = switch timer.kind {
+        case .reminder: text("提醒你", ja: "お知らせします", en: "Reminds you")
+        case .followUp: text("Himawari 接着办", ja: "Himawari が続きをします", en: "Himawari picks it up again")
+        case .recurring, .condition: text("Himawari 去办", ja: "Himawari がします", en: "Himawari does it")
+        }
+        return [what, timer.repeats.flatMap(timerRepeats)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func timerRepeats(_ repeats: OwnerTimer.Repeats) -> String? {
+        switch repeats {
+        case .day: text("每天", ja: "毎日", en: "Every day")
+        case .year: text("每年", ja: "毎年", en: "Every year")
+        case let .minutes(minutes): text("每隔 \(minutes) 分钟", ja: "\(minutes) 分ごと", en: "Every \(minutes) min")
+        case .other: nil
         }
     }
 

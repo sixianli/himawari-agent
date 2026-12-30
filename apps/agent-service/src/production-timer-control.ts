@@ -84,13 +84,14 @@ export class ProductionTimerControl {
       rows.push({
         timerId: reminder.reminderId,
         kind: "reminder",
-        title: null,
+        title: reminder.title,
         task: clip(reminder.text, TASK_LIMIT) || "-",
         ownerWords: null,
         schedule:
           reminder.repeat === "yearly"
             ? renderPrompt(TIMER_SCHEDULE_YEARLY, { at })
             : renderPrompt(TIMER_SCHEDULE_ONCE, { at }),
+        repeats: reminder.repeat === "yearly" ? { every: "year", minutes: null } : null,
         createdBy: stored.createdBy,
         status: "active",
         nextAt: reminder.remindAt,
@@ -121,27 +122,30 @@ export class ProductionTimerControl {
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
         timers: [
-          ...views.map(({ timer, title, task, ownerWords, lastResult, schedule, spentMicros }) => ({
-            timerId: timer.id,
-            kind: timer.schedule["kind"] === "one_shot" ? "follow_up" : "recurring",
-            title,
-            task: clip(task, TASK_LIMIT) || "-",
-            ownerWords: ownerWords ? clip(ownerWords, TASK_LIMIT) : null,
-            schedule,
-            createdBy: timer.createdBy,
-            status: timer.status,
-            nextAt: timer.status === "active" || timer.status === "paused" ? timer.nextAt : null,
-            lastAt: timer.lastScheduledAt,
-            runCount: timer.runCount,
-            spentMicros,
-            runBudgetMicros: timer.runBudgetMicros,
-            lastResult: lastResult
-              ? { text: clip(lastResult.text, RESULT_LIMIT) || "-", at: lastResult.at }
-              : null,
-            createdAt: timer.createdAt,
-            condition: null,
-            checkEveryMinutes: null,
-          })),
+          ...views.map(
+            ({ timer, title, task, ownerWords, lastResult, schedule, repeats, spentMicros }) => ({
+              timerId: timer.id,
+              kind: timer.schedule["kind"] === "one_shot" ? "follow_up" : "recurring",
+              title,
+              task: clip(task, TASK_LIMIT) || "-",
+              ownerWords: ownerWords ? clip(ownerWords, TASK_LIMIT) : null,
+              schedule,
+              repeats,
+              createdBy: timer.createdBy,
+              status: timer.status,
+              nextAt: timer.status === "active" || timer.status === "paused" ? timer.nextAt : null,
+              lastAt: timer.lastScheduledAt,
+              runCount: timer.runCount,
+              spentMicros,
+              runBudgetMicros: timer.runBudgetMicros,
+              lastResult: lastResult
+                ? { text: clip(lastResult.text, RESULT_LIMIT) || "-", at: lastResult.at }
+                : null,
+              createdAt: timer.createdAt,
+              condition: null,
+              checkEveryMinutes: null,
+            }),
+          ),
           ...conditions.map(({ task, condition, action, ownerWords, lastMet, timer }) => {
             const interval = timer?.schedule["intervalMs"];
             const status = CONDITION_STATUS[task.status];
@@ -152,6 +156,7 @@ export class ProductionTimerControl {
               task: clip(action, TASK_LIMIT) || "-",
               ownerWords: ownerWords ? clip(ownerWords, TASK_LIMIT) : null,
               schedule: "-",
+              repeats: null,
               createdBy: task.createdBy,
               status,
               nextAt: status === "active" && timer?.status === "active" ? timer.nextAt : null,

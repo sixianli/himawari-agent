@@ -217,6 +217,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
           truncated: false,
         });
       });
+      child.stdin.on("error", () => {});
       child.stdin.end(stdin);
     });
   }

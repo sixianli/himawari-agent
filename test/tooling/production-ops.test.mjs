@@ -263,7 +263,7 @@ function runAsync(action, directory, extra, input = "") {
         ...extra,
       },
     });
-    child.stdin.on("error", () => undefined);
+    child.stdin.on("error", () => {});
     child.stdin.end(input);
     let stdout = "";
     let stderr = "";

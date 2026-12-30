@@ -101,7 +101,9 @@ import Testing
 
     @Test func theSidebarFollowsTheThreeQuestionsAndKeepsTheOperatingPageLast() {
         #expect(HerSection.allCases == [.approvals, .timers, .tasks, .doneActions, .owed, .soul, .memory, .skills, .files, .projects, .mailbox, .phone, .developer])
-        #expect(HerSection.allCases.compactMap(\.entry) == HerEntry.allCases.filter { entry in HerSection.allCases.contains { $0.entry == entry } })
+        let entries = HerSection.allCases.compactMap(\.entry)
+        let afterTheJobs = Array(entries.drop { $0.group == .matters })
+        #expect(afterTheJobs == HerEntry.allCases.filter { $0.group != .matters && entries.contains($0) })
     }
 
     @Test func theChatOpensOneSkillAndLeavingForgetsIt() throws {

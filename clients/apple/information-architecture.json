@@ -91,7 +91,7 @@
     {
       "id": "matters",
       "question": "now",
-      "why": "任务页，聊天页右上角的“任务”按钮进。每天看的“事”：要你点头的、正在做的、接下来的、做完的。它们和“Himawari 是谁”回答的不是一个问题，所以有自己的门（ADR 0419）"
+      "why": "任务页，聊天输入框左边的“任务”按钮进，按钮上写着几件在等你、几件在做。每天看的“事”：要你点头的、正在做的、接下来的、今天办完的。它们和“Himawari 是谁”回答的不是一个问题，所以有自己的门（ADR 0419、ADR 0434 决定 4）"
     },
     {
       "id": "own",
@@ -126,52 +126,33 @@
   ],
   "entries": [
     {
-      "id": "timers",
+      "id": "ahead",
       "group": "matters",
       "question": "now",
       "goal": "G13",
-      "why": "定时提醒是以后要做的事，和正在做的排在同一页：任务页直接列今天和明天的，全部的点一行进去；ChatGPT 把定时任务单独放在“任务”页，不当设置",
-      "benchmark": ["https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"],
-      "mac": {
-        "place": "sidebar"
-      }
-    },
-    {
-      "id": "tasks",
-      "group": "matters",
-      "question": "now",
-      "goal": "G11",
-      "why": "交代过的每一件事按天列出，接在“今天做完的”下面；对话里只有右上角一个门，不在每条回答下放入口（Andy 2026-12-28 同意，ADR 0419）",
+      "why": "还没办的都在这里：到点的、等条件的、暂停的、还差本事办不到的。任务页“接下来”只列今天和明天的，标题右边“全部”点进来，和 Things 把日程上的事按天列在“计划”里一样（Andy 2026-12-31 同意，ADR 0434 决定 3）；还差本事的（G18）原来自成一行，也是还没办的事，并进来少一个只当门的行",
       "benchmark": [
-        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt",
-        "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
+        "https://culturedcode.com/things/support/articles/4001304/",
+        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"
       ],
       "mac": {
-        "place": "sidebar"
+        "place": "sidebar",
+        "sections": ["timers", "owed"]
       }
     },
     {
-      "id": "doneActions",
+      "id": "past",
       "group": "matters",
       "question": "now",
       "goal": "G14",
-      "why": "改过、发过、删过什么，是已经做完的事，放任务页最后，能撤的在里面撤；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
-      "benchmark": ["https://support.google.com/mail/answer/2819488"],
-      "mac": {
-        "place": "sidebar"
-      }
-    },
-    {
-      "id": "owed",
-      "group": "matters",
-      "question": "now",
-      "goal": "G18",
-      "why": "欠着的事和“做过的事”是同一件事的两面：一个是替我办成的，一个是还差本事没办成的，所以放在它下面，有才显示（Andy 2026-12-22 同意原型，ADR 0377；2026-12-28 同意挪到任务页，ADR 0419 决定 3）；在等工具恢复的事也在这一页（ADR 0400 决定 6，Andy 2026-12-24 同意原型）；页里按差什么分组、要过次数多的排前面，和 Intercom 把没解决的对话按影响大小排先后一样",
+      "why": "办过的都在这里，分两栏：交代的事（G11）、改动（能撤的在里面撤）。任务页“今天办完的”只列当天的，标题右边“以前的”点进来（Andy 2026-12-31 同意，ADR 0434 决定 3）；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
       "benchmark": [
-        "https://www.intercom.com/help/en/articles/11394959-use-ai-powered-content-recommendations-to-improve-fin"
+        "https://support.google.com/mail/answer/2819488",
+        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"
       ],
       "mac": {
-        "place": "sidebar"
+        "place": "sidebar",
+        "sections": ["tasks", "doneActions"]
       }
     },
     {

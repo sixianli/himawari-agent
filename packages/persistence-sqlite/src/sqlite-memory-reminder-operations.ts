@@ -7,7 +7,7 @@ import { supportedTimeZone } from "./sqlite-time-zone.ts";
 const reminderSelect = `SELECT r.id, r.owner_id AS ownerId, r.agent_id AS agentId,
   r.memory_id AS memoryId, r.due_at AS dueAt, r.remind_at AS remindAt, r.repeat, r.status,
   r.dismissed_at AS dismissedAt, r.created_at AS createdAt, r.updated_at AS updatedAt,
-  r.created_by AS createdBy, r.floating, r.time_zone AS timeZone
+  r.title, r.created_by AS createdBy, r.floating, r.time_zone AS timeZone
   FROM memory_reminders r`;
 
 type ReminderRow = Omit<MemoryReminder, "floating"> & { readonly floating: number };
@@ -123,12 +123,12 @@ export class SqliteMemoryReminderOperations {
       .prepare(
         `INSERT INTO memory_reminders (
           id, owner_id, agent_id, memory_id, due_at, remind_at, repeat, status, dismissed_at,
-          created_at, updated_at, created_by, floating, time_zone
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', NULL, ?, ?, ?, ?, ?)
+          created_at, updated_at, created_by, floating, time_zone, title
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', NULL, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (memory_id) DO UPDATE SET due_at = excluded.due_at,
           remind_at = excluded.remind_at, repeat = excluded.repeat, status = 'scheduled',
           dismissed_at = NULL, updated_at = excluded.updated_at,
-          floating = excluded.floating, time_zone = excluded.time_zone`,
+          floating = excluded.floating, time_zone = excluded.time_zone, title = excluded.title`,
       )
       .run(
         reminder.id,
@@ -143,6 +143,7 @@ export class SqliteMemoryReminderOperations {
         reminder.createdBy,
         reminder.floating ? 1 : 0,
         reminder.timeZone,
+        reminder.title,
       );
   }
 

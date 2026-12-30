@@ -271,7 +271,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         ? {
             kind: "tool",
             name: "reminder_create",
-            arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
+            arguments: { title: "给房东打电话", text: "给房东打电话", due: "2026-12-05 09:00" },
           }
         : { kind: "text", text: "已设好明天 9 点的提醒。" },
     );
@@ -380,7 +380,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
       ["memory_open", { number: 1 }],
       ["memory_update", { number: 1, text: "用户住在板桥区大山", quote: "搬到大山了" }],
       ["memory_open", { number: 1 }],
-      ["reminder_create", { text: "交房租", due: "2026-12-05T09:00" }],
+      ["reminder_create", { title: "交房租", text: "交房租", due: "2026-12-05T09:00" }],
       ["reminder_list", {}],
       ["plan_item_create", { subject: "查邮件", description: "查邮件", active_form: "在查邮件" }],
       ["plan_item_list", {}],
@@ -459,7 +459,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         ? {
             kind: "tool",
             name: "reminder_create",
-            arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
+            arguments: { title: "给房东打电话", text: "给房东打电话", due: "2026-12-05 09:00" },
           }
         : { kind: "text", text: "已设好。" },
     );
@@ -486,7 +486,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
           ? {
               kind: "tool",
               name: "reminder_create",
-              arguments: { text: "给房东打电话", due: "2026-12-05 09:00" },
+              arguments: { title: "给房东打电话", text: "给房东打电话", due: "2026-12-05 09:00" },
             }
           : { kind: "text", text: "已设好。" },
     );
