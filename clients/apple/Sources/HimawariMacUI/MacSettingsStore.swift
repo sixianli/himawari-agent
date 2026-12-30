@@ -56,9 +56,10 @@ final class MacSettingsStore {
         self.file = file
         self.keeper = keeper
         let kept = file.flatMap { try? Data(contentsOf: $0) }
-        settings = kept.flatMap { try? JSONDecoder().decode(MacAccessSettings.self, from: $0) } ?? MacAccessSettings()
+        let saved = kept.flatMap { try? JSONDecoder().decode(MacAccessSettings.self, from: $0) } ?? MacAccessSettings()
+        settings = saved
         let chosenBefore = kept.flatMap { try? JSONDecoder().decode(FoldersKeptInSettings.self, from: $0) }?.folders ?? []
-        messagesSwitch = MessagesSwitch(settings.seesMessages)
+        messagesSwitch = MessagesSwitch(saved.seesMessages)
         accessibilityAllowed = AXIsProcessTrusted()
         Task {
             if chosenBefore.isEmpty { await loadFolders() } else { await bringOver(chosenBefore) }
