@@ -6,6 +6,7 @@ import {
   type DurableMemoryService,
   type DurableMemoryServiceOptions,
   isModelVisible,
+  type MemoryCandidate,
   type MemoryPort,
   type MemoryProjectionJob,
   type MemorySearchRequest,
@@ -19,6 +20,7 @@ import {
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ProductMemoryRecord,
+  type RecallPickAheadOptions,
 } from "@himawari-agent/application";
 import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
@@ -98,6 +100,7 @@ export function createProductionRunMemory(options: {
   readonly now: () => string;
   readonly diagnostic?: (event: Readonly<Record<string, string>>) => void;
 }): Pick<MemoryPort, "search"> & {
+  searchOutsideRun: RecallPickAheadOptions["searchMemories"];
   project: NonNullable<DurableMemoryServiceOptions["project"]>;
   embedWithin: <T>(context: RunEmbeddingContext, operation: () => Promise<T>) => Promise<T>;
   embedForMailCheck: <T>(context: MailEmbeddingContext, operation: () => Promise<T>) => Promise<T>;
@@ -465,7 +468,47 @@ export function createProductionRunMemory(options: {
       mailScope.getStore()?.signal.aborted === true ||
       (typeof error === "object" && error !== null && leaseLost.has(error)),
   );
+  const searchMemories = (request: Omit<MemorySearchRequest, "queryTerms">) =>
+    options.memory.search({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      queryRef: request.queryRef,
+      ...(request.queryText === undefined ? {} : { queryText: request.queryText }),
+      policy: {
+        limit: request.limit,
+        allowedClassifications: modelVisibleClassifications(),
+      },
+      ...(request.among ? { among: request.among } : {}),
+      ...(request.anySimilarity === true ? { anySimilarity: true, recordUse: false } : {}),
+    });
+  const candidatesOf = (
+    found: Awaited<ReturnType<typeof searchMemories>>,
+  ): readonly MemoryCandidate[] =>
+    found.map(({ memory, score }) => ({
+      id: memory.id,
+      ownerId: memory.ownerId,
+      agentId: memory.agentId,
+      contentRef: memory.contentRef,
+      sourceRef: memory.sourceRefs.find((ref) => !isExternalContentSourceRef(ref)) ?? memory.id,
+      searchTerms: [],
+      dataClassification: memory.dataClassification,
+      updatedAt: memory.updatedAt,
+      dates: memoryDatesOf(memory),
+      score,
+    }));
   return {
+    searchOutsideRun: ({ signal, deadlineAt, dataClassification, ...request }) =>
+      mailScope.run({ signal, deadlineAt, dataClassification, costMicros: 0 }, async () =>
+        candidatesOf(
+          await searchMemories({
+            ...request,
+            ownerId: options.configuration.ownerId,
+            agentId: options.configuration.agentId,
+            queryRef: "",
+            anySimilarity: true,
+          }),
+        ),
+      ),
     project: (job, memory, operation) => projectionScope.run({ job, memory }, operation),
     embedForMailCheck: (context, operation) => mailScope.run(context, operation),
     embedForMaintenance: (context, operation) => maintenanceScope.run(context, operation),
@@ -503,31 +546,9 @@ export function createProductionRunMemory(options: {
       if (request.runId && request.anySimilarity !== true)
         automaticEmbeddingMs.delete(request.runId);
       return scope.run(request, async () => {
-        const found = await options.memory.search({
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          queryRef: request.queryRef,
-          ...(request.queryText === undefined ? {} : { queryText: request.queryText }),
-          policy: {
-            limit: request.limit,
-            allowedClassifications: modelVisibleClassifications(),
-          },
-          ...(request.among ? { among: request.among } : {}),
-          ...(request.anySimilarity === true ? { anySimilarity: true, recordUse: false } : {}),
-        });
+        const found = await searchMemories(request);
         if (skippedSearches.has(request) && !embeddedSearches.has(request)) return [];
-        return found.map(({ memory, score }) => ({
-          id: memory.id,
-          ownerId: memory.ownerId,
-          agentId: memory.agentId,
-          contentRef: memory.contentRef,
-          sourceRef: memory.sourceRefs.find((ref) => !isExternalContentSourceRef(ref)) ?? memory.id,
-          searchTerms: [],
-          dataClassification: memory.dataClassification,
-          updatedAt: memory.updatedAt,
-          dates: memoryDatesOf(memory),
-          score,
-        }));
+        return candidatesOf(found);
       });
     },
   };

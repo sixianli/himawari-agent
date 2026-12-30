@@ -252,7 +252,12 @@ struct AnswerLayoutTests {
         let layout = AnswerLayoutEngine.make("开头\n# 一级\n文\n## 二级\n文\n### 三级\n文", streaming: false, style: style)
         let all = boxes(layout)
         let headings = all.filter(\.header)
-        #expect(headings.map(\.lineHeight).map { ($0 * 10).rounded() / 10 } == [28, 25.2, 22.4])
+        let sizes = [size + DesignTokens.Chat.answerTitleStep, size + DesignTokens.Chat.answerSectionStep, size]
+        #expect(sizes == sizes.sorted(by: >) && Set(sizes).count == sizes.count)
+        #expect(headings.count == sizes.count)
+        for (heading, size) in zip(headings, sizes) {
+            #expect(abs(heading.lineHeight - size * DesignTokens.Chat.answerHeadingLine) < 0.05)
+        }
         for (index, box) in all.enumerated().dropFirst() {
             let gap = box.frame.minY - all[index - 1].frame.maxY
             #expect(abs(gap - (box.header ? DesignTokens.Chat.answerHeadingTop : DesignTokens.Chat.answerHeadingBottom)) < 0.01)

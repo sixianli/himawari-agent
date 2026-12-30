@@ -209,6 +209,7 @@ describe("[ADR-0369] 试跑", () => {
       protector,
       clock,
       delivery: new ProductionInboxDelivery({
+        changes: repository.storedChanges(),
         ...scope,
         mainThread,
         threads,
@@ -220,7 +221,7 @@ describe("[ADR-0369] 试跑", () => {
         payloads,
         protector,
         clock,
-        pollMs: 5,
+        lookAnywayMs: 5,
         subthreads,
         searchTexts: new Map(),
         wakeRuns: () => undefined,

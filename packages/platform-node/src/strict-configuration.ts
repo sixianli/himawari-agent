@@ -565,73 +565,41 @@ function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfigu
   });
 }
 
+function parsePlanWindowsLimit(
+  value: unknown,
+  field: string,
+): NonNullable<VoiceCallConfiguration["fastWhilePlanLasts"]> {
+  const { windows, ...limit } = record(value, field);
+  if (
+    !Array.isArray(windows) ||
+    windows.length === 0 ||
+    windows.length > 8 ||
+    new Set(windows).size !== windows.length
+  )
+    throw invalid(`${field}.windows`, "must list one to eight different plan windows");
+  return Object.freeze({
+    ...parseJudgmentPlanLimit(limit, field),
+    windows: Object.freeze(windows.map((name) => string(name, `${field}.windows`))),
+  });
+}
+
 function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const field = "configuration.voiceCall";
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "host",
-      "session",
-      "talkModelRef",
-      "view",
-      "monthlyCreditMicros",
-      "frontWaitSeconds",
-      "quietSeconds",
-    ],
-    field,
-  );
-  const host = record(input["host"], `${field}.host`);
-  rejectUnknown(
-    host,
-    ["app", "classNames", "preferFirstSeconds", "startupSeconds", "method", "secretRef"],
-    `${field}.host`,
-  );
-  const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
-  if (classNames.length === 0)
-    throw invalid(`${field}.host.classNames`, "must name at least one graphics card");
-  const session = record(input["session"], `${field}.session`);
-  rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
-  const promptLanguage = session["promptLanguage"];
-  if (promptLanguage !== "zh" && promptLanguage !== "en")
-    throw invalid(`${field}.session.promptLanguage`, "must be zh or en");
-  const decode = record(session["decode"], `${field}.session.decode`);
-  for (const [name, setting] of Object.entries(decode))
-    if (!/^[a-z][a-z_]{0,63}$/u.test(name) || !Number.isFinite(setting))
-      throw invalid(`${field}.session.decode.${name}`, "must be a named number");
+  rejectUnknown(input, ["view", "quietSeconds", "fastWhilePlanLasts"], field);
   return Object.freeze({
-    host: Object.freeze({
-      app: safeReference(host["app"], `${field}.host.app`),
-      classNames,
-      preferFirstSeconds: integer(
-        host["preferFirstSeconds"],
-        `${field}.host.preferFirstSeconds`,
-        0,
-        60,
-      ),
-      startupSeconds: integer(host["startupSeconds"], `${field}.host.startupSeconds`, 60, 3600),
-      method: safeReference(host["method"], `${field}.host.method`),
-      secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
-    }),
-    session: Object.freeze({
-      voice: safeReference(session["voice"], `${field}.session.voice`),
-      promptLanguage,
-      decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
-    }),
-    ...(input["talkModelRef"] === undefined
-      ? {}
-      : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
     ...(input["view"] === undefined
       ? {}
       : { view: parseVoiceCallView(input["view"], `${field}.view`) }),
-    monthlyCreditMicros: integer(
-      input["monthlyCreditMicros"],
-      `${field}.monthlyCreditMicros`,
-      1,
-      1_000_000_000,
-    ),
-    frontWaitSeconds: integer(input["frontWaitSeconds"], `${field}.frontWaitSeconds`, 10, 1800),
     quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
+    ...(input["fastWhilePlanLasts"] === undefined
+      ? {}
+      : {
+          fastWhilePlanLasts: parsePlanWindowsLimit(
+            input["fastWhilePlanLasts"],
+            `${field}.fastWhilePlanLasts`,
+          ),
+        }),
   });
 }
 
@@ -1131,7 +1099,11 @@ function parsePhoneLine(value: unknown, field: string): PhoneConfiguration["line
 
 function parsePhoneFront(value: unknown, field: string): PhoneConfiguration["front"] {
   const input = record(value, field);
-  rejectUnknown(input, ["app", "className", "method", "waitSeconds", "machines"], field);
+  rejectUnknown(
+    input,
+    ["app", "className", "method", "secretRef", "monthlyCreditMicros", "waitSeconds", "machines"],
+    field,
+  );
   const { machines } = input;
   if (!Array.isArray(machines) || machines.length === 0)
     throw invalid(`${field}.machines`, "must name at least one machine");
@@ -1139,6 +1111,13 @@ function parsePhoneFront(value: unknown, field: string): PhoneConfiguration["fro
     app: safeReference(input["app"], `${field}.app`),
     className: safeReference(input["className"], `${field}.className`),
     method: safeReference(input["method"], `${field}.method`),
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    monthlyCreditMicros: integer(
+      input["monthlyCreditMicros"],
+      `${field}.monthlyCreditMicros`,
+      0,
+      1_000_000_000,
+    ),
     waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 10, 3600),
     machines: Object.freeze(
       machines.map((machine, index) => {
@@ -2205,19 +2184,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
       throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
   }
-  if (voiceCall) {
-    assertIdentitySecretReference(
-      secretReferences,
-      voiceCall.host.secretRef,
-      VOICE_FRONT_SECRET_PURPOSE,
-      "configuration.voiceCall.host.secretRef",
-    );
-    if (!runPolicy?.judgments?.voiceTurn)
-      throw invalid(
-        "configuration.voiceCall",
-        "requires configuration.runPolicy.judgments.voiceTurn, which decides what a call hands over",
-      );
-  }
   const phone = runPolicy?.phone;
   if (phone) {
     assertIdentitySecretReference(
@@ -2226,11 +2192,12 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       PHONE_LINE_SECRET_PURPOSE,
       "configuration.runPolicy.phone.line.secretRef",
     );
-    if (!voiceCall)
-      throw invalid(
-        "configuration.runPolicy.phone",
-        "requires configuration.voiceCall, whose account and monthly credit phone calls share",
-      );
+    assertIdentitySecretReference(
+      secretReferences,
+      phone.front.secretRef,
+      VOICE_FRONT_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.front.secretRef",
+    );
     for (const kind of PHONE_JUDGMENT_KINDS)
       if (!runPolicy?.judgments?.[kind])
         throw invalid(

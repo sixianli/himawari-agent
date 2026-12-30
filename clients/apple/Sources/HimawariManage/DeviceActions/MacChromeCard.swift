@@ -36,7 +36,6 @@ struct MacChromeActions: View {
     let approval: PendingApproval
     let macChrome: PendingApproval.MacChrome
     var answered: () -> Void = {}
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 10) {
@@ -47,7 +46,7 @@ struct MacChromeActions: View {
             .controlSize(.large)
             .buttonSizing(.flexible)
             .accessibilityIdentifier("macChrome.confirm")
-            second
+            MacChromeOtherWay(model: model, approval: approval, macChrome: macChrome, answered: answered)
                 .buttonStyle(.glass)
                 .controlSize(.large)
                 .buttonSizing(.flexible)
@@ -62,8 +61,21 @@ struct MacChromeActions: View {
         .disabled(model.busy.contains(approval.id))
     }
 
-    @ViewBuilder
-    private var second: some View {
+    private func answer(_ send: @escaping @MainActor () async -> Bool) {
+        Task {
+            if await send() { answered() }
+        }
+    }
+}
+
+struct MacChromeOtherWay: View {
+    let model: DeviceActionsModel
+    let approval: PendingApproval
+    let macChrome: PendingApproval.MacChrome
+    var answered: () -> Void = {}
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
         if macChrome.isAway {
             if let page = macChrome.page {
                 Button(L.text("macChrome.openMyself")) {

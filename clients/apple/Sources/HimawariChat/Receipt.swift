@@ -2,7 +2,7 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct ShownReceipt: Identifiable {
+struct ShownReceipt: Identifiable, Equatable {
     let id: String
 }
 
@@ -44,15 +44,26 @@ struct ReceiptSheet: View {
 
     var body: some View {
         NavigationStack {
-            GroupedPage(L.text("receipt.title")) {
-                if let receipt = store.receipts(in: threadId)[messageId] {
-                    Section { facts(receipt) }
+            ReceiptPage(store: store, threadId: threadId, messageId: messageId, close: close)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        SystemCloseButton(action: close)
+                    }
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    SystemCloseButton(action: close)
-                }
+        }
+    }
+}
+
+struct ReceiptPage: View {
+    let store: ChatStore
+    let threadId: String
+    let messageId: String
+    let close: () -> Void
+
+    var body: some View {
+        GroupedPage(L.text("receipt.title")) {
+            if let receipt = store.receipts(in: threadId)[messageId] {
+                Section { facts(receipt) }
             }
         }
         .task(id: store.receipts(in: threadId)[messageId]?.jobRunId) {

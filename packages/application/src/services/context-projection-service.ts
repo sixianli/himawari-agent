@@ -3,6 +3,7 @@ import { isDataClassification, storedClassification } from "@himawari-agent/doma
 import {
   BACKGROUND_JOB_FAILED,
   BACKGROUND_JOB_RESULT,
+  BACKGROUND_JOB_STEP_RESULT,
   BACKGROUND_JOB_WAITING,
   BACKGROUND_JOB_WITHOUT_QUESTION,
   BACKGROUND_JOB_WORKING,
@@ -22,6 +23,7 @@ import {
   type ProductContextQuestion,
   type ProductContextRunState,
   type ProductContextSetAside,
+  type StepLeftOpen,
 } from "../ports/context-projection.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
@@ -60,8 +62,13 @@ import {
 import type { RecallOnItsWay } from "./recall-on-its-way.js";
 import type { RunEnding } from "./run-ending-words.js";
 import { ownerMessageIdsIn } from "./run-execution-input-service.js";
-import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
+import {
+  isConversationHead,
+  isRuntimeHistoryReference,
+  RuntimeHistoryService,
+} from "./runtime-history-service.js";
 import { splitSoul } from "./soul-section.js";
+import { resultsOf, stepsWithoutResult } from "./steps-without-result.js";
 
 const CURRENT_TASK_POLICY = CHAT_TASK_BOUNDARY.text;
 
@@ -101,6 +108,9 @@ export interface ContextProjectionServiceDependencies {
   readonly skills?: NamedSkillPort;
   readonly recallOnItsWay?: RecallOnItsWay;
 }
+
+const GAVE_UP: ReadonlySet<ProductContextRunState["status"]> = new Set(["cancelled", "failed"]);
+const STEP_RESULT_LIMIT = 8_000;
 
 export class ContextProjectionService implements RuntimeProjectionPort {
   readonly #dependencies: ContextProjectionServiceDependencies;
@@ -153,7 +163,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
       .filter((text) => text.length > 0)
       .join("\n\n");
-    const recallArrived = recall?.arrived === true;
+    const recallArrived = recall?.arrived === true && input.askedAhead !== true;
     const contextBlocks = [
       ...history.systemBlocks,
       ...given,
@@ -182,6 +192,9 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       ],
       ...(chosen.from?.runState.status === "cancelled"
         ? { interruptedRunId: chosen.from.runState.runId }
+        : {}),
+      ...(chosen.from && !GAVE_UP.has(chosen.from.runState.status)
+        ? { stepsGoOnAside: true as const }
         : {}),
       ...(chosen.recovery ? { historyRecovery: chosen.recovery } : {}),
       history: Object.freeze(history.messages),
@@ -511,7 +524,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
               type: "text",
               text: renderPrompt(BACKGROUND_JOB_RESULT, {
                 question: await this.askedBefore(input, item.late.question),
-                result: content,
+                result: `${content}${await this.stepResult(item.late.step)}`,
               }),
             },
           ]),
@@ -545,6 +558,27 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       }
     }
     return { messages: projected, systemBlocks };
+  }
+
+  private async stepResult(step: StepLeftOpen | undefined): Promise<string> {
+    if (!step || !isConversationHead(step.leftAt) || !isConversationHead(step.doneAt)) return "";
+    const ceiling = modelVisibleCeiling();
+    if (
+      [step.leftAt, step.doneAt].some(
+        ({ dataClassification }) =>
+          classificationRank(dataClassification) > classificationRank(ceiling),
+      )
+    )
+      return "";
+    const [left, done] = await Promise.all([
+      this.#history.load(step.leftAt, ceiling),
+      this.#history.load(step.doneAt, ceiling),
+    ]);
+    const found = resultsOf(stepsWithoutResult(left.messages), done.messages).join("\n");
+    if (found === "") return "";
+    return renderPrompt(BACKGROUND_JOB_STEP_RESULT, {
+      result: JSON.stringify(found.slice(0, STEP_RESULT_LIMIT)),
+    });
   }
 
   private async readContextBlocks(

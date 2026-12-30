@@ -159,9 +159,9 @@ struct MemoryBatchDestination: View {
 
     var body: some View {
         if let batchId = batchIds.first, store.fileBatch(batchId) != nil {
-            MemoryFilePage(store: store, batchId: batchId)
+            MemoryFilePage(store: store, batchId: batchId, openMemory: openMemory)
         } else if let batchId = batchIds.first, store.recheck(batchId) != nil {
-            MemoryRecheckPage(store: store, batchId: batchId)
+            MemoryRecheckPage(store: store, batchId: batchId, openMemory: openMemory)
         } else {
             MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory, back: back)
         }
@@ -282,6 +282,7 @@ struct MemoryRow: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
     }
 }
 

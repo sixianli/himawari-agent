@@ -1911,6 +1911,7 @@ function backgroundRuns(
     clock,
   });
   const delivery = new ProductionInboxDelivery({
+    changes: h.repository.storedChanges(),
     ownerId,
     agentId,
     mainThread,

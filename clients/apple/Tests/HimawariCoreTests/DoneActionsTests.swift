@@ -74,6 +74,16 @@ import Testing
         #expect(entry("alone", "x", 1, .changed).laterChange(in: list) == nil)
     }
 
+    @Test func theRowOfAChangeIsFoundWhetherItStandsAloneOrAmongMemories() {
+        func entry(_ id: String) -> DoneAction {
+            DoneAction(entryId: id, threadId: "t", tool: "memory_update", detail: DoneAction.Detail(zh: "改一条记忆", en: "Update a memory", ja: "記憶を更新"), state: .done, undo: .available, createdAt: Date(timeIntervalSince1970: 0))
+        }
+        let rows: [DoneActionRow] = [.single(entry("alone")), .memories(DoneActionBatch(runId: "run", entries: [entry("m1"), entry("m2")]))]
+        #expect(rows.first { $0.holds("m2") }?.id == "memories:run")
+        #expect(rows.first { $0.holds("alone") }?.id == "alone")
+        #expect(!rows.contains { $0.holds("gone") })
+    }
+
     @Test func groupsByLocalDayNewestFirst() throws {
         let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
         let now = ISO8601DateFormatter().date(from: "2026-12-12T09:00:00Z")!

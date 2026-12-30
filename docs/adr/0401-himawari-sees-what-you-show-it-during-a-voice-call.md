@@ -11,11 +11,13 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md"
 date: "2026-12-23"
-covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight-decision.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/production-voice-pictures.ts, packages/sensitive-capture/src/picture-secrets.ts"
+covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/production-voice-pictures.ts, packages/sensitive-capture/src/picture-secrets.ts"
 verified_at: "f4f7ac583"
 ---
 
 # ADR 0401：语音通话时，Himawari 边看你给它看的画面边帮忙
+
+决定 5 的三种分法和前台先应一声，已由 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 推翻：通话由主对话自己接，看画面是它的一个工具。
 
 同意之后改了一处：决定 5、6、7、15、16 里的 Jev（专做选择题的小模型）和看图的“眼睛”，都不再经过 Vercel，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)：只看文字的判断改用 OpenCode Go 套餐里的 Jev 1.16（2026-12-24 Andy 同意）；看图原定用 Claude 套餐里的 Haiku 5.5，这个供应商 2026-12-24 已删，改用谁还没定，成绩见[换模型后重考](#re-exam)。“盯着”也还没考；仍照[怎么算做成](#acceptance)考过才放出来。“量到的”里其他模型的数字留作对照。
 
@@ -202,7 +204,7 @@ flowchart LR
 | 2 | 没做 | 还差镜头小窗；灵动岛“正在看屏幕”在第 4 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 3 | 没做 | 还差再点一次、说“别看了”、离开 App 和锁屏时停。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 4 | 没做 | 比前后两张、变了才发、每秒最多 1 张、单独加密上传都已写好（`clients/apple/Sources/HimawariCore/LivePictures.swift`）；还差接上镜头，你开口问时另取一张更清楚的；连拍 4 张在第 3 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 5 | 没做 | 三种问题的分法已写好并考过（`packages/application/src/services/voice-sight-decision.ts`）；接进通话的代码已写好（`packages/application/src/services/voice-sight.ts`），生产没填看图模型，所以没打开；还差考得过的看图模型：要想一想的先不上，问到时照实说答不了。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 5 | 没做 | 三种问题的分法已删，改由主对话自己决定要不要看（[ADR 0428](0428-one-mind-one-voice-for-calls.md) 决定 17）；最近几秒的画面照样收在内存里（`packages/application/src/services/voice-sight.ts`）；还差主对话看画面的工具和考得过的看图模型。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 6 | 没做 | 看不清就直说、并说怎么挪手机，已写进眼睛的提示词；还差考得过的看图模型和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 7 | 没做 | 还差连着几张的判断（套餐里的 Jev 能不能收图还没核实，要重考）、屏幕上的“在盯”和危险提醒。线程“照方案让 Himawari 边看画面边帮我”，第 3 步；排在镜头后面，所以晚三周 | 2027-02-14 |
 | 8 | 没做 | 还差手机认字和眼睛各读一次、对不上就请你拿近。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |

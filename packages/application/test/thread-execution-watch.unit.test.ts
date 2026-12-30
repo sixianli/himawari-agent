@@ -1,6 +1,7 @@
 import { createRunId } from "@himawari-agent/domain";
 import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it, vi } from "vitest";
+import { ApplicationPortError, PORT_ERROR_CODES } from "../src/ports/common.js";
 import type { TraceEvent } from "../src/ports/observability.js";
 import type { ThreadRunSelection } from "../src/ports/threads.js";
 import { ExecutionLiveFeed } from "../src/services/execution-live-feed.js";
@@ -297,6 +298,36 @@ describe("product thread execution watch", () => {
         .filter(([input]) => input.runId === "run-settled")
         .map(([input]) => (input as { readTrace?: boolean }).readTrace),
     ).toEqual([]);
+  });
+
+  it("[ADR-0428-D8] goes on telling about the other Runs when one is taken out of the chat while being read", async () => {
+    let now = 0;
+    const target = watcher({
+      runs: () => [
+        { runId: "run-passed-over", revision: 2, status: "running" },
+        { runId: "run-active", revision: 2, status: "running" },
+      ],
+      observe: (_runId, call) => observation({ traceSequence: call + 1 }),
+      clock: () => at(now++),
+    });
+    const read = target.read.getMockImplementation();
+    target.read.mockImplementation(async (input) => {
+      if (input.runId === "run-passed-over")
+        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
+      if (!read) throw new Error("READ_MISSING");
+      return read(input);
+    });
+    expect((await pushed(target)).map(({ runId }) => runId)).toEqual(["run-active"]);
+  });
+
+  it("REVERSE: a Run that cannot be read for another reason still stops the watch", async () => {
+    const target = watcher({
+      runs: () => [{ runId: "run-active", revision: 2, status: "running" }],
+      observe: () => observation(),
+      clock: () => at(0),
+    });
+    target.read.mockRejectedValue(new Error("DISK_GONE"));
+    await expect(pushed(target)).rejects.toThrow("DISK_GONE");
   });
 
   it("does not ask the phone to reread the conversation while a Run only adds steps", async () => {

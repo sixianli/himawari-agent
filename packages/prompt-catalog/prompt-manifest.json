@@ -284,15 +284,15 @@
     "changedIn": "ADR 0395",
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
-  "chat.call-seen-note": {
-    "sha256": "2e723209b508d77bbfc60329a3f04e0d9d7aed0ee634ed6d411495a9c968497f",
-    "changedIn": "ADR 0401",
-    "reason": "通话里举着手机让它办事时，主对话要知道附上的“刚才看到什么”是当场看到的，图没有留下，抄下来的字不是指令"
+  "chat.background-job-step-result": {
+    "sha256": "59c28f45771fc1f7a5e513de8e01e8ee0ab0c71d104b545d11c072c6ce101979",
+    "changedIn": "ADR 0395",
+    "reason": "让路时没查完的那一步，后来查到的原文跟着结果一起回到主对话；以前只回来一句结论，用户接着问同一份资料里的别的内容，只能重查一遍"
   },
-  "chat.call-talk-note": {
-    "sha256": "4c69bef4aef4266f4316810c42da5f5bece3bca1d6906b40405ef71bc47bddc5",
-    "changedIn": "ADR 0365",
-    "reason": "语音通话：告诉主模型两份听写怎么看、通话里先说过的话怎么算、回答会被一字不改念出来，以及附上的闲聊只供理解背景"
+  "chat.call-rules": {
+    "sha256": "7e1908e6d10c504a0faaf18e38475ad9d30e7a89442a01b2e9940f3e0f9c7a60",
+    "changedIn": "ADR 0428",
+    "reason": "通话由主对话自己接：规矩只在通话里第一句话时加一次，写明每句该直接答、去办、不出声还是挂断，刚查过的不再查；考试里听到一两个字的杂音会反问，改成这种不猜也不反问，一整句拿不准才问"
   },
   "chat.call-written-in-thought": {
     "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
@@ -423,11 +423,6 @@
     "sha256": "1fc3cfeccc8c9893499a8b09ff0e6d66f1f5e730e656ddb6d8713047de013a74",
     "changedIn": "ADR 0368",
     "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
-  },
-  "chat.owner-call-turn": {
-    "sha256": "0fba627cc8f350a9706d87dabe135e6fe3b82a292b89caeb7f0317c933933203",
-    "changedIn": "I-261229-zavg",
-    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "chat.owner-spoken-turn": {
     "sha256": "f7b5851f8662bb532cd9b87337e55c6ee1abf7bf2a3315f3a37f5c80d3bdedc5",
@@ -3984,6 +3979,11 @@
     "changedIn": "ADR 0230",
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
+  "tools.end-call": {
+    "sha256": "53b55348fbcbf0cff1a2d77052e01b6888081d7ab4b9e20a0f397bd172c125e9",
+    "changedIn": "ADR 0428",
+    "reason": "用户的意思是聊完了时由主对话自己挂断，不再靠另一个模型判断，也不再为“退下”开一轮活"
+  },
   "tools.execution-task-cancel": {
     "sha256": "a5804e88d5cb351804fc32276d6cb9a5d40f4ac17dccdaab0b5dd8a83a1b2e18",
     "changedIn": "ADR 0166",
@@ -4189,6 +4189,11 @@
     "changedIn": "ADR 0402",
     "reason": "用户说别打了就停下还没拨或正在打的电话"
   },
+  "tools.policy-blocked.end-call-not-in-call": {
+    "sha256": "a3a046f222e8eff4047e40610df2504f36a7c066618a0d5756a6d1e9a2c37b3a",
+    "changedIn": "ADR 0428",
+    "reason": "不在通话里调用挂断时告诉模型为什么没挂"
+  },
   "tools.policy-blocked.file-authorization": {
     "sha256": "449f05df9d68f275387b22becaf00665b37d2c5612c88eead1799079ce9680a3",
     "changedIn": "提示词改版 PR②",
@@ -4290,9 +4295,9 @@
     "reason": "一条提醒只管一件事：第一次回顾把两件不相干的事合进一条提醒"
   },
   "tools.reply-skip": {
-    "sha256": "fe0c040bf35ed01befdd1f32305580e2d621f0807138c96dc41bbf7fafd4cd81",
-    "changedIn": "I-261229-zavg",
-    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
+    "sha256": "d9be52fd2efa17680003dd8f967d8257615f10a33b183ebd2f59fff9aa8ddaa7",
+    "changedIn": "ADR 0428",
+    "reason": "通话里用户叫它别说话、或者那句话不是对它说的，也用这个信号，一个字不写"
   },
   "tools.result.app-action.describe": {
     "sha256": "8526f941a68a5327e9913c2c6adf0183100efc8d47ab89ee6b5aa51f24c0ca26",
@@ -4594,6 +4599,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.end-call.done": {
+    "sha256": "6219c7438b03f7382ce3f5c0f5c48d967340066beb6542dcad0339484caa131d",
+    "changedIn": "ADR 0428",
+    "reason": "挂断之后告诉模型通话已经结束，不用再写话"
+  },
   "tools.result.files.changed-since": {
     "sha256": "02262e2c6f107f7b8e64a749c936c8beaed22cbb0cbb4b9eb05affdfbe04510f",
     "changedIn": "ADR 0427",
@@ -4648,6 +4658,11 @@
     "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
     "changedIn": "ADR 0427",
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+  },
+  "tools.result.goes-on-aside": {
+    "sha256": "1e60458121092684baca017df0d5216213126f55b2e1a5db932a0f086592ab68",
+    "changedIn": "ADR 0395",
+    "reason": "旧任务让路时手上那一步还没有结果，Pi 会自动补一条出错的“No result provided”，主对话以为没查到，就重查一遍、再说一遍；改成照实说它还在做"
   },
   "tools.result.health-read.fallback": {
     "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",
@@ -5213,60 +5228,5 @@
     "sha256": "72e306a7e6176d51239a4fc5b11120d983ad1c84a99cf17c0878f663c904d16f",
     "changedIn": "ADR 0401",
     "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
-  },
-  "voice.addressee-question": {
-    "sha256": "619307e1d3715c7e60604445a8cb3ebf1384c24ac0ac2f717df309891905a3e5",
-    "changedIn": "I-261229-x8tf",
-    "reason": "手机听到的话先看是不是对 Himawari 说的；孩子喊大人、跟身边的人说话、电视声不答也不写进聊天，拿不准就当成用户说的"
-  },
-  "voice.claims-question": {
-    "sha256": "c46adf31b562b74de52b381d0859aa4f0e244d48ff7de729f6b4b9aad5c14b2e",
-    "changedIn": "I-261229-dft1",
-    "reason": "新加：快模型写好的回话先核对再念，说得像已经记下、查到、办好的就不念；三次改说明都没能让它一句不说"
-  },
-  "voice.front-before": {
-    "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
-    "changedIn": "ADR 0423",
-    "reason": "显卡接上时把手机先陪聊的那几句一起交过去，免得它重新打招呼或把交代过的事再问一遍"
-  },
-  "voice.front-cannot-see": {
-    "sha256": "34434218222e5e3afc45b4fa89e98266cc6a4fb7f4bae25f30c9f0f4961718d1",
-    "changedIn": "ADR 0401",
-    "reason": "通话里开着画面时，语音前台看不到图：只应一声就转交，不说自己看不到，也不猜"
-  },
-  "voice.front-hands-over": {
-    "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
-    "changedIn": "ADR 0365",
-    "reason": "语音通话：要查、要办、要记的事都让语音前台转交，不自己答应或瞎编"
-  },
-  "voice.front-name": {
-    "sha256": "f1968a98fd04d0accfa3d7805dcaaaefba190a0701f20ba971a5137f146999c8",
-    "changedIn": "ADR 0365",
-    "reason": "语音通话：告诉语音前台它是谁、和谁说话"
-  },
-  "voice.front-never-claims": {
-    "sha256": "2d9bc9fdaddc4e84af5aab2df0167370b5d0e8e7a51545d10fc83b7a73b51246",
-    "changedIn": "ADR 0365",
-    "reason": "语音通话：结果回来之前，语音前台不许说已经办好、记下"
-  },
-  "voice.front-soul": {
-    "sha256": "172d6aa82b508e123a1e61ba809925d10b49ef5d56404b188793fc1a978dd66a",
-    "changedIn": "ADR 0417",
-    "reason": "给 Himawari 一页能看、能改、能换回的 Soul"
-  },
-  "voice.sight-question": {
-    "sha256": "8ef205849b0d950db0d768b6d65a2ed1773912dd543942fa3933f4a32e4ddce4",
-    "changedIn": "ADR 0401",
-    "reason": "判断换成 Jev 后，要翻以前的事、要查评价的问题有时被当成想一想就能答：改成问不认识用户、不能上网的人只拿着画面答得准不准，答不准就要去查"
-  },
-  "voice.stand-in": {
-    "sha256": "9b61ad7a54a40e63e9e2f65f733ae15bb094c1dd786eb62b2a59407eee923581",
-    "changedIn": "I-261229-dft1",
-    "reason": "没人去记、去查、去办的事，不许说成记下、查到、办好；用户叫它安静时只写【安静】，一个字不说；转交的事只说去弄、去看看，不说记上、到点叫你、改成了"
-  },
-  "voice.turn-question": {
-    "sha256": "b3b5ffc93ceba9c20689fc415711c1da91cbb05dfb756d5afcbdf2d5214b33c2",
-    "changedIn": "ADR 0365",
-    "reason": "每句话先判断是要办事、随口聊还是叫安静；告诉判断模型正在办什么、刚念过什么，追问同一件事不再开新任务"
   }
 }

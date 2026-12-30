@@ -1510,6 +1510,16 @@ final class SettingsPagesTests: XCTestCase {
         checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
     }
 
+    func testTheCalendarPageSaysWhenItsAnswersWereNotReadAndOffersToTryAgain() {
+        let app = DemoApp.launch("next-15-her-calendar-unread")
+        let note = app.staticTexts["没读到这里能做的事。"].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "the calendar page says nothing when what it can do was not read")
+        XCTAssertTrue(app.buttons["再试一次"].firstMatch.exists, "the calendar page offers no way to read again")
+        let read = DemoApp.launch("next-15-her-calendar")
+        XCTAssertTrue(ability("calendar.create", in: read).waitForExistence(timeout: 10), "the calendar page lists no abilities")
+        XCTAssertFalse(read.staticTexts["没读到这里能做的事。"].exists, "the calendar page says nothing was read although it was")
+    }
+
     func testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff() {
         let app = DemoApp.launch("next-15-her-photos")
         let words = app.descendants(matching: .any)["photos.words"].firstMatch

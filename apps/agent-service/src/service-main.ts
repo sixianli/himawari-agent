@@ -34,6 +34,7 @@ import {
   OwnerProfileService,
   OwnerScreenBook,
   OwnerTimeZoneBook,
+  ownerMessagesPrompt,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -137,6 +138,7 @@ import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
+import { LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -151,7 +153,12 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
-import { magpiePlanUsage, PlanUsageBrake, pickWhilePlanLasts } from "./plan-usage-brake.js";
+import {
+  magpiePlanUsage,
+  type PlanLimit,
+  PlanUsageBrake,
+  pickWhilePlanLasts,
+} from "./plan-usage-brake.js";
 import {
   appAbilitySource,
   builtInAbilitySources,
@@ -391,6 +398,7 @@ import {
   ServiceSpeedBook,
   SLOW_REQUEST_MILLISECONDS,
 } from "./service-speed.js";
+import { sampleStuckWrite } from "./stuck-write-sample.js";
 import { thoughtTeller } from "./thought-teller.js";
 import {
   OFFLINE_CODING_NETWORK,
@@ -942,6 +950,16 @@ export async function startTenantRuntime(
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
+  const liveCalls = new LiveCalls(async (runId) => {
+    const scope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+    const threads = requireValue(repository).threadRepository();
+    const heard = await threads.readRunOwnerMessages({ ...scope, runId: runId as never });
+    const spoken = await threads.readCallSpeech({
+      ...scope,
+      messageIds: heard.map(({ messageId }) => messageId),
+    });
+    return spoken.map(({ callId }) => callId);
+  });
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
@@ -970,6 +988,7 @@ export async function startTenantRuntime(
   let realJobs: ProductionRealJobs | undefined;
   let recallUse: ProductionRecallUse | undefined;
   let planBrake: PlanUsageBrake | undefined;
+  let callBrake: PlanUsageBrake | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1081,7 +1100,10 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "plan-usage-brake",
-    stopAccepting: () => planBrake?.stop(),
+    stopAccepting: () => {
+      planBrake?.stop();
+      callBrake?.stop();
+    },
     close: () => undefined,
   });
   lifecycle.register({
@@ -1255,6 +1277,15 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
+      onStuckWrite: (write) =>
+        void sampleStuckWrite().then((machine) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.write_stuck",
+            ...write,
+            ...machine,
+          }),
+        ),
       onOperation: (timed) => {
         const { operation, queueWaitMs, runMs } = timed;
         speed.database(timed);
@@ -1891,22 +1922,21 @@ export async function startTenantRuntime(
               });
           })
         : undefined;
-      const pickPlan = judge?.settings("recallPick")?.plan;
-      if (pickPlan) {
-        planBrake = new PlanUsageBrake({
-          limit: pickPlan,
+      const brakeFor = (event: string, limit: PlanLimit) => {
+        const brake = new PlanUsageBrake({
+          limit,
           read: magpiePlanUsage({
             configuration,
-            provider: pickPlan.provider,
+            provider: limit.provider,
             resolveSecret: (secretRef, secretVersion) =>
               sources.provider.resolve(secretRef, secretVersion),
           }),
           onChange: (state) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "recall-pick.plan_brake",
+              event,
               state: state.on ? state.reason : "off",
-              stopAtPercent: pickPlan.stopAtPercent,
+              stopAtPercent: limit.stopAtPercent,
               ...Object.fromEntries(
                 state.windows.map(({ name, used }) => [
                   `used_${name.toLowerCase().replace(/[^a-z0-9]+/gu, "_")}`,
@@ -1915,8 +1945,13 @@ export async function startTenantRuntime(
               ),
             }),
         });
-        planBrake.start();
-      }
+        brake.start();
+        return brake;
+      };
+      const pickPlan = judge?.settings("recallPick")?.plan;
+      if (pickPlan) planBrake = brakeFor("recall-pick.plan_brake", pickPlan);
+      const fastCalls = configuration.voiceCall?.fastWhilePlanLasts;
+      if (fastCalls) callBrake = brakeFor("voice-call.plan_brake", fastCalls);
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -3229,6 +3264,7 @@ export async function startTenantRuntime(
           inboxRuns.get(runId)
             ? inboxRuns.mayStaySilent(runId)
             : (await runSources.read(runId as never))?.viaCall === true,
+        spokenInCall: (runId) => liveCalls.spokenInCall(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
         recovery,
@@ -4630,6 +4666,7 @@ export async function startTenantRuntime(
           modelRefFor: (modelRef) => quickestRouteOf(modelRef, conversationModels()),
         });
       runs = createProductionRunComposition({
+        calls: liveCalls,
         ...(openingExpired ? { openingExpired } : {}),
         endings: owedThings.endings(
           reviewEndings({
@@ -4739,6 +4776,20 @@ export async function startTenantRuntime(
         answersInTime: {
           otherRoute: (modelRef) =>
             routeWhenStuck(modelRef, conversationModels(), planBrake?.state().on ?? false),
+          inCalls: {
+            firstRoute: (modelRef) => {
+              if (callBrake?.state().on !== false) return undefined;
+              const fast = quickestRouteOf(modelRef, conversationModels());
+              return fast === modelRef ? undefined : fast;
+            },
+            onAskedAgain: (request, modelRef) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "model.asked_again",
+                runId: request.runId,
+                modelRef,
+              }),
+          },
           ...(tellThought ? { tellThought } : {}),
           onOtherRouteAsked: (request, modelRef) => {
             live.routeSwitched(request.runId);
@@ -4785,6 +4836,13 @@ export async function startTenantRuntime(
             component: "agent-service",
             event: "model.asked_again_with_recall",
             runId: request.runId,
+          }),
+        onAskedAhead: (runId, outcome) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice-call.asked_ahead",
+            runId,
+            ...outcome,
           }),
         onCallWrittenInThought: (request) =>
           writeServiceDiagnostic(errorOutput, {
@@ -5113,7 +5171,10 @@ export async function startTenantRuntime(
         protector,
         memory,
         ...(judge && planBrake
-          ? { recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake) }
+          ? {
+              recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake),
+              searchMemoriesAhead: memory.searchOutsideRun,
+            }
           : {}),
         ...(recallUse ? { answeredWithRecall: (round) => recallUse?.answered(round) } : {}),
         ...(conversationTurns
@@ -5123,6 +5184,8 @@ export async function startTenantRuntime(
                 payloads,
                 protector,
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
+                embedOutsideRun: (context, operation) =>
+                  memory.embedForExternalRead(context, operation),
                 maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
                 timeZone: ownerTimeZone,
@@ -5315,8 +5378,17 @@ export async function startTenantRuntime(
         ownerScreens,
         ownerTimeZone,
         judge,
-        voiceTalk: modelComposition.composition.voiceTalk,
-        voicePictures: modelComposition.composition.voicePictures,
+        liveCalls,
+        askAhead: {
+          begin: (sentence) =>
+            runs?.askAhead({
+              ...sentence,
+              words: ownerMessagesPrompt([
+                { id: sentence.messageId, text: sentence.text, viaCall: true },
+              ]),
+            }),
+          drop: () => runs?.dropAhead(),
+        },
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
@@ -5389,8 +5461,7 @@ export async function startTenantRuntime(
             }
           : {}),
         ...(vault ? { vault } : {}),
-        voiceFrontLines,
-        ...(phone ? { phone } : {}),
+        ...(phone ? { phone, voiceFrontLines } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
         passwordAsks,
@@ -5575,8 +5646,7 @@ export async function startTenantRuntime(
             ...report,
             loudestDecibels: report.loudestDecibels ?? "none",
             firstWordsMs: report.firstWordsMs ?? "none",
-            firstReplyMs: report.firstReplyMs ?? "none",
-            machineMs: report.machineMs ?? "none",
+            answerWaitsMs: report.answerWaitsMs.map(String),
           }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {

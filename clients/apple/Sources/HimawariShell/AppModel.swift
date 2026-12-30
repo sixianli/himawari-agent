@@ -331,6 +331,12 @@ public final class AppModel {
      "attachments":{"imageCharacters":4000000,"perMessage":4,"messageCharacters":4000000,"fileBytes":209715200,"chunkBytes":786048}}
     """.utf8))
 
+    public func useDemoMain(chat: ChatStore, store: FileLocalStore?) {
+        self.chat = chat
+        self.store = store
+        actions = .demo()
+    }
+
     public func useDemoDeviceStore(_ store: FileLocalStore?) {
         self.store = store
     }
@@ -456,7 +462,7 @@ public final class AppModel {
             self.timeZones = timeZones
             self.chat = chat
             #if os(iOS)
-            voiceCalls = VoiceCallHost(api: api, chat: chat, actions: actions)
+            voiceCalls = VoiceCallHost(api: api, chat: chat)
             #endif
             let service = LiveSensesService(
                 api: api,

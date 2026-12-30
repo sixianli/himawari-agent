@@ -14,7 +14,6 @@ enum L {
 enum DeviceActionsText {
     static var changed: String { L.text("actions.changed") }
     static var notSent: String { L.text("actions.notSent") }
-    static var cannotUndo: String { L.text("actions.cannotUndo") }
     static var needsFace: String { L.text("actions.needsFace") }
     static var allowanceNotSaved: String { L.text("allowance.notSaved") }
     static var loginNotSaved: String { L.text("handOver.loginNotSaved") }
