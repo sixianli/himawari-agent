@@ -628,6 +628,7 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadGatewaySubscription;
     readonly heartbeatMilliseconds: number;
+    readonly gone: AbortSignal;
     readonly revalidate: () => Promise<void>;
     readonly include: (event: ThreadGatewayEvent) => boolean;
   }) => AsyncGenerator<string>;
@@ -661,6 +662,7 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
     readonly heartbeatMilliseconds: number;
+    readonly gone: AbortSignal;
     readonly revalidate: () => Promise<void>;
   }) => AsyncGenerator<string>;
   readonly setStreamHeaders: (reply: FastifyReply) => void;
@@ -1069,6 +1071,12 @@ function holdDeviceStream(
     release();
     stream.destroy();
   });
+}
+
+function whenGone(reply: FastifyReply): AbortSignal {
+  const gone = new AbortController();
+  reply.raw.once("close", () => gone.abort());
+  return gone.signal;
 }
 
 function reconnectFrame(reasonCode: string): string {
@@ -2472,6 +2480,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 authentication,
                 subscription,
                 heartbeatMilliseconds: configuration.heartbeatSeconds * 1000,
+                gone: whenGone(reply),
                 revalidate: async () => {
                   if (!(await options.devices.stillActive(authenticated.device.id)))
                     throw new Error(PAIRED_DEVICE_ERROR_CODES.DEVICE_REVOKED);
@@ -3279,6 +3288,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 authentication,
                 subscription,
                 heartbeatMilliseconds: configuration.heartbeatSeconds * 1000,
+                gone: whenGone(reply),
                 include: (event) => DEVICE_THREAD_EVENT_TYPES.has(event.payload.eventType),
                 revalidate: async () => {
                   if (!(await options.devices.stillActive(authenticated.device.id)))

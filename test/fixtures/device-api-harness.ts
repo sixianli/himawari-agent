@@ -734,7 +734,6 @@ export async function harness(
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
   const pairedDevices = new PairedDeviceService({
     store: repository.pairedDevices(),
-    sessions,
     configuration: () => configuration.current,
     ownerActive: async (scope) =>
       ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,

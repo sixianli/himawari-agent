@@ -372,6 +372,11 @@ import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { otherRouteOf, quickestRouteOf } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
+import {
+  SERVICE_SPEED_INTERVAL_MS,
+  ServiceSpeedBook,
+  SLOW_REQUEST_MILLISECONDS,
+} from "./service-speed.js";
 import { thoughtTeller } from "./thought-teller.js";
 import {
   OFFLINE_CODING_NETWORK,
@@ -419,6 +424,7 @@ const HANDOVER_STEP_WINDOW_MS = 7 * 86_400_000;
 const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
+const SLOW_CHECKPOINT_MILLISECONDS = 100;
 const STARTUP_RETRY_DELAY_MS = 50;
 const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
 
@@ -990,6 +996,18 @@ export async function startTenantRuntime(
     resolveAuthorityLoss?.();
   };
   const runtimeTimers = new Set<NodeJS.Timeout>();
+  const speed = new ServiceSpeedBook();
+  const speedTimer = setInterval(
+    () =>
+      writeServiceDiagnostic(output, {
+        component: "agent-service",
+        event: "service.speed",
+        ...speed.startOver(),
+      }),
+    SERVICE_SPEED_INTERVAL_MS,
+  );
+  speedTimer.unref();
+  runtimeTimers.add(speedTimer);
   let projectModelRelay: Awaited<ReturnType<typeof serveProjectModelRelay>> | undefined;
   lifecycle.register({ name: "repository", close: () => repository?.close() });
   lifecycle.register({
@@ -1219,7 +1237,9 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
-      onOperation: ({ operation, queueWaitMs, runMs }) => {
+      onOperation: (timed) => {
+        const { operation, queueWaitMs, runMs } = timed;
+        speed.database(timed);
         recordInCurrentRun("db.queue", queueWaitMs);
         recordInCurrentRun("db.run", runMs);
         if (operation === "authority.renew")
@@ -1231,7 +1251,7 @@ export async function startTenantRuntime(
           });
       },
       onCheckpoint: (checkpoint) => {
-        if (checkpoint.checkpointed > 0 || checkpoint.busy > 0)
+        if (checkpoint.runMs >= SLOW_CHECKPOINT_MILLISECONDS || checkpoint.busy > 0)
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "sqlite.checkpoint",
@@ -5432,12 +5452,15 @@ export async function startTenantRuntime(
             callId: callId ?? "none",
             code: stableErrorCode(error),
           }),
-        onSlowRequest: (request) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "http.slow_request",
-            ...request,
-          }),
+        onRequestFinished: (request) => {
+          speed.request(request);
+          if (request.totalMs >= SLOW_REQUEST_MILLISECONDS)
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "http.slow_request",
+              ...request,
+            });
+        },
         onClosed: (closed) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

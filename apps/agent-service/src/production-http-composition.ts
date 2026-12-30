@@ -94,10 +94,10 @@ import {
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
+  type HttpGatewayFinishedRequest,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
-  type HttpGatewaySlowRequest,
   PairedDeviceService,
   type PairedDeviceWarning,
   type PerceptionLimitWarning,
@@ -420,7 +420,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
-  readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
@@ -1799,7 +1799,6 @@ export async function createProductionHttpComposition(
     : undefined;
   const pairedDevices = new PairedDeviceService({
     store: repository.pairedDevices(),
-    sessions: sessionsState,
     configuration: () => deviceConfiguration,
     ownerActive: async (scope) => {
       if (scope.ownerId !== ownerId || scope.agentId !== agentId) return false;
@@ -2546,7 +2545,7 @@ export async function createProductionHttpComposition(
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
     },
-    ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
+    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
     ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
@@ -2658,6 +2657,7 @@ export async function createProductionHttpComposition(
         threadDeletionRetry.stop(),
         dataExportJobs.close(),
       ]);
+      await pairedDevices.settled();
       if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
         const identity = unixSocketIdentity;
         unixSocketIdentity = undefined;
