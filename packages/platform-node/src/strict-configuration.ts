@@ -1016,7 +1016,7 @@ function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailb
   });
 }
 
-const PHONE_LINE_ENDPOINT = /^PJSIP\/\{number\}@[A-Za-z0-9_-]{1,64}$/u;
+const PHONE_LINE_ENDPOINT = /^PJSIP\/(?:\{number\}@[A-Za-z0-9_-]{1,64}|practice)$/u;
 
 function parsePhone(value: unknown): PhoneConfiguration {
   const field = "configuration.runPolicy.phone";
@@ -1086,7 +1086,10 @@ function parsePhoneLine(value: unknown, field: string): PhoneConfiguration["line
     throw invalid(`${field}.url`, "must be a port on this machine");
   const endpoint = string(input["endpoint"], `${field}.endpoint`);
   if (!PHONE_LINE_ENDPOINT.test(endpoint))
-    throw invalid(`${field}.endpoint`, "must be PJSIP/{number}@ and the name of the line");
+    throw invalid(
+      `${field}.endpoint`,
+      "must be PJSIP/{number}@ and the name of the line, or PJSIP/practice",
+    );
   return Object.freeze({
     url,
     user: safeReference(input["user"], `${field}.user`),

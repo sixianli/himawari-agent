@@ -315,6 +315,7 @@ import { ProductionPerceptionExtraction } from "./production-perception-extracti
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
+import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -2583,7 +2584,11 @@ export async function startTenantRuntime(
           store: repository.owed(),
           sources: [
             ...builtInAbilitySources({
-              tools: () => tools.mainConversationTools(),
+              tools: async () =>
+                toolsThatCount(
+                  await tools.mainConversationTools(),
+                  configuration.runPolicy?.phone?.line.endpoint,
+                ),
               skills: () => skills.book.usable(),
               devices: () => pairedDevices.listDevices(perceptionScope),
               deviceActions: () => deviceActionTools.actions(),
@@ -4509,7 +4514,7 @@ export async function startTenantRuntime(
             if (reclaim.remaining === 0 || reclaim.reclaimed === 0) break;
             await new Promise((resolve) => setImmediate(resolve));
           }
-          if (swept.runs === 0 && reclaimedPages === 0) return;
+          if (swept.runs === 0 && swept.threadEvents === 0 && reclaimedPages === 0) return;
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "run-log-retention.swept",
@@ -5679,11 +5684,6 @@ export async function startTenantRuntime(
             targetRef,
             outcome,
             code: stableErrorCode(error),
-          }),
-        onSearchIndexDiagnostic: (diagnostic) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            ...diagnostic,
           }),
         onDevicePushFailed: (error) =>
           writeServiceDiagnostic(errorOutput, {

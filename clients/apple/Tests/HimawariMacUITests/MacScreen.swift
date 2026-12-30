@@ -37,6 +37,17 @@ private struct ClickWatch {
 }
 
 @MainActor
+enum OpenedMenus {
+    private(set) static var closed = 0
+    private static let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { opened in
+        (opened.object as? NSObject)?.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0, inModes: [.eventTracking])
+        MainActor.assumeIsolated { closed += 1 }
+    }
+
+    static func closeFromNowOn() { _ = watch }
+}
+
+@MainActor
 struct MacScreen {
     static let composerTop: CGFloat = 66
     static let clickEvery: CGFloat = 9
@@ -49,6 +60,7 @@ struct MacScreen {
 
     init(_ view: some View) {
         AppKitException.tellBeforeCrashing()
+        OpenedMenus.closeFromNowOn()
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
@@ -84,10 +96,6 @@ struct MacScreen {
                 pressure: type == .leftMouseDown ? 1 : 0
             ))
         }
-        let menus = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { opened in
-            (opened.object as? NSObject)?.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0, inModes: [.eventTracking])
-        }
-        defer { NotificationCenter.default.removeObserver(menus) }
         let press = try mouse(.leftMouseDown)
         let release = try mouse(.leftMouseUp)
         let hit = host.hitTest(host.superview?.convert(point, from: nil) ?? point).map { String(describing: type(of: $0)) } ?? "nothing"

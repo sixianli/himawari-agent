@@ -5,6 +5,12 @@
       "reason": "备份脚本写的一条推送事件 JSON，几百字节"
     }
   ],
+  "apps/admin-cli/src/magpie-push-command.ts": [
+    {
+      "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
+      "reason": "Magpie 升级脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB"
+    }
+  ],
   "apps/admin-cli/src/outage-push-command.ts": [
     {
       "call": "readFile(eventFile)",

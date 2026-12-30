@@ -296,30 +296,6 @@ export interface ThreadListQuery {
   readonly limit: number;
 }
 
-export interface ThreadSearchQuery {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly tokenRefs: readonly string[];
-  readonly projectionVersion: string;
-  readonly statuses: readonly ProductThread["status"][];
-  readonly jobStatuses: readonly ("active" | "paused" | "revoked")[];
-  readonly updatedAfter: string | null;
-  readonly updatedBefore: string | null;
-  readonly afterThreadId: ThreadId | null;
-  readonly limit: number;
-}
-
-export interface ThreadSearchProjectionInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly messageId: MessageId;
-  readonly sequence: number;
-  readonly dataClassification: DataClassification;
-  readonly tokenRefs: readonly string[];
-  readonly projectionVersion: string;
-}
-
 export interface ThreadContextSnapshotQuery {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -357,16 +333,6 @@ export interface ThreadRunAnswersQuery {
   readonly agentId: AgentId;
   readonly threadId: ThreadId;
   readonly runIds: readonly RunId[];
-}
-
-export interface ThreadTitleSearchProjectionInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly titleRevision: number;
-  readonly dataClassification: DataClassification;
-  readonly tokenRefs: readonly string[];
-  readonly projectionVersion: string;
 }
 
 export interface ThreadTaskBinding {
@@ -684,9 +650,6 @@ export interface ThreadRepositoryPort {
     turnId: TurnId,
     atOrBeforeWatermark: number,
   ): Promise<boolean>;
-  projectSearch(input: ThreadSearchProjectionInput): Promise<void>;
-  projectTitleSearch(input: ThreadTitleSearchProjectionInput): Promise<void>;
-  search(query: ThreadSearchQuery): Promise<readonly ProductThread[]>;
   inspectDeletionImpact(
     ownerId: OwnerId,
     agentId: AgentId,
