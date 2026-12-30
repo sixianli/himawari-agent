@@ -41,7 +41,7 @@ for appearance in light dark; do
   done
 done
 mkdir -p "$out/windows"
-HIMAWARI_MAC_TITLE_BAR=1 "$app" -HimawariMacWindows "$out/windows" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN &
+"$app" -HimawariMacWindows "$out/windows" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN &
 running=$!
 for _ in $(seq 1 "${HIMAWARI_MAC_WINDOWS_SECONDS:-420}"); do kill -0 "$running" 2>/dev/null || break; sleep 1; done
 if kill -0 "$running" 2>/dev/null; then

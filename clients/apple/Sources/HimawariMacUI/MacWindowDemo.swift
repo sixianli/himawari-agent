@@ -129,11 +129,6 @@ enum MacWindowDemo {
         }
         NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(for: .seconds(2))
-        if ProcessInfo.processInfo.environment["HIMAWARI_MAC_TITLE_BAR"] != nil {
-            await tryTitleBar(with: delegate, into: folder)
-            NSApp.terminate(nil)
-            return
-        }
         for look in looks {
             NSApp.appearance = NSAppearance(named: look.appearance)
             for shot in MacWindowShot.all {
@@ -149,67 +144,6 @@ enum MacWindowDemo {
             settingsWindow?.close()
         }
         NSApp.terminate(nil)
-    }
-
-    private enum Move {
-        case usual, narrow, steps, closeSteps, otherPage, chat, dark, light, nudge
-    }
-
-    private static func tryTitleBar(with delegate: MacAppDelegate, into folder: URL) async {
-        let main = delegate.main
-        let routes: [(String, [Move])] = [
-            ("a-first-narrow", [.usual, .chat, .narrow]),
-            ("b-second-narrow", [.usual, .narrow]),
-            ("c-dark-narrow", [.usual, .dark, .narrow]),
-            ("d-steps-closed-then-narrow", [.light, .usual, .steps, .closeSteps, .narrow]),
-            ("e-steps-open-then-narrow", [.usual, .steps, .narrow, .closeSteps]),
-            ("f-after-e", [.usual, .narrow]),
-            ("g-steps-in-narrow", [.narrow, .steps, .closeSteps]),
-            ("h-after-g", [.usual, .narrow]),
-            ("i-page-and-back", [.otherPage, .chat]),
-            ("j-nudged", [.nudge]),
-            ("k-usual-again", [.usual]),
-            ("l-other-page-in-between", [.otherPage, .narrow, .chat]),
-        ]
-        show(state(of: .table), in: main.app)
-        var told: [String] = []
-        for (name, moves) in routes {
-            for (index, move) in moves.enumerated() {
-                switch move {
-                case .usual: _ = place(usual)
-                case .narrow: _ = place(narrow)
-                case .steps: openSide(.steps, in: main)
-                case .closeSteps: main.side.close()
-                case .otherPage: main.selection = .her(.memory)
-                case .chat: main.selection = .chat
-                case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
-                case .light: NSApp.appearance = NSAppearance(named: .aqua)
-                case .nudge:
-                    if let frame = mainWindow?.frame { mainWindow?.setFrame(frame.insetBy(dx: 0, dy: -8), display: true) }
-                }
-                await settle()
-                await settle()
-                guard let window = mainWindow else { continue }
-                let step = "\(name)-\(index)-\(move)"
-                told.append("== \(step) window \(window.frame.size) sidebar \(main.showsSidebar) side \(main.side.isOpen)")
-                if let top = window.contentView?.superview { told += layout(top, in: window, depth: 0) }
-                await capture(window, as: folder.appendingPathComponent("\(step).png"))
-            }
-        }
-        try? Data(told.joined(separator: "\n").utf8).write(to: folder.appendingPathComponent("layout.txt"))
-        try? Data().write(to: folder.appendingPathComponent(list))
-    }
-
-    private static func layout(_ view: NSView, in window: NSWindow, depth: Int) -> [String] {
-        guard !view.isHidden, depth < 40 else { return [] }
-        let place = view.convert(view.bounds, to: nil)
-        let top = window.frame.height - place.maxY
-        let kind = String(describing: type(of: view))
-        let safe = view.safeAreaInsets
-        let scroll = (view as? NSScrollView).map { " insets \($0.contentInsets.top) auto \($0.automaticallyAdjustsContentInsets) clip \($0.contentView.bounds.minY)" } ?? ""
-        let near = top < 160 && place.width > 60 && place.height > 0
-        let own = near ? ["\(String(repeating: " ", count: depth))\(kind.prefix(70)) x\(Int(place.minX)) y\(Int(top)) \(Int(place.width))x\(Int(place.height)) safe \(Int(safe.top)) alpha \(view.alphaValue)\(scroll)"] : []
-        return own + view.subviews.flatMap { layout($0, in: window, depth: depth + 1) }
     }
 
     private static func prepare(_ shot: MacWindowShot, with delegate: MacAppDelegate) async -> NSWindow? {
