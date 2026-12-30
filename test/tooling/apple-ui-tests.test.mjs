@@ -209,6 +209,17 @@ describe("反复出过事的界面，改到画它的代码就在合并前跑看�
     ]);
   });
 
+  it("同一个提交改的试跑那张表，也挑得到看着它的那条（I-261231-avxz 第 2 次）", () => {
+    expect(
+      guardingTests({
+        changed: ["clients/apple/Sources/HimawariManage/Skills/SkillTrialPages.swift"],
+        map,
+      }).map(({ unit }) => unit),
+    ).toContain(
+      "ui:HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
+    );
+  });
+
   it("反向：没碰聊天顶上的改动不多跑", () => {
     expect(
       guardingTests({ changed: ["clients/apple/Sources/HimawariManage/Changes/a.txt"], map }),
