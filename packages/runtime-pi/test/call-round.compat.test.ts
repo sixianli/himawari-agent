@@ -65,6 +65,24 @@ it("[ADR-0428-D7] 正聊着别的，只说一声“退下”：发给模型的�
   );
   expect(silence).toContain("也不是在叫你走");
   expect(hangUp).toContain("哪怕只有一两个字");
+  expect(asked).toContain("又没有喊别人的，就是对你说的，直接照第 4 件做");
+  expect(asked).toContain("叫人别再做某个动作，不是叫人离开");
+});
+
+it("[ADR-0428-D13] 发给模型的规矩写明：说了去记、去查就要在同一次回复里真的调工具；叫停一件没在做的事不出声；只是告诉它一个情况，应一句短的", async () => {
+  const c = await conversation([{ text: "好。" }]);
+  await c.says(inCall("m1", "下个礼拜我都在外地出差"));
+
+  const asked = JSON.stringify(c.sent()[0]);
+  const [answer, work, silence] = ["1. 直接答", "2. 去办", "3. 不出声"].map((rule) =>
+    asked.slice(asked.indexOf(rule), asked.indexOf("\\n", asked.indexOf(rule))),
+  );
+  expect(answer).toContain("只是接着你的话告诉你一个情况，就顺着应一句短的");
+  expect(work).toContain("就要真的调那个工具；不打算调，就不说");
+  expect(asked).toContain(
+    "先分清是不是用户在对你说：一开口喊的是别人（称呼或名字），就是在跟那个人说话",
+  );
+  expect(silence).toContain("要是你并没有在做，那也不是对你说的");
 });
 
 it("[ADR-0428-D7] 反向：不在通话里却选挂断，什么都没挂，接着把回答写出来", async () => {
