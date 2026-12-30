@@ -76,6 +76,7 @@ export async function replayCall(
     readonly tools?: readonly RuntimeToolDescriptor[];
     readonly model?: AnsweredCallOptions["model"];
     readonly storedTexts?: AnsweredCallOptions["storedTexts"];
+    readonly judge?: AnsweredCallOptions["judge"];
   },
 ): Promise<ReplayedCall> {
   const names = new Map(tools.map(({ capabilityRef, name }) => [capabilityRef, name]));

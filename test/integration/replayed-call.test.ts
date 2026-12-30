@@ -32,7 +32,6 @@ describe("a whole call replayed line by line on the real server", () => {
         { text: "我查查仙台明天的天气。", tools: [asks("first")] },
         { text: "明天大风，最高三度。" },
         SKIPS,
-        SKIPS,
         HANGS_UP,
       ],
     });
@@ -46,6 +45,35 @@ describe("a whole call replayed line by line on the real server", () => {
     });
     expect(replayed.lines.map(({ hungUp }) => hungUp)).toEqual([false, false, false, true]);
     expect(replayed.lines[2]?.said).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0428-D12] answers something else at once while the long job goes on, then tells its result once", async () => {
+    const replayed = await replayCall(
+      {
+        ...call,
+        lines: [
+          { say: "仙台明天冷不冷", wants: "speaks" },
+          { say: "对了，一打鸡蛋是几个", whileWorking: true },
+        ],
+        returns: { weather: { afterMs: 8_000, text: "仙台：明天大风，最高 3 度" } },
+      },
+      {
+        judge: {
+          settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
+          judge: async () => ({ choice: "something_else", confidence: 990 }) as never,
+        },
+        replies: [
+          { text: "我查查仙台明天的天气。", tools: [asks("first")] },
+          { text: "十二个。" },
+          { text: "明天大风，最高三度。" },
+        ],
+      },
+    );
+
+    expect(replayed.failures).toEqual([]);
+    expect(replayed.lines[1]?.said).toEqual(["十二个。", "明天大风，最高三度。"]);
+    expect(replayed.lines[1]?.firstSaidMs).toBeLessThan(5_000);
+    expect(replayed.used).toEqual({ weather: 1 });
   }, 60_000);
 
   it("[ADR-0428] REVERSE: looks it up again, tells it again and says a fixed line, and each is counted", async () => {

@@ -271,6 +271,7 @@ export async function harness(
     readonly speech?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
+    readonly ownerQueued?: () => void;
     readonly voice?: (parts: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: EnvelopePayloadProtector;
@@ -455,6 +456,7 @@ export async function harness(
     repository: threads,
     clock,
     authority: () => authority,
+    ...(options.ownerQueued ? { ownerInbox: { queued: options.ownerQueued } } : {}),
   });
   const execution = new ThreadExecutionProjection({
     threads,

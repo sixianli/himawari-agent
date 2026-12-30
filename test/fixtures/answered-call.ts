@@ -1,22 +1,116 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { ExecutionLiveFeed, OpeningLine, ownerMessagesPrompt } from "@himawari-agent/application";
+import {
+  ExecutionLiveFeed,
+  INBOX_LOOP_DEFAULTS,
+  OpeningLine,
+  ownerMessagesPrompt,
+} from "@himawari-agent/application";
 import type { RuntimeToolInvocation } from "@himawari-agent/application/runtime-port";
 import { createThreadId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import type { LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
+import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import {
+  InboxLoop,
+  ProductionInboxWorker,
+} from "../../apps/agent-service/src/production-inbox-worker.ts";
+import {
+  ProductionOwnerMessages,
+  registerOwnerMessageSource,
+} from "../../apps/agent-service/src/production-owner-messages.ts";
+import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionSaidWhileWorking } from "../../apps/agent-service/src/production-said-while-working.ts";
 import {
   createScriptedModelFixture,
   type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { agentId, authority, authorityLease, ownerId } from "./device-api-harness.ts";
+import { agentId, authority, authorityLease, type Harness, ownerId } from "./device-api-harness.ts";
 import { runsWithTestModel, SYSTEM_TEXT } from "./production-run-harness.ts";
 import { type VoiceCallServerOptions, voiceCallServer } from "./voice-call-server.ts";
 
 type Runs = ReturnType<typeof runsWithTestModel>;
 type Options = Parameters<typeof runsWithTestModel>[0];
 
+type Judge = NonNullable<ConstructorParameters<typeof ProductionSaidWhileWorking>[0]["judge"]>;
+
 const FAST = "answers-first-in-calls";
+const TICK_MS = 50;
+const HANG_UP_MS = 10_000;
+
+function ownerInbox(
+  { repository, protector, clock }: Harness,
+  {
+    judge,
+    wakeRuns,
+    onFailure,
+  }: {
+    readonly judge: Judge | undefined;
+    readonly wakeRuns: () => void;
+    readonly onFailure: (error: unknown) => void;
+  },
+) {
+  const threads = repository.threadRepository();
+  const payloads = repository.payloadStore(ownerId, agentId);
+  const steering = new ProductionOwnerSteering({
+    ownerId,
+    agentId,
+    threads,
+    payloads,
+    protector,
+    skills: { readNamedSkill: async () => undefined },
+    readCarried: (input) => threads.readCarriedOwnerWords(input),
+    hearing: {
+      receipts: threads,
+      withinMs: INBOX_LOOP_DEFAULTS.ownerHeardWithinSeconds * 1000,
+      now: () => clock.now(),
+      onLate: () => undefined,
+      onFailure,
+    },
+  });
+  const messages = new ProductionOwnerMessages({
+    ownerId,
+    agentId,
+    threads,
+    steering,
+    whileWorking: new ProductionSaidWhileWorking({
+      ownerId,
+      agentId,
+      threads,
+      payloads,
+      protector,
+      judge,
+      steps: async () => [],
+      onFailure,
+    }),
+    limit: () => INBOX_LOOP_DEFAULTS.eventsPerRun,
+    clock,
+    released: wakeRuns,
+  });
+  const store = repository.inbox();
+  const scope = { ownerId, agentId };
+  const inbox = new ProductionInbox({ scope, store, payloads, protector, clock });
+  registerOwnerMessageSource(inbox.sources);
+  const loop = new InboxLoop({
+    worker: new ProductionInboxWorker({
+      scope,
+      inbox,
+      store,
+      payloads,
+      protector,
+      clock,
+      delivery: {
+        deliver: async ({ threadId, events, signal }) => {
+          if (threadId === null) throw new Error("owner messages name their conversation");
+          return messages.deliver({ threadId, events, signal });
+        },
+      },
+    }),
+    intervalMs: INBOX_LOOP_DEFAULTS.idleSeconds * 1000,
+    onFailure,
+  });
+  return { steering, loop };
+}
 
 export async function answeredCall(
   replies: readonly ScriptedReply[],
@@ -28,6 +122,7 @@ export async function answeredCall(
     readonly storedTexts?: Readonly<Record<string, string>> | undefined;
     readonly model?: Options["model"] | undefined;
     readonly tools?: Options["tools"];
+    readonly judge?: Judge | undefined;
     readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
   } = {},
 ) {
@@ -37,7 +132,7 @@ export async function answeredCall(
   const failures: string[] = [];
   const ran: string[] = [];
   let runs: Runs | undefined;
-  let pumping: Promise<unknown> = Promise.resolve();
+  let inbox: ReturnType<typeof ownerInbox> | undefined;
   const server = await voiceCallServer({
     live,
     readAloud: (runId) => openingLine.readAloud(runId),
@@ -52,11 +147,8 @@ export async function answeredCall(
         }),
       drop: () => runs?.dropAhead(),
     },
-    wake: () => {
-      pumping = pumping
-        .then(() => runs?.dispatcher.pump())
-        .catch((error: unknown) => void failures.push(String(error)));
-    },
+    wake: () => runs?.loop.wakeup(),
+    ownerQueued: () => inbox?.loop.wake(),
   });
   const { h, threadId, liveCalls } = server;
   for (const [ref, text] of Object.entries({ ...SYSTEM_TEXT, ...options.storedTexts }))
@@ -80,10 +172,17 @@ export async function answeredCall(
   const model =
     options.model ?? (await createScriptedModelFixture(replies, options.tokensPerSecond));
   const adapters = createReferenceAdapterSet({ clock: h.clock });
+  inbox = ownerInbox(h, {
+    judge: options.judge,
+    wakeRuns: () => runs?.loop.wakeup(),
+    onFailure: (error) => void failures.push(String(error)),
+  });
   runs = runsWithTestModel({
     ownerId,
     agentId,
     model,
+    steering: inbox.steering,
+    totalRuns: 3,
     ...(options.tools ? { tools: options.tools } : {}),
     execute: async (invocation) => {
       ran.push(invocation.toolCallId);
@@ -133,6 +232,15 @@ export async function answeredCall(
     agentDir: path.join(h.stateRoot, "pi-agent"),
     onFailure: (error: unknown) => void failures.push(String(error)),
   });
+  await runs.loop.start();
+  inbox.loop.start();
+  const started = performance.now();
+  let passed = 0;
+  const ticking = setInterval(() => {
+    const now = Math.round(performance.now() - started);
+    h.clock.advance(now - passed);
+    passed = now;
+  }, TICK_MS);
   const phone = await server.dial(randomUUID());
   await phone.hears("state");
   return {
@@ -144,8 +252,9 @@ export async function answeredCall(
     requests: model.observed,
     hangUp: async () => {
       phone.tell({ type: "end" });
-      await pumping;
-      await runs?.loop.stop(1_000).catch(() => undefined);
+      clearInterval(ticking);
+      await inbox?.loop.stop();
+      await runs?.loop.stop(HANG_UP_MS).catch(() => undefined);
     },
   };
 }

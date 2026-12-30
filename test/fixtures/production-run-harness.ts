@@ -31,6 +31,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { vi } from "vitest";
+import type { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import {
   createFauxModelFixture,
@@ -85,6 +86,8 @@ export function runsWithTestModel({
   otherModelRef,
   tools = [],
   execute,
+  steering,
+  totalRuns = 1,
   ...options
 }: Omit<
   Composition,
@@ -97,6 +100,8 @@ export function runsWithTestModel({
   readonly otherModelRef?: string | undefined;
   readonly tools?: readonly RuntimeToolDescriptor[] | undefined;
   readonly execute: ProductionTurnScript["execute"];
+  readonly steering?: ProductionOwnerSteering;
+  readonly totalRuns?: number;
 }) {
   const { ownerId, agentId, ...rest } = options;
   const otherDescriptor = otherModelRef && { ...model.descriptor, ref: otherModelRef };
@@ -116,7 +121,7 @@ export function runsWithTestModel({
     configuration: {
       ownerId,
       agentId,
-      concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+      concurrency: { totalRuns, foregroundReserved: 1, perCategory: {} },
       deadlines: { runMs: RUN_MS, workerRequestMs: 10_000, providerRequestMs: 10_000 },
     },
     models,
@@ -141,6 +146,15 @@ export function runsWithTestModel({
         reasonCode: "test",
       }),
       execute: async (invocation) => execute(invocation),
+      ...(steering
+        ? {
+            subscribeSteer: (runId, listener) => steering.subscribe(runId, listener),
+            followStepEnds: (runId) => steering.follow(runId),
+            carriedNotes: (runId) => steering.carriedNotes(runId),
+            wordsHeard: (runId, refs, at) => steering.heard(runId, refs, at),
+            wordsHeld: (runId, ref) => steering.held(runId, ref),
+          }
+        : {}),
     },
     policy: async () => ({
       modelRef: model.descriptor.ref,

@@ -82,6 +82,7 @@ export interface VoiceCallServerOptions {
   readonly ahead?: ProductionVoiceOptions["ahead"];
   readonly sees?: boolean;
   readonly wake?: () => void;
+  readonly ownerQueued?: () => void;
   readonly readAloud?: ProductionVoiceOptions["readAloud"];
 }
 
@@ -98,6 +99,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   const h = await harness({
     origin,
     ...(options.live ? { live: options.live } : {}),
+    ...(options.ownerQueued ? { ownerQueued: options.ownerQueued } : {}),
     voice: (parts) => {
       commands = parts.commands;
       const voice = createProductionVoice({
