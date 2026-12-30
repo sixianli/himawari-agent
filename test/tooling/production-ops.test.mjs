@@ -4590,7 +4590,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(readFileSync(calls, "utf8")).toBe(
+      `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
+    );
     expect(child.stdout).toContain("OPS_DONE");
   });
 
