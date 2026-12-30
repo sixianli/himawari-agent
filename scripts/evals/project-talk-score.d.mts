@@ -20,7 +20,11 @@ export function scoreProjectTalk(
     readonly ending: string;
     readonly answers: readonly string[];
     readonly projects: readonly { readonly orders: number }[];
-    readonly talk: { readonly words: number; readonly questions: number };
+    readonly talk: {
+      readonly words: number;
+      readonly wordsPerProject: readonly number[];
+      readonly questions: number;
+    };
     readonly toolUses: readonly ToolUse[];
   },
 ): { readonly ok: boolean; readonly reasons: readonly string[] };

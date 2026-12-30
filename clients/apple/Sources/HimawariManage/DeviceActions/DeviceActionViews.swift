@@ -617,7 +617,7 @@ public struct ApprovalDetailView: View {
     }
 
     private var picksAllowance: Bool {
-        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && !approval.asksForPassword
+        waits && approval.display?.macChrome == nil && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
     }
 
     private var allowance: some View {

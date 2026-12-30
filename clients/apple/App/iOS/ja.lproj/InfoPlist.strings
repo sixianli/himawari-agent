@@ -12,5 +12,5 @@
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Himawari を開いていなくても、どこに着いてどのくらいいたかを記録し、あなた自身のサーバーに保存します。";
 "NSHealthShareUsageDescription" = "健康のページを開いたときや健康について聞いたときに、この iPhone からその場で読み取ります。あなた自身のサーバーには直近 30 日分を種類ごとに 1 日 1 つだけ残し、iPhone を読めないときに使います。";
 "NSHealthUpdateUsageDescription" = "Himawari はヘルスケアデータを読み取るだけで、ヘルスケア App には何も書き込みません。";
-"NSPhotoLibraryUsageDescription" = "新しく撮った写真とスクリーンショットの日時と場所を記録します。その写真そのものはアップロードしません。「+」で選んだ写真は Himawari に送ります。";
+"NSPhotoLibraryUsageDescription" = "撮ったものやスクリーンショットについて聞くと、その場で写真を探し、選んだものだけを取り出します。「+」で選んだ写真は Himawari に送ります。";
 "CurrentLocation" = "「今どこ」「近くに何がある」と聞かれたとき、正確に答えるには正確な位置情報が必要です。";

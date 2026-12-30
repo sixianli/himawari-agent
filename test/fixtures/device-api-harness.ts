@@ -109,6 +109,7 @@ import {
   deviceBrowser,
   deviceBrowserLive,
 } from "../../apps/agent-service/src/production-browser-tools.js";
+import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -209,6 +210,7 @@ export interface Harness {
     readonly standing: { current: DeviceAbilityStandingPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
+    readonly files: ProductionDeviceActionFiles;
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
@@ -686,7 +688,14 @@ export async function harness(
   });
   const lateReads: DeviceActionLateRead[] = [];
   const actionReadFailures: DeviceActionReadFailure[] = [];
+  const actionFiles = new ProductionDeviceActionFiles({
+    directory: path.join(stateRoot, "data", "device-action-files"),
+    action: (id) => repository.deviceActions().read({ ownerId, agentId, id }),
+    keptMilliseconds: () => perceptionConfiguration.current.actionExpirySeconds * 1000,
+    now: () => Date.now(),
+  });
   const actions = createProductionDeviceActions({
+    files: actionFiles,
     scope: { ownerId, agentId },
     store: repository.deviceActions(),
     perception: repository.perception(),
@@ -937,6 +946,7 @@ export async function harness(
       ...(options.chatAttachments
         ? { chatAttachments: () => options.chatAttachments as { readonly images: boolean } }
         : {}),
+      actionFiles,
       ...(options.chatFiles
         ? {
             chatFiles: options.chatFiles({
@@ -1031,7 +1041,15 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, standing, openRequests, lateReads },
+    actions: {
+      ...actions,
+      hub,
+      authorization,
+      standing,
+      openRequests,
+      lateReads,
+      files: actionFiles,
+    },
     vault,
     vaultNotified,
     notifications,

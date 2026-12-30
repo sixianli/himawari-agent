@@ -865,8 +865,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
   readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
-  readonly workspaceFiles?: Pick<ProductionBrowserFiles, "read">;
-  readonly browserFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly workspaceFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
   readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
@@ -1427,6 +1426,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return result.outcome === "failed" ? { ...result, dispatchState: "not_sent" } : result;
     };
   }
+  async #saveBroughtFile(
+    call: RuntimeToolInvocation,
+    signal: AbortSignal | undefined,
+    file: { readonly name: string; readonly bytes: Uint8Array },
+  ): Promise<string> {
+    const saveCopy = this.#options.fileRead
+      ? this.#workflowContext(call, digest([call.runId, call.toolCallId]), signal).saveCopy
+      : undefined;
+    const files = this.#options.workspaceFiles;
+    if (!files || !saveCopy) throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+    return files.save({ invocation: call, saveCopy, ...file });
+  }
   async #perception(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1453,6 +1464,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
+              saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
             })
         : undefined,
       (error) =>
@@ -1650,23 +1662,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   place,
                 });
               },
-              saveDownload: async (download) => {
-                const key = digest([call.runId, call.toolCallId]);
-                const saveCopy = this.#options.fileRead
-                  ? this.#workflowContext(call, key, signal).saveCopy
-                  : undefined;
-                if (!this.#options.browserFiles || !saveCopy)
-                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
-                return this.#options.browserFiles.save({
-                  invocation: call,
-                  saveCopy,
-                  ...download,
-                });
-              },
+              saveDownload: (download) => this.#saveBroughtFile(call, signal, download),
               readUpload: async (file) => {
-                if (!this.#options.browserFiles)
+                if (!this.#options.workspaceFiles)
                   throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
-                return this.#options.browserFiles.read(call, file);
+                return this.#options.workspaceFiles.read(call, file);
               },
               ...(signal ? { signal } : {}),
             })

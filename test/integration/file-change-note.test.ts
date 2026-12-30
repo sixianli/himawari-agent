@@ -22,6 +22,7 @@ import {
   prepareDraftLayers,
   settleDraft,
 } from "../../packages/runtime-sandbox/src/user-computer/drafts.ts";
+import { type AskedJudgment, startJudgmentService } from "../fixtures/judgment-service.js";
 import {
   AGENT_ID,
   OWNER_ID,
@@ -90,7 +91,7 @@ async function computer() {
   return { files, write };
 }
 
-async function setup(outsideEvent: boolean) {
+async function setup(outsideEvent: boolean, answer?: (asked: AskedJudgment) => unknown) {
   const resource = await openRepository(true);
   const { repository } = resource;
   cleanups.push(async () => {
@@ -176,6 +177,21 @@ async function setup(outsideEvent: boolean) {
     clock: { now: () => now },
     authority: () => SERVICE_AUTHORITY.product,
   });
+  const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
+  const failures: unknown[] = [];
+  const judging = answer && (await startJudgmentService({ kinds: ["ownRecord"], answer }));
+  if (judging) cleanups.push(() => judging.close());
+  if (judging)
+    await payloads.put(
+      await protector.protect({
+        ...scope,
+        ref: "started:nightly",
+        dataClassification: "private",
+        contentType: "text/plain",
+        plaintext: Buffer.from("每晚看一遍有没有新版本，记到你自己的更新记录里"),
+        createdAt: now,
+      }),
+    );
   const notes = new ProductionFileChangeNotes({
     scope,
     store: artifacts,
@@ -184,8 +200,22 @@ async function setup(outsideEvent: boolean) {
     payloads,
     protector,
     now: () => now,
+    ...(judging
+      ? {
+          ownRecords: {
+            judge: judging.judge,
+            source: {
+              read: async (runId) => {
+                const started = await source.read(runId);
+                return started && { ...started, payloadRef: "started:nightly" as never };
+              },
+            },
+            protector,
+            onFailure: (error: unknown) => failures.push(error),
+          },
+        }
+      : {}),
   });
-  const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
   const changes = new ProductionFileChanges({
     scope,
     store: artifacts,
@@ -277,7 +307,7 @@ async function setup(outsideEvent: boolean) {
     if (!payload) return null;
     return new TextDecoder().decode(await protector.unprotect({ ...scope, payload }));
   };
-  return { step, say, end, messages, shownFiles, noteText, notes };
+  return { step, say, end, messages, shownFiles, noteText, notes, judging, failures };
 }
 
 it("[I-261216-l8rv] 你让改的那一轮写完文件后中途停下、没说话：轮结束补一条系统消息，文件卡挂在它下面", async () => {
@@ -350,6 +380,53 @@ it("[I-261216-l8rv] 重放 12-15 收件箱那一轮：改你的文件扣下发�
   expect(await s.shownFiles()).toEqual([
     { role: "system", id: fileChangeNoteId(RUN_ID), files: [["wps-login-check.md", 1]] },
   ]);
+});
+
+const SURE = { own_record: 95, tell: 95 };
+const says =
+  (choices: Readonly<Record<string, keyof typeof SURE>>, confidence?: number) =>
+  ({ data }: AskedJudgment) => ({
+    answers: (data["items"] as { id: string; path: string }[]).map(({ id, path: file }) => {
+      const choice = choices[file] ?? "tell";
+      return { id, choice, confidence: confidence ?? SURE[choice] };
+    }),
+  });
+
+it("只改了 Himawari 自己的记录：聊天里不冒一行，判断时看得到文件名、开头和这一轮怎么开始的", async () => {
+  const s = await setup(false, says({ "update-log.md": "own_record" }));
+  const c = await computer();
+  await c.write("update-log.md", "# 查过的版本\n12-29 没有新版本\n");
+  await s.step(c.files, "call-log");
+  await s.end(c.files);
+  expect(await s.noteText()).toBeNull();
+  expect((await s.messages()).some((message) => message.id === fileChangeNoteId(RUN_ID))).toBe(
+    false,
+  );
+  expect(s.failures).toEqual([]);
+  expect(s.judging?.asked).toHaveLength(1);
+  expect(s.judging?.asked[0]?.data).toMatchObject({
+    started: "每晚看一遍有没有新版本，记到你自己的更新记录里",
+    items: [{ path: "update-log.md", change: "new", opening: "# 查过的版本\n12-29 没有新版本\n" }],
+  });
+});
+
+it("[I-261216-l8rv] 反向：里面有一个是你的文件、拿不准、判断连不上，都照旧提一句", async () => {
+  const log = { "update-log.md": "own_record" } as const;
+  for (const [answer, files] of [
+    [says(log), ["update-log.md", GAME]],
+    [says(log, 70), ["update-log.md"]],
+    [says({}), ["update-log.md"]],
+    [() => null, ["update-log.md"]],
+  ] as const) {
+    const s = await setup(false, answer);
+    const c = await computer();
+    for (const file of files) await c.write(file, "<html>three levels</html>\n");
+    await s.step(c.files, "call-edit");
+    await s.end(c.files);
+    expect(await s.noteText()).toContain("Himawari 没提：");
+    for (const file of files) expect(await s.noteText()).toContain(file);
+    expect(s.judging?.asked.length).toBeGreaterThan(0);
+  }
 });
 
 it("这一轮没改文件：不补消息", async () => {

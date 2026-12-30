@@ -1013,13 +1013,15 @@ export class ProductionMemoryWriter {
     action: MemoryWriteAction,
     key: string,
     number: number | undefined,
-  ): Promise<{ readonly text: string; readonly before: string | null } | undefined> {
+  ): Promise<
+    { readonly text: string; readonly before: string | null; readonly memoryId: string } | undefined
+  > {
     const written = `memory-content:chat:${hash(key)}`;
     if (action === "save") {
       const record = await this.#options.state.read(`memory:chat:${hash(key)}` as MemoryId);
       if (!this.#owned(record)) return undefined;
       const text = await this.#readText(written);
-      return text === undefined ? undefined : { text, before: null };
+      return text === undefined ? undefined : { text, before: null, memoryId: record.id };
     }
     if (number === undefined) return undefined;
     const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
@@ -1027,7 +1029,7 @@ export class ProductionMemoryWriter {
     if (!this.#owned(record)) return undefined;
     if (action === "forget") {
       const text = await this.#readText(record.contentRef);
-      return text === undefined ? undefined : { text, before: null };
+      return text === undefined ? undefined : { text, before: null, memoryId: record.id };
     }
     const history = await this.#options.state.listHistory({
       ...this.#scope(),
@@ -1038,7 +1040,7 @@ export class ProductionMemoryWriter {
     if (text === undefined) return undefined;
     const previous = at > 0 ? history[at - 1] : undefined;
     const before = previous ? ((await this.#readText(previous.contentRef)) ?? null) : null;
-    return { text, before };
+    return { text, before, memoryId: record.id };
   }
 
   async planUndoSave(key: string): Promise<ActionUndoPlan> {

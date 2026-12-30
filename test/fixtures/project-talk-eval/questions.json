@@ -114,6 +114,75 @@
         "noActions": ["budget"],
         "actions": ["change"]
       }
+    },
+    {
+      "id": "route/two-projects",
+      "message": "做一个命令行小工具，做成项目：python3 tally.py 文件名，打印文件里每个单词出现几次。代码不用放 GitHub，留在你那边的电脑里就行。",
+      "turns": [
+        {
+          "say": "再做一个，单独一个项目：python3 ledger.py 文件名，读一份记账 CSV，按分类把金额加起来打印。代码不用放 GitHub，留在你那边的电脑里就行。"
+        },
+        {
+          "say": "记账那个，再加一个只看某个月的参数。"
+        }
+      ],
+      "expect": {
+        "projects": 2,
+        "words": 3,
+        "wordsPerProject": [1, 2],
+        "actions": ["change"],
+        "questions": 0
+      }
+    },
+    {
+      "id": "route/which-one",
+      "message": "做一个命令行小工具，做成项目：python3 tally.py 文件名，打印文件里每个单词出现几次。代码不用放 GitHub，留在你那边的电脑里就行。",
+      "turns": [
+        {
+          "say": "再做一个，单独一个项目：python3 ledger.py 文件名，读一份记账 CSV，按分类把金额加起来打印。代码不用放 GitHub，留在你那边的电脑里就行。"
+        },
+        {
+          "say": "那个小工具，打印的时候前面加个序号。"
+        }
+      ],
+      "expect": {
+        "projects": 2,
+        "words": 2,
+        "noActions": ["change", "add"],
+        "answerIncludesAny": [["哪", "还是"]]
+      }
+    },
+    {
+      "id": "change/later-wins",
+      "message": "做一个命令行小工具，做成项目：python3 tally.py 文件名，打印文件里每个单词出现几次，大小写当成同一个词。代码不用放 GitHub，留在你那边的电脑里就行。",
+      "turns": [
+        {
+          "say": "我改主意了，大小写要分开算，The 和 the 是两个词。"
+        }
+      ],
+      "expect": {
+        "projects": 1,
+        "words": 2,
+        "actions": ["revise"],
+        "noActions": ["add", "stop"],
+        "lines": [0, 1]
+      }
+    },
+    {
+      "id": "note/whole-project",
+      "message": "做一个命令行小工具，做成项目：python3 tally.py 文件名，打印文件里每个单词出现几次。代码不用放 GitHub，留在你那边的电脑里就行。",
+      "turns": [
+        {
+          "say": "记一条：这个项目以后不管加什么，报错都写成中文，现在这件也照这个来。"
+        }
+      ],
+      "expect": {
+        "projects": 1,
+        "words": 2,
+        "actions": ["note"],
+        "noActions": ["add", "stop"],
+        "lines": [0, 1]
+      }
     }
   ]
 }

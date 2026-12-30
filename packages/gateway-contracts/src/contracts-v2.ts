@@ -1418,6 +1418,7 @@ const actionEntrySchema = object({
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
   runId: machineString,
+  about: nullable(machineString),
   file: nullable(
     object({
       fileId: machineString,

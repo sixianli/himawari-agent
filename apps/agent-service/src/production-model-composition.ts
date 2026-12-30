@@ -50,6 +50,7 @@ import {
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import { type PhotoLook, photoLook } from "./production-photo-look.js";
 import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
@@ -68,6 +69,7 @@ export type AuxiliaryTextRequest = Pick<
 const JUDGMENT_PURPOSE = "judgment" satisfies ModelUsagePurpose;
 const VOICE_TALK_PURPOSE = "other" satisfies ModelUsagePurpose;
 const PHONE_PURPOSE = "phone-call" satisfies ModelUsagePurpose;
+const PHOTO_LOOK_PURPOSE = "chat" satisfies ModelUsagePurpose;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -178,6 +180,7 @@ export interface ProductionModelComposition {
       "modelRef" | "maxOutputTokens" | "timeoutMs" | "asksAgainAfterMs"
     >,
   ): PhoneTalkModelPort;
+  readonly lookAtPhotos?: PhotoLook;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -715,6 +718,21 @@ export function createProductionModelComposition(
   const voiceTalk = (modelRef: string) => quickWords(modelRef, "voice-talk");
   const thoughtTalk = (modelRef: string) => quickWords(modelRef, "thought-told");
 
+  const lookAtPhotos = photoLook({
+    models: piModels,
+    egress: options.egress,
+    egressContext: {
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      threadId: null,
+      source: "chat",
+      purpose: PHOTO_LOOK_PURPOSE,
+    },
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+    onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "photo-look"),
+  });
+
   const voicePictures: NonNullable<ProductionModelComposition["voicePictures"]> = (view) =>
     voicePictureModels({
       models: piModels,
@@ -774,6 +792,7 @@ export function createProductionModelComposition(
     voicePictures,
     thoughtTalk,
     phoneTalk,
+    lookAtPhotos,
     piModels,
     transport,
     payloadBoundary,
