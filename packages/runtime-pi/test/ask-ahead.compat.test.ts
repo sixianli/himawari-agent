@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RuntimeProjection } from "@himawari-agent/application/runtime-port";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { conversation, FAST, inCall } from "./helpers/call-conversation.js";
 
 type Blocks = RuntimeProjection["contextBlocks"];
@@ -129,16 +129,18 @@ it("[ADR-0428-D14] 通话里先问快速版；反向：打字照旧，不换", a
 });
 
 it("[ADR-0428-D11] 2.5 秒没动静就问另一版，先问的那段时间也算在内", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const c = await conversation(
-    [{ text: "晴。" }, { text: "慢的", silentForMs: 5_000 }, { text: "十点。" }],
-    { limits: { otherRouteAfterMs: 300 } },
+    [{ text: "晴。" }, { text: "慢的", silentForMs: 600_000 }, { text: "十点。" }],
+    { limits: { otherRouteAfterMs: 600_000, noAnswerAfterMs: 1_200_000 } },
   );
   await c.says("今天天气怎么样");
   c.askAhead("m1", "明天几点开会");
-  await sleep(250);
-  const started = performance.now();
+  vi.advanceTimersByTime(599_900);
   expect(await c.says(inCall("m1", "明天几点开会"))).toBe("十点。");
-  expect(performance.now() - started).toBeLessThan(1_500);
   expect(c.otherRoutes).toEqual(["pi-local-test"]);
 });
 
