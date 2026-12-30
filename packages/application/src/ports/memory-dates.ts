@@ -5,6 +5,7 @@ import {
   MEMORY_DATE_UPCOMING,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import { dateTimeFormat } from "../date-time-format.js";
 import type { ProductMemoryRecord } from "./memory-projection.js";
 
 export interface MemoryDates {
@@ -35,7 +36,7 @@ export function memoryDatesOf(memory: ProductMemoryRecord): MemoryDates {
 export function memoryLocalDate(value: string, timeZone: string): string {
   if (PLAIN_DATE.test(value)) return value;
   const instant = new Date(value);
-  const parts = new Intl.DateTimeFormat("en-US", {
+  const parts = dateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
     month: "2-digit",

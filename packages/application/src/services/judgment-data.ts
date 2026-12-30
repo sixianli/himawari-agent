@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "../date-time-format.js";
 import { JudgmentFailure } from "../ports/judgment.js";
 
 export const JUDGMENT_DATA_MAXIMUM_BYTES = 32_768;
@@ -12,11 +13,11 @@ export function assertJudgmentDataFits(data: unknown): void {
 
 export function judgmentMoment(instant: string, timeZone: string): string {
   const at = new Date(instant);
-  const time = new Intl.DateTimeFormat("sv-SE", {
+  const time = dateTimeFormat("sv-SE", {
     timeZone,
     dateStyle: "short",
     timeStyle: "short",
   }).format(at);
-  const weekday = new Intl.DateTimeFormat("zh-CN", { timeZone, weekday: "long" }).format(at);
+  const weekday = dateTimeFormat("zh-CN", { timeZone, weekday: "long" }).format(at);
   return `${time.replace(" ", "T")} ${weekday}`;
 }

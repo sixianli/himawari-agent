@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   findSensitiveValues,
-  locateMaskedValues,
   maskSensitiveTexts,
   namesRememberedValue,
   redactForEgress,
@@ -307,48 +306,13 @@ describe("reporting what was masked", () => {
   });
 });
 
-describe("locating masked values in the masked text", () => {
-  it("returns the same masked text and where each value's placeholder sits", () => {
-    const key = ["sk", "proj", "abcdefghijklmnopqrstuvwxyz012345"].join("-");
-    const input = `密码：hunter22abc 和 key ${key}，卡号 4111 1111 1111 1111，又一个 key ${key}`;
-    const located = locateMaskedValues(input);
-    expect(located?.text).toBe(redactForEgress(input).text);
-    expect(
-      located?.spans.map(({ start, end, sighting }) => [
-        located.text.slice(start, end),
-        sighting.kind,
-        sighting.value,
-      ]),
-    ).toEqual([
-      ["[密码]", "password", "hunter22abc"],
-      ["[密钥]", "machine-secret", key],
-      ["[密钥]", "machine-secret", key],
-    ]);
-  });
-
-  it("gives up instead of pairing a key with the wrong placeholder when it also sits inside a Bearer token", () => {
-    const key = ["sk", "proj", "abcdefghijklmnopqrstuvwxyz012345"].join("-");
-    const github = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
-    const input = `Authorization: Bearer ${key}，然后 ${github}，最后单独的 ${key}`;
-    expect(findSensitiveValues(input).map(({ ruleId }) => ruleId)).toEqual([
-      "authorization-bearer",
-      "openai-api-key",
-      "github-token",
-    ]);
-    expect(locateMaskedValues(input)).toBeNull();
-  });
-
-  it("still locates a value that appears several times when every copy was masked", () => {
-    const github = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
-    const located = locateMaskedValues(`${github} 和 ${github}`);
-    expect(located?.spans.map(({ sighting }) => sighting.value)).toEqual([github, github]);
-  });
-
-  it("locates the looser password forms and keeps what followed the value", () => {
+describe("the looser password forms", () => {
+  it("masks the looser password forms and keeps what followed the value", () => {
     const input = "Wi-Fi 密码 abc12345，still password is Zx9qq88.";
-    const located = locateMaskedValues(input);
-    expect(located?.text).toBe("Wi-Fi 密码 [密码]，still password is [密码].");
-    expect(located?.spans.map(({ sighting }) => sighting.value)).toEqual(["abc12345", "Zx9qq88"]);
+    expect(redactForEgress(input).text).toBe("Wi-Fi 密码 [密码]，still password is [密码].");
+    expect(new Set(findSensitiveValues(input).map(({ value }) => value))).toEqual(
+      new Set(["abc12345", "Zx9qq88"]),
+    );
   });
 
   it("applies the looser password forms only from ruleset 2 and keeps the strict form in both", () => {
@@ -372,10 +336,6 @@ describe("locating masked values in the masked text", () => {
     expect(earlier[1]).toContain("[密码#");
     expect(later.slice(0, 2)).toEqual(earlier);
     expect(later[2]).not.toContain("abc12345");
-  });
-
-  it("gives up instead of guessing when the text already holds a placeholder", () => {
-    expect(locateMaskedValues("早就遮过的 [密钥] 和密码：hunter22abc")).toBeNull();
   });
 });
 

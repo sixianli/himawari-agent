@@ -1,5 +1,4 @@
 import type {
-  ActionFrequency,
   AuthorizationStorePort,
   GovernedActionIntent,
   GovernedGrantRecord,
@@ -142,12 +141,4 @@ export class GrantService {
   private invalid(message: string): never {
     throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, message);
   }
-}
-
-export function frequencyWithin(requested: ActionFrequency, maximum: ActionFrequency): boolean {
-  return (
-    requested.count <= maximum.count &&
-    (requested.intervalMs === null ||
-      (maximum.intervalMs !== null && requested.intervalMs >= maximum.intervalMs))
-  );
 }

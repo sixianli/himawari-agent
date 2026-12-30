@@ -1650,8 +1650,8 @@ export class SqliteDurableAdapters {
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
       listRoundsInBackground: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
-      listRuns: (ownerId, agentId, threadId) =>
-        this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
+      listRuns: (ownerId, agentId, threadId, only) =>
+        this.context.read("thread.listRuns", { ownerId, agentId, threadId, only }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>
         this.context.read("thread.listGatewayEvents", {
           ownerId,

@@ -98,5 +98,3 @@ export function fitPiResultOutput(json: string, maxBytes: number): string | null
   }
   return best;
 }
-
-export const PI_RESULT_OUTPUT_ENVELOPE_RESERVE = 2048;

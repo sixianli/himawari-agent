@@ -49,6 +49,8 @@ export interface RecordTraceInput {
   readonly payload?: unknown;
   readonly sensitiveLiterals?: readonly string[];
   readonly audit?: TraceAuditInput;
+  readonly eventId?: TraceEventId;
+  readonly after?: Promise<unknown>;
 }
 
 export interface RecordTraceResult {
@@ -63,9 +65,13 @@ export class SessionTraceRecorder {
     this.dependencies = dependencies;
   }
 
+  nextEventId(): TraceEventId {
+    return this.dependencies.ids.next("trace");
+  }
+
   async record(input: RecordTraceInput): Promise<RecordTraceResult> {
     const now = this.dependencies.clock.now();
-    let eventId: TraceEventId | null = null;
+    const eventId = input.eventId ?? this.nextEventId();
     let payloadRef: PayloadRef | null = null;
     let eventType = input.eventType;
     let audit = input.audit;
@@ -91,7 +97,6 @@ export class SessionTraceRecorder {
             plaintext: new TextEncoder().encode(JSON.stringify(redacted)),
             createdAt: now,
           });
-          eventId = this.dependencies.ids.next("trace");
           const receipt = await this.dependencies.artifacts.commit({
             runId: input.runId,
             purpose: "trace",
@@ -106,7 +111,7 @@ export class SessionTraceRecorder {
       }
     }
 
-    eventId ??= this.dependencies.ids.next("trace");
+    await input.after;
 
     const event = await this.dependencies.trace.appendNext({
       id: eventId,
