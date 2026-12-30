@@ -18,8 +18,9 @@ public struct BlockHeading<Door: View>: View {
                 .accessibilityAddTraits(.isHeader)
             door
         }
+        .frame(minHeight: DesignTokens.Size.minTapTarget)
         .padding(.top, TasksLayout.headingTop)
-        .withoutCard()
+        .withoutCard(inset: 0)
     }
 }
 
@@ -49,9 +50,14 @@ public struct DoorLabel: View {
 }
 
 extension View {
-    public func withoutCard() -> some View {
+    public func withoutCard(inset: CGFloat = TasksLayout.rowInset) -> some View {
         listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+            .listRowInsets(.vertical, inset)
+    }
+
+    public func closeRows() -> some View {
+        environment(\.defaultMinListRowHeight, 0)
     }
 
     public func wholeRowLink() -> some View {

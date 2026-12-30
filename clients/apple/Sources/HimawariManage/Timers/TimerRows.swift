@@ -10,11 +10,14 @@ struct TimerDaySections: View {
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        ForEach(TimerList.days(timers, calendar: calendar)) { day in
+        let days = TimerList.days(timers, calendar: calendar)
+        let firstDay = days.first?.id
+        ForEach(days) { day in
             Text(SystemDate.day(day.day, now: now))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.hmText)
-                .withoutCard()
+                .padding(.top, day.id == firstDay ? 0 : TasksLayout.dayTop)
+                .withoutCard(inset: TasksLayout.lineGap)
                 .accessibilityAddTraits(.isHeader)
             ForEach(day.timers) { timer in
                 TimerSlot(timer: timer)
@@ -34,7 +37,7 @@ struct TimerSlot: View {
                 if let next = timer.nextAt { clock(next) }
                 TimerWords(timer: timer, line: M.timerHappens(timer), icon: TimerText.icon(timer))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
         .wholeRowLink()
@@ -74,7 +77,7 @@ struct TimerWords: View {
                 .lineLimit(TasksLayout.nameLines)
             HStack(alignment: .firstTextBaseline, spacing: TasksLayout.kindGap) {
                 if let icon {
-                    Icon(icon, size: TasksLayout.kindIcon)
+                    Icon(icon, share: TasksLayout.kindIconShare, of: DesignTokens.TypeScale.secondary)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
                 }
                 Text(line)

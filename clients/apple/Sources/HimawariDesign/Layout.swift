@@ -33,8 +33,10 @@ public enum TasksLayout {
     public static let columnGap: CGFloat = 8
     public static let lineGap: CGFloat = 2
     public static let kindGap: CGFloat = 5
-    public static let kindIcon: CGFloat = 15
-    public static let doneIcon: CGFloat = 19
+    public static let rowInset: CGFloat = 8
+    public static let dayTop: CGFloat = 6
+    public static let kindIconShare: CGFloat = 1
+    public static let doneIconShare: CGFloat = 1.1
     public static let doneGap: CGFloat = 12
     public static let liveDot: CGFloat = 8
     public static let stopDot: CGFloat = 30

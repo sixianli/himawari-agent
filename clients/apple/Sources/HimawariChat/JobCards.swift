@@ -145,6 +145,7 @@ private struct LiveLine: View {
     let line: JobLine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
+    @ScaledMetric(relativeTo: .subheadline) private var dotSide = TasksLayout.liveDot
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: TasksLayout.columnGap) {
@@ -165,7 +166,7 @@ private struct LiveLine: View {
     private var dot: some View {
         Circle()
             .fill(Color.hmText)
-            .frame(width: TasksLayout.liveDot, height: TasksLayout.liveDot)
+            .frame(width: dotSide, height: dotSide)
             .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
             .accessibilityHidden(true)
     }

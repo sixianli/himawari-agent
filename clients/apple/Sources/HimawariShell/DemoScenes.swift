@@ -1290,10 +1290,12 @@ struct DemoJobsChat: View {
             .modifier(DemoApprovalCards(actions: actions))
             .environment(\.chatApprovalRuns, waiting)
             .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
+            .environment(\.chatStopBackground, { [store] threadId, matter in store.demoStopBackground(threadId, matter: matter) })
             .sheet(item: $sheet) { asked in
                 ManageDemoView(opening: asked.opening, work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) { sheet = nil }, actions: actions, day: day) { sheet = nil }
                     .modifier(DemoApprovalCards(actions: actions))
                     .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
+                    .environment(\.chatStopBackground, { [store] threadId, matter in store.demoStopBackground(threadId, matter: matter) })
             }
             .environment(\.chatTryAgain, { [store] _, runId in await store.demoTryAgain(runId) })
     }

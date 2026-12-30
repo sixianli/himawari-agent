@@ -31,6 +31,7 @@ struct HerAheadPage: View {
                 }
             }
         }
+        .closeRows()
         .refreshable { await load() }
         .task { await load() }
         .confirmsTimerCancel($cancelling, in: workspace.timers)
@@ -40,6 +41,8 @@ struct HerAheadPage: View {
     private func row(_ timer: OwnerTimer) -> some View {
         NavigationLink(value: HerPage.Page.timer(timer.timerId)) {
             TimerWords(timer: timer, line: TimerText.line(timer, now: now()))
+                .frame(minHeight: DesignTokens.Size.minTapTarget)
+                .contentShape(Rectangle())
         }
         .wholeRowLink()
         .withoutCard()

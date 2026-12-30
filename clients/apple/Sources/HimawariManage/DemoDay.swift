@@ -51,7 +51,7 @@ public enum DemoDay: Sendable {
         case .quiet: [remind("water", "交水费", "水费单月底到了，去便利店交，单子在玄关抽屉里", on(5, 9))]
         case .many:
             [
-                remind("pressure", "吃午饭前量血压", "午饭前量一次血压，把两个数字记到本子上", soon(0)),
+                remind("pressure", "吃晚饭前量血压", "晚饭前量一次血压，把两个数字记到本子上", soon(0)),
                 remind("coat", nil, "取干洗店的大衣，记得带上取衣单，顺便问一下那条围巾上的咖啡印能不能一起洗掉，要多少钱、几天能取", soon(0.5)),
                 news,
                 remind("plants", nil, plants, soon(1.5)),

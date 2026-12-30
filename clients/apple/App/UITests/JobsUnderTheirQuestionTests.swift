@@ -213,6 +213,12 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
                 XCTAssertTrue(app.navigationBars[SourceText.zh(module, "tasks.door")].waitForExistence(timeout: 5), "\(day.name): the tasks button opens nothing")
                 Thread.sleep(forTimeInterval: 1)
                 attachScreenshot("tasks-\(day.name)-\(look.name)", app: app)
+                if day.name == "busy", look.textSize == nil {
+                    XCTAssertEqual(app.buttons.matching(identifier: "background.job.stop").count, 2, "something under way cannot be stopped where it is shown")
+                    app.swipeUp()
+                    XCTAssertTrue(app.buttons["tasks.done"].firstMatch.waitForExistence(timeout: 5), "what was done today is not listed")
+                    attachScreenshot("tasks-\(day.name)-\(look.name)-end", app: app)
+                }
                 app.terminate()
             }
         }

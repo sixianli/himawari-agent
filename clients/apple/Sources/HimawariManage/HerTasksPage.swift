@@ -77,6 +77,7 @@ struct HerTasksPage: View {
             if let actions = doors.actions { WaitingLeftovers(model: actions) }
             if shown.done.isEmpty, shown.opensPast { pastLink }
         }
+        .closeRows()
         .environment(\.heldFileStore, workspace.files)
         .modifier(OpensWaitingAnswers(model: doors.actions, opened: $opened, passwordAsk: $passwordAsk) { _ in doors.openChat() })
         .confirmsTimerCancel($cancelling, in: workspace.timers)
@@ -147,7 +148,7 @@ struct HerTasksPage: View {
                     .frame(maxWidth: .infinity)
             }
             .wholeRowLink()
-            .withoutCard()
+            .withoutCard(inset: 0)
             .accessibilityIdentifier("tasks.past")
         }
     }
@@ -243,7 +244,7 @@ private struct DoneTodayRow: View {
     var body: some View {
         NavigationLink(value: done.page) {
             HStack(alignment: .firstTextBaseline, spacing: TasksLayout.doneGap) {
-                Icon(.check, size: TasksLayout.doneIcon)
+                Icon(.check, share: TasksLayout.doneIconShare, of: DesignTokens.TypeScale.body)
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
                 titled {
                     Text(done.title)
@@ -257,6 +258,7 @@ private struct DoneTodayRow: View {
             }
             .multilineTextAlignment(.leading)
             .foregroundStyle(Color.hmMuted)
+            .frame(minHeight: DesignTokens.Size.minTapTarget)
             .contentShape(Rectangle())
         }
         .wholeRowLink()
@@ -293,8 +295,9 @@ struct OwedCard: View {
                 confirm: ConsentChoice(label: option.label) { Task { await store.accept(item) } }
             ) {
                 NavigationLink(value: HerPage.Page.owedThing(item.itemId)) {
-                    ConsentHeading(title: item.what, lines: [M.owedNowReady(item.missing)], chevron: false)
+                    ConsentHeading(title: item.what, lines: [M.owedNowReady(item.missing)])
                 }
+                .wholeRowLink()
                 .accessibilityIdentifier("owed-\(item.itemId)")
             } extra: {}
         }
