@@ -121,8 +121,9 @@ export class ProductionOwnerMessages {
         placements.set(entry.id, { runId: entry.sourceRef, outcome: "missing" });
         continue;
       }
-      const runs = await threads.listRuns(ownerId, agentId, threadId);
-      const own = runs.find((run) => run.runId === runId);
+      const [own] = await threads.listRuns(ownerId, agentId, threadId, {
+        runIds: [runId as RunId],
+      });
       if (!own || own.status !== "accepted") {
         placements.set(entry.id, {
           runId,
@@ -195,9 +196,8 @@ export class ProductionOwnerMessages {
     const { ownerId, agentId, threads } = this.#options;
     for (;;) {
       if (await this.#push(threadId, job, runId, true)) return "heard";
-      const status = (await threads.listRuns(ownerId, agentId, threadId)).find(
-        (run) => run.runId === job,
-      )?.status;
+      const [working] = await threads.listRuns(ownerId, agentId, threadId, { runIds: [job] });
+      const status = working?.status;
       if (status === "awaiting_approval") return "not_listening";
       if (status !== "running" && status !== "building_context") return "job_done";
       if (this.#waitedLongEnough(saidAt)) return "not_listening";
@@ -293,9 +293,7 @@ export class ProductionOwnerMessages {
     head: RunId,
   ): Promise<Placement | null | undefined> {
     const { ownerId, agentId, threads, clock } = this.#options;
-    const own = (await threads.listRuns(ownerId, agentId, threadId)).find(
-      (run) => run.runId === runId,
-    );
+    const [own] = await threads.listRuns(ownerId, agentId, threadId, { runIds: [runId] });
     if (own?.status !== "accepted")
       return { runId, outcome: own?.status === "completed" ? "folded" : "cancelled" };
     const madeWay = await threads.setRunAside({

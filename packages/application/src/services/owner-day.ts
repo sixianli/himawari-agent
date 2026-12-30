@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "../date-time-format.js";
 import { startOfZonedDay, zonedParts, zonedTime } from "./proactive-rules.js";
 
 const NEXT_DAY_PROBE_MS = 30 * 3_600_000;
@@ -40,7 +41,7 @@ export function ownerLocalInstant(value: string, timeZone: string): number | nul
 }
 
 export function ownerLocalDay(at: string | number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

@@ -91,6 +91,17 @@ struct HeldMessagesTests {
         #expect(HeldMessages.keeping(held, in: newer, after: 0) == newer)
     }
 
+    @Test func readingOnlyTheEndKeepsTheEarlierRoundsAndUpdatesTheOnesItBrings() throws {
+        let first = ThreadRunSummary(runId: "r1", revision: 3, status: "completed")
+        let working = ThreadRunSummary(runId: "r2", revision: 1, status: "running")
+        let held = ThreadDetail(thread: try summary(revision: 4), messages: [], runs: [first, working], nextSequence: nil)
+        let ended = ThreadRunSummary(runId: "r2", revision: 2, status: "completed")
+        let asked = ThreadRunSummary(runId: "r3", revision: 1, status: "accepted")
+        let end = ThreadDetail(thread: try summary(revision: 5), messages: [], runs: [ended, asked], nextSequence: nil)
+        #expect(HeldMessages.keeping(held, in: end, after: 1).runs == [first, ended, asked])
+        #expect(HeldMessages.keeping(held, in: end, after: 0).runs == [ended, asked])
+    }
+
     @Test func theRecentReadStartsRightBeforeTheLastMessagesHeld() throws {
         #expect(HeldMessages.recentStart(nil) == 0)
         let few = ThreadDetail(thread: try summary(), messages: [try message("a", 1), try message("b", 2)], runs: [], nextSequence: nil)

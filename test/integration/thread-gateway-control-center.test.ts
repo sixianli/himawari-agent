@@ -142,7 +142,7 @@ function adapter(repository: SqliteProductStateRepository, clock: ManualClock) {
       authority: () => authority,
     }),
     clock,
-    waitForEvents: async () => Promise.resolve(),
+    changes: repository.storedChanges(),
   });
 }
 
@@ -284,6 +284,7 @@ describe("Thread Gateway control-center adapter", () => {
         },
         controlPlane: product,
         reads: product,
+        changes: repository.storedChanges(),
       });
       const deviceA = { ...authentication, deviceId: "device-thread-a" };
       const deviceB = {

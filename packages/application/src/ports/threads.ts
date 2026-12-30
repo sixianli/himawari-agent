@@ -409,6 +409,13 @@ export interface ThreadRunSummaryRecord {
   readonly backgroundCommands: readonly ThreadRunBackgroundCommand[];
 }
 
+export interface ThreadRunSelection {
+  readonly unfinished?: true;
+  readonly changedSince?: string;
+  readonly runIds?: readonly RunId[];
+  readonly started?: { readonly after: string | null; readonly through: string | null };
+}
+
 export interface ThreadGatewayEventRecord {
   readonly cursorSequence: number;
   readonly cursor: string;
@@ -466,6 +473,7 @@ export interface ThreadDetailSnapshotQuery {
   readonly threadId: ThreadId;
   readonly afterSequence: number;
   readonly limit: number;
+  readonly runs?: "page";
 }
 
 export interface ThreadDetailSnapshot {
@@ -653,6 +661,7 @@ export interface ThreadRepositoryPort {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
+    only?: ThreadRunSelection,
   ): Promise<readonly ThreadRunSummaryRecord[]>;
   listGatewayEvents(
     ownerId: OwnerId,

@@ -361,7 +361,9 @@ export class ThreadExecutionProjection {
       threadId = createThreadId(input.threadId),
       runId = createRunId(input.runId);
     const thread = await this.dependencies.threads.read(ownerId, agentId, threadId);
-    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId);
+    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId, {
+      runIds: [runId],
+    });
     if (
       !thread ||
       !["active", "archived"].includes(thread.status) ||
@@ -1123,9 +1125,9 @@ export class ThreadExecutionProjection {
       agentId = createAgentId(input.agentId),
       threadId = createThreadId(input.threadId),
       runId = createRunId(input.runId);
-    const before = (await this.dependencies.threads.listRuns(ownerId, agentId, threadId)).find(
-      (run) => run.runId === runId,
-    );
+    const before = (
+      await this.dependencies.threads.listRuns(ownerId, agentId, threadId, { runIds: [runId] })
+    ).find((run) => run.runId === runId);
     if (!before)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
     const cacheKey = JSON.stringify([ownerId, agentId, threadId, runId]);
@@ -1137,9 +1139,9 @@ export class ThreadExecutionProjection {
       records.push(...page.records);
       if (page.nextSequence === null) {
         const checkpoint = await this.dependencies.checkpoints?.read(runId);
-        const after = (await this.dependencies.threads.listRuns(ownerId, agentId, threadId)).find(
-          (run) => run.runId === runId,
-        );
+        const after = (
+          await this.dependencies.threads.listRuns(ownerId, agentId, threadId, { runIds: [runId] })
+        ).find((run) => run.runId === runId);
         if (!after || after.revision !== before.revision)
           throw new ApplicationPortError(
             PORT_ERROR_CODES.NOT_AUTHORITATIVE,
@@ -1271,7 +1273,9 @@ export class ThreadExecutionProjection {
       new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_IMAGE_NOT_FOUND");
     if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) throw missing();
     const thread = await this.dependencies.threads.read(ownerId, agentId, threadId);
-    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId);
+    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId, {
+      runIds: [runId],
+    });
     if (
       !thread ||
       !["active", "archived"].includes(thread.status) ||

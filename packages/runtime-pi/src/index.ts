@@ -35,7 +35,6 @@ export { historyKeptSince } from "./history-kept-since.js";
 export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export {
   fitPiResultOutput,
-  PI_RESULT_OUTPUT_ENVELOPE_RESERVE,
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";

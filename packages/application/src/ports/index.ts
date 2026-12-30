@@ -93,6 +93,7 @@ export * from "./soul.js";
 export * from "./standing-request.js";
 export * from "./submission-check.js";
 export * from "./subthreads.js";
+export * from "./stored-changes.js";
 export * from "./system.js";
 export * from "./thread-artifacts.js";
 export * from "./thread-prompt-bundles.js";

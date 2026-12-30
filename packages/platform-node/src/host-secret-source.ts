@@ -1,7 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { createPrivateKey } from "node:crypto";
-import { constants } from "node:fs";
-import { access, lstat, readFile, stat } from "node:fs/promises";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -108,14 +107,22 @@ export function assertProductionSecretSource(
   }
 }
 
-async function restrictedSecretFilePath(
+function present<Info>(read: () => Info): Info | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+function restrictedSecretFilePath(
   directory: string,
   secretRef: string,
   secretVersion: string,
-): Promise<string> {
+): string {
   assertReferencePart(secretRef, "reference");
   assertReferencePart(secretVersion, "version");
-  const directoryInfo = await stat(directory).catch(() => undefined);
+  const directoryInfo = present(() => statSync(directory));
   if (!directoryInfo?.isDirectory()) {
     throw new HostSecretError(HOST_SECRET_ERROR_CODES.NOT_FOUND, "Secret directory is missing");
   }
@@ -129,7 +136,7 @@ async function restrictedSecretFilePath(
   }
 
   const filePath = path.join(directory, `${secretRef}.${secretVersion}`);
-  const fileInfo = await lstat(filePath).catch(() => undefined);
+  const fileInfo = present(() => lstatSync(filePath));
   if (!fileInfo?.isFile() || fileInfo.isSymbolicLink()) {
     throw new HostSecretError(HOST_SECRET_ERROR_CODES.NOT_FOUND, "Secret material is missing");
   }
@@ -144,17 +151,15 @@ async function restrictedSecretFilePath(
   return filePath;
 }
 
-async function readRestrictedSecretFile(
+function readRestrictedSecretFile(
   directory: string,
   secretRef: string,
   secretVersion: string,
-): Promise<Uint8Array> {
-  const filePath = await restrictedSecretFilePath(directory, secretRef, secretVersion);
+): Uint8Array {
+  const filePath = restrictedSecretFilePath(directory, secretRef, secretVersion);
   try {
-    await access(filePath, constants.R_OK);
-    return new Uint8Array(await readFile(filePath));
-  } catch (error) {
-    if (error instanceof HostSecretError) throw error;
+    return new Uint8Array(readFileSync(filePath));
+  } catch {
     throw new HostSecretError(
       HOST_SECRET_ERROR_CODES.READ_FAILED,
       "Secret material could not be read",
@@ -201,9 +206,7 @@ export class RestrictedSecretFileSource implements HostSecretMaterialSource {
   }
 
   async resolve(secretRef: string, secretVersion: string): Promise<Uint8Array> {
-    return decodeKeyMaterial(
-      await readRestrictedSecretFile(this.#directory, secretRef, secretVersion),
-    );
+    return decodeKeyMaterial(readRestrictedSecretFile(this.#directory, secretRef, secretVersion));
   }
 }
 
@@ -219,11 +222,7 @@ export async function readRestrictedPrivateKeyPem(
       HOST_SECRET_ERROR_CODES.SOURCE_UNSAFE,
       "Secret directory must be an absolute path",
     );
-  const material = await readRestrictedSecretFile(
-    path.resolve(directory),
-    secretRef,
-    secretVersion,
-  );
+  const material = readRestrictedSecretFile(path.resolve(directory), secretRef, secretVersion);
   const text = new TextDecoder().decode(material);
   let valid = material.byteLength <= PRIVATE_KEY_PEM_MAXIMUM_BYTES;
   try {
@@ -293,9 +292,7 @@ export class RestrictedProviderSecretSource implements HostProviderSecretSource 
   }
 
   async resolve(secretRef: string, secretVersion: string): Promise<string> {
-    return decodeOpaqueSecret(
-      await readRestrictedSecretFile(this.#directory, secretRef, secretVersion),
-    );
+    return decodeOpaqueSecret(readRestrictedSecretFile(this.#directory, secretRef, secretVersion));
   }
 }
 
@@ -358,29 +355,5 @@ export class InMemoryDevelopmentSecretSource implements HostSecretMaterialSource
       });
     }
     return new Uint8Array(value);
-  }
-}
-
-export class EnvironmentDevelopmentSecretSource implements HostSecretMaterialSource {
-  readonly kind = "environment-development" as const;
-  readonly productionSuitable = false;
-  readonly #prefix: string;
-
-  constructor(prefix = "HIMAWARI_DEV_SECRET_") {
-    this.#prefix = prefix;
-  }
-
-  async resolve(secretRef: string, secretVersion: string): Promise<Uint8Array> {
-    assertReferencePart(secretRef, "reference");
-    assertReferencePart(secretVersion, "version");
-    const name = `${this.#prefix}${secretRef}_${secretVersion}`.replace(/[^A-Za-z0-9_]/g, "_");
-    const value = process.env[name];
-    if (!value) {
-      throw new HostSecretError(HOST_SECRET_ERROR_CODES.NOT_FOUND, "Secret material is missing", {
-        secretRef,
-        secretVersion,
-      });
-    }
-    return decodeKeyMaterial(new TextEncoder().encode(value));
   }
 }

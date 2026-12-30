@@ -18,7 +18,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { classificationRank, supportedTimeZone } from "@himawari-agent/application";
+import { classificationRank, dateTimeFormat, supportedTimeZone } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { MACHINE_STRING_MAX_LENGTH } from "@himawari-agent/gateway-contracts";
 import { localDayStart } from "@himawari-agent/memory-engine";
@@ -34,11 +34,6 @@ import { reminderSchedule } from "./production-reminder-schedule.js";
 export const REMINDER_SET_CAPABILITY_REF = "reminder.set";
 export const REMINDER_LIST_CAPABILITY_REF = "reminder.list";
 export const REMINDER_CANCEL_CAPABILITY_REF = "reminder.cancel";
-export const REMINDER_CAPABILITY_REFS: readonly string[] = [
-  REMINDER_SET_CAPABILITY_REF,
-  REMINDER_LIST_CAPABILITY_REF,
-  REMINDER_CANCEL_CAPABILITY_REF,
-];
 
 const REMINDER_POLICY_VERSION = "memory-reminder:v1";
 const REMINDER_IMPORTANCE = 500;
@@ -403,45 +398,6 @@ export class ProductionReminderWriter {
     };
   }
 
-  schedulePreview(due: string, repeat: "none" | "yearly") {
-    return reminderSchedule(
-      due,
-      repeat,
-      this.#options.clock.now(),
-      this.#options.timeZone.current(),
-    );
-  }
-
-  async moveSchedule(input: {
-    readonly reminderId: string;
-    readonly expectedUpdatedAt: string;
-    readonly dueAt: string;
-    readonly remindAt: string;
-  }): Promise<{ readonly updatedAt: string; readonly dueAt: string; readonly remindAt: string }> {
-    const reminder = await this.#options.reminders.read(input.reminderId);
-    const { ownerId, agentId } = this.#options.configuration;
-    if (!reminder || reminder.ownerId !== ownerId || reminder.agentId !== agentId)
-      throw new ReminderInputError("REMINDER_NOT_FOUND");
-    if (reminder.status !== "scheduled" || reminder.updatedAt !== input.expectedUpdatedAt)
-      throw new ReminderInputError("REMINDER_UNAVAILABLE");
-    const now = this.#options.clock.now();
-    const updatedAt =
-      Date.parse(now) > Date.parse(reminder.updatedAt)
-        ? now
-        : new Date(Date.parse(reminder.updatedAt) + 1).toISOString();
-    const updated = await this.#options.reminders.update({
-      id: reminder.id,
-      expectedUpdatedAt: input.expectedUpdatedAt,
-      status: "scheduled",
-      dueAt: input.dueAt,
-      remindAt: input.remindAt,
-      dismissedAt: null,
-      updatedAt,
-    });
-    if (!updated) throw new ReminderInputError("REMINDER_UNAVAILABLE");
-    return { updatedAt, dueAt: input.dueAt, remindAt: input.remindAt };
-  }
-
   async followOwnerTimeZone(): Promise<number> {
     const to = this.#options.timeZone.current();
     let moved = 0;
@@ -552,7 +508,7 @@ export class ProductionReminderWriter {
 }
 
 export function sameWallClock(instant: string, from: string, to: string): string | null {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone: from,
     hourCycle: "h23",
     year: "numeric",
@@ -576,7 +532,7 @@ export function sameWallClock(instant: string, from: string, to: string): string
 }
 
 export function localTimeText(instant: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     hourCycle: "h23",
     year: "numeric",

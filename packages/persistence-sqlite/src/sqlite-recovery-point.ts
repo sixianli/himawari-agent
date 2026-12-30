@@ -7,17 +7,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import {
-  chmod,
-  lstat,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   PayloadProtectorPort,
@@ -875,27 +865,6 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
     return verification.report;
   }
 
-  async restoreToTemporary(
-    backupId: BackupId,
-    targetDirectory: string,
-  ): Promise<RecoveryPointVerificationReport> {
-    if (!path.isAbsolute(targetDirectory)) {
-      throw new RecoveryPointError(
-        RECOVERY_POINT_ERROR_CODES.INVALID_INPUT,
-        "Temporary restore target must be absolute",
-      );
-    }
-    const target = path.resolve(targetDirectory);
-    if (await lstat(target).catch(() => undefined)) {
-      throw new RecoveryPointError(
-        RECOVERY_POINT_ERROR_CODES.ALREADY_EXISTS,
-        "Temporary restore target already exists",
-      );
-    }
-    const verification = await this.#verifyIntoTemporary(backupId, target);
-    return verification.report;
-  }
-
   async restore(
     backupId: BackupId,
     targetStateRoot: string,
@@ -1013,43 +982,6 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
       if (previousMoved) await rename(previousData, currentData).catch(() => undefined);
       await lock.release();
     }
-  }
-
-  async purgeExpired(asOf: string): Promise<readonly BackupId[]> {
-    const cutoff = Date.parse(asOf);
-    if (!Number.isFinite(cutoff)) {
-      throw new RecoveryPointError(
-        RECOVERY_POINT_ERROR_CODES.INVALID_INPUT,
-        "Recovery-point retention cutoff is invalid",
-      );
-    }
-    await restrictedDirectory(this.#recoveryRoot);
-    const entries = await readdir(this.#recoveryRoot, { withFileTypes: true });
-    const purged: BackupId[] = [];
-    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      let manifest: RecoveryPointBundleManifest;
-      try {
-        manifest = await this.#readAuthenticatedManifest(entry.name);
-      } catch {
-        continue;
-      }
-      if (Date.parse(manifest.retainUntil) > cutoff) continue;
-      await rm(path.join(this.#recoveryRoot, entry.name), { recursive: true });
-      const database = new BetterSqlite3(this.#options.databasePath);
-      try {
-        database.transaction(() => {
-          database
-            .prepare("DELETE FROM backup_restore_markers WHERE backup_id = ?")
-            .run(entry.name);
-          database.prepare("DELETE FROM recovery_points WHERE id = ?").run(entry.name);
-        })();
-      } finally {
-        database.close();
-      }
-      purged.push(createBackupId(entry.name));
-    }
-    return Object.freeze(purged);
   }
 
   async #verifyIntoTemporary(
