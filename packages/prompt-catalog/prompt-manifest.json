@@ -390,9 +390,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "16c8bc43b8dc2fa073fc21206a5afb75d7405b1d37b909a4173933bb62260e3d",
-    "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417",
-    "reason": "性格和倾向搬进 Soul：“主动”一节改成“你自己想到的事”，只留要遵守的做法；“回答方式”只留两条；“小事拿不准就做完”删掉；说原因要重现过或有出处、自测要在真的程序里跑（I-261228-i0t0）。之前的改动不变"
+    "sha256": "71adbb067e5e424033b0246363a268f699d4cb8e672fc15426ec72916c945001",
+    "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417、0429",
+    "reason": "查东西一次发出，从“查资料”扩大到读文件、读邮件、看日程、找以前的对话这些只看不改、互不依赖的步骤（ADR 0429 决定 7）。之前的改动不变"
   },
   "chat.mentions": {
     "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
@@ -698,6 +698,11 @@
     "sha256": "2d059f995e373e3fc786c51dc925795239c80298559a9ce990cacba572260972",
     "changedIn": "ADR 0418",
     "reason": "你在回执里改成“不是改这件”以后，告诉那件活把照这句改过的地方改回去"
+  },
+  "chat.turn.recall-arrived": {
+    "sha256": "c6bf0eed768c90103f7266719fd19472096eb7a78be9fd712e256ad06f687c59",
+    "changedIn": "ADR 0429",
+    "reason": "先问模型、同时挑以前的内容；挑出来就作废那次回复，把资料接在末尾重问，这句跟在资料后面"
   },
   "chat.turn.runtime-environment-changes-marker": {
     "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
@@ -2780,9 +2785,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "subthreads.identity": {
-    "sha256": "0ae42d0a9f053d989658c10d43c52dcc25c2ab2ed08d133d45ead750f2ea2c40",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "4797858a977d7f4db36840ec7f75ec41f7d59f23ba011043bda2fb82bd00436b",
+    "changedIn": "ADR 0377、0429",
+    "reason": "查东西一次发出，从“查资料”扩大到读文件、读邮件、看日程、找以前的对话这些只看不改、互不依赖的步骤（ADR 0429 决定 7）。之前的改动不变"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",

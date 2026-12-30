@@ -90,6 +90,11 @@ import Testing
         #expect(line == .working(.init(activity: .preparing, startedAt: Date(timeIntervalSinceReferenceDate: 0))))
     }
 
+    @Test func aStuckRoundIsAKnownKindOfDoing() throws {
+        let line = try decode(ProcessLine.self, #"{"kind":"working","doing":{"activity":"stalled","text":"模型还没回应","icon":"","startedAt":0,"again":false}}"#)
+        #expect(line == .working(.init(activity: .stalled, text: "模型还没回应", startedAt: Date(timeIntervalSinceReferenceDate: 0))))
+    }
+
     @Test func eachNewValueIsReportedOnceAndKnownValuesNeverAre() throws {
         let reports = Reports()
         ServerValueDiagnostics.shared.reset()

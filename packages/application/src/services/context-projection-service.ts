@@ -17,6 +17,7 @@ import {
   isLateMark,
   isProductContextRunState,
   isProductContextSetAsides,
+  type ProductContextBlock,
   type ProductContextEnvelopeV1,
   type ProductContextQuestion,
   type ProductContextRunState,
@@ -56,6 +57,7 @@ import {
   quotedWords,
   readQuotableMessage,
 } from "./owner-message-tags.js";
+import type { RecallOnItsWay } from "./recall-on-its-way.js";
 import type { RunEnding } from "./run-ending-words.js";
 import { ownerMessageIdsIn } from "./run-execution-input-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
@@ -97,6 +99,7 @@ export interface ContextProjectionServiceDependencies {
   readonly ids: IdGeneratorPort;
   readonly history?: RuntimeHistoryService;
   readonly skills?: NamedSkillPort;
+  readonly recallOnItsWay?: RecallOnItsWay;
 }
 
 export class ContextProjectionService implements RuntimeProjectionPort {
@@ -116,6 +119,9 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const attachmentClassifications: DataClassification[] = [];
     const attachments = { count: 0 };
     const images: AttachmentImage[] = [];
+    const recall = this.#dependencies.recallOnItsWay?.of(input.runId);
+    const recalled = recall?.blocks.then((blocks) => this.readBlocks(input, blocks));
+    recalled?.catch(() => undefined);
     const [history, prompt, policyTexts, { rest, soul }, given, waiting] = await Promise.all([
       this.readHistory(
         input,
@@ -147,7 +153,13 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
       .filter((text) => text.length > 0)
       .join("\n\n");
-    const contextBlocks = [...history.systemBlocks, ...given, ...waiting];
+    const recallArrived = recall?.arrived === true;
+    const contextBlocks = [
+      ...history.systemBlocks,
+      ...given,
+      ...((recallArrived && (await recalled)) || []),
+      ...waiting,
+    ];
     const answerLocale = envelope.systemPolicyRefs.find(({ kind }) => kind === "answer-locale");
     const contentClassification = highestClassification(input.dataClassification, [
       ...(chosen.from ? [chosen.from.reference.dataClassification] : []),
@@ -181,6 +193,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         ...(envelope.prompt.sourceType === "external_event" ? { from: "outside" as const } : {}),
       }),
       contextBlocks: contextBlocks,
+      ...(recalled && !recallArrived ? { recallOnItsWay: recalled } : {}),
     });
   }
 
@@ -549,8 +562,15 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       }
       refs.add(ref);
     }
+    return this.readBlocks(input, envelope.contextBlocks);
+  }
+
+  private async readBlocks(
+    input: RuntimeProjectionRequest,
+    blocks: readonly ProductContextBlock[],
+  ): Promise<readonly RuntimeProjectionContextBlock[]> {
     return Promise.all(
-      envelope.contextBlocks.map(async (block) => ({
+      blocks.map(async (block) => ({
         authority: "non-authoritative" as const,
         kind: block.kind,
         ref: block.ref,

@@ -146,13 +146,16 @@ function passedOnInMessage(content: readonly unknown[]): string {
     .join("\n\n");
 }
 
+export function toolsStartWork(names: readonly string[]): boolean {
+  return !names.includes(OWNER_TELL_TOOL_NAME) && names.some((name) => !SILENT_TOOLS.has(name));
+}
+
 function startsWork(content: readonly unknown[]): boolean {
-  return (
-    !content.some(isOwnerTellCall) &&
-    content.some((part) => {
+  return toolsStartWork(
+    content.flatMap((part) => {
       const { type, name } = record(part);
-      return type === "toolCall" && typeof name === "string" && !SILENT_TOOLS.has(name);
-    })
+      return type === "toolCall" && typeof name === "string" ? [name] : [];
+    }),
   );
 }
 
