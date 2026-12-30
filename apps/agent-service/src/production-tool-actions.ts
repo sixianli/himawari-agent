@@ -84,7 +84,7 @@ import {
   TRIAL_WORK_CAPABILITY_REF,
 } from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
-import { VIEW_LOOK_CAPABILITY_REF } from "./production-view-look.js";
+import { VIEW_CLOSE_CAPABILITY_REF, VIEW_LOOK_CAPABILITY_REF } from "./production-view-look.js";
 import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
@@ -487,6 +487,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       { zh: "看你给它看的画面", en: "Look at what you are showing", ja: "見せている画面を見る" },
       "question",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "view_close",
+    family: "builtin",
+    capabilityRef: VIEW_CLOSE_CAPABILITY_REF,
+    operation: "write",
+    targetType: "owner-view",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "不再看你的画面",
+      en: "Stop looking at what you show",
+      ja: "画面を見るのをやめる",
+    }),
   },
   {
     ...READ_DEFAULTS,

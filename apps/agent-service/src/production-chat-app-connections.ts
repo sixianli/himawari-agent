@@ -7,7 +7,11 @@ import type {
   ChatAppStorePort,
   ProactiveSealPort,
 } from "@himawari-agent/application";
-import type { DeviceChatApp, DeviceChatAppDetail } from "@himawari-agent/platform-node";
+import {
+  type DeviceChatApp,
+  type DeviceChatAppDetail,
+  LineChatApp,
+} from "@himawari-agent/platform-node";
 
 export const PAIRING_MINUTES = 10;
 export const CHAT_APPS_PREFIX = "/api/chat-apps/v1";
@@ -41,6 +45,10 @@ export interface ProductionChatAppConnectionsOptions {
   readonly seal: ProactiveSealPort;
   readonly publicOrigin: string;
   readonly now: () => string;
+}
+
+export function productionChatAppAdapters(): readonly ChatAppAdapter[] {
+  return [new LineChatApp()];
 }
 
 function newPairingCode(): string {
@@ -240,6 +248,10 @@ export class ProductionChatAppConnections {
     if (result) return result;
     const detail = await this.detail(app, signal);
     return detail ? { kind: "started", app: detail } : undefined;
+  }
+
+  async disconnectAll(signal: AbortSignal): Promise<void> {
+    for (const app of this.#adapters.keys()) await this.disconnect(app, signal);
   }
 
   async disconnect(app: string, signal: AbortSignal): Promise<boolean | undefined> {

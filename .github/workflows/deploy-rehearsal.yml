@@ -38,6 +38,7 @@ jobs:
     outputs:
       run: ${{ steps.scope.outputs.run }}
       replay: ${{ steps.scope.outputs.replay }}
+      erase: ${{ steps.scope.outputs.erase }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         id: checkout
@@ -61,12 +62,18 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_REPLAY: ${{ inputs.replay }}
+          INPUT_OLD: ${{ inputs.old }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
             node scripts/ci/deploy-rehearsal-scope.mjs "$(git rev-parse HEAD^1)" HEAD
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "replay=${INPUT_REPLAY:-0}" >> "$GITHUB_OUTPUT"
+            if [ -n "$INPUT_OLD" ]; then
+              node scripts/ci/deploy-rehearsal-scope.mjs "$INPUT_OLD" HEAD candidate
+            else
+              echo "erase=1" >> "$GITHUB_OUTPUT"
+            fi
           fi
   replay:
     name: deploy-rehearsal/replay
@@ -149,7 +156,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service -u himawari-account-erase.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -247,11 +254,29 @@ jobs:
         run: |
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh rollback 2>&1 | tee "$REHEARSAL_LOGS/rollback.log"
           exit "${PIPESTATUS[0]}"
+      - name: 当作删掉的账号满了七天，库、文件、电脑、备份全清空，服务重新可用
+        if: ${{ needs.scope.outputs.erase == '1' }}
+        run: |
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh erase-account "$GITHUB_WORKSPACE" 2>&1 | tee "$REHEARSAL_LOGS/erase-account.log"
+          code="${PIPESTATUS[0]}"
+          grep -h '^REHEARSAL_ERASE_RESULT' "$REHEARSAL_LOGS/erase-account.log" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: 清空之后还能照常上线新版本
+        if: ${{ needs.scope.outputs.erase == '1' }}
+        env:
+          NEW: ${{ steps.plan.outputs.new }}
+        run: |
+          set +e
+          log="$REHEARSAL_LOGS/deploy-after-erase.log"
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" > "$log" 2>&1
+          code=$?
+          tail -n 80 "$log"
+          python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed
       - name: 收集上线日志和证据
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service -u himawari-account-erase.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

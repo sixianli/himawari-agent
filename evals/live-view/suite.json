@@ -14,11 +14,13 @@
   ],
   "watch": [
     "packages/runtime-pi/src/picture-glance.ts",
+    "packages/runtime-pi/src/call-rules.ts",
+    "apps/agent-service/src/production-view-look.ts",
     "scripts/evals/live-view-live.eval.ts",
     "scripts/evals/live-view-score.mjs",
     "test/fixtures/live-view-eval/**"
   ],
-  "prompts": ["view."],
+  "prompts": ["view.", "tools.view-look"],
   "judges": [
     "scripts/evals/live-view-live.eval.ts",
     "scripts/evals/live-view-score.mjs",

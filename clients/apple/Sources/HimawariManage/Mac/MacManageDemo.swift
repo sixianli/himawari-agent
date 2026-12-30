@@ -23,7 +23,8 @@ extension HerWorkspace {
             personal: ManageDemo.personalStore(),
             files: ManageDemo.latestFileStore(),
             projects: projects ? ProjectsDemo.store(listsLed: true) : nil,
-            vault: AnyView(EmptyView())
+            vault: AnyView(EmptyView()),
+            accountCloser: DemoAccountCloser()
         )
     }
 }
@@ -54,7 +55,7 @@ public struct DeletionPageDemo: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            HerDestination(page: shown == .days ? .chatDays : .chatTrash, workspace: workspace, doors: HerDoors(actions: nil, talk: { _ in }, openChat: {}, removedThisDevice: {}), path: $path)
+            HerDestination(page: shown == .days ? .chatDays : .chatTrash, workspace: workspace, doors: HerDoors(actions: nil, talk: { _ in }, openChat: {}, removedThisDevice: {}, accountClosed: { _ in }), path: $path)
         }
     }
 }

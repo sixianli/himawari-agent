@@ -18,6 +18,7 @@ enum DemoVoiceMoment {
     case asking
     case reconnecting
     case longCall
+    case camera
 }
 
 struct DemoVoiceChat: View {
@@ -32,7 +33,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting, .longCall: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -41,6 +42,7 @@ struct DemoVoiceChat: View {
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatCall, call)
+            .environment(\.chatSightPicture) { _ in AnyView(DemoSight()) }
             .environment(\.chatAttachLimits, .demo)
             .environment(\.chatStopRun, { _, _ in })
             .environment(\.chatAwaitingOwner, moment == .asking ? 1 : 0)
@@ -100,7 +102,8 @@ private final class DemoCallStage: Sendable {
     func conversation() -> VoiceConversation {
         VoiceConversation(
             connect: { [self] _, _ in try await dial() },
-            gear: { [gear] in gear }
+            gear: { [gear] in gear },
+            sight: CallSight(server: DemoEyes(), camera: { DemoCamera() }, takeFirstTime: { false })
         )
     }
 
@@ -165,6 +168,9 @@ private final class DemoCallStage: Sendable {
                 }
                 channel.say(.state(live: true, now: .working("在查周日早上的特急还有没有座")))
             }
+        case .camera:
+            channel.say(.state(live: true, sees: true))
+            Task { [self] in await heard("我家水龙头漏水，你帮我看看") }
         case .working:
             channel.say(.state(live: true, now: .working("写大阪两天的行程")))
         case .asking:
@@ -178,6 +184,41 @@ private final class DemoCallStage: Sendable {
         gear.heard(words, lasting: 2_000)
         try? await Task.sleep(for: .milliseconds(200))
     }
+}
+
+private struct DemoSight: View {
+    var body: some View {
+        LinearGradient(colors: [.brown, .gray, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+private struct DemoEyes: LivePictureServer {
+    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] { [] }
+    func show(_ jpeg: Data, label: LivePictureLabel) async throws {}
+}
+
+private final class DemoCamera: CallCamera, @unchecked Sendable {
+    let pictures: AsyncStream<LivePicture>
+    let hasLight = true
+    private let lens: AsyncStream<LivePicture>.Continuation
+
+    init() { (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self) }
+
+    func mayLook() async -> Bool { true }
+    func open() async throws { lens.yield(DemoPicture()) }
+    func light(_ on: Bool) {}
+    func close() { lens.finish() }
+}
+
+private struct DemoPicture: LivePicture {
+    let takenAt = Date()
+    let width = 1080
+    let height = 966
+    let scale = 1.0
+    let up = PictureSide.up
+    let glimpse = PictureGlimpse(shades: [UInt8](repeating: 120, count: PictureGlimpse.side * PictureGlimpse.side))!
+    func readWords() async throws -> [PictureLine] { [] }
+    func jpeg(covering areas: [PictureArea]) throws -> Data { Data() }
 }
 
 private actor DemoDials {

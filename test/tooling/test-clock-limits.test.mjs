@@ -203,6 +203,34 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261231-90px] 先放一件事在旁边跑、睡固定时间就去做下一步的也拦：把 2123 踢出队列的原样写法", () => {
+    const file = "test/integration/device-actions.test.ts";
+    const red = [
+      "    const device = await connectDevice(h, client);",
+      '    const again = act("run-1", where);',
+      "    await new Promise((resolve) => setTimeout(resolve, 100));",
+      '    await devicePost(h, client, "actions/result", answered());',
+    ].join("\n");
+    expect(run({ [file]: red })).toEqual([`TEST_GUESSED_HEAD_START ${file}:2`]);
+  });
+
+  it("[I-261231-90px] 反向：等到信号再做、先等完再睡、睡完只核对还没发生的都不算", () => {
+    const file = "test/integration/device-actions.test.ts";
+    const sleep = "    await new Promise((resolve) => setTimeout(resolve, 100));";
+    const fine = [
+      '    const again = act("run-1", where);',
+      "    await nudges.next();",
+      '    await devicePost(h, client, "actions/result", answered());',
+      '    const done = await act("run-1", where);',
+      sleep,
+      "    await device.close();",
+      "    const handled = worker.handle(claim);",
+      sleep,
+      "    expect(rows()).toEqual([]);",
+    ].join("\n");
+    expect(run({ [file]: fine })).toEqual([]);
+  });
+
   it("仓库现状通过检查", () => {
     const files = checkedFiles();
     expect(files.some((file) => file.endsWith(".test.ts"))).toBe(true);

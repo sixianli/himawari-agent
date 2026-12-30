@@ -24,6 +24,7 @@ enum MacWindowShot {
         case empty
         case narrow
         case narrowSteps = "narrow-steps"
+        case narrowAgain = "narrow-again"
     }
 
     enum Asking: String, CaseIterable {
@@ -86,6 +87,7 @@ enum MacWindowShot {
 enum MacWindowDemo {
     static let argument = "-HimawariMacWindows"
     static let list = "expected.txt"
+    static let titleBarHeight = "title-bar-height.txt"
     private static let looks: [(name: String, appearance: NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
     private static let films: [(name: String, mood: AvatarMood, framesPerSecond: Double)] = [("flower-frames-idle-20.png", .idle, 20), ("flower-frames-idle-30.png", .idle, 30), ("flower-frames-thinking-20.png", .thinking, 20)]
     private static let usual = NSSize(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
@@ -137,6 +139,7 @@ enum MacWindowDemo {
                 if case .installing = shot { main.useDemo(installing) } else { main.useDemo(usualWorkspace) }
                 guard let window = await prepare(shot, with: delegate) else { continue }
                 guard await staysOpen(shot, in: main) else { continue }
+                if case .chat = shot { writeTitleBarHeight(of: window, into: folder) }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
                 switch shot {
                 case .projectChanges, .projectPlan, .phoneCall, .deletion: window.close()
@@ -207,7 +210,7 @@ enum MacWindowDemo {
             await settle()
             show(state(of: shot), in: main.app, actions: shot == .approval ? .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId) : .demo(empty: true))
             main.selection = .chat
-            let window = place([.narrow, .narrowSteps, .tableNarrow].contains(shot) ? narrow : usual)
+            let window = place([.narrow, .narrowSteps, .narrowAgain, .tableNarrow].contains(shot) ? narrow : usual)
             await settle()
             openSide(shot, in: main)
             if shot == .tableReadingBack || shot == .tableNarrow, let window { await readBack(in: window) }
@@ -246,7 +249,7 @@ enum MacWindowDemo {
 
     private static func state(of shot: MacWindowShot.Chat) -> DemoChatState {
         switch shot {
-        case .steps, .narrow, .narrowSteps: DemoChatFixtures.answered()
+        case .steps, .narrow, .narrowSteps, .narrowAgain: DemoChatFixtures.answered()
         case .file: DemoChatFixtures.changedFile()
         case .background: DemoChatFixtures.backgroundWork()
         case .answering: DemoChatFixtures.answering()
@@ -306,6 +309,11 @@ enum MacWindowDemo {
         window.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: size), display: true)
         window.makeKeyAndOrderFront(nil)
         return window
+    }
+
+    private static func writeTitleBarHeight(of window: NSWindow, into folder: URL) {
+        let pixels = ((window.frame.height - window.contentLayoutRect.height) * window.backingScaleFactor).rounded()
+        try? Data("\(Int(pixels))".utf8).write(to: folder.appendingPathComponent(titleBarHeight))
     }
 
     private static func capture(_ window: NSWindow, as file: URL) async {

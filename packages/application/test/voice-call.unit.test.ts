@@ -49,6 +49,7 @@ const WORDS = {
   tryingAgain: "我再试一次。",
   failed: "这次没答上来。",
   notKept: "没存下来，你再说一遍。",
+  firstLook: "把写着密码的纸挪开。",
   asksOwner: (title: string) => `在等你同意：${title}。`,
 };
 

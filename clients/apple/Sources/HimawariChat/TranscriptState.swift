@@ -35,6 +35,7 @@ enum AnswerSpot: Equatable {
 final class TranscriptState {
     var bottomInset: CGFloat = 0
     var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
+    var sightBottom: CGFloat = 0
     var farFromLatest = false
     var nearLatest = true
     var pictureOpen = false

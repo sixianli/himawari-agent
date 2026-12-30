@@ -24,7 +24,13 @@ public enum DeviceAPIError: Error, Sendable, Equatable {
         return nil
     }
 
-    public var isRevoked: Bool { code == "DEVICE_REVOKED" }
+    public static let accountClosedCode = "DEVICE_ACCOUNT_CLOSED"
+    public static let accountErasingCode = "DEVICE_ACCOUNT_ERASING"
+
+    static func endsSignIn(_ code: String?) -> Bool { code == "DEVICE_REVOKED" || code == accountClosedCode }
+
+    public var isRevoked: Bool { Self.endsSignIn(code) }
+    public var isAccountClosed: Bool { code == Self.accountClosedCode }
     public var isPending: Bool { code == "DEVICE_PENDING" }
 }
 

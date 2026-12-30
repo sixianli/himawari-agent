@@ -119,6 +119,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const closed = this.#options.calls.open({
       callId: this.#options.callId,
       view: this.#options.view,
+      stopLooking: () => tell({ type: "stops_looking" }),
       hangUp: (runId) => tell({ type: "hangs_up", runId }),
       tryingAgain: (runId) => tell({ type: "trying_again", runId }),
     });

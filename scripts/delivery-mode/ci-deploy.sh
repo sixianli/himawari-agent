@@ -233,6 +233,9 @@ if [[ -n "$previous_packet" ]] && rollback_unfinished "$previous_packet" && [[ "
   echo "CI_DEPLOY_ROLLBACK_FINISHED $previous_packet"
 fi
 
+echo "CI_DEPLOY_ACCOUNT_ERASE_REFRESH"
+remote "bash '$repo/scripts/operations/account/install-account-erase.sh' install --instance '$repo/scripts/delivery-mode/instances/$instance_name.json'" || refuse ACCOUNT_ERASE_REFRESH_FAILED "could not install the program that erases everything after a deleted account's seven days on $host" 3
+
 if remote "test -f /etc/himawari-heartbeat/healthcheck-url"; then
   echo "CI_DEPLOY_HEARTBEAT_REFRESH"
   remote "bash '$repo/scripts/operations/heartbeat/install-heartbeat.sh' install --keep-url --instance '$repo/scripts/delivery-mode/instances/$instance_name.json'" || refuse HEARTBEAT_REFRESH_FAILED "could not reinstall the heartbeat and its outage push on $host; see the HEARTBEAT_ line above" 3

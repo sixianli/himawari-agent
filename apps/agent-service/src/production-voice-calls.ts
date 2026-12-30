@@ -235,7 +235,8 @@ export class ProductionVoiceCalls {
             break;
           case "view":
             if (frame.state === "closed") live.view?.close();
-            else live.view?.unchanged();
+            else if (frame.state === "unchanged") live.view?.unchanged();
+            else if (live.view) call.phoneShowsForTheFirstTime();
             break;
           case "end":
             call.phoneHungUp(microphoneGone ? "microphone" : "owner");
@@ -265,6 +266,7 @@ export class ProductionVoiceCalls {
       reading,
       clock: VOICE_WALL_CLOCK,
       ear,
+      sees: live.view !== null,
       onFailure: (stage, error) => onFailure(stage, callId, error),
       onReport: (report) => onReport?.(callId, report),
       onEnded: (reason) => {

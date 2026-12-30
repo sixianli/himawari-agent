@@ -37,5 +37,14 @@
     ".github/workflows/deploy-rehearsal.yml",
     "scripts/ci/deploy-rehearsal-scope.mjs",
     "ci/deploy-rehearsal-paths.json"
+  ],
+  "erase": [
+    "scripts/operations/account/**",
+    "scripts/operations/backup/**",
+    "scripts/install/**",
+    "apps/admin-cli/src/initialize-command.ts",
+    "apps/admin-cli/src/workspace-command.ts",
+    "packages/platform-node/src/account-deletion.ts",
+    "packages/platform-node/src/state-root-layout.ts"
   ]
 }

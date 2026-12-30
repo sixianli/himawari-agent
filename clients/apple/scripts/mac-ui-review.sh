@@ -54,5 +54,6 @@ fi
 while IFS= read -r shot || [ -n "$shot" ]; do
   [ -s "$out/windows/$shot" ] || { echo "MAC_WINDOWS_MISSING $shot" >&2; missing=1; }
 done <"$out/windows/expected.txt"
+node "$root/scripts/check-mac-title-bar.mjs" "$out/windows" || missing=1
 [ "$missing" -eq 0 ] || exit 1
 echo "MAC_UI_REVIEW_DONE $out"
