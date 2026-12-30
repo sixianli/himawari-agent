@@ -27,16 +27,18 @@ enum HeldMessages {
         return ThreadDetail(
             thread: fetchedIsOlder ? held.thread : fetched.thread,
             messages: messages,
-            runs: start == 0 && !fetchedIsOlder ? newestRuns(held: held.runs, fetched: fetched.runs) : held.runs.updated(by: fetched.runs),
+            runs: runs(held: held.runs, fetched: fetched.runs, whole: start == 0, older: fetchedIsOlder),
             nextSequence: fetched.nextSequence
         )
     }
 
-    private static func newestRuns(held: [ThreadRunSummary], fetched: [ThreadRunSummary]) -> [ThreadRunSummary] {
-        let known = Dictionary(held.map { ($0.runId, $0) }, uniquingKeysWith: { _, last in last })
-        return fetched.map { run in
-            run.following(known[run.runId])
-        }
+    private static func runs(held: [ThreadRunSummary], fetched: [ThreadRunSummary], whole: Bool, older: Bool) -> [ThreadRunSummary] {
+        guard !older else { return held.updated(by: fetched) }
+        let listed = Set(fetched.map(\.runId))
+        let left = held.filter { listed.contains($0.runId) || (!whole && $0.hasEnded) }
+        guard whole else { return left.updated(by: fetched) }
+        let known = Dictionary(left.map { ($0.runId, $0) }, uniquingKeysWith: { _, last in last })
+        return fetched.map { $0.following(known[$0.runId]) }
     }
 
     static func gone(from held: ThreadDetail?, in detail: ThreadDetail) -> [ThreadMessage] {

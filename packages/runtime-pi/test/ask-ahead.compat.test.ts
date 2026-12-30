@@ -168,6 +168,25 @@ it("[ADR-0428-D11] 2.5 秒没动静就再问一次，先问的那段时间也算
   expect(c.askedAgain).toEqual(["pi-local-test"]);
 });
 
+it("[ADR-0428-D11] 模型平时就这么慢，不再每句都问两次；反向：比平时还慢，照样再问", async () => {
+  const slow = { text: "好。", silentForMs: 400 };
+  const c = await conversation(
+    [
+      ...Array(10).fill(slow),
+      { text: "十点。", silentForMs: 200 },
+      { text: "慢的", silentForMs: 30_000 },
+      { text: "十一点。" },
+    ],
+    { limits: { otherRouteAfterMs: 50, noAnswerAfterMs: 60_000 } },
+  );
+  for (let count = 0; count < 5; count += 1) await c.says(inCall(`m${count}`, "在吗"));
+  expect(c.askedAgain).toHaveLength(5);
+  expect(await c.says(inCall("m6", "明天几点开会"))).toBe("十点。");
+  expect(c.askedAgain).toHaveLength(5);
+  expect(await c.says(inCall("m7", "后天几点开会"))).toBe("十一点。");
+  expect(c.askedAgain).toHaveLength(6);
+});
+
 it("[ADR-0428-D11] 第一次答不了，马上再问一次，不等 2.5 秒", async () => {
   const c = await conversation([{ failsWith: "Connection error." }, { text: "十点。" }], {
     limits: { otherRouteAfterMs: 60_000 },
