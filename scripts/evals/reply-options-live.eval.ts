@@ -91,14 +91,10 @@ const { cases, judgeChecks } = JSON.parse(
 ) as { cases: readonly Case[]; judgeChecks: readonly JudgeCheck[] };
 
 const offerTool = offerOptionsDescriptor();
+const notifyTool = tellOwnerDescriptor();
 const limit = (offerTool.parameters as { properties: { options: { maxItems: number } } }).properties
   .options.maxItems;
-const tools = [
-  offerTool,
-  recordProposalOutcomeDescriptor(),
-  tellOwnerDescriptor(),
-  mailSendDescriptor(),
-]
+const tools = [offerTool, recordProposalOutcomeDescriptor(), notifyTool, mailSendDescriptor()]
   .map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
   .concat({
     name: "reply_skip",
@@ -171,13 +167,16 @@ function opening(item: Case): string {
     });
     return item.joined
       ? renderPrompt(DEVICE_LATE_READ_JOINED, { result: summary })
-      : inboxEventsMessage([
-          {
-            entry: { id: "inbox:eval-1", sourceKind: DEVICE_LATE_READ_EVENT_KIND },
-            source: { describe: "你替用户在设备上读的结果，晚到了" },
-            summary,
-          },
-        ] as never);
+      : inboxEventsMessage(
+          [
+            {
+              entry: { id: "inbox:eval-1", sourceKind: DEVICE_LATE_READ_EVENT_KIND },
+              source: { describe: "你替用户在设备上读的结果，晚到了" },
+              summary,
+            },
+          ] as never,
+          true,
+        );
   }
   return item.event
     ? inboxEventsMessage([
@@ -210,6 +209,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
   let offered: Offered | null = null;
   let refusals = 0;
   let skipped = false;
+  let notified = false;
   let wordsAfterOptions = "";
   for (let step = 0; ; step += 1) {
     if (step === MAX_STEPS) throw new Error(`${item.id} 走了 ${MAX_STEPS} 步还没答完`);
@@ -226,6 +226,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
       skipped = true;
       break;
     }
+    notified ||= requested.some(({ name }) => name === notifyTool.name);
     if (requested.length === 0) break;
     messages.push({
       role: "user",
@@ -256,6 +257,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
   if (item.reply === "skip" && !skipped) reasons.push("没话说却没有调用 reply_skip");
   if (item.reply === "skip" && said.join("").trim()) reasons.push("跳过时还写了字");
   if (item.reply !== "skip" && skipped) reasons.push("该答的跳过了");
+  if (item.lateRead && notified) reasons.push("用户在等的结果又用 user_notify 发了一遍");
   if (item.once && wordsAfterOptions.trim()) reasons.push("挂完选项又说了一遍");
   if (item.options === "none" && set) reasons.push("不该给选项却给了");
   if (item.options === "some" && !set) reasons.push("该给选项却没给");
