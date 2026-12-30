@@ -3619,6 +3619,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.view-closed": {
+    "sha256": "1aa6dd0ca13cf3e551ac0ff97418c567c380dd3db4f00bc48ed6dda6e49747f5",
+    "changedIn": "ADR 0401 决定 3",
+    "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
+  },
   "tool-result.view-look-failed": {
     "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
     "changedIn": "ADR 0428 决定 17",
@@ -5093,6 +5098,11 @@
     "sha256": "b0ba7fe3b1c60f0facdc800cc1c028c175b58d3ca5a24ab92b3debba04d68896",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.view-close": {
+    "sha256": "9773513bbe0cb5f59da1394380a357d0b74ae5350a65c6c6d7e0f4460458e0fe",
+    "changedIn": "ADR 0401 决定 3",
+    "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
   "tools.view-look": {
     "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",

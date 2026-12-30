@@ -29,7 +29,8 @@ final class VoiceCallHost {
                     makeRoom: { [weak room] in room?.listening?.stepAsideForCall() },
                     giveRoomBack: { [weak room] in await room?.listening?.comeBackAfterCall() }
                 )
-            }
+            },
+            sight: CallSight(server: api, camera: { SightCamera() }, takeFirstTime: Self.takeFirstTime)
         )
         conversation.say = { [weak chat] words, threadId in await chat?.send(words, in: threadId, spoken: true) }
         self.conversation = conversation
@@ -46,6 +47,14 @@ final class VoiceCallHost {
             case .end: conversation.hangUp()
             }
         }
+    }
+
+    private static let shownBefore = "sight.shownBefore"
+
+    private static func takeFirstTime() -> Bool {
+        guard !UserDefaults.standard.bool(forKey: shownBefore) else { return false }
+        UserDefaults.standard.set(true, forKey: shownBefore)
+        return true
     }
 
     func close() {

@@ -19,6 +19,7 @@ public struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatCall) private var call
+    @Environment(\.chatSightPicture) private var sightPicture
     @Environment(\.chatStartsDictating) private var startsDictating
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
@@ -71,6 +72,8 @@ public struct ChatView: View {
     @State private var attachProblemDetail: String?
     @State private var dictating = false
     @State private var microphoneDenied = false
+    @State private var cameraDenied = false
+    @State private var sightEnlarged = false
     @State private var dictation = DictationDraft()
     @State private var typingInCall = false
     @State private var shownSteps: ShownSteps?
@@ -299,6 +302,9 @@ public struct ChatView: View {
                 ComposerFade(covered: transcriptState.picking == nil ? bottomCovered : transcriptState.bottomInset)
                     .ignoresSafeArea(.container, edges: .bottom)
             }
+            #if os(iOS)
+            sightWindow
+            #endif
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
@@ -320,6 +326,55 @@ public struct ChatView: View {
         .simultaneousGesture(TapGesture().onEnded { if !TapTrail.isPicking { transcriptState.selecting = nil } }, including: transcriptState.selecting == nil ? .subviews : .all)
         #endif
     }
+
+    #if os(iOS)
+    @ViewBuilder
+    private var sightWindow: some View {
+        if let sight = call?.sight, let camera = sight.camera, let sightPicture, inCall {
+            CallSightWindow(
+                sight: sight,
+                size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
+                top: sightTop,
+                picture: sightPicture(camera),
+                resize: {
+                    if keyboardUp {
+                        inputFocused = false
+                        typingInCall = false
+                    } else if !showsBrowser {
+                        sightEnlarged.toggle()
+                    }
+                },
+                covers: { transcriptState.sightBottom = $0 }
+            )
+            .id(ObjectIdentifier(camera))
+            .transition(.opacity)
+            .onDisappear {
+                guard sight.camera == nil || sight.camera === camera else { return }
+                transcriptState.sightBottom = 0
+                sightEnlarged = false
+                sight.close()
+            }
+        }
+    }
+
+    private var sightTop: CGFloat {
+        let pills = reconnecting || (!insidePage && store.ongoing(in: threadId).strip != nil)
+        return max(
+            DesignTokens.Chat.puckTop + (pills ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0),
+            openTasks == nil ? 0 : TasksButton.top + DesignTokens.Size.minTapTarget + DesignTokens.Chat.puckBannerGap
+        )
+    }
+
+    private func show(_ notice: CallSight.Notice?) {
+        switch notice {
+        case .cameraDenied: cameraDenied = true
+        case .cameraFailed: attachProblem = L.text("voice.sight.failed")
+        case .notSeen: attachProblem = L.text("voice.sight.unsent")
+        case nil: return
+        }
+        call?.sight?.notice = nil
+    }
+    #endif
 
     private var showsBrowser: Bool { live != nil || phone != nil }
     private var showsBottomBar: Bool { live?.typing != true && phone == nil }
@@ -600,6 +655,13 @@ public struct ChatView: View {
                 }
                 Button(L.text("common.cancel"), role: .cancel) {}
             }
+            .alert(L.text("voice.sight.denied"), isPresented: $cameraDenied) {
+                Button(L.text("attach.recent.settings")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                Button(L.text("common.cancel"), role: .cancel) {}
+            }
+            .onChange(of: call?.sight?.notice, initial: true) { _, notice in show(notice) }
             .sheet(isPresented: $attachOpen) { attachSheet }
             #endif
             .sheet(item: $askingToDelete) { deletionSheet($0) }

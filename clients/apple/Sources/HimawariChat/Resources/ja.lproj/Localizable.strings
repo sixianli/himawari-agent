@@ -410,6 +410,17 @@
 "voice.ignored.mine" = "私が言いました";
 "voice.problem.microphone" = "マイクを開始できませんでした。もう一度お試しください";
 "voice.problem.failed" = "つながりませんでした。もう一度お試しください";
+"voice.sight.open" = "Himawari に映像を見せる";
+"voice.sight.close" = "見せるのをやめる";
+"voice.status.looking" = "見ながら聞いています";
+"voice.sight.picture" = "カメラに映っているもの";
+"voice.sight.light.on" = "ライトをつける";
+"voice.sight.light.off" = "ライトを消す";
+"voice.sight.enlarge" = "映像を大きくする";
+"voice.sight.shrink" = "映像を小さくする";
+"voice.sight.denied" = "カメラを許可すると Himawari が見られます";
+"voice.sight.failed" = "カメラを開始できませんでした。もう一度お試しください";
+"voice.sight.unsent" = "映像を送れなかったので、カメラを閉じました";
 
 "online.title" = "ネットにつながるパソコン";
 "online.sent" = "渡したもの";

@@ -144,6 +144,10 @@ struct TranscriptStage: View {
     #endif
 
     private var topInset: CGFloat {
+        max(headerInset, state.sightBottom > 0 ? state.sightBottom + DesignTokens.Chat.edgeHaloRing : 0)
+    }
+
+    private var headerInset: CGFloat {
         guard !insidePage else {
             return DesignTokens.Chat.puckTop + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
         }

@@ -50,6 +50,7 @@ describe("read-only tool offer", () => {
       "trial_work",
       "user_tell",
       "vault_list",
+      "view_close",
       "view_look",
       "web_fetch",
       "web_search",
