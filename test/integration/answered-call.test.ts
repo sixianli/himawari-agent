@@ -1,4 +1,5 @@
 import type { ContextConversationRecallPort } from "@himawari-agent/application";
+import { STEP_GOES_ON_ASIDE } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { replySkipDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
 import { answeredCall } from "../fixtures/answered-call.ts";
@@ -7,6 +8,10 @@ import { closeVoiceCallServers, until } from "../fixtures/voice-call-server.ts";
 afterEach(closeVoiceCallServers);
 
 type Call = Awaited<ReturnType<typeof answeredCall>>;
+
+interface SentRequest {
+  readonly messages: readonly { readonly role: string; readonly timestamp: number }[];
+}
 
 async function says(call: Call, words: string, answer: string) {
   call.phone.says(words);
@@ -37,6 +42,66 @@ describe("a call answered by the main conversation itself, from the phone's word
       "owner: 周六呢",
       "agent: 周六也晴。",
     ]);
+  }, 60_000);
+
+  it("[ADR-0428-D12] [ADR-0395-D5] a step still going is never shown as failed, and what it found comes back for the next question", async () => {
+    const found = "仙台：明天大风，最高 3 度；后天晴，最高 6 度";
+    const call = await answeredCall(
+      [
+        {
+          text: "我查查仙台明天的天气。",
+          tools: [{ name: "weather", id: "sendai", arguments: { city: "仙台" } }],
+        },
+        { text: "还在查。" },
+        { text: "明天大风，最高三度。" },
+        { text: "后天晴，最高六度。" },
+      ],
+      {
+        judge: {
+          settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
+          judge: async () => ({ choice: "separate", confidence: 990 }) as never,
+        },
+        returns: async () => {
+          await until("the urge to be answered", () =>
+            call.phone.said().join("").includes("还在查。"),
+          );
+          return found;
+        },
+      },
+    );
+    call.phone.says("仙台明天冷不冷");
+    await until("the look-up to be going on", () => call.ran.length === 1);
+    call.phone.says("查到没有");
+    await call.phone.hears("saying", ({ text }) => text.includes("大风"));
+    await until("the call to be quiet again", () => call.requests.length === 3);
+    call.h.clock.advance(30_000);
+    call.phone.says("那后天呢");
+    await call.phone.hears("saying", ({ text }) => text.includes("后天晴"));
+    await call.hangUp();
+
+    const [, urged, job, next] = call.requests as readonly SentRequest[];
+    const results = (request: SentRequest | undefined) =>
+      (request?.messages ?? []).flatMap((message) =>
+        message.role === "toolResult" ? [{ ...message, timestamp: 0 }] : [],
+      );
+    const resultOf = (text: string) => ({
+      role: "toolResult",
+      toolCallId: "sendai",
+      toolName: "weather",
+      content: [{ type: "text", text }],
+      isError: false,
+      timestamp: 0,
+    });
+    expect(call.failures()).toEqual([]);
+    expect(call.ran).toEqual(["sendai"]);
+    expect(results(urged)).toEqual([resultOf(STEP_GOES_ON_ASIDE.text)]);
+    expect(results(job)).toEqual([
+      expect.objectContaining({ content: [{ type: "text", text: found }] }),
+    ]);
+    expect(next?.messages.slice(0, urged?.messages.length)).toEqual(urged?.messages);
+    expect(JSON.stringify(next?.messages.slice(urged?.messages.length))).toContain(
+      "后天晴，最高 6 度",
+    );
   }, 60_000);
 
   it("[ADR-0428-D10] REVERSE: he goes on after the pause, so what was asked for the half sentence is never said and runs nothing", async () => {

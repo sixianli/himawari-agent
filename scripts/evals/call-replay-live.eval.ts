@@ -16,7 +16,7 @@ import {
   replayCall,
 } from "../../test/fixtures/replayed-call.ts";
 import { closeVoiceCallServers } from "../../test/fixtures/voice-call-server.ts";
-import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { type RelayRefusal, startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { API_KEY, evalModel } from "./eval-model.ts";
@@ -100,11 +100,13 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       if (process.env["HTTPS_PROXY"]) setGlobalDispatcher(new EnvHttpProxyAgent());
       const { cost, model: name } = evalModel(process.env);
       const budget = createEvalBudget({ capUsd: CAP_USD, price: cost });
+      const refusals: (RelayRefusal & { readonly at: string })[] = [];
       const relay = await startModelRelay({
         upstream: UPSTREAM,
         apiKey: API_KEY,
         budget,
         fetch: (url, init) => fetch(url, init),
+        refused: (refusal) => void refusals.push({ at: new Date().toISOString(), ...refusal }),
       });
       const model = examinedModel(relay.baseUrl);
       const whileWorking = judgeUnderTest(["saidWhileWorking"], () => budget);
@@ -173,6 +175,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         triedAgain: lines.filter(({ said }) => said.includes(CALL_WORDS.tryingAgain)).length,
         firstWordsMs: { median: at(firstWords, 0.5), p90: at(firstWords, 0.9) },
         errors,
+        refusals,
         whileWorking: whileWorking.described(),
         spentUsd: budget.spentUsd,
       };

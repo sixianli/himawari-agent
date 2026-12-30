@@ -22,6 +22,7 @@ import type {
   RunExecutionSource,
   ScheduledJob,
   SetRunAsideInput,
+  StepLeftOpen,
   StopCallReadingInput,
   ThreadCommittedMessagesByIdsQuery,
   ThreadContextSnapshot,
@@ -248,6 +249,48 @@ export function appendThreadGatewayEventInTransaction(
       input.resultRef,
       input.committedAt,
     );
+}
+
+interface SetAsideHeads {
+  readonly runId: RunId;
+  readonly leftSegmentId: string | null;
+  readonly leftLength: number | null;
+  readonly leftClassification: RecordedClassification | null;
+  readonly doneSegmentId: string | null;
+  readonly doneLength: number | null;
+  readonly doneClassification: RecordedClassification | null;
+}
+
+function conversationHead(
+  runId: RunId,
+  segmentId: string | null,
+  length: number | null,
+  classification: RecordedClassification | null,
+): StepLeftOpen["leftAt"] | undefined {
+  return segmentId === null || length === null || classification === null
+    ? undefined
+    : Object.freeze({
+        runId,
+        segmentId,
+        length,
+        dataClassification: storedClassification(classification),
+      });
+}
+
+function stepLeftOpen(row: SetAsideHeads): StepLeftOpen | undefined {
+  const leftAt = conversationHead(
+    row.runId,
+    row.leftSegmentId,
+    row.leftLength,
+    row.leftClassification,
+  );
+  const doneAt = conversationHead(
+    row.runId,
+    row.doneSegmentId,
+    row.doneLength,
+    row.doneClassification,
+  );
+  return leftAt && doneAt ? Object.freeze({ leftAt, doneAt }) : undefined;
 }
 
 const passedOverSql = (runId: string) => `EXISTS (
@@ -2788,6 +2831,10 @@ export class SqliteThreadOperations {
       .prepare(
         `SELECT r.id AS runId, r.status AS status, r.updated_at AS updatedAt,
           aside.after_sequence AS afterSequence,
+          aside.history_segment_id AS leftSegmentId, aside.history_length AS leftLength,
+          aside.history_classification AS leftClassification,
+          head.segment_id AS doneSegmentId, head.length AS doneLength,
+          head.classification AS doneClassification,
           EXISTS (
             SELECT 1 FROM thread_messages answer WHERE answer.run_id = r.id
               AND answer.role = 'agent' AND answer.sequence > ?
@@ -2795,6 +2842,8 @@ export class SqliteThreadOperations {
           asked.id AS messageId, asked.content_ref AS contentRef,
           asked.classification AS dataClassification
         FROM run_set_asides aside JOIN runs r ON r.id = aside.run_id
+        LEFT JOIN conversation_heads head ON head.owner_id = aside.owner_id
+          AND head.agent_id = aside.agent_id AND head.run_id = aside.run_id
         LEFT JOIN thread_messages asked ON asked.id = COALESCE(
           (SELECT fold.message_id FROM run_message_folds fold WHERE fold.run_id = r.id
             ORDER BY fold.position DESC LIMIT 1),
@@ -2806,8 +2855,13 @@ export class SqliteThreadOperations {
           AND aside.reason <> 'background_command' AND r.id <> ?
         ORDER BY aside.set_aside_at, r.created_at, r.id`,
       )
-      .all(watermark, query.ownerId, query.agentId, query.threadId, query.runId) as {
-      runId: RunId;
+      .all(
+        watermark,
+        query.ownerId,
+        query.agentId,
+        query.threadId,
+        query.runId,
+      ) as (SetAsideHeads & {
       status: ProductContextRunState["status"];
       updatedAt: string;
       afterSequence: number;
@@ -2815,12 +2869,13 @@ export class SqliteThreadOperations {
       messageId: MessageId | null;
       contentRef: PayloadRef | null;
       dataClassification: RecordedClassification | null;
-    }[];
+    })[];
     const asides = new Map(
       rows.map((row) => [
         row.runId as string,
         {
           ...row,
+          step: stepLeftOpen(row),
           question:
             row.messageId !== null && row.contentRef !== null && row.dataClassification !== null
               ? Object.freeze({
@@ -2857,7 +2912,13 @@ export class SqliteThreadOperations {
           return aside !== undefined &&
             message.role === "agent" &&
             message.sequence > Math.max(aside.afterSequence, base?.turnIndex ?? 0)
-            ? [Object.freeze({ messageId: message.id, question: aside.question })]
+            ? [
+                Object.freeze({
+                  messageId: message.id,
+                  question: aside.question,
+                  ...(aside.step ? { step: aside.step } : {}),
+                }),
+              ]
             : [];
         }),
       ),

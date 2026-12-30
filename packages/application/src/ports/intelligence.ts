@@ -403,6 +403,7 @@ export interface RuntimeProjectionContext {
   readonly nativeHistory?: import("./runtime-history.js").RuntimeHistoryState;
   readonly coveredRunIds?: readonly RunId[];
   readonly interruptedRunId?: RunId;
+  readonly stepsGoOnAside?: true;
   readonly history: readonly RuntimeProjectionMessage[];
   readonly prompt: {
     readonly id: string;

@@ -18,6 +18,7 @@ import type {
   ProductContextQuestion,
   ProductContextRunState,
   ProductContextSetAside,
+  StepLeftOpen,
 } from "./context-projection.js";
 
 export interface ThreadMutationReceipt {
@@ -339,6 +340,7 @@ export interface ThreadContextSnapshot {
 export interface LateResult {
   readonly messageId: MessageId;
   readonly question: ProductContextQuestion | null;
+  readonly step?: StepLeftOpen;
 }
 
 export interface ThreadCommittedMessagesByIdsQuery {

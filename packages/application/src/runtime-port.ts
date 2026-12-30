@@ -156,6 +156,7 @@ export type {
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
+export { type RunInCallPort, VOICE_CALL_SOURCE_ATTRIBUTE } from "./ports/voice-call.js";
 export { addressAppearsIn, addressWrittenIn } from "./services/address-appearance.js";
 export {
   EGRESS_PLACEHOLDER_LEGEND,
@@ -183,7 +184,6 @@ export {
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";
-export { type RunInCallPort, VOICE_CALL_SOURCE_ATTRIBUTE } from "./ports/voice-call.js";
 export { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "./services/nothing-said.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
@@ -204,4 +204,5 @@ export {
   UNLISTED_TOOLS,
 } from "./services/run-account.js";
 export { soulVersionIn, splitSoul } from "./services/soul-section.js";
+export { stepsWithoutResult } from "./services/steps-without-result.js";
 export { closestThinkingLevel } from "./services/thinking-levels.js";

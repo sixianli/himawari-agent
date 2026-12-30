@@ -270,7 +270,7 @@ export class ContextFormationService implements ContextFormationPort {
       throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
     const runStates = new Map(snapshot?.runStates.map((state) => [state.runId, state]));
     const lateResults = new Map(
-      snapshot?.lateResults.map(({ messageId, question }) => [messageId, { question }]),
+      snapshot?.lateResults.map(({ messageId, ...late }) => [messageId, late]),
     );
     const sourceMessages = snapshot
       ? snapshot.messages.map((message) =>

@@ -648,6 +648,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
           }),
           { resolve: "pi.prompt_bundle" },
         );
+  const madeWay = async ({ ownerId, agentId, runId }: RuntimeRequest): Promise<boolean> =>
+    (await repository.threadRepository().listSetAside({ ownerId, agentId, runIds: [runId] }))
+      .length > 0;
   const leaseOutsideARun = (
     purpose: string,
     threadId: string | null,
@@ -775,6 +778,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
                 }),
               };
             },
+            madeWay,
             ...(options.onAskedAhead ? { onSettled: options.onAskedAhead } : {}),
           } satisfies AsksAhead,
         }
@@ -843,10 +847,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       turnStarted: (request) => cacheKeepalive.turnStarted(request),
       keptWarmUntil: (request) => cacheKeepalive.keptWarmUntil(request),
       remember: async (request, snapshot): Promise<void> => {
-        const { ownerId, agentId, runId } = request;
-        const threads = repository.threadRepository();
-        const aside = await threads.listSetAside({ ownerId, agentId, runIds: [runId] });
-        if (aside.length === 0) await cacheKeepalive.remember(request, snapshot);
+        if (!(await madeWay(request))) await cacheKeepalive.remember(request, snapshot);
       },
       onFailure: cacheKeepaliveFailure,
     },

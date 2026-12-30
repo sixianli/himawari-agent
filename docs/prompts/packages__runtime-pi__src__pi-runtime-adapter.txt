@@ -183,6 +183,12 @@
 ----
 好，通话挂断了。
 
+== tools.result.goes-on-aside ==
+用途：让到后台的那件手上还没做完的一步，在主对话里的结果：它还在做，不是出错
+位置：tool-result　输出：free-text
+----
+这一步没有出错，正在旁边接着做，做完以后结果会自己回到后面的对话里。不要再做一遍，也不要说没做成、没查到。用户问起时，说还在做。
+
 == tools.result.owner-tell.done ==
 用途：user_tell 的结果：这些话用户已经看到，最后的回答不用再说一遍
 位置：tool-result　输出：free-text

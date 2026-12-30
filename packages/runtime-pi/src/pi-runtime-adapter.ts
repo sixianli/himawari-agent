@@ -101,6 +101,7 @@ import {
   RunAccount,
   saidInMessage,
   splitSoul,
+  stepsWithoutResult,
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
@@ -133,6 +134,7 @@ import {
   REPLY_SKIP_DONE,
   REPLY_SKIP_OWNER_WAITS,
   renderPrompt,
+  STEP_GOES_ON_ASIDE,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION,
@@ -467,6 +469,7 @@ export interface AsksAhead {
     readonly executionLease: RuntimeRequest["executionLease"];
     readonly admission: ModelInvocationAdmissionResolver;
   };
+  readonly madeWay?: (request: RuntimeRequest) => Promise<boolean>;
   readonly onSettled?: (runId: string, outcome: AheadOutcome) => void;
 }
 
@@ -1473,6 +1476,16 @@ function prehydrateSession(
       nativeHistoryMessages(projection.nativeHistory.messages),
     ))
       sessionManager.appendMessage(message);
+    if (projection.stepsGoOnAside)
+      for (const { id, name, askedAt } of stepsWithoutResult(projection.nativeHistory.messages))
+        sessionManager.appendMessage({
+          role: "toolResult",
+          toolCallId: id,
+          toolName: name,
+          content: [{ type: "text", text: STEP_GOES_ON_ASIDE.text }],
+          isError: false,
+          timestamp: askedAt,
+        });
   }
   if (projection.interruptedRunId)
     sessionManager.appendCustomMessageEntry("himawari.turn_aborted", CHAT_TURN_ABORTED.text, false);
@@ -4375,7 +4388,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             : endsQuietly(endedByTool) && request.threadId !== null && !answered.trim()
               ? quietAnswer(endedByTool.how, shown.account.steps.length > 0)
               : answered;
-        if (request.threadId !== null && inTime && startOn === undefined && !substitute)
+        if (await this.#dependencies.asksAhead?.madeWay?.(request)) {
+          if (this.#ready?.threadId === request.threadId) this.#ready = undefined;
+        } else if (request.threadId !== null && inTime && startOn === undefined && !substitute)
           this.#ready =
             text === PASSED_OVER
               ? readyBefore
