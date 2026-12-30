@@ -2761,7 +2761,8 @@
       "52670556529",
       "52670558893",
       "52700219030",
-      "52711163043"
+      "52711163043",
+      "52723963257"
     ],
     "tasks": [
       {
@@ -4897,8 +4898,8 @@
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
           "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52723963257",
         "failures": 0,
         "results": null
       }
