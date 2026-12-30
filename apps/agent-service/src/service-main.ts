@@ -136,7 +136,7 @@ import { createConfiguredAppConnections } from "./configured-app-connections.js"
 import { ContextExternalContent, originsOf } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
-import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
+import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { callsHeardIn, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
@@ -1640,6 +1640,11 @@ export async function startTenantRuntime(
           examCandidates({
             now: clock.now(),
             main: await mainModel.state(),
+            picked: await activeRepository
+              .ownerPreferences()
+              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId }),
+            automaticRef: automaticModelRef,
+            earlier: await readEarlierCandidates(evals),
             models: conversationModels().map((descriptor) => ({
               ...examinable(descriptor),
               cost: descriptor.cost,
@@ -1649,7 +1654,6 @@ export async function startTenantRuntime(
               messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
             })),
             spend: await monthEndSpend(),
-            firstListed: await readFirstListed(evals),
           }),
         );
       } catch (error) {
