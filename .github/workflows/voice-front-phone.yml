@@ -2,6 +2,11 @@ name: Voice front phone words
 on:
   pull_request:
     types: [labeled]
+  push:
+    branches: [main]
+    paths:
+      - clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift
+      - clients/apple/Sources/ListenEval/FirstSoundRun.swift
   workflow_dispatch:
     inputs:
       what:
@@ -10,7 +15,7 @@ on:
         options: [words, owner, sureness, voice]
         default: words
       against:
-        description: 只在 voice 用：先换回这个提交的念法跑一遍测试，看拦不拦得住
+        description: 只在 voice 用：先换回这个提交的念法量一遍，看拦不拦得住
         type: string
         default: ""
 permissions:
@@ -144,7 +149,7 @@ jobs:
           "$tool" owner-gate --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" | tee -a "$GITHUB_STEP_SUMMARY"
   voice:
     name: voice-front/voice
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'voice' }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.what == 'voice') }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -152,7 +157,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: 换回指定提交的念法，测试要拦得住
+      - name: 换回指定提交的念法，量的程序要拦得住
         if: ${{ inputs.against != '' }}
         env:
           AGAINST: ${{ inputs.against }}
@@ -161,14 +166,14 @@ jobs:
           cp "$voice" "$RUNNER_TEMP/now.swift"
           curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$AGAINST/$voice" -o "$voice"
           caught=yes
-          swift test --package-path clients/apple --filter PhoneVoiceTests > "$RUNNER_TEMP/against.txt" 2>&1 && caught=no
-          grep -E "lasted|Test |error:" "$RUNNER_TEMP/against.txt" | tail -30
+          swift build --package-path clients/apple --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
+          "$(swift build --package-path clients/apple --show-bin-path)/himawari-listen-eval" first-sound && caught=no
           cp "$RUNNER_TEMP/now.swift" "$voice"
           echo "CAUGHT $caught $AGAINST" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 每句话都念到最后一个字，打断以后也一样
         if: ${{ !cancelled() }}
         run: swift test --package-path clients/apple --filter PhoneVoiceTests 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
-      - name: 量第一个字多久出来
+      - name: 再开一个命令行程序念 15 句，每句都要念完，顺便量第一个字多久出来
         if: ${{ !cancelled() }}
         run: |
           swift build --package-path clients/apple --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
