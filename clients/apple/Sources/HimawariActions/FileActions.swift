@@ -1,8 +1,10 @@
-#if os(iOS)
+#if canImport(PDFKit) && canImport(Vision)
 import Foundation
 import HimawariCore
 import HimawariFiles
+#if canImport(UIKit)
 import UIKit
+#endif
 
 public struct FilePermission: DevicePermission {
     public var id: String { "files" }
@@ -90,7 +92,7 @@ public final class FileActions: DeviceActionHandler, @unchecked Sendable {
 
     private func said<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
         do {
-            return try await PhoneFiles.aside(work)
+            return try await DeviceFiles.aside(work)
         } catch let failure as DeviceActionFailure {
             throw failure
         } catch {
@@ -99,6 +101,12 @@ public final class FileActions: DeviceActionHandler, @unchecked Sendable {
     }
 
     @MainActor
-    private static func isLocked() -> Bool { !UIApplication.shared.isProtectedDataAvailable }
+    private static func isLocked() -> Bool {
+        #if os(iOS)
+        !UIApplication.shared.isProtectedDataAvailable
+        #else
+        false
+        #endif
+    }
 }
 #endif

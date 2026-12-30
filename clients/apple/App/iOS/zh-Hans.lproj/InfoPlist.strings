@@ -14,3 +14,4 @@
 "NSHealthUpdateUsageDescription" = "Himawari 只读健康数据，不往健康 App 里写任何东西。";
 "NSPhotoLibraryUsageDescription" = "你问到拍过、截过的东西时，当场在照片里找，只取回挑中的；你在“+”里选的照片会发给 Himawari。";
 "CurrentLocation" = "你问“我现在在哪”“附近有什么”时，要用精确位置才答得准。";
+"NSBluetoothAlwaysUsageDescription" = "要在别的 App 里替你看或查东西时，叫醒那块小板子，由它点这台 iPhone；平时不连。";

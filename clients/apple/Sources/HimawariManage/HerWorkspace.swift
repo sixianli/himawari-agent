@@ -36,6 +36,7 @@ public final class HerWorkspace {
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     let passkeys: PasskeyStore?
+    let macSources: MacSourcesStore?
     private(set) var vaultCount: HerVaultCount = .unknown
     @ObservationIgnored let server: String?
     @ObservationIgnored let vault: ((VaultRoute, VaultNav) -> AnyView)?
@@ -68,6 +69,11 @@ public final class HerWorkspace {
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) }
+        #if os(iOS)
+        macSources = MacSourcesStore(api: api, confirmation: HeldConfirmation(key: confirmKey))
+        #else
+        macSources = nil
+        #endif
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
@@ -114,6 +120,7 @@ public final class HerWorkspace {
         agents: AgentsStore? = nil,
         gmail: GmailStore? = nil,
         personal: PersonalStore? = nil,
+        macSources: MacSourcesStore? = nil,
         files: OwnerFilesStore? = nil,
         projects: ProjectsStore? = nil,
         memoryImport: MemoryImportStore? = nil,
@@ -145,6 +152,7 @@ public final class HerWorkspace {
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = nil
+        self.macSources = macSources
         server = "https://himawari.example"
         self.vault = vault.map { shown in { _, _ in shown } }
         countVault = { vaultItems }
@@ -285,13 +293,11 @@ extension HerWorkspace {
         case .soul: soul.phase != .unsupported
         case .skills: !skills.skills.isEmpty
         case .projects: !projects.projects.isEmpty
-        case .tasks: doors.work != nil
+        case .ahead: timers.phase != .unsupported || owed.phase != .unsupported
+        case .past: doors.work != nil || doneActions.phase != .unsupported
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
-        case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil
         case .phone: phone.phone != nil
-        case .doneActions: doneActions.phase != .unsupported
-        case .owed: owed.everOwed
         case .voice: doors.listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || doors.actions != nil || doors.senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported

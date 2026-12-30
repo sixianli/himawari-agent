@@ -263,6 +263,7 @@ function runAsync(action, directory, extra, input = "") {
         ...extra,
       },
     });
+    child.stdin.on("error", () => {});
     child.stdin.end(input);
     let stdout = "";
     let stderr = "";
@@ -976,6 +977,11 @@ db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
 const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE action_ledger (id TEXT PRIMARY KEY, owner_id TEXT, capability_ref TEXT, title TEXT, preview TEXT, undo TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, hold_until TEXT, undo_of TEXT)");
 db.exec("CREATE UNIQUE INDEX action_ledger_undo_of_index ON action_ledger (owner_id, undo_of) WHERE undo_of IS NOT NULL");
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("INSERT INTO runs VALUES ('run-1', 'completed')");
+db.exec("CREATE TABLE approval_requests (id TEXT, run_id TEXT, status TEXT, requested_at TEXT, decided_at TEXT, record_json TEXT)");
+for (const [id, status, decided] of [["card-1", "pending", null], ["card-2", "denied", "2020-01-01T00:00:00.000Z"]])
+  db.prepare("INSERT INTO approval_requests VALUES (?, 'run-1', ?, '2026-12-12T00:00:00.000Z', ?, ?)").run(id, status, decided, JSON.stringify({ answerGoesTo: "program", display: { displayTitle: "dinner with Kei" }, intentSnapshot: { capabilityRef: "soul.write", targets: [{ type: "soul-proposal", ref: "dinner" }] } }));
 for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
   ["a1", "memory.save", "program", "done", "approved", null, null, null],
   ["a2", "memory.save", "program", "done", "approved", null, null, null],
@@ -1003,6 +1009,9 @@ for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
     );
     expect(child.stdout).toContain(
       '{"capability_ref":"mail.send","undo":"none","state":"not_done","basis":"approved","error_code":"owner_withdrew","is_undo":0,"held":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_CARDS_GROUPS [{"capability_ref":"soul.write","target_types":"soul-proposal","status":"pending","answer_goes_to":"program","run_status":"completed","n":1,"last_at":"2026-12-12T00:00:00.000Z","last_decided_at":null}]',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "Kei", "owner:a", "OPS_SEALED"])
@@ -2114,6 +2123,65 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       }),
     );
   };
+
+  it("developer-numbers says whether operating the phone is proven, from the counts the app sent, without app names or pictures", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const errand = (taps, hits, slowestTapMs) => ({
+      actionId: "dact_1",
+      at: "2026-12-31T00:00:00.000Z",
+      end: "found",
+      appVersion: "520",
+      boardVersion: "finger-1",
+      looks: 9,
+      taps,
+      hits,
+      unheard: 0,
+      slowestTapMs,
+      slowestLookMs: 5000,
+      longestPictureGapMs: 900,
+      refusals: { moved: 1 },
+    });
+    const says = (errands) => {
+      const seeded = spawnSync(
+        process.execPath,
+        [
+          "--no-warnings",
+          "-e",
+          `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE IF NOT EXISTS product_state_records (key TEXT PRIMARY KEY, value_json TEXT)");
+db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:numbers', ?)").run(process.argv[2]);`,
+          database,
+          JSON.stringify({ errands }),
+        ],
+        { encoding: "utf8" },
+      );
+      expect(seeded.stderr).toBe("");
+      const { child } = run("developer-numbers", directory, {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_DATABASE: database,
+        HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
+      });
+      expect(child.status).toBe(0);
+      const line = child.stdout.split("\n").find((said) => said.startsWith("OPS_PHONE_ERRANDS "));
+      return { all: child.stdout, sum: JSON.parse(line.slice("OPS_PHONE_ERRANDS ".length)) };
+    };
+    const good = says([errand(40, 0, 9000), errand(30, 29, 2000), errand(20, 20, 3000)]);
+    expect(good.sum).toEqual({
+      kept: 3,
+      recent: 2,
+      taps: 50,
+      hits: 49,
+      slowest_tap_ms: 3000,
+      proven_on_the_phone: true,
+    });
+    expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
+    expect(good.all).not.toContain("dact_1");
+    expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
+    expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);
+    expect(says([errand(50, 50, 4001)]).sum.proven_on_the_phone).toBe(false);
+  });
 
   it("developer-numbers also sums each app build's crashes, hangs, launches and scroll hitches and names what the main thread was doing", () => {
     const directory = temporary();

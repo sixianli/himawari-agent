@@ -46,7 +46,7 @@ struct DocumentReaderTests {
     }
 
     private func words(_ file: URL, isStopped: @escaping @Sendable () -> Bool = { false }) async throws -> String? {
-        guard case let .read(text) = try await PhoneFiles.aside({ try DocumentReader().words(in: file, isStopped: isStopped) }) else { return nil }
+        guard case let .read(text) = try await DeviceFiles.aside({ try DocumentReader().words(in: file, isStopped: isStopped) }) else { return nil }
         return PhotoSearch.folded(text)
     }
 

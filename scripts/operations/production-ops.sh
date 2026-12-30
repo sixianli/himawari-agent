@@ -3454,6 +3454,7 @@ console.log(`OPS_ACTIONS_COLUMNS ${JSON.stringify(Array.isArray(columns) ? colum
 const indexes = all("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = 'action_ledger' ORDER BY name");
 console.log(`OPS_ACTIONS_INDEXES ${JSON.stringify(Array.isArray(indexes) ? indexes.map((row) => row.name) : indexes)}`);
 console.log(`OPS_ACTIONS_GROUPS ${JSON.stringify(all("SELECT capability_ref, undo, state, basis, error_code, undo_of IS NOT NULL AS is_undo, hold_until IS NOT NULL AS held, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2, 3, 4, 5, 6, 7"))}`);
+console.log(`OPS_CARDS_GROUPS ${JSON.stringify(all("SELECT json_extract(a.record_json, '$.intentSnapshot.capabilityRef') AS capability_ref, (SELECT group_concat(json_extract(t.value, '$.type')) FROM json_each(a.record_json, '$.intentSnapshot.targets') t) AS target_types, a.status, json_extract(a.record_json, '$.answerGoesTo') AS answer_goes_to, r.status AS run_status, count(*) AS n, max(a.requested_at) AS last_at, max(a.decided_at) AS last_decided_at FROM approval_requests a LEFT JOIN runs r ON r.id = a.run_id WHERE a.status = 'pending' OR a.decided_at >= ? GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5", new Date(Date.now() - 2 * 86400 * 1000).toISOString()))}`);
 JS
   ) 2>&1 | cut -c1-12000
 }
@@ -3867,6 +3868,35 @@ for (const row of all("SELECT run_id, ending, confidence, steps_succeeded AS ok,
 console.log(`OPS_DEVELOPER_OWNERS ${JSON.stringify(all("SELECT count(DISTINCT owner_id) AS owners FROM runs WHERE created_at >= ?", since))}`);
 JS
   ) 2>&1 | cut -c1-4000
+}
+
+phone_errands_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_PHONE_ERRANDS unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const known = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'product_state_records'").get();
+const row = known && database.prepare("SELECT value_json FROM product_state_records WHERE key = 'phone-errands:numbers'").get();
+const errands = row ? JSON.parse(row.value_json).errands : [];
+const enough = { taps: 50, hits: 48, slowest_tap_ms: 4000 };
+const recent = [];
+let taps = 0;
+for (const errand of errands.toReversed()) {
+  if (taps >= enough.taps) break;
+  recent.push(errand);
+  taps += errand.taps;
+}
+const hits = recent.reduce((sum, errand) => sum + errand.hits, 0);
+const slowest = Math.max(0, ...recent.map((errand) => errand.slowestTapMs));
+const proven = taps >= enough.taps && hits / taps >= enough.hits / enough.taps && slowest <= enough.slowest_tap_ms;
+console.log(`OPS_PHONE_ERRANDS ${JSON.stringify({ kept: errands.length, recent: recent.length, taps, hits, slowest_tap_ms: slowest, proven_on_the_phone: proven })}`);
+for (const { at, end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals } of errands.slice(-20))
+  console.log(`OPS_PHONE_ERRAND ${JSON.stringify({ at, end, app: appVersion, board: boardVersion, looks, taps, hits, unheard, slowest_tap_ms: slowestTapMs, slowest_look_ms: slowestLookMs, longest_gap_ms: longestPictureGapMs, refusals })}`);
+JS
+  ) || echo "OPS_PHONE_ERRANDS failed"
 }
 
 app_health_report() {
@@ -4332,6 +4362,7 @@ fi
 if [[ "$action" == developer-numbers ]]; then
   developer_numbers_report
   app_health_report
+  phone_errands_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

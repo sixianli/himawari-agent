@@ -66,6 +66,11 @@ import {
   TOOL_RESULT_HEALTH_UNREADABLE_FAILED,
   TOOL_RESULT_HEALTH_UNREADABLE_LOCKED,
   TOOL_RESULT_HEALTH_UNREADABLE_OFFLINE,
+  TOOL_RESULT_MESSAGES_NONE,
+  TOOL_RESULT_MESSAGES_NOT_ALLOWED,
+  TOOL_RESULT_MESSAGES_PARTIAL,
+  TOOL_RESULT_MESSAGES_RECENT,
+  TOOL_RESULT_MESSAGES_SWITCHED_OFF,
   TOOL_RESULT_PERCEPTION_READ_EMPTY,
   TOOL_RESULT_PERCEPTION_READ_HIDDEN,
   TOOL_RESULT_PERCEPTION_READ_INVALID,
@@ -650,6 +655,7 @@ export class ProductionPerceptionTools {
       await this.#used(invocation, [definition.readsSense]);
     if (outcome.state === "succeeded" && definition.outsideContent)
       await hooks.markExternalContent();
+    if (action === MESSAGES_FIND) return this.#messages(request, outcome, hooks);
     if (action.startsWith(FILE_ACTIONS)) return this.#files(request, outcome, hooks);
     if (definition.bringsFiles) return this.#brought(request, outcome, hooks);
     if (definition.answersWithoutDevice && FALLBACK_STATES.includes(outcome.state))
@@ -688,6 +694,119 @@ export class ProductionPerceptionTools {
       );
     }
     return { ...args, [sendsFile]: await this.#options.handOver(bytes) };
+  }
+
+  async #messages(
+    request: DeviceActionRequest,
+    outcome: DeviceActionOutcome,
+    hooks: PerceptionToolHooks,
+  ): Promise<PerceptionToolResult> {
+    const refused = outcome.reason === undefined ? undefined : MESSAGE_REASONS.get(outcome.reason);
+    const head = {
+      done: outcome.state === "succeeded",
+      device: request.device.id,
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+    };
+    if (refused) return { value: { ...head, ...refused } };
+    if (request.arguments["waitForMac"] !== true && FALLBACK_STATES.includes(outcome.state)) {
+      const days = this.#options.configuration().messagesRetentionDays;
+      const recent = await this.#recentMessages(request, days);
+      if (recent.messages.length > 0) await hooks.markExternalContent();
+      return {
+        value: {
+          ...head,
+          state: "mac_unreadable",
+          recent,
+          note: renderPrompt(TOOL_RESULT_MESSAGES_RECENT, { days: String(days) }),
+        },
+      };
+    }
+    const done = outcome.evidence?.["done"] as Readonly<Record<string, unknown>> | undefined;
+    const notes = [deviceActionNote(outcome.state, outcome.awaitingDevice)];
+    if (typeof done?.["searchedBackTo"] === "string")
+      notes.push(renderPrompt(TOOL_RESULT_MESSAGES_PARTIAL, { back: done["searchedBackTo"] }));
+    else if (done?.["found"] === 0) notes.push(TOOL_RESULT_MESSAGES_NONE.text);
+    return {
+      value: {
+        ...head,
+        state: outcome.state,
+        ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
+        note: notes.join("\n"),
+      },
+    };
+  }
+
+  async #recentMessages({ arguments: asked }: DeviceActionRequest, days: number) {
+    const configuration = this.#options.configuration();
+    const nowMs = Date.parse(this.#options.now());
+    const edge = (value: unknown, endOfDay: boolean) =>
+      typeof value === "string" ? localInstant(value, this.#timeZone, endOfDay) : null;
+    const fromMs = Math.max(edge(asked["from"], false) ?? 0, nowMs - days * DAY_MS);
+    const toMs = Math.min(edge(asked["to"], true) ?? nowMs, nowMs);
+    const words = textsOf(asked["words"]).map(foldedText);
+    const people = textsOf(asked["people"]);
+    const addresses = people.map(addressKey).filter((key) => key !== null);
+    const messages: Record<string, unknown>[] = [];
+    let characters = 0;
+    let truncated = false;
+    for (let end = toMs; end >= fromMs && !truncated; end -= DAY_MS) {
+      const newestFirst = (
+        await this.#messageRecords(Math.max(fromMs, end - DAY_MS + 1), end)
+      ).reverse();
+      for (const record of newestFirst) {
+        const sender = record.evidence["sender"];
+        const from = typeof sender === "string" ? sender : "";
+        if (addresses.length > 0 && !addresses.some((key) => key === addressKey(from))) continue;
+        const said = record.contentRef && (await this.#options.readText(record.contentRef));
+        if (!said) continue;
+        if (words.length > 0 && !words.some((word) => foldedText(said).includes(word))) continue;
+        const shown = [...said].slice(0, MESSAGE_CHARACTERS).join("");
+        const entry = {
+          at: localTimeText(new Date(record.occurredAtMs).toISOString(), this.#timeZone),
+          ...(record.evidence["direction"] === "outgoing" ? { fromMe: true } : { from }),
+          text: shown,
+          ...(shown === said ? {} : { cut: true }),
+        };
+        characters += [...JSON.stringify(entry)].length;
+        if (
+          messages.length >= configuration.readMaximumRecords ||
+          characters > configuration.readMaximumCharacters
+        ) {
+          truncated = true;
+          break;
+        }
+        messages.push(entry);
+      }
+    }
+    const unmatched = people.filter((person) => addressKey(person) === null);
+    return {
+      days,
+      since: localTimeText(new Date(nowMs - days * DAY_MS).toISOString(), this.#timeZone),
+      messages,
+      truncated,
+      ...(unmatched.length === 0 ? {} : { peopleNotMatched: unmatched }),
+    };
+  }
+
+  async #messageRecords(fromMs: number, toMs: number): Promise<PerceptionRecord[]> {
+    const found: PerceptionRecord[] = [];
+    let after: { readonly atMs: number; readonly id: string } | null = null;
+    for (;;) {
+      const page = await this.#options.store.listRecordsBetween({
+        ...this.#options.scope,
+        fromMs,
+        toMs,
+        types: ["message.text"],
+        after,
+        limit: SCAN_PAGE,
+      });
+      found.push(
+        ...page.records.filter(({ dataClassification }) => isModelVisible(dataClassification)),
+      );
+      const last = page.records.at(-1);
+      if (!last || page.records.length < SCAN_PAGE) return found;
+      after = { atMs: last.occurredAtMs, id: last.id };
+    }
   }
 
   async #files(
@@ -828,6 +947,34 @@ export class ProductionPerceptionTools {
       },
     };
   }
+}
+
+const MESSAGES_FIND = "messages.find";
+const MESSAGE_CHARACTERS = 600;
+const MESSAGE_REASONS: ReadonlyMap<string, { readonly note: string; readonly state: string }> =
+  new Map([
+    [
+      "MESSAGES_SWITCHED_OFF",
+      { note: TOOL_RESULT_MESSAGES_SWITCHED_OFF.text, state: "switched_off" },
+    ],
+    [
+      "MESSAGES_NOT_ALLOWED",
+      { note: TOOL_RESULT_MESSAGES_NOT_ALLOWED.text, state: "mac_unreadable" },
+    ],
+  ]);
+const COMPARED_DIGITS = 9;
+
+const textsOf = (value: unknown): readonly string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+const foldedText = (value: string) => value.normalize("NFKC").toLowerCase().replaceAll(/\s/gu, "");
+
+function addressKey(value: string): string | null {
+  const plain = foldedText(value);
+  if (plain.includes("@")) return plain;
+  if (/\p{L}/u.test(plain)) return null;
+  const digits = plain.replaceAll(/\D/gu, "");
+  return digits === "" ? null : digits.slice(-COMPARED_DIGITS);
 }
 
 const FILE_ACTIONS = "files.";

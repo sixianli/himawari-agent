@@ -49,6 +49,7 @@ struct StepPage: View {
         GroupedPage(step.heading(result)) {
             if let search { PhotoSearchRows(search: search) }
             if let files = FileSearchStep(step) { FileSearchRows(search: files, opened: files.opened(by: round)) }
+            if let messages = MessageSearchStep(step) { MessageSearchRows(search: messages) }
             if let result {
                 Section {
                     Text(result.result)
@@ -193,6 +194,55 @@ private struct FileSearchRows: View {
                 Text(L.text("tasks.files.list")).foregroundStyle(Color.hmMuted)
             }
         }
+    }
+}
+
+private struct MessageSearchRows: View {
+    let search: MessageSearchStep
+
+    var body: some View {
+        if hasFacts {
+            Section {
+                switch search.place {
+                case .mac:
+                    SearchFact(label: L.text("tasks.photos.where"), value: L.text("tasks.messages.mac"))
+                case let .recentOnly(days):
+                    SearchFact(label: L.text("tasks.messages.mac"), value: L.text("tasks.messages.macAway"))
+                    SearchFact(label: days.map { L.format("tasks.messages.recentDays", $0) } ?? L.text("tasks.messages.recent"), value: L.text(search.lines.isEmpty ? "tasks.messages.recentNone" : "tasks.messages.recentUsed"))
+                case .nowhere:
+                    EmptyView()
+                }
+                if !search.people.isEmpty { SearchFact(label: L.text("tasks.messages.people"), value: SearchFact.list(search.people)) }
+                if !search.words.isEmpty { SearchFact(label: L.text("tasks.messages.words"), value: SearchFact.list(search.words)) }
+                if let sent = SearchFact.time(from: search.from, to: search.to) { SearchFact(label: L.text("tasks.messages.sent"), value: sent) }
+            }
+        }
+        if !search.lines.isEmpty {
+            Section {
+                ForEach(search.lines.indices, id: \.self) { index in
+                    let line = search.lines[index]
+                    VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                        Text(line.text).hmType(DesignTokens.TypeScale.body).foregroundStyle(Color.hmText)
+                        Text(origin(of: line)).hmType(DesignTokens.TypeScale.secondary).foregroundStyle(Color.hmMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tasks.messages.line")
+                }
+            } header: {
+                Text(L.format("tasks.messages.list", search.lines.count)).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+
+    private var hasFacts: Bool {
+        search.place != .nowhere || !search.people.isEmpty || !search.words.isEmpty || SearchFact.time(from: search.from, to: search.to) != nil
+    }
+
+    private func origin(of line: MessageSearchStep.Line) -> String {
+        let sender = line.sender ?? L.text("tasks.messages.you")
+        let time = line.at?.formatted(date: .abbreviated, time: .shortened)
+        return [sender, line.group ?? "", time ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

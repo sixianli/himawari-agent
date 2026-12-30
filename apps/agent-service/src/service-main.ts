@@ -136,7 +136,7 @@ import { createConfiguredAppConnections } from "./configured-app-connections.js"
 import { ContextExternalContent, originsOf } from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
-import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
+import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { callsHeardIn, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
@@ -317,6 +317,7 @@ import { ProductionPerceptionExtraction } from "./production-perception-extracti
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
+import { ProductionPhoneErrands } from "./production-phone-errand.js";
 import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
@@ -1640,6 +1641,11 @@ export async function startTenantRuntime(
           examCandidates({
             now: clock.now(),
             main: await mainModel.state(),
+            picked: await activeRepository
+              .ownerPreferences()
+              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId }),
+            automaticRef: automaticModelRef,
+            earlier: await readEarlierCandidates(evals),
             models: conversationModels().map((descriptor) => ({
               ...examinable(descriptor),
               cost: descriptor.cost,
@@ -1649,7 +1655,6 @@ export async function startTenantRuntime(
               messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
             })),
             spend: await monthEndSpend(),
-            firstListed: await readFirstListed(evals),
           }),
         );
       } catch (error) {
@@ -5436,6 +5441,23 @@ export async function startTenantRuntime(
                 service: deviceActions.service,
                 hub: deviceActionHub,
                 ...(deviceActionFiles ? { files: deviceActionFiles } : {}),
+                phoneErrands: new ProductionPhoneErrands({
+                  actions: deviceActions.service,
+                  eye: async (...look) =>
+                    (await modelComposition?.composition.lookAtPhone?.(...look)) ?? null,
+                  runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+                  configuration,
+                  usable: (ref) => availability.unavailable(ref) === undefined,
+                  state: repository,
+                  authority: () => invocationAuthority().lease,
+                  clock,
+                  onFailure: (error) =>
+                    writeServiceDiagnostic(errorOutput, {
+                      component: "agent-service",
+                      event: "phone_errand.look_failed",
+                      error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+                    }),
+                }),
                 ...(deviceLateReads ? { lateReads: deviceLateReads } : {}),
               },
             }

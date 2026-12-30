@@ -144,7 +144,7 @@ final class WaitingStoreTests: XCTestCase {
         await waiting.load()
         let done = await waiting.answer(waiting.projects[0], approve: true)
         XCTAssertFalse(done)
-        XCTAssertEqual(waiting.notices, ["c1:p1": DeviceActionsText.notSent])
+        XCTAssertEqual(waiting.notices, ["c1:p1": DeviceActionsText.refused])
         XCTAssertEqual(waiting.count, 3)
         XCTAssertEqual(waiting.noticesWithoutCard, [])
     }

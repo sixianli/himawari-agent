@@ -2,6 +2,8 @@
 "common.done" = "Done";
 "actions.changed" = "This just changed and has been reloaded. Take another look";
 "actions.notSent" = "Couldn't send. Check the network and try again";
+"actions.refused" = "Himawari couldn't do this. It isn't your network. Try again in a moment";
+"actions.failed" = "That didn't work. Tap again";
 "actions.needsFace" = "This step needs Face ID first";
 "approval.title" = "Needs your OK";
 "approval.segment.pending" = "Needs your OK %d";
