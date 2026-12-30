@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import { storedClassification } from "@himawari-agent/domain";
 import { redactObservation } from "@himawari-agent/sensitive-capture";
 import type {
+  RuntimeEndCallDescriptor,
   RuntimeOwnerTellDescriptor,
   RuntimeReplySkipDescriptor,
   RuntimeToolSearchDescriptor,
@@ -16,6 +17,8 @@ import { isModelVisible } from "./model-visibility.js";
 
 export const OWNER_TELL_TOOL_NAME: RuntimeOwnerTellDescriptor["name"] = "user_tell";
 export const REPLY_SKIP_TOOL_NAME: RuntimeReplySkipDescriptor["name"] = "reply_skip";
+export const END_CALL_TOOL_NAME: RuntimeEndCallDescriptor["name"] = "end_call";
+const QUIET_ENDINGS: ReadonlySet<unknown> = new Set([REPLY_SKIP_TOOL_NAME, END_CALL_TOOL_NAME]);
 const TOOL_SEARCH_TOOL_NAME: RuntimeToolSearchDescriptor["name"] = "tool_search";
 export const RESULTS_NOT_TOLD = "results_not_told";
 
@@ -29,6 +32,7 @@ const MAIN_THREAD_TELL_TOOL_NAME = "main_thread_notify";
 const SILENT_TOOLS: ReadonlySet<string> = new Set([
   OWNER_TELL_TOOL_NAME,
   REPLY_SKIP_TOOL_NAME,
+  END_CALL_TOOL_NAME,
   MAIN_THREAD_TELL_TOOL_NAME,
   TOOL_SEARCH_TOOL_NAME,
 ]);
@@ -89,14 +93,14 @@ export function isOwnerTellCall(part: unknown): boolean {
   return call["type"] === "toolCall" && call["name"] === OWNER_TELL_TOOL_NAME;
 }
 
-export function isReplySkipCall(part: unknown): boolean {
+export function isQuietEndingCall(part: unknown): boolean {
   const call = record(part);
-  return call["type"] === "toolCall" && call["name"] === REPLY_SKIP_TOOL_NAME;
+  return call["type"] === "toolCall" && QUIET_ENDINGS.has(call["name"]);
 }
 
 export const UNLISTED_TOOLS: ReadonlySet<unknown> = new Set([
   OWNER_TELL_TOOL_NAME,
-  REPLY_SKIP_TOOL_NAME,
+  ...QUIET_ENDINGS,
 ]);
 
 export function isUnlistedCall(part: unknown): boolean {
@@ -106,7 +110,7 @@ export function isUnlistedCall(part: unknown): boolean {
 
 export function saidInMessage(content: unknown): string {
   if (!Array.isArray(content)) return "";
-  const skipped = content.some(isReplySkipCall);
+  const skipped = content.some(isQuietEndingCall);
   const parts: string[] = [];
   let previousWasText = false;
   for (const item of content) {

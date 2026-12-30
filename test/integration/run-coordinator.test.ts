@@ -2,7 +2,9 @@ import {
   type AgentRuntimePort,
   activeHandoverPause,
   ContextFormationService,
+  CALL_HUNG_UP,
   NOTHING_SAID,
+  PASSED_OVER,
   PORT_ERROR_CODES,
   RunCoordinator,
   type RunExecutionLeaseClaim,
@@ -750,13 +752,15 @@ describe("Task 13 Run Coordinator", () => {
   });
 
   it.each([
-    [NOTHING_SAID, true],
-    ["没有要补的", undefined],
-    ["无需补充。", undefined],
+    [NOTHING_SAID, { unshown: true }],
+    [CALL_HUNG_UP, { unshown: true }],
+    [PASSED_OVER, { unshown: true, passedOver: true }],
+    ["没有要补的", {}],
+    ["无需补充。", {}],
   ])(
-    "[I-261229-zavg] 只有程序自己记下“这一轮没说话”才不给用户看，模型写的字都照常显示：%s",
-    async (said, unshown) => {
-      const suffix = `quiet-${unshown ?? said.length}`;
+    "[I-261229-zavg][ADR-0428-D2] 只有程序自己记下“这一轮没说话”才不给用户看，模型写的字都照常显示：%s",
+    async (said, kept) => {
+      const suffix = `quiet-${said.length}`;
       const runtime = new ScriptedAgentRuntime(
         () => T0,
         [
@@ -775,7 +779,10 @@ describe("Task 13 Run Coordinator", () => {
 
       expect(result.run.run.status).toBe("completed");
       expect(complete).toHaveBeenCalledTimes(1);
-      expect(complete.mock.calls[0]?.[0].unshown).toBe(unshown);
+      const { unshown, passedOver } = complete.mock.calls[0]?.[0] ?? {};
+      expect({ ...(unshown ? { unshown } : {}), ...(passedOver ? { passedOver } : {}) }).toEqual(
+        kept,
+      );
     },
   );
 

@@ -37,6 +37,7 @@ import {
   GMAIL_SOURCE,
   INBOX_LOOP_DEFAULTS,
   isModelVisible,
+  type JudgmentPort,
   MAIL_INBOX_SOURCE_KIND,
   type McpMemorySyncStorePort,
   type OpeningLine,
@@ -432,16 +433,15 @@ export interface ProductionHttpCompositionOptions {
   readonly pauseCompaction?: () => CompactionPause;
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
-  readonly judge?: ProductionVoiceOptions["judge"];
-  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
+  readonly judge?: JudgmentPort | undefined;
+  readonly liveCalls?: ProductionVoiceOptions["calls"];
+  readonly askAhead?: ProductionVoiceOptions["ahead"];
   readonly onWordsNotJudged?: (error: unknown) => void;
-  readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly voiceFrontLines?: VoiceFrontLines;
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
-  readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
@@ -1443,6 +1443,7 @@ export async function createProductionHttpComposition(
         agentId,
         mainThread,
         threads,
+        changes: repository.storedChanges(),
         commands: threadCommands,
         runs: repository.runLifecycle(ownerId, agentId, authority),
         ledger: repository.decisionLedger(),
@@ -1861,12 +1862,11 @@ export async function createProductionHttpComposition(
   });
   const voice = createProductionVoice({
     configuration,
-    judge: options.judge,
-    voiceTalk: options.voiceTalk,
-    resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
-    ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
+    calls: options.liveCalls,
+    ahead: options.askAhead,
     store: repository.voiceCalls(),
     threads,
+    runs: approvalRuns,
     commands: threadCommands,
     approvals: repository.authorizationStore(),
     gateway: threadGateway,
@@ -1890,9 +1890,6 @@ export async function createProductionHttpComposition(
     onReport: options.onVoiceReport,
     onPhoneCondition: options.onVoicePhoneCondition,
     ear: options.voiceEar,
-    voicePictures: options.voicePictures,
-    ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
-    ...(options.voiceFrontLines ? { frontLines: options.voiceFrontLines } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
   const applePush = options.webPush?.applePush;
@@ -2405,7 +2402,6 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
-            ...(voice ? { voiceUsage: () => voice.calls.month() } : {}),
             models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
@@ -2684,13 +2680,12 @@ export async function createProductionHttpComposition(
         ? {
             voice: {
               open: (request) => voice.calls.open(request),
-              usage: (authentication) => voice.calls.usage(authentication),
               show: (from, picture) => voice.calls.show(from, picture),
-              fronts: voice.fronts,
               close: () => voice.calls.close(),
             },
           }
         : {}),
+      ...(options.voiceFrontLines ? { voiceFronts: options.voiceFrontLines } : {}),
       ...(options.queryPrefetch
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),

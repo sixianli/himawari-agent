@@ -8,8 +8,13 @@ import {
 
 export const STREAM_WITHOUT_ENDING = "Model provider stream ended without a terminal event";
 export const STREAM_FAILED = "Model provider stream failed";
+export const STAYED_SILENT = "Model provider stayed silent";
 
-const CUT_ON_OUR_SIDE: ReadonlySet<string> = new Set([STREAM_WITHOUT_ENDING, STREAM_FAILED]);
+const CUT_ON_OUR_SIDE: ReadonlySet<string> = new Set([
+  STREAM_WITHOUT_ENDING,
+  STREAM_FAILED,
+  STAYED_SILENT,
+]);
 
 const NO_ANSWER_AT_ALL: ReadonlySet<string> = new Set([
   "Connection error.",

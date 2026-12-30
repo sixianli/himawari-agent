@@ -303,8 +303,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
             parsed.error.code == "DEVICE_SIGNATURE_CLOCK_SKEW",
             let text = parsed.error.serverTime
         else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        return Timestamp.parse(text)
     }
 }

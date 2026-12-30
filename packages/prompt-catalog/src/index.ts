@@ -36,4 +36,3 @@ export * from "./tools.js";
 export * from "./trials.js";
 export * from "./trusted.js";
 export * from "./view.js";
-export * from "./voice.js";

@@ -256,12 +256,6 @@ extension MemoryOrganizer {
     }
 }
 
-enum Timestamp {
-    static func parse(_ value: String) -> Date? {
-        ServerTime.parse(value)
-    }
-}
-
 extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
 }

@@ -91,6 +91,7 @@
 "live.call.opening" = "Opening mic";
 "live.call.connecting" = "Connecting";
 "live.call.listening" = "Listening";
+"live.call.thinking" = "Thinking";
 "live.call.speaking" = "Speaking";
 "live.call.working" = "Working";
 "live.call.askingOwner" = "Needs your OK";

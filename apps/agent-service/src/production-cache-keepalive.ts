@@ -31,6 +31,55 @@ type RunId = RuntimeRequest["runId"];
 type ExecutionLease = RuntimeRequest["executionLease"];
 type ProductAuthorityFence = ModelInvocationIdentity["authority"];
 
+export function requestOutsideARun(options: {
+  readonly runId: RunId;
+  readonly invocationId: string;
+  readonly purpose: "cache-keepalive" | "idle-compaction" | "ask-ahead";
+  readonly executionLease: ExecutionLease;
+  readonly authority: ReturnType<ProductionCacheKeepaliveOptions["authority"]>;
+  readonly now: () => string;
+}): ModelInvocationAdmissionResolver {
+  const { runId, invocationId, purpose, executionLease, authority, now } = options;
+  return (scope) => ({
+    context: { ownerId: scope.ownerId, agentId: scope.agentId, runId, executionLease },
+    begin: async (input) => ({
+      disposition: "fresh" as const,
+      identity: Object.freeze<ModelInvocationIdentity>({
+        ownerId: scope.ownerId,
+        agentId: scope.agentId,
+        runId,
+        logicalSlot: input.logicalSlot,
+        sequence: 1,
+        invocationId,
+        modelRef: input.modelRef,
+        provider: input.provider,
+        model: input.model,
+        modelVersion: input.modelVersion,
+        dataClassification: input.dataClassification,
+        source: input.source,
+        ordinal: input.ordinal,
+        pricing: input.pricing,
+        pricingFingerprint: "",
+        estimatedCostMicros: input.estimatedCostMicros,
+        budgetAccountId: purpose,
+        budgetOperationKey: runId,
+        authority: authority.fence,
+        authorityLease: authority.lease,
+        executionLease,
+        status: "reserved",
+        reservedAt: now(),
+        startedAt: null,
+        observedAt: null,
+        settledAt: null,
+        releasedAt: null,
+        actualCostMicros: null,
+        reasonCode: null,
+      }),
+      permit: UNMETERED_PERMIT,
+    }),
+  });
+}
+
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
   markStarted: async () => undefined,
@@ -599,44 +648,13 @@ export class ProductionCacheKeepalive {
     const threadId = state.threadId as ThreadId;
     const runId = `${purpose}:${this.#options.ids.next(purpose)}` as RunId;
     const executionLease = this.#options.executionLease(threadId);
-    const { fence, lease } = this.#options.authority();
-    const admission: ModelInvocationAdmissionResolver = (scope) => ({
-      context: { ownerId: scope.ownerId, agentId: scope.agentId, runId, executionLease },
-      begin: async (input) => ({
-        disposition: "fresh" as const,
-        identity: Object.freeze<ModelInvocationIdentity>({
-          ownerId: scope.ownerId,
-          agentId: scope.agentId,
-          runId,
-          logicalSlot: input.logicalSlot,
-          sequence: 1,
-          invocationId: runId,
-          modelRef: input.modelRef,
-          provider: input.provider,
-          model: input.model,
-          modelVersion: input.modelVersion,
-          dataClassification: input.dataClassification,
-          source: input.source,
-          ordinal: input.ordinal,
-          pricing: input.pricing,
-          pricingFingerprint: "",
-          estimatedCostMicros: input.estimatedCostMicros,
-          budgetAccountId: purpose,
-          budgetOperationKey: runId,
-          authority: fence,
-          authorityLease: lease,
-          executionLease,
-          status: "reserved",
-          reservedAt: this.#options.now(),
-          startedAt: null,
-          observedAt: null,
-          settledAt: null,
-          releasedAt: null,
-          actualCostMicros: null,
-          reasonCode: null,
-        }),
-        permit: UNMETERED_PERMIT,
-      }),
+    const admission = requestOutsideARun({
+      runId,
+      invocationId: runId,
+      purpose,
+      executionLease,
+      authority: this.#options.authority(),
+      now: this.#options.now,
     });
     return {
       ownerId: this.#options.ownerId,

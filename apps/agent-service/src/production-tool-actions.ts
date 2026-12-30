@@ -15,6 +15,7 @@ import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
+  END_CALL_CAPABILITY_REF,
   REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
@@ -1225,6 +1226,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "这次没有要补充的",
       en: "Nothing to add this time",
       ja: "今回は付け加えることなし",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "end_call",
+    family: "builtin",
+    capabilityRef: END_CALL_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "挂断通话",
+      en: "End the call",
+      ja: "通話を終える",
     }),
   },
   {

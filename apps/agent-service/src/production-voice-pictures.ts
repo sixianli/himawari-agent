@@ -1,8 +1,4 @@
-import type {
-  PictureGlancePort,
-  VoiceCallViewConfiguration,
-  VoiceSightOptions,
-} from "@himawari-agent/application";
+import type { PictureGlancePort, VoiceCallViewConfiguration } from "@himawari-agent/application";
 import { PICTURE_DESCRIBE, PICTURE_EYE } from "@himawari-agent/prompt-catalog";
 import {
   boundPictureModel,
@@ -12,7 +8,10 @@ import {
   type PiPictureGlanceOptions,
 } from "@himawari-agent/runtime-pi";
 
-export type VoicePictureModels = Pick<VoiceSightOptions, "eye" | "describer">;
+export interface VoicePictureModels {
+  readonly eye: PictureGlancePort;
+  readonly describer: PictureGlancePort;
+}
 
 export interface VoicePictureModelsOptions
   extends Pick<PiPictureGlanceOptions, "egress" | "egressContext" | "fetch" | "onUsage"> {

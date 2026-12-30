@@ -1,7 +1,6 @@
 import type { VoiceMachine } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
-import { readVoiceMachine } from "../src/dialed-voice-front.js";
-import { modalCredential, modalHourlyMicros } from "../src/modal-voice-host.js";
+import { modalCredential, modalHourlyMicros, readVoiceMachine } from "../src/modal-voice-host.js";
 import { VoiceFrontLines } from "../src/voice-front-lines.js";
 
 const machine: VoiceMachine = {

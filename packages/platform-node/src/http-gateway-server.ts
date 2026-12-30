@@ -142,9 +142,9 @@ export interface HttpGatewayServerOptions {
     readonly phone?: DeviceBrowserLiveOptions["phone"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly voice?: DeviceVoiceCallOptions & {
-      readonly usage: NonNullable<DeviceApiRouteOptions["voiceUsage"]>;
       readonly show?: NonNullable<DeviceApiRouteOptions["showInVoiceCall"]>;
     };
+    readonly voiceFronts?: DeviceBrowserLiveOptions["voiceFronts"];
     readonly browser?: DeviceApiRouteOptions["browser"];
     readonly passwords?: DeviceApiRouteOptions["passwords"];
     readonly program?: DeviceProgramPort;
@@ -708,6 +708,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       options.devices.openBrowserChrome ||
       options.devices.program ||
       options.devices.phone ||
+      options.devices.voiceFronts ||
       voice
     ) {
       app.server.on("upgrade", (request, socket) => {
@@ -725,6 +726,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
         ...(voice ? { voice } : {}),
+        ...(options.devices.voiceFronts ? { voiceFronts: options.devices.voiceFronts } : {}),
       });
     }
     registerDeviceApiRoutes(app, {
@@ -752,7 +754,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
       ...(options.devices.speech ? { speech: options.devices.speech } : {}),
-      ...(voice ? { voiceUsage: voice.usage } : {}),
+      ...(voice ? { voiceCalls: true } : {}),
       ...(voice?.show ? { showInVoiceCall: voice.show } : {}),
       ...(options.devices.exportArchive ? { exportArchive: options.devices.exportArchive } : {}),
       ...(options.devices.readExecutionImage

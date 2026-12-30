@@ -333,6 +333,36 @@ const BETWEEN_LOOKS_MILLISECONDS = 100;
 const LATE_STAMP_MILLISECONDS = 60_000;
 
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
+type ExecutionPage = Awaited<
+  ReturnType<NonNullable<ProductThreadGatewayAdapterDependencies["execution"]>["read"]>
+>;
+
+async function recordsUpTo(
+  read: (afterSequence: number) => Promise<ExecutionPage>,
+  { afterSequence, through }: { readonly afterSequence: number; readonly through: number },
+): Promise<ExecutionPage["records"] | null> {
+  const records: ExecutionPage["records"][number][] = [];
+  let from = afterSequence;
+  for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
+    const page = await read(from).catch((error: unknown) => {
+      const leftTheChat =
+        error instanceof ApplicationPortError && error.code === PORT_ERROR_CODES.NOT_FOUND;
+      if (!leftTheChat) throw error;
+      return null;
+    });
+    if (!page) return null;
+    records.push(
+      ...page.records.filter(
+        (record) => isLiveExecutionRecord(record) || record.sequence <= through,
+      ),
+    );
+    if (page.nextSequence === null || page.nextSequence >= through || page.nextSequence <= from)
+      break;
+    from = page.nextSequence;
+  }
+  return records;
+}
 const MAX_ROUNDS_PER_QUERY = 200;
 
 interface ThreadCommandOutcome {
@@ -1300,30 +1330,21 @@ export class ProductThreadGatewayAdapter
             watched.set(run.runId, watching);
             if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
-              const records = [];
-              let from = afterSequence;
-              for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
-                const page = await execution.read({
-                  ownerId,
-                  agentId,
-                  threadId,
-                  runId: run.runId,
-                  afterSequence: from,
-                  limit: 1000,
-                });
-                records.push(
-                  ...page.records.filter(
-                    (record) =>
-                      isLiveExecutionRecord(record) || record.sequence <= observation.traceSequence,
-                  ),
-                );
-                if (
-                  page.nextSequence === null ||
-                  page.nextSequence >= observation.traceSequence ||
-                  page.nextSequence <= from
-                )
-                  break;
-                from = page.nextSequence;
+              const records = await recordsUpTo(
+                (from) =>
+                  execution.read({
+                    ownerId,
+                    agentId,
+                    threadId,
+                    runId: run.runId,
+                    afterSequence: from,
+                    limit: 1000,
+                  }),
+                { afterSequence, through: observation.traceSequence },
+              );
+              if (!records) {
+                watched.delete(run.runId);
+                continue;
               }
               const progress = (await this.#progress(ownerId, agentId, thread, [run])).get(
                 run.runId,

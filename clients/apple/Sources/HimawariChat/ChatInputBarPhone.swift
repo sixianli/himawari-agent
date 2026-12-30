@@ -26,7 +26,7 @@ extension ChatInputBar {
                     .transition(.opacity)
             }
             if let talking, talking.showsBar {
-                VoiceCallBar(call: talking.call, status: talking.status, metrics: metrics, stacked: stacked, type: talking.type)
+                VoiceCallBar(call: talking.call, status: talking.status, step: talking.step, metrics: metrics, stacked: stacked, type: talking.type)
                     .transition(.opacity)
             } else {
                 writing.transition(.opacity)

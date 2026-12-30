@@ -10,7 +10,7 @@ public struct AccountState: Codable, Sendable, Equatable {
             self.erasing = erasing
         }
 
-        public var eraseDate: Date? { ServerTime.parse(eraseAt) }
+        public var eraseDate: Date? { Timestamp.parse(eraseAt) }
     }
 
     public let closing: Closing?
@@ -22,7 +22,7 @@ public struct AccountState: Codable, Sendable, Equatable {
     }
 
     public func erased(afterSignInAt signedInAt: Date?) -> Date? {
-        guard closing == nil, let signedInAt, let erased = erasedAt.flatMap(ServerTime.parse), erased > signedInAt else { return nil }
+        guard closing == nil, let signedInAt, let erased = erasedAt.flatMap(Timestamp.parse), erased > signedInAt else { return nil }
         return erased
     }
 }

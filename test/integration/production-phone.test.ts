@@ -43,7 +43,6 @@ const configuration = {
     { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "agent" },
     { ref: "phone-line", version: "v1", purpose: "phone-line", scope: "agent" },
   ],
-  voiceCall: { host: { secretRef: "voice-front" }, monthlyCreditMicros: 10_000_000 },
   runPolicy: {
     publicFetch: {},
     phone: {
@@ -68,6 +67,8 @@ const configuration = {
         app: "himawari-phone-front",
         className: "PhoneFront",
         method: "serve",
+        secretRef: "voice-front",
+        monthlyCreditMicros: 10_000_000,
         waitSeconds: 10,
         machines: [MACHINE],
       },

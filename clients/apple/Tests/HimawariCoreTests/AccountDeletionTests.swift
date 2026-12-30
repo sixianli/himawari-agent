@@ -6,7 +6,7 @@ import Testing
 @Suite struct AccountDeletionTests {
     private static let origin = URL(string: "https://himawari.example.test")!
     private static let eraseAt = "2026-12-29T06:40:00.000Z"
-    private static let signedIn = ServerTime.parse("2026-12-20T00:00:00.000Z")
+    private static let signedIn = Timestamp.parse("2026-12-20T00:00:00.000Z")
 
     private static func http(_ exchange: RecordingExchange) throws -> DeviceHTTPClient {
         let http = DeviceHTTPClient(exchange: exchange)
@@ -57,7 +57,7 @@ import Testing
     @Test func theSignInPageLearnsWhetherTheAccountIsClosing() async throws {
         let closing = try await Self.signInInfo(#","account":{"closing":{"eraseAt":"\#(Self.eraseAt)","erasing":false},"erasedAt":null}"#)
         #expect(closing.account?.closing == AccountState.Closing(eraseAt: Self.eraseAt, erasing: false))
-        #expect(closing.account?.closing?.eraseDate == ServerTime.parse(Self.eraseAt))
+        #expect(closing.account?.closing?.eraseDate == Timestamp.parse(Self.eraseAt))
         let open = try await Self.signInInfo(#","account":{"closing":null,"erasedAt":null}"#)
         #expect(open.account?.closing == nil)
         #expect(try await Self.signInInfo("").account == nil)
@@ -65,8 +65,8 @@ import Testing
 
     @Test func leftoversAreOnlyClearedWhenThisDeviceSignedInBeforeTheErasure() {
         let erased = AccountState(closing: nil, erasedAt: Self.eraseAt)
-        #expect(erased.erased(afterSignInAt: Self.signedIn) == ServerTime.parse(Self.eraseAt))
-        #expect(erased.erased(afterSignInAt: ServerTime.parse("2026-12-30T00:00:00.000Z")) == nil)
+        #expect(erased.erased(afterSignInAt: Self.signedIn) == Timestamp.parse(Self.eraseAt))
+        #expect(erased.erased(afterSignInAt: Timestamp.parse("2026-12-30T00:00:00.000Z")) == nil)
         #expect(erased.erased(afterSignInAt: nil) == nil)
         #expect(AccountState(closing: nil, erasedAt: nil).erased(afterSignInAt: Self.signedIn) == nil)
         let closedAgain = AccountState(closing: AccountState.Closing(eraseAt: "2027-01-20T00:00:00.000Z", erasing: false), erasedAt: Self.eraseAt)

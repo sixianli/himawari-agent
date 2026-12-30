@@ -50,6 +50,8 @@ import type {
   OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadBatchPort,
+  PayloadRecord,
+  PayloadRef,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -98,6 +100,7 @@ import type {
   StreamEvent,
   ThreadSnapshot,
 } from "@himawari-agent/gateway-contracts";
+import { batchedReads } from "./batched-reads.js";
 import type {
   GatewayProjectionMetadata,
   ReliableEventClaim,
@@ -149,6 +152,8 @@ export interface SqliteGatewayReadModel extends GatewayReadModelPort {
   setRetentionWatermark(sequence: number, updatedAt: string): Promise<GatewayProjectionMetadata>;
   metadata(): Promise<GatewayProjectionMetadata>;
 }
+
+const PAYLOADS_READ_TOGETHER = 200;
 
 export class SqliteDurableAdapters {
   private readonly context: SqliteDurableAdapterContext;
@@ -341,7 +346,17 @@ export class SqliteDurableAdapters {
   payloadStore(ownerId: OwnerId, agentId: AgentId): PayloadStorePort {
     return Object.freeze<PayloadStorePort>({
       put: (payload) => this.context.write("payload.put", { ownerId, agentId, payload }),
-      get: (ref) => this.context.read("payload.get", { ownerId, agentId, ref }),
+      get: batchedReads({
+        maximum: PAYLOADS_READ_TOGETHER,
+        readOne: (ref: PayloadRef) =>
+          this.context.read<PayloadRecord | undefined>("payload.get", { ownerId, agentId, ref }),
+        readMany: (refs) =>
+          this.context.read<readonly (PayloadRecord | undefined)[]>("payload.getMany", {
+            ownerId,
+            agentId,
+            refs,
+          }),
+      }),
       delete: (ref) => this.context.write("payload.delete", { ownerId, agentId, ref }),
     });
   }
@@ -1248,11 +1263,8 @@ export class SqliteDurableAdapters {
   voiceCalls(): VoiceCallStorePort {
     return Object.freeze<VoiceCallStorePort>({
       asked: (input) => this.context.write("voiceCalls.asked", input),
-      metered: (input) => this.context.write("voiceCalls.metered", input),
-      ready: (input) => this.context.write("voiceCalls.ready", input),
       ended: (input) => this.context.write("voiceCalls.ended", input),
       endLeftOver: (input) => this.context.write("voiceCalls.endLeftOver", input),
-      since: (input) => this.context.read("voiceCalls.since", input),
     });
   }
 
@@ -1687,10 +1699,8 @@ export class SqliteDurableAdapters {
       readMain: (ownerId, agentId) => this.context.read("thread.readMain", { ownerId, agentId }),
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
-      keepCallLines: (input) => this.context.write("thread.keepCallLines", { input }),
       stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
       readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
-      readCallTalkBefore: (input) => this.context.read("thread.readCallTalkBefore", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
     });
   }

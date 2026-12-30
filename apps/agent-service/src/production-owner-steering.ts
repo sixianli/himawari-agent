@@ -1,6 +1,5 @@
 import {
   type AttachmentImage,
-  type CallSpeechReader,
   type CarriedOwnerWord,
   classificationRank,
   type DataClassification,
@@ -14,7 +13,6 @@ import {
   type QuotedMessage,
   type RuntimeSteerNote,
   type RuntimeStepEnd,
-  readOwnerMessageCallParts,
   readQuotableMessage,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
@@ -35,7 +33,7 @@ type ThreadId = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0
 export interface ProductionOwnerSteeringOptions {
   readonly ownerId: Scope["ownerId"];
   readonly agentId: Scope["agentId"];
-  readonly threads: CallSpeechReader & Pick<ThreadRepositoryPort, "readCommittedMessagesByIds">;
+  readonly threads: Pick<ThreadRepositoryPort, "readCommittedMessagesByIds">;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
   readonly readCarried?: ThreadRepositoryPort["readCarriedOwnerWords"];
@@ -301,13 +299,6 @@ export class ProductionOwnerSteering {
   async #note({ threadId, runId, folded }: OwnerFollowUp): Promise<RuntimeSteerNote | undefined> {
     const first = folded[0];
     if (!first) return undefined;
-    const calls = await readOwnerMessageCallParts({
-      reader: this.#options.threads,
-      ownerId: this.#options.ownerId,
-      agentId: this.#options.agentId,
-      messageIds: folded.map(({ messageId }) => messageId),
-      readText: (ref) => this.#text(ref),
-    });
     const parts = [];
     for (const message of folded)
       parts.push({
@@ -317,12 +308,10 @@ export class ProductionOwnerSteering {
         ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
         viaCall: message.viaCall === true,
-        ...calls.get(message.messageId),
       });
     const images: AttachmentImage[] = [];
     const ceiling = highestClassification("private", [
       ...folded.map(({ dataClassification }) => dataClassification),
-      ...[...calls.values()].flatMap(({ classifications }) => classifications),
     ]);
     const { text: modelContent } = await expandOwnerMessages(
       ownerMessagesPrompt(parts),

@@ -97,7 +97,7 @@ public final class DeviceAPI: Sendable {
 
     static func timestamp(_ decoder: Decoder) throws -> Date {
         let value = try decoder.singleValueContainer().decode(String.self)
-        if let date = ServerTime.parse(value) { return date }
+        if let date = Timestamp.parse(value) { return date }
         throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "timestamp"))
     }
 

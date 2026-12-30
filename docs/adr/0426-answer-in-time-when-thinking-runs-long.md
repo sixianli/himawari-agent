@@ -79,10 +79,12 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 ## 前提
 
 1. 快速版和普通版是同一个模型。OpenCode 的人加它时写的是“DeepSeek V4.1 Flash 1214”（<https://github.com/anomalyco/models.dev/pull/16534>），普通版在 OpenCode Go 里也标 1214（<https://opencode.ai/docs/go/>）。
-2. 快速版单价是普通版的 2 倍：每百万 token 输入 0.3 美元、输出 1.2 美元、读缓存 0.006 美元（<https://models.dev/api.json> 的 `opencode-go`）。它在套餐里的每月上限是不是也一样，**未核实**，上线当天看用量。
+2. 快速版单价是普通版的 2 倍：每百万 token 输入 0.3 美元、输出 1.2 美元、读缓存 0.006 美元（<https://models.dev/api.json> 的 `opencode-go`）。它在套餐里的每月上限是 20 美元，普通版是 100 美元，扣同一份额度（<https://opencode.ai/docs/go/>，12-30 读）。所以同一句话占的额度是普通版的 10 倍。
 3. DeepSeek 只能选想多深，没有“最多想多少”这个参数（<https://api-docs.deepseek.com/guides/thinking_mode/>）。所以上限要由我们来掐。
 4. [ADR 0396](0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md) 决定 3：“你选了具体的模型，就一直用你选的”。决定 1、2 是它的例外，只在同一个模型的两版之间换。
 5. App 已经有“在想”这一行，带计时。决定 3 只换它的字，不加新东西。
+
+语音通话 2027-01-24 每月额度重算以前只问普通版，决定 1 在通话里不适用，见 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 决定 14。
 
 <a id="decision"></a>
 

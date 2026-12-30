@@ -152,8 +152,7 @@ export function createProductionPhone(options: ProductionPhoneOptions): Producti
   const { configuration, clock, onFailure, judge: judgment, models } = options;
   const phone = configuration.runPolicy?.phone;
   if (!phone) return null;
-  const voice = configuration.voiceCall;
-  if (!voice || !judgment || !models.phoneTalk) throw new Error("PHONE_PARTS_REQUIRED");
+  if (!judgment || !models.phoneTalk) throw new Error("PHONE_PARTS_REQUIRED");
   const secret = (secretRef: string) => {
     const required = resolveConfiguredSecretRequirement(configuration, secretRef);
     if (!required) throw new Error("PHONE_SECRET_REQUIRED");
@@ -170,7 +169,7 @@ export function createProductionPhone(options: ProductionPhoneOptions): Producti
     new ModalVoiceHost({
       app: phone.front.app,
       method: phone.front.method,
-      credential: secret(voice.host.secretRef),
+      credential: secret(phone.front.secretRef),
     });
   const fronts =
     options.parts?.fronts ??
@@ -186,7 +185,7 @@ export function createProductionPhone(options: ProductionPhoneOptions): Producti
         await phoneVoiceFits({
           host,
           machines: phone.front.machines,
-          creditMicros: voice.monthlyCreditMicros,
+          creditMicros: phone.front.monthlyCreditMicros,
           mostSecondsACall: phone.front.waitSeconds + phone.mostMinutesACall * 60,
           clock,
         });
