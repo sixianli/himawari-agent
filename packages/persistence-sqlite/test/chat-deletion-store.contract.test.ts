@@ -17,7 +17,11 @@ import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
 const LATER = "2026-12-22T01:00:00.000Z";
-const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as never;
+const AUTHORITY = {
+  deploymentId: "d",
+  authorityEpoch: 1,
+  fencingToken: 1,
+} as never;
 const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
@@ -301,7 +305,11 @@ function projectWork() {
     requirement_id: "r1",
     ordinal: 1,
   });
-  insert("acceptance_runs", { run_id: "run-sub", check_id: "check", added_at: AT });
+  insert("acceptance_runs", {
+    run_id: "run-sub",
+    check_id: "check",
+    added_at: AT,
+  });
   insert("acceptance_results", {
     check_id: "check",
     requirement_id: "r1",
@@ -445,7 +453,11 @@ describe("[ADR-0375] deleting a round", () => {
       created_at: AT,
       updated_at: AT,
     });
-    insert("project_coordinators", { project_id: "project", thread_id: "lead", created_at: AT });
+    insert("project_coordinators", {
+      project_id: "project",
+      thread_id: "lead",
+      created_at: AT,
+    });
     round("lead-kept", "lead", 1, "kept-lead");
     round("heard", "lead", 3, WORD);
     insert("project_words", {
@@ -530,7 +542,10 @@ describe("[ADR-0375] deleting a round", () => {
     round("later", "other", 1, WORD);
     round("other-kept", "other", 3, "kept-other");
     const messageIds = ["message-gone-owner", "message-later-owner"];
-    expect(store.scope({ ...SCOPE, messageIds })).toMatchObject({ threadId: "t", roundCount: 2 });
+    expect(store.scope({ ...SCOPE, messageIds })).toMatchObject({
+      threadId: "t",
+      roundCount: 2,
+    });
     const titles = () =>
       database
         .prepare("SELECT title_ref FROM threads WHERE id IN ('other', 't') ORDER BY id")
@@ -595,7 +610,11 @@ describe("[ADR-0375] deleting a round", () => {
       "subthreads.title",
     ]);
     const { record } = trash(["message-gone-owner"]);
-    expect(record).toMatchObject({ state: "trashed", roundCount: 1, firstSequence: 3 });
+    expect(record).toMatchObject({
+      state: "trashed",
+      roundCount: 1,
+      firstSequence: 3,
+    });
     expect(placesHolding(WORD)).toEqual([]);
     expect(placesHolding(WORD, true)).toEqual(["payloads.ciphertext"]);
     expect(database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all()).toEqual([
@@ -621,7 +640,13 @@ describe("[ADR-0375] deleting a round", () => {
           "SELECT tool, created_at, title, preview, reason FROM action_ledger WHERE run_id = ?",
         )
         .get("run-gone"),
-    ).toEqual({ tool: "write", created_at: AT, title: null, preview: null, reason: null });
+    ).toEqual({
+      tool: "write",
+      created_at: AT,
+      title: null,
+      preview: null,
+      reason: null,
+    });
     expect(database.prepare("SELECT COUNT(*) FROM model_usage_observations").pluck().get()).toBe(4);
   });
 
@@ -727,7 +752,10 @@ describe("[ADR-0375] deleting a round", () => {
       },
     ]);
     expect(
-      store.present({ ...SCOPE, messageIds: ["message-gone-owner", "message-after-owner"] }),
+      store.present({
+        ...SCOPE,
+        messageIds: ["message-gone-owner", "message-after-owner"],
+      }),
     ).toEqual(["message-after-owner"]);
     store.purge({ ...SCOPE, deletionId: "deletion-1", settledAt: PURGE });
     expect(store.list("o", "a")).toEqual([
@@ -869,6 +897,46 @@ describe("[ADR-0375] deleting a round", () => {
     expect(left()).toEqual({ messages: [], text: undefined });
   });
 
+  it("takes where the round's answer stands with it, puts it back, and leaves the other answers in place", () => {
+    for (const id of ["before", "gone"]) {
+      insert("answer_places", {
+        message_id: `message-${id}-agent`,
+        below: 1,
+        started_at: AT,
+      });
+      insert("answers_under_way", {
+        run_id: `run-${id}`,
+        below: 1,
+        started_at: AT,
+      });
+    }
+    const left = () => ({
+      places: database
+        .prepare("SELECT message_id, below FROM answer_places ORDER BY 1")
+        .raw()
+        .all(),
+      underWay: database
+        .prepare("SELECT run_id, below FROM answers_under_way ORDER BY 1")
+        .raw()
+        .all(),
+    });
+    const whole = left();
+    const { bundle } = trash(["message-gone-owner"]);
+    expect(left()).toEqual({
+      places: [["message-before-agent", 1]],
+      underWay: [["run-before", 1]],
+    });
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-1",
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: LATER,
+    });
+    expect(left()).toEqual(whole);
+  });
+
   it("keeps what is still owed, without the owner's words, and gives those back", () => {
     insert("owed_things", {
       id: "o-1",
@@ -906,7 +974,12 @@ describe("[ADR-0375] deleting a round", () => {
     });
     const before = owed();
     const { bundle } = trash(["message-gone-owner"]);
-    expect(owed()).toEqual({ status: "owed", cited: null, asked: [], text: "active" });
+    expect(owed()).toEqual({
+      status: "owed",
+      cited: null,
+      asked: [],
+      text: "active",
+    });
     store.restore({
       ...SCOPE,
       deletionId: "deletion-1",
@@ -950,7 +1023,11 @@ describe("[ADR-0375] deleting a round", () => {
       ["run-again", "run-gone"],
       ["run-third", "run-again"],
     ])
-      insert("run_retries", { run_id, retry_of_run_id, message_id: "message-gone-owner" });
+      insert("run_retries", {
+        run_id,
+        retry_of_run_id,
+        message_id: "message-gone-owner",
+      });
     const before = dump(LEFT_BY_A_DELETION);
     for (const id of ["message-gone-owner", "message-third-agent"])
       expect(store.scope({ ...SCOPE, messageIds: [id] })).toMatchObject({
@@ -1044,8 +1121,15 @@ describe("[ADR-0375] deleting a round", () => {
         settled_at: AT,
       });
     trash(["message-gone-owner"]);
-    expect(settled("run-gone")).toEqual({ state: "done", title: null, preview: null });
-    expect(settled("run-after")).toMatchObject({ state: "done", preview: WORD });
+    expect(settled("run-gone")).toEqual({
+      state: "done",
+      title: null,
+      preview: null,
+    });
+    expect(settled("run-after")).toMatchObject({
+      state: "done",
+      preview: WORD,
+    });
   });
 
   it("takes the title made from the chat off a file that stays, and puts it back", () => {
@@ -1187,7 +1271,10 @@ describe("[ADR-0375-D6] copies that later rounds made of a deleted one", () => {
       occurred_at: AT,
       recorded_at: AT,
     });
-    const possible = store.possibleCopies({ ...SCOPE, messageIds: ["message-gone-owner"] });
+    const possible = store.possibleCopies({
+      ...SCOPE,
+      messageIds: ["message-gone-owner"],
+    });
     expect(possible).toEqual(expect.arrayContaining([...copies, step]));
     expect(possible).not.toContain("p-gone-history");
     expect(possible).not.toContain("p-after-answer");
