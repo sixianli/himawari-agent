@@ -799,6 +799,11 @@ exit ${crash ? 65 : 0}
           "\u25c7 Test scenes() started.",
           '\u2714 Test "没有字的图不编出字来" passed after 0.1 seconds.',
           "\u2718 Test scenes() failed after 0.2 seconds with 1 issue.",
+          "\u25c7 Test kinds(name:) started.",
+          '\u25c7 Test case passing 1 argument name \u2192 "a.md" to kinds(name:) started.',
+          "\u2714 Test kinds(name:) with 2 test cases passed after 0.001 seconds.",
+          "Test Case '-[HimawariCoreTests.MainWorkTests testIdle]' started.",
+          "Test Case '-[HimawariCoreTests.MainWorkTests testIdle]' passed (0.002 seconds).",
         ].join("\n"),
       });
       expect(result.status).toBe(1);

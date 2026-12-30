@@ -26,14 +26,13 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
     var callCount: Int { lock.withLock { calls } }
 
     func registerPush(_ request: PushRegistrationRequest) async throws -> Bool {
-        let first = lock.withLock { () -> Bool in
-            calls += 1
-            return calls == 1
-        }
-        if first {
-            await withCheckedContinuation { continuation in
-                lock.withLock { held = continuation }
+        await withCheckedContinuation { continuation in
+            let waits = lock.withLock { () -> Bool in
+                calls += 1
+                if calls == 1 { held = continuation }
+                return calls == 1
             }
+            if !waits { continuation.resume() }
         }
         return true
     }

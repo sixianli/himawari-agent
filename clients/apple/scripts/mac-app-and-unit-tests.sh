@@ -53,8 +53,8 @@ while kill -0 "$run" 2>/dev/null; do
   if [ $((SECONDS - started)) -ge "$limit" ]; then
     echo "UNIT_TESTS_STUCK seconds=$limit: started but never finished:"
     LC_ALL=C awk '
-      match($0, /Test .+ started\.$/) { name = substr($0, RSTART, RLENGTH - 9); if (name !~ /^Test run/) open[name] = 1 }
-      match($0, /Test .+ (passed|failed) after /) { name = substr($0, RSTART, RLENGTH); sub(/ (passed|failed) after $/, "", name); delete open[name] }
+      match($0, /Test .+ started\.$/) { name = substr($0, RSTART, RLENGTH - 9); if (name !~ /^Test (run|case passing)/) open[name] = 1 }
+      match($0, /Test .+ (passed|failed) (after |[(])/) { name = substr($0, RSTART, RLENGTH); sub(/( with [0-9]+ test cases?)? (passed|failed) (after |[(])$/, "", name); delete open[name] }
       END { for (name in open) print "  " name }
     ' "$log" | sort
     for hung in $(pgrep -x xctest || true); do
