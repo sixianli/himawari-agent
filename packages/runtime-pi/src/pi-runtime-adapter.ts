@@ -185,6 +185,7 @@ import {
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
+import { heldUntil } from "./held-answer.js";
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import {
@@ -265,7 +266,13 @@ import {
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
-import { materialToAttach, sentMaterial, speakFirstReminder } from "./turn-material.js";
+import {
+  materialToAttach,
+  recallArrivedMessage,
+  recallToAttach,
+  sentMaterial,
+  speakFirstReminder,
+} from "./turn-material.js";
 import { textSummary, turnStartSummaryContext } from "./turn-start-compaction.js";
 import { webHistoryOf } from "./web-history.js";
 
@@ -464,6 +471,7 @@ export interface PiAgentRuntimeAdapterDependencies {
     readonly onFailure: (error: unknown) => void;
   };
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -861,6 +869,8 @@ function toolLoopStoppedMessage() {
 }
 
 type SteeredMessage = Parameters<AgentSession["sendCustomMessage"]>[0];
+
+type RecalledBlocks = Awaited<NonNullable<RuntimeProjection["recallOnItsWay"]>>;
 
 function steerIntoRound(session: AgentSession, message: SteeredMessage): void {
   session.agent.steer({ role: "custom", ...message, timestamp: Date.now() });
@@ -3304,6 +3314,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             : {}),
           show: (words) => inTime.onThoughtTold?.(request, words),
         });
+      let recallOnItsWay = continuation ? undefined : projection.recallOnItsWay;
+      const standsWith = (inHand: AnswerInHand, blocks: RecalledBlocks) => {
+        if (inHand.hungUp) return false;
+        recallOnItsWay = undefined;
+        const active = this.#activeSessions.get(request.runId);
+        const material = recallToAttach(blocks, projection.nativeHistory?.messages ?? [], timeZone);
+        if (!active || material.length === 0) return true;
+        const cut = inHand.cut();
+        if (!cut) return false;
+        steerIntoRound(active, recallArrivedMessage(material));
+        this.#dependencies.onAskedAgainWithRecall?.(request);
+        cut.letGo();
+        return false;
+      };
       let substitute: PiModelBinding | undefined;
       let servingModelRef = request.modelRef;
       const governedRuntime = governedModelRuntime(
@@ -3383,7 +3407,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               () => send(...sent),
             );
           const shownToPi = (stream: AssistantMessageEventStream) =>
-            inHand ? inHand.follow(stream) : stream;
+            inHand
+              ? inHand.follow(
+                  recallOnItsWay
+                    ? heldUntil({
+                        stream,
+                        settled: recallOnItsWay,
+                        stands: (blocks) => standsWith(inHand, blocks),
+                        failed: () => piErrorEvent(model, "Recall failed"),
+                      })
+                    : stream,
+                )
+              : stream;
           const send = async (
             target: PiModelBinding,
             targetModel: Model<Api>,

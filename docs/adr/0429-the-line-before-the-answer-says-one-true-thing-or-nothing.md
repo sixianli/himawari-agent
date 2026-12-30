@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0390-say-one-true-sentence-before-the-first-tool.md, docs/adr/0426-answer-in-time-when-thinking-runs-long.md"
 date: "2026-12-29"
-covers: "clients/apple/Sources/HimawariChat/ProcessRowView.swift, clients/apple/Sources/HimawariChat/FileChangeNote.swift, packages/application/src/services/round-progress.ts, packages/application/src/services/opening-line.ts, packages/application/src/services/context-formation-service.ts"
+covers: "clients/apple/Sources/HimawariChat/ProcessRowView.swift, clients/apple/Sources/HimawariChat/FileChangeNote.swift, packages/application/src/services/round-progress.ts, packages/application/src/services/opening-line.ts, packages/application/src/services/context-formation-service.ts, packages/application/src/services/recall-on-its-way.ts, packages/runtime-pi/src/held-answer.ts"
 verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 ---
 
@@ -119,6 +119,6 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 3 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] keeps the last real thing on the line while the model is asked again, and says nothing before there is one」 | |
 | 4 | 已做 | `packages/application/test/opening-line.unit.test.ts`「never shows it in a bubble, and drops it once the next reply starts a step」 | |
 | 5 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] tells a watching App what is stuck after five seconds without any new record, once, and REVERSE: not while the model is thinking」 | |
-| 6 | 没做 | 差：先扣着问、挑出来就作废重问。App 那一行合并后，在同一个分支上接着写 | 2027-01-08 |
-| 7 | 没做 | 差：改提示词，和决定 6 一起 | 2027-01-08 |
+| 6 | 已做 | `test/integration/asks-while-recalling.test.ts`「throws the first reply away, asks again with the old conversation at the end, and books both requests」；`packages/runtime-pi/test/asks-while-recalling.compat.test.ts`「[ADR-0429] runs no held tool until recall has settled」 | |
+| 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「[ADR-0429] asks for every read-only step that needs no other result to go out together, not only web searches」；模型照不照做，和决定 8 一起在生产里读回 | |
 | 8 | 没做 | 差：上线满 3 天读生产 | 2027-01-12 |

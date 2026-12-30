@@ -23,6 +23,7 @@ import {
   type PayloadProtectorPort,
   type PayloadRef,
   type ProductConfiguration,
+  RecallOnItsWay,
   type RecallPickPort,
   RunAccountReader,
   RunCoordinator,
@@ -273,6 +274,7 @@ export interface ProductionRunCompositionOptions {
     summary: { readonly sharedHead: boolean },
   ) => void;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -441,8 +443,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     payloads,
     protector,
   });
+  const recallOnItsWay = new RecallOnItsWay();
   const context = timings.methods(
     new ContextFormationService({
+      recallOnItsWay,
       history,
       profile,
       ...(options.messageEffort ? { effort: options.messageEffort } : {}),
@@ -488,6 +492,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   );
   const resolvedProjection = timings.methods(
     new ContextProjectionService({
+      recallOnItsWay,
       history,
       ownerId,
       agentId,
@@ -771,6 +776,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    ...(options.onAskedAgainWithRecall
+      ? { onAskedAgainWithRecall: options.onAskedAgainWithRecall }
+      : {}),
     ...(options.onCallWrittenInThought
       ? { onCallWrittenInThought: options.onCallWrittenInThought }
       : {}),

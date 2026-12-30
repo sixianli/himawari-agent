@@ -60,6 +60,11 @@ export interface ProductionTurnScript {
   readonly otherModelRef?: string;
   readonly answersInTime?: Parameters<typeof createProductionRunComposition>[0]["answersInTime"];
   readonly live?: ExecutionLiveFeed;
+  readonly storedTexts?: Readonly<Record<string, string>>;
+  readonly recall?: Pick<
+    Parameters<typeof createProductionRunComposition>[0],
+    "conversationRecall" | "recallPick"
+  >;
   readonly endings?: (turn: {
     readonly ownerId: typeof ownerId;
     readonly agentId: typeof agentId;
@@ -119,6 +124,7 @@ export async function runProductionTurn(
   for (const [ref, text] of [
     ["production-turn-prompt", script.prompt],
     ["production-turn-system", "你是助手。"],
+    ...Object.entries(script.storedTexts ?? {}),
   ] as const) {
     await payloads.put(
       await protector.protect({
@@ -164,6 +170,7 @@ export async function runProductionTurn(
   });
   const composed = createProductionRunComposition({
     ...(endings ? { endings } : {}),
+    ...(script.recall ?? {}),
     ...(script.answersInTime ? { answersInTime: script.answersInTime } : {}),
     ...(script.live ? { live: script.live, openingLine: new OpeningLine(script.live) } : {}),
     timeZone: fixedTimeZone("UTC"),
