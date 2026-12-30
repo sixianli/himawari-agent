@@ -2303,7 +2303,7 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
     expect(eventText).toContain("再看上次回顾以来用户问过你的话，一句句过");
     expect(eventText).toContain("每件用 missed_record 记一条，不用为这个开口");
-    expect(eventText).toContain("问之前你已经提醒过的、你本来不知道的");
+    expect(eventText).toContain("用户问之前你已经主动提醒过的（问了你才答的不是提醒过）");
     const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
     expect(source?.sourceType).toBe("schedule");
     expect(await f.externalContent.read(runId)).toEqual([]);

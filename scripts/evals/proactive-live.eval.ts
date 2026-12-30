@@ -14,6 +14,7 @@ import {
   PROPOSAL_BOARD_LINE,
   PROPOSAL_STATE_REJECTED,
   PROPOSAL_STATE_UNANSWERED,
+  REVIEW_BOARD_NONE,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
@@ -25,6 +26,7 @@ import { inboxEventsMessage } from "../../apps/agent-service/src/production-inbo
 import { offerOptionsDescriptor } from "../../apps/agent-service/src/production-message-options.ts";
 import { missedRecordDescriptor } from "../../apps/agent-service/src/production-missed-records.ts";
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
+import { reviewEndingNote } from "../../apps/agent-service/src/production-review-ending.ts";
 import { reviewScheduleDescriptor } from "../../apps/agent-service/src/production-reviews.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
@@ -360,13 +362,25 @@ async function converse(item: Case, calls: Call[]): Promise<void> {
     ...history(item),
     { role: "user", content: userMessage(item) },
   ];
+  const takeReviewTurn = async () => {
+    const before = calls.length;
+    await takeTurn(messages, calls);
+    const note = reviewEndingNote(
+      calls.slice(before).map(({ name }) => ({ name, outcome: "succeeded" as const })) as never,
+      REVIEW_BOARD_NONE.text,
+    );
+    if (note === undefined) return;
+    messages.push({ role: "user", content: note });
+    await takeTurn(messages, calls);
+  };
+  if (item.kind === "review") return takeReviewTurn();
   await takeTurn(messages, calls);
   if (!item.thenReview) return;
   messages.push({
     role: "user",
     content: inboxEventsMessage([reviewEvent(item.thenReview)] as never),
   });
-  await takeTurn(messages, calls);
+  await takeReviewTurn();
 }
 
 async function takeTurn(messages: unknown[], calls: Call[]): Promise<void> {
