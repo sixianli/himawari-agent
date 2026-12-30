@@ -30,7 +30,7 @@ on:
         type: string
         default: "1"
       cap_usd:
-        description: 这一次最多花多少美元（超了就停）；填 0 只试考场，不问模型
+        description: 这一次最多花多少美元（超了就停）；填 0 只试考场，不问模型；large-repository 填 0 会把旧版推上测试仓库，在项目电脑里装起来跑一遍
         required: true
         type: string
 permissions:
@@ -134,7 +134,7 @@ jobs:
 
   check-large-repository:
     name: eval/large-repository-check
-    if: ${{ always() && inputs.suite == 'large-repository' && needs.exam.result != 'skipped' }}
+    if: ${{ always() && inputs.suite == 'large-repository' && inputs.cap_usd != '0' && needs.exam.result != 'skipped' }}
     needs: exam
     runs-on: ubuntu-24.04
     timeout-minutes: 350
