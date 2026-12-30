@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -32,6 +32,7 @@ const RELEASE_ACCEPTANCE_SCENARIOS = [
   "accept-run-command-needs-computer",
   "accept-unrelated-no-memory",
   "accept-model-switch",
+  "accept-delete-round",
   "accept-reminders-page",
   "accept-actions-page",
   "accept-files-page",
@@ -73,6 +74,7 @@ const LONG_ANSWER = [
   LONG_ANSWER_END,
 ].join("\n\n");
 const TOOL_ANSWER = "工具返回：";
+const DELETED_WORD = "暗号zyxquartz";
 const LONG_RUN_REQUEST = "把这四份材料逐份核对完";
 const LONG_RUN_ANSWER = "四份材料都核对完了";
 const LONG_RUN_STEPS = 4;
@@ -505,6 +507,64 @@ productDescribe(
             if (other.model !== chosen.model)
               expect(answering.map((request) => request.model)).not.toContain(other.model);
         }
+      });
+      await scenario("accept-delete-round", async () => {
+        const turn = await sendTurn(`我的${DELETED_WORD}，请记住`);
+        await answerOf(turn, 120_000);
+        const shown = async () => {
+          const detail = await device.thread(mainThreadId);
+          const texts = await device.texts(detail.messages.map((message) => message.contentRef));
+          return detail.messages.map((message) => ({
+            messageId: message.messageId,
+            runId: message.runId,
+            text: texts[message.contentRef] ?? "",
+          }));
+        };
+        const before = await shown();
+        const messageIds = before
+          .filter((message) => message.runId === turn.runId)
+          .map((message) => message.messageId);
+        const preview = await device.read<{ rounds: number; running: boolean }>(
+          "v2",
+          "chat.deletion.preview.read",
+          { rounds: { threadId: mainThreadId, messageIds, days: null } },
+        );
+        expect(preview).toMatchObject({ rounds: 1, running: false });
+        const remove = async () => {
+          const deletionId = `chat-deletion:${randomBytes(16).toString("base64url")}`;
+          const choices = { forgetMemories: true, deleteFiles: true };
+          await device.command(
+            "chat.deletion.delete",
+            {
+              deletionId,
+              rounds: { threadId: mainThreadId, messageIds, days: null },
+              ...choices,
+            },
+            "medium",
+          );
+          return deletionId;
+        };
+        const trash = async () =>
+          (
+            await device.read<{ deletions: { deletionId: string }[] }>(
+              "v2",
+              "chat.deletion.trash.read",
+            )
+          ).deletions.map((deletion) => deletion.deletionId);
+        const first = await remove();
+        expect(await trash()).toEqual([first]);
+        expect(await shown()).toEqual(before.filter((message) => message.runId !== turn.runId));
+        const requestsBefore = installation.modelRequests.length;
+        await answerOf(await sendTurn("你还记得刚才那句话吗"), 120_000);
+        const requests = installation.modelRequests.slice(requestsBefore);
+        expect(requests.length).toBeGreaterThan(0);
+        expect(JSON.stringify(requests.map((request) => request.body))).not.toContain(DELETED_WORD);
+        await device.command("chat.deletion.restore", { deletionId: first }, "medium");
+        expect((await shown()).slice(0, before.length)).toEqual(before);
+        const second = await remove();
+        await device.command("chat.deletion.purge", { deletionId: second }, "medium");
+        expect(await trash()).toEqual([]);
+        expect(JSON.stringify(await shown())).not.toContain(DELETED_WORD);
       });
       await scenario("accept-reminders-page", async () => {
         const timers = await device.read<{ timers?: unknown }>("v2", "timers.read");

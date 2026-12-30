@@ -31,6 +31,10 @@ import {
   type ProductionAppReportControl,
 } from "./production-app-report-control.js";
 import {
+  PRODUCTION_CHAT_DELETION_OPERATIONS,
+  type ProductionChatDeletionControl,
+} from "./production-chat-deletion-control.js";
+import {
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   type ProductionDataExportControl,
 } from "./production-data-export.js";
@@ -170,6 +174,7 @@ export function createProductionApprovalGateway(options: {
   readonly searchControl?: Pick<ProductionSearchControl, "query">;
   readonly memorySearchControl?: Pick<ProductionMemorySearch, "query">;
   readonly dataExportControl?: ProductionDataExportControl;
+  readonly chatDeletionControl?: ProductionChatDeletionControl;
   readonly filesControl?: ProductionFilesControl;
   readonly projectsControl?: ProductionProjectsControl;
   readonly loginDevicesControl?: ProductionLoginDevicesControl;
@@ -213,84 +218,72 @@ export function createProductionApprovalGateway(options: {
       query: (query, context) => {
         if (query.type.startsWith("phone.") && options.phoneControl)
           return options.phoneControl.query(query);
-        return query.type.startsWith("login.") && options.loginDevicesControl
-          ? options.loginDevicesControl.query(query, context)
-          : query.type.startsWith("mcp.") && options.mcpConnectionsControl
-            ? options.mcpConnectionsControl.query(query, context)
-            : query.type.startsWith("waiting.") && options.waitingControl
-              ? options.waitingControl.query(query)
-              : (query.type === "decision.spoken.read" || query.type === "decision.stats.read") &&
-                  options.spokenControl
-                ? options.spokenControl.query(query)
-                : query.type === "home.read" && options.homeControl
-                  ? options.homeControl.query(query)
-                  : query.type === "search.ask.read" && options.searchControl
-                    ? options.searchControl.query(query)
-                    : query.type === "memory.search.read" && options.memorySearchControl
-                      ? options.memorySearchControl.query(query)
-                      : (query.type.startsWith("memory.") ||
-                            query.type.startsWith("decision.chain.")) &&
-                          options.memoryControl
-                        ? options.memoryControl.query(query)
-                        : query.type.startsWith("push.") && options.webPushControl
-                          ? options.webPushControl.query(query)
-                          : query.type === "decision.email.read" && options.decisionEmailControl
-                            ? options.decisionEmailControl.query(query)
-                            : query.type.startsWith("proactive.") && options.proactiveControl
-                              ? options.proactiveControl.query(query)
-                              : query.type.startsWith("quiet_hours.") && options.quietHoursControl
-                                ? options.quietHoursControl.query(query)
-                                : query.type.startsWith("owner.preferences.") &&
-                                    options.ownerPreferencesControl
-                                  ? options.ownerPreferencesControl.query(query)
-                                  : query.type.startsWith("sensitive.interceptions.") &&
-                                      options.sensitiveInterceptionsControl
-                                    ? options.sensitiveInterceptionsControl.query(query)
-                                    : query.type.startsWith("server.status.") &&
-                                        options.serverStatusControl
-                                      ? options.serverStatusControl.query(query)
-                                      : query.type.startsWith("developer.") &&
-                                          options.developerControl
-                                        ? options.developerControl.query(query)
-                                        : query.type.startsWith("data.export.") &&
-                                            options.dataExportControl
-                                          ? options.dataExportControl.query(query)
-                                          : query.type.startsWith("files.") && options.filesControl
-                                            ? options.filesControl.query(query, context)
-                                            : query.type.startsWith("device.") &&
-                                                options.deviceControl
-                                              ? options.deviceControl.query(query)
-                                              : query.type.startsWith("perception.") &&
-                                                  options.perceptionControl
-                                                ? options.perceptionControl.query(query)
-                                                : query.type.startsWith("timers.") &&
-                                                    options.timerControl
-                                                  ? options.timerControl.query(query)
-                                                  : query.type.startsWith("mailbox.") &&
-                                                      options.mailboxControl
-                                                    ? options.mailboxControl.query(query)
-                                                    : query.type.startsWith("actions.") &&
-                                                        options.actionControl
-                                                      ? options.actionControl.query(
-                                                          query,
-                                                          context?.authentication,
-                                                        )
-                                                      : query.type.startsWith("skills.") &&
-                                                          options.skillControl
-                                                        ? options.skillControl.query(query)
-                                                        : query.type === "owed.read" &&
-                                                            options.owedControl
-                                                          ? options.owedControl.query(query)
-                                                          : query.type.startsWith("soul.") &&
-                                                              options.soulControl
-                                                            ? options.soulControl.query(query)
-                                                            : query.type.startsWith("projects.") &&
-                                                                options.projectsControl
-                                                              ? options.projectsControl.query(
-                                                                  query,
-                                                                  context,
-                                                                )
-                                                              : searchAuthorization.query(query);
+        if (query.type.startsWith("login.") && options.loginDevicesControl)
+          return options.loginDevicesControl.query(query, context);
+        if (query.type.startsWith("mcp.") && options.mcpConnectionsControl)
+          return options.mcpConnectionsControl.query(query, context);
+        if (query.type.startsWith("waiting.") && options.waitingControl)
+          return options.waitingControl.query(query);
+        if (
+          (query.type === "decision.spoken.read" || query.type === "decision.stats.read") &&
+          options.spokenControl
+        )
+          return options.spokenControl.query(query);
+        if (query.type === "home.read" && options.homeControl)
+          return options.homeControl.query(query);
+        if (query.type === "search.ask.read" && options.searchControl)
+          return options.searchControl.query(query);
+        if (query.type === "memory.search.read" && options.memorySearchControl)
+          return options.memorySearchControl.query(query);
+        if (
+          (query.type.startsWith("memory.") || query.type.startsWith("decision.chain.")) &&
+          options.memoryControl
+        )
+          return options.memoryControl.query(query);
+        if (query.type.startsWith("push.") && options.webPushControl)
+          return options.webPushControl.query(query);
+        if (query.type === "decision.email.read" && options.decisionEmailControl)
+          return options.decisionEmailControl.query(query);
+        if (query.type.startsWith("proactive.") && options.proactiveControl)
+          return options.proactiveControl.query(query);
+        if (query.type.startsWith("quiet_hours.") && options.quietHoursControl)
+          return options.quietHoursControl.query(query);
+        if (query.type.startsWith("owner.preferences.") && options.ownerPreferencesControl)
+          return options.ownerPreferencesControl.query(query);
+        if (
+          query.type.startsWith("sensitive.interceptions.") &&
+          options.sensitiveInterceptionsControl
+        )
+          return options.sensitiveInterceptionsControl.query(query);
+        if (query.type.startsWith("server.status.") && options.serverStatusControl)
+          return options.serverStatusControl.query(query);
+        if (query.type.startsWith("developer.") && options.developerControl)
+          return options.developerControl.query(query);
+        if (query.type.startsWith("data.export.") && options.dataExportControl)
+          return options.dataExportControl.query(query);
+        if (query.type.startsWith("chat.deletion.") && options.chatDeletionControl)
+          return options.chatDeletionControl.query(query);
+        if (query.type.startsWith("files.") && options.filesControl)
+          return options.filesControl.query(query, context);
+        if (query.type.startsWith("device.") && options.deviceControl)
+          return options.deviceControl.query(query);
+        if (query.type.startsWith("perception.") && options.perceptionControl)
+          return options.perceptionControl.query(query);
+        if (query.type.startsWith("timers.") && options.timerControl)
+          return options.timerControl.query(query);
+        if (query.type.startsWith("mailbox.") && options.mailboxControl)
+          return options.mailboxControl.query(query);
+        if (query.type.startsWith("actions.") && options.actionControl)
+          return options.actionControl.query(query, context?.authentication);
+        if (query.type.startsWith("skills.") && options.skillControl)
+          return options.skillControl.query(query);
+        if (query.type === "owed.read" && options.owedControl)
+          return options.owedControl.query(query);
+        if (query.type.startsWith("soul.") && options.soulControl)
+          return options.soulControl.query(query);
+        if (query.type.startsWith("projects.") && options.projectsControl)
+          return options.projectsControl.query(query, context);
+        return searchAuthorization.query(query);
       },
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
@@ -408,6 +401,8 @@ export function createProductionApprovalGateway(options: {
           return options.ownerPreferencesControl.execute(command);
         if (command.type.startsWith("data.export.") && options.dataExportControl)
           return options.dataExportControl.execute(command);
+        if (command.type.startsWith("chat.deletion.") && options.chatDeletionControl)
+          return options.chatDeletionControl.execute(command);
         if (
           command.type.startsWith("sensitive.interceptions.") &&
           options.sensitiveInterceptionsControl
@@ -469,6 +464,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.searchControl ? PRODUCTION_SEARCH_OPERATIONS : []),
       ...(options.memorySearchControl ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
       ...(options.dataExportControl ? PRODUCTION_DATA_EXPORT_OPERATIONS : []),
+      ...(options.chatDeletionControl ? PRODUCTION_CHAT_DELETION_OPERATIONS : []),
       ...(options.filesControl ? PRODUCTION_FILES_OPERATIONS : []),
       ...(options.projectsControl ? PRODUCTION_PROJECT_OPERATIONS : []),
       ...(options.loginDevicesControl ? PRODUCTION_LOGIN_DEVICE_OPERATIONS : []),

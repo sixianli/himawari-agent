@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { within as answeredWithin } from "./browser-inbox.mjs";
 import { onceDrawnAgain } from "./browser-page-scripts.mjs";
@@ -15,6 +16,8 @@ const DRAWN_AGAIN_WITHIN_MS = 300;
 const SET_RIGHT_WITHIN_MS = 2_000;
 const SETTLED_WITHIN_MS = 2_000;
 const PICTURE_LOST = "BROWSER_PICTURE_LOST";
+const NOTHING_DRAWN_YET = "Unable to capture screenshot";
+const DRAWN_YET_AGAIN_MS = 100;
 
 export const DESKTOP = { width: 1280, height: 720, scale: 1, mobile: false };
 
@@ -294,11 +297,23 @@ export class Shapes {
       settling.push(this.#settle(page, cdp));
       return taken;
     };
+    const takeOnceDrawn = async () => {
+      const giveUpAt = performance.now() + PICTURE_WITHIN_MS;
+      for (;;) {
+        try {
+          return await take();
+        } catch (error) {
+          if (!error.message.includes(NOTHING_DRAWN_YET) || performance.now() > giveUpAt)
+            throw error;
+          await delay(DRAWN_YET_AGAIN_MS);
+        }
+      }
+    };
     let timer;
     try {
       const data = await Promise.race([
-        take().catch((error) => {
-          if (error.message === PICTURE_LOST) return take();
+        takeOnceDrawn().catch((error) => {
+          if (error.message === PICTURE_LOST) return takeOnceDrawn();
           throw error;
         }),
         new Promise((_, reject) => {

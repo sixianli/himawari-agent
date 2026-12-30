@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Flight, Picture } from "../../packages/runtime-sandbox/computer-image/browser-picture.mjs";
-import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
+import { DESKTOP, Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
 
 function sendOver({ roundTripMs, frameMs, everyMs, forMs }) {
   let now = 0;
@@ -276,6 +276,7 @@ class Chromium {
   taking = 0;
   most = 0;
   silent = 0;
+  undrawn = 0;
   detached = 0;
   clips = [];
 
@@ -296,6 +297,12 @@ class Chromium {
     if (this.silent > 0) {
       this.silent -= 1;
       return new Promise(() => undefined);
+    }
+    if (this.undrawn > 0) {
+      this.undrawn -= 1;
+      throw new Error(
+        "cdpSession.send: Protocol error (Page.captureScreenshot): Unable to capture screenshot",
+      );
     }
     this.clips.push(sent.clip);
     this.taking += 1;
@@ -466,6 +473,26 @@ describe("[I-261224-ugnp] a picture Chromium never answers", () => {
     const lost = shapes.sharp(page, chromium, wanted).catch(({ message }) => message);
     await vi.advanceTimersByTimeAsync(11_000);
     expect(await lost).toBe("BROWSER_PICTURE_LOST");
+  });
+});
+
+describe("[I-261224-ugnp] a page Chromium has not drawn yet", () => {
+  const undrawnFor = (pictures) => {
+    const chromium = new Chromium();
+    chromium.undrawn = pictures;
+    return { page: new Page(), shapes: new Shapes(chromium, DESKTOP, { phone: "phone" }) };
+  };
+
+  it("is taken again until it is drawn", async () => {
+    const { page, shapes } = undrawnFor(3);
+    expect(await shapes.picture(page, { format: "png", timeout: 5_000 })).toBe("picture");
+  });
+
+  it("is given up when it never is", async () => {
+    const { page, shapes } = undrawnFor(Number.POSITIVE_INFINITY);
+    await expect(shapes.picture(page, { format: "png", timeout: 400 })).rejects.toThrow(
+      "BROWSER_PICTURE_TIMEOUT",
+    );
   });
 });
 

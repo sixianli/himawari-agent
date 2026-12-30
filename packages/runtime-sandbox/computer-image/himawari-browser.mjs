@@ -848,6 +848,7 @@ const launchAt = (place) => ({
     ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
   },
   args: [
+    "--disable-auto-reload",
     `--force-device-scale-factor=${MOVING_SCALE}`,
     ...(place ? [`--accept-lang=${place.locale}`] : []),
   ],
