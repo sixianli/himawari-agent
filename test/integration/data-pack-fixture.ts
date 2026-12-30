@@ -235,6 +235,7 @@ export async function seedOwed(
   id: string,
   status: string,
   content: OwedContent,
+  messageIds: readonly string[] = [],
 ): Promise<void> {
   side.database
     .prepare(
@@ -255,6 +256,13 @@ export async function seedOwed(
         owner_message_id, changed_at) VALUES (?, 1, 'call', 'run', ?, ?, NULL, ?)`,
     )
     .run(id, status, ref, T0);
+  for (const messageId of messageIds)
+    side.database
+      .prepare(
+        `INSERT INTO owed_requests (owed_id, message_id, change_key, run_id, recorded_at)
+        VALUES (?, ?, 'call', 'run', ?)`,
+      )
+      .run(id, messageId, T0);
 }
 
 export async function seedPhoneCall(
