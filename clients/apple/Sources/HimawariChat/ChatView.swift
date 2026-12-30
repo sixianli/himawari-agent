@@ -293,7 +293,7 @@ public struct ChatView: View {
                     .accessibilityIdentifier("chat.empty.note")
             }
             #if os(iOS)
-            if !insidePage { HeaderFade(state: transcriptState, underFlower: !inCall) }
+            if !insidePage { HeaderFade(state: transcriptState) }
             #endif
             livePage
             if showsBottomBar {

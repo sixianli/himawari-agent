@@ -45,6 +45,7 @@ struct BackgroundWorkCapsule: View {
         .accessibilityLabel(Text(verbatim: spoken))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("chat.backgroundWork")
+        .headerPillHalo()
     }
 
     @ViewBuilder

@@ -167,6 +167,15 @@ export function changedTests({ changed, files, read, before }) {
   return found.sort((a, b) => order.indexOf(a.why) - order.indexOf(b.why));
 }
 
+export const UI_TEST_MAP = "clients/apple/ui-test-map.json";
+
+export function guardingTests({ changed, map }) {
+  const units = (map.beforeMerge ?? [])
+    .filter((guard) => guard.changed.some((file) => changed.includes(file)))
+    .flatMap((guard) => guard.tests.map((test) => `ui:${test}`));
+  return [...new Set(units)].map((unit) => ({ unit, why: "guard" }));
+}
+
 export const PULL_REQUEST_TEST_SECONDS = 8 * 60;
 export const SECONDS_WHEN_NEVER_MEASURED = { ui: 30, e2e: 70 };
 export const BACKEND_START_SECONDS = 120;
@@ -250,7 +259,12 @@ export function pullRequestTests(root, base, head, seconds = measuredSeconds(roo
       return "";
     }
   };
-  const own = changedTests({ changed, files, read, before });
+  const guards = guardingTests({ changed, map: JSON.parse(read(UI_TEST_MAP) || "{}") });
+  const guarded = new Set(guards.map((test) => test.unit));
+  const own = [
+    ...guards,
+    ...changedTests({ changed, files, read, before }).filter((test) => !guarded.has(test.unit)),
+  ];
   const chosen = own.length > 0 ? own : smokeTest({ changed, files, read }, seconds);
   return { ...fitInTime(chosen, seconds), macWindows: touchesTheMacWindows(changed) };
 }

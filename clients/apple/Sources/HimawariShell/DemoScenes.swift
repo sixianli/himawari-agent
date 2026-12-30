@@ -270,6 +270,7 @@ enum DemoScene: String, CaseIterable {
     case chatEmptyFlower = "next-6-chat-empty"
     case backgroundEntry = "next-8-background"
     case backgroundNone = "next-8-background-none"
+    case backgroundReadingBack = "next-8-background-reading-back"
     case backgroundSheet = "next-8-background-sheet"
     case backgroundSubthread = "next-8-background-subthread"
     case backgroundExchanges = "next-8-background-exchanges"
@@ -719,6 +720,9 @@ struct DemoSceneView: View {
             DemoJobsChat(DemoChatFixtures.backgroundWork(), actions: .demo())
         case .backgroundNone:
             DemoJobsChat(DemoChatFixtures.backgroundWork(empty: true), actions: .demo(empty: true))
+        case .backgroundReadingBack:
+            DemoJobsChat(DemoChatFixtures.backgroundWorkReadingBack(), actions: .demo(empty: true))
+                .environment(\.transcriptScrollsToTopAfter, 1)
         case .backgroundSheet:
             DemoTasksPage(state: DemoChatFixtures.backgroundWork())
         case .backgroundOwn:
