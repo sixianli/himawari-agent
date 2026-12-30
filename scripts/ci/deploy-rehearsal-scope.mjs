@@ -21,7 +21,7 @@ export function globPattern(glob) {
 
 export function readPathTable(root = repositoryRoot) {
   const table = JSON.parse(readFileSync(path.join(root, pathTableFile), "utf8"));
-  for (const key of ["rehearse", "replay"])
+  for (const key of ["rehearse", "replay", "erase"])
     if (!Array.isArray(table[key]) || table[key].length === 0)
       throw new Error(`REHEARSAL_PATH_TABLE_INVALID ${key}`);
   return table;
@@ -31,8 +31,9 @@ export const matchesAny = (file, globs) => globs.some((glob) => globPattern(glob
 
 export function rehearsalScope(files, table) {
   const replay = files.some((file) => matchesAny(file, table.replay));
-  const run = replay || files.some((file) => matchesAny(file, table.rehearse));
-  return { run, replay };
+  const erase = files.some((file) => matchesAny(file, table.erase));
+  const run = replay || erase || files.some((file) => matchesAny(file, table.rehearse));
+  return { run, replay, erase };
 }
 
 export function changedFiles(base, head, root = repositoryRoot) {
@@ -44,12 +45,12 @@ export function changedFiles(base, head, root = repositoryRoot) {
 }
 
 export function pullRequestPlan(files, table) {
-  const { run, replay } = rehearsalScope(files, table);
+  const { run, replay, erase } = rehearsalScope(files, table);
   return {
-    outputs: [`run=${replay}`, `replay=${replay ? 1 : 0}`],
+    outputs: [`run=${replay}`, `replay=${replay ? 1 : 0}`, `erase=${erase ? 1 : 0}`],
     log: [
       ...files
-        .filter((file) => matchesAny(file, [...table.rehearse, ...table.replay]))
+        .filter((file) => matchesAny(file, [...table.rehearse, ...table.replay, ...table.erase]))
         .map((file) => `REHEARSAL_PATH_HIT ${file}`),
       ...(run && !replay
         ? [
@@ -60,10 +61,22 @@ export function pullRequestPlan(files, table) {
   };
 }
 
+export function candidatePlan(files, table) {
+  const { erase } = rehearsalScope(files, table);
+  return {
+    outputs: [`erase=${erase ? 1 : 0}`],
+    log: files
+      .filter((file) => matchesAny(file, table.erase))
+      .map((file) => `REHEARSAL_ERASE_HIT ${file}`),
+  };
+}
+
 export function main(argv = process.argv.slice(2), env = process.env) {
-  const [base, head] = argv;
-  if (!base || !head) throw new Error("REHEARSAL_SCOPE_USAGE base head");
-  const { outputs, log } = pullRequestPlan(changedFiles(base, head), readPathTable());
+  const [base, head, on = "pull-request"] = argv;
+  const plan = { "pull-request": pullRequestPlan, candidate: candidatePlan }[on];
+  if (!base || !head || !plan)
+    throw new Error("REHEARSAL_SCOPE_USAGE base head [pull-request|candidate]");
+  const { outputs, log } = plan(changedFiles(base, head), readPathTable());
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${outputs.join("\n")}\n`);
   for (const line of [outputs.join(" "), ...log]) process.stdout.write(`${line}\n`);
 }

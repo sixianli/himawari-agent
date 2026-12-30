@@ -2,6 +2,7 @@
 import AppKit
 import HimawariCore
 import HimawariDesign
+import HimawariFiles
 import HimawariManage
 import HimawariShell
 import SwiftUI
@@ -17,12 +18,14 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     private var openSettingsAction: OpenSettingsAction?
 
     public override init() {
+        let settings = MacSettingsStore()
+        let findsMessages: @Sendable () -> Bool = { [messages = settings.messagesSwitch] in messages.isOn }
         #if DEBUG
-        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac) : MacWindowDemo.app()
+        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, findsMessages: findsMessages) : MacWindowDemo.app()
         #else
-        let app = AppModel(kind: .mac)
+        let app = AppModel(kind: .mac, findsMessages: findsMessages)
         #endif
-        menu = MenuBarModel(app: app, settings: MacSettingsStore())
+        menu = MenuBarModel(app: app, settings: settings)
         main = MacMainModel(app: app)
         updater = MacUpdater.forMainBundle()
         super.init()
@@ -55,6 +58,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
         self.controller = controller
         updater?.mover?.offer(.launch)
+        FileReadingTask.schedule()
         let visibility = MacWindowVisibility { [weak self] seen in self?.menu.app.windowSeen(seen) }
         visibility.start()
         self.visibility = visibility

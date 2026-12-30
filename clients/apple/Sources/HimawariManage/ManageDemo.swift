@@ -25,6 +25,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herPhotos = "next-15-her-photos"
     case herPhoneFolders = "next-15-her-phone-folders"
     case herPhoneFolder = "next-15-her-phone-folder"
+    case herMacMessages = "next-15-her-mac-messages"
+    case herMacFolders = "next-15-her-mac-folders"
     case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
@@ -102,6 +104,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herChatTrashEmpty = "next-21-her-chat-trash-empty"
     case herChatTrashRealLength = "next-21-her-chat-trash-real-length"
     case herTrashedChat = "next-21-her-trashed-chat"
+    case herDeleteAccount = "next-22-her-delete-account"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -306,6 +309,10 @@ public struct ManageDemoView: View {
                 .task { await senses?.refresh() }
         case .herPhoneFolders:
             her([.dataAndApps, .phoneFolders])
+        case .herMacMessages:
+            her([.dataAndApps, .macMessages])
+        case .herMacFolders:
+            her([.dataAndApps, .macFolders])
         case .herPhoneFolder:
             her([.dataAndApps, .phoneFolders, .phoneFolder("demo-icloud")])
         case .herReminders:
@@ -472,6 +479,8 @@ public struct ManageDemoView: View {
             her([.yourData, .chatTrash], chatDeletions: ManageDemoChatDeletions(trash: []))
         case .herTrashedChat:
             her([.yourData, .chatTrash, .trashedChat(ManageDemoChatDeletions.newest())])
+        case .herDeleteAccount:
+            her([.yourData, .deleteAccount])
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
@@ -684,9 +693,11 @@ public struct ManageDemoView: View {
                     agents: agents ?? ConnectionsDemo.agents(),
                     gmail: ConnectionsDemo.gmail(),
                     personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
+                    macSources: .demo(),
                     files: fileStore ?? OwnerFilesStore(files: []),
                     projects: projects,
-                    memoryImport: memoryImport
+                    memoryImport: memoryImport,
+                    accountCloser: DemoAccountCloser()
                 ),
                 doors: HerDoors(
                     actions: kept,
@@ -696,6 +707,7 @@ public struct ManageDemoView: View {
                     talk: { _ in },
                     openChat: close,
                     removedThisDevice: {},
+                    accountClosed: { _ in },
                     unsentMessages: { 0 },
                     opening: opening,
                     work: work,

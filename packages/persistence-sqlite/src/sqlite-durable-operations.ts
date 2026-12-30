@@ -34,6 +34,7 @@ import type {
   TraceEvent,
 } from "@himawari-agent/application";
 import {
+  APPROVAL_RUN_OVER,
   approvalMatchesIntent,
   approvalOutlivesRun,
   isApprovalResolutionReplay,
@@ -2095,15 +2096,16 @@ export class SqliteDurableOperations {
         const run = this.database
           .prepare("SELECT status FROM runs WHERE id=? AND owner_id=? AND agent_id=?")
           .get(current.runId, current.ownerId, current.agentId) as { status: string } | undefined;
-        const { display, intentSnapshot } = current as GovernedApprovalRequest;
+        const { intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          (!approvalOutlivesRun(display) &&
+          (!approvalOutlivesRun(current) &&
             terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
             "PORT_NOT_AUTHORITATIVE",
             "A terminal Run cannot acquire new approval authority",
+            { reasonCode: APPROVAL_RUN_OVER },
           );
         if (input.decidedAt >= current.expiresAt)
           this.fail("PORT_NOT_AUTHORITATIVE", "Approval expired before durable decision");

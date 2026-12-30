@@ -1,3 +1,4 @@
+export * from "./account-deletion.js";
 export * from "./app-confirmation.js";
 export * from "./app-connection-profiles.js";
 export * from "./app-connections.js";
@@ -16,6 +17,7 @@ export * from "./device-program.js";
 export * from "./device-push.js";
 export * from "./device-request-signature.js";
 export * from "./device-sign-in.js";
+export { presentPairedDevice } from "./device-sign-in-routes.js";
 export * from "./device-voice-call.js";
 export * from "./dialed-phone-fronts.js";
 export * from "./ephemeral-secret-port.js";

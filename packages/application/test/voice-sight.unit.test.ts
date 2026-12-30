@@ -60,6 +60,25 @@ describe("the pictures of a call live only in memory", () => {
     expect(view.latest(4)).toEqual([]);
   });
 
+  it("[ADR-0401-D3] told to stop, it takes no picture still on its way, and sees again once the phone has closed and reopened", () => {
+    const clock = { at: 0 };
+    const view = viewAt(clock);
+    expect(view.turnOff()).toBe(false);
+    view.close();
+    view.show(pictureAt(1));
+    expect(view.turnOff()).toBe(true);
+    view.show(pictureAt(2));
+    expect(view.latest(4)).toEqual([]);
+
+    view.close();
+    view.show(pictureAt(3));
+    expect(taken(view.latest(4))).toEqual([3]);
+    view.turnOff();
+    clock.at = 3_000;
+    view.show(pictureAt(4));
+    expect(taken(view.latest(4))).toEqual([4]);
+  });
+
   it("[ADR-0401-D14] drops pictures that arrive late", () => {
     const clock = { at: 0 };
     const view = viewAt(clock);

@@ -2692,7 +2692,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
     "%s reaches the device without asking the owner and hands the model what the device read",
     async (_name, read) => {
       const h = await harness();
-      const client = await pairAndConfirm(h);
+      const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
       const first = listedElsewhere(read);
       await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
       const item = { itemId: "item-1", name: "读到的那一项" };
@@ -2728,7 +2728,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
     "%s that the device could not do is written to the service log for developers",
     async (_name, read) => {
       const h = await harness();
-      const client = await pairAndConfirm(h);
+      const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
       const first = listedElsewhere(read);
       await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
       const device = await connectDevice(h, client, (delivery) =>
@@ -2932,8 +2932,11 @@ describe("[I-261222-gmc4] a read the device answers slowly or across a short dis
       ...h.perceptionConfiguration.current,
       actionWaitSeconds: 5,
     };
+    const nudges = h.actions.hub.listen(client.deviceId);
+    await nudges.next();
     const again = act("run-1", where);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await nudges.next();
+    nudges.close();
     await devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
     expect(await again).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
     expect(await rows(h)).toHaveLength(1);

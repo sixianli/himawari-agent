@@ -279,6 +279,10 @@ struct MainShell: View {
                 herSheet = nil
                 model.removedThisDevice()
             },
+            accountClosed: { eraseAt in
+                herSheet = nil
+                model.accountClosed(eraseAt: eraseAt)
+            },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opening: opening,
@@ -435,6 +439,7 @@ struct MainChat: View {
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             .environment(\.chatCall, model.voiceCall)
+            .environment(\.chatSightPicture) { AnyView(SightPicture(camera: $0)) }
             .modifier(E2EShareSheet())
             #if DEBUG
             .modifier(E2EPhotoSaves(model: model))

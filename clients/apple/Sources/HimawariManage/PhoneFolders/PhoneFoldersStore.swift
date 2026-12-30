@@ -13,9 +13,9 @@ public final class PhoneFoldersStore {
 
     private(set) var chosen: ChosenFolders?
     private(set) var problem: Problem?
-    @ObservationIgnored private let keeper: PhoneFolderKeeping
+    @ObservationIgnored private let keeper: FolderKeeping
 
-    public init(keeper: PhoneFolderKeeping) {
+    public init(keeper: FolderKeeping) {
         self.keeper = keeper
     }
 
@@ -63,7 +63,7 @@ public final class PhoneFoldersStore {
 }
 
 #if DEBUG
-public final class DemoPhoneFolders: PhoneFolderKeeping, @unchecked Sendable {
+public final class DemoPhoneFolders: FolderKeeping, @unchecked Sendable {
     private let lock = NSLock()
     private var kept: ChosenFolders
 

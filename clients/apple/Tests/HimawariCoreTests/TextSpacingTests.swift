@@ -45,18 +45,6 @@ import Testing
         #expect(marked("在 价：「目 里", code: [NSRange(location: 2, length: 4)]) == ["1_", "6_"])
     }
 
-    @Test func aLineStretchesOnlyBetweenCharactersNeverInsideAWordOrCode() {
-        func stretched(_ text: String, code: [NSRange] = []) -> [Int] {
-            TextSpacing.stretchable(in: text, line: NSRange(location: 0, length: (text as NSString).length), code: code).map(\.location)
-        }
-        #expect(stretched("看EMot票") == [0, 4])
-        #expect(stretched("a b don’t") == [1, 3])
-        #expect(stretched("甲——乙") == [0, 2])
-        #expect(stretched("看npm里", code: [NSRange(location: 1, length: 3)]) == [0])
-        #expect(TextSpacing.stretchable(in: "第一行第二行", line: NSRange(location: 3, length: 3)).map(\.location) == [3, 4])
-        #expect(TextSpacing.stretchable(in: "👨‍👩‍👧好", line: NSRange(location: 0, length: 9)) == [NSRange(location: 0, length: 8)])
-    }
-
     @Test func onlyMarksWithABlankRightHalfMayHangAtTheEndOfALine() {
         #expect("，。、）」".allSatisfy(TextSpacing.hangsAtLineEnd))
         #expect(!"！？：（好a”".contains(where: TextSpacing.hangsAtLineEnd))

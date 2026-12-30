@@ -409,17 +409,26 @@ describe("[ADR-0375] no copy of the data is kept longer than the limit", () => {
     fixture.database.close();
   });
 
-  it("deletes older backups under the shipped limit and leaves copies on the machine alone", () => {
+  it("deletes older backups and copies on the machine under the shipped limits, and the app says the same number of days", () => {
     const { retention } = JSON.parse(
       readFileSync(new URL("../../scripts/operations/backup/pins.json", import.meta.url), "utf8"),
     );
     expect(retention.maxDays).toBe(30);
-    expect(retention).not.toHaveProperty("localMaxDays");
+    expect(retention.localMaxDays).toBe(30);
+    const strings = readFileSync(
+      new URL(
+        "../../clients/apple/Sources/HimawariManage/ChatDeletion/ChatDeletionStrings.swift",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const said = Number(strings.match(/backupKeepDays = (\d+)/)?.[1]);
+    expect(said).toBe(Math.max(retention.maxDays, retention.localMaxDays));
     const { fixture, copies } = hostWithOldCopies(retention);
     const child = backupCommand(fixture, "maintain");
     expect(child.status, child.stderr).toBe(0);
     expect(callsOf(fixture)).toContainEqual(["forget", "old-manual", "old-hourly"]);
-    expect(copies.every((folder) => existsSync(folder))).toBe(true);
+    expect(copies.map((folder) => existsSync(folder))).toEqual([false, true, false, false, false]);
     fixture.database.close();
   });
 

@@ -33,7 +33,11 @@ struct HerDestination: View {
                 VoicePage(listening: listening, openListening: doors.openListening, openVoiceprint: doors.openVoiceprint)
             }
         case .dataAndApps:
-            DataAndAppsPage(connections: workspace.connections, chatApps: workspace.chatApps, agents: workspace.agents, actions: doors.actions, senses: doors.senses, phoneFolders: doors.phoneFolders)
+            DataAndAppsPage(connections: workspace.connections, chatApps: workspace.chatApps, agents: workspace.agents, actions: doors.actions, senses: doors.senses, phoneFolders: doors.phoneFolders, macSources: workspace.macSources)
+        case .macMessages:
+            if let macSources = workspace.macSources { MacMessagesPage(store: macSources) }
+        case .macFolders:
+            if let macSources = workspace.macSources { MacFoldersPage(store: macSources) }
         case .phoneFolders:
             if let phoneFolders = doors.phoneFolders {
                 PhoneFoldersPage(store: phoneFolders, actions: doors.actions)
@@ -164,6 +168,8 @@ struct HerDestination: View {
             ChatTrashPage(store: workspace.chatTrash)
         case .trashedChat(let chat):
             TrashedChatPage(store: workspace.chatTrash, chat: chat) { path.leave(page) }
+        case .deleteAccount:
+            AccountDeletionPage(store: workspace.accountDeletion, closed: doors.accountClosed)
         case .importData:
             MemoryImportSourcePage(
                 importer: workspace.memoryImport,

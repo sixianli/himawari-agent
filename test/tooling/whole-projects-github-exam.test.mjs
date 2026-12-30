@@ -155,10 +155,12 @@ function pretendRepository() {
   const nameOf = (kind) => `${kind}-${++made}`;
   const routes = [
     [
-      /^GET \/commits\/main$/u,
+      /^GET \/branches\/main$/u,
       () => ({
-        sha: refs.get("heads/main"),
-        commit: { tree: { sha: commits.get(refs.get("heads/main")).tree } },
+        commit: {
+          sha: refs.get("heads/main"),
+          commit: { tree: { sha: commits.get(refs.get("heads/main")).tree } },
+        },
       }),
     ],
     [/^GET \/commits\/[^/]+\/check-runs$/u, () => ({ check_runs: checks })],

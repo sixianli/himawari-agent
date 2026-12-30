@@ -51,6 +51,7 @@ export interface VoiceCallWords {
   readonly tryingAgain: string;
   readonly failed: string;
   readonly notKept: string;
+  readonly firstLook: string;
   readonly asksOwner: (title: string) => string;
 }
 
@@ -65,6 +66,7 @@ export interface VoiceCallOptions {
   readonly reading: VoiceReadingPort;
   readonly clock: VoiceClock;
   readonly ear?: VoiceEarPort | undefined;
+  readonly sees?: boolean;
   readonly onFailure: (stage: VoiceCallFailureStage, error: unknown) => void;
   readonly onEnded?: (reason: VoiceCallEndReason) => void;
   readonly onReport?: ((report: VoiceCallReport) => void) | undefined;
@@ -122,6 +124,7 @@ const KEPT_WHILE_AWAY: ReadonlySet<VoicePhoneMessage["type"]> = new Set([
   "said",
   "stop",
   "kept",
+  "view",
 ]);
 
 function owesFirstWord({ running, doing, reader }: Round): boolean {
@@ -226,6 +229,10 @@ export class VoiceCall {
     this.#speaking.finished(playing.text, playedMs, this.#options.pace.paceLetters);
     this.#someoneSpoke();
     this.#finishReply();
+  }
+
+  phoneShowsForTheFirstTime(): void {
+    if (!this.#ended) this.#say(this.#options.words.firstLook);
   }
 
   phoneGone(): void {
@@ -340,7 +347,8 @@ export class VoiceCall {
   #tellNow(): void {
     if (this.#ended || !this.#phoneHere) return;
     const state: VoiceCallState = this.#live ? "live" : "connecting";
-    const message = { type: "state", state, ...this.#now() } as const;
+    const sees = this.#options.sees ? ({ sees: true } as const) : {};
+    const message = { type: "state", state, ...sees, ...this.#now() } as const;
     const told = JSON.stringify(message);
     if (told === this.#told) return;
     this.#told = told;
@@ -492,6 +500,9 @@ export class VoiceCall {
         break;
       case "asks":
         this.#askOwner(news.approvals);
+        break;
+      case "stops_looking":
+        this.#tell({ type: "view", state: "close" });
         break;
       case "hangs_up":
         this.#over("owner", "himawari");

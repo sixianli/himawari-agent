@@ -22,7 +22,7 @@ if [ -z "$products" ]; then
   derived="$himawari_locked_derived"
   mkdir -p "$(dirname "$log")"
   xcodebuild -project "$root/App/Himawari.xcodeproj" -scheme HimawariMac -configuration Debug -destination "platform=macOS" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build >"$log" 2>&1 || {
-    tail -40 "$log" >&2
+    grep -E -A3 'error:' "$log" | head -80 >&2 || tail -40 "$log" >&2
     echo "MAC_UI_REVIEW_FAILED build; full log: $log" >&2
     exit 1
   }
@@ -54,5 +54,6 @@ fi
 while IFS= read -r shot || [ -n "$shot" ]; do
   [ -s "$out/windows/$shot" ] || { echo "MAC_WINDOWS_MISSING $shot" >&2; missing=1; }
 done <"$out/windows/expected.txt"
+node "$root/scripts/check-mac-title-bar.mjs" "$out/windows" || missing=1
 [ "$missing" -eq 0 ] || exit 1
 echo "MAC_UI_REVIEW_DONE $out"

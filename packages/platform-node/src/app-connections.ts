@@ -49,6 +49,7 @@ const ADDED_NAME_PREFIX = "app_";
 const TITLE_MAXIMUM = 80;
 const SERVER_URL_MAXIMUM = 2048;
 const PROBE_TIMEOUT_MS = 15_000;
+const REVOKE_TIMEOUT_MS = 15_000;
 const PUBLIC_CLIENT_AUTH = "none";
 
 export function connectionMark(
@@ -177,6 +178,12 @@ interface Pending {
 interface SavedGrant {
   readonly tokens?: StoredOAuthTokens;
   readonly discovery?: OAuthDiscoveryState;
+}
+
+interface RevocationMetadata {
+  readonly revocation_endpoint?: string | undefined;
+  readonly revocation_endpoint_auth_methods_supported?: readonly string[] | undefined;
+  readonly token_endpoint_auth_methods_supported?: readonly string[] | undefined;
 }
 
 interface ResolvedApp {
@@ -491,6 +498,64 @@ export class ProductionAppConnections {
     const refs = await store.remove({ ...scope, name });
     if (refs.length > 0) await seal.release({ ...scope, refs });
     return refs.length > 0;
+  }
+
+  async revokeAll(): Promise<readonly string[]> {
+    const { scope, store, seal } = this.#options;
+    const unreachable: string[] = [];
+    for (const record of await store.list(scope)) {
+      const resolved = await this.#resolve(record.name);
+      const text = await seal.open({ ...scope, ref: record.tokensRef });
+      if (resolved && text !== undefined) {
+        const client = await this.#client(resolved.definition);
+        if (!(await this.#revokeGrant(JSON.parse(text) as SavedGrant, client.information))) {
+          unreachable.push(record.name);
+          continue;
+        }
+      }
+      await this.disconnect(record.name);
+    }
+    return unreachable;
+  }
+
+  async #revokeGrant(
+    grant: SavedGrant,
+    client: StoredOAuthClientInformation | undefined,
+  ): Promise<boolean> {
+    const metadata: RevocationMetadata | undefined = grant.discovery?.authorizationServerMetadata;
+    const endpoint = metadata?.revocation_endpoint;
+    if (!metadata || !endpoint) return true;
+    const methods = metadata.revocation_endpoint_auth_methods_supported ??
+      metadata.token_endpoint_auth_methods_supported ?? ["client_secret_basic"];
+    const secret = client?.client_secret;
+    const basic = secret !== undefined && methods.includes("client_secret_basic");
+    const send = this.#options.fetch ?? fetch;
+    for (const kind of ["refresh_token", "access_token"] as const) {
+      const token = grant.tokens?.[kind];
+      if (token === undefined) continue;
+      const response = await send(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          ...(basic
+            ? {
+                authorization: `Basic ${Buffer.from(
+                  `${encodeURIComponent(client?.client_id ?? "")}:${encodeURIComponent(secret)}`,
+                ).toString("base64")}`,
+              }
+            : {}),
+        },
+        body: new URLSearchParams({
+          token,
+          token_type_hint: kind,
+          ...(client && !basic ? { client_id: client.client_id } : {}),
+          ...(secret !== undefined && !basic ? { client_secret: secret } : {}),
+        }).toString(),
+        signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+      }).catch(() => undefined);
+      if (!response || response.status >= 500 || response.status === 429) return false;
+    }
+    return true;
   }
 
   async open(name: string): Promise<Client | undefined> {

@@ -8,7 +8,7 @@ import {
   type GovernedApprovalRequest,
   type SubmissionCard,
 } from "@himawari-agent/application";
-import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
+import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import { APPROVAL_CARD_TEXT_MAX_CHARACTERS } from "@himawari-agent/gateway-contracts";
 import {
   BROWSER_HAND_OVER_CLEARED_EVENT,
@@ -176,7 +176,7 @@ export function handedOverThreads(pending: readonly ApprovalRequest[]): Readonly
   return new Set(
     (pending as readonly GovernedApprovalRequest[]).flatMap(
       ({ status, display, intentSnapshot }) =>
-        status === "pending" && approvalOutlivesRun(display) ? intentSnapshot.threadId : [],
+        status === "pending" && approvalHandsOver(display) ? intentSnapshot.threadId : [],
     ),
   );
 }

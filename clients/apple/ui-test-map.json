@@ -94,6 +94,22 @@
       ]
     },
     {
+      "feature": "你的 Mac 上的：信息和文件夹的状态，能删服务器上的信息备份；步骤页写在哪找的、看过哪几条（ADR 0427）",
+      "scenes": [
+        "next-15-her-mac-messages",
+        "next-15-her-mac-folders",
+        "next-8-step-messages",
+        "next-8-step-messages-away"
+      ],
+      "checks": "信息页写开着还是关着、去 Mac 哪里开关、最近 30 天的备份有没有；没有开关可点；删掉备份后那一行写没有、删除按钮不见；文件夹页每个文件夹写只能看还是能看能改，不能在手机上加；步骤页每条写谁说的、哪个群、什么时候，Mac 没连上时写只查了最近 30 天的备份",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheMacMessagesPageSaysItsStateAndDeletingTheServerCopyRemovesIt",
+        "HimawariUITests/SettingsPagesTests/testTheMacFoldersPageListsEachFolderWithWhatMayBeDoneThere",
+        "HimawariUITests/SettingsPagesTests/testAMessageSearchStepShowsWhereItLookedAndEveryLineItRead",
+        "HimawariUITests/SettingsPagesTests/testAMessageSearchStepWithTheMacAwaySaysOnlyTheRecentCopyWasSearched"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
@@ -130,7 +146,7 @@
       ]
     },
     {
-      "feature": "和 Himawari 说话（ADR 0365、0425、0428）：声波圆钮、通话时留在顶上的向日葵、通话条里的状态、插话停在哪、在想、在办哪件、等同意、说退下就挂断、断线重连、锁屏卡片",
+      "feature": "和 Himawari 说话（ADR 0365、0401、0425、0428）：声波圆钮、通话时留在顶上的向日葵、通话条里的状态、插话停在哪、在想、在办哪件、等同意、说退下就挂断、断线重连、锁屏卡片",
       "scenes": [
         "voice-1-entry",
         "voice-2-connecting",
@@ -142,9 +158,10 @@
         "voice-8-thinking",
         "voice-9-told-to-leave",
         "voice-10-someone-else",
-        "voice-11-long-call"
+        "voice-11-long-call",
+        "voice-12-camera"
       ],
-      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，直接写在听，输入框换成通话条，向日葵一直在聊天顶上原来的位置、大小不变，通话条里没有它，挂断后也不动，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，都只在通话条里说一遍，重连时去打字、通话条收起来了，顶上才有连接提示；一连聊了七句，查东西时最新的回答仍在通话条上面，没被盖住；问一句写在想，不写在办；真在办才写在办哪件；说退下就挂断，从头到尾不出现在办、在准备；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里",
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，直接写在听，输入框换成通话条，向日葵一直在聊天顶上原来的位置、大小不变，通话条里没有它，挂断后也不动，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，都只在通话条里说一遍，重连时去打字、通话条收起来了，顶上才有连接提示；一连聊了七句，查东西时最新的回答仍在通话条上面，没被盖住；问一句写在想，不写在办；真在办才写在办哪件；说退下就挂断，从头到尾不出现在办、在准备；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里；服务器能看画面时才有“画面”钮，镜头不会自己打开，点一下出小窗、排在向日葵下面、写在看也在听，最新的话不被盖住，能放大缩小，打字时缩成一小块，点它回到通话，再点一下就关",
       "tests": [
         "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
         "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
@@ -155,7 +172,9 @@
         "HimawariUITests/VoiceCallTests/testBeingToldToLeaveHangsUpWithoutEverSayingItIsAtWork",
         "HimawariUITests/VoiceCallTests/testAQuestionIsThoughtAboutAndNotCalledWork",
         "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
-        "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff"
+        "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff",
+        "HimawariUITests/VoiceCallTests/testShowingTheCameraOpensAWindowThatGrowsShrinksAndClosesWithOneTap",
+        "HimawariUITests/VoiceCallTests/testACallThatCannotSeeOffersNoCamera"
       ]
     },
     {
@@ -689,6 +708,21 @@
         "HimawariUITests/SettingsPagesTests/testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList",
         "HimawariUITests/SettingsPagesTests/testAnEmptyTrashSaysSoAndOffersNothingToPutBack",
         "HimawariUITests/SettingsPagesTests/testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash"
+      ]
+    },
+    {
+      "feature": "删除账号：说明页、停用后的登录页、正在删、删完以后",
+      "scenes": [
+        "next-22-her-delete-account",
+        "next-22-account-closing",
+        "next-22-account-erasing",
+        "next-22-account-erased"
+      ],
+      "checks": "说明页写明删哪些、哪天删完、邮件和日程不撤回，能先去导出一份再回来；停用后只剩恢复这一个按钮，没有设置码入口；正在删时写明不能恢复、没有登录按钮；删完后登录页说已经删完、能重新输设置码；普通登录页一句删账号的话都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testDeletingTheAccountSaysWhatGoesWhenAndLetsYouExportFirst",
+        "HimawariUITests/SignInTests/testAClosedAccountOnlyOffersToRestoreItAndNothingOnceErasingBegan",
+        "HimawariUITests/SignInTests/testAnErasedAccountSaysSoAndAnOrdinarySignInPageDoesNot"
       ]
     },
     {

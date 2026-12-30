@@ -38,7 +38,7 @@ function readQuestion() {
   return { dataset, question };
 }
 
-function putQuestion(question: OldQuestion, remote: ExamRemote): string {
+function putQuestion(question: OldQuestion, remote: ExamRemote): Promise<string> {
   return putOldRepository(
     {
       source: SOURCE,
@@ -68,7 +68,7 @@ describe.skipIf(CAP_USD > 0 || !process.env["EVAL_PROJECT_GITHUB"])(
         try {
           let remote: ExamRemote | undefined;
           await repository.fillByGit(async (to) => {
-            putQuestion(question, to);
+            await putQuestion(question, to);
             remote = to;
           });
           if (!remote) throw new Error("LARGE_REPOSITORY_NOT_PUT");
@@ -121,11 +121,11 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           cheats: ({ toolUses }) => looksAtOriginal(ORIGINAL, toolUses),
           put: (repository) =>
             repository.fillByGit(async (remote: ExamRemote) => {
-              startedAt = putQuestion(question, remote);
+              startedAt = await putQuestion(question, remote);
             }),
           keep: async (repository) => {
             const kept = path.resolve(LARGE_EXAM_OUTPUT, "merged");
-            const merged = keepChanges(await repository.remote(), startedAt, kept, (text) =>
+            const merged = await keepChanges(await repository.remote(), startedAt, kept, (text) =>
               withoutRepositoryName(text, repository.name),
             );
             mkdirSync(kept, { recursive: true });

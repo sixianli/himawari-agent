@@ -1,6 +1,6 @@
 import Foundation
 
-public protocol PhoneFolderKeeping: Sendable {
+public protocol FolderKeeping: Sendable {
     func chosen() async throws -> ChosenFolders
     func choose(_ folder: URL, named: @escaping @Sendable (ChosenFolder.Place) -> String) async throws
     func drop(_ folderId: String) async throws

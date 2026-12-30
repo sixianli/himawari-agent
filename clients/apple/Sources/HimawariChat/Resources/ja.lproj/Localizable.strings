@@ -222,6 +222,17 @@
 "tasks.files.read" = "読みました";
 "tasks.files.notOpened" = "開いていません";
 "tasks.files.note" = "選んだフォルダの中しか探せません。ほかのフォルダは名前も見えません。";
+"tasks.messages.mac" = "あなたの Mac";
+"tasks.messages.macAway" = "つながっていません";
+"tasks.messages.recentDays" = "直近 %d 日分の控え";
+"tasks.messages.recent" = "最近の控え";
+"tasks.messages.recentNone" = "探しましたが、ありません";
+"tasks.messages.recentUsed" = "探しました";
+"tasks.messages.people" = "相手";
+"tasks.messages.words" = "話した言葉";
+"tasks.messages.sent" = "いつの";
+"tasks.messages.you" = "あなた";
+"tasks.messages.list" = "見た %d 件";
 "tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
 "tasks.step.pictureUnreadable" = "この画面は今読み込めません";
 "tasks.step.failed" = "この手順はうまくいきませんでした";
@@ -418,6 +429,17 @@
 "voice.ignored.mine" = "私が言いました";
 "voice.problem.microphone" = "マイクを開始できませんでした。もう一度お試しください";
 "voice.problem.failed" = "つながりませんでした。もう一度お試しください";
+"voice.sight.open" = "Himawari に映像を見せる";
+"voice.sight.close" = "見せるのをやめる";
+"voice.status.looking" = "見ながら聞いています";
+"voice.sight.picture" = "カメラに映っているもの";
+"voice.sight.light.on" = "ライトをつける";
+"voice.sight.light.off" = "ライトを消す";
+"voice.sight.enlarge" = "映像を大きくする";
+"voice.sight.shrink" = "映像を小さくする";
+"voice.sight.denied" = "カメラを許可すると Himawari が見られます";
+"voice.sight.failed" = "カメラを開始できませんでした。もう一度お試しください";
+"voice.sight.unsent" = "映像を送れなかったので、カメラを閉じました";
 
 "online.title" = "ネットにつながるパソコン";
 "online.sent" = "渡したもの";

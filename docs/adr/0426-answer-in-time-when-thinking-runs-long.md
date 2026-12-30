@@ -110,6 +110,8 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 
 Andy 12-30 16:41 JST 在卡（cmsg_01EE1hey9cboYNfwFnBv5dgr8YZSNr4iW9VdsF1LnMqRgE）上选了“只省着用,不加钱”：卡住时再问一次普通版。实现成跟着用量走：任何一档到停线（80%），或者读不到用量，就把同一份请求再发一次给普通版；用量降到停线以下，仍照决定 2 问快速版。普通版读得到这段对话的缓存，一次约占每周 0.03%。“决定”一节保留他同意时的原文，不改版本号。
 
+12-31 起生产的 Magpie 里同一套餐有两个账号，聊天在一个账号用完时会自动换到另一个（[Magpie 参考文档](https://github.com/yetone/magpie/blob/main/docs/reference.md)的 Quota first）。所以停线每个账号各自看：任一档到线算这个账号紧，读不到的账号也算紧，全部账号都紧才算到了停线。只有一个账号时和原来一样。
+
 <a id="implementation"></a>
 
 ## 实现对照
