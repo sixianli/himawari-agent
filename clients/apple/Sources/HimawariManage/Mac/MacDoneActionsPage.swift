@@ -30,7 +30,7 @@ struct MacDoneActionsPage: View {
             case let .single(entry):
                 if changedFile?.entryId == entry.entryId {
                     PaneStack(close: { changedFile = nil }) {
-                        DoneActionFilePage(store: store, files: files, entryId: entry.entryId)
+                        DoneActionFilePage(store: store, files: files, entryId: entry.entryId, offersLater: false)
                     }
                 } else {
                     detail(entry)
@@ -44,6 +44,10 @@ struct MacDoneActionsPage: View {
         .task { await store.load() }
         .onChange(of: selection) { changedFile = nil }
         .alert(M.doneActionChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
+    }
+
+    private func show(_ entry: DoneAction) {
+        selection = store.groups(now: now()).flatMap(\.rows).first { $0.holds(entry.entryId) }?.id
     }
 
     @ViewBuilder
@@ -117,6 +121,10 @@ struct MacDoneActionsPage: View {
         let busy = store.working.contains(entry.entryId)
         if entry.changedFileId != nil {
             Button(M.heldViewChanges) { changedFile = entry }
+        }
+        if let later = store.laterChange(than: entry) {
+            Button(M.doneActionLater) { show(later) }
+                .accessibilityIdentifier("done-action-later")
         }
         if entry.canUndo || entry.canWithdraw {
             let removes = entry.canUndo && entry.undoAction?.destructive == true

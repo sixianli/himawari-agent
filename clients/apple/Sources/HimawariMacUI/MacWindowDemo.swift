@@ -16,6 +16,7 @@ enum MacWindowShot {
         case approval
         case attachments
         case formatted
+        case realLength = "real-length"
         case project
         case empty
         case narrow
@@ -212,6 +213,7 @@ enum MacWindowDemo {
         case .approval: DemoChatFixtures.opensSite()
         case .attachments: DemoChatFixtures.attachments(photos: 2)
         case .formatted: DemoChatFixtures.formatted()
+        case .realLength: DemoChatFixtures.realLength()
         case .project: DemoChatFixtures.aboutProject(ProjectsDemo.done)
         case .empty: DemoChatFixtures.empty()
         }

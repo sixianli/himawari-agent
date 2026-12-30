@@ -89,6 +89,36 @@ private final class Asked {
         #expect(said.isEmpty)
     }
 
+    @Test func aChangedThingLeadsToItsLaterChangeInTheSameWindow() async throws {
+        func entry(_ id: String, _ minute: Double, _ undo: DoneAction.Undo, about: String) -> DoneAction {
+            DoneAction(entryId: id, threadId: "t", tool: "calendar_update", detail: DoneAction.Detail(zh: "改一条日程", en: "Change an event", ja: "予定を変更"), state: .done, undo: undo, createdAt: Date(timeIntervalSince1970: minute * 60), about: about)
+        }
+        let snapshot = DoneActionsSnapshot(
+            entries: [entry("unrelated", 3, .available, about: "b"), entry("later", 2, .available, about: "a"), entry("first", 1, .changed, about: "a")],
+            holdSeconds: 0,
+            holdChoices: [],
+            generatedAt: Date(timeIntervalSince1970: 240)
+        )
+        let undone = Mutex<[String]>([])
+        let store = DoneActionsStore(snapshot: snapshot, after: { ids, _ in
+            undone.withLock { $0 += ids }
+            return snapshot
+        })
+        let screen = MacScreen(
+            MacDoneActionsPage(store: store, files: OwnerFilesStore(files: []))
+                .frame(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
+        )
+        defer { screen.close() }
+        for y in stride(from: screen.host.bounds.height, to: MacScreen.composerTop, by: -MacScreen.clickEvery) {
+            try screen.click(NSPoint(x: DesignTokens.Mac.listWidth / 2, y: y))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let buttons = [30, 50].map { DesignTokens.Mac.listWidth + DesignTokens.Mac.detailPaddingX + $0 }
+        let reached = try await screen.keepClicking(at: buttons, keepingSheets: false) { undone.withLock { !$0.isEmpty } }
+        if !reached { screen.describe() }
+        #expect(undone.withLock { $0.first } == "later", "the changed thing does not lead to its later change")
+    }
+
     @Test func aLineNamedInAProjectOpensInThatPaneOnce() async throws {
         let asked = Asked()
         let screen = MacScreen(
