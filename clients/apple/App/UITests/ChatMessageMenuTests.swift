@@ -186,6 +186,28 @@ final class ChatMessageMenuTests: XCTestCase {
         fruits.terminate()
     }
 
+    func testDoubleTappingAWordBehindEmojiInYourOwnMessageSelectsThatWord() {
+        let app = DemoApp.launch("next-17-chat-live-slow")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        field.typeText("🍑🍑👨‍👩‍👧 明天下午看樱花")
+        let send = app.buttons["chat.send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        send.tap()
+        let own = answerLine(endingWith: "明天下午看樱花", in: app)
+        let words = own.frame
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: words.maxX - 32, dy: words.midY)).doubleTap()
+        XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
+        attachScreenshot("word-behind-emoji", app: app)
+        ask(in: app)
+        let word = replyBar(in: app, to: "chat.reply.toOwner")
+        XCTAssertTrue(word.waitForExistence(timeout: 5), "asking about a word of your own message did not show it above the input")
+        XCTAssertTrue(word.label.contains("樱花"), "the word under the finger is not the one selected: \(word.label)")
+        XCTAssertFalse(word.label.contains("明天"), "more than the word under the finger was selected: \(word.label)")
+        app.terminate()
+    }
+
     func testPullingAMessageToTheRightRepliesToItOnlyOnceItIsPulledFarEnough() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
