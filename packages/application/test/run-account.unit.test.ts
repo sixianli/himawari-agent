@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   joinedWords,
   OWNER_TELL_TOOL_NAME,
+  RETAINED_RESULT_CHARACTERS,
   RESULTS_NOT_TOLD,
   RunAccount,
   RunAccountReader,
@@ -278,6 +279,27 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
     f.reader.forget(runId);
     await f.reader.read(runId);
     expect(f.reads.at(-1)).toBe(0);
+  });
+
+  it("keeps what each step gave back, with the middle of a long one left out, the same after a restart", async () => {
+    const long = `开头${"字".repeat(RETAINED_RESULT_CHARACTERS)}结尾`;
+    const messages = [
+      reply(1, [call("a", "write", { path: "sea-merge.html" }), call("b"), call("c")]),
+      { ...result("a"), content: [text("已写好 sea-merge.html，11752 字节")] },
+      { ...result("b", "TIMEOUT"), content: [text(long)] },
+    ];
+    const live = accountOf(...messages).stepsWithResults;
+    expect(live.map(({ name, outcome }) => [name, outcome])).toEqual([
+      ["write", "succeeded"],
+      ["browser", "failed"],
+      ["browser", "unfinished"],
+    ]);
+    expect(live[0]?.result).toBe("已写好 sea-merge.html，11752 字节");
+    expect(live[1]?.result).toHaveLength(RETAINED_RESULT_CHARACTERS);
+    expect(live[1]?.result).toMatch(/^开头字+\n…\n字+结尾$/u);
+    expect(live[2]?.result).toBe("");
+    const f = stored(messages);
+    expect((await f.reader.read(createRunId("run-game"))).stepsWithResults).toEqual(live);
   });
 
   it("[ADR-0400] leaves out words the owner was never shown, and counts them once they are shown", async () => {
