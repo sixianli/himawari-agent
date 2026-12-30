@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -19,12 +20,18 @@ import {
   checked,
   dayOf,
   KINDS,
+  piIn,
   roundText,
 } from "../../scripts/operations/day-review.mjs";
 
 const REPOSITORY = path.resolve(import.meta.dirname, "../..");
 const OPERATIONS = path.join(REPOSITORY, "scripts/operations");
-const MODEL = "a-chat-model";
+const PI = path.join(REPOSITORY, "node_modules/@earendil-works/pi-ai");
+const CHOSEN = "muse-ember-1.1";
+const BEFORE = "deepseek-v4.1-flash";
+const TOO_DEAR = "kimi-k3";
+const pi = await piIn(PI);
+const costOf = (id) => pi.models.getModel("opencode-go", id).cost;
 const cleanups = [];
 
 afterEach(async () => {
@@ -136,14 +143,27 @@ describe("what the reviewer is given", () => {
     expect(KINDS).toHaveProperty("extra");
   });
 
-  it("never sends more than the cap can pay for, even if every character were a token", () => {
-    const price = { input: 0.15, output: 0.6 };
-    const characters = charactersWithin({ mostUsd: 0.05, price });
-    expect(characters).toBeGreaterThan(200_000);
-    expect((characters * price.input + 24_000 * price.output) / 1e6).toBeLessThan(0.05);
-    expect(charactersWithin({ mostUsd: 0.05, price: { input: 0.3, output: 1.2 } })).toBeLessThan(
-      characters / 2,
-    );
+  it.each([CHOSEN, BEFORE])(
+    "never sends %s more than the cap can pay for, even if every character were a token",
+    (id) => {
+      const model = pi.models.getModel("opencode-go", id);
+      const mostOutput = pi.mostOutputOf(model);
+      const characters = charactersWithin({ mostUsd: 0.05, cost: model.cost, mostOutput });
+      expect(characters).toBeGreaterThan(90_000);
+      expect(pi.costOf(model, characters, mostOutput)).toBeLessThan(0.05);
+    },
+  );
+
+  it("stops before the length from which every token gets dearer, when going past it breaks the cap", () => {
+    const longer = { inputTokensAbove: 100_000, input: 0.5, output: 2.5 };
+    const cost = { input: 0.1, output: 0.5, tiers: [longer] };
+    const characters = charactersWithin({ mostUsd: 0.05, cost, mostOutput: 24_000 });
+    expect(characters).toBeGreaterThan(90_000);
+    expect(characters).toBeLessThan(100_000);
+  });
+
+  it("REVERSE: finds nothing to send to a model whose answer alone costs more than the cap", () => {
+    expect(charactersWithin({ mostUsd: 0.05, cost: costOf(TOO_DEAR), mostOutput: 24_000 })).toBe(0);
   });
 
   it("shows what was said, each step with its outcome and how long it waited, in order", () => {
@@ -262,13 +282,59 @@ describe("what the reviewer says is held against the record", () => {
   });
 });
 
+const streamed = (events) =>
+  events
+    .map(({ name, data }) => `${name ? `event: ${name}\n` : ""}data: ${JSON.stringify(data)}\n\n`)
+    .join("");
+
+const asResponses = (content) => {
+  const item = {
+    type: "message",
+    id: "msg_1",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: content, annotations: [] }],
+  };
+  return streamed(
+    [
+      { type: "response.created", response: { id: "resp_1" } },
+      { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } },
+      { type: "response.content_part.added", output_index: 0, part: { type: "output_text" } },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: content },
+      { type: "response.output_item.done", output_index: 0, item },
+      {
+        type: "response.completed",
+        response: {
+          id: "resp_1",
+          status: "completed",
+          output: [item],
+          usage: { input_tokens: 900, output_tokens: 80, total_tokens: 980 },
+        },
+      },
+    ].map((data) => ({ name: data.type, data })),
+  );
+};
+
+const asCompletions = (content) =>
+  streamed([
+    { data: { id: "chat_1", choices: [{ index: 0, delta: { role: "assistant", content } }] } },
+    {
+      data: {
+        id: "chat_1",
+        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 900, completion_tokens: 80, total_tokens: 980 },
+      },
+    },
+  ]);
+
 const ROOM = { status: "ok", percent: 74, resetsAt: "2027-01-04T00:00:00Z" };
 
 async function host({
   reply,
   usage = { rolling: ROOM, weekly: { ...ROOM, percent: 89 }, monthly: ROOM },
   runs = [shotRound, againRound],
-  chosen = "magpie:plan/a-chat-model",
+  chosen = `magpie:opencode-go/${CHOSEN}`,
+  lately = [],
 }) {
   const directory = mkdtempSync(path.join(os.tmpdir(), "day-review-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
@@ -277,19 +343,23 @@ async function host({
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
-      if (request.method === "GET" && request.url === "/v1/usage") {
+      if (request.method === "GET" && request.url === "/inference/go/v1/usage") {
         response.writeHead(200, { "content-type": "application/json" });
         return response.end(JSON.stringify({ usage }));
       }
-      asked.push({ headers: request.headers, body: JSON.parse(Buffer.concat(chunks)) });
+      asked.push({
+        url: request.url,
+        headers: request.headers,
+        body: JSON.parse(Buffer.concat(chunks)),
+      });
       const { status = 200, content } = reply;
-      response.writeHead(status, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          choices: [{ message: { content }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 900, completion_tokens: 80 },
-        }),
-      );
+      if (status !== 200) {
+        response.writeHead(status, { "content-type": "application/json" });
+        return response.end(JSON.stringify({ error: { message: "refused" } }));
+      }
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const answer = request.url.endsWith("/responses") ? asResponses : asCompletions;
+      response.end(`${answer(content)}data: [DONE]\n\n`);
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -298,6 +368,9 @@ async function host({
   const at = (...parts) => path.join(directory, ...parts);
   const release = at("opt/releases/2026-12-30-81d94d42");
   mkdirSync(path.join(release, "bin"), { recursive: true });
+  const modules = path.join(release, "lib/himawari-agent/node_modules/@earendil-works");
+  mkdirSync(modules, { recursive: true });
+  symlinkSync(PI, path.join(modules, "pi-ai"));
   writeFileSync(at("day.json"), JSON.stringify({ runs }));
   const cli = path.join(release, "bin/himawari");
   writeFileSync(
@@ -329,6 +402,13 @@ echo '{"command":"data.export-run-trace"}'
   const database = new DatabaseSync(at("state/state/data/product.sqlite"));
   database.exec("CREATE TABLE owner_preferences (model_ref TEXT)");
   database.prepare("INSERT INTO owner_preferences VALUES (?)").run(chosen);
+  database.exec(
+    "CREATE TABLE model_invocation_identities (model_ref TEXT, status TEXT, reserved_at TEXT)",
+  );
+  for (const [index, { ref, status = "settled" }] of lately.entries())
+    database
+      .prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?)")
+      .run(ref, status, `2026-12-2${9 - index}T00:00:00.000Z`);
   database.close();
 
   const operations = at("mirror/scripts/operations");
@@ -337,8 +417,9 @@ echo '{"command":"data.export-run-trace"}'
     cpSync(path.join(OPERATIONS, part), path.join(operations, part), { recursive: true });
   const settingsFile = path.join(operations, "browser-walk/settings.json");
   const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
-  settings.plans = { plan: `http://127.0.0.1:${server.address().port}/v1` };
-  settings.dayReview.usdPerMillionTokens = { [MODEL]: { input: 0.15, output: 0.6 } };
+  settings.plans = {
+    "opencode-go": `http://127.0.0.1:${server.address().port}/inference/go/v1`,
+  };
   writeFileSync(settingsFile, JSON.stringify(settings));
   const command = (name, ...args) => expect(spawnSync(name, args).status).toBe(0);
   command(
@@ -434,15 +515,44 @@ describe("the nightly look at the day, run the way the production host runs it",
       ),
     );
     expect(output).toContain('OPS_DAY_REVIEW quota {"rolling":74,"weekly":89,"monthly":74}');
-    expect(output).toMatch(/OPS_DAY_REVIEW model .*"usd":0\.0002\}/u);
+    expect(output).toMatch(/OPS_DAY_REVIEW model .*"usd":0\.0001\}/u);
     expect(asked).toHaveLength(1);
     expect(asked[0].headers.authorization).toBe("Bearer exam-key");
     expect(asked[0].headers["x-opencode-session"]).toBeTruthy();
-    expect(asked[0].body.model).toBe(MODEL);
-    expect(asked[0].body.messages.at(-1).content).toContain("用户：没看到截图啊");
+    expect(asked[0].url).toBe("/inference/go/openai/v1/responses");
+    expect(asked[0].body.model).toBe(CHOSEN);
+    expect(asked[0].body.max_output_tokens).toBe(24_000);
+    expect(JSON.stringify(asked[0].body)).toContain("你在替一个个人助手");
+    expect(JSON.stringify(asked[0].body.input)).toContain("用户：没看到截图啊");
     for (const secret of ["截图", "exam-key"]) expect(output).not.toContain(secret);
     expect(opened(output).found[0]).toMatchObject({ runs: ["run:shot"], quote: "没看到截图啊" });
   }, 60_000);
+
+  it.each([
+    ["costs more than the cap", `magpie:opencode-go/${TOO_DEAR}`],
+    ["is too new for this release to know", "magpie:opencode-go/came-out-today"],
+    ["picks its own model", "magpie:group/himawari-main"],
+  ])(
+    "still reads the day when the chosen model %s, with the last one that answered here",
+    async (_, chosen) => {
+      const { review, asked } = await host({
+        reply: { content: found },
+        chosen,
+        lately: [
+          { ref: "magpie:opencode-go/minimax-m3", status: "released" },
+          { ref: "magpie:jev/jev-1.16" },
+          { ref: `magpie:opencode-go/${BEFORE}` },
+          { ref: "magpie:opencode-go/glm-5.3-flash" },
+        ],
+      });
+      const { output } = await review("exam-key\n2026-12-26T00:00Z\n");
+      expect(output).toContain('OPS_DAY_REVIEW found {"total":1');
+      expect(asked.map(({ url, body }) => [url, body.model])).toEqual([
+        ["/inference/go/openai/v1/chat/completions", BEFORE],
+      ]);
+    },
+    60_000,
+  );
 
   it.each([
     ["the plan is used up", { reply: { status: 429 } }, "HTTP_429", 1],
@@ -453,9 +563,9 @@ describe("the nightly look at the day, run the way the production host runs it",
       2,
     ],
     [
-      "the chat model is not in the plan",
-      { reply: { content: found }, chosen: "magpie:elsewhere/dear" },
-      "CHAT_MODEL_NOT_PAID_BY_PLAN",
+      "no model that ever answered here is paid by the plan",
+      { reply: { content: found }, chosen: "magpie:elsewhere/new-model" },
+      "NO_MODEL_CAN_READ_IT",
       0,
     ],
     [
@@ -469,9 +579,9 @@ describe("the nightly look at the day, run the way the production host runs it",
     ],
     ["the quota cannot be read", { reply: { content: found }, usage: {} }, "QUOTA_UNREADABLE", 0],
     [
-      "nobody wrote down what the chosen model costs",
-      { reply: { content: found }, chosen: "magpie:plan/new-model" },
-      "PRICE_UNKNOWN",
+      "the only model there is costs more than the cap",
+      { reply: { content: found }, chosen: `magpie:opencode-go/${TOO_DEAR}` },
+      "NO_MODEL_CAN_READ_IT",
       0,
     ],
   ])(
