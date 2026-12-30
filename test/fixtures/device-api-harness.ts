@@ -267,6 +267,7 @@ export async function harness(
       ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["backgroundWork"]
     >;
     readonly beforeReady?: (app: FastifyInstance) => void;
+    readonly onRequestFinished?: Parameters<typeof buildHttpGatewayServer>[0]["onRequestFinished"];
     readonly exportArchive?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["exportArchive"];
@@ -772,6 +773,7 @@ export async function harness(
   });
   const app = buildHttpGatewayServer({
     publicOrigin,
+    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),

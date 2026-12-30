@@ -610,6 +610,7 @@ export interface DeviceApiRouteOptions {
   readonly gateways: DeviceGateways;
   readonly audit: AuditLedgerPort;
   readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
+  readonly nameOperation?: (request: FastifyRequest, operation: string) => void;
   readonly push?: DevicePushPort;
   readonly protectText: (input: {
     readonly authentication: GatewayAuthenticationContext;
@@ -3197,6 +3198,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       device.post("/gateway", async (request, reply) => {
         const authenticated = await authenticate(request);
         const classified = classifyDeviceGatewayRequest(json(request));
+        options.nameOperation?.(request, classified.entry.type);
         return options.sendJson(
           reply,
           200,
