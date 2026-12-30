@@ -32,6 +32,13 @@ import {
   TOOL_STOP_CONDITION_TASK,
   TOOL_UPDATE_CONDITION_TASK,
 } from "@himawari-agent/prompt-catalog";
+import {
+  ActionArgumentsError,
+  missingArguments,
+  onlyArguments,
+  unfitArgument,
+  wrongArgument,
+} from "./production-action-arguments.js";
 import { SubthreadToolError } from "./production-thread-tasks.js";
 
 export const CONDITION_TASK_TOOLS = [
@@ -104,43 +111,40 @@ export interface ConditionTaskView {
   readonly timer: SubthreadTimerRecord | null;
 }
 
+const CHANGES = ["met_note", "title", "condition", "action", "expires_at"];
+const CHECKED_BY_TIMER = ["condition", "action"];
+
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 function oneLine(value: string): string {
   return value.replace(/\s+/gu, " ").trim();
 }
 
-function invalid(): never {
-  throw new SubthreadToolError("INPUT_INVALID");
-}
-
-function only(args: Readonly<Record<string, unknown>>, names: readonly string[]): void {
-  if (Object.keys(args).some((name) => !names.includes(name))) invalid();
-}
-
-function textArgument(value: unknown, limit: number): string {
-  if (typeof value !== "string") invalid();
+function textArgument(value: unknown, limit: number, field: string): string {
+  if (typeof value !== "string") throw unfitArgument(field, value);
   const trimmed = value.trim();
-  if (trimmed.length === 0 || [...trimmed].length > limit) invalid();
+  if (trimmed.length === 0 || [...trimmed].length > limit) throw unfitArgument(field, value);
   return trimmed;
 }
 
-function optionalText(value: unknown, limit: number): string | undefined {
-  return value === undefined ? undefined : textArgument(value, limit);
+function optionalText(value: unknown, limit: number, field: string): string | undefined {
+  return value === undefined ? undefined : textArgument(value, limit, field);
 }
 
 function titleArgument(value: unknown): string {
-  const title = oneLine(textArgument(value, TITLE_LIMIT * 4));
-  if ([...title].length > TITLE_LIMIT) invalid();
+  const title = oneLine(textArgument(value, TITLE_LIMIT * 4, "title"));
+  if ([...title].length > TITLE_LIMIT) throw wrongArgument("title", "not_allowed_value");
   return title;
 }
 
 function expiresArgument(value: unknown, now: string): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
-  if (typeof value !== "string" || !OFFSET_TIME.test(value)) invalid();
+  if (typeof value !== "string" || !OFFSET_TIME.test(value))
+    throw unfitArgument("expires_at", value);
   const at = Date.parse(value);
-  if (!Number.isFinite(at) || at <= Date.parse(now)) invalid();
+  if (!Number.isFinite(at) || at <= Date.parse(now))
+    throw wrongArgument("expires_at", "not_allowed_value");
   return new Date(at).toISOString();
 }
 
@@ -217,7 +221,7 @@ export class ProductionConditionTasks {
     if (tool === "condition_task_create") return this.#create(invocation, main, args);
     if (tool === "condition_task_update") return this.#update(invocation, main, args);
     if (tool === "condition_task_cancel") return this.#stop(main, args);
-    return invalid();
+    throw new SubthreadToolError("NOT_HERE");
   }
 
   async board(main: string, wokenByEvent: boolean): Promise<string | undefined> {
@@ -393,7 +397,7 @@ export class ProductionConditionTasks {
     main: string,
     args: Readonly<Record<string, unknown>>,
   ): Promise<{ readonly value: unknown }> {
-    only(args, [
+    onlyArguments(args, [
       "condition",
       "action",
       "repeat",
@@ -403,13 +407,13 @@ export class ProductionConditionTasks {
       "created_by",
       "owner_messages",
     ]);
-    const condition = textArgument(args["condition"], TEXT_LIMIT);
-    const action = textArgument(args["action"], TEXT_LIMIT);
+    const condition = textArgument(args["condition"], TEXT_LIMIT, "condition");
+    const action = textArgument(args["action"], TEXT_LIMIT, "action");
     const repeat = args["repeat"];
-    if (repeat !== "once" && repeat !== "every") invalid();
+    if (repeat !== "once" && repeat !== "every") throw unfitArgument("repeat", repeat);
     const title = titleArgument(args["title"]);
     const createdBy = args["created_by"];
-    if (!CREATORS.includes(createdBy as Creator)) invalid();
+    if (!CREATORS.includes(createdBy as Creator)) throw unfitArgument("created_by", createdBy);
     const ids = args["owner_messages"] ?? [];
     if (
       !Array.isArray(ids) ||
@@ -417,7 +421,7 @@ export class ProductionConditionTasks {
       !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256) ||
       new Set(ids).size !== ids.length
     )
-      invalid();
+      throw wrongArgument("owner_messages", "not_allowed_value");
     const minutes = args["check_every_minutes"];
     if (
       minutes !== undefined &&
@@ -425,7 +429,7 @@ export class ProductionConditionTasks {
         (minutes as number) < MIN_MINUTES ||
         (minutes as number) > MAX_MINUTES)
     )
-      invalid();
+      throw wrongArgument("check_every_minutes", "not_allowed_value");
     const now = this.#deps.clock.now();
     const expiresAt = expiresArgument(args["expires_at"], now) ?? null;
     const key = digest([invocation.runId, invocation.toolCallId]);
@@ -476,24 +480,22 @@ export class ProductionConditionTasks {
     main: string,
     args: Readonly<Record<string, unknown>>,
   ): Promise<{ readonly value: unknown }> {
-    only(args, ["task", "met_note", "title", "condition", "action", "expires_at"]);
+    onlyArguments(args, ["task", "met_note", "title", "condition", "action", "expires_at"]);
     const task = await this.#own(args["task"], main);
-    const note = optionalText(args["met_note"], NOTE_LIMIT);
+    const note = optionalText(args["met_note"], NOTE_LIMIT, "met_note");
     const title = args["title"] === undefined ? undefined : titleArgument(args["title"]);
-    const condition = optionalText(args["condition"], TEXT_LIMIT);
-    const action = optionalText(args["action"], TEXT_LIMIT);
+    const condition = optionalText(args["condition"], TEXT_LIMIT, "condition");
+    const action = optionalText(args["action"], TEXT_LIMIT, "action");
     const now = this.#deps.clock.now();
     const expiresAt = expiresArgument(args["expires_at"], now);
-    if (
-      note === undefined &&
-      title === undefined &&
-      condition === undefined &&
-      action === undefined &&
-      expiresAt === undefined
-    )
-      invalid();
+    if (CHANGES.every((field) => args[field] === undefined))
+      throw new ActionArgumentsError(missingArguments(args, CHANGES));
     if (task.status !== "waiting") throw new SubthreadToolError("TASK_CHANGED");
-    if (task.timerId !== null && (condition !== undefined || action !== undefined)) invalid();
+    if (task.timerId !== null)
+      onlyArguments(
+        args,
+        Object.keys(args).filter((field) => !CHECKED_BY_TIMER.includes(field)),
+      );
     const change = digest([invocation.runId, invocation.toolCallId]);
     const conditionRef = condition === undefined ? undefined : `condition-text:${change}`;
     const actionRef = action === undefined ? undefined : `condition-action:${change}`;
@@ -532,9 +534,9 @@ export class ProductionConditionTasks {
     main: string,
     args: Readonly<Record<string, unknown>>,
   ): Promise<{ readonly value: unknown }> {
-    only(args, ["task", "reason"]);
+    onlyArguments(args, ["task", "reason"]);
     const task = await this.#own(args["task"], main);
-    textArgument(args["reason"], NOTE_LIMIT);
+    textArgument(args["reason"], NOTE_LIMIT, "reason");
     if (task.status !== "waiting") return { value: this.#result(task) };
     const stopped = await this.#end(task, "stopped");
     if (!stopped) throw new SubthreadToolError("TASK_CHANGED");
@@ -572,7 +574,7 @@ export class ProductionConditionTasks {
   }
 
   async #own(value: unknown, main: string): Promise<ConditionTaskRecord> {
-    if (typeof value !== "string" || !ID_PATTERN.test(value)) invalid();
+    if (typeof value !== "string" || !ID_PATTERN.test(value)) throw unfitArgument("task", value);
     const task = await this.#read(value);
     if (!task || task.threadId !== main) throw new SubthreadToolError("UNKNOWN_TASK");
     return task;

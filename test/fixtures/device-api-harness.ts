@@ -70,6 +70,7 @@ import {
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
+  type DevicePasswordsPort,
   DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -127,6 +128,7 @@ import type {
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
+import { passwordLines } from "../../apps/agent-service/src/production-password-lines.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
@@ -291,6 +293,7 @@ export async function harness(
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly openWithPassword?: DevicePasswordsPort["open"];
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
@@ -731,7 +734,6 @@ export async function harness(
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
   const pairedDevices = new PairedDeviceService({
     store: repository.pairedDevices(),
-    sessions,
     configuration: () => configuration.current,
     ownerActive: async (scope) =>
       ownerActive.current && scope.ownerId === ownerId && scope.agentId === agentId,
@@ -849,6 +851,25 @@ export async function harness(
       perception,
       vault: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
+      passwords: (scope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId
+          ? {
+              ...passwordLines({
+                ownerId,
+                agentId,
+                threads: {
+                  threadVisible: execution.threadVisible.bind(execution),
+                  listRuns: threads.listRuns.bind(threads),
+                },
+                commands,
+                payloads: repository.payloadStore(ownerId, agentId),
+                protector,
+                locale: async () => "zh-CN",
+                now: () => clock.now(),
+              }),
+              open: options.openWithPassword ?? (async () => "gone" as const),
+            }
+          : undefined,
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({
