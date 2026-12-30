@@ -1,6 +1,6 @@
 import { modelRefString as gatewayModelRef } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it } from "vitest";
-import { expandConfigurationWithMagpieModels } from "../src/production-magpie-models.js";
+import { expandConfigurationWithConnectedModels } from "../src/production-model-connections.js";
 
 const entry = (id: string) => ({
   context_window: 200_000,
@@ -56,7 +56,7 @@ describe("[I-73] every model the list offers can be sent", () => {
 
   it("accepts the reference of every offered model in the client contract", async () => {
     const diagnostics: Record<string, string | number>[] = [];
-    const expansion = await expandConfigurationWithMagpieModels(configuration, {
+    const expansion = await expandConfigurationWithConnectedModels(configuration, {
       resolveSecret: async () => "key",
       fetch: listed(ids),
       onDiagnostic: (event) => diagnostics.push(event),
@@ -75,7 +75,7 @@ describe("[I-73] every model the list offers can be sent", () => {
 
   it("never offers a model whose reference the send check would refuse", async () => {
     const diagnostics: Record<string, string | number>[] = [];
-    const expansion = await expandConfigurationWithMagpieModels(configuration, {
+    const expansion = await expandConfigurationWithConnectedModels(configuration, {
       resolveSecret: async () => "key",
       fetch: listed(["opencode-go/ok", "bad id with space", "中文/模型", `x/${"y".repeat(130)}`]),
       onDiagnostic: (event) => diagnostics.push(event),

@@ -34,6 +34,13 @@ export { createPiOperationsFromGovernedHostPort } from "./governed-host-operatio
 export { historyKeptSince } from "./history-kept-since.js";
 export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export {
+  type GatewayModelEntry,
+  isRouteGroup,
+  type ModelGateway,
+  modelGateway,
+  picksItsOwnModel,
+} from "./model-gateway.js";
+export {
   fitPiResultOutput,
   type PiResultOutputFitter,
   truncationMetadata,

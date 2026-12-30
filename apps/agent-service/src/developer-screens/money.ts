@@ -1,6 +1,6 @@
 import type { DeveloperSpendFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
-import { isRouteGroup } from "../production-magpie-models.js";
+import { isRouteGroup } from "@himawari-agent/runtime-pi";
 import {
   daysInMonth,
   keepaliveSpend,

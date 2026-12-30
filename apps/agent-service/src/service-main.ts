@@ -154,7 +154,7 @@ import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
 import {
-  magpiePlanUsage,
+  connectedPlanUsage,
   type PlanLimit,
   PlanUsageBrake,
   pickWhilePlanLasts,
@@ -223,13 +223,6 @@ import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { MacChromeCards, macChromeWaits } from "./production-mac-chrome-cards.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
-import {
-  expandConfigurationWithMagpieModels,
-  type MagpieModelExpansion,
-  type ModelListPrice,
-  priceTiers,
-  readMagpieQuotas,
-} from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailRead } from "./production-mail-read.js";
 import { ProductionMailSend } from "./production-mail-send.js";
@@ -287,6 +280,13 @@ import {
   type ProductionGenerationDescriptor,
   resolveConfiguredModelDescriptorSet,
 } from "./production-model-composition.js";
+import {
+  type ConnectedModelExpansion,
+  expandConfigurationWithConnectedModels,
+  type ModelListPrice,
+  priceTiers,
+  readPlanUsage,
+} from "./production-model-connections.js";
 import {
   createProductionModelEgress,
   flushSensitiveInterceptions,
@@ -769,7 +769,7 @@ export type TenantListenTarget =
 export interface StartTenantRuntimeInput {
   readonly tenantId: string;
   readonly configuration: ProductConfiguration;
-  readonly magpieModels: Awaited<ReturnType<typeof expandConfigurationWithMagpieModels>>;
+  readonly connectedModels: Awaited<ReturnType<typeof expandConfigurationWithConnectedModels>>;
   readonly sources: ReturnType<typeof hostModelSources>;
   readonly output: NodeJS.WritableStream;
   readonly errorOutput: NodeJS.WritableStream;
@@ -803,7 +803,7 @@ export async function runAgentService(
     const args = parseServiceArguments(arguments_);
     const loadedConfiguration = await new JsonFileConfigurationPort(args.configurationPath).load();
     const sources = dependencies.secretSources ?? hostModelSources(loadedConfiguration);
-    const magpieModels = await expandConfigurationWithMagpieModels(loadedConfiguration, {
+    const connectedModels = await expandConfigurationWithConnectedModels(loadedConfiguration, {
       resolveSecret: (secretRef, secretVersion) =>
         sources.provider.resolve(secretRef, secretVersion),
       onDiagnostic: (event) =>
@@ -813,9 +813,9 @@ export async function runAgentService(
         }),
     });
     const started = await startTenantRuntime({
-      tenantId: magpieModels.configuration.ownerId,
-      configuration: magpieModels.configuration,
-      magpieModels,
+      tenantId: connectedModels.configuration.ownerId,
+      configuration: connectedModels.configuration,
+      connectedModels,
       sources,
       output,
       errorOutput,
@@ -865,7 +865,7 @@ type ModelCatalogEntry = ReturnType<typeof getPiModelPresentation> & {
 async function modelCatalogFor(
   models: PiModelBindingPort,
   generation: readonly ProductionGenerationDescriptor[],
-  expansion: MagpieModelExpansion,
+  expansion: ConnectedModelExpansion,
 ): Promise<ModelCatalogEntry[]> {
   const tiers = priceTiers(expansion.prices);
   return Promise.all(
@@ -891,7 +891,7 @@ export async function startTenantRuntime(
   let generationDescriptors: readonly ProductionGenerationDescriptor[] = [];
   let modelComposition: ProductionConfiguredModelComposition | undefined;
   const modelCatalog = new ProductionModelCatalog({
-    initial: { ...input.magpieModels, configuration: input.configuration },
+    initial: { ...input.connectedModels, configuration: input.configuration },
     apply: async (next) => {
       const composition = modelComposition;
       if (composition === undefined) return;
@@ -1540,6 +1540,8 @@ export async function startTenantRuntime(
       return claimFromRunExecutionLease(lease);
     };
     const availability = new ModelAvailability({
+      connection:
+        configuration.modelDescriptors.find(({ role }) => role === "primary")?.provider ?? "",
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
       store: activeRepository.modelAvailability(),
       catalog: () =>
@@ -1644,7 +1646,7 @@ export async function startTenantRuntime(
     };
     const modelAllowance = new ModelAllowance({
       quotas: () =>
-        readMagpieQuotas(configuration, {
+        readPlanUsage(configuration, {
           kept: true,
           resolveSecret: (secretRef, secretVersion) =>
             sources.provider.resolve(secretRef, secretVersion),
@@ -1924,7 +1926,7 @@ export async function startTenantRuntime(
       const brakeFor = (event: string, limit: PlanLimit) => {
         const brake = new PlanUsageBrake({
           limit,
-          read: magpiePlanUsage({
+          read: connectedPlanUsage({
             configuration,
             provider: limit.provider,
             resolveSecret: (secretRef, secretVersion) =>
@@ -4608,7 +4610,10 @@ export async function startTenantRuntime(
                   code,
                 }),
               onModelResponse: (request, response) => {
-                modelAllowance.answered(response);
+                modelAllowance.answered({
+                  provider:
+                    response.provider ?? modelCatalog.current.owners.get(response.modelRef) ?? null,
+                });
                 reportModelResponse(request, response);
               },
               now: () => clock.now(),

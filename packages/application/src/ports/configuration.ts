@@ -19,6 +19,10 @@ export interface ModelCostDescriptor {
   readonly cacheWrite: number;
 }
 
+export const MODEL_GATEWAYS = ["magpie", "opencode-go", "openai-compatible"] as const;
+export type ModelGatewayKind = (typeof MODEL_GATEWAYS)[number];
+export const DEFAULT_MODEL_GATEWAY: ModelGatewayKind = "magpie";
+
 interface ConfiguredModelDescriptorBase {
   readonly ref: string;
   readonly provider: string;
@@ -47,6 +51,7 @@ export interface ConfiguredCompletionsGenerationModelDescriptor
   readonly contextWindow: number;
   readonly maxTokens: number;
   readonly baseUrl?: string;
+  readonly gateway?: ModelGatewayKind;
 }
 
 export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescriptorBase {
@@ -550,9 +555,11 @@ export interface AutomaticReviewConfiguration {
 export const SPEECH_ADAPTERS = ["dashscope-qwen-tts"] as const;
 export type SpeechAdapter = (typeof SPEECH_ADAPTERS)[number];
 
-export interface SpeechConfiguration {
+export type SpeechConfiguration = SpeechVoice &
+  ({ readonly magpieModelRef: string } | { readonly baseUrl: string; readonly secretRef: string });
+
+export interface SpeechVoice {
   readonly adapter: SpeechAdapter;
-  readonly magpieModelRef: string;
   readonly provider: string;
   readonly model: string;
   readonly voice: string;

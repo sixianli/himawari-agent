@@ -254,14 +254,13 @@ function piGenerationDescriptor(
   configuration: ProductConfiguration,
   descriptor: ConfiguredCompletionsGenerationModelDescriptor,
 ): ConfiguredPiModelDescriptor {
-  const provider = descriptor.provider;
-  if (provider !== "magpie") throw new Error("MODEL_PI_PROVIDER_UNSUPPORTED");
   const secretRequirement = resolveConfiguredSecretRequirement(configuration, descriptor.secretRef);
   if (secretRequirement === null) throw new Error("MODEL_PI_SECRET_REQUIRED");
   if (descriptor.baseUrl === undefined) throw new Error("MODEL_PI_BASE_URL_REQUIRED");
   return Object.freeze({
     ref: descriptor.ref,
-    provider,
+    provider: descriptor.provider,
+    ...(descriptor.gateway === undefined ? {} : { gateway: descriptor.gateway }),
     model: descriptor.model,
     version: descriptor.version,
     routingClass: descriptor.role,
