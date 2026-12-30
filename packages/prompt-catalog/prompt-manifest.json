@@ -5043,5 +5043,35 @@
     "sha256": "72e306a7e6176d51239a4fc5b11120d983ad1c84a99cf17c0878f663c904d16f",
     "changedIn": "ADR 0401",
     "reason": "换成套餐里的 DeepSeek 看图后，糊图上会先说看不清、又说是一页纸：先看清不清楚，糊得认不出就直说，连纸、盒子、布这样的大类也要看清轮廓才说"
+  },
+  "acceptance.user-words": {
+    "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
+    "changedIn": "ADR 0414",
+    "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
+  },
+  "projects.next.final-check": {
+    "sha256": "f15bcfa957de1406c896af86c7cae1de97ff5b6d21ddd55e3961fee819cb9524",
+    "changedIn": "ADR 0414",
+    "reason": "同上，要总验的项目的下一步"
+  },
+  "projects.next.say-done": {
+    "sha256": "6222b2f346bbb7e06cde8c593ff2f085ec3a219d82d67e324c3aed94be4fa16d",
+    "changedIn": "ADR 0414",
+    "reason": "同上，不用总验的项目的下一步"
+  },
+  "projects.requirement.after-refusal": {
+    "sha256": "30248ab0d1749a4c9505d95e5c96df97a06d503380ccc79cc1433156a673911a",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条：拒绝一次以后接着用还对；考试里拒绝以后紧接着的下一个请求会出错，几道验收都没试到"
+  },
+  "projects.requirement.user-words": {
+    "sha256": "f83c4eb4ec69d203d3f2ed62d414496825b9ebc63033826c5f064de56e253ddf",
+    "changedIn": "ADR 0414",
+    "reason": "每次验收和总验都固定有一条对着用户原话和他点名的规格原文核"
+  },
+  "projects.result.all-in-main": {
+    "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
+    "changedIn": "ADR 0414",
+    "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
   }
 }
