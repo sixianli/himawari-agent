@@ -45,6 +45,7 @@
 "abilities.choice.never" = "Never";
 "abilities.until" = "No need to ask until %@";
 "abilities.outsideNote" = "After reading a web page or email, changes still ask you first.";
+"abilities.notRead" = "Couldn't load what Himawari can do here.";
 "permission.status.authorized" = "Allowed";
 "permission.status.notDetermined" = "Not asked yet";
 "permission.status.denied" = "Not allowed";
@@ -57,7 +58,6 @@
 "permission.openSettings" = "Open Settings";
 "common.close" = "Close";
 "result.withReason" = "%@. %@";
-"actions.cannotUndo" = "This can't be undone any more";
 "result.undo" = "Undo";
 "result.undone" = "Undone";
 "result.undo.failed" = "Couldn't undo";

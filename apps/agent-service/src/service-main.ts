@@ -391,6 +391,7 @@ import {
   ServiceSpeedBook,
   SLOW_REQUEST_MILLISECONDS,
 } from "./service-speed.js";
+import { sampleStuckWrite } from "./stuck-write-sample.js";
 import { thoughtTeller } from "./thought-teller.js";
 import {
   OFFLINE_CODING_NETWORK,
@@ -1255,6 +1256,15 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
+      onStuckWrite: (write) =>
+        void sampleStuckWrite().then((machine) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.write_stuck",
+            ...write,
+            ...machine,
+          }),
+        ),
       onOperation: (timed) => {
         const { operation, queueWaitMs, runMs } = timed;
         speed.database(timed);

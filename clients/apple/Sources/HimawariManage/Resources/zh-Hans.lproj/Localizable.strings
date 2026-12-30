@@ -45,6 +45,7 @@
 "abilities.choice.never" = "不许";
 "abilities.until" = "%@ 之前不用再问";
 "abilities.outsideNote" = "读过网页或邮件后，改动照样先问你。";
+"abilities.notRead" = "没读到这里能做的事。";
 "permission.status.authorized" = "已允许";
 "permission.status.notDetermined" = "还没问过";
 "permission.status.denied" = "没允许";
@@ -57,7 +58,6 @@
 "permission.openSettings" = "打开设置";
 "common.close" = "关闭";
 "result.withReason" = "%@。%@";
-"actions.cannotUndo" = "已经撤不了了";
 "result.undo" = "撤销";
 "result.undone" = "已撤销";
 "result.undo.failed" = "没撤成";

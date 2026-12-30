@@ -419,18 +419,14 @@ public struct HerPage: View {
     }
 
     private func load() async {
-        async let loaded: Void = loadRoot()
-        await doors.actions?.refresh()
-        await loaded
-    }
-
-    private func loadRoot() async {
         switch root {
-        case .himawari: await workspace.loadHimawari()
+        case .himawari:
+            await workspace.loadHimawari { await doors.actions?.refresh() }
         case .tasks:
             async let work: Void = refreshWork()
+            async let actions: Void? = doors.actions?.refresh()
             await workspace.loadTasks()
-            await work
+            _ = await (work, actions)
         }
     }
 

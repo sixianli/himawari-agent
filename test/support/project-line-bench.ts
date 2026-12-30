@@ -864,6 +864,7 @@ export async function projectLineBench(
       protector,
       clock,
       delivery: new ProductionInboxDelivery({
+        changes: repository.storedChanges(),
         ...common,
         mainThread,
         runs: repository.runLifecycle(ownerId, agentId, fence),
@@ -872,7 +873,7 @@ export async function projectLineBench(
         registry: new InboxRunRegistry(),
         searchTexts: new Map(),
         wakeRuns: () => undefined,
-        pollMs: 20,
+        lookAnywayMs: 20,
         subthreads,
         ownerMessages: new ProductionOwnerMessages({
           ...scope,
