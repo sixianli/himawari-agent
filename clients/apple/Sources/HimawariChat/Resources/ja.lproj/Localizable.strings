@@ -9,6 +9,7 @@
 "process.offline" = "つながっていません。つながったら続きを返します";
 "process.waiting" = "同意を待っています";
 "process.expand" = "各ステップを表示";
+"process.didThings" = "%d ステップ実行しました";
 "process.queued" = "順番待ちです。前の用事が一つ終わったら始めます";
 "process.again" = "もう一度：%@";
 "chat.answeredBelow" = "答えは下にあります";
@@ -387,6 +388,13 @@
 "chat.fileNote.undoneLine" = "%@ · 取り消し済み";
 "chat.fileNote.list" = "変更したファイル";
 "chat.fileNote.undone" = "取り消し済み";
+"chat.file.saveTo" = "保存先を選ぶ…";
+"chat.file.version" = "第 %d 版";
+"chat.file.saveFailed" = "保存できませんでした。別の場所でもう一度";
+"background.toolbar" = "バックグラウンド %d";
+"attach.menu.files" = "ファイル…";
+"attach.menu.photos" = "写真…";
+"attach.drop" = "ここにドロップして追加";
 "voice.start" = "Himawari と話す";
 "voice.back" = "会話に戻る";
 "voice.type" = "文字を入力";

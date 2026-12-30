@@ -16,7 +16,7 @@ import {
   traceError,
 } from "./kernel-evidence.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
-import { shardFiles } from "./test-shards.mjs";
+import { filesNeedingThePackage, packagingShare, shardFiles } from "./test-shards.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import {
   forkExits,
@@ -50,7 +50,8 @@ export async function runTests({
   validateVitestProjects(policy, config.default);
   if (!selection?.length || selection.some((id) => !check.projects.includes(id)))
     throw new Error("CI_TEST_PROJECT_SELECTION_INVALID");
-  if (selection.includes("integration") && !artifact) throw new Error("CI_ARTIFACT_REQUIRED");
+  if (selection.includes("integration") && packagingShare(shard) && !artifact)
+    throw new Error("CI_ARTIFACT_REQUIRED");
   const verified = artifact && (await verifyArtifact({ archive: artifact, root, context }));
   const archive = artifact && path.join(destination, path.basename(artifact));
   if (artifact) {
@@ -95,7 +96,9 @@ export async function runTests({
           !expected.exclude.some((glob) => path.matchesGlob(filename, glob)),
       )
       .sort();
-    const split = shard ? shardFiles(candidates, shard, durations) : undefined;
+    const split = shard
+      ? shardFiles(candidates, shard, durations, filesNeedingThePackage(root, candidates))
+      : undefined;
     if (split)
       process.stdout.write(
         `${split.mode === "fallback" ? "CI_TEST_SHARD_FALLBACK" : "CI_TEST_SHARD_MEASURED"} ${id} share=${shard.index}/${shard.count} files=${split.files.length}/${candidates.length}\n`,
@@ -145,6 +148,7 @@ export async function runTests({
             HIMAWARI_TEST_ARTIFACT: archive,
             HIMAWARI_TEST_CONTEXT: contextPath,
           }),
+          ...(!packagingShare(shard) && { HIMAWARI_TEST_PACKAGE_ELSEWHERE: "1" }),
           HIMAWARI_VITEST_EXIT_TRACE: exits,
         },
       },

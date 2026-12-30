@@ -325,6 +325,14 @@ public struct Icon: View {
     private var textStyle: Font.TextStyle { words?.textStyle ?? .body }
 }
 
+#if os(macOS)
+extension Icon {
+    public static func forTab(_ name: IconName) -> Image {
+        name.drawnFromTabler ? Image(name.rawValue, bundle: .module).renderingMode(.template) : Image(systemName: name.symbol)
+    }
+}
+#endif
+
 public struct RowChevron: View {
     public init() {}
 

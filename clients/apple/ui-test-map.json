@@ -5,6 +5,25 @@
       "reason": "无障碍审计只把每个场景打开一遍查无障碍问题，不点、不滑、不验证功能"
     }
   ],
+  "beforeMerge": [
+    {
+      "why": "I-261130-t6s2：聊天顶上的整条遮挡回来过四次。第六次是只改 App 代码、没改测试的 PR 带回来的，合并前没跑到这几条，要在真模拟器上叠好各层才看得出来",
+      "changed": [
+        "clients/apple/Sources/HimawariChat/BackgroundWorkView.swift",
+        "clients/apple/Sources/HimawariChat/ChatPuck.swift",
+        "clients/apple/Sources/HimawariChat/ChatTranscript.swift",
+        "clients/apple/Sources/HimawariChat/ChatView.swift",
+        "clients/apple/Sources/HimawariChat/ConnectionCapsule.swift",
+        "clients/apple/Sources/HimawariChat/TasksButton.swift",
+        "clients/apple/Sources/HimawariChat/TranscriptCollection.swift",
+        "clients/apple/Sources/HimawariDesign/Components.swift"
+      ],
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari",
+        "HimawariUITests/ChatComposerTests/testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari"
+      ]
+    }
+  ],
   "features": [
     {
       "feature": "同意卡、同意详情页：两个回答按钮在最大字号下上下排",
@@ -1201,6 +1220,14 @@
         "HimawariUITests/BackgroundWorkTests/testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage",
         "HimawariUITests/BackgroundWorkTests/testWhatAJobIsDoingIsReadableAtTheLargestTextSize",
         "HimawariUITests/BackgroundWorkTests/testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot"
+      ]
+    },
+    {
+      "feature": "聊天顶上有“后台在办”小条时往上翻",
+      "scenes": ["next-8-background-reading-back"],
+      "checks": "停在五个位置，小条左右两边 3 点内都没有字；小条旁边、Himawari 形象旁边照常看得到消息文字",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari"
       ]
     },
     {

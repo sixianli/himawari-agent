@@ -81,9 +81,11 @@ jobs:
           [ -n "$image" ] && [ -n "$project_image" ] || { echo "::error::电脑镜像没建出来"; exit 1; }
           echo "HIMAWARI_EVAL_COMPUTER_IMAGE=${image}" >> "$GITHUB_ENV"
           echo "HIMAWARI_EVAL_PROJECT_IMAGE=${project_image}" >> "$GITHUB_ENV"
-      - name: 起每人一台电脑的服务，评测里的文件工具都在电脑里跑
+      - name: 起每人一台电脑的服务；以前考试留下的 PR 和提交，在电脑里都看不到
         run: |
-          sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$HIMAWARI_EVAL_PROJECT_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
+          past="$RUNNER_TEMP/past-exams.json"
+          echo "EVAL_PAST_EXAMS_FILE=${past}" >> "$GITHUB_ENV"
+          sudo EVAL_PAST_EXAMS_FILE="$past" bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$HIMAWARI_EVAL_PROJECT_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
           echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
           echo "HIMAWARI_EVAL_PROJECT_MODELS_SOCKET=${RUNNER_TEMP}/computers/models/project-models.sock" >> "$GITHUB_ENV"
       - name: 写项目用的 GitHub 私钥只进这个转接程序，产品拿到的是临时钥匙，只够碰测试仓库
@@ -105,7 +107,6 @@ jobs:
         if: ${{ inputs.cap_usd != '0' }}
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_QUOTA_AGREED_UNTIL: "2027-01-05T15:00:00Z"
         run: node scripts/evals/leave-quota-for-production.mjs
       - name: 真模型在测试仓库里走完整一遍，模型走 OpenCode Go 套餐；成绩不够不算运行失败，考场坏了才算
         env:

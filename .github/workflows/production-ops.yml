@@ -38,6 +38,7 @@ on:
           magpie-update 不填 payload 只看生产机上的 Magpie（模型网关）是哪一版、能退回哪一版、每天自动升级开没开；填 now 就换成最新版：用 Magpie 自带的升级下载并核对官方签名，用真实配置的副本试跑，换程序、重启，聊天和判断的模型各问一句，答不上来就自动换回旧版；填 back 就退回上一版；填 auto-on 或 auto-off 开关每天的自动升级；有回答正在写时等它写完；
           judge-check 把生产配置里每个做判断的模型各问一句“晴天天空是不是蓝的”，打印答没答上来和毫秒数，有一个答不上来就报红；再用编的、和挑旧对话一样大的题连问三遍、歇 100 秒再问一遍，打印每遍多少毫秒、答了几段，只量不报红；
           judge-install 在生产的 Magpie 里加上只做判断的供应商 jev（照 main 的生产配置加模型，用 opencode-go 已有的钥匙，钥匙不打印也不进命令行），已经有就不动，加完照样各问一句；
+          connection-trial 不经 Magpie 真的直连一次 OpenCode Go：用正在跑的版本和换了地址、钥匙的生产配置，列一次型号、聊一句、判断一次、读一次用量，再用现在的配置同样问一遍；钥匙从 Magpie 里取，用完就删，不打印，正在跑的服务不动；
           eval-chats 用正在服务的版本只读导出全部对话（密码类内容扣留不导出），只用 scripts/operations/eval-export.pub.pem 加密后打印，明文只有条数；
           run-trace 用正在服务的版本只读导出 at 起 3 小时内（最多 40 轮）每一轮的收件箱来源、过程记录（工具调用、工具结果、模型的话）、全部消息（含用户看不到的内部消息）、工具用量和写过的文件，密码类内容扣留，只用 scripts/operations/eval-export.pub.pem 加密后打印，明文只有条数，at 必填；
           run-timeline 只读列出最近 24 小时最新 3 轮的时间线：每类过程事件的条数和起止毫秒、每次模型调用的 token 数和时间、用了哪些能力、沙箱何时开工、开了几个子任务，不含任何对话内容；
@@ -101,6 +102,7 @@ on:
           - magpie-update
           - judge-check
           - judge-install
+          - connection-trial
           - eval-chats
           - run-trace
           - run-timeline
