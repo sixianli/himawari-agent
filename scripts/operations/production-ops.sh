@@ -3454,6 +3454,7 @@ console.log(`OPS_ACTIONS_COLUMNS ${JSON.stringify(Array.isArray(columns) ? colum
 const indexes = all("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = 'action_ledger' ORDER BY name");
 console.log(`OPS_ACTIONS_INDEXES ${JSON.stringify(Array.isArray(indexes) ? indexes.map((row) => row.name) : indexes)}`);
 console.log(`OPS_ACTIONS_GROUPS ${JSON.stringify(all("SELECT capability_ref, undo, state, basis, error_code, undo_of IS NOT NULL AS is_undo, hold_until IS NOT NULL AS held, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2, 3, 4, 5, 6, 7"))}`);
+console.log(`OPS_CARDS_GROUPS ${JSON.stringify(all("SELECT json_extract(a.record_json, '$.intentSnapshot.capabilityRef') AS capability_ref, (SELECT group_concat(json_extract(t.value, '$.type')) FROM json_each(a.record_json, '$.intentSnapshot.targets') t) AS target_types, a.status, json_extract(a.record_json, '$.answerGoesTo') AS answer_goes_to, r.status AS run_status, count(*) AS n, max(a.requested_at) AS last_at, max(a.decided_at) AS last_decided_at FROM approval_requests a LEFT JOIN runs r ON r.id = a.run_id WHERE a.status = 'pending' OR a.decided_at >= ? GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5", new Date(Date.now() - 2 * 86400 * 1000).toISOString()))}`);
 JS
   ) 2>&1 | cut -c1-12000
 }
