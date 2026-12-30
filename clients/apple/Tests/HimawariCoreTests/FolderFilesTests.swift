@@ -321,12 +321,12 @@ struct FolderChangeTests {
         #expect(matched(try run(desk, "files.save", ["folderId": .string("docs"), "name": .string("表.txt"), "replace": .bool(true)], giving: "新")))
         let store = desk.base.appendingPathComponent("store")
         #expect(FileManager.default.fileExists(atPath: FileChangeBook.location(under: store).path))
-        try desk.files.forgetEverything()
+        #expect(KeptOnDevice.empty([desk.base.appendingPathComponent("store")]))
         #expect(try desk.files.book.read() == ChosenFolders())
         #expect(!FileCatalog.exists(at: FileCatalog.location(under: store)))
-        #expect(!FileManager.default.fileExists(atPath: FileChangeBook.location(under: store).path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: FileChangeBook.location(under: store).path).isEmpty)
         #expect(desk.text("表.txt") == "新")
-        try desk.files.forgetEverything()
+        #expect(KeptOnDevice.empty([desk.base.appendingPathComponent("store")]))
     }
 
     @Test("留底过了三十天就清掉，撤不回时说找不到")

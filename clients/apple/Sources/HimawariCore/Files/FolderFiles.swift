@@ -281,12 +281,6 @@ public struct FolderFiles: Sendable {
         try FileCatalog.existing(at: catalog)?.forgetFolders(except: left.folders.map(\.id))
     }
 
-    public func forgetEverything() throws {
-        FileCatalog.remove(at: catalog)
-        try changes.removeAll()
-        try book.update { $0 = ChosenFolders() }
-    }
-
     public func setCanChange(_ canChange: Bool, folderId: String) throws {
         try book.update { chosen in
             guard let index = chosen.folders.firstIndex(where: { $0.id == folderId }) else { return }

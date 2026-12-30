@@ -5,6 +5,7 @@ import HimawariActions
 import HimawariDesign
 #if os(iOS)
 import HimawariFiles
+import HimawariListen
 #endif
 import HimawariListenUI
 import HimawariManage
@@ -220,9 +221,12 @@ public final class AppModel {
         guard let erased else { return }
         try? VaultKeychainMasterKeyStore(accessGroup: vault.keychainGroup).removeKeys(createdBefore: erased)
         try? vault.handoverStore().removeAll()
+        KeptOnDevice.empty(KeptOnDevice.folders())
         #if os(iOS)
-        try? PhoneFiles.shared?.forgetEverything()
+        KeptOnDevice.empty([ListenEvalRecorder.defaultFolder()])
         #endif
+        URLCache.shared.removeAllCachedResponses()
+        Task { await PhoneWebsites.forget() }
     }
 
     public func accountClosed(eraseAt: String) {

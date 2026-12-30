@@ -70,13 +70,6 @@ public final class FileChangeBook: @unchecked Sendable {
         }
     }
 
-    func removeAll() throws {
-        try lock.withLock {
-            guard FileManager.default.fileExists(atPath: directory.path) else { return }
-            try FileManager.default.removeItem(at: directory)
-        }
-    }
-
     func copy(of id: String) -> URL {
         directory.appendingPathComponent(Hashing.sha256(Data(id.utf8)).base64URLEncodedString())
     }
