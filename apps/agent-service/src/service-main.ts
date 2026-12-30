@@ -5202,6 +5202,7 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         voiceTalk: modelComposition.composition.voiceTalk,
+        voicePictures: modelComposition.composition.voicePictures,
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),

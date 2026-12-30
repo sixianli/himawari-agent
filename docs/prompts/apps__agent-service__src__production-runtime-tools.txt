@@ -206,7 +206,7 @@
 用途：owed_record、owed_update、owed_review_done 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，closest 里有 ability_list 清单上没有的编号，或者 owed_review_done 里有这一轮没真的记下的编号、系统里查不到的编号，要你照原话核的事有没收起、也没在 kept 里交代的，系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+没有记下，error 写了原因：OWED_INPUT_INVALID 是参数不对，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是没有这一栏、要去掉，not_allowed_value 是写的内容不合要求；OWED_ITEM_NOT_FOUND 是编号不存在；OWED_MESSAGE_NOT_OWNERS 是引用的消息不是用户发的；OWED_OWNER_MESSAGE_REQUIRED 是要在 owner_message 引用用户说这话的消息；OWED_REASON_REQUIRED 是要在 note 写原因；OWED_ABILITY_UNKNOWN 是 closest 里有 ability_list 清单上没有的编号；OWED_NOT_RECORDED 是 owed_review_done 里有这一轮没真的记下、或者系统里查不到的编号；OWED_NOT_CHECKED 是要你照原话核的事，有的没收起、也没在 kept 里交代；OWED_NO_REVIEW_OPEN 是系统这一轮没有让你回头看，不用再调用。能改的照着改好，马上再调用一次；不要编造编号，没记成就不要告诉用户已经记下。
 
 == tools.result.recovery-wait.rejected ==
 用途：recovery_wait_create、recovery_wait_cancel 被拒绝时给模型的说明
@@ -218,7 +218,7 @@
 用途：review_schedule、missed_record 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有记下：参数不对，或者引用的消息、记忆不存在，或者时刻不在将来。按工具说明改好再试，不要编造编号。
+没有记下，error 写了原因。参数不对的，problems 里每一条的 field 是哪一栏、problem 是哪里不对：missing 是没填，not_for_this_action 是没有这一栏、要去掉，not_allowed_value 是写的内容不合要求。REVIEW_TIME_NOT_FUTURE 是 at 不在将来，at 要带时区。owner_messages 不对，是没有引用任何依据，或者引用的不是用户在主对话里发的消息；memories 不对，是没有这个编号的记忆。照着改好，马上再调用一次；不要编造编号，没记成就不要说已经记下、已经定好。
 
 == tools.result.tell-owner.invalid ==
 用途：user_notify 的参数没写对时给模型的说明：哪一栏不对、这一轮的事件编号有哪些

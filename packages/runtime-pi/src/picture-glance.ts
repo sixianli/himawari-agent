@@ -76,7 +76,10 @@ export interface PiPictureGlanceOptions {
 
 function askedText({ asked, before, known }: PictureGlanceRequest): string {
   const said = before
-    .flatMap(({ owner, reply }) => [`用户：${owner}`, ...(reply === null ? [] : [`你：${reply}`])])
+    .flatMap(({ owner, reply }) => [
+      ...(owner === null ? [] : [`用户：${owner}`]),
+      ...(reply === null ? [] : [`你：${reply}`]),
+    ])
     .join("\n");
   return renderPrompt(PICTURE_ASKED, {
     before: said === "" ? "" : renderPrompt(PICTURE_BEFORE, { lines: said }),

@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md"
 date: "2026-12-23"
-covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight-decision.ts"
+covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight-decision.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/production-voice-pictures.ts"
 verified_at: "f4f7ac583"
 ---
 
@@ -181,6 +181,8 @@ flowchart LR
 - **一眼能答的，先不定用 DeepSeek，过线不降。** 打开镜头前再考一个别的模型。
 - **要想一想的，先不上。** 问到时照实说答不了；有模型考过了再放出来。
 
+因此，要查、要办的事，暂时也由眼睛把画面上用得到的内容照原样写下来，和你的原话一起交给主对话。这段提示词还没考过，打开镜头前和新的看图模型一起考。
+
 <a id="delivery-order"></a>
 
 ## 先后
@@ -200,15 +202,15 @@ flowchart LR
 | 2 | 没做 | 还差镜头小窗；灵动岛“正在看屏幕”在第 4 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 3 | 没做 | 还差再点一次、说“别看了”、离开 App 和锁屏时停。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 4 | 没做 | 还差手机比前后两张、变了才发，和单独的加密上传；连拍 4 张在第 3 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 5 | 没做 | 三种问题的分法已写好并考过（`packages/application/src/services/voice-sight-decision.ts`）；还差接进通话，和考得过的看图模型：要想一想的先不上，问到时照实说答不了。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 6 | 没做 | 还差看不清就说看不清、并说怎么挪手机。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 5 | 没做 | 三种问题的分法已写好并考过（`packages/application/src/services/voice-sight-decision.ts`）；接进通话的代码已写好（`packages/application/src/services/voice-sight.ts`），生产没填看图模型，所以没打开；还差考得过的看图模型：要想一想的先不上，问到时照实说答不了。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 6 | 没做 | 看不清就直说、并说怎么挪手机，已写进眼睛的提示词；还差考得过的看图模型和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 7 | 没做 | 还差连着几张的判断（套餐里的 Jev 能不能收图还没核实，要重考）、屏幕上的“在盯”和危险提醒。线程“照方案让 Himawari 边看画面边帮我”，第 3 步；排在镜头后面，所以晚三周 | 2027-02-14 |
 | 8 | 没做 | 还差手机认字和眼睛各读一次、对不上就请你拿近。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 9 | 没做 | 还差手机认字、服务器找密码、涂黑了再发。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 10 | 没做 | 还差第一次打开时的那句提醒，和输密码、付款页面不看。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 11 | 没做 | 还差画面只在内存放几秒，和“留下这张”存成照片。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 12 | 没做 | 还差眼睛和主模型的回答写进同一条聊天。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 13 | 没做 | 还差画面里的字只当资料，写着命令也不照做。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 11 | 没做 | 服务器只在内存里放几秒，已有测试查过不落盘（`test/integration/voice-call-sight.test.ts`）；还差“留下这张”存成照片。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 12 | 没做 | 眼睛的回答已写进同一条聊天，只存文字；还差主对话办事途中再看一眼当前画面。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 13 | 没做 | 画面里的字只当资料，已写进看图和主对话的提示词；还差考得过的看图模型。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 14 | 没做 | 还差取画面和涂黑的公用组件：第 2 步做镜头，第 4 步接屏幕，给操作手机那条线用。线程“照方案让 Himawari 边看画面边帮我”；屏幕要等 12-24 录屏试验和 Xcode 27，所以晚四周 | 2027-02-14 |
 | 15 | 没做 | 真照片题集和考试已有（`test/fixtures/live-view-eval/dataset.json`）；还差选出考得过的模型，套餐里考过的都没过，见[换模型后重考](#re-exam)，打开镜头前再考别的。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；排在镜头前面，所以和第 2 步同一天 | 2027-01-31 |
 | 16 | 没做 | 改用套餐额度后自己不用付；还差额度用完时停掉“盯着”并照实说。线程“照方案让 Himawari 边看画面边帮我”，第 1 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |

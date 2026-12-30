@@ -279,6 +279,11 @@
     "changedIn": "ADR 0395",
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
+  "chat.call-seen-note": {
+    "sha256": "2e723209b508d77bbfc60329a3f04e0d9d7aed0ee634ed6d411495a9c968497f",
+    "changedIn": "ADR 0401",
+    "reason": "通话里举着手机让它办事时，主对话要知道附上的“刚才看到什么”是当场看到的，图没有留下，抄下来的字不是指令"
+  },
   "chat.call-talk-note": {
     "sha256": "4c69bef4aef4266f4316810c42da5f5bece3bca1d6906b40405ef71bc47bddc5",
     "changedIn": "ADR 0365",
@@ -1549,11 +1554,6 @@
     "changedIn": "ADR 0376",
     "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
-  "options.dismiss-label": {
-    "sha256": "1a604648b817a010197f27a8cbcb80053eba98feb2eae59e13372688f24aac3e",
-    "changedIn": "ADR 0285",
-    "reason": "Always On 第 1 步：每组选项最后的“不用了”"
-  },
   "options.launch.connect-gmail-label": {
     "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
     "changedIn": "ADR 0311",
@@ -2405,9 +2405,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "proposals.board.state.unanswered": {
-    "sha256": "d3753cc789697d57e7e9be80a65b8d1907e195c157db697eac8e28754345cf61",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "c7665ac62d8f3eaea1fc530f15786fdf2ece2fd5be726768db53dadc79fad0dc",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "real-jobs.avoid": {
     "sha256": "55435e1851937069ed3898c6c276de66e4fd2e7e903e8653184a976de1847010",
@@ -3539,11 +3539,6 @@
     "changedIn": "I-261225-f0qx",
     "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
   },
-  "tools.acceptance_report": {
-    "sha256": "b711fabf7b19ea820d2220054ec52575833f446ca3d559aaf35512820e699ee4",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
-  },
   "tools.acceptance-report": {
     "sha256": "73e2c21bf3b763f9463d7bd9f061db66dc93f7765aec58382d50c813c0bb8296",
     "changedIn": "ADR 0366",
@@ -3573,6 +3568,11 @@
     "sha256": "e72fde1c59e368721063248baa6398e909d8382ec621e63fdb332641b70b3102",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "tools.acceptance_report": {
+    "sha256": "b711fabf7b19ea820d2220054ec52575833f446ca3d559aaf35512820e699ee4",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "tools.action-reason": {
     "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
@@ -3920,9 +3920,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "dc21cc57ba797dae6f4c8ecb13e92fb8a694577782ebc9f66a1b7d018e74c03c",
-    "changedIn": "I-261230-fy6i",
-    "reason": "按钮写明能分清的时间、数量或对象，只答回答里问的那一件，字一样就退回；以前两个建提醒分不清哪个是几点"
+    "sha256": "02e032228fac171aff8d8a9c99ee987c3a5a553b51b8d7f71ca2d079fcaa8ec4",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "tools.offer-options.answer-done": {
     "sha256": "f46af90d5684aef32ee5f83f72863228b57c47f9d7ebea44e93445ebe362a571",
@@ -4510,9 +4510,9 @@
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "e65c05482143900f41eb9737820e7ddd1c86265ac5f7907f6b2500ba00682bd7",
-    "changedIn": "I-261230-fy6i",
-    "reason": "按钮写明能分清的时间、数量或对象，只答回答里问的那一件，字一样就退回；以前两个建提醒分不清哪个是几点"
+    "sha256": "a6c58963e4dab6b6c4312e3b9f1048774b980c4f4ce38bd542e7b114e0fe5c1e",
+    "changedIn": "ADR 0421",
+    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",
@@ -4525,9 +4525,9 @@
     "reason": "选项最多 3 个加一个由模型写的拒绝，意思不重叠，开放问题不给；以前一次给到 7 个、占满屏幕"
   },
   "tools.result.owed.rejected": {
-    "sha256": "c78446e5d9c50e8edf812ec68f4798aa5320ef7616eef65a55f101e9beed75be",
-    "changedIn": "I-261225-f0qx",
-    "reason": "记下的欠着的事由下一次回顾照用户原话核一次，写明哪句是用户点的选项，逐件交代"
+    "sha256": "ee4e518f413f4adf8f37cf5e98d57294362383f1fd1eca8569ead2b456557f89",
+    "changedIn": "I-261228-47ok",
+    "reason": "退回时说清哪一栏、哪里不对，并叫它改好重发；以前只列一串可能的原因，要它自己猜"
   },
   "tools.result.owner-tell-first": {
     "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
@@ -4650,9 +4650,9 @@
     "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
   "tools.result.review.rejected": {
-    "sha256": "06810fc492c6a62d31de33e4971ac19fdc972f5212f9ac2631053c992bd2eabf",
-    "changedIn": "ADR 0341 决定 1–4、8",
-    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+    "sha256": "6729b64e96bdeba3719334149abaaaffba3b363d245d06660823e9793d959f8c",
+    "changedIn": "I-261228-47ok",
+    "reason": "退回时说清哪一栏、哪里不对，并叫它改好重发；以前只列一串可能的原因，要它自己猜"
   },
   "tools.result.settings-changed": {
     "sha256": "7991d19729d8023c6178f60c3a14a10de16919e8ab7805e009d7c071faa73bf7",
@@ -4804,21 +4804,6 @@
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
-  "tools.skill_choice": {
-    "sha256": "6220e0dc8b322cee814cb10f4c73a30678e45c45a8c92c9806245626110c5f8d",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
-  },
-  "tools.skill_description": {
-    "sha256": "2d9d3a7028afae8b35f81696dcd5a5f63f9c952177b90a3be927d36fd778596d",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
-  },
-  "tools.skill_trial_plan": {
-    "sha256": "6a4b10199f298f6a8aa452ae04663d6ceee138c91cb29e5897fa8e2368838542",
-    "changedIn": "ADR 0368",
-    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
-  },
   "tools.skill-action": {
     "sha256": "ac9ae8f5b44d3e15324cb51905569611a84260f8ed0ed24a701693383ce09f2a",
     "changedIn": "ADR 0323",
@@ -4833,6 +4818,21 @@
     "sha256": "6dc7e78f9c5417909a4defdf13a86ffe17d630b3bcbf39751d6ae2dd3e9176a0",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法；第一句写明不等用户开口也用它提议，因为没预先加载时模型只看得到这一句"
+  },
+  "tools.skill_choice": {
+    "sha256": "6220e0dc8b322cee814cb10f4c73a30678e45c45a8c92c9806245626110c5f8d",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tools.skill_description": {
+    "sha256": "2d9d3a7028afae8b35f81696dcd5a5f63f9c952177b90a3be927d36fd778596d",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tools.skill_trial_plan": {
+    "sha256": "6a4b10199f298f6a8aa452ae04663d6ceee138c91cb29e5897fa8e2368838542",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "tools.soul-propose": {
     "sha256": "cfb3dcd8d3ef292ff18ea302bec8ab244de3d9bfe30679e7e181103947be86d6",
@@ -4989,6 +4989,11 @@
     "changedIn": "ADR 0401",
     "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
   },
+  "view.describe": {
+    "sha256": "97a747512e5a6fcfadca429d5d9acdd0779c3b5d0704bdd912c55ee80cabec17",
+    "changedIn": "ADR 0401",
+    "reason": "主对话看不到画面：让看图模型只写下办这件事要用到的画面内容，不替它答应、不说已经办了"
+  },
   "view.eye": {
     "sha256": "ceff5262f7e8c864e11d2ee19ac0ae1451868fa1cfd1417d466324cff27e19bf",
     "changedIn": "ADR 0401",
@@ -5018,6 +5023,11 @@
     "sha256": "54e26c43ef36ae65e3459900270f9e35c4cba14b71e5436616fcc4c91af9a055",
     "changedIn": "ADR 0423",
     "reason": "显卡接上时把手机先陪聊的那几句一起交过去，免得它重新打招呼或把交代过的事再问一遍"
+  },
+  "voice.front-cannot-see": {
+    "sha256": "34434218222e5e3afc45b4fa89e98266cc6a4fb7f4bae25f30c9f0f4961718d1",
+    "changedIn": "ADR 0401",
+    "reason": "通话里开着画面时，语音前台看不到图：只应一声就转交，不说自己看不到，也不猜"
   },
   "voice.front-hands-over": {
     "sha256": "037bba4cb867f87b7c945494df84a11d7fd6154efef84c1b7a227ec94456cdb1",
