@@ -5,6 +5,8 @@ export interface ArgumentProblem {
   readonly problem: ArgumentFault;
 }
 
+export type NamedProblems = readonly [ArgumentProblem, ...ArgumentProblem[]];
+
 export interface ActionFields {
   readonly required: readonly string[];
   readonly optional: readonly string[];
@@ -30,6 +32,20 @@ const blank = (value: unknown) =>
   (typeof value === "string" && value.trim() === "") ||
   (Array.isArray(value) && value.length === 0);
 
+export function unknownArguments(
+  args: Readonly<Record<string, unknown>>,
+  known: readonly string[],
+): readonly ArgumentProblem[] {
+  return Object.keys(args)
+    .filter((field) => !known.includes(field))
+    .map((field) => ({ field, problem: "not_for_this_action" }));
+}
+
+export const wrongField = (field: string, value: unknown): ArgumentProblem => ({
+  field,
+  problem: blank(value) ? "missing" : "not_allowed_value",
+});
+
 export function missingArguments(
   args: Readonly<Record<string, unknown>>,
   fields: readonly string[],
@@ -50,9 +66,7 @@ export function actionArguments<Action extends string>(
   const known = [...required, ...optional];
   const problems: readonly ArgumentProblem[] = [
     ...missingArguments(args, required),
-    ...Object.keys(args)
-      .filter((field) => !known.includes(field))
-      .map((field) => ({ field, problem: "not_for_this_action" as const })),
+    ...unknownArguments(args, known),
   ];
   if (problems.length > 0) throw new ActionArgumentsError(problems);
   return { action: action as Action, args };

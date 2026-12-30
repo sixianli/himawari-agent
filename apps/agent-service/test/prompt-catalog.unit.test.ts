@@ -44,10 +44,8 @@ const PROMPT_MARKERS = [
 const REFUSALS_NOT_NAMING_THE_ARGUMENT: readonly string[] = [
   "tools.result.app-action.invalid",
   "tools.result.device-action.invalid",
-  "tools.result.owed.rejected",
   "tools.result.perception-read.invalid",
   "tools.result.recovery-wait.rejected",
-  "tools.result.review.rejected",
   "tools.result.settings-invalid",
   "tools.result.subthread.rejected",
 ];
