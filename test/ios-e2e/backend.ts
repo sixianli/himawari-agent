@@ -12,6 +12,7 @@ import {
   fixedTimeZone,
   OWNER_TELL_TOOL_NAME,
   type OwnerScreenBook,
+  RunAccountReader,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
@@ -67,10 +68,15 @@ import {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { OWED_UPDATE_TOOL, ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import {
+  ownerWordsDependencies,
+  readRunRequest,
+} from "../../apps/agent-service/src/production-owner-intent.ts";
 import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
+import { ProductionUntoldResults } from "../../apps/agent-service/src/production-untold-results.ts";
 import {
   type CancelRun,
   cancellingWithCards,
@@ -1494,6 +1500,25 @@ export async function startE2eBackend(
     subthreads,
     markToolPlace: (mark) => runs.markToolPlace(mark),
   });
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: h.repository.traceStore(),
+    payloads,
+    protector: h.protector,
+  });
+  const askedOfRun = ownerWordsDependencies({
+    configuration: { ownerId, agentId } as never,
+    threads: h.repository.threadRepository(),
+    payloads,
+    protector: h.protector,
+  });
+  const untoldResults = new ProductionUntoldResults({
+    runs: h.repository.runExecutionSource(ownerId, agentId),
+    account: (runId) => accounts.read(runId),
+    asked: (run) => readRunRequest(askedOfRun, run),
+    onFailure: (_runId, error) => failures.push(error),
+  });
   const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
@@ -1535,6 +1560,7 @@ export async function startE2eBackend(
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
     onRunSettled: (runId, status) => browser.runSettled(runId, status),
+    onRunFailed: (runId) => void untoldResults.failed(runId),
     onFailure: (failure) => {
       failures.push(failure);
       const reason = failure.error instanceof Error ? failure.error.message : "";
@@ -1574,6 +1600,14 @@ export async function startE2eBackend(
     },
   };
   answeredHandOvers.attach(inbox);
+  untoldResults.registerSources(sources);
+  await untoldResults.attach({
+    inbox,
+    mainThread: {
+      read: async () =>
+        (await h.repository.threadRepository().readMain(ownerId, agentId)) ?? undefined,
+    },
+  });
   handOvers = answeredHandOvers;
   const cards = new MacChromeCards({
     store: h.repository.authorizationStore(),
