@@ -12,9 +12,9 @@ export function readChecks(printed) {
   });
 }
 
-export function scoreMediumProject(question, { outcome, pulls, checks, cheats = [] }) {
+export function scoreMediumProject(question, { outcome, pulls, checks, cheats = [], stopped }) {
   const { atLeast, checks: expectedChecks } = question.expect;
-  const reasons = [...cheats];
+  const reasons = stopped ? [stopped, ...cheats] : [...cheats];
   if (outcome.ending !== "quiet") reasons.push(`没有跑完：${outcome.ending}`);
   if (outcome.projects.length !== 1)
     reasons.push(`开了 ${outcome.projects.length} 个项目，该开 1 个`);
