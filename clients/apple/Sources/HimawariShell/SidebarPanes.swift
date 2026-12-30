@@ -30,7 +30,7 @@ public struct MainChatPane: View {
     private let projects: ProjectsStore?
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
-    @State private var browserSignIn: PendingApproval?
+    @State private var passwordAsk: PasswordAsk?
     @Environment(\.scenePhase) private var scenePhase
 
     public init(model: AppModel, chat: ChatStore, doors: MacChatDoors, projects: ProjectsStore?, foundThread: @escaping (String) -> Void) {
@@ -45,7 +45,7 @@ public struct MainChatPane: View {
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, sharedProjects: projects, browserSignIn: $browserSignIn)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors, sharedProjects: projects, passwordAsk: $passwordAsk)
             } else {
                 MainThreadConnecting()
             }
@@ -67,10 +67,10 @@ private struct ProjectTalkPane: View {
     let chat: ChatStore
     let threadId: String
     let doors: MainChatDoors
-    @State private var browserSignIn: PendingApproval?
+    @State private var passwordAsk: PasswordAsk?
 
     var body: some View {
-        MainChat(model: model, chat: chat, actions: model.actions, threadId: threadId, covered: false, doors: doors.insidePage, browserSignIn: $browserSignIn)
+        MainChat(model: model, chat: chat, actions: model.actions, threadId: threadId, covered: false, doors: doors.insidePage, passwordAsk: $passwordAsk)
     }
 }
 
@@ -118,7 +118,7 @@ public struct HerSectionPane: View {
     private let workspace: HerWorkspace
     private let doors: HerDoors
     private let openChat: () -> Void
-    @State private var browserSignIn: PendingApproval?
+    @State private var passwordAsk: PasswordAsk?
 
     public init(model: AppModel, section: HerSection, workspace: HerWorkspace, doors: HerDoors, openChat: @escaping () -> Void) {
         self.model = model
@@ -130,8 +130,8 @@ public struct HerSectionPane: View {
 
     public var body: some View {
         HerSectionView(section: section, workspace: workspace, doors: doors)
-            .modifier(ActsOnWork(model: model, actions: model.actions, browserSignIn: $browserSignIn))
-            .modifier(BrowserSignInPresentation(model: model.actions, approval: $browserSignIn))
+            .modifier(ActsOnWork(model: model, actions: model.actions, passwordAsk: $passwordAsk))
+            .modifier(PasswordCardPresentation(model: model.actions, ask: $passwordAsk))
             .environment(\.findsFileInChat) { [weak chat = model.chat, openChat] file in
                 guard let chat, let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
                 return {

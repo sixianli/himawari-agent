@@ -117,7 +117,7 @@ struct MainShell: View {
     @State private var herSheet: HerSheet?
     @State private var herListenOpen = false
     @State private var herVoiceprintOpen = false
-    @State private var browserSignIn: PendingApproval?
+    @State private var passwordAsk: PasswordAsk?
     #if os(iOS)
     @State private var dictation = ChatDictation()
     #endif
@@ -137,9 +137,9 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, browserSignIn: $browserSignIn, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, passwordAsk: $passwordAsk, dictation: dictation)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, browserSignIn: $browserSignIn)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, passwordAsk: $passwordAsk)
                 #endif
             } else {
                 MainThreadConnecting()
@@ -243,10 +243,10 @@ struct MainShell: View {
 
     private func projectTalk(_ threadId: String, _ words: ProjectChatWords) -> some View {
         #if os(iOS)
-        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, browserSignIn: $browserSignIn, dictation: dictation)
+        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, passwordAsk: $passwordAsk, dictation: dictation)
             .insidePage(words) { herSheet = nil }
         #else
-        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, browserSignIn: $browserSignIn)
+        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, passwordAsk: $passwordAsk)
             .insidePage(words) { herSheet = nil }
         #endif
     }
@@ -291,7 +291,7 @@ struct MainShell: View {
             guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
             return { chat.reveal(messageId: messageId, in: file.threadId) }
         }
-        .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
+        .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))
         .environment(\.openBrowserLive) { [chat] opening in
             herSheet = nil
             chat.showBrowser(opening)
@@ -365,7 +365,7 @@ struct MainChat: View {
     let covered: Bool
     let doors: MainChatDoors
     var sharedProjects: ProjectsStore? = nil
-    @Binding var browserSignIn: PendingApproval?
+    @Binding var passwordAsk: PasswordAsk?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
@@ -390,7 +390,7 @@ struct MainChat: View {
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
-            .modifier(ActsOnWork(model: model, actions: actions, browserSignIn: $browserSignIn))
+            .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))
             .environment(\.chatProjectCard, projectCard)
             .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }
             .transformEnvironment(\.linkMentions) { link in
@@ -408,7 +408,8 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
-            .environment(\.chatKeepsSecret, SecretKeeping.form(api: model.api, confirmKey: model.confirmKey))
+            .environment(\.chatKeepsSecret, SecretKeeping.form(api: model.api, confirmKey: model.confirmKey, threadId: threadId, actions: actions))
+            .environment(\.chatPasswordCardWaiting, actions?.passwordAsk(in: threadId) != nil)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
@@ -427,7 +428,7 @@ struct MainChat: View {
             .modifier(E2EPhotoSaves(model: model))
             #endif
             #endif
-            .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
+            .modifier(PasswordCardPresentation(model: actions, ask: $passwordAsk))
     }
 
     private var shownProjects: ProjectsStore? { sharedProjects ?? projects }

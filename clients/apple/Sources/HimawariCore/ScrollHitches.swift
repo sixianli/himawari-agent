@@ -48,6 +48,7 @@ public struct ScrollHitchTally: Sendable {
     public static let lateFactor = 1.5
     public static let namedFromSeconds = 0.02
     static let namedAtMost = 100
+    static let longestName = 128
 
     private struct Scrolling: Sendable {
         var start: Date
@@ -93,7 +94,7 @@ public struct ScrollHitchTally: Sendable {
             seconds: interval,
             hitchSeconds: interval > expected * Self.lateFactor ? interval - expected : 0
         )
-        if frame.hitchSeconds >= Self.namedFromSeconds, late.count < Self.namedAtMost, let sample = frame.sample("\(screen):late:\(work.label)") {
+        if frame.hitchSeconds >= Self.namedFromSeconds, late.count < Self.namedAtMost, let sample = frame.sample(String("\(screen):late:\(work.label)".prefix(Self.longestName))) {
             late.append(sample)
         }
         if current[screen] == nil { current[screen] = frame } else { current[screen]?.add(frame) }

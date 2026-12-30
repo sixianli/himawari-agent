@@ -72,10 +72,7 @@ import {
   mainSubthreadDescriptors,
   ProductionSubthreads,
 } from "../../apps/agent-service/src/production-subthreads.ts";
-import {
-  ProductionThreadTasks,
-  SubthreadToolError,
-} from "../../apps/agent-service/src/production-thread-tasks.ts";
+import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -1342,6 +1339,102 @@ describe("subthreads opened by the main conversation", () => {
     expect(schedule?.description).not.toContain("self 是你自己想到的");
   });
 
+  it("[I-261228-47ok] every refused background, plan and condition call names the argument that is wrong", async () => {
+    const f = await fixture();
+    const { runId } = await f.ownerSays("named", "帮我盯着这几件事");
+    const timer = {
+      task: "查天气",
+      schedule: { daily_at: "21:00" },
+      created_by: "owner",
+      matter: "天气",
+      title: "查天气",
+    };
+    const condition = {
+      condition: "山田回信了",
+      action: "告诉用户",
+      repeat: "once",
+      title: "等山田",
+      created_by: "owner",
+    };
+    const plan = { subject: "查票价", description: "三家都查", active_form: "正在查票价" };
+    const wrong = "not_allowed_value";
+    const refused: readonly [string, Record<string, unknown>, string, string][] = [
+      ["subthread_open", { ...BRIEF, objective: "  " }, "objective", "missing"],
+      ["subthread_open", { ...BRIEF, title: "很".repeat(21) }, "title", wrong],
+      ["subthread_open", { ...BRIEF, budget: -1 }, "budget", wrong],
+      ["subthread_open", { ...BRIEF, started_by: "self" }, "basis", "missing"],
+      [
+        "subthread_open",
+        { ...BRIEF, owner_messages: ["message:not-owner"] },
+        "owner_messages",
+        wrong,
+      ],
+      ["subthread_open", { ...BRIEF, deadline: "明天" }, "deadline", "not_for_this_action"],
+      ["subthread_send", { text: "快一点" }, "subthread", "missing"],
+      ["scheduled_task_create", { ...timer, schedule: {} }, "schedule", wrong],
+      [
+        "scheduled_task_create",
+        { ...timer, schedule: { daily_at: "25:00" } },
+        "schedule.daily_at",
+        wrong,
+      ],
+      [
+        "scheduled_task_create",
+        { ...timer, schedule: { every_minutes: 1 } },
+        "schedule.every_minutes",
+        wrong,
+      ],
+      [
+        "scheduled_task_create",
+        { ...timer, schedule: { once_at: "2026-11-25T21:00:00" } },
+        "schedule.once_at",
+        wrong,
+      ],
+      [
+        "scheduled_task_create",
+        { ...timer, schedule: { weekly: "一" } },
+        "schedule.weekly",
+        "not_for_this_action",
+      ],
+      ["scheduled_task_create", { ...timer, time_zone: "Tokyo" }, "time_zone", wrong],
+      ["scheduled_task_create", { ...timer, created_by: "someone" }, "created_by", wrong],
+      ["result_board_read", {}, "matter", "missing"],
+      ["result_board_read", { name: "票价" }, "subthread", "missing"],
+      ["condition_task_create", { ...condition, action: undefined }, "action", "missing"],
+      [
+        "condition_task_create",
+        { ...condition, expires_at: "2026-12-01T08:00:00" },
+        "expires_at",
+        wrong,
+      ],
+      [
+        "condition_task_create",
+        { ...condition, check_every_minutes: 0 },
+        "check_every_minutes",
+        wrong,
+      ],
+      ["condition_task_cancel", { task: "山田", reason: "不等了" }, "task", wrong],
+      ["plan_item_create", { ...plan, subject: undefined }, "subject", "missing"],
+      ["plan_item_create", { ...plan, blocked_by: [0] }, "blocked_by", wrong],
+      ["plan_item_update", { task: 1, status: "done" }, "status", wrong],
+      ["plan_item_get", {}, "task", "missing"],
+    ];
+    const said = [];
+    for (const [tool, args] of refused)
+      said.push(
+        await f.call(runId, tool, args).then(
+          () => [tool, "succeeded"],
+          (error) => [tool, error.code, error.problems],
+        ),
+      );
+    expect(said).toEqual(
+      refused.map(([tool, , field, problem]) => [tool, "INPUT_INVALID", [{ field, problem }]]),
+    );
+    expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 0 }]);
+    expect(timers(f)).toEqual([]);
+    expect(conditions(f)).toEqual([]);
+  });
+
   it("REVERSE: refuses a schedule that is not exactly one of the three kinds and stores nothing", async () => {
     const f = await fixture();
     const said = await f.ownerSays("bad", "定个时");
@@ -1360,7 +1453,7 @@ describe("subthreads opened by the main conversation", () => {
           matter: "天气",
           title: "查天气",
         }),
-      ).rejects.toBeInstanceOf(SubthreadToolError);
+      ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     await expect(
       f.call(said.runId, "scheduled_task_create", {
         task: "查天气",
@@ -1369,7 +1462,7 @@ describe("subthreads opened by the main conversation", () => {
         matter: "天气",
         title: "查天气",
       }),
-    ).rejects.toBeInstanceOf(SubthreadToolError);
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     await expect(
       f.call(said.runId, "scheduled_task_create", {
         task: "跟进那封信有没有回",
@@ -1378,7 +1471,7 @@ describe("subthreads opened by the main conversation", () => {
         matter: "跟进回信",
         title: "跟进回信",
       }),
-    ).rejects.toBeInstanceOf(SubthreadToolError);
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     expect(f.query("SELECT COUNT(*) AS n FROM subthread_timers")).toEqual([{ n: 0 }]);
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 0 }]);
   });
@@ -1605,7 +1698,7 @@ describe("subthreads opened by the main conversation", () => {
         owner_messages: [said.messageId],
         extra: 1,
       }),
-    ).rejects.toBeInstanceOf(SubthreadToolError);
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     expect(f.query("SELECT COUNT(*) AS n FROM subthreads")).toEqual([{ n: 0 }]);
     expect(f.query("SELECT COUNT(*) AS n FROM inbox_events")).toEqual([{ n: 0 }]);
   });
@@ -1651,7 +1744,7 @@ describe("subthreads opened by the main conversation", () => {
     ).toHaveLength(1);
     await expect(
       f.call(run, "subthread_open", { ...BRIEF, owner_messages: ["x"] }),
-    ).rejects.toBeInstanceOf(SubthreadToolError);
+    ).rejects.toMatchObject({ code: "INPUT_INVALID" });
     await f.call(run, "subthread_return", {
       conclusion: "A 诊所评价最好，步行 5 分钟",
       criteria: ["评价：三家都查了", "距离：A 最近"],

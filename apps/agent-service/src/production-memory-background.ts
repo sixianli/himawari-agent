@@ -22,11 +22,7 @@ export const DEFAULT_MEMORY_BACKGROUND_SETTINGS: MemoryBackgroundSettings = Obje
   lateAfterChecks: 2,
 });
 
-export type MemoryWorkName =
-  | "memory-episode"
-  | "memory-dream"
-  | "memory-cascade"
-  | "memory-recheck";
+export type MemoryWorkName = "memory-episode" | "memory-dream" | "memory-cascade";
 
 export type MemoryWorkBacklog =
   | {

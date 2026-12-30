@@ -6,7 +6,7 @@ import SwiftUI
 struct ActsOnWork: ViewModifier {
     let model: AppModel
     let actions: DeviceActionsModel?
-    @Binding var browserSignIn: PendingApproval?
+    @Binding var passwordAsk: PasswordAsk?
 
     func body(content: Content) -> some View {
         content
@@ -18,9 +18,9 @@ struct ActsOnWork: ViewModifier {
     private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
         return { runId, openList, leavePage in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { ask in
                 leavePage()
-                browserSignIn = approval
+                passwordAsk = ask
             })
         }
     }

@@ -164,6 +164,7 @@ private struct MacApprovalDetail: View {
     let approval: PendingApproval
     let openChat: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
+    @State private var passwordAsk: PasswordAsk?
     @Environment(\.openBrowserLive) private var openBrowserLive
     @Environment(\.heldFileStore) private var heldFiles
 
@@ -204,12 +205,16 @@ private struct MacApprovalDetail: View {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             if waiting {
-                if approval.display?.handOver == nil, approval.display?.macChrome == nil {
+                if approval.display?.handOver == nil, approval.display?.macChrome == nil, !approval.asksForPassword {
                     AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                         .fixedSize(horizontal: approval.allowanceLimit == nil, vertical: false)
                 }
                 DetailButtons {
-                    if let opening = BrowserLiveOpening(takingOver: approval) {
+                    if approval.asksForPassword {
+                        Button(approval.display?.passwordAsk == nil ? L.text("handOver.signIn") : ApprovalWords.confirm(approval), action: enterPassword)
+                            .prominentButton(.bordered)
+                            .accessibilityIdentifier("approval.password")
+                    } else if let opening = BrowserLiveOpening(takingOver: approval) {
                         Button(ApprovalWords.confirm(approval)) { takeOver(opening) }
                             .prominentButton(.bordered)
                     } else {
@@ -228,6 +233,12 @@ private struct MacApprovalDetail: View {
             }
             if let problem = model.notices[approval.id]?.text ?? model.problem { FailureNote(problem) }
         }
+        .modifier(PasswordCardPresentation(model: model, ask: $passwordAsk))
+    }
+
+    private func enterPassword() {
+        let opening = BrowserLiveOpening(takingOver: approval)
+        passwordAsk = PasswordAsk(approval: approval, takeOver: opening.map { opening in { takeOver(opening) } })
     }
 
     private func takeOver(_ opening: BrowserLiveOpening) {
