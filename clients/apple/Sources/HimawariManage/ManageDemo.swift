@@ -25,6 +25,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herPhotos = "next-15-her-photos"
     case herPhoneFolders = "next-15-her-phone-folders"
     case herPhoneFolder = "next-15-her-phone-folder"
+    case herMacMessages = "next-15-her-mac-messages"
+    case herMacFolders = "next-15-her-mac-folders"
     case herReminders = "next-15-her-reminders"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
@@ -307,6 +309,10 @@ public struct ManageDemoView: View {
                 .task { await senses?.refresh() }
         case .herPhoneFolders:
             her([.dataAndApps, .phoneFolders])
+        case .herMacMessages:
+            her([.dataAndApps, .macMessages])
+        case .herMacFolders:
+            her([.dataAndApps, .macFolders])
         case .herPhoneFolder:
             her([.dataAndApps, .phoneFolders, .phoneFolder("demo-icloud")])
         case .herReminders:
@@ -687,6 +693,7 @@ public struct ManageDemoView: View {
                     agents: agents ?? ConnectionsDemo.agents(),
                     gmail: ConnectionsDemo.gmail(),
                     personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
+                    macSources: .demo(),
                     files: fileStore ?? OwnerFilesStore(files: []),
                     projects: projects,
                     memoryImport: memoryImport,

@@ -39,6 +39,8 @@ enum DemoScene: String, CaseIterable {
     case herPhotos = "next-15-her-photos"
     case herPhoneFolders = "next-15-her-phone-folders"
     case herPhoneFolder = "next-15-her-phone-folder"
+    case herMacMessages = "next-15-her-mac-messages"
+    case herMacFolders = "next-15-her-mac-folders"
     case herReminders = "next-15-her-reminders"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
@@ -291,6 +293,8 @@ enum DemoScene: String, CaseIterable {
     case stepPhotos = "next-8-step-photos"
     case stepPhotosElsewhere = "next-8-step-photos-elsewhere"
     case stepFiles = "next-8-step-files"
+    case stepMessages = "next-8-step-messages"
+    case stepMessagesAway = "next-8-step-messages-away"
     case onlineRound = "online-computer-round"
     case onlineComputer = "online-computer"
     case onlineBlocked = "online-computer-blocked"
@@ -768,6 +772,10 @@ struct DemoSceneView: View {
             DemoStepPage(.photosElsewhere)
         case .stepFiles:
             DemoStepPage(.files)
+        case .stepMessages:
+            DemoStepPage(.messages)
+        case .stepMessagesAway:
+            DemoStepPage(.messagesAway)
         case .stepResults:
             DemoStepResults()
         case .chatJSON:
@@ -985,7 +993,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .vaultPayments, .vaultNoPayments:
             EmptyView()
-        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herOfferedApps, .herAppClient:
+        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient:
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()

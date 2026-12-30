@@ -94,6 +94,22 @@
       ]
     },
     {
+      "feature": "你的 Mac 上的：信息和文件夹的状态，能删服务器上的信息备份；步骤页写在哪找的、看过哪几条（ADR 0427）",
+      "scenes": [
+        "next-15-her-mac-messages",
+        "next-15-her-mac-folders",
+        "next-8-step-messages",
+        "next-8-step-messages-away"
+      ],
+      "checks": "信息页写开着还是关着、去 Mac 哪里开关、最近 30 天的备份有没有；没有开关可点；删掉备份后那一行写没有、删除按钮不见；文件夹页每个文件夹写只能看还是能看能改，不能在手机上加；步骤页每条写谁说的、哪个群、什么时候，Mac 没连上时写只查了最近 30 天的备份",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheMacMessagesPageSaysItsStateAndDeletingTheServerCopyRemovesIt",
+        "HimawariUITests/SettingsPagesTests/testTheMacFoldersPageListsEachFolderWithWhatMayBeDoneThere",
+        "HimawariUITests/SettingsPagesTests/testAMessageSearchStepShowsWhereItLookedAndEveryLineItRead",
+        "HimawariUITests/SettingsPagesTests/testAMessageSearchStepWithTheMacAwaySaysOnlyTheRecentCopyWasSearched"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",

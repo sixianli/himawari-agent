@@ -138,6 +138,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "devices", signed: true },
   { method: "POST", path: "devices/rename", signed: true },
   { method: "POST", path: "devices/revoke", signed: true },
+  { method: "GET", path: "devices/sources", signed: true },
+  { method: "POST", path: "devices/sources", signed: true },
   { method: "GET", path: "passkeys", signed: true },
   { method: "POST", path: "passkeys/options", signed: true },
   { method: "POST", path: "passkeys/finish", signed: true },
@@ -1363,6 +1365,23 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             since: options.signIn ? await options.signIn.firstPasskeyAt() : null,
           },
         });
+      });
+
+      device.get("/devices/sources", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const within = scope(authenticated.authentication);
+        const [devices, messagesKept] = await Promise.all([
+          options.devices.sources(within),
+          perception().keptMessages(within),
+        ]);
+        return options.sendJson(reply, 200, { devices, messagesKept });
+      });
+
+      device.post("/devices/sources", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const recorded = await options.devices.recordSources(authenticated.device, json(request));
+        if (!recorded) return options.rejectBody(400);
+        return options.sendJson(reply, 200, {});
       });
 
       device.post("/devices/rename", async (request, reply) => {

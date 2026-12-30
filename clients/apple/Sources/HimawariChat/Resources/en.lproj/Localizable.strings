@@ -222,6 +222,17 @@
 "tasks.files.read" = "Read";
 "tasks.files.notOpened" = "Not opened";
 "tasks.files.note" = "It can only look in folders you chose. It can't even see the names of others.";
+"tasks.messages.mac" = "Your Mac";
+"tasks.messages.macAway" = "Not connected";
+"tasks.messages.recentDays" = "Copy of the last %d days";
+"tasks.messages.recent" = "Recent copy";
+"tasks.messages.recentNone" = "Looked, nothing there";
+"tasks.messages.recentUsed" = "Looked here";
+"tasks.messages.people" = "With";
+"tasks.messages.words" = "Words said";
+"tasks.messages.sent" = "When";
+"tasks.messages.you" = "You";
+"tasks.messages.list" = "%d messages it read";
 "tasks.step.pictureGone" = "This picture has expired";
 "tasks.step.pictureUnreadable" = "This picture could not be loaded right now";
 "tasks.step.failed" = "This step didn’t work";
