@@ -1491,12 +1491,16 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
         valid = self.SPEECH_TARGET
+        own_address = {**{key: value for key, value in valid.items() if key != 'magpieModelRef'}, 'baseUrl': 'https://dashscope-intl.aliyuncs.com', 'secretRef': 'dashscope-key'}
+        self.assertEqual(json.loads(packet_maker.speech_target(own_address)), own_address)
         missing_voice = {key: value for key, value in valid.items() if key != 'voice'}
         for candidate in (
             {**valid, 'adapter': 'openai-tts'}, {**valid, 'provider': 'dashscope/../x'}, {**valid, 'provider': 'Upper'},
             {**valid, 'voice': 'has space'}, {**valid, 'languageType': 'zh-CN'}, {**valid, 'firstAudioTimeoutMs': 100},
             {**valid, 'firstAudioTimeoutMs': 1500.0}, {**valid, 'maximumCharacters': 601}, {**valid, 'maximumCharacters': True},
             {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech',
+            {**own_address, 'baseUrl': 'http://voice.example'}, {**own_address, 'baseUrl': 'https://key@voice.example'}, {**own_address, 'magpieModelRef': 'primary'},
+            {key: value for key, value in own_address.items() if key != 'secretRef'},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SPEECH_TARGET_INVALID'):
                 packet_maker.speech_target(candidate)

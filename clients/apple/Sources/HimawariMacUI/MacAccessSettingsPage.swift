@@ -17,22 +17,14 @@ struct MacAccessSettingsPage: View {
                 header("settings.chrome")
             }
             Section {
-                ForEach(store.settings.apps) { app in
-                    LabeledContent(app.name) {
-                        RemoveButton(name: app.name) { store.removeApp(app.bundleId) }
-                    }
-                }
-                AddRow(title: L.text("settings.apps.add"), add: addApps)
-            } header: {
-                header("settings.apps")
-            }
-            Section {
                 SeesFrontmostRow(store: store)
                 SeesMessagesRow(store: store)
             } header: {
                 header("settings.sees")
             } footer: {
-                Text(L.text("settings.sees.messages.note")).foregroundStyle(Color.hmMuted)
+                if store.settings.seesMessages {
+                    Text(L.text("settings.sees.messages.note")).foregroundStyle(Color.hmMuted)
+                }
             }
             Section {
                 ForEach(store.folders) { FolderRow(store: store, folder: $0) }
@@ -42,6 +34,16 @@ struct MacAccessSettingsPage: View {
             } footer: {
                 Text(L.text(store.foldersFailed ? "settings.folders.failed" : "settings.folders.note"))
                     .foregroundStyle(store.foldersFailed ? Color.hmDanger : Color.hmMuted)
+            }
+            Section {
+                ForEach(store.settings.apps) { app in
+                    LabeledContent(app.name) {
+                        RemoveButton(name: app.name) { store.removeApp(app.bundleId) }
+                    }
+                }
+                AddRow(title: L.text("settings.apps.add"), add: addApps)
+            } header: {
+                header("settings.apps")
             }
         }
         .onAppear { store.refreshPermissions() }

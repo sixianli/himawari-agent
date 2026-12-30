@@ -17,6 +17,8 @@ const LINE = { project: PLACE.project, line: "one" };
 
 const STEPS: Readonly<Record<string, string>> = {
   clone: 'git clone -q "https://github.com/$REPOSITORY.git" "$HOME/work"',
+  "past-exams":
+    'last="$(gh api "repos/$REPOSITORY/pulls?state=closed&per_page=1" --jq ".[0] | \\"\\(.number) \\(.head.sha)\\"")" && read -r number sha <<< "$last" && [ -n "$sha" ] && gh pr list --state all --limit 1 && ! gh pr view "$number" --json title && ! git fetch -q origin "refs/pull/$number/head" && ! git fetch -q origin "$sha" && ! gh api "repos/$REPOSITORY/commits/$sha" --jq .sha',
   install: "npm ci --no-audit --no-fund",
   typecheck: "npm run -s typecheck",
   "one-test-file":

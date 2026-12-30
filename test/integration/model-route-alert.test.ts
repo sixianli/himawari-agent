@@ -226,6 +226,7 @@ async function startHimawari(beforeRefusalIsRecorded?: Promise<void>) {
   let monitor = startMonitor();
   const refusalRecords = repository.modelAvailability();
   const availability = new ModelAvailability({
+    connection: "magpie",
     scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
     store: {
       list: (scope) => refusalRecords.list(scope),

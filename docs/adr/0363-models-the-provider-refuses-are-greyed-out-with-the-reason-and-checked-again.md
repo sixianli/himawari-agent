@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-19"
-covers: "apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/production-device-chat-models.ts, apps/agent-service/src/service-main.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/provider-refusal.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift, clients/apple/Sources/HimawariChat/ProcessRowView.swift, apps/agent-service/src/model-availability.ts, apps/agent-service/src/production-model-catalog.ts, clients/apple/Sources/HimawariChat/ModelSubstitutionLine.swift"
+covers: "apps/agent-service/src/production-model-connections.ts, apps/agent-service/src/production-device-chat-models.ts, apps/agent-service/src/service-main.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/provider-refusal.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift, clients/apple/Sources/HimawariChat/ProcessRowView.swift, apps/agent-service/src/model-availability.ts, apps/agent-service/src/production-model-catalog.ts, clients/apple/Sources/HimawariChat/ModelSubstitutionLine.swift"
 verified_at: b677c95f5e394cde3cac92927ea14bff70014a93
 ---
 
@@ -67,8 +67,8 @@ verified_at: b677c95f5e394cde3cac92927ea14bff70014a93
 
 ## 前提
 
-1. 模型列表在服务启动时读一次 Magpie 目录：`service-main.ts` 第 721 行调用 `expandConfigurationWithMagpieModels`；它请求 `${baseUrl}/models`，结果冻结进配置（`apps/agent-service/src/production-magpie-models.ts` 第 169–282 行）。之后 `deviceChatModels` 的 `list: () => list` 一直返回同一份（`apps/agent-service/src/production-device-chat-models.ts`）。
-2. 进 App 列表的条件只有：在目录里、`tool_call` 为真、能收文字、不是 `auto/`、`group/` 开头（`production-magpie-models.ts` 第 236–251 行）。没有“能不能用”这一项。
+1. 模型列表在服务启动时读一次 Magpie 目录：`service-main.ts` 第 721 行调用 `expandConfigurationWithConnectedModels`；它请求 `${baseUrl}/models`，结果冻结进配置（`apps/agent-service/src/production-model-connections.ts` 第 169–282 行）。之后 `deviceChatModels` 的 `list: () => list` 一直返回同一份（`apps/agent-service/src/production-device-chat-models.ts`）。
+2. 进 App 列表的条件只有：在目录里、`tool_call` 为真、能收文字、不是 `auto/`、`group/` 开头（`production-model-connections.ts` 第 236–251 行）。没有“能不能用”这一项。
 3. 主对话请求被拒时，HTTP 401、403 一律变成 `PI_MODEL_AUTH_FAILED`（`packages/runtime-pi/src/pi-runtime-adapter.ts` 第 572 行），日志只写 `provider_status_403`，供应商原话不留（同文件 `loggableModelFailure`）。聊天里显示“没做成：连模型用的密钥失效了”（`clients/apple/Sources/HimawariChat/Resources/zh-Hans.lproj/Localizable.strings` 第 21、24 行）。
 4. 后台请求被拒时记 `model.request_rejected`，带最多 400 字的原话（`packages/runtime-pi/src/pi-model-transport.ts` 第 134、367–399 行），只进日志，不回写。
 5. App 的选模型页是“Himawari → 模型”，每行一个模型，点一下就选中（`clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift` 的 `ModelPage`）。

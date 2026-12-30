@@ -33,7 +33,7 @@
 "settings.sees.messages" = "Messages";
 "settings.sees.needsAccessibility" = "Allow Himawari in System Settings › Privacy & Security › Accessibility";
 "settings.sees.openAccessibility" = "Open";
-"settings.sees.needsFullDisk" = "Himawari doesn’t have Full Disk Access yet, so it can’t read Messages";
+"settings.sees.needsFullDisk" = "One step left: turn on Full Disk Access";
 "settings.sees.openFullDisk" = "Open";
 "settings.sees.fullDisk.step1" = "1. Click Open to go to System Settings › Privacy & Security › Full Disk Access";
 "settings.sees.fullDisk.step2" = "2. Click + under the list and choose Himawari in Applications, or [show it in Finder](himawari-reveal:app) and drag it into the list";

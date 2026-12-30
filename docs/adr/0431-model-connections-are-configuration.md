@@ -6,12 +6,12 @@ approved_version: "a5da2c50f4e3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrSJvjKM8FtqUsmjbT3dB9fS"
 approved_at: "2026-12-30T12:26:55Z"
 approved_choice: "改成插座"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-30"
-covers: "packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/provider-response-observation.ts, apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/plan-usage-brake.ts, apps/agent-service/src/production-speech.ts"
+covers: "packages/runtime-pi/src/model-gateway.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/provider-response-observation.ts, apps/agent-service/src/production-model-connections.ts, apps/agent-service/src/plan-usage-brake.ts, apps/agent-service/src/production-speech.ts"
 verified_at: 9979aaa10acd4d58d5a749c284a4ae3a691bdb9e
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
 | 地方 | 现在 | 改后 |
 | --- | --- | --- |
 | 配置：`packages/platform-node/src/strict-configuration.ts`、`packages/runtime-pi/src/configured-model-binding.ts` | 供应商只许写 `magpie`，地址只许是本机 | 写连接的名字、地址、钥匙；外网地址必须是 https |
-| 有哪些型号、长度上限、单价：`apps/agent-service/src/production-magpie-models.ts` | 读 Magpie 自己加的字段 | 连接给了就用；没给用 Pi 自带的目录；都没有就不列 |
+| 有哪些型号、长度上限、单价：`apps/agent-service/src/production-model-connections.ts` | 读 Magpie 自己加的字段 | 连接给了就用；没给用 Pi 自带的目录；都没有就不列 |
 | 实际是谁答的，记账用：`packages/runtime-pi/src/provider-response-observation.ts` | 读 Magpie 的回包头 | 有就用；没有就按请求的型号记 |
 | 套餐用了多少，省着用的刹车：`apps/agent-service/src/plan-usage-brake.ts` | 只问 Magpie | 每种连接各自的读法；读不到照现在的规矩当作要省着用 |
 | 判断模型 Jev | 经 Magpie 的转发入口 | 用 Pi 自带的同一种接口，地址从连接里取 |
@@ -63,7 +63,7 @@ flowchart LR
 1. 聊天已经走标准接口，不是 Magpie 专有的。`packages/runtime-pi/src/configured-model-binding.ts` 注册的是 `openai-completions` 和 `anthropic-messages`。读过代码。
 2. 配置现在写死了名字。同一个文件：`export type ConfiguredPiModelProvider = "magpie";`。读过代码。
 3. Pi 自带直连 OpenCode Go，聊天和判断都有。`node_modules/@earendil-works/pi-ai/dist/providers/opencode-go.js`：“OpenCode Go serves TypeSafe's System One protocol at /inference/go/systemone/v1/systemone.”。读过代码，没有真的发过请求，第 3 步会试。
-4. 声音服务不经 Magpie 能不能直接用：未核实。做第 2 步前先核实，不行就让声音继续经 Magpie，并写进实现对照。
+4. 声音服务不经 Magpie 也能直接用。阿里云官方文档 <https://www.alibabacloud.com/help/en/model-studio/qwen-tts-api> 给出同一个路径 `/api/v1/services/aigc/multimodal-generation/generation`，用 `Authorization: Bearer` 带钥匙，用 `X-DashScope-SSE: enable` 边生成边传。只读了文档，没有拿真钥匙试过。
 
 <a id="decision"></a>
 
@@ -103,10 +103,10 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 差：第 1、2 步，由这条线做 | 2027-01-13 |
-| 2 | 没做 | 差：第 2 步，由这条线做 | 2027-01-13 |
-| 3 | 没做 | 差：第 2 步，由这条线做 | 2027-01-13 |
-| 4 | 没做 | 差：第 2 步时用测试证明 | 2027-01-13 |
-| 5 | 没做 | 差：第 2 步时用测试证明外网地址也遮盖 | 2027-01-13 |
-| 6 | 没做 | 差：第 2 步时用测试证明 | 2027-01-13 |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0431] takes any connection by name, address and key, and one main model for each」 |  |
+| 2 | 已做 | `packages/runtime-pi/test/model-connections.unit.test.ts`「reads the models and the three usage limits OpenCode Go reports itself, and claims neither usage nor a voice for a plain service」；`apps/agent-service/test/production-model-connections.unit.test.ts`「[ADR-0414] 带着聊天那把钥匙读 Magpie 留着的额度；反向：连接读不出用量就不读，读不到就报错，不当成还有额度」 |  |
+| 3 | 已做 | `packages/runtime-pi/test/model-connections.unit.test.ts`「finds a judgment model through the connection its name starts with; reverse: an unknown connection is refused」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0431] takes a voice service by its own address and key, without Magpie」 |  |
+| 4 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」 |  |
+| 5 | 已做 | `packages/runtime-pi/test/model-connections.unit.test.ts`「reaches each connection at its own address with its own key, masks a pasted token on both, and counts an answer without a named answerer as the model asked for」 |  |
+| 6 | 已做 | `packages/runtime-pi/test/model-connections.unit.test.ts`「keeps its connections when the model list is read again; only the configuration changes them」 |  |
 | 7 | 没做 | 差：第 3 步，在生产上直连一次再切回 | 2027-01-13 |

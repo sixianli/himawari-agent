@@ -33,7 +33,7 @@
 "settings.sees.messages" = "メッセージ";
 "settings.sees.needsAccessibility" = "「システム設定 › プライバシーとセキュリティ › アクセシビリティ」で Himawari を許可してください";
 "settings.sees.openAccessibility" = "開く";
-"settings.sees.needsFullDisk" = "フルディスクアクセスがまだないため、メッセージを読めません";
+"settings.sees.needsFullDisk" = "あと一歩：「フルディスクアクセス」をオンにしてください";
 "settings.sees.openFullDisk" = "開く";
 "settings.sees.fullDisk.step1" = "1.「開く」で「システム設定 › プライバシーとセキュリティ › フルディスクアクセス」を開きます";
 "settings.sees.fullDisk.step2" = "2. リストの下の + を押し、「アプリケーション」の Himawari を選びます。[Finder で表示](himawari-reveal:app)してリストへドラッグしても構いません";

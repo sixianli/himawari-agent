@@ -129,7 +129,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」；`apps/agent-service/test/production-model-connections.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
 | 2 | 已做 | `npm run check:expensive-models`；`test/tooling/answer-eval-history.test.mjs`「refuses a live round until a spending cap is confirmed」 | |
 | 3 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「never caps Run allocations by cost and keeps an overrun account usable」 | |
 | 4 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「keeps an uncertain model call from being sent again while other calls in the same run go on」；`test/integration/sqlite-model-budget-operations.test.ts`「keeps an unknown external result reservation for reconciliation」 | |

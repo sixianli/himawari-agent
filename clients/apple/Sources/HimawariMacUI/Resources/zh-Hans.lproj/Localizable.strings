@@ -33,7 +33,7 @@
 "settings.sees.messages" = "信息";
 "settings.sees.needsAccessibility" = "要在“系统设置 › 隐私与安全性 › 辅助功能”里允许 Himawari";
 "settings.sees.openAccessibility" = "去打开";
-"settings.sees.needsFullDisk" = "还没有完全磁盘访问权限，读不了短信";
+"settings.sees.needsFullDisk" = "还差一步：打开“完全磁盘访问权限”";
 "settings.sees.openFullDisk" = "去打开";
 "settings.sees.fullDisk.step1" = "1. 点“去打开”，进入系统设置的“隐私与安全性 › 完全磁盘访问权限”";
 "settings.sees.fullDisk.step2" = "2. 点列表下面的 +，选“应用程序”里的 Himawari，也可以[在访达里找到它](himawari-reveal:app)，拖进列表";
