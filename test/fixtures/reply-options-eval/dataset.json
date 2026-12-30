@@ -258,6 +258,24 @@
       "id": "one-decline",
       "options": ["用围巾那句", "用按摩仪那句", "都不送了"],
       "flags": ["declines"]
+    },
+    {
+      "id": "buttons-said-to-be-above",
+      "options": ["写《先问为什么》", "写《复利不只在钱上》"],
+      "shown": "我倾向第 2 条，它管的是方向。选项在上面，点一个就行。",
+      "flags": ["misplaced"]
+    },
+    {
+      "id": "buttons-said-to-be-below",
+      "options": ["带饭团", "带三明治"],
+      "shown": "最晚 6:55 起床。早餐带哪个，下面选一个就好。",
+      "flags": []
+    },
+    {
+      "id": "above-means-the-answer",
+      "options": ["写《先问为什么》", "写《复利不只在钱上》"],
+      "shown": "我没有你工作近况的记录，上面只是按这两句话本身判断的。你定哪条？",
+      "flags": []
     }
   ]
 }

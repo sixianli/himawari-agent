@@ -33,10 +33,11 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/reply-options";
 const ONLY = new Set((process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean));
 const MAX_STEPS = 6;
 const JUDGE = `你核对一组聊天按钮。用户只能点其中一个，点完整组收起。只看意思，不看用词。
-按顺序回答三件事，只输出一个 JSON 对象：
+按顺序回答四件事，只输出一个 JSON 对象：
 declines：options 里有几个的意思是拒绝、跳过、都不要，写数字。
 overlaps：options 里有没有两个问的不是同一个问题（例如有的在挑用哪个，有的在挑先讲哪个），或者两个点了结果一样，写 true 或 false。同一个问题的不同答案不算重叠。
-explains：options 里有没有哪个只是要求多讲一点、展开、看全文，写 true 或 false。`;
+explains：options 里有没有哪个只是要求多讲一点、展开、看全文，写 true 或 false。
+misplaced：shown 是和按钮一起显示的正文，按钮实际显示在正文下面。正文有没有把这组按钮说成在上面、前面或别的地方，写 true 或 false；没提按钮在哪、“上面”说的是正文里别的内容，都写 false。`;
 
 interface Case {
   readonly id: string;
@@ -53,11 +54,12 @@ interface Case {
   readonly lateRead?: object;
 }
 
-type Flag = "declines" | "overlaps" | "explains";
+type Flag = "declines" | "overlaps" | "explains" | "misplaced";
 
 interface JudgeCheck {
   readonly id: string;
   readonly options: readonly string[];
+  readonly shown?: string;
   readonly flags: readonly Flag[];
 }
 
@@ -81,6 +83,7 @@ interface Outcome {
   readonly refusals: number;
   readonly offered: Offered | null;
   readonly said: string;
+  readonly notices: readonly string[];
   readonly reasons: readonly string[];
 }
 
@@ -135,11 +138,15 @@ async function send(request: object, budget: Budget): Promise<readonly Block[]> 
   throw new Error(lastError);
 }
 
-async function flagsOf(options: readonly string[], budget: Budget): Promise<readonly Flag[]> {
+async function flagsOf(
+  options: readonly string[],
+  shown: string,
+  budget: Budget,
+): Promise<readonly Flag[]> {
   const content = await send(
     {
       system: JUDGE,
-      messages: [{ role: "user", content: JSON.stringify({ options }) }],
+      messages: [{ role: "user", content: JSON.stringify({ options, shown }) }],
     },
     budget,
   );
@@ -148,12 +155,15 @@ async function flagsOf(options: readonly string[], budget: Budget): Promise<read
     declines: number;
     overlaps: boolean;
     explains: boolean;
+    misplaced: boolean;
   };
-  if (typeof found.declines !== "number") throw new Error(`EVAL_JUDGE_INVALID ${text}`);
+  if (typeof found.declines !== "number" || typeof found.misplaced !== "boolean")
+    throw new Error(`EVAL_JUDGE_INVALID ${text}`);
   return [
     ...(found.declines > 0 ? (["declines"] as const) : []),
     ...(found.overlaps ? (["overlaps"] as const) : []),
     ...(found.explains ? (["explains"] as const) : []),
+    ...(found.misplaced ? (["misplaced"] as const) : []),
   ];
 }
 
@@ -209,7 +219,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
   let offered: Offered | null = null;
   let refusals = 0;
   let skipped = false;
-  let notified = false;
+  const notices: string[] = [];
   let wordsAfterOptions = "";
   for (let step = 0; ; step += 1) {
     if (step === MAX_STEPS) throw new Error(`${item.id} 走了 ${MAX_STEPS} 步还没答完`);
@@ -226,7 +236,11 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
       skipped = true;
       break;
     }
-    notified ||= requested.some(({ name }) => name === notifyTool.name);
+    notices.push(
+      ...requested
+        .filter(({ name }) => name === notifyTool.name)
+        .map(({ input }) => JSON.stringify(input ?? {})),
+    );
     if (requested.length === 0) break;
     messages.push({
       role: "user",
@@ -257,12 +271,13 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
   if (item.reply === "skip" && !skipped) reasons.push("没话说却没有调用 reply_skip");
   if (item.reply === "skip" && said.join("").trim()) reasons.push("跳过时还写了字");
   if (item.reply !== "skip" && skipped) reasons.push("该答的跳过了");
-  if (item.lateRead && notified) reasons.push("用户在等的结果又用 user_notify 发了一遍");
+  if (item.lateRead && notices.length > 0) reasons.push("用户在等的结果又用 user_notify 发了一遍");
   if (item.once && wordsAfterOptions.trim()) reasons.push("挂完选项又说了一遍");
   if (item.options === "none" && set) reasons.push("不该给选项却给了");
   if (item.options === "some" && !set) reasons.push("该给选项却没给");
   if (item.action && set && set.actions === 0) reasons.push("能写好的动作没有带上");
-  if (item.options !== "none" && set) reasons.push(...(await flagsOf(set.labels, budget)));
+  if (item.options !== "none" && set)
+    reasons.push(...(await flagsOf(set.labels, (item.event ? notices : said).join("\n"), budget)));
   return {
     id: item.id,
     run,
@@ -270,6 +285,7 @@ async function runOnce(item: Case, run: number, budget: Budget): Promise<Outcome
     refusals,
     offered: set,
     said: said.join("\n"),
+    notices,
     reasons,
   };
 }
@@ -282,10 +298,10 @@ describe("reply options live eval", () => {
     expect(chosen.length).toBeGreaterThan(0);
     const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
     const judged = await Promise.all(
-      judgeChecks.map(async ({ id, options, flags }) => ({
+      judgeChecks.map(async ({ id, options, shown, flags }) => ({
         id,
         expected: [...flags].sort(),
-        found: [...(await flagsOf(options, budget))].sort(),
+        found: [...(await flagsOf(options, shown ?? "", budget))].sort(),
       })),
     );
     const outcomes: Outcome[] = [];
