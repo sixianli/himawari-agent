@@ -24,6 +24,7 @@ enum MacWindowShot {
         case empty
         case narrow
         case narrowSteps = "narrow-steps"
+        case narrowAgain = "narrow-again"
     }
 
     enum Asking: String, CaseIterable {
@@ -84,6 +85,7 @@ enum MacWindowShot {
 enum MacWindowDemo {
     static let argument = "-HimawariMacWindows"
     static let list = "expected.txt"
+    static let titleBarHeight = "title-bar-height.txt"
     private static let looks: [(name: String, appearance: NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
     private static let films: [(name: String, mood: AvatarMood, framesPerSecond: Double)] = [("flower-frames-idle-20.png", .idle, 20), ("flower-frames-idle-30.png", .idle, 30), ("flower-frames-thinking-20.png", .thinking, 20)]
     private static let usual = NSSize(width: DesignTokens.Mac.windowWidth, height: DesignTokens.Mac.windowHeight)
@@ -129,17 +131,13 @@ enum MacWindowDemo {
         }
         NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(for: .seconds(2))
-        if ProcessInfo.processInfo.environment["HIMAWARI_MAC_TITLE_BAR"] != nil {
-            await tryTitleBar(with: delegate, into: folder)
-            NSApp.terminate(nil)
-            return
-        }
         for look in looks {
             NSApp.appearance = NSAppearance(named: look.appearance)
             for shot in MacWindowShot.all {
                 if case .installing = shot { main.useDemo(installing) } else { main.useDemo(usualWorkspace) }
                 guard let window = await prepare(shot, with: delegate) else { continue }
                 guard await staysOpen(shot, in: main) else { continue }
+                if case .chat = shot { writeTitleBarHeight(of: window, into: folder) }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
                 switch shot {
                 case .projectChanges, .projectPlan, .phoneCall, .deletion: window.close()
@@ -149,51 +147,6 @@ enum MacWindowDemo {
             settingsWindow?.close()
         }
         NSApp.terminate(nil)
-    }
-
-    private static func tryTitleBar(with delegate: MacAppDelegate, into folder: URL) async {
-        let routes: [(String, NSAppearance.Name, [MacWindowShot])] = [
-            ("a-narrow", .aqua, [.chat(.narrow)]),
-            ("b-dark", .darkAqua, [.chat(.table), .chat(.narrow)]),
-            ("c-steps", .aqua, [.chat(.steps), .chat(.narrow)]),
-            ("d-background", .aqua, [.chat(.background), .chat(.narrow)]),
-            ("e-files-page", .aqua, [.page(.her(.files)), .chat(.narrow)]),
-            ("f-picking", .aqua, [.deletion(.picking), .chat(.narrow)]),
-            ("g-settings", .aqua, [.settings(.general), .chat(.narrow)]),
-            ("h-narrow-steps", .aqua, [.chat(.narrowSteps), .chat(.narrow)]),
-            ("i-narrow-steps-then-usual", .aqua, [.chat(.narrowSteps), .chat(.table), .chat(.narrow)]),
-            ("j-again", .aqua, [.chat(.table), .chat(.narrow), .chat(.tableNarrow)]),
-            ("k-dark-again", .darkAqua, [.chat(.table), .chat(.narrow), .chat(.tableNarrow)]),
-        ]
-        var told: [String] = []
-        for (name, appearance, shots) in routes {
-            NSApp.appearance = NSAppearance(named: appearance)
-            for (index, shot) in shots.enumerated() {
-                guard let window = await prepare(shot, with: delegate) else { continue }
-                await settle()
-                await settle()
-                let step = "\(name)-\(index)-\(shot.name)"
-                told.append("== \(step) window \(window.frame.size) sidebar \(delegate.main.showsSidebar)")
-                if let top = window.contentView?.superview { told += layout(top, in: window, depth: 0) }
-                await capture(window, as: folder.appendingPathComponent("\(step).png"))
-                if case .deletion = shot { window.close() }
-                if case .settings = shot { window.close() }
-            }
-        }
-        try? Data(told.joined(separator: "\n").utf8).write(to: folder.appendingPathComponent("layout.txt"))
-        try? Data("layout.txt".utf8).write(to: folder.appendingPathComponent(list))
-    }
-
-    private static func layout(_ view: NSView, in window: NSWindow, depth: Int) -> [String] {
-        guard !view.isHidden, depth < 40 else { return [] }
-        let place = view.convert(view.bounds, to: nil)
-        let top = window.frame.height - place.maxY
-        let kind = String(describing: type(of: view))
-        let safe = view.safeAreaInsets
-        let scroll = (view as? NSScrollView).map { " insets \($0.contentInsets.top) auto \($0.automaticallyAdjustsContentInsets) clip \($0.contentView.bounds.minY)" } ?? ""
-        let near = top < 160 && place.width > 200 && place.height > 0
-        let own = near ? ["\(String(repeating: " ", count: depth))\(kind.prefix(90)) x\(Int(place.minX)) y\(Int(top)) \(Int(place.width))x\(Int(place.height)) safe \(Int(safe.top)) extra \(Int(view.additionalSafeAreaInsets.top)) alpha \(view.alphaValue)\(scroll)"] : []
-        return own + view.subviews.flatMap { layout($0, in: window, depth: depth + 1) }
     }
 
     private static func prepare(_ shot: MacWindowShot, with delegate: MacAppDelegate) async -> NSWindow? {
@@ -255,7 +208,7 @@ enum MacWindowDemo {
             await settle()
             show(state(of: shot), in: main.app, actions: shot == .approval ? .demoOpensSite(runId: DemoChatFixtures.opensSiteRunId) : .demo(empty: true))
             main.selection = .chat
-            let window = place([.narrow, .narrowSteps, .tableNarrow].contains(shot) ? narrow : usual)
+            let window = place([.narrow, .narrowSteps, .narrowAgain, .tableNarrow].contains(shot) ? narrow : usual)
             await settle()
             openSide(shot, in: main)
             if shot == .tableReadingBack || shot == .tableNarrow, let window { await readBack(in: window) }
@@ -292,7 +245,7 @@ enum MacWindowDemo {
 
     private static func state(of shot: MacWindowShot.Chat) -> DemoChatState {
         switch shot {
-        case .steps, .narrow, .narrowSteps: DemoChatFixtures.answered()
+        case .steps, .narrow, .narrowSteps, .narrowAgain: DemoChatFixtures.answered()
         case .file: DemoChatFixtures.changedFile()
         case .background: DemoChatFixtures.backgroundWork()
         case .answering: DemoChatFixtures.answering()
@@ -352,6 +305,11 @@ enum MacWindowDemo {
         window.setFrame(NSRect(origin: NSPoint(x: 60, y: 60), size: size), display: true)
         window.makeKeyAndOrderFront(nil)
         return window
+    }
+
+    private static func writeTitleBarHeight(of window: NSWindow, into folder: URL) {
+        let pixels = ((window.frame.height - window.contentLayoutRect.height) * window.backingScaleFactor).rounded()
+        try? Data("\(Int(pixels))".utf8).write(to: folder.appendingPathComponent(titleBarHeight))
     }
 
     private static func capture(_ window: NSWindow, as file: URL) async {
