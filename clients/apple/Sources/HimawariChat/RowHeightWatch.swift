@@ -7,7 +7,6 @@ import UIKit
 final class RowHeightWatch: NSObject {
     static let shared = RowHeightWatch()
     static let enabled = UserDefaults.standard.bool(forKey: "himawari.chat.heights")
-    static let followsMidLayout = UserDefaults.standard.bool(forKey: "himawari.chat.followsMidLayout")
     static let identifier = "chat.transcript.heights"
     static let slack: CGFloat = 2
     static let framesShort = 20

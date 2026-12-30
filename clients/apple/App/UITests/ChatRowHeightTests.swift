@@ -34,20 +34,16 @@ final class ChatRowHeightTests: XCTestCase {
     }
 
     func testACardThatFillsInAfterItOpensGetsTheRoomItDraws() {
-        for followsMidLayout in ["1", "0"] {
-            let app = DemoApp.launch("next-23-chat-phone-card-later", arguments: ["-himawari.chat.heights", "1", "-himawari.chat.followsMidLayout", followsMidLayout])
-            let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
-            XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
-            XCTAssertTrue(app.buttons["打过去"].waitForExistence(timeout: 10), "the card did not come")
-            Thread.sleep(forTimeInterval: 3)
-            let report = (probe.value as? String) ?? ""
-            attachScreenshot("card-fills-in-\(followsMidLayout)", app: app)
-            print("UI_CARD_FILLS_IN mid=\(followsMidLayout) hittable=\(app.buttons["打过去"].isHittable) \(report.replacingOccurrences(of: "\n", with: " | "))")
-            if followsMidLayout == "0" {
-                XCTAssertFalse(report.contains("STUCK"), "the card stayed in a row shorter than itself: \(report.prefix(6000))")
-            }
-            app.terminate()
-        }
+        let app = DemoApp.launch("next-23-chat-phone-card-later", arguments: ["-himawari.chat.heights", "1"])
+        let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
+        let confirm = app.buttons["打过去"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the card did not come")
+        Thread.sleep(forTimeInterval: 3)
+        let report = (probe.value as? String) ?? ""
+        attachScreenshot("card-fills-in", app: app)
+        XCTAssertFalse(report.contains("STUCK"), "the card stayed in a row shorter than itself: \(report.prefix(6000))")
+        XCTAssertTrue(confirm.isHittable, "the card's button cannot be pressed: \(report.prefix(6000))")
     }
 
     private func rounds(_ name: String, disturb: (XCUIApplication, Int) -> Void) {

@@ -66,9 +66,6 @@ final class TranscriptCollectionView: UICollectionView {
     }
 
     func contentSizeChanged() {
-        #if DEBUG
-        if passes > 0, RowHeightWatch.followsMidLayout { return sizeChanged() }
-        #endif
         guard passes == 0 else {
             contentGrewDuringPass = true
             return
