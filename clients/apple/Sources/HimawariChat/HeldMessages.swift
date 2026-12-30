@@ -17,7 +17,7 @@ enum HeldMessages {
         detail.thread.removalRevision ?? 0
     }
 
-    static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail) -> ThreadDetail {
+    static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail, readWhole: Bool) -> ThreadDetail {
         guard let held, !changedWhatIsLeft(since: held, in: fetched) else { return fetched }
         guard removals(in: fetched) == removals(in: held) else { return held }
         let fetchedIds = Set(fetched.messages.map(\.messageId))
@@ -27,19 +27,16 @@ enum HeldMessages {
         return ThreadDetail(
             thread: fetchedIsOlder ? held.thread : fetched.thread,
             messages: messages,
-            runs: newestRuns(held: held.runs, fetched: fetched.runs, keepsMissing: fetchedIsOlder),
+            runs: readWhole && !fetchedIsOlder ? newestRuns(held: held.runs, fetched: fetched.runs) : held.runs.updated(by: fetched.runs),
             nextSequence: fetched.nextSequence
         )
     }
 
-    private static func newestRuns(held: [ThreadRunSummary], fetched: [ThreadRunSummary], keepsMissing: Bool) -> [ThreadRunSummary] {
+    private static func newestRuns(held: [ThreadRunSummary], fetched: [ThreadRunSummary]) -> [ThreadRunSummary] {
         let known = Dictionary(held.map { ($0.runId, $0) }, uniquingKeysWith: { _, last in last })
-        let newest = fetched.map { run in
+        return fetched.map { run in
             run.following(known[run.runId])
         }
-        guard keepsMissing else { return newest }
-        let listed = Set(fetched.map(\.runId))
-        return newest + held.filter { !listed.contains($0.runId) }
     }
 
     static func gone(from held: ThreadDetail?, in detail: ThreadDetail) -> [ThreadMessage] {

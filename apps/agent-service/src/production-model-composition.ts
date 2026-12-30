@@ -308,8 +308,6 @@ export function resolveConfiguredModelDescriptorSet(
   });
 }
 
-export const toProductionModelDescriptorSet = resolveConfiguredModelDescriptorSet;
-
 export function createProductionModelCompositionFromConfiguration(
   options: ProductionModelCompositionFromConfigurationOptions,
 ): ProductionConfiguredModelComposition {

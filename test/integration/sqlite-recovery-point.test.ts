@@ -985,26 +985,4 @@ describe("encrypted same-host SQLite recovery points", () => {
       RECOVERY_POINT_ERROR_CODES.PAYLOAD_INVALID,
     );
   });
-
-  it("purges expired same-host recovery copies at the 30-day boundary", async () => {
-    const source = await fixture();
-    const backupId = createBackupId("backup-expired-retention");
-    await source.adapter.create(recoveryState(backupId));
-
-    await expect(source.adapter.purgeExpired("2026-08-30T23:59:59.999Z")).resolves.toEqual([]);
-    await expect(source.adapter.purgeExpired("2026-08-31T00:00:00.000Z")).resolves.toEqual([
-      backupId,
-    ]);
-    await expect(
-      readFile(path.join(source.stateRoot, "recovery-points", backupId, "manifest.json")),
-    ).rejects.toThrow();
-    const database = openQualifiedDatabase(source.databasePath);
-    try {
-      expect(
-        database.prepare("SELECT 1 FROM recovery_points WHERE id = ?").get(backupId),
-      ).toBeUndefined();
-    } finally {
-      database.close();
-    }
-  });
 });

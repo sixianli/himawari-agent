@@ -4207,7 +4207,7 @@ describe("subthreads opened by the main conversation", () => {
         authority: () => authority,
       }),
       clock,
-      waitForEvents: async () => Promise.resolve(),
+      changes: f.repository.storedChanges(),
       backgroundWork: {
         read: () => f.subthreads.backgroundWork(),
         roundsInBackground: () => f.subthreads.roundsInBackground(),
@@ -4322,7 +4322,7 @@ describe("subthreads opened by the main conversation", () => {
         authority: () => authority,
       }),
       clock,
-      waitForEvents: async () => Promise.resolve(),
+      changes: f.repository.storedChanges(),
       backgroundWork: {
         read: () => f.subthreads.backgroundWork(),
         roundsInBackground: () => f.subthreads.roundsInBackground(),

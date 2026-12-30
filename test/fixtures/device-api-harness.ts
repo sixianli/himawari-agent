@@ -273,6 +273,7 @@ export async function harness(
       ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["backgroundWork"]
     >;
     readonly beforeReady?: (app: FastifyInstance) => void;
+    readonly onRequestFinished?: Parameters<typeof buildHttpGatewayServer>[0]["onRequestFinished"];
     readonly exportArchive?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["exportArchive"];
@@ -484,6 +485,7 @@ export async function harness(
   });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
+    changes: repository.storedChanges(),
     ...(() => {
       const adapter = new ProductThreadGatewayAdapter({
         repository: threads,
@@ -506,7 +508,7 @@ export async function harness(
               },
             }
           : {}),
-        waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        changes: repository.storedChanges(),
         saidWords: async (runId) => (await accounts.read(runId)).answered,
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
@@ -784,6 +786,7 @@ export async function harness(
   });
   const app = buildHttpGatewayServer({
     publicOrigin,
+    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),

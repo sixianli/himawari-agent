@@ -1271,6 +1271,7 @@ export async function createProductionHttpComposition(
     deletion: threadDeletion,
     mainThread,
     clock: { now: clock },
+    changes: repository.storedChanges(),
   });
   const threadAccess = new ProductionThreadGatewayAccessPolicy({
     ownerId,
@@ -1279,6 +1280,7 @@ export async function createProductionHttpComposition(
   });
   const threadGateway = new AgentThreadGatewayService({
     access: threadAccess,
+    changes: repository.storedChanges(),
     controlPlane: threadAdapter,
     reads: threadAdapter,
   });
@@ -1695,7 +1697,8 @@ export async function createProductionHttpComposition(
       ...(cancelRun
         ? {
             cancelThreadRuns: cancelSubthreadRuns({
-              listRuns: (threadId) => threads.listRuns(ownerId, agentId, threadId as never),
+              listRuns: (threadId) =>
+                threads.listRuns(ownerId, agentId, threadId as never, { unfinished: true }),
               cancelRun,
               onFailure: (runId, error) =>
                 options.inbox?.onDiagnostic?.({
