@@ -32,7 +32,6 @@ import {
   execRequest,
   liveRequest,
 } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
-import { platformKey } from "../../scripts/magpie/gateway.mjs";
 import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
@@ -4353,11 +4352,21 @@ else if (!held[verb]) process.exit(1);
       for (const stop of stops.splice(0)) stop();
     });
 
-    const programText = (version, silent) => `#!${process.execPath}
+    const programText = (version, silent, published = "") => `#!${process.execPath}
 const http = require("node:http");
+const { readFileSync, writeFileSync } = require("node:fs");
 const VERSION = ${JSON.stringify(version)};
-if (process.argv[2] === "version") {
+const published = ${JSON.stringify(published)};
+const [, , verb, what] = process.argv;
+if (verb === "version") {
   console.log("magpie " + VERSION);
+  process.exit(0);
+}
+if (verb === "update") {
+  const next = published && /VERSION = "([^"]+)"/u.exec(readFileSync(published, "utf8"));
+  if (published && !next) process.exit(1);
+  if (what === "check") console.log(next ? "magpie " + next[1] + " is out (you have " + VERSION + ")" : "magpie " + VERSION + " is the latest");
+  if (what === "--addr") writeFileSync(process.argv[1], readFileSync(published));
   process.exit(0);
 }
 const [host, port] = process.env.MAGPIE_ADDR.split(":");
@@ -4375,7 +4384,12 @@ http.createServer((request, response) => {
 }).listen(Number(port), host);
 `;
 
-    async function magpieHost({ silent, status = "completed", damaged = false } = {}) {
+    async function magpieHost({
+      silent,
+      silentBefore,
+      status = "completed",
+      damaged = false,
+    } = {}) {
       const directory = temporary();
       const at = (...parts) => path.join(directory, ...parts);
       const probe = createServer();
@@ -4390,13 +4404,11 @@ http.createServer((request, response) => {
       writeFileSync(at("home/.config/magpie/providers.json"), PLAN_KEY);
       mkdirSync(at("state/state/secrets"), { recursive: true });
       writeFileSync(at("state/state/secrets/magpie-key.v1"), `${GATEWAY_KEY}\n`);
-      executable("magpie", programText("0.1.1"));
-      writeFileSync(at("published"), programText("0.1.2", silent));
-      const sha256 = createHash("sha256")
-        .update(readFileSync(at("published")))
-        .digest("hex");
-      if (damaged) writeFileSync(at("published"), "something else");
-      executable("curl-magpie", `#!/bin/bash\ncp ${at("published")} "\${@: -2:1}"\n`);
+      executable("magpie", programText("0.1.1", silentBefore, at("published")));
+      writeFileSync(
+        at("published"),
+        damaged ? "the signature does not match" : programText("0.1.2", silent),
+      );
       executable("runuser", '#!/bin/bash\nshift 3\nexec "$@"\n');
       const stop = `[[ -f ${at("pid")} ]] && kill -9 "$(cat ${at("pid")})" 2> /dev/null`;
       executable(
@@ -4441,71 +4453,64 @@ esac
       database.close();
       const mirror = at("magpie-mirror");
       for (const part of [
-        "scripts/operations/magpie-update.mjs",
-        "scripts/magpie/gateway.mjs",
-        "scripts/ci/verified-download.mjs",
+        "scripts/magpie/host",
+        "scripts/operations/heartbeat/himawari-outage-push.py",
+        "scripts/delivery-mode/instances/andy-production.json",
       ])
         cpSync(path.join(operations, "../..", part), path.join(mirror, part), { recursive: true });
-      const asset = { url: "https://example.invalid/magpie", sha256 };
-      writeFileSync(
-        path.join(mirror, "scripts/magpie/gateway-lock.json"),
-        JSON.stringify({
-          magpie: { version: "0.1.2", assets: { [platformKey()]: asset } },
-        }),
-      );
       for (const args of [
         ["init", "--quiet", "--initial-branch=main"],
         ["add", "."],
         ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "main"],
       ])
         expect(spawnSync("git", ["-C", mirror, ...args]).status).toBe(0);
-      const ask = (input) =>
-        run(
-          "magpie-update",
-          directory,
-          {
-            HIMAWARI_OPS_NODE: process.execPath,
-            HIMAWARI_OPS_SYSTEMCTL: at("systemctl-magpie"),
-            HIMAWARI_OPS_RUNUSER: at("runuser"),
-            HIMAWARI_OPS_CHOWN: "true",
-            HIMAWARI_OPS_CURL: at("curl-magpie"),
-            HIMAWARI_OPS_MAGPIE_HOME: at("home"),
-            HIMAWARI_OPS_MAGPIE_KEEP: at("keep"),
-            HIMAWARI_OPS_DATABASE: at("product.sqlite"),
-            HIMAWARI_OPS_CONFIG: at("config.json"),
-            HIMAWARI_OPS_STATE_ROOT: at("state"),
-            HIMAWARI_OPS_MIRROR: mirror,
-            HIMAWARI_OPS_START_WAIT: "10",
-          },
-          `${input}\n`,
-        ).child;
+      const environment = {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_SYSTEMCTL: at("systemctl-magpie"),
+        HIMAWARI_OPS_RUNUSER: at("runuser"),
+        HIMAWARI_OPS_CHOWN: "true",
+        HIMAWARI_OPS_MAGPIE_ALERT: at("alert.json"),
+        HIMAWARI_OPS_MAGPIE_HOME: at("home"),
+        HIMAWARI_OPS_MAGPIE_KEEP: at("keep"),
+        HIMAWARI_OPS_DATABASE: at("product.sqlite"),
+        HIMAWARI_OPS_CONFIG: at("config.json"),
+        HIMAWARI_OPS_STATE_ROOT: at("state"),
+        HIMAWARI_OPS_MIRROR: mirror,
+        HIMAWARI_OPS_START_WAIT: "10",
+      };
       return {
-        ask,
+        ask: (input) => run("magpie-update", directory, environment, `${input}\n`).child,
+        daily: () =>
+          spawnSync(
+            process.execPath,
+            ["--no-warnings", path.join(operations, "../magpie/host/magpie-update.mjs"), "auto"],
+            { encoding: "utf8", env: { PATH: process.env.PATH, ...environment } },
+          ),
+        alert: () =>
+          existsSync(at("alert.json")) ? JSON.parse(readFileSync(at("alert.json"), "utf8")) : null,
+        publish: (version) => writeFileSync(at("published"), programText(version)),
         installed: () => spawnSync(at("magpie"), ["version"], { encoding: "utf8" }).stdout.trim(),
         restarts: () => readFileSync(at("restarts"), "utf8").trim().split("\n").length - 1,
       };
     }
 
-    it("only looks when given nothing, updates to the version main asks for, and goes back", async () => {
+    it("only looks when given nothing, takes the newest version, goes back, and stays there", async () => {
       const host = await magpieHost();
       const looked = host.ask("");
       expect(looked.stderr).toBe("");
       expect(looked.stdout).toMatch(
-        /OPS_MAGPIE_NOW version=0\.1\.1 .*main_asks_for=0\.1\.2 can_go_back_to=nothing model=plan\/chosen/u,
+        /OPS_MAGPIE_NOW version=0\.1\.1 .*can_go_back_to=nothing refused=none model=plan\/chosen/u,
       );
       expect(host.restarts()).toBe(0);
 
-      const updated = host.ask("0.1.2");
+      const updated = host.ask("now");
       expect(updated.stderr).toBe("");
       expect(updated.status).toBe(0);
       expect(updated.stdout).toContain("OPS_MAGPIE_CHANGED from=0.1.1 to=0.1.2");
-      expect(updated.stdout.match(/model=plan\/chosen status=200 answered=true/gu)).toHaveLength(2);
-      expect(updated.stdout.match(/model=judge\/a status=200 answered=true/gu)).toHaveLength(2);
+      expect(updated.stdout.match(/model=plan\/chosen status=200 answered=true/gu)).toHaveLength(1);
+      expect(updated.stdout.match(/model=judge\/a status=200 answered=true/gu)).toHaveLength(1);
       expect(updated.stdout).toContain("can_go_back_to=0.1.1");
       expect(host.installed()).toBe("magpie 0.1.2");
-      expect(host.restarts()).toBe(1);
-
-      expect(host.ask("0.1.2").stdout).toContain("OPS_MAGPIE_UNCHANGED version=0.1.2");
       expect(host.restarts()).toBe(1);
 
       const back = host.ask("back");
@@ -4513,31 +4518,71 @@ esac
       expect(host.installed()).toBe("magpie 0.1.1");
       for (const { stdout, stderr } of [looked, updated, back])
         for (const key of [PLAN_KEY, GATEWAY_KEY]) expect(stdout + stderr).not.toContain(key);
+
+      expect(host.daily().stdout).toContain(
+        "OPS_MAGPIE_SKIPPED version=0.1.2 refused_for=OWNER_WENT_BACK",
+      );
+      expect(host.installed()).toBe("magpie 0.1.1");
     });
 
-    it.each(["/v1/messages", "/v1/systemone"])(
-      "REVERSE: puts the old program back by itself when nothing answers on %s after the change",
-      async (silent) => {
+    it("takes a newer version by itself every day and tells the owner nothing", async () => {
+      const host = await magpieHost();
+      expect(host.daily().status).toBe(0);
+      expect(host.installed()).toBe("magpie 0.1.2");
+      expect(host.daily().stdout).toContain("OPS_MAGPIE_UNCHANGED version=0.1.2");
+      expect(host.restarts()).toBe(1);
+      expect(host.alert()).toBeNull();
+    });
+
+    it.each([
+      ["/v1/messages", "SILENT"],
+      ["/v1/systemone", "SILENT"],
+    ])(
+      "REVERSE: puts the old program back when nothing answers on %s after the change, tells the owner, and tries only a later version",
+      async (silent, code) => {
         const host = await magpieHost({ silent });
-        const { status, stdout, stderr } = host.ask("0.1.2");
+        const { status, stdout, stderr } = host.daily();
         expect(status).toBe(70);
-        expect(stderr).toContain("OPS_REFUSED MAGPIE_SILENT");
+        expect(stderr).toContain(`OPS_REFUSED MAGPIE_${code}:`);
         expect(stdout).toContain("OPS_MAGPIE_RESTORED version=0.1.1 answered=true");
         expect(host.installed()).toBe("magpie 0.1.1");
         expect(host.restarts()).toBe(2);
+        expect(host.alert()).toMatchObject({ state: "failed", code: "MAGPIE_VERSION_REFUSED" });
+
+        expect(host.daily().stdout).toContain(
+          `OPS_MAGPIE_SKIPPED version=0.1.2 refused_for=${code}`,
+        );
+        expect(host.restarts()).toBe(2);
+        host.publish("0.1.3");
+        expect(host.daily().status).toBe(0);
+        expect(host.installed()).toBe("magpie 0.1.3");
       },
     );
 
+    it("REVERSE: does not blame the new version when the earlier one gets no answer either", async () => {
+      const host = await magpieHost({ silent: "/v1/messages", silentBefore: "/v1/messages" });
+      const { status, stderr } = host.daily();
+      expect(status).toBe(70);
+      expect(stderr).toContain("OPS_REFUSED MAGPIE_SILENT_EITHER_WAY:");
+      expect(host.installed()).toBe("magpie 0.1.1");
+      expect(host.ask("").stdout).toContain("refused=none");
+      expect(host.alert()).toBeNull();
+    });
+
+    it("REVERSE: tells the owner that it cannot fetch a version only on the third day in a row", async () => {
+      const host = await magpieHost({ damaged: true });
+      for (const alerted of [false, false, true]) {
+        expect(host.daily().stderr).toContain("OPS_REFUSED MAGPIE_FETCH_FAILED:");
+        expect(host.alert() !== null).toBe(alerted);
+      }
+      expect(host.alert()).toMatchObject({ code: "MAGPIE_CHECK_FAILED" });
+      expect(host.installed()).toBe("magpie 0.1.1");
+      expect(host.restarts()).toBe(0);
+    });
+
     it.each([
-      ["an answer is being written", { status: "running" }, "0.1.2", 75, "BUSY"],
-      [
-        "the download is not the locked file",
-        { damaged: true },
-        "0.1.2",
-        70,
-        "MAGPIE_INTEGRITY_MISMATCH",
-      ],
-      ["main asks for another version", {}, "9.9.9", 64, "MAGPIE_INPUT_INVALID"],
+      ["an answer is being written", { status: "running" }, "now", 75, "BUSY"],
+      ["the input is not one it knows", {}, "9.9.9", 64, "MAGPIE_INPUT_INVALID"],
       ["there is nothing to go back to", {}, "back", 70, "MAGPIE_NOTHING_TO_GO_BACK_TO"],
     ])("REVERSE: changes nothing when %s", async (_, setting, wanted, status, code) => {
       const host = await magpieHost(setting);

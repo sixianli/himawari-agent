@@ -146,9 +146,9 @@ describe("every action the workflow offers can be run", () => {
     expect(runStep({ answers: [0], action: "gateway-models", payload: "" }).heard).toBe("\n");
   });
 
-  it("[MAGPIE-UPDATE] hands magpie-update the version, nothing when only looking", () => {
-    const sent = runStep({ answers: [0], action: "magpie-update", payload: "1.2.3" });
-    expect(sent.heard).toBe("1.2.3\n");
+  it("[MAGPIE-UPDATE] hands magpie-update what to do, nothing when only looking", () => {
+    const sent = runStep({ answers: [0], action: "magpie-update", payload: "now" });
+    expect(sent.heard).toBe("now\n");
     expect(runStep({ answers: [0], action: "magpie-update", payload: "" }).heard).toBe("\n");
   });
 

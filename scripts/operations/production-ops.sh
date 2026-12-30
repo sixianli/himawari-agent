@@ -869,12 +869,18 @@ if [[ "$action" == magpie-update ]]; then
   magpie_wanted=""
   IFS= read -r -t 2 magpie_wanted || true
   magpie_wanted="$(tr -d '[:space:]' <<< "$magpie_wanted")"
-  [[ "$magpie_wanted" =~ ^(|back|[0-9]+\.[0-9]+\.[0-9]+)$ ]] || refuse MAGPIE_INPUT_INVALID "give nothing to look, back to go back, or the version main asks for" 64
+  [[ "$magpie_wanted" =~ ^(|now|back|auto-on|auto-off)$ ]] || refuse MAGPIE_INPUT_INVALID "give nothing to look, now to take the newest version, back to go back, auto-on or auto-off" 64
   [[ -z "$magpie_wanted" ]] || take_lock
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  git -C "$mirror" archive main scripts/operations/magpie-update.mjs scripts/magpie scripts/ci/verified-download.mjs 2> /dev/null | tar -x -C "$work" 2> /dev/null || refuse MAGPIE_SCRIPT_MISSING "main in $mirror has no scripts/operations/magpie-update.mjs" 70
-  (cd /tmp && HIMAWARI_OPS_DATABASE="$database" HIMAWARI_OPS_CONFIG="$config" HIMAWARI_OPS_STATE_ROOT="$state_root" "$node_bin" --no-warnings "$work/scripts/operations/magpie-update.mjs" "$work/scripts/magpie/gateway-lock.json" "$magpie_wanted") || exit $?
+  git -C "$mirror" archive main scripts/magpie/host scripts/operations/heartbeat/himawari-outage-push.py "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$work" 2> /dev/null || refuse MAGPIE_SCRIPT_MISSING "main in $mirror has no scripts/magpie/host" 70
+  magpie_host="$work/scripts/magpie/host"
+  case "$magpie_wanted" in
+    auto-on) MAGPIE_UPDATE_SYSTEMCTL="$systemctl_bin" bash "$magpie_host/install-magpie-update.sh" install --instance "$work/scripts/delivery-mode/instances/$instance.json" --lock "${lock_file:-/var/lib/himawari-deploy/deploy.lock}" || refuse MAGPIE_AUTO_NOT_INSTALLED "see the line above" 70 ;;
+    auto-off) MAGPIE_UPDATE_SYSTEMCTL="$systemctl_bin" bash "$magpie_host/install-magpie-update.sh" remove || refuse MAGPIE_AUTO_NOT_REMOVED "see the line above" 70 ;;
+    *) (cd /tmp && HIMAWARI_OPS_DATABASE="$database" HIMAWARI_OPS_CONFIG="$config" HIMAWARI_OPS_STATE_ROOT="$state_root" "$node_bin" --no-warnings "$magpie_host/magpie-update.mjs" "$magpie_wanted") || exit $? ;;
+  esac
+  echo "OPS_MAGPIE_AUTO timer=$("$systemctl_bin" is-active magpie-update.timer 2>&1) push=$("$systemctl_bin" is-active magpie-update-push.path 2>&1)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

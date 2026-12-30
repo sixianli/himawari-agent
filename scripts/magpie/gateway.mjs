@@ -50,7 +50,7 @@ function readGatewayLock() {
   return JSON.parse(readFileSync(GATEWAY_LOCK_PATH, "utf8"));
 }
 
-export function platformKey(platform = process.platform, arch = process.arch) {
+function platformKey(platform = process.platform, arch = process.arch) {
   const os = { linux: "linux", darwin: "darwin" }[platform];
   const cpu = { x64: "amd64", arm64: "arm64" }[arch];
   if (!os || !cpu) throw new Error(`GATEWAY_PLATFORM_UNSUPPORTED ${platform}-${arch}`);
