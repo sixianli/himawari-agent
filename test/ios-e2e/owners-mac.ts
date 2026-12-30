@@ -53,7 +53,7 @@ export class OwnersMac {
     try {
       await this.#until(true, withinMs);
     } catch (error) {
-      const steps = await chrome.steps();
+      const steps = `${await chrome.steps()} ${await chrome.heldUpBy()}`;
       this.#chrome = undefined;
       await chrome.close();
       throw new Error(`${error instanceof Error ? error.message : String(error)} ${steps}`);

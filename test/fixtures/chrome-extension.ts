@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { type BrowserContext, chromium, type Worker } from "@playwright/test";
 import { chromiumExecutable } from "./browser-tool-harness.ts";
 
@@ -64,12 +66,28 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
+const HOST_FIRST_RUN = "first-run";
+const run = promisify(execFile);
+
+async function shown(program: string, args: readonly string[], keep: RegExp): Promise<string> {
+  const { stdout } = await run(program, [...args], { timeout: 15_000, maxBuffer: 2 ** 26 }).catch(
+    (error: { stdout?: string }) => ({ stdout: error.stdout ?? "" }),
+  );
+  return stdout
+    .split("\n")
+    .filter((line) => keep.test(line))
+    .slice(-12)
+    .map((line) => line.slice(0, 240))
+    .join(" ; ");
+}
+
 export interface MacChrome {
   readonly context: BrowserContext;
   readonly extensionId: string;
   readonly worker: Worker;
   readonly hostCalls: () => number;
   steps(): Promise<string>;
+  heldUpBy(): Promise<string>;
   tabs(): Promise<readonly { url: string; grouped: boolean }[]>;
   close(): Promise<void>;
 }
@@ -83,6 +101,7 @@ export async function launchMacChrome(options: {
   const extension = path.join(root, "extension");
   const profile = path.join(root, "profile");
   const steps = path.join(root, "steps.log");
+  const chromeLog = path.join(root, "chrome.log");
   const launchedAt = Math.floor(Date.now() / 1000);
   const step = (name: string) =>
     appendFileSync(steps, `${name} ${Math.floor(Date.now() / 1000)}\n`);
@@ -112,9 +131,11 @@ export async function launchMacChrome(options: {
   const launcher = path.join(root, "host.sh");
   await writeFile(
     launcher,
-    `#!/bin/sh\necho "host-shell $(date +%s)" >> "${steps}"\nexec "${process.execPath}" "${program}" "${tokenUrl}" "${steps}"\n`,
+    `#!/bin/sh\n[ "$1" = ${HOST_FIRST_RUN} ] && exit 0\necho "host-shell $(date +%s)" >> "${steps}"\nexec "${process.execPath}" "${program}" "${tokenUrl}" "${steps}"\n`,
   );
   await chmod(launcher, 0o755);
+  await run(launcher, [HOST_FIRST_RUN]);
+  step("host-first-run");
   await mkdir(path.join(profile, "NativeMessagingHosts"), { recursive: true });
   await writeFile(
     path.join(profile, "NativeMessagingHosts", `${CHROME_NATIVE_HOST}.json`),
@@ -137,6 +158,9 @@ export async function launchMacChrome(options: {
       `--load-extension=${extension}`,
       "--ignore-certificate-errors",
       `--proxy-server=${options.pageProxy}`,
+      "--enable-logging",
+      `--log-file=${chromeLog}`,
+      "--vmodule=*native_messag*=2,*native_process*=2,*service_worker*=1",
     ],
   });
   step("chrome-open");
@@ -161,6 +185,42 @@ export async function launchMacChrome(options: {
           return `${name}+${Number(at) - launchedAt}s`;
         })
         .join(" "),
+    heldUpBy: async () => {
+      const asked = worker.evaluate(
+        (host) =>
+          (
+            globalThis as unknown as {
+              chrome: {
+                runtime: { sendNativeMessage(to: string, message: object): Promise<object> };
+              };
+            }
+          ).chrome.runtime
+            .sendNativeMessage(host, { type: "token" })
+            .then(
+              () => "answered",
+              (error: unknown) => String(error),
+            ),
+        CHROME_NATIVE_HOST,
+      );
+      const [ask, processes, policy, log] = await Promise.all([
+        Promise.race([
+          asked.catch((error: unknown) => `worker ${String(error).slice(0, 200)}`),
+          new Promise<string>((resolve) => setTimeout(resolve, 12_000, "no answer in 12s")),
+        ]),
+        shown(
+          "ps",
+          ["-Ao", "pid,ppid,state,etime,time,command"],
+          /mac-chrome-[^ ]*host\.|syspolicyd|xprotect/iu,
+        ),
+        shown(
+          "/usr/bin/log",
+          ["show", "--last", "1m", "--style", "compact", "--predicate", 'process == "syspolicyd"'],
+          /himawari-mac|scan|timeout|error/iu,
+        ),
+        shown("tail", ["-n", "400", chromeLog], /native|worker|launch/iu),
+      ]);
+      return `ask=[${ask}] processes=[${processes}] policy=[${policy}] chrome=[${log}]`;
+    },
     tabs: () =>
       worker.evaluate(async () => {
         const api = (
