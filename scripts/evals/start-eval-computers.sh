@@ -50,10 +50,19 @@ with open(out, "w") as handle:
     json.dump(config, handle, indent=2)
 PY
 chmod 0600 "$config"
-nohup "$node_bin" "$repo/packages/runtime-sandbox/src/user-computer/host-main.ts" --config "$config" >"$work/host.log" 2>&1 &
+wall=()
+if [[ -n "${EVAL_PAST_EXAMS_FILE:-}" ]]; then
+  export EVAL_PAST_EXAMS_FILE
+  wall=(--import "$here/past-exams-wall.mjs")
+fi
+nohup "$node_bin" ${wall[@]+"${wall[@]}"} "$repo/packages/runtime-sandbox/src/user-computer/host-main.ts" --config "$config" >"$work/host.log" 2>&1 &
 echo "$!" >"$work/host.pid"
 for _ in $(seq 1 60); do
   if [[ -S "$socket" ]] && grep -q USER_COMPUTER_HOST_READY "$work/host.log"; then
+    if [[ "${#wall[@]}" -gt 0 ]] && ! grep -qx EXAM_WALL_UP "$work/host.log"; then
+      echo "EVAL_COMPUTERS_WITHOUT_EXAM_WALL" >&2
+      exit 4
+    fi
     echo "EVAL_COMPUTERS_READY $socket"
     exit 0
   fi

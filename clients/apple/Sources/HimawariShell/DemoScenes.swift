@@ -1012,11 +1012,7 @@ struct DemoSceneView: View {
 
     private func insidePage(_ state: DemoChatState, _ words: ProjectChatWords) -> AnyView {
         AnyView(
-            chat(state)
-                .environment(\.chatInsidePage, true)
-                .environment(\.chatOpensMain) {}
-                .environment(\.chatPlaceholder, words.placeholder)
-                .environment(\.chatEmptyNote, words.emptyNote)
+            chat(state).insidePage(words) {}
         )
     }
 

@@ -17,6 +17,7 @@ struct ConnectRow: View {
                 }
             }
         }
+        .rowButton()
         .disabled(connecting)
     }
 }

@@ -13,14 +13,14 @@ struct ProjectGithubSection: View {
     var body: some View {
         Section {
             if !page.hasSeveralLines, let pull = github.pull, let threadId = page.threadId {
-                NavigationLink {
+                PageLink {
                     ProjectLineDetailPage(store: store, project: page, threadId: threadId, title: pull.title, links: links)
                 } label: {
                     ProjectTwoLines(title: pull.title, detail: M.projectPull(pull), icon: .gitPullRequest)
                 }
                 .accessibilityIdentifier("project.pull")
             }
-            NavigationLink {
+            PageLink {
                 ProjectMainBranchPage(store: store, projectId: page.projectId, github: github)
             } label: {
                 ProjectTwoLines(title: github.repository, detail: github.madeHere ? M.projectRepositoryPrivate : nil, icon: .code)

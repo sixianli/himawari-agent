@@ -162,14 +162,16 @@ struct ApprovalRows: View {
     }
 
     private func value(_ row: PendingApproval.Card.Row) -> some View {
-        Text(row.link.map(Self.shown) ?? row.value)
+        Text(row.shown)
             .hmType(DesignTokens.TypeScale.secondary)
             .foregroundStyle(Color.hmText)
             .underline(row.link != nil)
     }
+}
 
-    private static func shown(_ link: URL) -> String {
-        String(link.absoluteString.dropFirst("https://".count))
+extension PendingApproval.Card.Row {
+    var shown: String {
+        link.map { String($0.absoluteString.dropFirst("https://".count)) } ?? value
     }
 }
 
@@ -268,6 +270,19 @@ enum ApprovalWords {
     static func decline(_ approval: PendingApproval) -> String {
         let label = approval.display?.card?.decline ?? approval.declineLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.deny") : label
+    }
+
+    static func why(_ approval: PendingApproval) -> String {
+        approval.display?.askedBecause.ruleText.map { L.format("approval.why.rule", $0) } ?? L.text("approval.why.noRule")
+    }
+
+    static func from(_ origin: PendingApproval.Origin) -> String {
+        [
+            origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
+            origin.task.map { L.format("approval.from.task", $0) },
+            origin.subthread.map { L.format("approval.from.subthread", $0) },
+            origin.chatApp.map { L.format("approval.asked.in", $0) },
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -684,19 +699,12 @@ public struct ApprovalDetailView: View {
     }
 
     private var reason: some View {
-        let because = approval.display?.askedBecause
-        let text = because?.ruleText.map { L.format("approval.why.rule", $0) } ?? L.text("approval.why.noRule")
-        return fact(L.text("approval.why"), text)
+        fact(L.text("approval.why"), ApprovalWords.why(approval))
     }
 
     @ViewBuilder
     private func from(_ origin: PendingApproval.Origin) -> some View {
-        let text = [
-            origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
-            origin.task.map { L.format("approval.from.task", $0) },
-            origin.subthread.map { L.format("approval.from.subthread", $0) },
-            origin.chatApp.map { L.format("approval.asked.in", $0) },
-        ].compactMap { $0 }.joined(separator: " · ")
+        let text = ApprovalWords.from(origin)
         if let openThread {
             Button { openThread(origin.threadId) } label: {
                 HStack(spacing: DesignTokens.Size.rowGap) {
@@ -794,7 +802,7 @@ struct PermissionAbilitiesPage: View {
             } close: {
                 primer = nil
             }
-            .presentationDetents([.medium, .large])
+            .sheetHeights([.medium, .large])
         }
     }
 }

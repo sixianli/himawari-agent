@@ -38,12 +38,6 @@
     "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
   },
   {
-    "file": "Sources/HimawariMacUI/MacSettingsWindow.swift",
-    "code": "system-secondary-text",
-    "count": 3,
-    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
-  },
-  {
     "file": "Sources/HimawariManage/Agents/AgentGrantSheet.swift",
     "code": "system-secondary-text",
     "count": 3,

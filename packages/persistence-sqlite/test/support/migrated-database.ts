@@ -11,7 +11,6 @@ import {
   type SqliteDatabase,
   sqliteLibraryVersion,
 } from "../../src/index.ts";
-import { schemaCatalog } from "../../src/schema-catalog.ts";
 
 const MIGRATION_ENGINE = new URL("../../src/migration-engine.ts", import.meta.url);
 
@@ -80,20 +79,4 @@ export async function openMigratedDatabase(databasePath: string): Promise<Sqlite
     database.close();
     throw error;
   }
-}
-
-export const RETIRED_TABLES: readonly string[] = schemaCatalog
-  .filter(({ lifecycle }) => /a later migration (?:drops|does) it$/u.test(lifecycle))
-  .map(({ table }) => table);
-
-export function dropRetiredTables(database: SqliteDatabase): void {
-  const triggers = database
-    .prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger'")
-    .all() as { name: string; sql: string }[];
-  for (const { name, sql } of triggers)
-    if (RETIRED_TABLES.some((table) => new RegExp(`\\b${table}\\b`, "u").test(sql)))
-      database.exec(`DROP TRIGGER ${name}`);
-  database.pragma("foreign_keys = OFF");
-  for (const table of RETIRED_TABLES) database.exec(`DROP TABLE ${table}`);
-  database.pragma("foreign_keys = ON");
 }

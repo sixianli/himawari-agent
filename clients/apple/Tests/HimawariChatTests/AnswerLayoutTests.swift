@@ -265,7 +265,12 @@ struct AnswerLayoutTests {
         let layout = AnswerLayoutEngine.make("开头\n# 一级\n文\n## 二级\n文\n### 三级\n文", streaming: false, style: style)
         let all = boxes(layout)
         let headings = all.filter(\.header)
-        #expect(headings.map(\.lineHeight).map { ($0 * 10).rounded() / 10 } == [28, 25.2, 22.4])
+        let sizes = [size + DesignTokens.Chat.answerTitleStep, size + DesignTokens.Chat.answerSectionStep, size]
+        #expect(sizes == sizes.sorted(by: >) && Set(sizes).count == sizes.count)
+        #expect(headings.count == sizes.count)
+        for (heading, size) in zip(headings, sizes) {
+            #expect(abs(heading.lineHeight - size * DesignTokens.Chat.answerHeadingLine) < 0.05)
+        }
         for (index, box) in all.enumerated().dropFirst() {
             let gap = box.frame.minY - all[index - 1].frame.maxY
             #expect(abs(gap - (box.header ? DesignTokens.Chat.answerHeadingTop : DesignTokens.Chat.answerHeadingBottom)) < 0.01)
@@ -315,10 +320,10 @@ struct AnswerLayoutTests {
     }
 
     private static let mixed = [
-        "- 住在青空カレッジ北町校附近，学校对时间要求很严；计划 2031 年 6 月底搬家，之后长期留在当地做设计。\n- 住在青空カレッジ北町校，店里很忙",
-        "- 做事习惯很“工程师”：Git 按来源和验证边界拆 commit，从不 `git add -A`；主力电脑 8GB，家里还有 study-home，Docker 优先放服务器跑。青空ソフト",
-        "- 店里目标很明确：北京的 AI 应用/Agent 或 Java 后端岗，期望很高；12 月 15 日已拿到青空ソフト株式会社的通知，正准备材料。",
-        "1. 中文母语，日语能力考试（144 分）已过，12 月刚考完，自评“一般”，读和写都行，カレッジ\n   - 缩进的一条：从那覇空港出发，边走边拍，**界面、对话框**和“拆开看”都要写进笔记 `边界.md` 里",
+        "- 面包店在青葉ベーカリー南口店隔壁，烤箱对温度要求很严；计划 2031 年 6 月底换新炉，之后每天多烤一炉吐司。\n- 面包店在青葉ベーカリー南口店，店里很忙",
+        "- 揉面的步骤很“老派”：Recipe 按面粉和发酵时间拆 batch，从不 `mix --all`；小号搅拌缸 5kg，架子上还有 rye-starter，Levain 优先放冷藏室醒。青葉ベーカリー",
+        "- 店里目标很明确：做好吃的 原味吐司/Bagel 或 Sourdough 欧包，订单很多；3 月 28 日会收到青葉ベーカリー南口店的模具，正收拾货架。",
+        "1. 黑麦面包，第一次发酵（35 分）做完，傍晚刚出炉，外皮“偏硬”，切和存都行，ベーカリー\n   - 缩进的一条：从那覇空港出发，边走边拍，**界面、对话框**和“拆开看”都要写进笔记 `边界.md` 里",
         "雨を避けるなら、14時半に出発します。途中の駅で乗り換えて、夕方までに宿へ着く予定です。\n\n> 引用里也有カレッジ，长长的一句话说到规矩、边界、拆开、对齐，还有验证来源。",
     ]
 
@@ -359,7 +364,7 @@ struct AnswerLayoutTests {
 
     @Test(arguments: [ChatFontChoice.system, .serif])
     func aChineseSentenceWithAJapaneseNameKeepsOneFontForItsChineseCharacters(face: ChatFontChoice) throws {
-        let text = "住在青空カレッジ北町校附近，学校对时间要求很严，按来源和验证边界拆开"
+        let text = "面包店在青葉ベーカリー南口店隔壁，烤箱对温度要求很严，按面粉和发酵时间分开"
         let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: 300, displayScale: 3, face: face))).first)
         let whole = box.string.string as NSString
         let names = (0..<whole.length).filter { (0x4E00...0x9FFF).contains(whole.character(at: $0)) }.map { CTFontCopyPostScriptName(font(box.string, at: $0)) as String }
