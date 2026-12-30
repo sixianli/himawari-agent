@@ -237,8 +237,11 @@ private struct MacApprovalDetail: View {
     }
 
     private func enterPassword() {
-        let opening = BrowserLiveOpening(takingOver: approval)
-        passwordAsk = PasswordAsk(approval: approval, takeOver: opening.map { opening in { takeOver(opening) } })
+        guard let opening = BrowserLiveOpening(takingOver: approval) else {
+            passwordAsk = PasswordAsk(approval: approval, takeOver: nil)
+            return
+        }
+        passwordAsk = PasswordAsk(approval: approval) { takeOver(opening) }
     }
 
     private func takeOver(_ opening: BrowserLiveOpening) {
