@@ -74,7 +74,10 @@ func say(_ name: String, _ sentence: String, _ reading: Reading) {
 
 func chinese() -> [String] { AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("zh") && !$0.identifier.contains("eloquence") }.map(\.identifier).sorted() }
 
-let watching = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: nil) { _ in note("VOICES_CHANGED \(chinese())") }
+let watching = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: nil) { _ in
+    note("VOICES_CHANGED")
+    DispatchQueue.global().async { note("NOW \(chinese())") }
+}
 note("LANGUAGE \(Locale.preferredLanguages) default=\(AVSpeechSynthesisVoice(language: nil)?.identifier ?? "none") current=\(AVSpeechSynthesisVoice.currentLanguageCode())")
 note("VOICES \(chinese())")
 let held = AVSpeechSynthesisVoice(language: "zh-Hans")
