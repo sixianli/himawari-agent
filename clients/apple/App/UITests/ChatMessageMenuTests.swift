@@ -196,8 +196,15 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
         send.tap()
         let own = answerLine(endingWith: "明天下午看樱花", in: app)
-        let words = own.frame
-        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: words.maxX - 32, dy: words.midY)).doubleTap()
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.keyboards.firstMatch.exists }, "tapping a message did not put the keyboard away")
+        var place = own.frame
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            defer { place = own.frame }
+            return own.frame == place
+        }, "your own message kept moving after the keyboard went away")
+        own.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -32, dy: 0)).doubleTap()
         XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
         attachScreenshot("word-behind-emoji", app: app)
         ask(in: app)
