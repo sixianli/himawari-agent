@@ -48,36 +48,4 @@ export class ThreadQueryService {
       limit: input.limit,
     });
   }
-
-  search(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly tokenRefs: readonly string[];
-    readonly projectionVersion: string;
-    readonly statuses?: readonly ProductThread["status"][];
-    readonly jobStatuses?: readonly ("active" | "paused" | "revoked")[];
-    readonly updatedAfter?: string | null;
-    readonly updatedBefore?: string | null;
-    readonly afterThreadId?: ThreadId | null;
-    readonly limit: number;
-  }) {
-    if (input.tokenRefs.length === 0) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "Thread search requires opaque authorized token references",
-      );
-    }
-    return this.repository.search({
-      ownerId: input.ownerId,
-      agentId: input.agentId,
-      tokenRefs: input.tokenRefs,
-      projectionVersion: input.projectionVersion,
-      statuses: input.statuses ?? ["active", "archived"],
-      jobStatuses: input.jobStatuses ?? [],
-      updatedAfter: input.updatedAfter ?? null,
-      updatedBefore: input.updatedBefore ?? null,
-      afterThreadId: input.afterThreadId ?? null,
-      limit: input.limit,
-    });
-  }
 }

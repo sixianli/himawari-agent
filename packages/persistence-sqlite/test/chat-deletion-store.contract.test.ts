@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
 import { openQualifiedDatabase } from "../src/index.ts";
 import { SqliteActionLedgerOperations } from "../src/sqlite-action-ledger-operations.ts";
-import { copyMigratedDatabase } from "./support/migrated-database.ts";
+import { copyMigratedDatabase, dropRetiredTables } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
 const LATER = "2026-12-22T01:00:00.000Z";
@@ -375,6 +375,7 @@ beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-"));
   await copyMigratedDatabase(path.join(directory, "product.sqlite"));
   database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+  dropRetiredTables(database);
   insert("owners", { id: "o", revision: 0 });
   insert("agents", { id: "a", owner_id: "o", revision: 0 });
   thread("t", "owner");

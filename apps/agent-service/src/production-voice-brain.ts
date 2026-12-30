@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  type CallView,
   type ClockPort,
   type ExecutionLiveFeed,
   isTerminalRunStatus,
@@ -43,6 +44,7 @@ export interface ProductionVoiceBrainOptions {
   readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
   readonly runs: Pick<RunLifecyclePort, "readRun">;
   readonly calls: LiveCalls;
+  readonly view: CallView | null;
   readonly ahead: AskAheadPort | null;
   readonly clock: ClockPort;
   readonly wake: () => void;
@@ -116,6 +118,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     };
     const closed = this.#options.calls.open({
       callId: this.#options.callId,
+      view: this.#options.view,
       hangUp: (runId) => tell({ type: "hangs_up", runId }),
       tryingAgain: (runId) => tell({ type: "trying_again", runId }),
     });

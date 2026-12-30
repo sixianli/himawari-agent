@@ -65,59 +65,77 @@ function bound(value: StoredValue): string | number | null | Buffer {
   return value !== null && typeof value === "object" ? Buffer.from(value.blob, "base64") : value;
 }
 
+interface SchemaShape {
+  readonly version: number;
+  readonly tables: ReadonlyMap<string, TableShape>;
+  readonly children: ReadonlyMap<string, readonly ForeignKey[]>;
+}
+
+function readSchema(database: Database.Database, version: number): SchemaShape {
+  const names = database
+    .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'")
+    .pluck()
+    .all() as string[];
+  const tables = new Map<string, TableShape>();
+  for (const name of names.filter((candidate) => !INTERNAL_TABLE.test(candidate))) {
+    const info = database.prepare(`PRAGMA table_info(${quoted(name)})`).all() as {
+      name: string;
+      type: string;
+      pk: number;
+    }[];
+    const keyColumns = info.filter(({ pk }) => pk > 0).sort((left, right) => left.pk - right.pk);
+    tables.set(name, {
+      name,
+      columns: info.map((column) => column.name),
+      key: keyColumns.map((column) => column.name),
+      numbered: keyColumns.length === 1 && keyColumns[0]?.type === "INTEGER",
+    });
+  }
+  const children = new Map<string, ForeignKey[]>();
+  for (const child of tables.keys()) {
+    const parts = database.prepare(`PRAGMA foreign_key_list(${quoted(child)})`).all() as {
+      id: number;
+      seq: number;
+      table: string;
+      from: string;
+      to: string | null;
+      on_delete: string;
+    }[];
+    for (const id of new Set(parts.map((part) => part.id))) {
+      const own = parts.filter((part) => part.id === id).sort((a, b) => a.seq - b.seq);
+      const [first] = own;
+      if (first === undefined) continue;
+      const parentKey = tables.get(first.table)?.key ?? [];
+      const key: ForeignKey = {
+        child,
+        parent: first.table,
+        from: own.map((part) => part.from),
+        to: own.map((part, index) => part.to ?? parentKey[index] ?? "rowid"),
+        onDelete: first.on_delete,
+      };
+      children.set(first.table, [...(children.get(first.table) ?? []), key]);
+    }
+  }
+  return { version, tables, children };
+}
+
 export class RowBundleStore {
   readonly #database: Database.Database;
-  readonly #tables: ReadonlyMap<string, TableShape>;
-  readonly #children: ReadonlyMap<string, readonly ForeignKey[]>;
+  #lastSchema: SchemaShape | undefined;
 
   constructor(database: Database.Database) {
     this.#database = database;
-    const names = database
-      .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'")
-      .pluck()
-      .all() as string[];
-    const tables = new Map<string, TableShape>();
-    for (const name of names.filter((candidate) => !INTERNAL_TABLE.test(candidate))) {
-      const info = database.prepare(`PRAGMA table_info(${quoted(name)})`).all() as {
-        name: string;
-        type: string;
-        pk: number;
-      }[];
-      const keyColumns = info.filter(({ pk }) => pk > 0).sort((left, right) => left.pk - right.pk);
-      tables.set(name, {
-        name,
-        columns: info.map((column) => column.name),
-        key: keyColumns.map((column) => column.name),
-        numbered: keyColumns.length === 1 && keyColumns[0]?.type === "INTEGER",
-      });
-    }
-    const children = new Map<string, ForeignKey[]>();
-    for (const child of tables.keys()) {
-      const parts = database.prepare(`PRAGMA foreign_key_list(${quoted(child)})`).all() as {
-        id: number;
-        seq: number;
-        table: string;
-        from: string;
-        to: string | null;
-        on_delete: string;
-      }[];
-      for (const id of new Set(parts.map((part) => part.id))) {
-        const own = parts.filter((part) => part.id === id).sort((a, b) => a.seq - b.seq);
-        const [first] = own;
-        if (first === undefined) continue;
-        const parentKey = tables.get(first.table)?.key ?? [];
-        const key: ForeignKey = {
-          child,
-          parent: first.table,
-          from: own.map((part) => part.from),
-          to: own.map((part, index) => part.to ?? parentKey[index] ?? "rowid"),
-          onDelete: first.on_delete,
-        };
-        children.set(first.table, [...(children.get(first.table) ?? []), key]);
-      }
-    }
-    this.#tables = tables;
-    this.#children = children;
+  }
+
+  get #schema(): SchemaShape {
+    const version = this.#database.pragma("schema_version", { simple: true }) as number;
+    if (this.#lastSchema?.version !== version)
+      this.#lastSchema = readSchema(this.#database, version);
+    return this.#lastSchema;
+  }
+
+  get tables(): ReadonlySet<string> {
+    return new Set(this.#schema.tables.keys());
   }
 
   collect(selections: readonly RowSelection[]): RowBundle {
@@ -141,7 +159,7 @@ export class RowBundleStore {
     const referenced: { readonly key: ForeignKey; readonly rows: readonly StoredRow[] }[] = [];
     for (const [table, parents] of pending) {
       pending.delete(table);
-      for (const key of this.#children.get(table) ?? []) {
+      for (const key of this.#schema.children.get(table) ?? []) {
         const rows = this.#rowsUnder(key, parents);
         if (rows.length === 0) continue;
         if (key.onDelete === "CASCADE") take(key.child, rows);
@@ -203,8 +221,13 @@ export class RowBundleStore {
     }
   }
 
-  restore(bundle: RowBundle): void {
+  restore(deleted: RowBundle): void {
     this.#database.pragma("defer_foreign_keys = ON");
+    const present = this.tables;
+    const bundle: RowBundle = {
+      tables: deleted.tables.filter(({ table }) => present.has(table)),
+      detached: deleted.detached.filter(({ table }) => present.has(table)),
+    };
     const renumbered = this.#renumbered(bundle);
     const prepared = new Map<string, Database.Statement>();
     const prepare = (sql: string) => {
@@ -282,7 +305,7 @@ export class RowBundleStore {
     if (key !== undefined && key in row)
       changed[key] = renumbered.get(table)?.get(row[key] ?? null) ?? row[key] ?? null;
     for (const [parent, numbers] of renumbered)
-      for (const { child, from, to } of this.#children.get(parent) ?? []) {
+      for (const { child, from, to } of this.#schema.children.get(parent) ?? []) {
         const [column] = from;
         if (child !== table || column === undefined || from.length > 1) continue;
         if (to[0] !== this.#shape(parent).key[0] || !(column in row)) continue;
@@ -292,7 +315,7 @@ export class RowBundleStore {
   }
 
   #shape(table: string): TableShape {
-    const shape = this.#tables.get(table);
+    const shape = this.#schema.tables.get(table);
     if (shape === undefined) throw new TypeError(`Unknown table ${table}`);
     if (shape.key.length === 0) throw new TypeError(`${table} has no primary key`);
     return shape;
@@ -330,7 +353,7 @@ export class RowBundleStore {
     const ordered: string[] = [];
     const visited = new Set<string>();
     const parents = new Map<string, Set<string>>();
-    for (const [parent, keys] of this.#children)
+    for (const [parent, keys] of this.#schema.children)
       for (const { child } of keys)
         if (child !== parent) parents.set(child, (parents.get(child) ?? new Set()).add(parent));
     const visit = (table: string) => {

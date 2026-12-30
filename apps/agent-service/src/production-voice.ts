@@ -140,7 +140,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     onReport: options.onReport,
     onPhoneCondition: options.onPhoneCondition,
     onFailure,
-    conversation: ({ callId, threadId, sessionId, deviceId, authentication }) => {
+    conversation: ({ callId, threadId, sessionId, deviceId, authentication }, shown) => {
       const thread = new ProductionVoiceThread({
         ownerId,
         agentId,
@@ -164,6 +164,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         threads,
         runs: options.runs,
         calls: liveCalls,
+        view: shown,
         ahead: options.ahead ?? null,
         clock,
         wake: options.wake,

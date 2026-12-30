@@ -915,35 +915,6 @@ export class ProductThreadGatewayAdapter
           },
         });
       }
-      case "thread.search": {
-        const threads = await this.#dependencies.queries.search({
-          ownerId,
-          agentId,
-          tokenRefs: query.payload.tokenRefs,
-          projectionVersion: query.payload.projectionVersion,
-          statuses: query.payload.statuses,
-          jobStatuses: query.payload.jobStatuses,
-          updatedAfter: query.payload.updatedAfter,
-          updatedBefore: query.payload.updatedBefore,
-          afterThreadId:
-            query.payload.afterCursor === null ? null : createThreadId(query.payload.afterCursor),
-          limit: query.payload.limit,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.search_snapshot"),
-          payload: {
-            queryRef: query.payload.queryRef,
-            projectionVersion: query.payload.projectionVersion,
-            threads: threads.map(threadSummary),
-            nextCursor:
-              threads.length === query.payload.limit ? (threads.at(-1)?.id ?? null) : null,
-            degraded: false,
-            reasonCode: null,
-            snapshotRef,
-            generatedAt,
-          },
-        });
-      }
       case "thread.lineage": {
         const detail = await this.#dependencies.queries.detail(
           ownerId,

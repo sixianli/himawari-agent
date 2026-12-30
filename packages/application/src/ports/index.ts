@@ -97,7 +97,6 @@ export * from "./stored-changes.js";
 export * from "./system.js";
 export * from "./thread-artifacts.js";
 export * from "./thread-prompt-bundles.js";
-export * from "./thread-search-projection.js";
 export * from "./threads.js";
 export * from "./tool-recovery.js";
 export * from "./trials.js";

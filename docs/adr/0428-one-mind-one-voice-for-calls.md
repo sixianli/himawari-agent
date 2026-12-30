@@ -318,7 +318,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 14 | 已做 | 生产配置里没有快速版：`scripts/delivery-mode/instances/andy-production.json` 的 `voiceCall`；没有这一项就只问普通版：`packages/platform-node/test/startup-configuration.unit.test.ts`；卡住时再问的也是普通版：`packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D14] 只问普通版时，2.5 秒没动静再问的也是普通版，反向：不碰快速版」。重算后要不要换，另发卡 |  |
 | 15 | 没做 | 快速版已过线：单句 `scripts/evals/call-round-live.eval.ts` 213/216（运行 52685140242），整通重放 `scripts/evals/call-replay-live.eval.ts`（运行 52681117291、52686046875），成绩见 [PR 2081](https://github.com/sixianli/himawari-agent/pull/2081)。“没记却说记住了”已写进单句这一套：16 句随口说的事，另外每句没调用工具的回答都查一遍，一次都不许说做了没做的事。差：1 月 4 日 09:00 JST 以后用普通版把两套各考一遍 | 2027-01-13 |
 | 16 | 没做 | 上线时从生产配置去掉显卡，读回当月用量 | 2027-01-13 |
-| 17 | 没做 | 由做镜头功能的线程接成主对话的工具，打开前做完 | 2027-01-13 |
+| 17 | 已做 | 主对话的工具 `view_look`（`apps/agent-service/src/production-view-look.ts`），没打开镜头功能时不出现；`test/integration/view-look.test.ts`「[ADR-0428-D17] [ADR-0401-D12] looks at the newest picture and answers from the words it gets, never from a picture in its own history」 |  |
 
 <a id="premises"></a>
 

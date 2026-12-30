@@ -51,12 +51,12 @@ function isLoud(sound: Uint8Array): boolean {
   return false;
 }
 
-function lines(ringSeconds: number): AsteriskPhoneLines {
+function lines(ringSeconds: number, endpoint = settings.endpoint): AsteriskPhoneLines {
   return new AsteriskPhoneLines({
     url: `http://127.0.0.1:${settings.port}`,
     user: settings.user,
     password: async () => (await readFile(passwordFile, "utf8")).trim(),
-    endpoint: (number) => settings.endpoint.replace("{number}", number),
+    endpoint: (number) => endpoint.replace("{number}", number),
     ringSeconds,
     incomingApp: settings.incoming.app,
     requestTimeoutMs: 5000,
@@ -64,7 +64,11 @@ function lines(ringSeconds: number): AsteriskPhoneLines {
   });
 }
 
-async function call(number: string, ringSeconds = settings.ringSeconds) {
+async function call(
+  number: string,
+  ringSeconds = settings.ringSeconds,
+  endpoint = settings.endpoint,
+) {
   const rang = awaited<void>();
   const pickedUp = awaited<void>();
   const heard = awaited<void>();
@@ -77,7 +81,7 @@ async function call(number: string, ringSeconds = settings.ringSeconds) {
     },
     ended: ended.resolve,
   };
-  const line: PhoneLine = await lines(ringSeconds).dial(
+  const line: PhoneLine = await lines(ringSeconds, endpoint).dial(
     { callId: `trial-${number}-${Date.now()}`, number },
     handlers,
   );
@@ -134,6 +138,12 @@ describe.skipIf(passwordFile === "")("the installed phone line", () => {
   ])("says so when %s", async (_what, number, ending) => {
     const calling = await call(number);
     await expect(calling.ended).resolves.toBe(ending);
+  });
+
+  it("[ADR-0402] rings the practice phone whatever number was asked for", async () => {
+    const calling = await call(NUMBERS.busy, settings.ringSeconds, settings.practiceEndpoint);
+    await calling.pickedUp;
+    await expect(calling.ended).resolves.toBe("hung_up");
   });
 
   it("stops ringing when nobody picks up", async () => {

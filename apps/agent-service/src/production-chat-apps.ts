@@ -47,7 +47,7 @@ export interface ProductionChatAppsOptions {
   };
   readonly intake: Pick<
     ProductionChatAppIntakeOptions,
-    "threads" | "mainThread" | "commands" | "ownerChoice" | "admitted"
+    "threads" | "mainThread" | "commands" | "ownerChoice"
   >;
   readonly replies: Pick<ProductionChatAppRepliesOptions, "fileNames" | "approvals">;
   readonly now: () => string;
@@ -127,7 +127,6 @@ export class ProductionChatApps {
       payloads,
       protector,
       files: options.attachments.files,
-      changed: options.intake.admitted,
       now,
     });
     this.#intake = new ProductionChatAppIntake({
@@ -151,10 +150,7 @@ export class ProductionChatApps {
           }),
         now,
       }),
-      admitted: () => {
-        options.intake.admitted();
-        this.#answering.wake();
-      },
+      admitted: () => this.#answering.wake(),
       withdraw,
       now,
       onDiagnostic,

@@ -6,7 +6,6 @@ import {
   forkThreadV3CommandSchema,
   messageOptionsV3Schema,
   resolveThreadTaskV3CommandSchema,
-  searchThreadsV3QuerySchema,
   setThreadAnswerLocaleV3CommandSchema,
   submitThreadMessageV3CommandSchema,
   THREAD_GATEWAY_SCHEMA_VERSION,
@@ -460,7 +459,7 @@ describe("Thread Gateway v3 contracts", () => {
     ).toMatchObject({ type: "thread.message.submit", payload: { expectedRevision: 1 } });
   });
 
-  it("freezes lifecycle, locale, Fork and opaque search contracts", () => {
+  it("freezes lifecycle, locale, and Fork contracts", () => {
     expect(
       archiveThreadV3CommandSchema.parse({
         ...envelope,
@@ -506,24 +505,6 @@ describe("Thread Gateway v3 contracts", () => {
         },
       }),
     ).toMatchObject({ payload: { sourceWatermark: 2 } });
-    expect(
-      searchThreadsV3QuerySchema.parse({
-        ...envelope,
-        kind: "query",
-        type: "thread.search",
-        payload: {
-          queryRef: "payload:query-s2",
-          tokenRefs: ["search-token:001"],
-          projectionVersion: "projection-v1",
-          statuses: ["active", "archived"],
-          jobStatuses: ["active"],
-          updatedAfter: null,
-          updatedBefore: null,
-          afterCursor: null,
-          limit: 20,
-        },
-      }),
-    ).toMatchObject({ payload: { tokenRefs: ["search-token:001"] } });
   });
 
   it("[OPTIONS-CONTRACT] carries options under a message and the owner's choice of one", () => {
