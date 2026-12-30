@@ -218,7 +218,7 @@ final class SettingsPagesTests: XCTestCase {
             first.tap()
             let button = app.buttons[action].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 5), "\(action) is not offered")
-            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除。"] {
+            for detail in ["2 轮", "2 条", "1 个", "7 天后彻底删除，备份里最多再留 30 天。"] {
                 XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch.exists || trashRow(detail, in: app).exists, "the page does not show \(detail)")
             }
             button.tap()
