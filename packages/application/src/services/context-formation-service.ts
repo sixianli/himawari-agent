@@ -54,6 +54,7 @@ import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { ThreadContextSnapshot, ThreadRepositoryPort } from "../ports/threads.js";
 import { classificationRank, modelVisibleCeiling, sameClassification } from "./model-visibility.js";
 import type { OwnerProfile, OwnerProfilePort } from "./owner-profile-service.js";
+import type { RecallOnItsWay } from "./recall-on-its-way.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 
@@ -188,6 +189,13 @@ export interface ContextConversationRecallPort {
   find(request: ContextConversationRecallRequest): Promise<FoundConversations | undefined>;
 }
 
+interface Recalled {
+  readonly candidates: readonly MemoryCandidate[];
+  readonly selected: readonly SelectedMemory[];
+  readonly conversations: ContextConversationRecall | undefined;
+  readonly traceEventIds: readonly TraceEventId[];
+}
+
 type MessageEffortOutcome = "not_asked" | "more_thought" | "as_chosen" | "late" | "failed";
 
 export interface ContextFormationServiceDependencies {
@@ -195,6 +203,7 @@ export interface ContextFormationServiceDependencies {
   readonly memory: Pick<MemoryPort, "search">;
   readonly conversations?: ContextConversationRecallPort;
   readonly pick?: RecallPickPort;
+  readonly recallOnItsWay?: RecallOnItsWay;
   readonly memoriesShown?: (
     request: Pick<ContextFormationRequest, "ownerId" | "agentId" | "runId">,
     memoryIds: readonly string[],
@@ -214,6 +223,32 @@ export interface ContextFormationServiceDependencies {
 
 export interface ContextFormationPort {
   form(request: ContextFormationRequest): Promise<FormedContext>;
+}
+
+function recalledBlocks({
+  selected,
+  conversations,
+}: Pick<Recalled, "selected" | "conversations">): readonly ProductContextBlock[] {
+  return [
+    ...selected.map(({ id, contentRef, sourceRef, dataClassification, dates }) => ({
+      kind: "memory" as const,
+      ref: id,
+      payloadRef: contentRef,
+      sourceRef,
+      dataClassification,
+      ...(dates ? { dates } : {}),
+    })),
+    ...(conversations
+      ? [
+          {
+            kind: "conversation-recall" as const,
+            ref: CONVERSATION_RECALL_BLOCK_REF,
+            payloadRef: conversations.payloadRef,
+            dataClassification: conversations.dataClassification,
+          },
+        ]
+      : []),
+  ];
 }
 
 export class ContextFormationService implements ContextFormationPort {
@@ -297,7 +332,7 @@ export class ContextFormationService implements ContextFormationPort {
       },
     });
 
-    const effortNow = this.judgeEffort(request);
+    const effort = this.judgeEffort(request);
     const composing =
       this.dependencies.profile && !request.ownThreadOnly
         ? this.dependencies.profile.compose({
@@ -311,6 +346,214 @@ export class ContextFormationService implements ContextFormationPort {
             memoryIds: [],
             ...(request.ownThreadOnly ? { unlisted: [] } : {}),
           });
+    const recalling = this.recall(
+      request,
+      { snapshot, eligibleHistory, selectedHistory },
+      recordingQuery,
+      composing,
+    );
+    recalling.catch(() => undefined);
+    const askedMeanwhile = this.asksMeanwhile(request)
+      ? this.dependencies.recallOnItsWay
+      : undefined;
+    const [query, profile, recalled] = await Promise.all([
+      recordingQuery,
+      composing,
+      askedMeanwhile ? Promise.race([recalling, effort.known]).then(() => undefined) : recalling,
+    ]);
+    askedMeanwhile?.expect(request.runId, recalling.then(recalledBlocks));
+    const effortOutcome = effort.now();
+    const selected = recalled?.selected ?? [];
+    const conversationRecall = recalled?.conversations;
+
+    const usage = profile.usage;
+    if (
+      this.dependencies.ledger &&
+      usage &&
+      (usage.queued.length > 0 || usage.pinned > usage.limit)
+    ) {
+      await this.dependencies.ledger
+        .appendIfChanged({
+          write: {
+            id: this.dependencies.ids.next("ledger"),
+            ownerId: request.ownerId,
+            agentId: request.agentId,
+            kind: "context_truncation",
+            decidedAt: this.dependencies.clock.now(),
+            outcome: "truncated",
+            reasonCode:
+              usage.pinned > usage.limit ? PROFILE_PINNED_OVER_BUDGET : PROFILE_BUDGET_EXCEEDED,
+            subjectRef: request.runId,
+            inputs: {
+              memoryIds: [...usage.queued].sort().slice(0, 200),
+              ruleIds: [],
+              profileBudget: { limit: usage.limit, used: usage.used, pinned: usage.pinned },
+            },
+            reasonRef: null,
+            contentRef: null,
+            costMicros: 0,
+            durationMs: 0,
+          },
+          reasonCodes: PROFILE_TRUNCATION_REASONS,
+        })
+        .catch(() => undefined);
+    }
+
+    const injectedContentRefs = Object.freeze([
+      ...(snapshot?.runtimeHistory && "payloadRef" in snapshot.runtimeHistory.reference
+        ? [snapshot.runtimeHistory.reference.payloadRef]
+        : []),
+      ...selectedHistory.flatMap(({ payloadRef, late }) =>
+        late?.question ? [payloadRef, late.question.contentRef] : [payloadRef],
+      ),
+      ...(snapshot?.setAsides ?? []).flatMap(({ question }) =>
+        question ? [question.contentRef] : [],
+      ),
+      request.trigger.payloadRef,
+      ...request.policies.map(({ payloadRef }) => payloadRef),
+      ...(request.answerLocalePolicy ? [request.answerLocalePolicy.payloadRef] : []),
+      ...profile.blocks.map(({ payloadRef }) => payloadRef),
+      ...selected.map(({ contentRef }) => contentRef),
+      ...(conversationRecall ? [conversationRecall.payloadRef] : []),
+      ...request.capabilities.map(({ summaryRef }) => summaryRef),
+      ...(request.runtimeEnvironmentRef ? [request.runtimeEnvironmentRef] : []),
+    ]);
+    const envelope = this.createEnvelope({
+      request,
+      sourceWatermark,
+      selectedHistory,
+      runtimeHistory: snapshot?.runtimeHistory,
+      setAsides: snapshot?.setAsides ?? [],
+      selected,
+      profile,
+      conversationRecall,
+      needsMoreThought: effortOutcome === "more_thought",
+    });
+    const contextPayloadRef = this.dependencies.ids.next("payload");
+    const protectedContext = await this.dependencies.protector.protect({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      ref: contextPayloadRef,
+      dataClassification: request.dataClassification,
+      contentType: "application/json",
+      plaintext: new TextEncoder().encode(JSON.stringify(envelope)),
+      createdAt: this.dependencies.clock.now(),
+    });
+    const contextReceipt = await this.dependencies.artifacts.commit({
+      runId: request.runId,
+      purpose: "context",
+      operationKey: contextArtifactOperationKey(request.runId),
+      payload: protectedContext,
+    });
+    const finalTrace = await this.dependencies.trace.record({
+      ...this.traceScope(request),
+      parentEventId: recalled?.traceEventIds.at(-1) ?? query.event.id,
+      causationId: recalled?.traceEventIds.at(-1) ?? query.event.id,
+      eventType: "context.formed",
+      payload: {
+        threadHistory: {
+          selected: selectedHistory.map(({ id, sourceRef }) => ({
+            id,
+            sourceRef: sourceRef ?? id,
+          })),
+          candidateCount: historyCandidates.length,
+          excludedByReason: excludedHistoryByReason(
+            historyCandidates.filter(
+              (candidate) => !selectedHistory.some(({ id }) => id === candidate.id),
+            ),
+            request.dataClassification,
+          ),
+        },
+        trigger: { id: request.trigger.id, sourceType: request.trigger.sourceType },
+        answerLocalePolicy: request.answerLocalePolicy
+          ? { ref: request.answerLocalePolicy.ref, locale: request.answerLocalePolicy.locale }
+          : null,
+        ownerProfile: profile.blocks.map(({ kind, memoryIds }) => ({ kind, memoryIds })),
+        selectedMemories: selected.map(({ id, contentRef }) => ({ id, contentRef })),
+        conversationRecall: conversationRecall
+          ? { payloadRef: conversationRecall.payloadRef }
+          : null,
+        messageEffort: effortOutcome,
+        recallOnItsWay: askedMeanwhile !== undefined,
+        contextEnvelopeRef: contextReceipt.ref,
+        schemaVersion: envelope.schemaVersion,
+        policyVersion: envelope.policyVersion,
+        sourceWatermark: envelope.sourceWatermark,
+      },
+    });
+
+    return Object.freeze({
+      triggerSourceType: request.trigger.sourceType,
+      candidates: Object.freeze(recalled?.candidates ?? []),
+      selected: Object.freeze(selected),
+      injectedContentRefs,
+      contextEnvelopeRef: contextReceipt.ref,
+      envelope,
+      traceEventIds: Object.freeze([
+        query.event.id,
+        ...(recalled?.traceEventIds ?? []),
+        finalTrace.event.id,
+      ]),
+      answerLocale: request.answerLocalePolicy?.locale ?? null,
+    });
+  }
+
+  private asksMeanwhile(request: ContextFormationRequest): boolean {
+    const { pick } = this.dependencies;
+    return (
+      request.trigger.sourceType === "user_message" &&
+      !request.ownThreadOnly &&
+      pick !== undefined &&
+      pick.resting?.() !== true
+    );
+  }
+
+  private judgeEffort(request: ContextFormationRequest): {
+    readonly known: Promise<unknown>;
+    now(): MessageEffortOutcome;
+  } {
+    const { effort } = this.dependencies;
+    if (!effort || request.trigger.sourceType !== "user_message")
+      return { known: Promise.resolve(), now: () => "not_asked" };
+    const stop = new AbortController();
+    let outcome: MessageEffortOutcome | undefined;
+    const known = effort
+      .needsMoreThought({
+        runId: request.runId,
+        signal: request.signal ? AbortSignal.any([request.signal, stop.signal]) : stop.signal,
+      })
+      .then(
+        (needed) => {
+          outcome ??= needed ? "more_thought" : "as_chosen";
+        },
+        () => {
+          outcome ??= "failed";
+        },
+      );
+    return {
+      known,
+      now: () => {
+        outcome ??= "late";
+        stop.abort();
+        return outcome;
+      },
+    };
+  }
+
+  private async recall(
+    request: ContextFormationRequest,
+    {
+      snapshot,
+      eligibleHistory,
+      selectedHistory,
+    }: {
+      readonly snapshot: ThreadContextSnapshot | undefined;
+      readonly eligibleHistory: readonly ContextThreadMessage[];
+      readonly selectedHistory: readonly ContextThreadMessage[];
+    },
+    recordingQuery: ReturnType<SessionTraceRecorder["record"]>,
+    composing: Promise<OwnerProfile>,
+  ): Promise<Recalled> {
     const memorySearch: MemorySearchRequest = {
       runId: request.runId,
       ...(request.executionLease ? { executionLease: request.executionLease } : {}),
@@ -385,7 +628,6 @@ export class ContextFormationService implements ContextFormationPort {
     });
 
     const picked = await picking;
-    const effort = effortNow();
     const selected: readonly SelectedMemory[] = allowed
       .filter(({ id }) => picked.memories.has(id))
       .map((candidate) => ({
@@ -431,161 +673,11 @@ export class ContextFormationService implements ContextFormationPort {
       recalled && classificationRank(recalled.dataClassification) <= VISIBLE_RANK
         ? recalled
         : undefined;
-
-    const usage = profile.usage;
-    if (
-      this.dependencies.ledger &&
-      usage &&
-      (usage.queued.length > 0 || usage.pinned > usage.limit)
-    ) {
-      await this.dependencies.ledger
-        .appendIfChanged({
-          write: {
-            id: this.dependencies.ids.next("ledger"),
-            ownerId: request.ownerId,
-            agentId: request.agentId,
-            kind: "context_truncation",
-            decidedAt: this.dependencies.clock.now(),
-            outcome: "truncated",
-            reasonCode:
-              usage.pinned > usage.limit ? PROFILE_PINNED_OVER_BUDGET : PROFILE_BUDGET_EXCEEDED,
-            subjectRef: request.runId,
-            inputs: {
-              memoryIds: [...usage.queued].sort().slice(0, 200),
-              ruleIds: [],
-              profileBudget: { limit: usage.limit, used: usage.used, pinned: usage.pinned },
-            },
-            reasonRef: null,
-            contentRef: null,
-            costMicros: 0,
-            durationMs: 0,
-          },
-          reasonCodes: PROFILE_TRUNCATION_REASONS,
-        })
-        .catch(() => undefined);
-    }
-
-    const injectedContentRefs = Object.freeze([
-      ...(snapshot?.runtimeHistory && "payloadRef" in snapshot.runtimeHistory.reference
-        ? [snapshot.runtimeHistory.reference.payloadRef]
-        : []),
-      ...selectedHistory.flatMap(({ payloadRef, late }) =>
-        late?.question ? [payloadRef, late.question.contentRef] : [payloadRef],
-      ),
-      ...(snapshot?.setAsides ?? []).flatMap(({ question }) =>
-        question ? [question.contentRef] : [],
-      ),
-      request.trigger.payloadRef,
-      ...request.policies.map(({ payloadRef }) => payloadRef),
-      ...(request.answerLocalePolicy ? [request.answerLocalePolicy.payloadRef] : []),
-      ...profile.blocks.map(({ payloadRef }) => payloadRef),
-      ...selected.map(({ contentRef }) => contentRef),
-      ...(conversationRecall ? [conversationRecall.payloadRef] : []),
-      ...request.capabilities.map(({ summaryRef }) => summaryRef),
-      ...(request.runtimeEnvironmentRef ? [request.runtimeEnvironmentRef] : []),
-    ]);
-    const envelope = this.createEnvelope({
-      request,
-      sourceWatermark,
-      selectedHistory,
-      runtimeHistory: snapshot?.runtimeHistory,
-      setAsides: snapshot?.setAsides ?? [],
+    return {
+      candidates,
       selected,
-      profile,
-      conversationRecall,
-      needsMoreThought: effort === "more_thought",
-    });
-    const contextPayloadRef = this.dependencies.ids.next("payload");
-    const protectedContext = await this.dependencies.protector.protect({
-      ownerId: request.ownerId,
-      agentId: request.agentId,
-      ref: contextPayloadRef,
-      dataClassification: request.dataClassification,
-      contentType: "application/json",
-      plaintext: new TextEncoder().encode(JSON.stringify(envelope)),
-      createdAt: this.dependencies.clock.now(),
-    });
-    const contextReceipt = await this.dependencies.artifacts.commit({
-      runId: request.runId,
-      purpose: "context",
-      operationKey: contextArtifactOperationKey(request.runId),
-      payload: protectedContext,
-    });
-    const finalTrace = await this.dependencies.trace.record({
-      ...this.traceScope(request),
-      parentEventId: selectionTrace.event.id,
-      causationId: selectionTrace.event.id,
-      eventType: "context.formed",
-      payload: {
-        threadHistory: {
-          selected: selectedHistory.map(({ id, sourceRef }) => ({
-            id,
-            sourceRef: sourceRef ?? id,
-          })),
-          candidateCount: historyCandidates.length,
-          excludedByReason: excludedHistoryByReason(
-            historyCandidates.filter(
-              (candidate) => !selectedHistory.some(({ id }) => id === candidate.id),
-            ),
-            request.dataClassification,
-          ),
-        },
-        trigger: { id: request.trigger.id, sourceType: request.trigger.sourceType },
-        answerLocalePolicy: request.answerLocalePolicy
-          ? { ref: request.answerLocalePolicy.ref, locale: request.answerLocalePolicy.locale }
-          : null,
-        ownerProfile: profile.blocks.map(({ kind, memoryIds }) => ({ kind, memoryIds })),
-        selectedMemories: selected.map(({ id, contentRef }) => ({ id, contentRef })),
-        conversationRecall: conversationRecall
-          ? { payloadRef: conversationRecall.payloadRef }
-          : null,
-        messageEffort: effort,
-        contextEnvelopeRef: contextReceipt.ref,
-        schemaVersion: envelope.schemaVersion,
-        policyVersion: envelope.policyVersion,
-        sourceWatermark: envelope.sourceWatermark,
-      },
-    });
-
-    return Object.freeze({
-      triggerSourceType: request.trigger.sourceType,
-      candidates: Object.freeze(candidates),
-      selected: Object.freeze(selected),
-      injectedContentRefs,
-      contextEnvelopeRef: contextReceipt.ref,
-      envelope,
-      traceEventIds: Object.freeze([
-        query.event.id,
-        candidateTrace.event.id,
-        selectionTrace.event.id,
-        finalTrace.event.id,
-      ]),
-      answerLocale: request.answerLocalePolicy?.locale ?? null,
-    });
-  }
-
-  private judgeEffort(request: ContextFormationRequest): () => MessageEffortOutcome {
-    const { effort } = this.dependencies;
-    if (!effort || request.trigger.sourceType !== "user_message") return () => "not_asked";
-    const stop = new AbortController();
-    let outcome: MessageEffortOutcome | undefined;
-    effort
-      .needsMoreThought({
-        runId: request.runId,
-        signal: request.signal ? AbortSignal.any([request.signal, stop.signal]) : stop.signal,
-      })
-      .then(
-        (needed) => {
-          outcome ??= needed ? "more_thought" : "as_chosen";
-        },
-        () => {
-          outcome ??= "failed";
-        },
-      );
-    return () => {
-      outcome ??= "late";
-      stop.abort();
-      return outcome;
+      conversations: conversationRecall,
+      traceEventIds: [candidateTrace.event.id, selectionTrace.event.id],
     };
   }
 
@@ -853,24 +945,7 @@ export class ContextFormationService implements ContextFormationPort {
         payloadRef,
         dataClassification,
       })),
-      ...selected.map(({ id, contentRef, sourceRef, dataClassification, dates }) => ({
-        kind: "memory" as const,
-        ref: id,
-        payloadRef: contentRef,
-        sourceRef,
-        dataClassification,
-        ...(dates ? { dates } : {}),
-      })),
-      ...(input.conversationRecall
-        ? [
-            {
-              kind: "conversation-recall" as const,
-              ref: CONVERSATION_RECALL_BLOCK_REF,
-              payloadRef: input.conversationRecall.payloadRef,
-              dataClassification: input.conversationRecall.dataClassification,
-            },
-          ]
-        : []),
+      ...recalledBlocks({ selected, conversations: input.conversationRecall }),
       ...request.capabilities.map(({ ref, summaryRef }) => ({
         kind: "capability-summary" as const,
         ref,

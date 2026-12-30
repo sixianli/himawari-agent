@@ -5,12 +5,11 @@
 "chat.queued.retry" = "Retry";
 "chat.queued.discard" = "Discard";
 "common.ok" = "OK";
-"process.thinking" = "Thinking";
-"process.preparing" = "Getting ready";
-"process.answering" = "Writing the answer";
+"process.working" = "Answering";
 "process.offline" = "Not connected. Will pick up once connected";
 "process.waiting" = "Waiting for your OK";
 "process.expand" = "Show each step";
+"process.didThings" = "Steps done: %d";
 "process.queued" = "In line. Starts when one ahead finishes";
 "process.again" = "Trying again: %@";
 "process.done" = "Done · See the result";

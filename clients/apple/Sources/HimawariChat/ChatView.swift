@@ -1494,7 +1494,8 @@ struct ChatRowView: View, Equatable {
         case let .sent(message):
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
-            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true)
+            ProcessLineLabel(icon: .working, text: nil)
+                .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
         case let .approvals(runId, _):
             if let card = actions.approvalCard {
                 card(runId)
@@ -1536,6 +1537,7 @@ struct ChatRowView: View, Equatable {
                 stoppedAt: job.stoppedAt,
                 hasSteps: job.hasSteps,
                 refusal: job.refusal,
+                inset: DesignTokens.Chat.bubblePaddingX,
                 openSteps: { actions.openSteps(job.runId) },
                 showResult: job.resultId.map { result in { actions.jump(result) } }
             )

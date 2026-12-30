@@ -69,22 +69,13 @@ struct ChatNow: View {
 
     static func status(store: ChatStore, threadId: String) -> String? {
         if store.offlineShown { return L.text("chat.reconnecting") }
-        guard let line = store.newestLine(in: threadId) else {
-            return store.awaitsReply(in: threadId) ? L.text("process.preparing") : nil
-        }
-        return status(line) ?? (store.awaitsReply(in: threadId) ? L.text("process.preparing") : nil)
+        return store.newestLine(in: threadId).flatMap { status($0) }
     }
 
     static func status(_ line: ProcessLine) -> String? {
         switch line {
         case .queued: L.text("process.queued")
-        case .working(let doing):
-            switch doing.activity {
-            case .preparing: L.text("process.preparing")
-            case .thinking: L.text("process.thinking")
-            case .answering: L.text("process.answering")
-            case .step: ProcessRowView.stepText(doing)
-            }
+        case .working(let doing): ProcessRowView.text(of: doing)
         case .waiting: L.text("process.waiting")
         case .failed, .stopped, .done: nil
         }

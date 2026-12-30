@@ -1,8 +1,9 @@
 import { pathToFileURL } from "node:url";
 
+export const EXAM_NOT_TAKEN = "EVAL_QUOTA_KEPT_FOR_PRODUCTION";
 const USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
 const PRODUCTION_SHARE_PERCENT = 50;
-const START_BELOW_PERCENT = { rolling: 35, weekly: 84, monthly: 82 };
+const START_BELOW_PERCENT = { rolling: 35, weekly: 88, monthly: 82 };
 const STOP_AT_PERCENT = { rolling: 50, weekly: 90, monthly: 85 };
 const READ_EVERY_MS = 5 * 60_000;
 const UNREAD_IN_A_ROW = 3;
@@ -80,9 +81,10 @@ export function watchQuota(key, { everyMs = READ_EVERY_MS, onReached = () => {},
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { allowed, reason } = await askQuota(process.env.EVAL_QUOTA_KEY, {
+  const { allowed, reason, unread } = await askQuota(process.env.EVAL_QUOTA_KEY, {
     share: shareLeftToExams(process.env.EVAL_QUOTA_AGREED_UNTIL),
   });
-  console.log(`${allowed ? "EVAL_QUOTA_LEFT" : "EVAL_QUOTA_KEPT_FOR_PRODUCTION"} ${reason}`);
+  console.log(`${allowed ? "EVAL_QUOTA_LEFT" : EXAM_NOT_TAKEN} ${reason}`);
+  if (!allowed && !unread) console.error(`::error::${EXAM_NOT_TAKEN} ${reason}`);
   process.exitCode = allowed ? 0 : 1;
 }

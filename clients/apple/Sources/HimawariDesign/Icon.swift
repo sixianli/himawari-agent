@@ -284,23 +284,33 @@ public enum IconName: String, CaseIterable, Sendable {
 public struct Icon: View {
     private let name: IconName
     private let size: CGFloat
+    private let words: TypeToken?
 
     public init(_ name: IconName, size: CGFloat = 26) {
         self.name = name
         self.size = size
+        words = nil
+    }
+
+    public init(_ name: IconName, share: CGFloat, of words: TypeToken) {
+        self.name = name
+        size = words.size * share
+        self.words = words
     }
 
     public var body: some View {
         Group {
             if name.drawnFromTabler {
-                ScaledTablerIcon(name: name.rawValue, size: size)
+                ScaledTablerIcon(name: name.rawValue, size: size, textStyle: textStyle)
             } else {
-                ScaledSymbol(symbol: name.symbol, weight: name.weight, size: size)
+                ScaledSymbol(symbol: name.symbol, weight: name.weight, size: size, textStyle: textStyle)
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .dynamicTypeSize(...(words == nil ? DynamicTypeSize.xxxLarge : .accessibility5))
         .accessibilityHidden(true)
     }
+
+    private var textStyle: Font.TextStyle { words?.textStyle ?? .body }
 }
 
 #if os(macOS)
@@ -366,7 +376,13 @@ struct RowIconGlyph: View {
 struct ScaledTablerIcon: View {
     let name: String
     let size: CGFloat
-    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+    @ScaledMetric private var unit: CGFloat
+
+    init(name: String, size: CGFloat, textStyle: Font.TextStyle) {
+        self.name = name
+        self.size = size
+        _unit = ScaledMetric(wrappedValue: 1, relativeTo: textStyle)
+    }
 
     var body: some View {
         Image(name, bundle: .module)
@@ -383,7 +399,14 @@ struct ScaledSymbol: View {
     let symbol: String
     let weight: Font.Weight
     let size: CGFloat
-    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+    @ScaledMetric private var unit: CGFloat
+
+    init(symbol: String, weight: Font.Weight, size: CGFloat, textStyle: Font.TextStyle) {
+        self.symbol = symbol
+        self.weight = weight
+        self.size = size
+        _unit = ScaledMetric(wrappedValue: 1, relativeTo: textStyle)
+    }
 
     var body: some View {
         Image(systemName: symbol)

@@ -643,7 +643,7 @@ struct SubthreadSections: View {
             ForEach(subthread.tasks) { task in
                 HStack(spacing: DesignTokens.Size.rowGap) {
                     taskMark(task.status)
-                        .frame(width: DesignTokens.IconSize.processRow, height: DesignTokens.IconSize.processRow)
+                        .frame(width: DesignTokens.IconSize.taskMark, height: DesignTokens.IconSize.taskMark)
                     Text(taskText(task))
                         .foregroundStyle(task.status == .completed ? Color.hmMuted : Color.hmText)
                 }
@@ -660,7 +660,7 @@ struct SubthreadSections: View {
     private func taskMark(_ status: BackgroundWork.TaskItem.Status) -> some View {
         switch status {
         case .completed:
-            Icon(.check, size: DesignTokens.IconSize.processRow).foregroundStyle(Color.hmMuted)
+            Icon(.check, size: DesignTokens.IconSize.taskMark).foregroundStyle(Color.hmMuted)
         case .inProgress:
             ProgressView().controlSize(.small)
         case .pending:

@@ -125,7 +125,10 @@ import Testing
             .working(.init(activity: activity, text: text, startedAt: .now))
         }
         #expect(ChatNow.status(doing(.step, "查车次")) == "查车次")
-        #expect(ChatNow.status(doing(.thinking)) != nil)
+        #expect(ChatNow.status(doing(.thinking, "想先查哪一天")) == "想先查哪一天")
+        #expect(ChatNow.status(doing(.stalled, "模型还没回应")) == "模型还没回应")
+        #expect(ChatNow.status(doing(.preparing)) == nil)
+        #expect(ChatNow.status(doing(.thinking)) == nil)
         #expect(ChatNow.status(.waiting) != nil)
         #expect(ChatNow.status(.done) == nil)
         #expect(ChatNow.status(.stopped) == nil)

@@ -5,12 +5,11 @@
 "chat.queued.retry" = "重发";
 "chat.queued.discard" = "不发了";
 "common.ok" = "好";
-"process.thinking" = "在想";
-"process.preparing" = "在准备";
-"process.answering" = "在写回答";
+"process.working" = "正在回答";
 "process.offline" = "没连上，连上后接着回";
 "process.waiting" = "在等你同意";
 "process.expand" = "点开看每一步";
+"process.didThings" = "做了 %d 步";
 "process.queued" = "在排队，前面有一件做完就接着做";
 "process.again" = "再试一次：%@";
 "process.done" = "做完了 · 看结果";
