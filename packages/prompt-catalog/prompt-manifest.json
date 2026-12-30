@@ -1170,9 +1170,19 @@
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
   },
   "inbox.untold-results": {
-    "sha256": "be4b110905f94336725e0e1ef2f0015f813e2b0e1b1b34778cfc4db6adaba9a3",
-    "changedIn": "ADR 0397",
-    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+    "sha256": "1158a3c890851b54a30254a23d31a7ad977ab29a3163c839d306701dbe51f2c7",
+    "changedIn": "I-261223-74o2",
+    "reason": "出错停下后补说结果的那件事，直接带上那一轮的步骤和结果，不再叫模型看上面的对话：用户中间问过别的事时，上面没有那一轮"
+  },
+  "inbox.untold-results.earlier-steps": {
+    "sha256": "9dda915d6e7a6546f2eefb082e6e3617030bcd8f42e19aa725dea56bdc258966",
+    "changedIn": "I-261223-74o2",
+    "reason": "出错停下后补说结果的那件事，直接带上那一轮的步骤和结果，不再叫模型看上面的对话：用户中间问过别的事时，上面没有那一轮"
+  },
+  "inbox.untold-results.step": {
+    "sha256": "f566f4f7ffc69b235f11018d72b5b3eac12e1c77c6bdcd283cf3500f9ef9e0b8",
+    "changedIn": "I-261223-74o2",
+    "reason": "出错停下后补说结果的那件事，直接带上那一轮的步骤和结果，不再叫模型看上面的对话：用户中间问过别的事时，上面没有那一轮"
   },
   "judgment.one-of-several": {
     "sha256": "6bd9bccf304312bada8e618f702f7ac79aaf6dee44384fde5ce7f7d934bb4ed6",

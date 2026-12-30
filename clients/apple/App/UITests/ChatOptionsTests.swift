@@ -10,7 +10,7 @@ final class ChatOptionsTests: XCTestCase {
 
     func testPickingAnOptionFoldsAllTheOptionsAway() {
         let app = DemoApp.launch("next-2-chat-options")
-        let labels = ["查哪家最便宜", "发售前一天提醒我", "不用了"]
+        let labels = ["查哪家最便宜", "发售前一天提醒我", "看二手"]
         let options = labels.map { app.buttons[$0].firstMatch }
         for (label, option) in zip(labels, options) {
             XCTAssertTrue(option.waitForExistence(timeout: 10), "the answer has no option \(label)")
@@ -26,7 +26,7 @@ final class ChatOptionsTests: XCTestCase {
     }
 
     func testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh() {
-        let labels = ["采用《先问为什么》", "采用《复利不只在钱上》", "两条都写进去", "都不要"]
+        let labels = ["采用《先问为什么》", "采用《复利不只在钱上》", "两条都要"]
         for textSize in [nil, DemoApp.largestText] {
             let app = DemoApp.launch("next-23-chat-options-two-candidates", textSize: textSize)
             let options = labels.map { app.buttons[$0].firstMatch }

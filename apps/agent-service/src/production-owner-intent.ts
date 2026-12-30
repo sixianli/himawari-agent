@@ -108,6 +108,27 @@ export async function collectOwnerWords(
   return wordsForJudge(await ownerMessagesUpTo(dependencies, source, current, 0)).words;
 }
 
+export async function readRunRequest(
+  { ownerId, agentId, threads, readText }: OwnerWordsDependencies,
+  { runId, threadId }: Pick<RunExecutionSource, "runId" | "threadId">,
+): Promise<readonly string[]> {
+  if (!threadId) return [];
+  const said = await threads.readRunOwnerMessages({ ownerId, agentId, runId });
+  const messages = await threads.readCommittedMessagesByIds({
+    ownerId,
+    agentId,
+    threadId,
+    messageIds: said.map(({ messageId }) => messageId),
+  });
+  const words = await Promise.all(
+    messages
+      .filter(({ role, dataClassification }) => role === "owner" && sendable(dataClassification))
+      .toSorted((left, right) => left.sequence - right.sequence)
+      .map(async ({ contentRef }) => (await readText(contentRef))?.trim() ?? ""),
+  );
+  return words.filter((word) => word !== "" && !looksLikeCredential(word));
+}
+
 export async function readOutboundContext(
   dependencies: OwnerWordsDependencies,
   source: RunExecutionSource,

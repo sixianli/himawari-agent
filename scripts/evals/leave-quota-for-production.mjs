@@ -2,18 +2,21 @@ import { pathToFileURL } from "node:url";
 
 const USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
 const PRODUCTION_SHARE_PERCENT = 50;
-const AGREED_SHARE_PERCENT = 80;
+const START_BELOW_PERCENT = { rolling: 35, weekly: 84, monthly: 82 };
+const STOP_AT_PERCENT = { rolling: 50, weekly: 90, monthly: 85 };
+const READ_EVERY_MS = 5 * 60_000;
+const UNREAD_IN_A_ROW = 3;
 const METERS = { rolling: "5 小时", weekly: "每周", monthly: "每月" };
 
 export function shareLeftToExams(agreedUntil, now = Date.now()) {
-  return now < Date.parse(agreedUntil ?? "") ? AGREED_SHARE_PERCENT : PRODUCTION_SHARE_PERCENT;
+  return now < Date.parse(agreedUntil ?? "") ? START_BELOW_PERCENT : PRODUCTION_SHARE_PERCENT;
 }
 
 export function decideExam(usage, share = PRODUCTION_SHARE_PERCENT) {
   const meters = Object.entries(METERS).map(([key, name]) => ({
     ...usage?.[key],
     name,
-    limit: key === "rolling" ? PRODUCTION_SHARE_PERCENT : share,
+    limit: typeof share === "number" ? share : share[key],
   }));
   const unread = meters.filter(
     ({ percent, status }) =>
@@ -22,6 +25,7 @@ export function decideExam(usage, share = PRODUCTION_SHARE_PERCENT) {
   if (unread.length > 0)
     return {
       allowed: false,
+      unread: true,
       reason: `读不到套餐的${unread.map(({ name }) => name).join("、")}用量，这次不考`,
     };
   const told = meters
@@ -37,18 +41,42 @@ export function decideExam(usage, share = PRODUCTION_SHARE_PERCENT) {
 }
 
 export async function askQuota(key, { url = USAGE_URL, timeoutMs = 10_000, share } = {}) {
-  if (!key) return { allowed: false, reason: "没有给套餐的钥匙，读不到用量，这次不考" };
+  if (!key)
+    return { allowed: false, unread: true, reason: "没有给套餐的钥匙，读不到用量，这次不考" };
   try {
     const response = await fetch(url, {
       headers: { authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok)
-      return { allowed: false, reason: `读套餐用量被拒（${response.status}），这次不考` };
+      return {
+        allowed: false,
+        unread: true,
+        reason: `读套餐用量被拒（${response.status}），这次不考`,
+      };
     return decideExam((await response.json()).usage, share);
   } catch (error) {
-    return { allowed: false, reason: `读套餐用量失败（${error.name}），这次不考` };
+    return { allowed: false, unread: true, reason: `读套餐用量失败（${error.name}），这次不考` };
   }
+}
+
+export function watchQuota(key, { everyMs = READ_EVERY_MS, onReached = () => {}, ...asking } = {}) {
+  let unread = 0;
+  let reached;
+  const timer = setInterval(async () => {
+    const seen = await askQuota(key, { ...asking, share: STOP_AT_PERCENT });
+    unread = seen.unread ? unread + 1 : 0;
+    if (reached || seen.allowed || (seen.unread && unread < UNREAD_IN_A_ROW)) return;
+    reached = `考到一半停下，把额度留给生产：${seen.reason}`;
+    clearInterval(timer);
+    onReached(reached);
+  }, everyMs);
+  return {
+    get reached() {
+      return reached;
+    },
+    stop: () => clearInterval(timer),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
