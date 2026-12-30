@@ -121,12 +121,25 @@ final class VoiceCallTests: XCTestCase {
         attachScreenshot("voice-thinking", app: app)
     }
 
+    func testALongCallKeepsTheLatestWordsAboveTheBarWhileItLooksSomethingUp() {
+        let app = DemoApp.launch("voice-11-long-call")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { self.status(in: app).label.contains("特急") }, "the call never says what it is looking up")
+        let last = labelled("十点开门", in: app)
+        XCTAssertTrue(last.waitForExistence(timeout: 5), "the latest answer is not on the screen")
+        XCTAssertLessThanOrEqual(last.frame.maxY, app.buttons["voice.type"].firstMatch.frame.minY + slack, "the call bar covers the latest words")
+        attachScreenshot("voice-long-call", app: app)
+    }
+
     func testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain() {
         for (scene, words) in [("voice-2-connecting", "voice.status.connecting"), ("voice-5-asking", "voice.status.asking"), ("voice-6-reconnecting", "voice.status.reconnecting")] {
             let app = DemoApp.launch(scene)
             expect(words, in: app)
-            XCTAssertEqual(element("chat.connection", in: app).exists, scene == "voice-6-reconnecting", "\(scene) is wrong about the connection")
+            XCTAssertFalse(element("chat.connection", in: app).exists, "\(scene) says what the call bar says a second time")
             attachScreenshot(scene, app: app)
+            if scene == "voice-6-reconnecting" {
+                app.buttons["voice.type"].firstMatch.tap()
+                XCTAssertTrue(element("chat.connection", in: app).waitForExistence(timeout: 5), "with the call bar away, nothing says the call is trying again")
+            }
             app.terminate()
         }
     }

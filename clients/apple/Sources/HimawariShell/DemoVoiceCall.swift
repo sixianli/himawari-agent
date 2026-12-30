@@ -17,6 +17,7 @@ enum DemoVoiceMoment {
     case working
     case asking
     case reconnecting
+    case longCall
 }
 
 struct DemoVoiceChat: View {
@@ -31,7 +32,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting, .longCall: DemoChatFixtures.answered()
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -80,6 +81,15 @@ struct DemoVoiceLockScreen: View {
 }
 
 private final class DemoCallStage: Sendable {
+    private static let longCall: [(asked: String, answered: String?)] = [
+        ("周日早上去箱根，几点走比较好", "八点二十从新宿坐特急，九点四十五到箱根汤本，人还不多。"),
+        ("再早一点呢", "再早是七点，八点半左右到，不过缆车九点才开，到了要等。"),
+        ("那就八点二十吧", "好，那就八点二十这班。要我看看还有没有座吗？"),
+        ("要", "我去查一下，查到告诉你。"),
+        ("对了 山上冷不冷", "周日大涌谷大约两度，风大，穿厚一点，带副手套。"),
+        ("嗯 那家温泉几点能泡", "你收藏的那家十点开门，不过夜的客人下午三点以前都能泡。"),
+        ("行", nil),
+    ]
     private let moment: DemoVoiceMoment
     private let gear = DemoCallGear()
     private let dials = DemoDials()
@@ -141,6 +151,19 @@ private final class DemoCallStage: Sendable {
                 channel.say(.saying(reply: 1, text: "大阪周六多云，下午可能有小雨，带一把折叠伞就够了。"))
                 try? await Task.sleep(for: .milliseconds(300))
                 gear.heardSomeoneElse("改成周日吧", lasting: 2_000)
+            }
+        case .longCall:
+            channel.say(.state(live: true))
+            Task { [self] in
+                for (reply, turn) in Self.longCall.enumerated() {
+                    await heard(turn.asked)
+                    guard let answered = turn.answered else { continue }
+                    channel.say(.speaking(reply: reply + 1, readsMessageId: nil))
+                    channel.say(.saying(reply: reply + 1, text: answered))
+                    channel.say(.said(reply: reply + 1))
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                channel.say(.state(live: true, now: .working("在查周日早上的特急还有没有座")))
             }
         case .working:
             channel.say(.state(live: true, now: .working("写大阪两天的行程")))

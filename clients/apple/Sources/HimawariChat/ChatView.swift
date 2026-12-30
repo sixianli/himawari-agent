@@ -269,7 +269,7 @@ public struct ChatView: View {
 
     private var layers: some View {
         ZStack {
-            ChatTranscript(store: store, threadId: threadId, state: transcriptState, call: call, approvals: approvals, actions: rowActions, doors: doors)
+            ChatTranscript(store: store, threadId: threadId, state: transcriptState, call: call, reconnecting: reconnecting, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
                 .chatTextSetting()
                 .accessibilityHidden(showsBrowser)
@@ -454,7 +454,9 @@ public struct ChatView: View {
     private var inCall: Bool { call?.active(in: threadId) ?? false }
 
     private var reconnecting: Bool {
-        store.offlineShown || (inCall && call?.connection == .reconnecting)
+        let callIsLost = inCall && call?.connection == .reconnecting
+        let callBarSaysSo = callIsLost && !typingInCall
+        return !callBarSaysSo && (store.offlineShown || callIsLost)
     }
 
     private var callStatus: VoiceStatus? {
