@@ -157,6 +157,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herOwedThingReady = "next-21-her-owed-thing-ready"
     case herOwedPast = "next-21-her-owed-past"
     case herWithOwed = "next-21-her-with-owed"
+    case herOwedWaiting = "next-30-her-owed-waiting"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -595,6 +596,8 @@ public struct ManageDemoView: View {
             her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
         case .herOwedPast:
             her([.owed, .owedPast], owed: .demo())
+        case .herOwedWaiting:
+            her([.owed], owed: .demoWaiting())
         case .herWithOwed:
             her([], owed: .demo(), opening: HerOpening(.tasks))
         case .herFileVersions:
@@ -748,12 +751,19 @@ extension OwedStore {
         OwedStore(items: demoItems(ready: ready))
     }
 
+    static func demoWaiting(now: Date = Date()) -> OwedStore {
+        let until = Calendar.current.startOfDay(for: now).addingTimeInterval(33 * 3_600)
+        return OwedStore(items: demoItems(ready: false), waits: [
+            ToolWait(itemId: "wait-news", what: "今天的新闻，还没查到", tool: "联网搜索", until: until),
+        ])
+    }
+
     static func demoItems(ready: Bool, now: Date = Date()) -> [OwedThing] {
         func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         func said(_ id: String, _ text: String, _ days: Double) -> OwedThing.Request {
             OwedThing.Request(messageId: id, threadId: "thread-main", saidAt: ago(days), text: text)
         }
-        let options = try? JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"set-dinner","items":[{"optionId":"call","label":"打电话订位","state":"open"},{"optionId":"dismiss","label":"不用了","state":"open"}]}"#.utf8))
+        let options = try? JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"set-dinner","items":[{"optionId":"call","label":"打电话订位","state":"open"}]}"#.utf8))
         let question = options.map { OwedThing.Question(threadId: "thread-main", messageId: "m-ask", optionId: "call", options: $0) }
         return [
             OwedThing(itemId: demoDinnerId, status: ready ? .asked : .owed, what: "那家店只接电话，帮我订位", missing: "打电话", progress: "店名、电话和你要的时间都查好了，只差打过去", requests: [said("m1", "那家店只接电话，帮我订位", 60), said("m9", "那家店订上了吗", 40)], question: ready ? question : nil, createdAt: ago(60), updatedAt: ago(ready ? 0.01 : 40)),

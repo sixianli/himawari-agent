@@ -17,7 +17,7 @@ struct OwedThingsTests {
     }
 
     @Test func theSnapshotKeepsEveryRequestAndTheOpenQuestion() throws {
-        let json = #"{"type":"owed.snapshot","payload":{"items":[{"itemId":"owed-1","status":"asked","what":"订位","missing":"打电话","progress":"查好了","note":null,"requests":[{"messageId":"m1","threadId":"t1","saidAt":"2026-12-22T00:00:00.000Z","text":"帮我订位","tapped":false},{"messageId":"m2","threadId":"t1","saidAt":"2026-12-22T01:00:00.000Z","text":null,"tapped":true}],"question":{"threadId":"t1","messageId":"m9","optionId":"call","options":{"setId":"s","items":[{"optionId":"call","label":"打电话订位","reason":null,"action":null,"ownerPresence":false,"launch":null,"state":"open"},{"optionId":"dismiss","label":"不用了","reason":null,"action":null,"ownerPresence":false,"launch":null,"state":"open"}]}},"createdAt":"2026-12-22T00:00:00.000Z","updatedAt":"2026-12-22T02:00:00.000Z"}],"more":false,"generatedAt":"2026-12-22T02:00:00.000Z"}}"#
+        let json = #"{"type":"owed.snapshot","payload":{"items":[{"itemId":"owed-1","status":"asked","what":"订位","missing":"打电话","progress":"查好了","note":null,"requests":[{"messageId":"m1","threadId":"t1","saidAt":"2026-12-22T00:00:00.000Z","text":"帮我订位","tapped":false},{"messageId":"m2","threadId":"t1","saidAt":"2026-12-22T01:00:00.000Z","text":null,"tapped":true}],"question":{"threadId":"t1","messageId":"m9","optionId":"call","options":{"setId":"s","items":[{"optionId":"call","label":"打电话订位","reason":null,"action":null,"ownerPresence":false,"launch":null,"state":"open"}]}},"createdAt":"2026-12-22T00:00:00.000Z","updatedAt":"2026-12-22T02:00:00.000Z"}],"more":false,"generatedAt":"2026-12-22T02:00:00.000Z"}}"#
         let item = try #require(try OwedSnapshot.decode(Data(json.utf8)).items.first)
         #expect(item.status == .asked)
         #expect(item.requests.map(\.text) == ["帮我订位", nil])
@@ -25,6 +25,14 @@ struct OwedThingsTests {
         #expect(item.question?.item?.label == "打电话订位")
         #expect(item.isWaiting)
         #expect(!item.canPutBack)
+    }
+
+    @Test func theSnapshotReadsWhatWaitsForAToolAndAnOlderServerHasNone() throws {
+        let waits = #"{"payload":{"items":[],"waits":[{"itemId":"r-0123456789","what":"今天的新闻，还没查到","tool":"联网搜索","until":"2026-12-22T15:00:00.000Z"}],"more":false,"generatedAt":"2026-12-22T02:00:00.000Z"}}"#
+        let expected = ToolWait(itemId: "r-0123456789", what: "今天的新闻，还没查到", tool: "联网搜索", until: Date(timeIntervalSince1970: 1_797_951_600))
+        #expect(try OwedSnapshot.decode(Data(waits.utf8)).waits == [expected])
+        let older = #"{"payload":{"items":[],"more":false,"generatedAt":"2026-12-22T02:00:00.000Z"}}"#
+        #expect(try OwedSnapshot.decode(Data(older.utf8)).waits.isEmpty)
     }
 
     @Test func groupsCountTheMessagesThatAskedAndPutTheMostWantedFirst() {

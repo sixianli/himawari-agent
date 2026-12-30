@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -47,6 +47,50 @@ describe("无障碍审计分批跑，一批超时或失败不丢别的批的结�
     expect(script).toContain("for attempt in 1 2");
     expect(script).toContain("accessibility-baseline.json allows");
     expect(script).toContain('exit "$failed"');
+  });
+
+  it("[I-121] 画面都审过、只是量法自己的检查没过：点名那条检查，不当成模拟器卡住去重跑", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "audit-scenes-"));
+    const run = (lines) => {
+      const products = path.join(folder, "Build/Products");
+      const bin = path.join(folder, "bin");
+      for (const directory of [products, bin]) mkdirSync(directory, { recursive: true });
+      writeFileSync(path.join(products, "Himawari_test.xctestrun"), "");
+      writeFileSync(path.join(folder, "chunks"), "a,b\n");
+      writeFileSync(path.join(folder, "output"), lines.join("\n"));
+      const program = (name, body) =>
+        writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+      program("xcodebuild", `cat "${path.join(folder, "output")}"; exit 65`);
+      program("xcrun", "exit 0");
+      return spawnSync(
+        "bash",
+        [
+          path.join(repositoryRoot, "clients/apple/scripts/audit-scenes.sh"),
+          folder,
+          "udid",
+          path.join(folder, "chunks"),
+        ],
+        {
+          cwd: folder,
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        },
+      );
+    };
+    const check =
+      "Test Case '-[HimawariUITests.AccessibilityAuditTests testALineUnderTheWordsIsNotCountedAsWords]' failed (0.5 seconds).";
+    const scenes =
+      "Test Case '-[HimawariUITests.AccessibilityAuditTests testEveryDemoScene]' passed (47.3 seconds).";
+    const measuring = run([check, scenes, "** TEST EXECUTE FAILED **"]);
+    expect(measuring.status).toBe(1);
+    expect(measuring.stdout).toContain("A11Y_AUDIT_CHECK_FAILED");
+    expect(measuring.stdout).toContain("testALineUnderTheWordsIsNotCountedAsWords");
+    expect(measuring.stdout).not.toContain("第 2 次");
+    const stuck = run(["** TEST EXECUTE FAILED **"]);
+    expect(stuck.status).toBe(1);
+    expect(stuck.stdout).toContain("A11Y_AUDIT_INFRASTRUCTURE_FAILURE");
+    expect(stuck.stdout).toContain("第 2 次");
+    rmSync(folder, { recursive: true, force: true });
   });
 });
 

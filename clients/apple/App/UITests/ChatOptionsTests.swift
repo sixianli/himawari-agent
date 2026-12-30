@@ -10,7 +10,7 @@ final class ChatOptionsTests: XCTestCase {
 
     func testPickingAnOptionFoldsAllTheOptionsAway() {
         let app = DemoApp.launch("next-2-chat-options")
-        let labels = ["查哪家最便宜", "发售前一天提醒我", "不用了"]
+        let labels = ["查哪家最便宜", "发售前一天提醒我", "看二手"]
         let options = labels.map { app.buttons[$0].firstMatch }
         for (label, option) in zip(labels, options) {
             XCTAssertTrue(option.waitForExistence(timeout: 10), "the answer has no option \(label)")
@@ -26,7 +26,7 @@ final class ChatOptionsTests: XCTestCase {
     }
 
     func testOptionsSitSideBySideUnderTheAnswerOnOneScreenAndEachIsAFingerHigh() {
-        let labels = ["采用《先问为什么》", "采用《复利不只在钱上》", "两条都写进去", "都不要"]
+        let labels = ["采用《先问为什么》", "采用《复利不只在钱上》", "两条都要"]
         for textSize in [nil, DemoApp.largestText] {
             let app = DemoApp.launch("next-23-chat-options-two-candidates", textSize: textSize)
             let options = labels.map { app.buttons[$0].firstMatch }
@@ -193,6 +193,19 @@ final class ChatOptionsTests: XCTestCase {
         let plain = DemoApp.launch("04-chat")
         XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
         XCTAssertFalse(plain.buttons["chat-owed-notice"].exists, "an answer that recorded nothing shows an owed line")
+    }
+
+    func testAReplyThatWaitsForAToolSaysWhichAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-30-chat-waiting")
+        let line = app.buttons["chat-wait-notice"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the reply does not say what it waits for")
+        XCTAssertEqual(line.label, "在等：联网搜索恢复")
+        XCTAssertTrue(DemoApp.isFingerSized(line.frame.height), "the waiting line is shorter than a 44-point finger target")
+        attachScreenshot("a reply that waits for a tool", app: app)
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.buttons["chat-wait-notice"].exists, "an answer that waits for nothing shows a waiting line")
     }
 
     func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {

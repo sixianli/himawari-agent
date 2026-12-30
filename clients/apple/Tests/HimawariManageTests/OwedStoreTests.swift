@@ -62,6 +62,28 @@ final class OwedStoreTests: XCTestCase {
         ])
     }
 
+    func testDroppingAWaitTellsTheServerWhichOneAndTakesItOffThePage() async throws {
+        let server = OwedServer()
+        let store = store(server)
+        await store.load()
+        await store.stopWaiting(ToolWait(itemId: "r-0123456789", what: "今天的新闻", tool: "联网搜索", until: Date()))
+        let payload = await server.sent.first { $0.body["type"] == .string("owed.change") }?.body["payload"]
+        XCTAssertEqual(payload, .object(["itemId": .string("r-0123456789"), "action": .string("drop")]))
+        XCTAssertFalse(store.failedChange)
+
+        let page = OwedStore.demoWaiting()
+        let owed = page.items
+        await page.stopWaiting(try XCTUnwrap(page.waits.first))
+        XCTAssertTrue(page.waits.isEmpty)
+        XCTAssertEqual(page.items, owed)
+    }
+
+    func testTheEntryShowsForAWaitAloneAndNotWhenThereIsNothing() {
+        let wait = ToolWait(itemId: "r-0123456789", what: "今天的新闻", tool: "联网搜索", until: Date())
+        XCTAssertTrue(OwedStore(items: [], waits: [wait]).everOwed)
+        XCTAssertFalse(OwedStore(items: []).everOwed)
+    }
+
     func testAServerWithoutOwedThingsHidesTheEntry() async {
         let store = store(OwedServer(status: 501))
         await store.load()

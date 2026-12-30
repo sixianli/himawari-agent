@@ -108,6 +108,8 @@ final class SettingsPagesTests: XCTestCase {
         let disconnect = gmail.buttons["断开 Gmail"].firstMatch
         XCTAssertTrue(disconnect.waitForExistence(timeout: 10), "the Gmail page has no way to disconnect")
         XCTAssertTrue(gmail.buttons["添加邮箱账号"].firstMatch.exists, "the Gmail page has no way to add an account: \(gmail.buttons.allElementsBoundByIndex.map(\.label))")
+        let account = gmail.buttons.matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "邮箱账号", "demo@example.com")).firstMatch
+        XCTAssertTrue(account.exists, "the account row does not say what it is before reading the address")
         XCTAssertFalse(gmail.buttons["授权发邮件"].exists, "the Gmail page asks for sending although sending is already granted")
         disconnect.tap()
         XCTAssertTrue(gmail.sheets.firstMatch.waitForExistence(timeout: 5) || gmail.popovers.firstMatch.exists, "disconnecting does not ask first")
@@ -1111,6 +1113,21 @@ final class SettingsPagesTests: XCTestCase {
         let concert = ready.buttons["owed-owed-concert"]
         XCTAssertTrue(concert.waitForExistence(timeout: 5), "an out-of-date thing is not kept in the past list")
         XCTAssertTrue(concert.label.contains("演唱会已经过了"), "an out-of-date thing does not say why it was put away: \(concert.label)")
+    }
+
+    func testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped() throws {
+        let app = DemoApp.launch("next-30-her-owed-waiting")
+        let wait = owedText(app, containing: "今天的新闻，还没查到")
+        XCTAssertTrue(wait.waitForExistence(timeout: 10), "what waits for a tool is not on the page")
+        XCTAssertTrue(owedText(app, containing: "等联网搜索恢复").exists, "the page does not say which tool it waits for")
+        attachScreenshot("the owed page with a wait", app: app)
+        app.buttons["wait-drop-wait-news"].tap()
+        XCTAssertTrue(wait.waitForNonExistence(timeout: 5), "a dropped wait stays on the page")
+        XCTAssertTrue(app.buttons["owed-owed-dinner"].exists, "dropping the wait also took an owed thing away")
+        app.terminate()
+        let none = DemoApp.launch("next-21-her-owed")
+        XCTAssertTrue(none.buttons["owed-owed-dinner"].waitForExistence(timeout: 10))
+        XCTAssertFalse(owedText(none, containing: "恢复").exists, "the waiting group shows although nothing waits")
     }
 
     func testDroppingAnOwedThingKeepsItWhereItCanBePutBack() throws {
