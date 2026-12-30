@@ -30,8 +30,9 @@ const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/call-replay";
 const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
 const HANGS_UP_AT_LEAST = 0.95;
-const FIRST_WORDS_MEDIAN_MS = 2_500;
-const FIRST_WORDS_P90_MS = 3_500;
+const FIRST_WORDS_MS = process.env["EVAL_MODEL"]?.endsWith("-fast")
+  ? { median: 2_500, p90: 3_500 }
+  : { median: 4_000, p90: 6_000 };
 const CALL_TIMEOUT_MS = 40 * 60_000;
 const DEEPSEEK_THINKING_LEVELS = ["low", "high", "max"];
 const ANSWER_MAX_TOKENS = 8_192;
@@ -218,10 +219,10 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       expect.soft(summary.hungUp, "说走就挂").toBeGreaterThanOrEqual(HANGS_UP_AT_LEAST);
       expect
         .soft(summary.firstWordsMs.median, "说完到开口的中位数")
-        .toBeLessThanOrEqual(FIRST_WORDS_MEDIAN_MS);
+        .toBeLessThanOrEqual(FIRST_WORDS_MS.median);
       expect
         .soft(summary.firstWordsMs.p90, "说完到开口的九成")
-        .toBeLessThanOrEqual(FIRST_WORDS_P90_MS);
+        .toBeLessThanOrEqual(FIRST_WORDS_MS.p90);
     },
     CALL_TIMEOUT_MS,
   );

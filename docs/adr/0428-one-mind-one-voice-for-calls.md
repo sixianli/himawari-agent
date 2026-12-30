@@ -312,7 +312,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 12 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D12] 长活做完了，等刚问的那句先答，再念结果」「[ADR-0428-D12] 办着的时候你催一句，还没轮到那句：显示还在办，查到了马上念」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D12] steers what is said in the call into the run that is already working」；`test/integration/answered-call.test.ts`「[ADR-0428-D12] [ADR-0395-D5] a step still going is never shown as failed, and what it found comes back for the next question」 |  |
 | 13 | 已做 | `packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句只往后加」 |  |
 | 14 | 已做 | 生产配置里没有快速版：`scripts/delivery-mode/instances/andy-production.json` 的 `voiceCall`；没有这一项就只问普通版：`packages/platform-node/test/startup-configuration.unit.test.ts`；卡住时再问的也是普通版：`packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D14] 只问普通版时，2.5 秒没动静再问的也是普通版，反向：不碰快速版」。重算后要不要换，另发卡 |  |
-| 15 | 没做 | 快速版已过线：单句 `scripts/evals/call-round-live.eval.ts` 213/216（运行 52685140242），整通重放 `scripts/evals/call-replay-live.eval.ts`（运行 52681117291、52686046875），成绩见 [PR 2081](https://github.com/sixianli/himawari-agent/pull/2081)。差：用普通版再考一遍，加上“没记却说记住了”的题 | 2027-01-13 |
+| 15 | 没做 | 快速版已过线：单句 `scripts/evals/call-round-live.eval.ts` 213/216（运行 52685140242），整通重放 `scripts/evals/call-replay-live.eval.ts`（运行 52681117291、52686046875），成绩见 [PR 2081](https://github.com/sixianli/himawari-agent/pull/2081)。“没记却说记住了”已写进单句这一套：16 句随口说的事，另外每句没调用工具的回答都查一遍，一次都不许说做了没做的事。差：1 月 4 日 09:00 JST 以后用普通版把两套各考一遍 | 2027-01-13 |
 | 16 | 没做 | 上线时从生产配置去掉显卡，读回当月用量 | 2027-01-13 |
 | 17 | 没做 | 由做镜头功能的线程接成主对话的工具，打开前做完 | 2027-01-13 |
 
