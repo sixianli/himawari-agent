@@ -29,6 +29,7 @@ import {
   memoryEvidenceConfirmer,
   modelUsagePurpose,
   modelVisibleClassifications,
+  OpeningLine,
   OwnerProfileService,
   OwnerScreenBook,
   OwnerTimeZoneBook,
@@ -4213,6 +4214,7 @@ export async function startTenantRuntime(
         ledger: repository.decisionLedger(),
       });
       const live = new ExecutionLiveFeed();
+      const openingLine = new OpeningLine(live);
       const requestTexts =
         configuration.runPolicy?.operator === true
           ? new ProductionModelRequestTexts({
@@ -4511,6 +4513,7 @@ export async function startTenantRuntime(
           : {}),
         egress: modelEgress,
         live,
+        openingLine,
         ...(tools.background
           ? {
               backgroundCommands: tools.background,
@@ -4579,13 +4582,15 @@ export async function startTenantRuntime(
         answersInTime: {
           otherRoute: (modelRef) => otherRouteOf(modelRef, conversationModels()),
           ...(tellThought ? { tellThought } : {}),
-          onOtherRouteAsked: (request, modelRef) =>
+          onOtherRouteAsked: (request, modelRef) => {
+            live.routeSwitched(request.runId);
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
               event: "model.other_route_asked",
               runId: request.runId,
               modelRef,
-            }),
+            });
+          },
           onThinkingStopped: (request) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -5203,6 +5208,7 @@ export async function startTenantRuntime(
         actionTryUndo,
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        openingLine,
         appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
         ...(runs?.writeStepResults
           ? {

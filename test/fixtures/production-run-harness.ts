@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type ExecutionLiveFeed,
   fixedTimeZone,
+  OpeningLine,
   type RunEndingReviewPort,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
@@ -164,7 +165,7 @@ export async function runProductionTurn(
   const composed = createProductionRunComposition({
     ...(endings ? { endings } : {}),
     ...(script.answersInTime ? { answersInTime: script.answersInTime } : {}),
-    ...(script.live ? { live: script.live } : {}),
+    ...(script.live ? { live: script.live, openingLine: new OpeningLine(script.live) } : {}),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {

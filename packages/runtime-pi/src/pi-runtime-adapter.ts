@@ -4580,7 +4580,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       event.type === "message_end"
         ? { timestamp: event.message.timestamp, calls: [] }
         : toolCallProgress(event.message);
-    if (progress.calls.length === 0 && shown === "") return;
+    if (progress.calls.length === 0 && shown === "" && event.type !== "message_end") return;
     const key =
       progress.calls.length === 0
         ? ""
@@ -4588,7 +4588,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             timestamp: progress.timestamp,
             calls: progress.calls.map(({ content: _content, ...call }) => call),
           });
-    if (key === shown) return;
+    if (key === shown && event.type !== "message_end") return;
     remember(key);
     try {
       report(request, progress);

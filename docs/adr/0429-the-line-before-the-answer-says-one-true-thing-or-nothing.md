@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "b13b5a26fb30"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrYNBEY49MyRcbEv6Lob3Nk9"
+approved_at: "2026-12-30T00:14:00Z"
+approved_choice: "同意，照方案改"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0390-say-one-true-sentence-before-the-first-tool.md, docs/adr/0426-answer-in-time-when-thinking-runs-long.md"
 date: "2026-12-29"
-covers: "clients/apple/Sources/HimawariChat/ProcessRowView.swift, clients/apple/Sources/HimawariChat/FileChangeNote.swift, packages/application/src/services/round-progress.ts, packages/application/src/services/context-formation-service.ts"
+covers: "clients/apple/Sources/HimawariChat/ProcessRowView.swift, clients/apple/Sources/HimawariChat/FileChangeNote.swift, packages/application/src/services/round-progress.ts, packages/application/src/services/opening-line.ts, packages/application/src/services/context-formation-service.ts"
 verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 ---
 
@@ -105,3 +109,16 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 - 正向：问“新闻？”，从头到尾同一时刻只有一句，换步骤时原处替换。反向：直接能答的问题，除了三个点什么字都不出现。
 - 正向：挑不出旧对话时，第一个字提前出现。反向：挑出来时，答案用得上旧对话，作废的那次没有动过任何工具。
 - 深色、浅色、默认和最大字号各截一张真 App 的图。
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 差：苹果端的统一组件和真 App 截图，[PR 2071](https://github.com/sixianli/himawari-agent/pull/2071) 里正在写 | 2027-01-04 |
+| 2 | 没做 | 差：App 里去掉那几个词、换成三个点，[PR 2071](https://github.com/sixianli/himawari-agent/pull/2071) 里正在写 | 2027-01-04 |
+| 3 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] keeps the last real thing on the line while the model is asked again, and says nothing before there is one」 | |
+| 4 | 已做 | `packages/application/test/opening-line.unit.test.ts`「never shows it in a bubble, and drops it once the next reply starts a step」 | |
+| 5 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] tells a watching App what is stuck after five seconds without any new record, once, and REVERSE: not while the model is thinking」 | |
+| 6 | 没做 | 差：先扣着问、挑出来就作废重问。App 那一行合并后，在同一个分支上接着写 | 2027-01-08 |
+| 7 | 没做 | 差：改提示词，和决定 6 一起 | 2027-01-08 |
+| 8 | 没做 | 差：上线满 3 天读生产 | 2027-01-12 |
