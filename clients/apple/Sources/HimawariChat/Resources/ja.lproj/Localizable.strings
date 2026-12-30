@@ -246,6 +246,7 @@
 "chat.owed.recorded" = "まだできていません。足りないもの：%@";
 "chat.owed.view" = "見る";
 "chat.owed.separator" = "、";
+"chat.wait.tool" = "復旧待ち：%@";
 "chat.soul.before" = "変更前";
 "chat.soul.after" = "変更後";
 "chat.soul.undo" = "取り消す";

@@ -413,6 +413,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
     public var owedNotices: [OwedNotice] = []
+    public var waitNotices: [WaitNotice] = []
     public var id: String { messageId }
 }
 
@@ -514,6 +515,17 @@ public struct OwedNotice: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct WaitNotice: Codable, Sendable, Equatable, Identifiable {
+    public let itemId: String
+    public let tool: String
+    public var id: String { itemId }
+
+    public init(itemId: String, tool: String) {
+        self.itemId = itemId
+        self.tool = tool
+    }
+}
+
 extension ThreadMessage {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -540,6 +552,7 @@ extension ThreadMessage {
         fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
         owedNotices = (try? container.decodeIfPresent([OwedNotice].self, forKey: .owedNotices)) ?? []
+        waitNotices = (try? container.decodeIfPresent([WaitNotice].self, forKey: .waitNotices)) ?? []
     }
 }
 
@@ -571,8 +584,6 @@ public struct ChosenOption: Codable, Sendable, Equatable {
 }
 
 public struct MessageOptions: Codable, Sendable, Equatable {
-    public static let dismissId = "dismiss"
-
     public enum State: String, Codable, Sendable {
         case open
         case chosen
@@ -608,7 +619,6 @@ public struct MessageOptions: Codable, Sendable, Equatable {
             launch = try container.decodeIfPresent(String.self, forKey: .launch)
             state = try container.decode(State.self, forKey: .state)
         }
-        public var isDismiss: Bool { optionId == MessageOptions.dismissId }
         public var isOpen: Bool { state == .open }
     }
 
