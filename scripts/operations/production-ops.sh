@@ -880,7 +880,7 @@ if [[ "$action" == magpie-update ]]; then
     auto-off) MAGPIE_UPDATE_SYSTEMCTL="$systemctl_bin" bash "$magpie_host/install-magpie-update.sh" remove || refuse MAGPIE_AUTO_NOT_REMOVED "see the line above" 70 ;;
     *) (cd /tmp && HIMAWARI_OPS_DATABASE="$database" HIMAWARI_OPS_CONFIG="$config" HIMAWARI_OPS_STATE_ROOT="$state_root" "$node_bin" --no-warnings "$magpie_host/magpie-update.mjs" "$magpie_wanted") || exit $? ;;
   esac
-  echo "OPS_MAGPIE_AUTO timer=$("$systemctl_bin" is-active magpie-update.timer 2>&1) push=$("$systemctl_bin" is-active magpie-update-push.path 2>&1)"
+  echo "OPS_MAGPIE_AUTO timer=$("$systemctl_bin" is-active magpie-update.timer 2>&1) push=$("$systemctl_bin" is-active magpie-update-push.path 2>&1) next=$("$systemctl_bin" show magpie-update.timer --no-pager -p NextElapseUSecRealtime --value 2> /dev/null)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
