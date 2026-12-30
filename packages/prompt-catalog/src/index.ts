@@ -5,6 +5,7 @@ export * from "./authorization.js";
 export * from "./background.js";
 export * from "./catalog.js";
 export * from "./chat.js";
+export * from "./chat-deletion.js";
 export * from "./docs.js";
 export * from "./entry.js";
 export * from "./eval.js";

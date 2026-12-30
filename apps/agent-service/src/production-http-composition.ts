@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -120,6 +120,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance } from "fastify";
+import { chatDeletionListFile } from "./chat-deletion-list-file.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import { DomainExpiry } from "./domain-expiry.js";
@@ -151,8 +152,19 @@ import {
   deviceBrowserLive,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import type { CompactionPause } from "./production-cache-keepalive.js";
 import { ProductionChatApps, type ProductionChatAppsOptions } from "./production-chat-apps.js";
+import { ProductionChatDays } from "./production-chat-days.js";
+import { ProductionChatDeletion } from "./production-chat-deletion.js";
+import {
+  PRODUCTION_CHAT_DELETION_OPERATIONS,
+  ProductionChatDeletionControl,
+} from "./production-chat-deletion-control.js";
 import { productionChatFiles } from "./production-chat-files.js";
+import {
+  ProductionChatMentions,
+  type ProductionChatMentionsOptions,
+} from "./production-chat-mentions.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
   deviceExportArchive,
@@ -309,7 +321,7 @@ import {
   PRODUCTION_SKILL_OPERATIONS,
   type ProductionSkillControl,
 } from "./production-skill-control.js";
-import { skillTrialAnswered } from "./production-skill-trial-reports.js";
+import { skillTrialAnswered, withdrawSkillTrialCards } from "./production-skill-trial-reports.js";
 import type { SoulServices } from "./production-soul-composition.js";
 import { PRODUCTION_SOUL_OPERATIONS } from "./production-soul-control.js";
 import { createProductionSpeech } from "./production-speech.js";
@@ -391,7 +403,7 @@ export interface ProductionHttpCompositionOptions {
   readonly ownerScreens?: OwnerScreenBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly listenUnixSocketPath?: string;
-  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
+  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack" | "files">;
   readonly modelCatalog?: DeviceChatCatalog;
   readonly modelAvailability?: DeviceChatModelAvailability;
   readonly modelJobs?: DeviceChatModelJobs;
@@ -417,6 +429,7 @@ export interface ProductionHttpCompositionOptions {
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
+  readonly pauseCompaction?: () => CompactionPause;
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly judge?: JudgmentPort | undefined;
@@ -499,6 +512,7 @@ export interface ProductionHttpCompositionOptions {
       | "delete"
       | "restore"
       | "restoreVersion"
+      | "withdrawWording"
       | "confirm"
       | "revise"
       | "trash"
@@ -509,6 +523,7 @@ export interface ProductionHttpCompositionOptions {
     readonly mcpSync?: McpMemorySyncStorePort;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
+    readonly mentions?: Pick<ProductionChatMentionsOptions, "turns" | "model">;
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
@@ -974,6 +989,7 @@ function routeOptions(
         ...(searchAvailable ? PRODUCTION_SEARCH_OPERATIONS : []),
         ...(searchAvailable ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
         ...PRODUCTION_DATA_EXPORT_OPERATIONS,
+        ...(memoryAvailable ? PRODUCTION_CHAT_DELETION_OPERATIONS : []),
         ...PRODUCTION_FILES_OPERATIONS,
         ...PRODUCTION_SPOKEN_DECISION_OPERATIONS,
         ...PRODUCTION_LOGIN_DEVICE_OPERATIONS,
@@ -996,6 +1012,8 @@ function routeOptions(
     payloadRead,
   };
 }
+
+const CHAT_DELETION_COMPUTER_LIMIT_MS = 5 * 60_000;
 
 export async function createProductionHttpComposition(
   options: ProductionHttpCompositionOptions,
@@ -1948,7 +1966,7 @@ export async function createProductionHttpComposition(
                 const spoken =
                   record.contentRef === null
                     ? undefined
-                    : await readPerceptionText(record.contentRef).catch(() => undefined);
+                    : await readTextPayload(record.contentRef).catch(() => undefined);
                 const written = perceptionSearchEvidenceText(record.type, record.evidence);
                 const text =
                   [spoken ?? "", written].filter((part) => part !== "").join(" · ") || undefined;
@@ -1997,7 +2015,7 @@ export async function createProductionHttpComposition(
         clock: { now: clock },
       })
     : undefined;
-  const readPerceptionText = async (contentRef: string) => {
+  const readTextPayload = async (contentRef: string) => {
     const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
     if (!payload || payload.contentType !== "text/plain") return undefined;
     return new TextDecoder("utf-8", { fatal: true }).decode(
@@ -2019,6 +2037,89 @@ export async function createProductionHttpComposition(
       void options.webPush?.applePush?.announceDataExport(outcome);
     },
   });
+  const computerFiles = options.computer?.files;
+  const cancelRun = options.cancelRun;
+  const pauseCompaction = options.pauseCompaction;
+  const chatDeletion = options.memory
+    ? new ProductionChatDeletion({
+        configuration,
+        store: repository.chatDeletions(),
+        payloads: repository.payloadStore(ownerId, agentId),
+        protector: payloadProtector,
+        memory: options.memory.service,
+        state: repository.productMemoryState(),
+        book: repository.memoryBook(),
+        uploads: chatFiles,
+        ...(computerFiles
+          ? {
+              computer: () =>
+                computerFiles.trash(
+                  ownerId,
+                  new Date(now().getTime() + CHAT_DELETION_COMPUTER_LIMIT_MS).toISOString(),
+                ),
+            }
+          : {}),
+        authority: () => authorityForConfiguration(configuration, options.authority()),
+        ...(cancelRun && pauseCompaction
+          ? {
+              stops: {
+                pause: pauseCompaction,
+                run: (runId: string, reasonRef: string) =>
+                  cancelRun({
+                    runId: runId as never,
+                    command: {
+                      idempotencyKey: `chat-deletion-stop:${runId}` as never,
+                      commandFingerprint: createHash("sha256")
+                        .update(`chat-deletion-stop\0${runId}`)
+                        .digest("hex"),
+                      payloadRef: reasonRef as never,
+                    },
+                  }),
+                tasks: async (threadId: string) => {
+                  await subthreads?.stopTree(threadId);
+                },
+              },
+            }
+          : {}),
+        ...(skillTrials
+          ? {
+              skillTrials: {
+                holding: (deleted) => skillTrials.trials.holding(deleted),
+                letGo: async (ids) => {
+                  await skillTrials.trials.letGo(ids);
+                  await withdrawSkillTrialCards(
+                    {
+                      ownerId,
+                      agentId,
+                      approvals: repository.authorizationStore(),
+                      clock: { now: clock },
+                    },
+                    ids,
+                  );
+                },
+              },
+            }
+          : {}),
+        list: chatDeletionListFile(
+          path.join(configuration.stateRoot, "data", "chat-deletions.json"),
+        ),
+        clock: { now: clock },
+      })
+    : undefined;
+  const chatMentions =
+    options.memory?.mentions && options.memory.search
+      ? new ProductionChatMentions({
+          ...options.memory.mentions,
+          configuration,
+          store: repository.chatDeletions(),
+          threads: repository.threadRepository(),
+          readText: readTextPayload,
+          embedOutsideRun: options.memory.search.embedOutsideRun,
+          requestTimeoutMs: configuration.deadlines.providerRequestMs,
+          newId: () => `chat-mentions:${randomUUID()}`,
+          clock: { now: clock },
+        })
+      : undefined;
   const perceptionConfiguration =
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
   const proactiveConfiguration = configuration.runPolicy?.proactive;
@@ -2034,7 +2135,7 @@ export async function createProductionHttpComposition(
       version: `${searchTokenizer.projectionVersion}:${PERCEPTION_SEARCH_INDEX_RULES}:${perceptionSearchSettings.indexTermLimit}`,
       rebuildBatch: perceptionSearchSettings.indexRebuildBatch,
       termLimit: perceptionSearchSettings.indexTermLimit,
-      readText: readPerceptionText,
+      readText: readTextPayload,
       document: (scope, text) =>
         searchTokenizer.tokenizeDocument({
           ownerId: scope.ownerId,
@@ -2302,6 +2403,22 @@ export async function createProductionHttpComposition(
       jobs: dataExportJobs,
       clock: { now: clock },
     }),
+    ...(chatDeletion
+      ? {
+          chatDeletionControl: new ProductionChatDeletionControl({
+            configuration,
+            deletion: chatDeletion,
+            days: new ProductionChatDays({
+              configuration,
+              store: repository.chatDeletions(),
+              timeZone: options.ownerTimeZone,
+              clock: { now: clock },
+            }),
+            ...(chatMentions ? { mentions: chatMentions } : {}),
+            clock: { now: clock },
+          }),
+        }
+      : {}),
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
@@ -2618,6 +2735,7 @@ export async function createProductionHttpComposition(
       }),
     }),
     listen: async (opening?: () => void) => {
+      await chatDeletion?.redoListed();
       if (unixSocketPath === undefined) {
         if (httpConfiguration.listenSocketPath !== undefined)
           compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
@@ -2633,6 +2751,7 @@ export async function createProductionHttpComposition(
         chatApps?.start();
         threadDeletionRetry.start();
         dataExportJobs.resume();
+        chatDeletion?.start();
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
@@ -2652,6 +2771,7 @@ export async function createProductionHttpComposition(
       chatApps?.start();
       threadDeletionRetry.start();
       dataExportJobs.resume();
+      chatDeletion?.start();
       return unixSocketPath;
     },
     stopInbox,
@@ -2663,6 +2783,7 @@ export async function createProductionHttpComposition(
         Promise.resolve(chatApps?.stop()).finally(stopInbox),
         threadDeletionRetry.stop(),
         dataExportJobs.close(),
+        ...(chatDeletion ? [chatDeletion.stop()] : []),
       ]);
       await pairedDevices.settled();
       if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {

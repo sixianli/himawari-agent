@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import type { GovernedActionIntent, RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
@@ -33,6 +34,7 @@ const CLUB = "http://club.invalid/";
 
 let pageServer: Server;
 let asked = 0;
+let connected = 0;
 
 beforeAll(async () => {
   pageServer = createServer((_request, response) => {
@@ -42,6 +44,10 @@ beforeAll(async () => {
       "set-cookie": "member=yes; Max-Age=3600; Path=/",
     });
     response.end("<!doctype html><title>Members</title><p>Hello member</p>");
+  });
+  pageServer.on("connect", (request, socket) => {
+    if (request.url?.startsWith(new URL(SITE).hostname)) connected += 1;
+    socket.destroy();
   });
   await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
   const address = pageServer.address();
@@ -184,6 +190,19 @@ describe("browser tool in the owner's own computer", () => {
       expect(blind.value).toMatchObject({ note: expect.stringContaining("read") });
     },
     CALL_MS * 2,
+  );
+
+  it(
+    "[I-261224-ugnp] leaves a page that did not open alone, because Chromium trying it again by itself stops the page from ever being drawn",
+    async () => {
+      const before = connected;
+      await openPublicly(call("call:unopened", { action: "open", url: SITE }));
+      const tried = connected;
+      expect(tried).toBeGreaterThan(before);
+      await delay(2_500);
+      expect(connected).toBe(tried);
+    },
+    CALL_MS,
   );
 
   it(

@@ -4,6 +4,7 @@ import * as apps from "./apps.js";
 import * as authorization from "./authorization.js";
 import * as background from "./background.js";
 import * as chat from "./chat.js";
+import * as chatDeletion from "./chat-deletion.js";
 import { trustedPromptTexts } from "./entry.js";
 import * as evaluation from "./eval.js";
 import * as files from "./files.js";
@@ -41,6 +42,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     authorization,
     background,
     chat,
+    chatDeletion,
     evaluation,
     files,
     inbox,

@@ -8,8 +8,18 @@ enum HeldMessages {
         return max(0, first.sequence - 1)
     }
 
+    static func changedWhatIsLeft(since held: ThreadDetail?, in fetched: ThreadDetail) -> Bool {
+        guard let held else { return false }
+        return removals(in: fetched) > removals(in: held)
+    }
+
+    private static func removals(in detail: ThreadDetail) -> Int {
+        detail.thread.removalRevision ?? 0
+    }
+
     static func keeping(_ held: ThreadDetail?, in fetched: ThreadDetail, after start: Int) -> ThreadDetail {
-        guard let held else { return fetched }
+        guard let held, !changedWhatIsLeft(since: held, in: fetched) else { return fetched }
+        guard removals(in: fetched) == removals(in: held) else { return held }
         let fetchedIds = Set(fetched.messages.map(\.messageId))
         let fetchedIsOlder = fetched.thread.revision < held.thread.revision
         let kept = held.messages.filter { !fetchedIds.contains($0.messageId) && (fetchedIsOlder || $0.sequence <= start) }
@@ -30,5 +40,10 @@ enum HeldMessages {
         guard keepsMissing else { return newest }
         let listed = Set(fetched.map(\.runId))
         return newest + held.filter { !listed.contains($0.runId) }
+    }
+
+    static func gone(from held: ThreadDetail?, in detail: ThreadDetail) -> [ThreadMessage] {
+        let left = Set(detail.messages.map(\.messageId))
+        return (held?.messages ?? []).filter { !left.contains($0.messageId) }
     }
 }

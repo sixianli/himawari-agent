@@ -1,4 +1,5 @@
-import type { ActionLedgerEntry, OwedStatus } from "@himawari-agent/application";
+import type { ActionLedgerEntry } from "@himawari-agent/application";
+import { OWED_STATUS } from "./owed-status.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
@@ -164,15 +165,6 @@ const versionWords = (version: number): Wording => ({
   en: String(version),
   ja: `第 ${version} 版`,
 });
-
-const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
-  owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
-  asked: { zh: "能办了", en: "Ready", ja: "できるようになりました" },
-  doing: { zh: "在办", en: "In progress", ja: "対応中" },
-  done: { zh: "办成了", en: "Done", ja: "できました" },
-  dropped: { zh: "不要了", en: "Dropped", ja: "不要" },
-  outdated: { zh: "过时了", en: "Out of date", ja: "時期を過ぎました" },
-};
 
 function saidOn({ day, text }: OwedSaid): Wording {
   const [, month, date] = day.split("-").map(Number);
