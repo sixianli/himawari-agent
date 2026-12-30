@@ -379,6 +379,9 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
             {
               ...settings,
               readOnly: true,
+              ...(options.qualification?.holdBeforeReadMs === undefined
+                ? {}
+                : { qualification: { holdBeforeReadMs: options.qualification.holdBeforeReadMs } }),
               ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
             },
             handlers,
