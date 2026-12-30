@@ -13,8 +13,11 @@
 "process.expand" = "各ステップを表示";
 "process.queued" = "順番待ちです。前の用事が一つ終わったら始めます";
 "process.again" = "もう一度：%@";
-"process.done" = "できました · 結果を見る";
-"process.done.hint" = "結果へ移動します";
+"chat.answeredBelow" = "答えは下にあります";
+"chat.answeredBelow.hint" = "答えへ移動します";
+"chat.answerReady" = "「%@」の答えができました";
+"chat.answerReady.above" = "答えは上にあります。押すと移動します";
+"chat.answerReady.below" = "答えは下にあります。押すと移動します";
 "process.question.hint" = "頼んだときのメッセージに戻ります";
 "process.written" = "%@ 書いた";
 "process.unconfirmed" = "エラーが起きて、結果を受け取れませんでした";
@@ -346,8 +349,6 @@
 "browser.live.key.ArrowLeft" = "左";
 "browser.live.key.ArrowRight" = "右";
 "chat.file.changes" = "変更を見る";
-"chat.file.changes.spoken" = "「%@」の変更";
-"chat.file.changes.counted" = "「%@」の変更、%@ 行追加、%@ 行削除";
 "chat.file.changes.close" = "閉じる";
 "chat.from.app" = "%@ から";
 "chat.sent.to.app" = "%@ に返信済み";
@@ -426,10 +427,9 @@
 "secret.standing" = "（金庫の中）";
 "receipt.sending" = "届けています";
 "receipt.waiting" = "この手順は途中で止められません。終わりしだい直します";
-"receipt.joined" = "「%@」に反映しました";
+"receipt.heard" = "聞きました";
+"receipt.heard.job" = "「%@」の件で聞きました";
 "receipt.jobDone" = "ちょうど終わったところです。この言葉で直しています";
-"receipt.separate" = "別の件として答えます";
-"receipt.hint" = "この言葉の行き先を見る";
 "receipt.title" = "この言葉の行き先";
 "receipt.said" = "あなたの言葉";
 "receipt.into" = "反映先";
@@ -442,8 +442,7 @@
 "receipt.from.done" = "その件が終わったあと · %@";
 "receipt.before" = "それまでにできたもの";
 "receipt.kept" = "すべて残しています";
-"receipt.apart" = "この件の変更ではないので、別に答えて";
-"receipt.changes" = "この件の変更です";
-"receipt.changes.which" = "どの件の変更ですか";
+"receipt.apart" = "これは別の件です";
+"receipt.changes.job" = "「%@」の変更です";
 "receipt.unnamed" = "進行中の件";
 "receipt.failed" = "変更できませんでした。少し待ってからもう一度お試しください。";

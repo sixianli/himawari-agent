@@ -425,6 +425,9 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case why = "questionmark.circle"
     case steps = "list.bullet"
     case unfold = "list.bullet.indent"
+    case moveInto = "arrow.turn.down.right"
+    case standApart = "arrow.triangle.branch"
+    case wordsWent = "info.circle"
 
     public var symbol: Image { Image(systemName: rawValue) }
 }

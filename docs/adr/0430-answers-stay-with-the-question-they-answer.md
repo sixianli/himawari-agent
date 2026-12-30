@@ -6,7 +6,7 @@ approved_version: "fb0c02b094e5"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr1ud5QuzBF2nnX6t6Htdkf7"
 approved_at: "2026-12-30T00:39:58Z"
 approved_choice: "同意，照原型改"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0395-each-job-stays-under-the-message-that-asked-for-it.md, docs/adr/0418-your-words-reach-the-job-at-once.md, docs/adr/0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md"
@@ -44,7 +44,7 @@ verified_at: e905600fe55aa35325906a7a5b54e7eef161d8c7
 | --- | --- | --- |
 | 1 | Andy 嫌两个回答挤在一起 | 2026-12-30 09:25 JST：“气泡之间的距离太小了！” |
 | 2 | 他觉得整页有问题 | 2026-12-30 09:26 JST：“这个页面你看出什么问题了吗？”，截图是 08:21 连着问的“我在哪里？”和“今天我恢复得咋样？” |
-| 3 | 同一方连着的两条就隔 2 点 | `clients/apple/Sources/HimawariCore/BubbleLayout.swift`：`gap = entry.speaker == entries[index - 1].speaker ? .inGroup : .newSpeaker`；`tokens.json` 的 `bubbleGroupGap` 是 2，换人 14，过程行上下 6 |
+| 3 | 同一方连着的两条就隔 2 点 | `clients/apple/Sources/HimawariCore/BubbleLayout.swift`：`gap = entry.speaker == entries[index - 1].speaker ? .inGroup : .newSpeaker`；`tokens.json` 里同一方的距离是 2，换人 14，过程行上下 6 |
 | 4 | 答案不在问题后面时，原处补一行“做完了 · 看结果” | `clients/apple/Sources/HimawariCore/TranscriptLayout.swift` 的 `close()`：答案离得远（`far`）时，做完的过程行也留着 |
 | 5 | 旧任务的结果一律放最下面 | [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 7：“作为新消息出现在最下面，上面引用原话”。做它的线程 2026-12-30 核对：理由是做了几分钟的结果插回上面会看不到，写好的历史也不能改；没有找到答案放在原处出过事故的记录，“第一句其实先答”当时没有单独想过 |
 | 6 | 现有的“第一个字是几点写的”不能拿来定位置 | `apps/agent-service/src/production-run-observations.ts` 写的 `first_text_at` 给统计用，写失败会跳过，而且“我先查一下”也算第一个字（同一条线程核对） |
@@ -69,11 +69,16 @@ verified_at: e905600fe55aa35325906a7a5b54e7eef161d8c7
 
 ## 实现对照
 
-代码等 Andy 同意后再写。
-
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 到 8 | 没做 | 同意后在本线程写 | 2027-01-15 |
+| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「bothAnswersOf20261230StandUnderTheirOwnQuestions」；`clients/apple/App/UITests/AnswersUnderTheirQuestionTests.swift`「testAnAnswerThatStartedFirstStaysUnderItsOwnQuestionAndNothingPointsAtItWhileItIsVisible」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「aResultThatComesBackLateQuotesTheOldQuestionAndTheOldPlacePointsToIt」；`clients/apple/App/UITests/AnswersUnderTheirQuestionTests.swift`「testAnAnswerThatStartedAfterALaterOneComesLastWithItsQuestionAndItsOldPlacePointsToIt」 | |
+| 3 | 已做 | `test/integration/answers-stay-with-their-question.test.ts`「keeps both answers of 2026-12-30 08:21 under their questions, though the second question came before either was written」；`test/integration/answers-stay-with-their-question.test.ts`「does not move an answer that had begun when a later one is finished first」；`test/integration/answers-stay-with-their-question.test.ts`「holds in any order of asking, joining, setting out, writing and finishing」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「whatTheServerDecidedHoldsWhateverOrderTheAnswersWereStoredIn」 | |
+| 4 | 已做 | `clients/apple/App/UITests/AnswersUnderTheirQuestionTests.swift`「testAnAnswerFinishedOutOfSightIsPointedAtAndOneTapGoesThereWithoutMovingWhatIsRead」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「anAnswerCountsAsSeenOnceAFingerWidthOfItShows」 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/BubbleLayoutTests.swift`「howFarApartTwoRowsStandDependsOnWhetherTheyAreAboutTheSameThing」；`clients/apple/Tests/HimawariCoreTests/BubbleLayoutTests.swift`「twoAnswersInARowToDifferentQuestionsNeverTouch」 | |
+| 6 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「heardStaysUntilTheJobWritesNewWordsAndForeverIfItFailed」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「heardNamesTheJobOnlyWhenMoreThanOneIsGoingOn」；`clients/apple/App/UITests/WordsReceiptTests.swift`「testAnotherMatterCarriesNoReceiptAndCanBeMovedIntoTheJob」；`clients/apple/App/UITests/WordsReceiptTests.swift`「testWordsNotHeardYetSayWhyAndNeverSayTheyWereHeard」 | |
+| 7 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「theMenuOffersEveryJobItCouldHaveBeenAndSettingItApart」；`clients/apple/App/UITests/WordsReceiptTests.swift`「testAChangeSaidMidJobSaysItWasHeardAndTheMenuSaysWhereItWentAndSetsItApart」 | |
+| 8 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testAChangedFileShowsItsChangesOnceOpenedAndTheChatKeepsOnlyTheCard」 | |
 
 <a id="split"></a>
 

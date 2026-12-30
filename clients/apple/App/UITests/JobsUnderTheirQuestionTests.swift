@@ -64,15 +64,15 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
 
     func testAnAnswerThatComesLaterQuotesYourWordsAndAnOrdinaryAnswerDoesNot() {
         let finished = DemoApp.launch("next-23-jobs-finished")
-        let result = finished.buttons.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh(module, "process.done"))).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 10), "the finished job leaves nothing under its question")
+        let result = finished.buttons["chat.answeredBelow"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10), "nothing under the question says where its answer is")
         XCTAssertGreaterThanOrEqual(finished.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "用我登录着的浏览器")).count, 2, "the later answer does not quote the question it answers")
         XCTAssertFalse(strip(in: finished).exists, "the strip shows with nothing under way")
         attachScreenshot("an answer that came later", app: finished)
         finished.terminate()
         let ordinary = DemoApp.launch("04-chat")
         XCTAssertTrue(labelled("周五去大阪", in: ordinary).waitForExistence(timeout: 10), "the ordinary chat did not open")
-        XCTAssertFalse(labelled(SourceText.zh(module, "process.done"), in: ordinary).exists, "an answer right under its question also says done")
+        XCTAssertFalse(ordinary.buttons["chat.answeredBelow"].exists, "an answer right under its question also says it is further down")
     }
 
     func testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing() {

@@ -9,18 +9,16 @@ public struct ProcessRowView: View {
     var hasSteps = false
     var refusal: RunFailure.Refusal?
     let openSteps: (() -> Void)?
-    let showResult: (() -> Void)?
     @Environment(\.processStepsOpenAfter) private var openAfter
     @Environment(\.processOffline) private var offline
 
-    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, refusal: RunFailure.Refusal? = nil, openSteps: (() -> Void)? = nil, showResult: (() -> Void)? = nil) {
+    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, refusal: RunFailure.Refusal? = nil, openSteps: (() -> Void)? = nil) {
         self.line = line
         self.step = step
         self.stoppedAt = stoppedAt
         self.hasSteps = hasSteps
         self.refusal = refusal
         self.openSteps = openSteps
-        self.showResult = showResult
     }
 
     public init(line: ProcessLine) {
@@ -58,14 +56,12 @@ public struct ProcessRowView: View {
         case .working: openSteps
         case .failed: hasSteps || refusal != nil ? openSteps : nil
         case .stopped: hasSteps ? openSteps : nil
-        case .done: showResult
-        case .queued, .waiting: nil
+        case .queued, .waiting, .done: nil
         }
     }
 
     private var hint: String {
-        if line == .done { return "process.done.hint" }
-        return refusal != nil && !hasSteps ? "process.refusal.open" : "process.expand"
+        refusal != nil && !hasSteps ? "process.refusal.open" : "process.expand"
     }
 
     @ViewBuilder
@@ -107,7 +103,7 @@ public struct ProcessRowView: View {
         case .stopped:
             ProcessLineLabel(icon: .stop, text: stoppedAt.map { L.format("process.stoppedAt", $0) } ?? L.text("process.stopped"), tint: .hmMuted, shimmering: false)
         case .done:
-            ProcessLineLabel(icon: .check, text: L.text("process.done"), tint: .hmMuted, shimmering: false)
+            EmptyView()
         }
     }
 

@@ -14,7 +14,26 @@ struct MessageMenuActions {
     var quote: ((_ range: NSRange, _ shown: String) -> Void)? = nil
     var why: (() -> Void)? = nil
     var steps: (() -> Void)? = nil
+    var words: WordsMenuActions? = nil
     var sentAt: Date? = nil
+}
+
+struct WordsMenuActions {
+    let choices: WordsChoices
+    let move: ((_ jobRunId: String?) -> Void)?
+    let show: () -> Void
+
+    var entries: [MessageMenuEntry] {
+        var entries: [MessageMenuEntry] = []
+        if let move {
+            entries += choices.jobs.map { job in
+                MessageMenuEntry(id: "words.job.\(job.id)", title: L.format("receipt.changes.job", job.name), glyph: .moveInto, oneLine: true) { move(job.id) }
+            }
+            if choices.mayStandApart { entries.append(MessageMenuEntry(id: "words.apart", title: L.text("receipt.apart"), glyph: .standApart) { move(nil) }) }
+        }
+        entries.append(MessageMenuEntry(id: "words.where", title: L.text("receipt.title"), glyph: .wordsWent, run: show))
+        return entries
+    }
 }
 
 struct ShownSteps: Identifiable {
@@ -26,6 +45,7 @@ struct MessageMenuEntry: Identifiable {
     let id: String
     let title: String
     let glyph: MenuGlyph
+    var oneLine = false
     let run: () -> Void
 }
 
@@ -37,21 +57,20 @@ extension MessageMenuActions {
         entries.append(MessageMenuEntry(id: "select", title: L.text("chat.menu.select"), glyph: .select, run: select))
         if let why { entries.append(MessageMenuEntry(id: "why", title: L.text("chat.menu.why"), glyph: .why, run: why)) }
         if let steps { entries.append(MessageMenuEntry(id: "steps", title: L.text("chat.menu.steps"), glyph: .steps, run: steps)) }
+        if let words { entries += words.entries }
         return entries
     }
 }
 
-#if os(iOS)
 struct MessageMenuItems: View {
-    let actions: MessageMenuActions
+    let entries: [MessageMenuEntry]
 
     var body: some View {
-        ForEach(actions.entries) { entry in
+        ForEach(entries) { entry in
             Button(entry.title, action: entry.run)
         }
     }
 }
-#endif
 
 struct JumpToLatestButton: View {
     let action: () -> Void

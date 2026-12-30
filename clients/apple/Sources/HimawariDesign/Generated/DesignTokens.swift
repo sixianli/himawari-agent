@@ -386,16 +386,16 @@ public enum DesignTokens {
         public static let backgroundTagPaddingX: CGFloat = 8
         public static let backgroundTagPaddingY: CGFloat = 3
         public static let backgroundTreeLineOpacity: CGFloat = 0.5
+        public static let bubbleAnswerGap: CGFloat = 16
         public static let bubbleEdge: CGFloat = 16
-        public static let bubbleGroupGap: CGFloat = 2
+        public static let bubbleGapLargestScale: CGFloat = 1.5
+        public static let bubbleNewMatterGap: CGFloat = 28
         public static let bubbleOwnerShare: CGFloat = 0.78
         public static let bubblePaddingX: CGFloat = 14
         public static let bubblePaddingY: CGFloat = 9
         public static let bubbleRadius: CGFloat = 20
-        public static let bubbleSpeakerGap: CGFloat = 14
-        public static let bubbleStepGap: CGFloat = 6
+        public static let bubbleSameMatterGap: CGFloat = 8
         public static let bubbleTimePaddingY: CGFloat = 6
-        public static let bubbleUnderStepGap: CGFloat = 12
         public static let callBarGap: CGFloat = 3
         public static let callBarWidth: CGFloat = 3
         public static let callBars: CGFloat = 9
@@ -579,7 +579,6 @@ public enum DesignTokens {
     }
 
     public enum Options {
-        public static let afterMessage: CGFloat = 14
         public static let chosenCaptionGap: CGFloat = 4
         public static let chosenCaptionInset: CGFloat = 8
         public static let dash: CGFloat = 2.5

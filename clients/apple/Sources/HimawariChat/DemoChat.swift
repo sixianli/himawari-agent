@@ -194,6 +194,7 @@ public enum DemoChatFixtures {
         var inBackground = false
         var receivedAt = DemoChatFixtures.todayAt(14, 22)
         var receipt: RoundProgress.Receipt?
+        var answer: RoundProgress.Answer?
 
         static func done(_ runId: String, for question: String?) -> DemoRun {
             DemoRun(runId: runId, question: question, status: "completed", line: .done)
@@ -236,7 +237,7 @@ public enum DemoChatFixtures {
                 runId: runId,
                 revision: revision,
                 status: status,
-                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line, receipt: receipt)
+                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line, receipt: receipt, answer: answer)
             )
         }
     }
@@ -1534,10 +1535,9 @@ public extension DemoChatFixtures {
             texts["text:game-answer"] = "做好了，点开就能玩。"
         }
         messages.append(message("words", messages.count + 1, role: "owner", runId: wordsRunId, at: said))
-        if scene == .joined || scene == .separate {
-            let run = scene == .joined ? gameRunId : wordsRunId
-            messages.append(message("words-answer", messages.count + 1, role: "agent", runId: run, at: said.addingTimeInterval(5)))
-            texts["text:words-answer"] = scene == .joined ? "好，换成粉色和黄色，加上声音。写好的玩法留着，从配色那步改起。" : "明天东京 4 到 11 度，晴。"
+        if scene == .separate {
+            messages.append(message("words-answer", messages.count + 1, role: "agent", runId: wordsRunId, at: said.addingTimeInterval(5)))
+            texts["text:words-answer"] = "明天东京 4 到 11 度，晴。"
         }
         var state = osaka(messages: messages, runs: [game, words], texts: texts)
         state.executions[gameRunId] = [
@@ -1548,6 +1548,48 @@ public extension DemoChatFixtures {
             return summary.progress.map { BackgroundWork.Round(runId: run.runId, threadId: osakaThreadId, revision: summary.revision, status: summary.status, title: nil, progress: $0) }
         })
         return state
+    }
+
+    enum TwoQuestions: Equatable, Sendable {
+        case bothOnScreen, firstOutOfSight, secondAnsweredFirst
+    }
+
+    static let whereRunId = "run:own:where"
+
+    static func twoQuestions(_ scene: TwoQuestions) -> DemoChatState {
+        let asked = todayAt(8, 21)
+        let answering = DemoRun.working(whereRunId, for: "where", .answering, since: now.addingTimeInterval(-6)).received(at: asked)
+        var first = scene == .secondAnsweredFirst ? DemoRun.done(whereRunId, for: "where").received(at: asked) : answering
+        first.answer = RoundProgress.Answer(below: scene == .secondAnsweredFirst, startedAt: asked.addingTimeInterval(4))
+        var messages = [
+            message("where", 1, role: "owner", runId: whereRunId, at: asked),
+            message("health", 2, role: "owner", runId: "run:own:health", at: asked.addingTimeInterval(12)),
+            message("health-answer", 3, role: "agent", runId: "run:own:health", at: asked.addingTimeInterval(30)),
+        ]
+        let health = "昨晚睡了 7 小时 12 分，比前三天多 40 分钟；静息心率 52，回到平时水平。今天可以正常运动。"
+        var texts = [
+            "text:where": "我在哪里？",
+            "text:health": "今天我恢复得咋样？",
+            "text:health-answer": scene == .firstOutOfSight ? health + "\n\n" + liveAnswer : health,
+        ]
+        if scene == .secondAnsweredFirst {
+            messages.append(message("where-answer", 4, role: "agent", runId: whereRunId, at: asked.addingTimeInterval(50)))
+            texts["text:where-answer"] = whereAnswer
+        }
+        return osaka(messages: messages, runs: [first, .done("run:own:health", for: "health").received(at: asked.addingTimeInterval(12))], texts: texts)
+    }
+
+    static let whereAnswer = "你在新宿站南口附近，离你家约 6 公里。"
+
+    @MainActor
+    static func finishTheFirstAnswer(_ store: ChatStore) {
+        guard let detail = store.details[osakaThreadId] else { return }
+        var answer: ThreadMessage = decode(message("where-answer", 4, role: "agent", runId: whereRunId, at: todayAt(8, 22)))
+        answer.answersBelow = false
+        store.texts["text:where-answer"] = whereAnswer
+        store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [answer], runs: detail.runs.map { run in
+            run.runId == whereRunId ? DemoRun.done(whereRunId, for: "where").summary(revision: run.revision + 1) : run
+        }, nextSequence: nil)
     }
 
     static let sitesRunId = "run:own:sites"

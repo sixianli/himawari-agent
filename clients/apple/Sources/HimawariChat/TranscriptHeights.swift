@@ -43,7 +43,7 @@ final class TranscriptHeights {
         case .sent, .queued, .receipt:
             true
         case let .job(job):
-            !job.line.isUnderWay
+            job.answeredBelow != nil || !job.line.isUnderWay
         case .streaming, .awaiting, .approvals, .browser, .caption:
             false
         }
