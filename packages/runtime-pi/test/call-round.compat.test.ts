@@ -78,7 +78,7 @@ it("[ADR-0428-D13] 发给模型的规矩写明：说了去记、去查就要在�
   );
   expect(answer).toContain("只是接着你的话告诉你一个情况，就顺着应一句短的");
   expect(work).toContain("就要真的调那个工具；不打算调，就不说");
-  expect(silence).toContain("也会录到身边人自己说的话：叫的是别人");
+  expect(asked).toContain("先分清是不是用户在对你说：叫的是别人");
   expect(silence).toContain("要是你并没有在做，那也不是对你说的");
 });
 
