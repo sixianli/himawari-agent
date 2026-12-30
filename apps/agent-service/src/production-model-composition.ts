@@ -51,6 +51,7 @@ import {
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
+import { type PhoneErrandEye, phoneErrandEye } from "./production-phone-errand.js";
 import { type PhotoLook, photoLook } from "./production-photo-look.js";
 import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
@@ -181,6 +182,7 @@ export interface ProductionModelComposition {
     >,
   ): PhoneTalkModelPort;
   readonly lookAtPhotos?: PhotoLook;
+  readonly lookAtPhone?: PhoneErrandEye;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -728,6 +730,21 @@ export function createProductionModelComposition(
     onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "photo-look"),
   });
 
+  const lookAtPhone = phoneErrandEye({
+    models: piModels,
+    egress: options.egress,
+    egressContext: {
+      ownerId: options.ownerId,
+      agentId: options.agentId,
+      threadId: null,
+      source: "chat",
+      purpose: PHOTO_LOOK_PURPOSE,
+    },
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+    onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "phone-errand"),
+  });
+
   const viewEye: NonNullable<ProductionModelComposition["viewEye"]> = (view) =>
     viewEyeOf({
       models: piModels,
@@ -787,6 +804,7 @@ export function createProductionModelComposition(
     thoughtTalk,
     phoneTalk,
     lookAtPhotos,
+    lookAtPhone,
     piModels,
     transport,
     payloadBoundary,

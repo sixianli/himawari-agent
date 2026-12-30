@@ -86,6 +86,7 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
     var popsAfterTyping = false
     var fingerScroll: (began: TimeInterval, speed: Double)?
     private var onHome = false
+    private var opening: TimeInterval?
     private var homePage = 0
     private var slidingFrom: (scene: Scene, began: TimeInterval)?
     private var pending: (scene: Scene, at: TimeInterval)?
@@ -108,6 +109,10 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
         let until = now + max(seconds, 0.001)
         while now < until {
             now = min(until, now + 0.025)
+            if let opening, now >= opening {
+                onHome = false
+                self.opening = nil
+            }
             if let pending, now >= pending.at {
                 slidingFrom = (scene, now)
                 scene = pending.scene
@@ -169,7 +174,11 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
             return
         }
         guard !manners.ignoresTaps else { return }
-        guard !onHome, scene.target.holds(x, y) else {
+        if onHome {
+            opening = now + manners.opensAfter
+            return
+        }
+        guard scene.target.holds(x, y) else {
             strays += 1
             return
         }

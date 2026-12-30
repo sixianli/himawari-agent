@@ -801,6 +801,16 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let phoneAppRunId = "run:own:demo-phone-app"
+
+    public static func phoneApp() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: phoneAppRunId, at: todayAt(18, 2))],
+            runs: [.waiting(phoneAppRunId, for: "m1")],
+            texts: ["text:m1": "我手机还剩多少空间？"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {

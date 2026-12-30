@@ -317,6 +317,7 @@ import { ProductionPerceptionExtraction } from "./production-perception-extracti
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
+import { ProductionPhoneErrands } from "./production-phone-errand.js";
 import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
@@ -5440,6 +5441,23 @@ export async function startTenantRuntime(
                 service: deviceActions.service,
                 hub: deviceActionHub,
                 ...(deviceActionFiles ? { files: deviceActionFiles } : {}),
+                phoneErrands: new ProductionPhoneErrands({
+                  actions: deviceActions.service,
+                  eye: async (...look) =>
+                    (await modelComposition?.composition.lookAtPhone?.(...look)) ?? null,
+                  runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+                  configuration,
+                  usable: (ref) => availability.unavailable(ref) === undefined,
+                  state: repository,
+                  authority: () => invocationAuthority().lease,
+                  clock,
+                  onFailure: (error) =>
+                    writeServiceDiagnostic(errorOutput, {
+                      component: "agent-service",
+                      event: "phone_errand.look_failed",
+                      error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+                    }),
+                }),
                 ...(deviceLateReads ? { lateReads: deviceLateReads } : {}),
               },
             }

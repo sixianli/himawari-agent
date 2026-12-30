@@ -14,6 +14,7 @@ import {
   PictureGlanceFailure,
   type PictureGlancePort,
   type PictureGlanceRequest,
+  type PictureGlanceWritten,
 } from "@himawari-agent/application/runtime-port";
 import {
   PICTURE_ASKED,
@@ -88,6 +89,12 @@ function askedText({ asked, before, known }: PictureGlanceRequest): string {
   });
 }
 
+function writtenIn(request: PictureGlanceRequest | PictureGlanceWritten) {
+  const lead = "lead" in request ? [{ type: "text" as const, text: request.lead }] : [];
+  const tail = "tail" in request ? request.tail : askedText(request);
+  return { lead, tail: { type: "text" as const, text: tail } };
+}
+
 function wordsOf(message: AssistantMessage): string {
   return message.content
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -102,8 +109,12 @@ export class PiPictureGlance implements PictureGlancePort {
     this.#options = options;
   }
 
-  async look(request: PictureGlanceRequest, signal: AbortSignal): Promise<PictureGlance> {
+  async look(
+    request: PictureGlanceRequest | PictureGlanceWritten,
+    signal: AbortSignal,
+  ): Promise<PictureGlance> {
     if (request.pictures.length === 0) throw new PictureGlanceFailure("NO_PICTURE");
+    const { lead, tail } = writtenIn(request);
     const { egress, egressContext, model, prompt, maxOutputTokens, timeoutMs } = this.#options;
     const { onResponse, onUsage } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
@@ -141,12 +152,13 @@ export class PiPictureGlance implements PictureGlancePort {
                 role: "user",
                 timestamp: Date.now(),
                 content: [
+                  ...lead,
                   ...request.pictures.map(({ bytes, mimeType }) => ({
                     type: "image" as const,
                     mimeType,
                     data: Buffer.from(bytes).toString("base64"),
                   })),
-                  { type: "text" as const, text: askedText(request) },
+                  tail,
                 ],
               },
             ],

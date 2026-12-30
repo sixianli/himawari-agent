@@ -32,12 +32,28 @@ export const CALLED_ON_THE_MAIN_THREAD = {
     "UIEditMenuInteraction is a @MainActor class and UIKit is used only from the main thread; the delegate returns the menu to it synchronously",
 };
 
+export const CALLED_ON_THE_QUEUE_IT_WAS_GIVEN = {
+  CBCentralManagerDelegate: /\bCBCentralManager\(delegate:/gu,
+  CBPeripheralDelegate: /\bCBCentralManager\(delegate:/gu,
+  CXCallObserverDelegate: /\bsetDelegate\(/gu,
+};
+
+function givenTheMainQueue(source, name) {
+  const given = CALLED_ON_THE_QUEUE_IT_WAS_GIVEN[name];
+  if (!given) return false;
+  const calls = [...source.matchAll(given)].map(({ index }) =>
+    source.slice(index, source.indexOf("\n", index)),
+  );
+  return calls.length > 0 && calls.every((call) => /\bqueue: \.main\b/u.test(call));
+}
+
 export function findMainActorCallbacks(source, file) {
   const found = [];
   const declarations = /\b(?:class|struct|enum|actor|extension)\s+[^{}]*\{/gu;
   for (const [declaration] of source.matchAll(declarations)) {
     for (const [, name] of declaration.matchAll(/[:,]\s*@(?:preconcurrency|MainActor)\s+(\w+)/gu)) {
       if (Object.hasOwn(CALLED_ON_THE_MAIN_THREAD, name)) continue;
+      if (givenTheMainQueue(source, name)) continue;
       found.push({ file, name });
     }
   }

@@ -150,21 +150,21 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 差：第 3 步：说一声大概多久，由模型选走哪条路 | 2027-01-13 |
-| 2 | 没做 | 差：第 2 步：接通话看画面那一份录屏和涂黑 | 2027-01-13 |
-| 3 | 没做 | 差：板子程序写好、能编译，没在板子上跑过；差第 1 步装上并经 USB 线核对、第 2 步按画面比例给位置 | 2027-01-13 |
+| 1 | 没做 | 差：用法说明里写了最后才用、先说大概几分钟，卡上也写几分钟；没有题集证明模型真的照做，考试用的套餐额度 2027-01-24 才恢复，本线程到时补 | 2027-02-03 |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「coveredWordsNeverTravelWithThePicture」；`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「whenNobodyCanSayWhatToCoverThePictureStaysOnThePhone」 | |
+| 3 | 没做 | 差：App 按画面比例指挥板子写好了，假手机上点中；差板子哪天插上 Mac 时由本线程装上核对，真机未验 | 2027-01-13 |
 | 4 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
 | 5 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
 | 6 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
-| 7 | 没做 | 差：板子程序写好、换算部分测过，没在手机上验过；差第 2 步打完读回核对 | 2027-01-13 |
-| 8 | 没做 | 差：第 3 步：自己记数字，不存画面 | 2027-01-13 |
-| 9 | 没做 | 差：第 3 步：照实说停在哪、记成欠着、连着两次同因停用 | 2027-01-13 |
-| 10 | 没做 | 差：板子程序里留着鼠标；差第 2 步认出手指不灵并停用，App 里鼠标那一半等真的需要才写 | 2027-01-13 |
-| 11 | 没做 | 差：第 3 步：只放出看和查，登录、提交、改设置都拦下 | 2027-01-13 |
-| 12 | 没做 | 差：第 3 步：和动 Mac 软件共用同意和不碰的清单 | 2027-01-13 |
-| 13 | 没做 | 差：第 2、3 步：碰屏幕、来电、锁屏、断开都停，灵动岛和通知里有停 | 2027-01-13 |
-| 14 | 没做 | 差：板子程序写好、能编译；差第 1 步经 USB 线核对休息和自己断开 | 2027-01-13 |
-| 15 | 没做 | 差：第 3 步：画面里的字当外来内容，密码和付款交给用户 | 2027-01-13 |
+| 7 | 没做 | 差：打字、读回核对、不对就停都写好，假手机上过；差在真机上打一次中文，真机未验 | 2027-01-13 |
+| 8 | 已做 | `test/integration/phone-errand.test.ts`「手机一步步问下一步、报数字、把查到的带回来，画面不留在结果里」；`test/tooling/production-ops.test.mjs`「developer-numbers says whether operating the phone is proven, from the counts the app sent, without app names or pictures」 | |
+| 9 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」（连着两次同因停用、换版本或办成就恢复都在里面） | |
+| 10 | 没做 | 差：手指不灵会认出来、说明白、连着两次就停用；App 里鼠标那一半照本决定等真的需要才写，要不要写看真机数字 | 2027-02-03 |
+| 11 | 已做 | `test/integration/phone-errand.test.ts`「[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答」 | |
+| 12 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR-0432] asks before the first use of each phone app, with the three answers on the card」；`test/integration/device-action-approval.test.ts`「[ADR-0432] remembers “以后都行” for that app only, also after outside content was read, and never for a run nobody asked for」 | |
+| 13 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn」；来电、锁屏、断开在真机上未验 | |
+| 14 | 没做 | 差：App 办完就断开、板子自己断开都写好；差板子装上后经 USB 线核对，真机未验 | 2027-01-13 |
+| 15 | 已做 | `test/integration/phone-errand.test.ts`「手机一步步问下一步、报数字、把查到的带回来，画面不留在结果里」（结果记成外来内容）；`test/integration/phone-errand.test.ts`「[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答」 | |
 
 <a id="zoom"></a>
 

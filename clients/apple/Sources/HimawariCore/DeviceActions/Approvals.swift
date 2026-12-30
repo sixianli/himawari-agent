@@ -101,6 +101,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [Row]
         public let confirm: String
         public let decline: String
+        public var always: String? = nil
         public var newLogin: NewLogin? = nil
 
         public struct Row: Codable, Sendable, Equatable {

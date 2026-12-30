@@ -5263,5 +5263,30 @@
     "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
     "changedIn": "ADR 0414",
     "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
+  },
+  "phone-errand.again": {
+    "sha256": "0af105f30b62e973935d102ec0d15fe715c9a6b2ab4a13abfa86c3edd4ba2957",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "phone-errand.asked": {
+    "sha256": "5cdfca56231bd390adc856b79dde7699b734a5a24515bef3ee3ee41b1a6e1629",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "phone-errand.eye": {
+    "sha256": "bc5d300313e413c8958610a517eb2b7271100b9a35eba84ae1f79b0975e5b774",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "phone-errand.words": {
+    "sha256": "37570a6a072871b07c9fdc6dd9d83280471a0ef4a4844d2a66d4c5028c249818",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "tools.result.device-action.usage.phone-apps-look-up": {
+    "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   }
 }
