@@ -38,6 +38,7 @@ on:
           magpie-update 不填 payload 只看生产机上的 Magpie（模型网关）是哪一版、能退回哪一版、每周自动升级开没开、下一次什么时候；填 now 就换成最新版：用 Magpie 自带的升级下载并核对官方签名，用真实配置的副本试跑，换程序、重启，聊天和判断的模型各问一句，答不上来就自动换回旧版；填 back 就退回上一版；填 auto-on 或 auto-off 开关每周的自动升级；有回答正在写时等它写完；
           judge-check 把生产配置里每个做判断的模型各问一句“晴天天空是不是蓝的”，打印答没答上来和毫秒数，有一个答不上来就报红；再用编的、和挑旧对话一样大的题连问三遍、歇 100 秒再问一遍，打印每遍多少毫秒、答了几段，只量不报红；
           judge-install 在生产的 Magpie 里加上只做判断的供应商 jev（照 main 的生产配置加模型，用 opencode-go 已有的钥匙，钥匙不打印也不进命令行），已经有就不动，加完照样各问一句；
+          judge-keys 不填 payload 只看判断供应商 jev 和 opencode-go 各有几把钥匙（只报个数）、请求怎么在钥匙间分；填 share 就把 opencode-go 有而 jev 没有的钥匙都补给 jev，补完问一次判断模型，答不上就收回；填 back 撤回上一次补的；钥匙不打印也不进命令行
           connection-trial 不经 Magpie 真的直连一次 OpenCode Go：用正在跑的版本和换了地址、钥匙的生产配置，列一次型号、聊一句、判断一次、读一次用量，再用现在的配置同样问一遍；钥匙从 Magpie 里取，用完就删，不打印，正在跑的服务不动；
           eval-chats 用正在服务的版本只读导出全部对话（密码类内容扣留不导出），只用 scripts/operations/eval-export.pub.pem 加密后打印，明文只有条数；
           run-trace 用正在服务的版本只读导出 at 起 3 小时内（最多 40 轮）每一轮的收件箱来源、过程记录（工具调用、工具结果、模型的话）、全部消息（含用户看不到的内部消息）、工具用量和写过的文件，密码类内容扣留，只用 scripts/operations/eval-export.pub.pem 加密后打印，明文只有条数，at 必填；
@@ -102,6 +103,7 @@ on:
           - magpie-update
           - judge-check
           - judge-install
+          - judge-keys
           - connection-trial
           - eval-chats
           - run-trace
@@ -133,7 +135,7 @@ on:
           - masking-gap
           - typed-secret-count
       payload:
-        description: 给 eval-record、real-jobs、gateway-models 和 magpie-update 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；gateway-models 不填只看，填型号名（空格隔开）就放出来；magpie-update 不填只看，填 now 就升到最新版，填 back 就退回，填 auto-on 或 auto-off 开关自动升级
+        description: 给 eval-record、real-jobs、gateway-models、magpie-update 和 judge-keys 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；gateway-models 不填只看，填型号名（空格隔开）就放出来；magpie-update 不填只看，填 now 就升到最新版，填 back 就退回，填 auto-on 或 auto-off 开关自动升级；judge-keys 不填只看，填 share 补齐，填 back 撤回
         required: false
         type: string
       at:
@@ -206,7 +208,7 @@ jobs:
           set +e
           attempt=1
           while :; do
-            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = gateway-models ] || [ "$ACTION" = magpie-update ]; then
+            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = gateway-models ] || [ "$ACTION" = magpie-update ] || [ "$ACTION" = judge-keys ]; then
               printf '%s\n' "$PAYLOAD" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = heartbeat-install ]; then
