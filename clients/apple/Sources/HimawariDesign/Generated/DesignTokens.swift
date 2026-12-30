@@ -355,9 +355,9 @@ public enum DesignTokens {
         public static let answerHeadingTop: CGFloat = 20
         public static let answerItemColumn: CGFloat = 20
         public static let answerItemGap: CGFloat = 6
+        public static let answerLastLine: CGFloat = 2
         public static let answerNumberGap: CGFloat = 6
         public static let answerSectionStep: CGFloat = 2
-        public static let answerStretchMost: CGFloat = 1.25
         public static let answerTitleStep: CGFloat = 4
         public static let attachCloseButton: CGFloat = 48
         public static let attachRecentCheck: CGFloat = 24

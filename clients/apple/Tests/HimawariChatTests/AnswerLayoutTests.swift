@@ -210,24 +210,37 @@ struct AnswerLayoutTests {
         line.origin.x + line.width
     }
 
-    @Test func everyFullLineOfAParagraphEndsAtTheSameRightEdgeAndTheLastOneIsLeftAlone() throws {
-        let text = "因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：先是 GitHub，再是 Catbox，花了 15 分钟。"
-        let farthest = size * DesignTokens.Chat.answerStretchMost
-        for width in [288, 320, 333] as [CGFloat] {
-            let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
-            #expect(box.lines.count > 3)
-            let left = box.lines.dropLast().map { width - rightEdge($0) }
-            let short = left.filter { abs($0) >= 0.2 }
-            #expect(short.allSatisfy { $0 > farthest }, "at \(width) lines fall short by \(left)")
-            #expect(short.count <= 1, "at \(width) lines fall short by \(left)")
-            #expect(box.lines.allSatisfy { rightEdge($0) <= width + 0.02 })
+    @Test(arguments: [288, 320, 333] as [CGFloat])
+    func everyLineStartsAtTheLeftAndNoBlankIsAddedBetweenCharacters(width: CGFloat) throws {
+        let text = "因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：先是 GitHub，再是 Catbox，运营账号 aozora_travel_and_food_diary 花了 15 分钟。"
+        let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
+        let whole = box.string.string as NSString
+        #expect(box.lines.count > 3)
+        #expect(box.lines.allSatisfy { $0.origin.x == 0 && rightEdge($0) <= width + 0.02 })
+        for index in 0..<(whole.length - 1) {
+            let pair = whole.substring(with: NSRange(location: index, length: 2))
+            guard pair.unicodeScalars.allSatisfy({ (0x4E00...0x9FFF).contains($0.value) }) else { continue }
+            #expect(box.string.kern(at: index) == 0, "\(pair) is pulled apart by \(box.string.kern(at: index)) at \(width)")
         }
     }
 
-    @Test func aLineThatFallsFarShortBecauseOfALongWordIsNotPulledApart() throws {
-        let box = try #require(boxes(AnswerLayoutEngine.make("订单页在这里 https://www.odakyu-travel.co.jp/hakone", streaming: false, style: AnswerStyle(width: 200, displayScale: 3))).first)
-        let first = try #require(box.lines.first)
-        #expect(rightEdge(first) < 200 - size * DesignTokens.Chat.answerStretchMost)
+    @Test func aFinishedParagraphNeverEndsWithOneCharacterAlone() throws {
+        let sentence = "周末去海边走一圈，路上买两杯无糖的苏打水，回来以前把照片整理好再发给大家看"
+        var moved = 0
+        for count in 12...sentence.count {
+            for width in [120, 200, 333] as [CGFloat] {
+                let text = String(sentence.prefix(count))
+                let style = AnswerStyle(width: width, displayScale: 3)
+                let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: style)).first)
+                let writing = try #require(boxes(AnswerLayoutEngine.make(text, streaming: true, style: style)).first)
+                #expect(box.lines.count == writing.lines.count)
+                #expect(box.lines.allSatisfy { rightEdge($0) <= width + 0.02 })
+                if let last = writing.lines.last, writing.lines.count > 1, last.width < 1.4 * size { moved += 1 }
+                guard box.lines.count > 1, let last = box.lines.last else { continue }
+                #expect(last.width >= 1.85 * size, "\(text) at \(width) ends with \(last.width)")
+            }
+        }
+        #expect(moved > 0)
     }
 
     @Test func twoMarksInARowTakeOneAndAHalfCharactersAndEnglishStandsAQuarterFromChinese() throws {

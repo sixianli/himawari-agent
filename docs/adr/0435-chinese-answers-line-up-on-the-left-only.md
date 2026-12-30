@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "93b3c38c521c"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr766MjRwHEYq3c1u8PZNLL3"
+approved_at: "2026-12-30T16:41:10Z"
+approved_choice: "同意，左边齐、右边自然"
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0420-chat-text-has-one-scale-and-nothing-floats-over-readable-words.md"
@@ -45,6 +49,17 @@ verified_at: 0162c59cf8149fd73a392ef3adf2530c563012b6
 2. **标点和中英文之间的空照旧：** 标点占一格，两个标点挨着合占一格半，中英文之间留四分之一字；行尾标点的空白一半可以悬在行外。
 3. **正文、列表、引用的最后一行至少两个字。** 标题照旧至少三个字。
 4. **复制出来的文字不变。**
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「everyLineStartsAtTheLeftAndNoBlankIsAddedBetweenCharacters」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「twoMarksInARowTakeOneAndAHalfCharactersAndEnglishStandsAQuarterFromChinese」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「aFinishedParagraphNeverEndsWithOneCharacterAlone」；回答还在写的时候不调整，写完才调，免得字在两行之间来回跳 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariChatTests/AnswerLayoutTests.swift`「spacingOnlyChangesHowItLooksNotTheWords」 | |
 
 <a id="options"></a>
 

@@ -32,7 +32,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apple-screens-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  group: compare-${{ github.run_id }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 defaults:
   run:
@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new]
+        code: [old, new, sel]
         on: [phone, mac]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -57,6 +57,8 @@ jobs:
           fetch-depth: 0
       - if: ${{ matrix.code == 'old' }}
         run: git fetch origin main && git checkout origin/main -- clients/apple/Sources
+      - if: ${{ matrix.code == 'sel' }}
+        run: git apply clients/apple/scripts/sel.patch
       - if: ${{ matrix.on == 'phone' }}
         working-directory: clients/apple
         run: |
@@ -72,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new]
+        code: [old, new, sel]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -80,10 +82,31 @@ jobs:
           fetch-depth: 0
       - if: ${{ matrix.code == 'old' }}
         run: git fetch origin main && git checkout origin/main -- clients/apple/Sources
-      - run: python3 clients/apple/scripts/line-edge-scene.py
+      - if: ${{ matrix.code == 'sel' }}
+        run: git apply clients/apple/scripts/sel.patch
+      - if: ${{ matrix.code != 'sel' }}
+        run: python3 clients/apple/scripts/line-edge-scene.py
       - env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        if: ${{ matrix.code != 'sel' }}
         run: bash clients/apple/scripts/ui-review.sh --only next-22-chat-mixed-words --out "$RUNNER_TEMP/screens"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - if: ${{ matrix.code == 'sel' }}
+        run: clients/apple/scripts/spotlight-off.sh && clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"
+      - id: simulator
+        if: ${{ matrix.code == 'sel' }}
+        run: clients/apple/scripts/ready-simulator.sh
+      - if: ${{ matrix.code == 'sel' }}
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          clients/apple/scripts/suite-machine.sh "$UDID" - "$RUNNER_TEMP/dd"
+          units='["ui:HimawariUITests/ChatMessageMenuTests"]'
+          node scripts/ci/iphone-suite.mjs --units "$units" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 30
+      - if: ${{ !cancelled() && matrix.code == 'sel' }}
+        run: node scripts/ci/suite-screenshots.mjs "$RUNNER_TEMP/suite" "$RUNNER_TEMP/screens"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

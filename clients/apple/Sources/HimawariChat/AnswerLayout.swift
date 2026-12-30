@@ -255,7 +255,6 @@ private struct AnswerFaces {
 private struct Inline {
     let string: NSAttributedString
     let codes: [NSRange]
-    let boxes: [NSRange]
     let links: [(NSRange, URL)]
 }
 
@@ -284,7 +283,7 @@ enum AnswerLayoutEngine {
             switch block {
             case let .paragraph(source):
                 let fonts = faces.of(source)
-                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: fonts.body, bold: fonts.bold, color: base, palette: palette, line: fonts.bodyLine, header: false, dot: dot, style: style)
+                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: fonts.body, bold: fonts.bold, color: base, palette: palette, line: fonts.bodyLine, header: false, dot: dot, streaming: streaming, style: style)
                 pieces.append(.text(box))
                 widest = max(widest, box.widest)
                 y = box.frame.maxY
@@ -293,17 +292,17 @@ enum AnswerLayoutEngine {
                 let type = TypeToken.chatHeading(level: level)
                 let font = ChatFont.make(size: type.size * style.bodyScale, semibold: true, choice: style.face, script: ChatScript.of(source))
                 let line = (type.lineHeight ?? type.size) * style.bodyScale
-                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: font, bold: font, color: base, palette: palette, line: line, header: true, dot: dot, style: style)
+                let box = textBox(source, at: CGPoint(x: 0, y: y), width: width, font: font, bold: font, color: base, palette: palette, line: line, header: true, dot: dot, streaming: streaming, style: style)
                 pieces.append(.text(box))
                 y = box.frame.maxY
             case let .list(items):
                 fills = true
-                y = list(items, at: y, width: width, faces: faces, color: base, palette: palette, style: style, into: &pieces)
+                y = list(items, at: y, width: width, faces: faces, color: base, palette: palette, streaming: streaming, style: style, into: &pieces)
             case let .quote(source):
                 fills = true
                 let fonts = faces.of(source)
                 let inset = chat.quoteBar + chat.quoteGap
-                let box = textBox(source, at: CGPoint(x: inset, y: y), width: width - inset, font: fonts.body, bold: fonts.bold, color: palette.muted, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style)
+                let box = textBox(source, at: CGPoint(x: inset, y: y), width: width - inset, font: fonts.body, bold: fonts.bold, color: palette.muted, palette: palette, line: fonts.bodyLine, header: false, dot: false, streaming: streaming, style: style)
                 pieces.append(.bar(CGRect(x: 0, y: y, width: chat.quoteBar, height: box.frame.height)))
                 pieces.append(.text(box))
                 y = box.frame.maxY
@@ -374,7 +373,7 @@ enum AnswerLayoutEngine {
         }
     }
 
-    private static func list(_ items: [AnswerListItem], at top: CGFloat, width: CGFloat, faces: AnswerFaces, color: CGColor, palette: AnswerPalette, style: AnswerStyle, into pieces: inout [AnswerPiece]) -> CGFloat {
+    private static func list(_ items: [AnswerListItem], at top: CGFloat, width: CGFloat, faces: AnswerFaces, color: CGColor, palette: AnswerPalette, streaming: Bool, style: AnswerStyle, into pieces: inout [AnswerPiece]) -> CGFloat {
         let chat = DesignTokens.Chat.self
         let columns = columns(of: items, font: faces.of("").body)
         var y = top
@@ -384,9 +383,9 @@ enum AnswerLayoutEngine {
             let x = columns.prefix(item.depth + 1).reduce(0, +)
             let sign = ChatSpacing.advance(of: item.sign, font: fonts.body)
             let markX = item.isBullet ? x - columns[item.depth] + chat.answerBulletInset : x - chat.answerNumberGap - sign
-            let mark = textBox(item.sign, at: CGPoint(x: markX, y: y), width: unbounded, font: fonts.body, bold: fonts.bold, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spoken: "")
+            let mark = textBox(item.sign, at: CGPoint(x: markX, y: y), width: unbounded, font: fonts.body, bold: fonts.bold, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, streaming: streaming, style: style, spoken: "")
             let spokenSign = item.isBullet ? "•" : item.sign
-            let body = textBox(item.text, at: CGPoint(x: x, y: y), width: max(width - x, 1), font: fonts.body, bold: fonts.bold, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spokenPrefix: spokenSign + " ")
+            let body = textBox(item.text, at: CGPoint(x: x, y: y), width: max(width - x, 1), font: fonts.body, bold: fonts.bold, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, streaming: streaming, style: style, spokenPrefix: spokenSign + " ")
             pieces.append(.text(mark))
             pieces.append(.text(body))
             y += max(mark.frame.height, body.frame.height)
@@ -394,10 +393,15 @@ enum AnswerLayoutEngine {
         return y
     }
 
-    private static func textBox(_ source: String, at origin: CGPoint, width: CGFloat, font: CTFont, bold: CTFont, color: CGColor, palette: AnswerPalette, line: CGFloat, header: Bool, dot: Bool, style: AnswerStyle, spoken: String? = nil, spokenPrefix: String = "") -> AnswerTextBox {
+    private static func ending(header: Bool, streaming: Bool) -> AnswerEnding {
+        if header { return .even(characters: DesignTokens.Chat.answerHeadingLastLine) }
+        return streaming ? .asItFalls : .company(characters: DesignTokens.Chat.answerLastLine)
+    }
+
+    private static func textBox(_ source: String, at origin: CGPoint, width: CGFloat, font: CTFont, bold: CTFont, color: CGColor, palette: AnswerPalette, line: CGFloat, header: Bool, dot: Bool, streaming: Bool, style: AnswerStyle, spoken: String? = nil, spokenPrefix: String = "") -> AnswerTextBox {
         let chat = DesignTokens.Chat.self
         let parts = inline(source, font: font, bold: bold, color: color, link: palette.link, tracking: DesignTokens.TypeScale.answer.tracking, spaced: true)
-        let flowed = AnswerFlow(parts.string, boxes: parts.boxes, font: font).lines(within: width, justified: !header, lastLineAtLeast: header ? chat.answerHeadingLastLine * CTFontGetSize(font) : 0)
+        let flowed = AnswerFlow(parts.string, font: font).lines(within: width, ending: ending(header: header, streaming: streaming))
         let set = typeset(flowed.string, breaks: flowed.breaks, lineHeight: line, font: font)
         let codeFont = codeFont(beside: font)
         let markHeight = CTFontGetSize(font) * chat.answerCodeHeight
@@ -473,7 +477,7 @@ enum AnswerLayoutEngine {
                 result.addKern(ChatSpacing.kern(for: spot.rule, font: font), at: spot.range)
             }
         }
-        return Inline(string: result, codes: codes, boxes: boxes, links: links)
+        return Inline(string: result, codes: codes, links: links)
     }
 
     static func attributed(_ text: String, font: CTFont, color: CGColor, tracking: CGFloat) -> NSAttributedString {
