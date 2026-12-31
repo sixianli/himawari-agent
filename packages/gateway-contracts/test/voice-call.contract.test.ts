@@ -64,12 +64,14 @@ describe("what the phone and the server say to each other during a voice call", 
       height: 1920,
       scale: 0.5,
       orientation: "left",
+      shows: "camera",
       covered: [
         { x: 10, y: 20, width: 300, height: 40 },
         { x: 0, y: 0, width: 1080, height: 60 },
       ],
     });
     expect(parseVoicePictureLabel(picture)).toMatchObject({ orientation: "up", covered: [] });
+    expect(parseVoicePictureLabel(`${picture}&shows=screen`).shows).toBe("screen");
   });
 
   it("[ADR-0401-D14] reads the picture details exactly as the iPhone writes them", () => {
@@ -93,6 +95,7 @@ describe("what the phone and the server say to each other during a voice call", 
     ["a size that is not a number", picture.replace("1080", "wide")],
     ["a picture blown up", picture.replace("0.5", "2")],
     ["an unknown way up", `${picture}&up=sideways`],
+    ["a picture of something else", `${picture}&shows=mac`],
     ["a blacked-out area outside the picture", `${picture}&covered=1000,0,200,10`],
     ["a blacked-out area without a size", `${picture}&covered=1,2`],
     ["a detail given twice", `${picture}&at=6`],

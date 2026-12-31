@@ -12,6 +12,7 @@ import {
   type RuntimeToolInvocation,
   ThreadCommandService,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -54,6 +55,9 @@ export interface ProductionTurnScript {
   readonly execute: (
     invocation: RuntimeToolInvocation,
   ) => RuntimeToolExecutionResult | Promise<RuntimeToolExecutionResult>;
+  readonly refuse?: (
+    invocation: RuntimeToolInvocation,
+  ) => { readonly reasonCode: string; readonly errorCode: ToolFailureCode } | undefined;
   readonly tools?: readonly RuntimeToolDescriptor[];
   readonly observe: boolean;
   readonly beforeRun?: (databasePath: string) => void;
@@ -92,6 +96,7 @@ export function runsWithTestModel({
   otherModelRef,
   tools = [],
   execute,
+  refuse,
   steering,
   totalRuns = 1,
   ...options
@@ -108,6 +113,7 @@ export function runsWithTestModel({
   readonly otherModelRef?: string | undefined;
   readonly tools?: readonly RuntimeToolDescriptor[] | undefined;
   readonly execute: ProductionTurnScript["execute"];
+  readonly refuse?: ProductionTurnScript["refuse"];
   readonly steering?: ProductionOwnerSteering;
   readonly totalRuns?: number;
 }) {
@@ -149,11 +155,12 @@ export function runsWithTestModel({
         },
         ...tools,
       ],
-      preflight: async () => ({
-        allowed: true,
-        permissionDecisionRef: "test-policy",
-        reasonCode: "test",
-      }),
+      preflight: async (invocation) => {
+        const refused = refuse?.(invocation);
+        return refused
+          ? { allowed: false, permissionDecisionRef: "test-policy", ...refused }
+          : { allowed: true, permissionDecisionRef: "test-policy", reasonCode: "test" };
+      },
       execute: async (invocation) => execute(invocation),
       ...(steering
         ? {
@@ -271,6 +278,7 @@ export async function runProductionTurn(
     otherModelRef: script.otherModelRef,
     tools: script.tools,
     execute: script.execute,
+    ...(script.refuse ? { refuse: script.refuse } : {}),
     repository,
     authority: {
       authorityFence: () => authority,

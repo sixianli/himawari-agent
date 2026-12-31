@@ -77,6 +77,7 @@ import {
   memoryModelErrorCode,
 } from "./memory-model-call.js";
 import { watchModelCharge } from "./model-charge-watch.js";
+import type { ModelJob } from "./model-jobs.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { answerPlacing } from "./production-answer-places.js";
@@ -227,7 +228,9 @@ export interface ProductionRunCompositionOptions {
       readonly announce?: (announcement: MemoryBackgroundAnnouncement) => Promise<void>;
       readonly onStatusFailure?: (error: unknown) => void;
     };
+    readonly held?: (job: ModelJob) => Promise<boolean>;
     readonly onBackgroundFailure?: (work: string, error: unknown) => void;
+    readonly onBackgroundHold?: (work: string, held: boolean) => void;
   };
   readonly configuration: Pick<
     ProductConfiguration,
@@ -1050,6 +1053,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
       throw error;
     }
   }
+  const examHold = (job: ModelJob) => {
+    const held = memoryCaptureOptions?.held;
+    return held ? { held: () => held(job) } : {};
+  };
   const memoryWork: MemoryBackgroundWork[] = [
     ...(memoryEpisodes
       ? [
@@ -1065,6 +1072,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ? [
           {
             name: "memory-dream",
+            ...examHold("memory-dream"),
             run: (request: MemoryWorkRequest) => memoryDream.runDue(request),
             backlog: (scope: MemoryWorkScope) => memoryDream.backlog(scope),
             stop: () => memoryDream.stop(),
@@ -1075,6 +1083,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ? [
           {
             name: "memory-cascade",
+            ...examHold("memory-cascade"),
             run: (request: MemoryWorkRequest) => memoryCascade.runPending(request),
             backlog: async (scope: MemoryWorkScope) => {
               const pending = await memoryBatchStore.cascadeBacklog(scope);
@@ -1095,6 +1104,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           paused: memoryPaused,
           context: (latest) => memoryBackgroundContext(latest),
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
+          onHold: (name, held) => memoryCaptureOptions.onBackgroundHold?.(name, held),
           ...(options.modelOutage ? { model: options.modelOutage } : {}),
           describeFailure: (error) => ({
             code: memoryModelErrorCode(error),

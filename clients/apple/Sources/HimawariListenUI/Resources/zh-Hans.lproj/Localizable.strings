@@ -101,6 +101,10 @@
 "live.call.unmute" = "取消静音";
 "live.call.end" = "结束通话";
 "live.call.ended" = "通话已结束";
+"live.call.seesScreen" = "正在看屏幕";
+"live.call.screenTitle" = "Himawari 正在看屏幕";
+"live.call.inCall" = "通话";
+"live.call.stopShowing" = "停止看";
 "live.phone.dialing" = "正在拨号";
 "live.phone.talking" = "在说";
 "live.phone.asking" = "在问你";

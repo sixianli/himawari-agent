@@ -8,8 +8,10 @@ import type {
   DeveloperRunFact,
 } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
-import { isChat, repeatedWithin, runsIn, type ScreenContext } from "./context.js";
+import { causeOf } from "./causes.js";
+import { isChat, isHalted, repeatedWithin, runsIn, type ScreenContext } from "./context.js";
 import { row, stamp } from "./format.js";
+import { ACTIVE_RUN_STATUSES } from "./run-spans.js";
 import { newestFirst, noneRow, runTitle } from "./runs.js";
 import { type Finding, section, thisRange, verdict } from "./say.js";
 
@@ -277,6 +279,33 @@ export function endingsScreen(context: ScreenContext): DeveloperBlock[] {
         ]
       : []),
   ];
+}
+
+export function howRunEnded(
+  context: ScreenContext,
+  run: DeveloperRunFact,
+): Pick<Finding, "judgement" | "title" | "detail"> {
+  if (ACTIVE_RUN_STATUSES.has(run.status))
+    return { judgement: "unsure", title: "还在跑", detail: null };
+  if (run.status === "failed")
+    return { judgement: "bad", title: "失败了", detail: causeOf(run.failureCode).name };
+  if (isHalted(run))
+    return {
+      judgement: "unsure",
+      title: run.denied > 0 ? "你拒绝了" : "你叫停了",
+      detail: null,
+    };
+  if (run.ending?.kind === "chat")
+    return { judgement: "unsure", title: "只是聊天", detail: "没有要办成的事" };
+  const group = run.ending ? groupOf(run.ending) : null;
+  if (!run.ending || !group) return { judgement: "unsure", ...GROUPS.none };
+  if (group === "done") return { judgement: "good", ...GROUPS.done };
+  const missed = group === "cannot" || (group === "gap" && context.endingsGoOn);
+  return {
+    judgement: missed ? "bad" : "unsure",
+    title: wordsOf(context, group).title,
+    detail: (group === "gap" ? gapOf(run.ending) : null) ?? wordsOf(context, group).detail,
+  };
 }
 
 export function runEndingBlocks(

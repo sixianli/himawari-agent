@@ -251,7 +251,7 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
 
   async preflight() {
     return {
-      allowed: true,
+      allowed: true as const,
       permissionDecisionRef: "answer-eval-fixture",
       reasonCode: "answer_eval_fixture",
     };
@@ -278,7 +278,7 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
     return {
       outcome: isError ? "failed" : "succeeded",
       resultRef: null,
-      errorCode: isError ? "ANSWER_EVAL_FIXTURE_TOOL_FAILED" : null,
+      errorCode: isError ? "WEB_FETCH_UNAVAILABLE" : null,
       externalActionId: null,
       modelContent: text,
     };

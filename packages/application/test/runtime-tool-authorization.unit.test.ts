@@ -52,10 +52,10 @@ describe("runtime tool authorization result", () => {
   it("keeps an ordinary denial free of any review suggestion", () => {
     const result = runtimeToolAuthorizationResult({
       decision: "DENY",
-      reasonCode: "policy_denied",
+      reasonCode: "policy_rule_denied",
       alternativesAllowed: false,
     });
-    expect(result).toMatchObject({ outcome: "failed", errorCode: "policy_denied" });
-    expect(result.modelContent).toBe("操作未执行：policy_denied");
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "policy_rule_denied" });
+    expect(result.modelContent).toBe("操作未执行：policy_rule_denied");
   });
 });

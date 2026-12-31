@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { modelJobLimits } from "../../apps/agent-service/src/model-job-calls.ts";
 import {
   type FinishedStep,
   namesTheTool,
   numbersAreInRecord,
   parseStepResults,
-  STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   stepResultsPrompt,
 } from "../../apps/agent-service/src/production-step-results.ts";
 import { unlessOverBudget } from "./eval-budget.mjs";
@@ -91,7 +91,7 @@ describe.skipIf(!(CAP_USD > 0))("step results live eval", () => {
               round.locale,
               round.steps.map((step) => ({ ...step, itemId: step.id })),
             ),
-            1024 + round.steps.length * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+            modelJobLimits("step-results", round.steps.length),
           );
           const written = parseStepResults(
             text,

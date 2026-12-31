@@ -32,7 +32,7 @@ struct ListenEval {
     himawari-listen-eval prepare --phone DIR --corpora DIR --synthetic DIR --out DIR [--seed 8] [--noise-snr 5] [--far-db 20]
     himawari-listen-eval run --clips DIR [--engines transcriber,dictation] [--out FILE]
     himawari-listen-eval owner-gate --speakers DIR [--noise DIR] [--count 20] [--sentences 80] [--snr 10] [--seed 7]
-    himawari-listen-eval call-words --speakers DIR --noise DIR --sounds DIR [--count 60] [--sounds-count 120] [--seed 7]
+    himawari-listen-eval call-words --speakers DIR --noise DIR --sounds DIR [--count 60] [--sounds-count 120] [--seed 7] [--keep DIR]
     himawari-listen-eval first-sound
     """
 

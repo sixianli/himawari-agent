@@ -74,7 +74,7 @@ function fixture(
 ) {
   const final = vi.fn(async (_input: unknown) => "answer-events");
   const compaction = vi.fn(async (_input: unknown) => "compaction-events");
-  const preflight = vi.fn(async (_input: unknown) => ({
+  const preflight = vi.fn<PiAgentRuntimeAdapterDependencies["tools"]["preflight"]>(async () => ({
     allowed: true,
     permissionDecisionRef: "permission-events",
     reasonCode: "allowed",
@@ -437,6 +437,7 @@ describe("product runtime event and tool contracts", () => {
     });
     f.preflight.mockResolvedValue({
       allowed: false,
+      errorCode: "not_authorized",
       permissionDecisionRef: "denied",
       reasonCode: "revoked",
     });
@@ -512,6 +513,7 @@ describe("product runtime event and tool contracts", () => {
       });
       f.preflight.mockResolvedValue({
         allowed: false,
+        errorCode: "not_authorized",
         permissionDecisionRef: "denied",
         reasonCode: code,
       });

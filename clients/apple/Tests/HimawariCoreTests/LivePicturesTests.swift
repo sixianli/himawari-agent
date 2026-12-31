@@ -235,5 +235,9 @@ private actor Gate {
         #expect(exchange.requests[1].value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
         #expect(exchange.requests[1].url?.query == "call=0b8f6f0e-3c0e-4d1a-9a55-5d2f6f0c1a2b&at=1800000000250&width=600&height=800&scale=0.012500&up=up&covered=30%2C50%2C320%2C50%3B0%2C0%2C5%2C6")
         #expect(LivePictureLabel(callId: "x", picture: Shot(name: "whole", scale: 1), covered: []).query.first { $0.name == "scale" }?.value == "1")
+        let screen = ScreenPicture(Shot(name: "screen"), seenAt: Date(timeIntervalSince1970: 9))
+        let screenLabel = LivePictureLabel(callId: "x", picture: screen, covered: []).query
+        #expect(screenLabel.first { $0.name == "shows" }?.value == "screen")
+        #expect(screenLabel.first { $0.name == "at" }?.value == "9000")
     }
 }

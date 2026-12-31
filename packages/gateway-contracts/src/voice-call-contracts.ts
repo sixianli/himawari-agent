@@ -74,6 +74,7 @@ const pictureSchema = object({
   width: integer(1, PICTURE_SIDE),
   height: integer(1, PICTURE_SIDE),
   orientation: enumeration(["up", "down", "left", "right"]),
+  shows: enumeration(["camera", "screen"]),
 });
 
 export interface VoicePictureLabel extends InferSchema<typeof pictureSchema> {
@@ -86,7 +87,7 @@ export interface VoicePictureLabel extends InferSchema<typeof pictureSchema> {
   }[];
 }
 
-const PICTURE_PARAMETERS = ["call", "at", "width", "height", "scale", "up", "covered"];
+const PICTURE_PARAMETERS = ["call", "at", "width", "height", "scale", "up", "covered", "shows"];
 
 export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
   const given = new URLSearchParams(rawQuery);
@@ -104,6 +105,7 @@ export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
     width: whole(given.get("width")),
     height: whole(given.get("height")),
     orientation: given.get("up") ?? "up",
+    shows: given.get("shows") ?? "camera",
   });
   if (!VOICE_CALL_ID_PATTERN.test(label.callId))
     throw new ContractValidationError("$.call", "is not a voice call number");

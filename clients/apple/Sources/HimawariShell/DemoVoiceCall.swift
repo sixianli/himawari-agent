@@ -19,6 +19,7 @@ enum DemoVoiceMoment {
     case reconnecting
     case longCall
     case camera
+    case screen
 }
 
 struct DemoVoiceChat: View {
@@ -33,7 +34,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .thinking, .toldToLeave, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .someoneElse, .reconnecting, .longCall, .camera, .screen: DemoChatFixtures.answered()
         case .cut: DemoChatFixtures.answered(stoppedReading: true)
         }
         _store = State(initialValue: .demo(state))
@@ -69,6 +70,12 @@ struct DemoVoiceLockScreen: View {
             VStack(spacing: DesignTokens.Size.rowGap) {
                 card(.listening)
                 card(.muted)
+                VoiceScreenCard(startedAt: clock.addingTimeInterval(-252), now: clock) { word in
+                    Button {} label: { word }
+                } end: { word in
+                    Button {} label: { word }
+                }
+                .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
             }
         }
     }
@@ -104,8 +111,19 @@ private final class DemoCallStage: Sendable {
         VoiceConversation(
             connect: { [self] _, _ in try await dial() },
             gear: { [gear] in gear },
-            sight: CallSight(server: DemoEyes(), camera: { DemoCamera() }, takeFirstTime: { false })
+            sight: CallSight(
+                server: DemoEyes(),
+                camera: { DemoCamera(.camera) },
+                screen: screen,
+                takeFirstTime: { false }
+            )
         )
+    }
+
+    @MainActor
+    private var screen: (@MainActor () -> CallCamera)? {
+        guard moment == .screen else { return nil }
+        return { DemoCamera(.screen) }
     }
 
     private func dial() async throws -> VoiceCallChannel {
@@ -172,6 +190,9 @@ private final class DemoCallStage: Sendable {
         case .camera:
             channel.say(.state(live: true, sees: true))
             Task { [self] in await heard("我家水龙头漏水，你帮我看看") }
+        case .screen:
+            channel.say(.state(live: true, sees: true))
+            Task { [self] in await heard("这个水费的表，我不会填") }
         case .working:
             channel.say(.state(live: true, now: .working("写大阪两天的行程")))
         case .asking:
@@ -200,10 +221,14 @@ private struct DemoEyes: LivePictureServer {
 
 private final class DemoCamera: CallCamera, @unchecked Sendable {
     let pictures: AsyncStream<LivePicture>
+    let source: SightSource
     let hasLight = true
     private let lens: AsyncStream<LivePicture>.Continuation
 
-    init() { (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self) }
+    init(_ source: SightSource) {
+        self.source = source
+        (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self)
+    }
 
     func mayLook() async -> Bool { true }
     func open() async throws { lens.yield(DemoPicture()) }

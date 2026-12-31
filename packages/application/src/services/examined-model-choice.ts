@@ -13,6 +13,7 @@ export interface ModelJobNeeds {
   readonly usesTools: boolean;
   readonly materialTokens: number;
   readonly someoneWaits: boolean;
+  readonly mustPass: boolean;
   readonly exam: ExamRequirement;
 }
 
@@ -33,6 +34,7 @@ export interface ExaminableModel {
   readonly usable: boolean;
   readonly usesTools: boolean;
   readonly contextTokens: number;
+  readonly thinkingLevels?: readonly string[];
 }
 
 export function fullResults(
@@ -57,6 +59,17 @@ export function fullResults(
 
 export function sameGrade(passed: number, mostPassed: number): boolean {
   return mostPassed - passed <= 1;
+}
+
+export function passesExam({ passed, questions }: ExamResult): boolean {
+  return sameGrade(passed, questions);
+}
+
+function stillOffered(result: ExamResult, models: readonly ExaminableModel[]): boolean {
+  const levels = models.find(({ ref }) => ref === result.modelRef)?.thinkingLevels ?? [];
+  return (
+    result.thinkingLevel === null || levels.length === 0 || levels.includes(result.thinkingLevel)
+  );
 }
 
 function bestOf(results: readonly ExamResult[], someoneWaits: boolean): ExamResult | null {
@@ -88,7 +101,12 @@ export function bestExaminedModelForJob(
       .map(({ ref }) => ref),
   );
   return bestOf(
-    fullResults(needs.exam, results).filter(({ modelRef }) => able.has(modelRef)),
+    fullResults(needs.exam, results).filter(
+      (result) =>
+        able.has(result.modelRef) &&
+        stillOffered(result, models) &&
+        (!needs.mustPass || passesExam(result)),
+    ),
     needs.someoneWaits,
   );
 }

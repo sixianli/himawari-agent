@@ -10,6 +10,7 @@ import AppIntents
 public enum VoiceCallCommand: Sendable, Equatable {
     case mute
     case unmute
+    case stopShowing
     case end
 }
 
@@ -34,6 +35,10 @@ public final class VoiceCallCommandCenter {
         await VoiceCallActivities.endAll()
         #endif
     }
+}
+
+extension VoiceCallLiveState {
+    public var shortText: String { seesScreen ? L.text("live.call.seesScreen") : status.shortText }
 }
 
 extension VoiceStatus {
@@ -70,6 +75,53 @@ public struct VoiceCallCard<Mute: View, End: View>: View {
 
     private static func round(_ look: DotButtonStyle.Look) -> DotButtonStyle {
         DotButtonStyle(look: look, dot: DesignTokens.Chat.liveActivityButton, target: DesignTokens.Chat.liveActivityButton)
+    }
+}
+
+public struct VoiceScreenCard<Stop: View, End: View>: View {
+    private let startedAt: Date
+    private let now: Date?
+    private let stop: Stop
+    private let end: End
+
+    public init(startedAt: Date, now: Date? = nil, @ViewBuilder stop: (Text) -> Stop, @ViewBuilder end: (Text) -> End) {
+        self.startedAt = startedAt
+        self.now = now
+        self.stop = stop(Text(L.text("live.call.stopShowing")))
+        self.end = end(Text(L.text("live.call.end")))
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+            HStack(spacing: DesignTokens.Size.rowGap) {
+                SunflowerMark()
+                    .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+                    Text(L.text("live.call.screenTitle"))
+                        .font(.headline)
+                        .foregroundStyle(Color.hmText)
+                    HStack(spacing: 0) {
+                        Text(verbatim: "\(L.text("live.call.inCall")) · ")
+                        ListenElapsedText(startedAt: startedAt, now: now)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .monospacedDigit()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+            HStack(spacing: DesignTokens.Size.rowGap) {
+                stop.accessibilityIdentifier("voice.card.stopShowing")
+                end.accessibilityIdentifier("voice.card.end")
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(Color.hmText)
+            .controlSize(.large)
+        }
+        .padding(DesignTokens.Size.cardPaddingX)
     }
 }
 
@@ -144,6 +196,18 @@ public struct UnmuteVoiceCallIntent: LiveActivityIntent {
 
     public func perform() async throws -> some IntentResult {
         await VoiceCallCommandCenter.shared.perform(.unmute)
+        return .result()
+    }
+}
+
+public struct StopShowingScreenIntent: LiveActivityIntent {
+    public static let title: LocalizedStringResource = "Stop showing the screen"
+    public static let isDiscoverable = false
+
+    public init() {}
+
+    public func perform() async throws -> some IntentResult {
+        await VoiceCallCommandCenter.shared.perform(.stopShowing)
         return .result()
     }
 }

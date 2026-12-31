@@ -437,6 +437,10 @@
 "voice.sight.denied" = "打开“相机”权限，Himawari 才能看画面";
 "voice.sight.failed" = "镜头没开起来，再点一次试试";
 "voice.sight.unsent" = "画面没传过去，镜头先关了";
+"voice.sight.camera" = "镜头";
+"voice.sight.screen" = "我的手机屏幕";
+"voice.sight.screen.failed" = "屏幕没录起来，再点一次试试";
+"voice.sight.screen.unsent" = "画面没传过去，屏幕先不看了";
 
 "online.title" = "能上网的电脑";
 "online.sent" = "送进去的";

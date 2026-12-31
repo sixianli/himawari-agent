@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { modelJobLimits } from "../../apps/agent-service/src/model-job-calls.ts";
 import {
   type CascadeChanged,
   type CascadeDerivedMemory,
   type CascadeMemory,
   cascadePrompt,
-  DEFAULT_CASCADE_SETTINGS,
   parseCascade,
 } from "../../apps/agent-service/src/production-memory-cascade.ts";
 import { measuredQuestion, type ScoredTrials, sittingOf } from "./exam-sitting.ts";
@@ -50,7 +50,7 @@ async function changesFor(examinee: Examinee, item: Item): Promise<Answered> {
       now: NOW,
       timeZone: TIME_ZONE,
     }),
-    DEFAULT_CASCADE_SETTINGS.maximumOutputTokens,
+    modelJobLimits("memory-cascade"),
   );
   try {
     const parsed = parseCascade({

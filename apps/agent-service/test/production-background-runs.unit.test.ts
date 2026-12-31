@@ -53,7 +53,7 @@ function controlled() {
       resolve({
         outcome: "result_unknown",
         resultRef: null,
-        errorCode: "WORKER_AUTHORITY_WITHDRAWN",
+        errorCode: "RUNTIME_TOOL_EXECUTION_UNRESOLVED",
         externalActionId: null,
         modelContent: "已请求停止。",
       }),

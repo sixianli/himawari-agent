@@ -4,6 +4,8 @@ import {
   type ExamRequirement,
   type ExamResult,
   fullResults,
+  RUN_THINKING_LEVELS,
+  type RunThinkingLevel,
   sameGrade,
   stepsBackToMainModel,
 } from "@himawari-agent/application";
@@ -11,16 +13,39 @@ import type { EvalExam, EvalQuestion, EvalRound } from "./developer-screens/eval
 import type { ModelJobLog } from "./model-job-log.js";
 
 export const MODEL_JOB_NEEDS = Object.freeze({
-  "thread-title": { suite: "background-thread-title", usesTools: false, someoneWaits: false },
+  "thread-title": {
+    suite: "background-thread-title",
+    usesTools: false,
+    someoneWaits: false,
+    changesMemories: false,
+  },
   "episode-summary": {
     suite: "background-episode-summary",
     usesTools: false,
     someoneWaits: false,
+    changesMemories: false,
   },
-  "memory-dream": { suite: "memory-dream", usesTools: false, someoneWaits: false },
-  "memory-cascade": { suite: "memory-cascade", usesTools: false, someoneWaits: false },
-  "step-results": { suite: "step-results", usesTools: false, someoneWaits: true },
+  "memory-dream": {
+    suite: "memory-dream",
+    usesTools: false,
+    someoneWaits: false,
+    changesMemories: true,
+  },
+  "memory-cascade": {
+    suite: "memory-cascade",
+    usesTools: false,
+    someoneWaits: false,
+    changesMemories: true,
+  },
+  "step-results": {
+    suite: "step-results",
+    usesTools: false,
+    someoneWaits: true,
+    changesMemories: false,
+  },
 });
+
+export const MODEL_JOB_NOT_PASSED = "MODEL_JOB_NOT_PASSED";
 
 export type ModelJob = keyof typeof MODEL_JOB_NEEDS;
 
@@ -36,11 +61,16 @@ export interface ModelJobCatalogEntry extends ExaminableModel {
   readonly model: string;
 }
 
+export interface ModelAndLevel {
+  readonly modelRef: string;
+  readonly thinkingLevel: RunThinkingLevel | null;
+}
+
 export interface ModelJobAttempt {
   readonly job: ModelJob;
   readonly mainModelRef: string;
   readonly materialTokens: number;
-  readonly ask: (modelRef: string, again: boolean) => Promise<string>;
+  readonly ask: (choice: ModelAndLevel, again: boolean) => Promise<string>;
   readonly check: (answer: string) => void | Promise<void>;
 }
 
@@ -68,6 +98,7 @@ export interface ModelJobsOptions {
   readonly log: ModelJobLog;
   readonly rounds: () => Promise<readonly EvalRound[]>;
   readonly catalog: () => readonly ModelJobCatalogEntry[];
+  readonly usualLevel: (modelRef: string) => Promise<RunThinkingLevel | null>;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -156,23 +187,47 @@ export class ModelJobs {
 
   async run(attempt: ModelJobAttempt): Promise<string> {
     const { job, mainModelRef } = attempt;
-    const chosen = await this.#examinedChoice(job, attempt.materialTokens).then(
-      ({ best }) => best,
+    const best = await this.#examinedChoice(job, attempt.materialTokens).then(
+      (examined) => examined.best,
       (error) => {
         this.#options.onFailure(error);
         return null;
       },
     );
-    const modelRef = chosen?.modelRef ?? mainModelRef;
-    await this.#noteAssignment(job, modelRef, chosen !== null).catch(this.#options.onFailure);
-    const answer = await attempt.ask(modelRef, false);
-    if (modelRef === mainModelRef) return answer;
+    if (best === null && MODEL_JOB_NEEDS[job].changesMemories)
+      throw new Error(MODEL_JOB_NOT_PASSED);
+    const main = await this.#mainChoice(mainModelRef);
+    const chosen = best ? examinedPair(best) : main;
+    const second = MODEL_JOB_NEEDS[job].changesMemories ? chosen : main;
+    await this.#noteAssignment(job, chosen, best !== null).catch(this.#options.onFailure);
+    const answer = await attempt.ask(chosen, false);
+    if (best === null || (second === main && sameChoice(chosen, main))) return answer;
     try {
       await attempt.check(answer);
       return answer;
     } catch {
-      await this.#options.log.append({ job, event: "rejected", modelRef, thinkingLevel: null });
-      return attempt.ask(mainModelRef, true);
+      await this.#options.log.append({
+        job,
+        event: "rejected",
+        modelRef: chosen.modelRef,
+        thinkingLevel: chosen.thinkingLevel,
+      });
+      return attempt.ask(second, true);
+    }
+  }
+
+  async held(job: ModelJob): Promise<boolean> {
+    return (
+      MODEL_JOB_NEEDS[job].changesMemories && (await this.#examinedChoice(job, 0)).best === null
+    );
+  }
+
+  async #mainChoice(modelRef: string): Promise<ModelAndLevel> {
+    try {
+      return { modelRef, thinkingLevel: await this.#options.usualLevel(modelRef) };
+    } catch (error) {
+      this.#options.onFailure(error);
+      return { modelRef, thinkingLevel: null };
     }
   }
 
@@ -186,7 +241,7 @@ export class ModelJobs {
           job,
           modelRef,
           followsMain: best === null,
-          since: best && assigned?.modelRef === modelRef ? assigned.occurredAt : null,
+          since: best && assigned && sameChoice(assigned, best) ? assigned.occurredAt : null,
           exam:
             best && sat
               ? examShown(sat.exam, sat.results, best, MODEL_JOB_NEEDS[job].someoneWaits)
@@ -213,24 +268,47 @@ export class ModelJobs {
         kind: job,
         usesTools: needs.usesTools,
         someoneWaits: needs.someoneWaits,
+        mustPass: needs.changesMemories,
         materialTokens,
         exam: sat.exam,
       },
       catalog,
       sat.results,
     );
-    const rejectedAt = await this.#options.log.rejectedAt(job);
+    const steppedBack =
+      best !== null &&
+      !needs.changesMemories &&
+      stepsBackToMainModel(await this.#options.log.rejectedAt(job), best.finishedAt);
     return {
-      best: best && !stepsBackToMainModel(rejectedAt, best.finishedAt) ? best : null,
+      best: steppedBack ? null : best,
       sat: { ...sat, results: sat.results.filter(({ modelRef }) => usable.has(modelRef)) },
     };
   }
 
-  async #noteAssignment(job: ModelJob, modelRef: string, examined: boolean): Promise<void> {
+  async #noteAssignment(job: ModelJob, chosen: ModelAndLevel, examined: boolean): Promise<void> {
     const last = await this.#options.log.lastAssignment(job);
-    if (last ? last.modelRef !== modelRef : examined)
-      await this.#options.log.append({ job, event: "assigned", modelRef, thinkingLevel: null });
+    if (last ? !sameChoice(last, chosen) : examined)
+      await this.#options.log.append({
+        job,
+        event: "assigned",
+        modelRef: chosen.modelRef,
+        thinkingLevel: chosen.thinkingLevel,
+      });
   }
+}
+
+function examinedPair({ modelRef, thinkingLevel }: ExamResult): ModelAndLevel {
+  return {
+    modelRef,
+    thinkingLevel: RUN_THINKING_LEVELS.find((known) => known === thinkingLevel) ?? null,
+  };
+}
+
+function sameChoice(
+  one: Pick<ExamResult, "modelRef" | "thinkingLevel">,
+  other: Pick<ExamResult, "modelRef" | "thinkingLevel">,
+): boolean {
+  return one.modelRef === other.modelRef && one.thinkingLevel === other.thinkingLevel;
 }
 
 function choiceReason(
@@ -250,8 +328,6 @@ function examShown(
   chosen: ExamResult,
   someoneWaits: boolean,
 ): NonNullable<ModelJobState["exam"]> {
-  const sameChoice = (one: ExamResult, other: ExamResult) =>
-    one.modelRef === other.modelRef && one.thinkingLevel === other.thinkingLevel;
   const others = fullResults(exam, results)
     .filter((result) => !sameChoice(result, chosen))
     .sort((one, other) => other.passed - one.passed || one.medianMs - other.medianMs);

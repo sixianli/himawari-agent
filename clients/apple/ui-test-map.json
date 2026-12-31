@@ -190,9 +190,10 @@
         "voice-9-told-to-leave",
         "voice-10-someone-else",
         "voice-11-long-call",
-        "voice-12-camera"
+        "voice-12-camera",
+        "voice-13-screen"
       ],
-      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，直接写在听，输入框换成通话条，向日葵一直在聊天顶上原来的位置、大小不变，通话条里没有它，挂断后也不动，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，都只在通话条里说一遍，重连时去打字、通话条收起来了，顶上才有连接提示；一连聊了七句，查东西时最新的回答仍在通话条上面，没被盖住；问一句写在想，不写在办；真在办才写在办哪件；说退下就挂断，从头到尾不出现在办、在准备；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里；服务器能看画面时才有“画面”钮，镜头不会自己打开，点一下出小窗、排在向日葵下面、写在看也在听，最新的话不被盖住，能放大缩小，打字时缩成一小块，点它回到通话，再点一下就关",
+      "checks": "服务器没开语音时没有声波圆钮，开了它在最右，写了字换成发送；点它就开始，直接写在听，输入框换成通话条，向日葵一直在聊天顶上原来的位置、大小不变，通话条里没有它，挂断后也不动，能静音、能取消静音、能边通话边打字（这时没有听写）再回来，结束后回到输入框；插话后写着说到哪里停下，插的那句在下面，没插话的没有这行；别人说的话不写成你的，只留一行小字，点“是我说的”就收走，自己说的话没有这行；接通中、等同意、重连各写各的，都只在通话条里说一遍，重连时去打字、通话条收起来了，顶上才有连接提示；一连聊了七句，查东西时最新的回答仍在通话条上面，没被盖住；问一句写在想，不写在办；真在办才写在办哪件；说退下就挂断，从头到尾不出现在办、在准备；锁屏卡片写着说了多久，静音和结束都够 44 点；最大字号下状态在上、按钮在下、都在屏幕里；服务器能看画面时才有“画面”钮，镜头不会自己打开，点一下出小窗、排在向日葵下面、写在看也在听，最新的话不被盖住，能放大缩小，打字时缩成一小块，点它回到通话，再点一下就关；能录屏的手机上“画面”先让你选镜头或我的手机屏幕，选了屏幕不出小窗，灵动岛和锁屏卡片写着正在看屏幕，能停止看、能结束通话",
       "tests": [
         "HimawariUITests/VoiceCallTests/testTheWaveIsOnlyThereWhenTheServerOffersCallsAndSendTakesItsPlaceOnceSomethingIsWritten",
         "HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
@@ -205,6 +206,7 @@
         "HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
         "HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff",
         "HimawariUITests/VoiceCallTests/testShowingTheCameraOpensAWindowThatGrowsShrinksAndClosesWithOneTap",
+        "HimawariUITests/VoiceCallTests/testShowingThePhoneScreenIsChosenFromTheSameButtonAndNeedsNoWindow",
         "HimawariUITests/VoiceCallTests/testACallThatCannotSeeOffersNoCamera"
       ]
     },

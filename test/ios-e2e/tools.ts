@@ -56,8 +56,8 @@ import { ProductionThreadArtifacts } from "../../apps/agent-service/src/producti
 import {
   browserCardRow,
   browserHandOverRow,
-  browserPaymentRow,
   browserMacAwayRow,
+  browserPaymentRow,
   browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -705,7 +705,7 @@ export function e2eTools(input: {
       return {
         outcome: "failed",
         resultRef: null,
-        errorCode: "IOS_E2E_FILE_INVALID",
+        errorCode: "CODING_PATH_REQUIRED",
         externalActionId: null,
         modelContent: "文件没写成。",
       };

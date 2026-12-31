@@ -302,6 +302,7 @@ export interface MemoryForgetInput {
   readonly quote?: string;
   readonly externalOrigins?: readonly string[];
   readonly ownerChose?: boolean;
+  readonly duplicateOf?: MemoryId;
 }
 
 export interface MemoryQuotedSource {
@@ -1005,7 +1006,7 @@ export class ProductionMemoryWriter {
       });
     this.#countWrite(input.runId);
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
-    await this.#options.memory.trash(target.id, generation);
+    await this.#options.memory.trash(target.id, generation, input.duplicateOf);
     return { number: input.number, memoryId: target.id, replayed: false };
   }
 

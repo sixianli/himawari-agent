@@ -14,7 +14,7 @@ const failedResult: RuntimeToolExecutionResult = {
   dispatchState: "accepted",
   outcome: "failed",
   resultRef: null,
-  errorCode: "WEB_SEARCH_FAILED",
+  errorCode: "WEB_SEARCH_UNAVAILABLE",
   externalActionId: null,
   modelContent: "搜索失败。",
 };

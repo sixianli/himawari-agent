@@ -25,6 +25,7 @@ function world(
     paused?: () => boolean;
     fallback?: MemoryWorkRequest;
     model?: ModelOutageBreaker;
+    onHold?: (name: string, held: boolean) => void;
   } = {},
 ) {
   let now = Date.parse("2026-12-14T03:28:49.000Z");
@@ -45,6 +46,7 @@ function world(
       ...(options.model ? { model: options.model } : {}),
       paused: async () => options.paused?.() ?? false,
       context: async (latest) => latest ?? options.fallback,
+      ...(options.onHold ? { onHold: options.onHold } : {}),
       onFailure: (name, error) => failures.push(`${name}:${(error as Error).message}`),
       describeFailure: (error) => ({
         code: (error as Error).message,
@@ -254,6 +256,7 @@ it("reports when it last checked, when it checks next, and each retry with its c
         charged: false,
       },
     ],
+    held: [],
   });
 
   failing = false;
@@ -296,4 +299,32 @@ it("[I-261212-hijf] makes no memory model calls while the model refuses, tries a
   model.observe(null);
   await test.advance(background, 60_000);
   expect(ranAt).toEqual([60, 180]);
+});
+
+it("[ADR-0440] leaves work that changes memories alone until an exam is passed, says so once, and does it afterwards", async () => {
+  const holds: [string, boolean][] = [];
+  const ran: string[] = [];
+  let held = true;
+  const test = world({ fallback: request, onHold: (name, on) => holds.push([name, on]) });
+  const work = (name: MemoryBackgroundWork["name"], waits: boolean): MemoryBackgroundWork => ({
+    name,
+    run: async () => void ran.push(name),
+    ...(waits ? { held: async () => held } : {}),
+    backlog: emptyBacklog,
+    stop: () => {},
+  });
+  const background = test.make([work("memory-episode", false), work("memory-cascade", true)]);
+  background.start();
+  await background.idle();
+  await test.advance(background, 60_000);
+  expect(ran).toEqual(["memory-episode", "memory-episode"]);
+  expect(background.state()).toMatchObject({ held: ["memory-cascade"], retries: [] });
+  expect(holds).toEqual([["memory-cascade", true]]);
+
+  held = false;
+  await test.advance(background, 60_000);
+  expect(ran.at(-1)).toBe("memory-cascade");
+  expect(background.state().held).toEqual([]);
+  expect(holds.at(-1)).toEqual(["memory-cascade", false]);
+  expect(test.failures).toEqual([]);
 });

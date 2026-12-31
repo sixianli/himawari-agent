@@ -378,7 +378,7 @@ public struct ChatView: View {
     #if os(iOS)
     @ViewBuilder
     private var sightWindow: some View {
-        if let sight = call?.sight, let camera = sight.camera, let sightPicture, inCall {
+        if let sight = call?.sight, let camera = sight.camera, camera.source == .camera, let sightPicture, inCall {
             CallSightWindow(
                 sight: sight,
                 size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
@@ -411,6 +411,8 @@ public struct ChatView: View {
         case .cameraDenied: cameraDenied = true
         case .cameraFailed: attachProblem = L.text("voice.sight.failed")
         case .notSeen: attachProblem = L.text("voice.sight.unsent")
+        case .screenFailed: attachProblem = L.text("voice.sight.screen.failed")
+        case .screenNotSeen: attachProblem = L.text("voice.sight.screen.unsent")
         case nil: return
         }
         call?.sight?.notice = nil

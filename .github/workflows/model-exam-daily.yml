@@ -22,7 +22,7 @@ on:
         type: string
         default: ""
       effort:
-        description: 主对话想多深，只有 hard-task 看这一项；留空照生产现在的档
+        description: 想多深；留空时 hard-task 照生产现在的档，别的题集从最低一档考起
         required: false
         type: string
         default: ""
@@ -194,6 +194,7 @@ jobs:
           EVAL_JUDGE_MODEL: ${{ matrix.exam.judge_model }}
           EVAL_JUDGE_COST: ${{ matrix.exam.judge_cost }}
           EVAL_EFFORT: ${{ matrix.exam.effort }}
+          EVAL_THINKING_LEVEL: ${{ matrix.exam.effort }}
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/model-exam/logs
           ROUNDS: ${{ runner.temp }}/rounds.jsonl
           ONLY: ${{ matrix.exam.only }}

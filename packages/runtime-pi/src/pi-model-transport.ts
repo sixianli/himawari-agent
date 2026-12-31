@@ -6,6 +6,7 @@ import type {
   Context,
   FetchFunction,
   Model,
+  ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 import {
   type ClockPort,
@@ -122,6 +123,7 @@ export interface PiModelTransportOptions {
   readonly requestTimeoutMs?: number;
   readonly temperature?: number;
   readonly disableThinking?: boolean;
+  readonly thinkingLevel?: ModelThinkingLevel;
   readonly omitThinking?: boolean;
   readonly egressContext?: ModelEgressContext;
   readonly egressThreadOf?: (
@@ -141,29 +143,32 @@ export interface PiModelTransportObservation {
   readonly costMicros: number;
 }
 
-const THINKING_TOKENS = 4_096;
+export const THINKING_TOKENS = 4_096;
 
 export function askedOnce(model: Model<Api>): Model<Api> {
   if (model.api !== "anthropic-messages") return model;
   return { ...model, compat: { ...model.compat, supportsMidConvoEffort: false } } as Model<Api>;
 }
 
-export function leastThinking(model: Model<Api>): Record<string, unknown> {
-  if (model.api === "anthropic-messages") {
-    const least = leastThinkingLevel(model);
-    return least === "off"
+function thinkingAt(model: Model<Api>, level: ModelThinkingLevel): Record<string, unknown> {
+  if (model.api === "anthropic-messages")
+    return level === "off"
       ? { thinkingEnabled: false }
       : {
           thinkingEnabled: true,
-          effort: model.thinkingLevelMap?.[least] ?? (least === "minimal" ? "low" : least),
+          effort: model.thinkingLevelMap?.[level] ?? (level === "minimal" ? "low" : level),
         };
-  }
+  const effort = level === "off" ? "none" : (model.thinkingLevelMap?.[level] ?? level);
   return {
     onPayload: (payload: unknown) => ({
       ...(payload as Record<string, unknown>),
-      reasoning_effort: "none",
+      reasoning_effort: effort,
     }),
   };
+}
+
+export function leastThinking(model: Model<Api>): Record<string, unknown> {
+  return thinkingAt(model, model.api === "anthropic-messages" ? leastThinkingLevel(model) : "off");
 }
 
 const NO_THINKING_SETTINGS = Object.freeze({
@@ -260,6 +265,7 @@ export class PiModelTransport {
   readonly #temperature: number | undefined;
   readonly #disableThinking: boolean;
   readonly #omitThinking: boolean;
+  readonly #thinkingLevel: ModelThinkingLevel | undefined;
   readonly #onResponse: ((response: ModelResponse) => void) | undefined;
   readonly #observations: PiModelTransportObservation[] = [];
 
@@ -296,6 +302,7 @@ export class PiModelTransport {
     this.#temperature = options.temperature;
     this.#disableThinking = options.disableThinking === true;
     this.#omitThinking = options.omitThinking === true;
+    this.#thinkingLevel = options.thinkingLevel;
     this.#onResponse = options.onResponse;
   }
 
@@ -480,6 +487,7 @@ export class PiModelTransport {
         fetch: cacheFields.fetch,
         sessionId: request.runId,
         ...(this.#disableThinking ? leastThinking(binding.model) : {}),
+        ...(this.#thinkingLevel ? thinkingAt(binding.model, this.#thinkingLevel) : {}),
         ...(this.#omitThinking ? NO_THINKING_SETTINGS : {}),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,

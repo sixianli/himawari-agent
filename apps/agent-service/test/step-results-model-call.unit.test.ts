@@ -1,6 +1,6 @@
 import type { ModelInvocationPermit } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
-import { STEP_RESULT_OUTPUT_TOKENS_PER_STEP } from "../src/production-step-results.js";
+import { modelJobLimits } from "../src/model-job-calls.js";
 import { auxiliaryModelComposition } from "./auxiliary-model-composition.fixture.js";
 
 const OWNER = "owner-steps";
@@ -63,7 +63,8 @@ describe("[ADR-0416] the model call that says how steps came out", () => {
   it("leaves room for one sentence per step", async () => {
     const [few, many] = [await ask(1), await ask(8)];
     expect(many.options.maxTokens - few.options.maxTokens).toBe(
-      7 * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
+      modelJobLimits("step-results", 8).maxOutputTokens -
+        modelJobLimits("step-results", 1).maxOutputTokens,
     );
   });
 });
