@@ -375,6 +375,15 @@ export const CALL_WRITTEN_IN_THOUGHT = templatePrompt({
   ],
 });
 
+export const WENT_ROUND_IN_CIRCLES = fixedPrompt({
+  id: "chat.went-round-in-circles",
+  purpose: "模型写着写着开始原地重复、停不下来时，把写的全部丢掉，让它重来一次；再重复就停在这里",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "你刚才写到后面一直在重复同样的字，停不下来，所以整段都丢掉了，用户没有收到，里面要做的事也都没有做。重新来：要用工具就现在真的调用，不用工具就直接写要说的话。给自己看的打算不要写进正文，不提这次重来。",
+});
+
 export const THOUGHT_TOLD = fixedPrompt({
   id: "chat.thought-told",
   purpose:

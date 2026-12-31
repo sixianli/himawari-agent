@@ -382,6 +382,18 @@
       "line": "^HANDOFF_GAP_WITHIN: "
     },
     {
+      "id": "new-computer-images-from-package",
+      "log": "deploy-new.log",
+      "what": "电脑镜像就是安装包里写明的那两份，按校验值取",
+      "line": "^COMPUTERS_IMAGES_FETCHED computer=sha256:[0-9a-f]{64} project=sha256:[0-9a-f]{64}$"
+    },
+    {
+      "id": "package-computer-images",
+      "log": "deploy-new.log",
+      "what": "做包时核对过：电脑镜像已经放进镜像库，不登录也取得到",
+      "line": "^RELEASE_PACKAGE_CHECK computer-images passed$"
+    },
+    {
       "id": "new-computers-ready",
       "log": "deploy-new.log",
       "what": "新版的电脑服务装好",

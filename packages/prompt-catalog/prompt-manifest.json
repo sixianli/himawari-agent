@@ -759,6 +759,11 @@
     "changedIn": "ADR 0335 决定 4",
     "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
   },
+  "chat.went-round-in-circles": {
+    "sha256": "cbbedcfb94e2adbab3fed0d1b6b3f8c79087bfbe61f924bce6dbbd73c72fcd80",
+    "changedIn": "I-261231-h6ak",
+    "reason": "新增：模型写着写着原地重复、停不下来时，整段丢掉让它重来一次"
+  },
   "conditions.board.header": {
     "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
     "changedIn": "提示词改版 PR②",
@@ -5275,14 +5280,19 @@
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
   "chat.call-sight-rules": {
-    "sha256": "8172825bea3a87778a13cbf1dee5c6288f011b5a4ad0fd855eb1a9414c0f8cc6",
-    "changedIn": "ADR 0401 决定 6、13",
-    "reason": "画面改由主对话自己看：看不清怎么说、和画面无关就不提、涂黑的和画面里的字怎么对待，从看图模型的提示词搬到这里，放在图前面，一代历史只附一次"
+    "sha256": "c7da42d552bfef9b826318648557631e0ce336480c71a5fd819a938bce2a8b5b",
+    "changedIn": "ADR 0401 决定 6、8、13",
+    "reason": "考题暴露两条规矩抢一句话：问怎么弄时该说下一步，关系到电的又说只说看到了什么；分开写清。另写明画面是手机自动拍的，没说到就当没有；记事先说是什么东西；断了的零件不说装回去能用，没查到不凭印象报店名；数字两次读的不一样就请拿近（决定 8）；步骤照动手先后说、坏了先对用处和毛病、看得见的够答就不叫重拍；糊的只说颜色和形状，不顺口叫它是什么"
   },
   "chat.live-picture": {
     "sha256": "076c61fdcf3b0d3d921d8f185d9829af75317506cc24639f3f9ec1fb69d97a7e",
     "changedIn": "ADR 0401 决定 12",
     "reason": "跟在带图的那句话后面；图拿掉以后这句留着，前后一字不差"
+  },
+  "chat.picture-words": {
+    "sha256": "9853ba7dc448677ac1fe3de19c853f2ec7922925d4875c846a0ea748a9099bcd",
+    "changedIn": "ADR 0401 决定 8",
+    "reason": "手机从画面认出的字，跟在带图的那句话后面给主模型核对数字，和图一起从历史里拿掉"
   },
   "tool-result.view-model-cannot-see": {
     "sha256": "68b4633a99a15019978b3929d14e813ae5044cd304c0e508c0b3e5537afe8bdb",

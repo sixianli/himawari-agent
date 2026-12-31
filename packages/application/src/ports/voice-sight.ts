@@ -14,4 +14,5 @@ export interface CallPicture extends LivePicture {
   readonly scale: number;
   readonly orientation: "up" | "down" | "left" | "right";
   readonly covered: readonly CoveredArea[];
+  readonly words?: string;
 }

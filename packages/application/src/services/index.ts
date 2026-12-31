@@ -106,6 +106,7 @@ export * from "./sent-away.js";
 export * from "./session-trace-recorder.js";
 export * from "./skill-trial-steps.js";
 export * from "./skill-trial-verdict.js";
+export * from "./speech-allowance.js";
 export * from "./standing-request-answer.js";
 export * from "./submission-answer.js";
 export * from "./task-brief-judgment.js";

@@ -19,13 +19,22 @@ export class CallView {
   #confirmedAt = Number.NEGATIVE_INFINITY;
   #turnedOffUntil = Number.NEGATIVE_INFINITY;
   readonly #words = new Map<string, Kept | null>();
+  #read: { readonly takenAtMs: number; readonly words: string } | null = null;
 
   constructor(options: CallViewOptions) {
     this.#options = options;
   }
 
-  show(picture: CallPicture): void {
+  read(takenAtMs: number, words: string): void {
+    if (this.#options.now() >= this.#turnedOffUntil) this.#read = { takenAtMs, words };
+  }
+
+  show(shown: CallPicture): void {
     const arrivedAt = this.#options.now();
+    const read = this.#read;
+    this.#read = null;
+    const picture =
+      read?.words && read.takenAtMs === shown.takenAtMs ? { ...shown, words: read.words } : shown;
     if (arrivedAt < this.#turnedOffUntil) return;
     this.#dropOld();
     const newest = this.#kept.at(-1);
@@ -70,6 +79,7 @@ export class CallView {
 
   #forget(): void {
     this.#kept = [];
+    this.#read = null;
     this.#words.clear();
     this.#confirmedAt = Number.NEGATIVE_INFINITY;
   }

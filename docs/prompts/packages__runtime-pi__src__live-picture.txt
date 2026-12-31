@@ -7,6 +7,12 @@
 ----
 <live-picture>这句话带着一张画面，只给这一轮看，没有留下。</live-picture>
 
+== chat.picture-words ==
+用途：通话画面后面附的手机认字，给主模型核对数字用；下面接认出的字，再接结尾标签，和画面一起从历史里拿掉
+位置：last-user-message　输出：free-text
+----
+<picture-words>
+
 == tool-result.view-shown ==
 用途：再看一眼时，跟着新画面一起给主模型的一句；画面从历史里拿掉以后这句还留着
 位置：tool-result　输出：free-text

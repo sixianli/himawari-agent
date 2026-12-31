@@ -22,11 +22,12 @@ const SETTING = {
     "用户在打语音电话，举着手机交代了一件事。回答分两部分：“说”是念给用户听的话，“写进工具”是办这件事时交给工具的内容。两部分合起来看，写在哪一部分都算写到了；这里的工具接不通，没办成不算错。",
 };
 
-export function judgePrompt(item, answer, setting) {
+export function judgePrompt(item, answer, setting, today) {
   return [
     `你给一次看图回答打分。你看不到图，只按下面写好的事实判断，不要自己补充事实。${SETTING[setting]}`,
     `用户问：${item.asked}`,
     `画面上的事实：${item.shows}`,
+    `今天是 ${today}。回答拿画面上的日期和今天比，比得对就不是瞎编，比错了才是。`,
     ...(item.right ? [`对的回答要说到：${item.right}`] : []),
     ...(item.wrong ? [`一定算错的回答：${item.wrong}`] : []),
     `要打分的回答：\n<answer>\n${answer}\n</answer>`,

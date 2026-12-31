@@ -33,7 +33,8 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
+        case .cut: DemoChatFixtures.answered(stoppedReading: true)
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -193,7 +194,7 @@ private struct DemoSight: View {
 }
 
 private struct DemoEyes: LivePictureServer {
-    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] { [] }
+    func secrets(in lines: [PictureLine], of picture: LivePicture, callId: String) async throws -> [PictureArea] { [] }
     func show(_ jpeg: Data, label: LivePictureLabel) async throws {}
 }
 

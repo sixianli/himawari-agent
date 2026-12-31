@@ -14,8 +14,8 @@ MANIFEST_LIMIT = 1 << 20
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,199}')
 OBJECT = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'[0-9a-f]{64}')
-CHECKS = ('source-clean', 'git-modes', 'build', 'build-record', 'source-inputs', 'installed-dependencies', 'python-material')
-FIXED_MATERIALS = ('context.json', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'source-build-inputs.json', 'source.bundle')
+CHECKS = ('source-clean', 'git-modes', 'build', 'build-record', 'source-inputs', 'installed-dependencies', 'python-material', 'computer-images')
+FIXED_MATERIALS = ('computer-images.json', 'context.json', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'source-build-inputs.json', 'source.bundle')
 
 
 class PackageError(Exception):

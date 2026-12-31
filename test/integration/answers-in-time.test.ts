@@ -2,11 +2,19 @@ import { ExecutionLiveFeed } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { thoughtTeller } from "../../apps/agent-service/src/thought-teller.ts";
-import type { ScriptedReply } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import {
+  longThought,
+  type ScriptedReply,
+} from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
 import { QUICK_TALKER, startQuickTalker } from "../fixtures/quick-talker.ts";
 
 const FAST = "pi-local-test-fast";
+const EMPTY_WORDS = ["Now", "Tool", "Go", "Emit", "Stop"];
+const CIRCLES = Array.from(
+  { length: 1_200 },
+  (_, at) => `${EMPTY_WORDS[at % EMPTY_WORDS.length]}. ${at}\n\n...\n\n`,
+).join("");
 const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
@@ -17,6 +25,14 @@ async function turn(replies: readonly ScriptedReply[], inMainThread = true, when
   const live = new ExecutionLiveFeed();
   const told: (string | null)[] = [];
   const asked: string[] = [];
+  const bubbles = new Map<string, string>();
+  let longest = 0;
+  live.subscribe((event) => {
+    if (event.kind !== "text") return;
+    const text = (bubbles.get(event.itemId) ?? "").slice(0, event.offset) + event.text;
+    bubbles.set(event.itemId, text);
+    longest = Math.max(longest, text.length);
+  });
   const thought = live.thought.bind(live);
   live.thought = (input) => {
     told.push(input.words);
@@ -58,7 +74,8 @@ async function turn(replies: readonly ScriptedReply[], inMainThread = true, when
            FROM model_invocation_identities i WHERE i.run_id = ? ORDER BY i.rowid`,
       )
       .all(done.runId) as { modelRef: string; sequence: number; slot: string }[];
-    return { ...done, calls, asked, told, live };
+    const shown = [...bubbles.values()].filter((text) => text !== "");
+    return { ...done, calls, asked, told, live, shown, longest };
   } finally {
     read.close();
   }
@@ -98,10 +115,19 @@ describe("[ADR-0426] the main conversation answers in time on the real store", (
   });
 
   it("shows what it is thinking about through the live feed and clears it when it answers", async () => {
-    const round = await turn([{ thinking: "先比三条路线。".repeat(700), text: "坐新干线" }]);
+    const round = await turn([{ thinking: longThought(500), text: "坐新干线" }]);
     expect(round.status).toBe("completed");
     expect(round.told).toEqual(["在比较三条去京都的路线", null]);
     expect(round.live.thoughtOf(round.runId)).toBeNull();
+  });
+
+  it("[I-261231-h6ak] takes an answer that goes round in circles back off the screen and shows the new one", async () => {
+    const round = await turn([{ text: CIRCLES }, { text: "坐新干线" }]);
+    expect(round.status).toBe("completed");
+    expect(round.calls).toHaveLength(2);
+    expect(round.longest).toBeGreaterThan(1_000);
+    expect(round.longest).toBeLessThan(CIRCLES.length / 2);
+    expect(round.shown).toEqual(["坐新干线"]);
   });
 
   it("writes that line through the production model composition and records its use under its own name", async () => {

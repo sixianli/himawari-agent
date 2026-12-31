@@ -406,6 +406,32 @@ async function seedOwed(side: Side) {
       );
 }
 
+async function seedMemoryChanges(side: Side) {
+  const { database, ownerId, agentId } = side;
+  await seedMemory(side, { id: "memory-moved", text: "Andy 2026年12月搬到东京" });
+  await seedMemory(side, { id: "memory-tea", text: "Andy 喜欢喝乌龙茶" });
+  const before = await putPayload(side, "payload-moved-before", "Andy 住在大阪");
+  const said = await putPayload(side, "payload-cascade-answer", '{"changes":[]}');
+  const at = "2026-12-22T01:00:00.000Z";
+  database
+    .prepare(
+      `INSERT INTO memory_change_batches (id, owner_id, agent_id, kind, status, attempts, output_ref, started_at, finished_at)
+      VALUES ('cascade:1', ?, ?, 'cascade', 'completed', 1, ?, ?, ?)`,
+    )
+    .run(ownerId, agentId, said, at, at);
+  database
+    .prepare(
+      `INSERT INTO memory_cascade_requests (id, owner_id, agent_id, memory_id, before_revision, before_content_ref, after_revision, trashed, requested_at, batch_id, outcome, done_at)
+      VALUES (900, ?, ?, 'memory-moved', 0, ?, 1, 0, ?, 'cascade:1', 'cascaded', ?)`,
+    )
+    .run(ownerId, agentId, before, at, at);
+  database
+    .prepare(
+      "INSERT INTO memory_change_batch_flags (batch_id, memory_id, flag, flagged_at) VALUES ('cascade:1', 'memory-tea', 'unsure', ?), ('cascade:1', 'memory-secret', 'stale', ?)",
+    )
+    .run(at, at);
+}
+
 async function prepare(
   name: string,
   seed: boolean,
@@ -413,6 +439,7 @@ async function prepare(
   seedTrace = false,
   seedBrowser = false,
   seedsOwed = false,
+  seedsMemoryChanges = false,
 ) {
   const root = await mkdtemp(path.join(tmpdir(), `himawari-data-cli-${name}-`));
   roots.push(root);
@@ -451,6 +478,7 @@ async function prepare(
       id: "memory-secret",
       text: `Andy 的网银密码是 ${SECRET_PASSWORD}`,
     });
+    if (seedsMemoryChanges) await seedMemoryChanges(side);
   }
   database.close();
   const configurationPath = path.join(root, "configuration.json");
@@ -936,6 +964,47 @@ describe("data admin CLI", () => {
     const stopped = path.join(source.root, "owed-stopped");
     expect((await run([...base, "--out", stopped])).code).not.toBe(0);
     await expect(readdir(stopped)).rejects.toThrow();
+  });
+
+  it("[ADR-0318] export-memory-changes --live shows what each cascade changed or marked, with the words before and now, and keeps passwords out", async () => {
+    const source = await prepare("changes", true, false, false, false, false, true);
+    const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+    try {
+      const out = path.join(source.root, "changes-export");
+      const exported = await run([
+        "data",
+        "export-memory-changes",
+        "--config",
+        source.configurationPath,
+        "--secret-dir",
+        source.secretDirectory,
+        "--operator",
+        "memory-changes",
+        "--live",
+        "--out",
+        out,
+      ]);
+      expect(exported.code).toBe(0);
+      const report = exported.lines.at(-1) ?? "{}";
+      expect(JSON.parse(report)).toMatchObject({
+        command: "data.export-memory-changes",
+        counts: { batches: 1, items: 0, stale: 1, unsure: 1, memories: 3, unreadable: 0 },
+      });
+      expect(report).not.toContain("乌龙茶");
+      const text = await readFile(path.join(out, "memory-changes.json"), "utf8");
+      expect(text).not.toContain(SECRET_PASSWORD);
+      const changes = JSON.parse(text);
+      expect(changes.batches[0]).toMatchObject({
+        id: "cascade:1",
+        answer: { text: '{"changes":[]}' },
+        requests: [{ memoryId: "memory-moved", before: { text: "Andy 住在大阪" }, trashed: false }],
+      });
+      expect(
+        changes.memories.find(({ memoryId }: { memoryId: string }) => memoryId === "memory-tea"),
+      ).toMatchObject({ status: "active", text: { text: "Andy 喜欢喝乌龙茶" } });
+    } finally {
+      await serviceLock.release();
+    }
   });
 
   describe("[ADR-0400] load-real-jobs", () => {

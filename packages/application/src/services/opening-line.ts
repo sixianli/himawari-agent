@@ -8,7 +8,7 @@ type ToolProgress = Parameters<ExecutionLiveFeed["toolProgress"]>[0];
 type Withdrawal = Parameters<ExecutionLiveFeed["withdraw"]>[0];
 
 interface Round {
-  first?: AssistantText;
+  first?: AssistantText | undefined;
   held?: ReturnType<typeof setTimeout> | undefined;
   step: "opening" | "first_tools" | "over";
   hidden: boolean;
@@ -61,7 +61,12 @@ export class OpeningLine {
 
   withdraw(input: Withdrawal): void {
     const round = this.#round(input.runId);
-    if (round.first?.timestamp === input.timestamp) round.hidden = false;
+    if (round.first?.timestamp === input.timestamp) {
+      clearTimeout(round.held);
+      round.held = undefined;
+      round.first = undefined;
+      round.hidden = false;
+    }
     this.#feed.withdraw(input);
   }
 

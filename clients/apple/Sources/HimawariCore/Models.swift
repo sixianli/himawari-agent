@@ -558,11 +558,6 @@ extension ThreadMessage {
 }
 
 public struct MessageCall: Codable, Sendable, Equatable {
-    public enum Ending: Sendable, Equatable {
-        case saidHere
-        case stoppedReading
-    }
-
     public let callId: String
     public let cut: Bool
     public let lastWordsRef: String?
@@ -573,10 +568,7 @@ public struct MessageCall: Codable, Sendable, Equatable {
         self.lastWordsRef = lastWordsRef
     }
 
-    public var ending: Ending? {
-        guard cut else { return nil }
-        return lastWordsRef == nil ? .saidHere : .stoppedReading
-    }
+    public var endsWhereItStopped: Bool { cut && lastWordsRef == nil }
 }
 
 public struct ChosenOption: Codable, Sendable, Equatable {

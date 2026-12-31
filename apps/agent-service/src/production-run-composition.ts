@@ -278,6 +278,7 @@ export interface ProductionRunCompositionOptions {
     summary: { readonly sharedHead: boolean },
   ) => void;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onWentRoundInCircles?: PiAgentRuntimeAdapterDependencies["onWentRoundInCircles"];
   readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onAskedAhead?: AsksAhead["onSettled"];
   readonly onModelStreamResent?: (
@@ -846,6 +847,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.onCallWrittenInThought
       ? { onCallWrittenInThought: options.onCallWrittenInThought }
       : {}),
+    onWentRoundInCircles: (request, dropped) => {
+      const { threadId, runId } = request;
+      options.openingLine?.withdraw({ threadId, runId, timestamp: dropped.timestamp });
+      options.onWentRoundInCircles?.(request, dropped);
+    },
     ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&

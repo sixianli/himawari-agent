@@ -15,7 +15,7 @@
 <a id="append-only"></a>
 ## 二、已经发出的内容
 
-4. 发过的内容（系统提示、工具定义、每一条历史消息）不改、不重排、不删，只在末尾追加。例外只有 [ADR 0303](../../docs/adr/0303-what-the-model-is-sent.md) 写明的换新、压缩和成批清理旧工具结果，用户在聊天软件里撤回消息后删掉原文（[ADR 0388](../../docs/adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md) 决定 14），以及通话画面：图只排在那条消息最后，存历史前拿掉，前面一字不变（[ADR 0401](../../docs/adr/0401-himawari-sees-what-you-show-it-during-a-voice-call.md) 决定 12）。
+4. 发过的内容（系统提示、工具定义、每一条历史消息）不改、不重排、不删，只在末尾追加。例外只有 [ADR 0303](../../docs/adr/0303-what-the-model-is-sent.md) 写明的换新、压缩和成批清理旧工具结果，用户在聊天软件里撤回消息后删掉原文（[ADR 0388](../../docs/adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md) 决定 14），以及通话画面：图和手机从图里认出的字只排在那条消息最后，存历史前拿掉，前面一字不变（[ADR 0401](../../docs/adr/0401-himawari-sees-what-you-show-it-during-a-voice-call.md) 决定 12）。
 5. 存历史时存实际发出的那一条，不在存之前换版本；出口遮盖是唯一例外，遮法必须确定，只取决于这条消息、它前面的内容和以前遮过的密码。
 
 <a id="stable"></a>
