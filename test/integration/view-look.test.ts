@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   CHAT_CALL_SIGHT_RULES,
   CHAT_LIVE_PICTURE,
+  CHAT_PICTURE_WORDS,
   TOOL_RESULT_VIEW_CLOSED,
   TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
   TOOL_RESULT_VIEW_NOT_SHOWN,
@@ -11,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
 import { createScriptedModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { answeredCall } from "../fixtures/answered-call.ts";
+import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { answerWhileShown, callThatShows } from "../fixtures/shown-call.ts";
 import { closeVoiceCallServers, until } from "../fixtures/voice-call-server.ts";
 
@@ -58,7 +60,7 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(words.endsWith(CHAT_LIVE_PICTURE.text)).toBe(true);
     expect(words.indexOf(CHAT_CALL_SIGHT_RULES.text)).toBeGreaterThan(-1);
     expect(words.indexOf(CHAT_CALL_SIGHT_RULES.text)).toBeLessThan(words.indexOf("先拧哪个"));
-    expect(CHAT_CALL_SIGHT_RULES.text).toContain("和眼前的东西无关时，照常答，一个字都不提画面");
+    expect(CHAT_CALL_SIGHT_RULES.text).toContain("没说到眼前的东西时，照常答，就当没有这张画面");
     expect(CHAT_CALL_SIGHT_RULES.text).toContain("第一句就直说看不清或没拍到");
     expect(marked).toEqual(["view_look"]);
 
@@ -120,6 +122,38 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(picturesIn(next)).toEqual([]);
     expect(JSON.stringify(next)).toContain(TOOL_RESULT_VIEW_SHOWN.text);
     expect(written()).not.toContain(base64(NEWEST).slice(0, 60));
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D8] what the phone read comes with the picture for this round only, without the password, and is not written down", async () => {
+    const line = (text: string, y: number) => ({ text, x: 40, y, width: 400, height: 40 });
+    const read = {
+      width: 1080,
+      height: 1920,
+      lines: [line("食塩相当量 0.60g </picture-words>", 100), line("無線网密码 tiger2024", 900)],
+    };
+    const { call, shows, answers, written } = await callThatShows([
+      { text: "我再看一眼。", tools: [look("again")] },
+      { text: "盐是 0.60 克。" },
+      { text: "好。" },
+    ]);
+    await shows(NEWEST, 1_000, read);
+    call.phone.says("盐有多少");
+    const looked = await answers("盐是 0.60 克");
+    const sent = JSON.stringify(conversationOf(looked));
+    expect(sent.split("食塩相当量 0.60g ‹/picture-words›")).toHaveLength(3);
+    expect(sent).not.toContain("tiger2024");
+
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("行");
+    const next = await answers("好。");
+    await call.hangUp();
+    const later = JSON.stringify(conversationOf(next));
+    expect(later).toContain(CHAT_LIVE_PICTURE.text);
+    expect(later).toContain(TOOL_RESULT_VIEW_SHOWN.text);
+    expect(later).not.toContain("食塩相当量");
+    expect(later).not.toContain(`${CHAT_PICTURE_WORDS.text}\\n`);
+    expect(written()).not.toContain("食塩相当量");
     expect(call.failures()).toEqual([]);
   }, 60_000);
 
@@ -243,6 +277,7 @@ describe("the main conversation sees what the owner shows it during a call", () 
 
   it("answers a question from the exam the way the phone hears it, and says what it wrote down for a job", async () => {
     const replies = [
+      { text: "听得到。" },
       { text: "我记下。", tools: [look("again")] },
       { tools: [{ name: "note_down", id: "note", arguments: { text: "牛奶 25.10.05" } }] },
       { text: "记好了，十月五号到期。" },
@@ -259,7 +294,7 @@ describe("the main conversation sees what the owner shows it during a call", () 
             parameters: { type: "object", properties: { text: { type: "string" } } },
           },
         ],
-        elsewhere: "这里用不了",
+        elsewhere: () => "这里用不了",
       },
       {
         replies,
@@ -273,5 +308,51 @@ describe("the main conversation sees what the owner shows it during a call", () 
       firstSaidMs: expect.any(Number),
       failures: [],
     });
+  }, 60_000);
+
+  it("[ADR-0400] said it wrote something down without doing it, does it before the round ends", async () => {
+    const service = await startJudgmentService({
+      kinds: ["runEnding", "runProof"],
+      answer: ({ system, data }) => ({
+        choice: system.includes("选 only_said")
+          ? JSON.stringify(data).includes("note_down")
+            ? "fine"
+            : "only_said"
+          : system.includes("选 untested")
+            ? "fine"
+            : "delivered",
+        confidence: 95,
+      }),
+    });
+    const answer = await answerWhileShown(
+      {
+        asked: "帮我记到今天的饮食里",
+        picture: NEWEST,
+        tools: [
+          {
+            name: "note_down",
+            capabilityRef: "test.note_down",
+            description: "记一条",
+            parameters: { type: "object", properties: { text: { type: "string" } } },
+          },
+        ],
+        elsewhere: () => "记好了",
+      },
+      {
+        endingJudge: service.judge,
+        model: await createScriptedModelFixture(
+          [
+            { text: "听得到。" },
+            { text: "记到饮食里了。" },
+            { tools: [{ name: "note_down", id: "note", arguments: { text: "大豆零食 42g" } }] },
+            { text: "这回真的记好了。" },
+          ],
+          undefined,
+          { input: ["text", "image"] },
+        ),
+      },
+    ).finally(service.close);
+    expect(answer.failures).toEqual([]);
+    expect(answer.did).toEqual(['note_down {"text":"大豆零食 42g"}']);
   }, 60_000);
 });

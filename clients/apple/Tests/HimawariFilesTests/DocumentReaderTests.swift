@@ -4,9 +4,7 @@ import CoreText
 import Foundation
 import HimawariCore
 @testable import HimawariFiles
-import ImageIO
 import Testing
-import UniformTypeIdentifiers
 
 @Suite("[FILES] 读文件里的字")
 struct DocumentReaderTests {
@@ -21,17 +19,6 @@ struct DocumentReaderTests {
         let text = NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
         context.textPosition = CGPoint(x: 80, y: height - 200)
         CTLineDraw(CTLineCreateWithAttributedString(text), context)
-    }
-
-    private func picture(_ line: String) throws -> CGImage {
-        let context = try #require(CGContext(
-            data: nil, width: 1200, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-        ))
-        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
-        write(line, in: context, height: 800)
-        return try #require(context.makeImage())
     }
 
     private func pdf(_ name: String, _ draw: (CGContext) throws -> Void) throws -> URL {
@@ -50,16 +37,9 @@ struct DocumentReaderTests {
         return PhotoSearch.folded(text)
     }
 
-    @Test("PDF 里的字读得出；扫描出来的 PDF 和图片，认图里的字")
-    func documents() async throws {
+    @Test("PDF 里的字读得出")
+    func typed() async throws {
         #expect(try await words(try pdf("typed.pdf") { write("解约须提前六十天", in: $0, height: 800) })?.contains("解约须提前六十天") == true)
-        let scan = try picture("Boarding gate 42")
-        #expect(try await words(try pdf("scan.pdf") { $0.draw(scan, in: CGRect(x: 0, y: 0, width: 1200, height: 800)) })?.contains("boardinggate42") == true)
-        let file = place.appendingPathComponent("shot.png")
-        let target = try #require(CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(target, scan, nil)
-        #expect(CGImageDestinationFinalize(target))
-        #expect(try await words(file)?.contains("boardinggate42") == true)
     }
 
     @Test("不是 UTF-8 的文字也读得出，网页只留字")

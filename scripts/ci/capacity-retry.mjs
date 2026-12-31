@@ -9,8 +9,10 @@ export const WATCHED_WORKFLOWS = [
   "apple.yml",
   "apple-screens.yml",
   MAC_RELEASE_WORKFLOW,
+  "picture-words.yml",
   "send-bench.yml",
   TESTFLIGHT_WORKFLOW,
+  "testflight-trial.yml",
   "voice-front-phone.yml",
 ];
 export const MAX_ATTEMPTS = 13;

@@ -79,6 +79,7 @@ import type {
   SessionDeviceStatePort,
   SkillTrialStorePort,
   SoulStorePort,
+  SpeechAllowanceStorePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
@@ -946,6 +947,13 @@ export class SqliteDurableAdapters {
       reserve: (input) => this.context.write("mailAllowance.reserve", input),
       used: (input) => this.context.read("mailAllowance.used", input),
       release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
+  speechAllowance(): SpeechAllowanceStorePort {
+    return Object.freeze<SpeechAllowanceStorePort>({
+      spend: (input) => this.context.write("speechAllowance.spend", input),
+      used: (input) => this.context.read("speechAllowance.used", input),
     });
   }
 

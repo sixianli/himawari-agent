@@ -162,7 +162,13 @@
       "voice": "Serena",
       "languageType": "Chinese",
       "firstAudioTimeoutMs": 1500,
-      "maximumCharacters": 600
+      "nextAudioTimeoutMs": 3000,
+      "maximumCharacters": 600,
+      "monthly": {
+        "mostUsdCents": 100,
+        "keptForOneCallUsdCents": 10,
+        "usdCentsPerTenThousandCharacters": 10
+      }
     },
     "computers": {
       "browser": {

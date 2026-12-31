@@ -1162,6 +1162,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "kept as the record of why mails were or were not sent",
   ),
   entry(
+    "speech_months",
+    "SpeechAllowanceStorePort",
+    "one row per calendar month (UTC): how many billed characters were sent to the cloud voice",
+    "none",
+    "kept as the record of what the shared voice bill was spent on",
+  ),
+  entry(
     "own_mail_submissions",
     "MailAllowanceStorePort",
     "one row per mail handed to the sending service: the month it is billed in and how many mails it counts as",

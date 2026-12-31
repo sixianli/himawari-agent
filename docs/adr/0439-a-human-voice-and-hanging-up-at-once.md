@@ -105,6 +105,6 @@ verified_at: ab012718cbc171bc2c62581ff5ac2ea9362e81e8
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | Andy 选了云端 Serena；写代码不等账号，开声音要等阿里云的钥匙 | 2027-01-14 |
+| 1 | 没做 | 做了一半：服务器记账和每月 1 美元的上限：`test/integration/device-speech.test.ts`「[ADR-0439-D1] 云端声音每月有上限」。12 月 31 日 14:06 在生产上问，中转答“没有打开 qwen 这一家”，所以多久出第一声还没量到（运维 cloud-voice-probe）；手机上换声音写好了，量到够快才放进包里 | 2027-01-14 |
 | 2 | 已做 | `test/integration/replayed-call.test.ts`「[ADR-0439-D2] hangs up at once when told to leave, however slow the main conversation is, and says nothing」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0439-D2] 反向：你又开口了，或者判断说的是前一句，都不挂」；考题 `scripts/evals/sent-away-live.eval.ts`；从说完到挂断的时间记在每通电话的 `hungUpAfterMs`，真机上的中位数还没有 | 2027-01-14 |
-| 3 | 没做 | 和声音同一个 iPhone 包 | 2027-01-14 |
+| 3 | 已做 | `clients/apple/App/UITests/VoiceCallTests.swift`「testCuttingInSaysSoOnlyUnderWordsThatStopThere」：接着往下说的那句下面没有字，真停在半句的那句下面有 | 2027-01-14 |

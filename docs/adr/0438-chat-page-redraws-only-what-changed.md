@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-31"
-covers: "clients/apple/Sources/HimawariChat/ChatView.swift, clients/apple/Sources/HimawariChat/ChatTranscript.swift, clients/apple/Sources/HimawariChat/ChatStore.swift, clients/apple/Sources/HimawariChat/TranscriptCollection.swift"
+covers: "clients/apple/Sources/HimawariChat/ChatView.swift, clients/apple/Sources/HimawariChat/ChatPagePart.swift, clients/apple/Sources/HimawariChat/ChatTranscript.swift, clients/apple/Sources/HimawariChat/ChatStore.swift, clients/apple/Sources/HimawariChat/TranscriptCollection.swift"
 verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 ---
 
@@ -73,11 +73,11 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 第二个 PR：把 `ChatView` 里读聊天数据的部分拆成各自的小块，外壳不再读。体验审核线程做 | 2027-01-14 |
+| 1 | 已做 | 合并后的滑动测速拦：外壳重算时各块 0 次、来新内容时外壳 0 次，`test/tooling/iphone-suite.test.mjs`「滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）」 | |
 | 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「nothingAboutAnotherChatWakesTheOneBeingRead」；`clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「whatTheChatShowsStillWakesIt」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「theSameRowsHaveNoDifference」；`clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「onlyWhatIsBelowTheRowsNearTheScreenWaits」 | |
 | 4 | 没做 | 两个 PR 合并前各比一次手机和 Mac 的截图。体验审核线程做 | 2027-01-14 |
-| 5 | 没做 | “别的对话有更新”那条上限已打开（`scripts/ci/iphone-suite.mjs` 的 `feed-other`）；多一步、进度、后台任务的随第二个 PR 打开。体验审核线程做 | 2027-01-14 |
+| 5 | 已做 | 上限写在 `scripts/ci/iphone-suite.mjs`，`test/tooling/iphone-suite.test.mjs`「滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）」 | |
 | 6 | 没做 | 第二个 PR 随包装满一天后，读真机记录里带整页重算记号的晚帧。体验审核线程做 | 2027-01-14 |
 
 <a id="expected"></a>

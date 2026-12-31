@@ -1072,8 +1072,10 @@ export async function createProductionHttpComposition(
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
     ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
-  const speech = createProductionSpeech(configuration, (ref, version) =>
-    secretSources.provider.resolve(ref, version),
+  const speech = createProductionSpeech(
+    configuration,
+    (ref, version) => secretSources.provider.resolve(ref, version),
+    { store: repository.speechAllowance(), clock: { now: clock } },
   );
   const payloadKey = soleSecret(configuration, "payload-encryption");
   const payloadProtector = new EnvelopePayloadProtector({
@@ -2661,6 +2663,7 @@ export async function createProductionHttpComposition(
             voice: {
               open: (request) => voice.calls.open(request),
               show: (from, picture) => voice.calls.show(from, picture),
+              read: (from, takenAtMs, words) => voice.calls.read(from, takenAtMs, words),
               close: () => voice.calls.close(),
             },
           }

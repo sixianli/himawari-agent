@@ -49,19 +49,20 @@ export class AnswerInHand {
     return this.#output;
   }
 
-  cut(): CutAnswer | null {
+  cut(leaves: "words" | "nothing" | "unfinished" = "words"): CutAnswer | null {
     if (this.#ended) return null;
     this.#ended = true;
     const written = structuredClone(this.#latest ?? this.#unanswered());
     this.#hangUp.abort();
+    const reason = leaves === "unfinished" ? "length" : "stop";
     const message: AssistantMessage = {
       ...written,
-      content: written.content.filter(({ type }) => type === "text"),
-      stopReason: "stop",
+      content: leaves === "words" ? written.content.filter(({ type }) => type === "text") : [],
+      stopReason: reason,
     };
     return {
       draft: draftOf(written),
-      letGo: () => this.#output.push({ type: "done", reason: "stop", message }),
+      letGo: () => this.#output.push({ type: "done", reason, message }),
     };
   }
 }

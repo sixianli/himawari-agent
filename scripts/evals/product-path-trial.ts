@@ -46,6 +46,7 @@ import {
 } from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
 import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
+import { sayWhenReady } from "./say-when-ready.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const MESSAGES_ENDPOINT = "/v1/messages";
@@ -590,21 +591,20 @@ export async function openProductPathBench(build: {
         return wanted.length > 0;
       };
       let sentAt = Date.now();
+      const stopped = () =>
+        input.stopWhen?.({
+          interjections,
+          modelCalls,
+          databasePath: installation.databasePath,
+          sentAt,
+        }) ?? false;
       const settleTurn = async (readyWhen?: () => boolean) => {
         const settled = await settle(
           installation.databasePath,
           Math.min(settleMs, Math.max(0, (input.endsAt ?? Number.POSITIVE_INFINITY) - Date.now())),
           answerApprovals,
           attending !== null,
-          () =>
-            readyWhen?.() ||
-            input.stopWhen?.({
-              interjections,
-              modelCalls,
-              databasePath: installation.databasePath,
-              sentAt,
-            }) ||
-            false,
+          () => readyWhen?.() || stopped(),
           input.stillWaiting,
           () => input.disturb?.(installation) ?? Promise.resolve(),
         );
@@ -629,12 +629,14 @@ export async function openProductPathBench(build: {
       for (const turn of input.turns) {
         const { afterOpened, afterToolCalls, afterSeconds, readyWhen } = turn;
         if (readyWhen) {
-          if ((await settleTurn(readyWhen)) === "timeout") break;
-          sentAt = Date.now();
-          interjections.push({ say: turn.say, sentAt });
-          await device.send(main, turn.say);
-          turnsSent += 1;
-          continue;
+          const send = async (say: string) => {
+            sentAt = Date.now();
+            interjections.push({ say, sentAt });
+            await device.send(main, say);
+            turnsSent += 1;
+          };
+          if (await sayWhenReady(turn, { settle: settleTurn, stopped, send })) continue;
+          break;
         }
         if (afterSeconds !== undefined) {
           const wait = Math.max(0, sentAt + afterSeconds * 1_000 - Date.now());

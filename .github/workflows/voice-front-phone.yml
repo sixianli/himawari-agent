@@ -34,7 +34,7 @@ jobs:
   phone:
     name: voice-front/phone
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.what == 'words') || github.event.label.name == 'voice-front-phone' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -129,7 +129,7 @@ jobs:
     name: voice-front/owner
     needs: sounds
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'owner' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -150,7 +150,7 @@ jobs:
   voice:
     name: voice-front/voice
     if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || inputs.what == 'voice') }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -181,7 +181,7 @@ jobs:
   voice-iphone:
     name: voice-front/voice-iphone
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'voice' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -191,7 +191,7 @@ jobs:
       - name: 同一份测试在 iPhone 模拟器上念一遍
         working-directory: clients/apple
         run: |
-          udid="$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
+          udid="$(scripts/newest-iphone.sh)"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b | tail -1
           xcodebuild test -scheme HimawariKit-Package -destination "platform=iOS Simulator,id=$udid" \
@@ -202,7 +202,7 @@ jobs:
     name: voice-front/sureness
     needs: sounds
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'sureness' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

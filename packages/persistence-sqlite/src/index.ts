@@ -8,6 +8,7 @@ export { retiredNamesInUse } from "./schema-shape.js";
 export * from "./durable-adapters.js";
 export * from "./initialize-product-identity.js";
 export * from "./migration-engine.js";
+export { payloadOf } from "./payload-row.js";
 export * from "./product-state-repository.js";
 export * from "./schema-catalog.js";
 export * from "./sqlite-authority-transfer.js";

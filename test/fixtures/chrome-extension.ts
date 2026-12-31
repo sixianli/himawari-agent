@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -35,8 +36,11 @@ export async function assembleChromeExtension(into: string): Promise<string> {
   return chromeExtensionId(manifest);
 }
 
-const HOST_PROGRAM = `import { request } from "node:http";
-const tokenUrl = process.argv[2];
+const HOST_PROGRAM = `import { appendFileSync } from "node:fs";
+import { request } from "node:http";
+const [, , tokenUrl, steps] = process.argv;
+const step = (name) => appendFileSync(steps, name + " " + Math.floor(Date.now() / 1000) + "\\n");
+step("host-program");
 let buffer = Buffer.alloc(0);
 process.stdin.on("data", (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
@@ -44,11 +48,13 @@ process.stdin.on("data", (chunk) => {
   const size = buffer.readUInt32LE(0);
   if (buffer.length < 4 + size) return;
   process.stdin.pause();
+  step("host-asked");
   request(tokenUrl, { method: "POST" }, (response) => {
     let body = "";
     response.setEncoding("utf8");
     response.on("data", (part) => { body += part; });
     response.on("end", () => {
+      step("host-answered-" + response.statusCode);
       const answer = Buffer.from(body, "utf8");
       const header = Buffer.alloc(4);
       header.writeUInt32LE(answer.length, 0);
@@ -63,6 +69,7 @@ export interface MacChrome {
   readonly extensionId: string;
   readonly worker: Worker;
   readonly hostCalls: () => number;
+  steps(): Promise<string>;
   tabs(): Promise<readonly { url: string; grouped: boolean }[]>;
   close(): Promise<void>;
 }
@@ -75,6 +82,10 @@ export async function launchMacChrome(options: {
   const root = await mkdtemp(path.join(tmpdir(), "himawari-mac-chrome-"));
   const extension = path.join(root, "extension");
   const profile = path.join(root, "profile");
+  const steps = path.join(root, "steps.log");
+  const launchedAt = Math.floor(Date.now() / 1000);
+  const step = (name: string) =>
+    appendFileSync(steps, `${name} ${Math.floor(Date.now() / 1000)}\n`);
   const extensionId = await assembleChromeExtension(extension);
   let calls = 0;
   const tokens: Server = createServer((request, response) => {
@@ -99,7 +110,10 @@ export async function launchMacChrome(options: {
   const program = path.join(root, "host.mjs");
   await writeFile(program, HOST_PROGRAM);
   const launcher = path.join(root, "host.sh");
-  await writeFile(launcher, `#!/bin/sh\nexec "${process.execPath}" "${program}" "${tokenUrl}"\n`);
+  await writeFile(
+    launcher,
+    `#!/bin/sh\necho "host-shell $(date +%s)" >> "${steps}"\nexec "${process.execPath}" "${program}" "${tokenUrl}" "${steps}"\n`,
+  );
   await chmod(launcher, 0o755);
   await mkdir(path.join(profile, "NativeMessagingHosts"), { recursive: true });
   await writeFile(
@@ -125,17 +139,28 @@ export async function launchMacChrome(options: {
       `--proxy-server=${options.pageProxy}`,
     ],
   });
+  step("chrome-open");
   const worker =
     context.serviceWorkers().find((entry) => entry.url().includes(extensionId)) ??
     (await context.waitForEvent("serviceworker", {
       predicate: (entry) => entry.url().includes(extensionId),
       timeout: 30_000,
     }));
+  step("extension-running");
   return {
     context,
     extensionId,
     worker,
     hostCalls: () => calls,
+    steps: async () =>
+      (await readFile(steps, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => {
+          const [name, at] = line.split(" ");
+          return `${name}+${Number(at) - launchedAt}s`;
+        })
+        .join(" "),
     tabs: () =>
       worker.evaluate(async () => {
         const api = (

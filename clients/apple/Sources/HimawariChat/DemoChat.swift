@@ -355,12 +355,13 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func answered() -> DemoChatState {
+    public static func answered(stoppedReading: Bool = false) -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(
             messages: [
                 message("m1", 1, role: "owner", at: start),
-                message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13)),
+                message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+                    .merging(stoppedReading ? ["call": ["callId": "call-1", "cut": true, "lastWordsRef": "call-stopped:1"] as [String: Any]] : [:]) { $1 },
             ],
             runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": question, "text:m2": answer]

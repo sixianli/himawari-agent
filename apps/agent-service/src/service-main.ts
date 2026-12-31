@@ -4879,6 +4879,15 @@ export async function startTenantRuntime(
             event: "model.call_written_in_thought",
             runId: request.runId,
           }),
+        onWentRoundInCircles: (request, { characters, again }) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.went_round_in_circles",
+            runId: request.runId,
+            modelRef: request.modelRef,
+            characters,
+            again,
+          }),
         onModelStreamResent: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

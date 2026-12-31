@@ -70,6 +70,15 @@ export const requiredContexts = [
     workflow: "deploy-rehearsal.yml",
     entryJob: "deploy-rehearsal/scope",
   },
+  {
+    name: "picture-words/read",
+    kind: "check",
+    passOnSkipped: false,
+    optional: true,
+    queueOnly: true,
+    workflow: "picture-words.yml",
+    entryJob: "picture-words/read",
+  },
 ];
 export const undecidedLimit = 3;
 export const regenerationLimit = 3;

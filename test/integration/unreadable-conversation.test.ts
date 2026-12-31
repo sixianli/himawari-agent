@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionAppTools } from "../../apps/agent-service/src/production-app-tools.ts";
+import { longThought } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { openRestartableService } from "../fixtures/restartable-service.ts";
 
 const TEST_MS = 60_000;
@@ -205,7 +206,7 @@ describe("[ADR-0405] a conversation that cannot be used steps back one round", (
   it(
     "rebuilds from the newest words within the limit when no round can be read, and says where the rest is",
     async () => {
-      const long = (name: string) => `${name}${"很长的一段话".repeat(2_000)}`;
+      const long = (name: string) => `${name}${longThought(1_500)}`;
       const { service, say, sent } = await open([long("一号答"), "二号答", "三号答", "四号答"]);
       const first = await say(long("一号问"));
       const second = await say("二号问");

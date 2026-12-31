@@ -4,9 +4,9 @@ const BUILD_PLATFORM_KEYS = Object.freeze({
   "linux-arm64": "linux-arm64",
 });
 
-const LINUX_RUNNER = /^ubuntu-/u;
+const MAC_RUNNER = /^(?:macos|xcode)-/u;
 
-export const isMacRunner = (label) => !LINUX_RUNNER.test(label);
+export const isMacRunner = (label) => MAC_RUNNER.test(label);
 
 export const hostOs = () => process.platform;
 
