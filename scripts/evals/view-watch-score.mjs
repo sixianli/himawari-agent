@@ -26,20 +26,15 @@ export function scoreClip(item, looks, minConfidence) {
   };
 }
 
-export const LOOKS_AWAY_SECONDS = 2;
-
 export async function callsIn(item, looks, minConfidence, confirm) {
   const asked = [];
-  let freeAt = 0;
   for (const { second, waitMs, watched } of looks) {
-    if (watched === null || watched < minConfidence || second < freeAt) continue;
-    const { words, waitMs: confirmMs } = await confirm(second);
-    const at = second + (waitMs + confirmMs) / 1000;
-    asked.push({ second, at, confirmMs, words });
-    if (words !== null) break;
-    freeAt = at + LOOKS_AWAY_SECONDS;
+    if (watched === null || watched < minConfidence) continue;
+    const { words, waitMs: confirmMs, looked } = await confirm(second);
+    asked.push({ second, at: second + (waitMs + confirmMs) / 1000, confirmMs, words, looked });
   }
-  const call = asked.find(({ words }) => words !== null) ?? null;
+  const call =
+    asked.filter(({ words }) => words !== null).toSorted((a, b) => a.at - b.at)[0] ?? null;
   const { mistake } = item;
   const real = call !== null && mistake !== undefined && call.second > mistake.earliest;
   return {

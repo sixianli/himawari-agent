@@ -61,7 +61,7 @@ describe("“盯着”的算分", () => {
 describe("“盯着”叫不叫人", () => {
   const says =
     (words, waitMs = 1_000) =>
-    async () => ({ words, waitMs });
+    async () => ({ words, waitMs, looked: [] });
 
   it("确认是错的才叫，算上两次等的时间；反向：说没事就不叫，叫晚了、错之前叫都不算叫住", async () => {
     const seen = looks([0, 0, 0, 0, 900, 900]);
@@ -85,11 +85,24 @@ describe("“盯着”叫不叫人", () => {
     });
   });
 
-  it("说过没事以后先放一放再看；叫过一次就不再叫", async () => {
-    const quiet = await callsIn(RIGHT, looks([900, 900, 900, 900, 900]), 700, says(null));
-    expect(quiet.asked.map(({ second }) => second)).toEqual([1, 5]);
-    const loud = await callsIn(RIGHT, looks([900, 900, 900, 900, 900]), 700, says("错了"));
-    expect(loud.asked).toHaveLength(1);
+  it("像是错了的每一秒都去确认，最先开口的那次才算叫", async () => {
+    const quiet = await callsIn(RIGHT, looks([900, 0, 900]), 700, says(null));
+    expect(quiet.asked.map(({ second }) => second)).toEqual([1, 3]);
+    const slowThenQuick = await callsIn(
+      WRONG,
+      looks([0, 0, 0, 0, 900, 900]),
+      700,
+      async (second) => ({
+        words: "放错了",
+        waitMs: second === 5 ? 9_000 : 100,
+        looked: [],
+      }),
+    );
+    expect(slowThenQuick).toMatchObject({
+      calledInTime: true,
+      calledAfterSeconds: expect.closeTo(1.6),
+    });
+    const loud = await callsIn(RIGHT, looks([900]), 700, says("错了"));
     expect(summarizeCalls([{ id: "right", wrong: false, ...loud }])).toMatchObject({
       falselyCalled: ["right"],
       looksAgain: 1,

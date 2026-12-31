@@ -76,6 +76,7 @@ export interface PicturesToLookAgain {
   readonly justNow: readonly LivePicture[];
 }
 
+const LOOKS_THAT_MUST_AGREE = 2;
 const NOTHING_WRONG = /^[\s“"「]*没事[\s”"」。.！!]*$/u;
 
 export async function wordsForWhatWentWrong(
@@ -84,13 +85,16 @@ export async function wordsForWhatWentWrong(
   { earlier, justNow }: PicturesToLookAgain,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const { text, cut } = await mainModel.look(
-    {
-      lead: JSON.stringify({ ...told, earlier: earlier.length }),
-      pictures: [...earlier, ...justNow],
-      tail: VIEW_WATCH_CONFIRM_ASKED.text,
-    },
-    signal,
+  if (earlier.length === 0) return null;
+  const lookedAt = {
+    lead: JSON.stringify({ ...told, earlier: earlier.length }),
+    pictures: [...earlier, ...justNow],
+    tail: VIEW_WATCH_CONFIRM_ASKED.text,
+  };
+  const looks = await Promise.all(
+    Array.from({ length: LOOKS_THAT_MUST_AGREE }, () => mainModel.look(lookedAt, signal)),
   );
-  return cut || NOTHING_WRONG.test(text) ? null : text;
+  return looks.some(({ text, cut }) => cut || NOTHING_WRONG.test(text))
+    ? null
+    : (looks[0]?.text ?? null);
 }

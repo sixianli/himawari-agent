@@ -35,13 +35,13 @@ export function summarize(clips: readonly ClipScore[]): {
   readonly errors: number;
 };
 export function clipPassed(clip: ClipScore): boolean;
-export const LOOKS_AWAY_SECONDS: number;
 export interface ClipCalls {
   readonly asked: readonly {
     readonly second: number;
     readonly at: number;
     readonly confirmMs: number;
     readonly words: string | null;
+    readonly looked: readonly string[];
   }[];
   readonly calledInTime: boolean;
   readonly calledAfterSeconds: number | null;
@@ -51,7 +51,13 @@ export function callsIn(
   item: Parameters<typeof scoreClip>[0],
   looks: Parameters<typeof scoreClip>[1],
   minConfidence: number,
-  confirm: (second: number) => Promise<{ readonly words: string | null; readonly waitMs: number }>,
+  confirm: (
+    second: number,
+  ) => Promise<{
+    readonly words: string | null;
+    readonly waitMs: number;
+    readonly looked: readonly string[];
+  }>,
 ): Promise<ClipCalls>;
 export function summarizeCalls(
   clips: readonly (ClipCalls & { readonly id: string; readonly wrong: boolean })[],

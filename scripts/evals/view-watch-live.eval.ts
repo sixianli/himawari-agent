@@ -194,8 +194,15 @@ describe("view watch live eval", () => {
     for (const [index, item] of chosen.entries()) {
       const confirm = async (second: number) => {
         const askedAt = performance.now();
+        const looked: string[] = [];
         const words = await wordsForWhatWentWrong(
-          looksAgain,
+          {
+            look: async (request, signal) => {
+              const seen = await looksAgain.look(request, signal);
+              looked.push(seen.text);
+              return seen;
+            },
+          },
           item.watch,
           {
             earlier: (shown.get(item.id) ?? [])
@@ -208,7 +215,7 @@ describe("view watch live eval", () => {
           confirmErrors.push(`${item.id}@${second} ${error.message}`);
           return null;
         });
-        return { words, waitMs: Math.round(performance.now() - askedAt) };
+        return { words, waitMs: Math.round(performance.now() - askedAt), looked };
       };
       const { looks: seen, wrong } = outcomes[index] as (typeof outcomes)[number];
       const called = await callsIn(item, seen, tested.settings.minConfidence, confirm);
