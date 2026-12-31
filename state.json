@@ -443,7 +443,8 @@
     "52870777771",
     "52872505450",
     "52875233318",
-    "52881889136"
+    "52881889136",
+    "52883185008"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
@@ -486,8 +487,31 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52883185008",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+            "state": "failed",
+            "seconds": 128.014
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+            "state": "failed",
+            "seconds": 147.746
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
