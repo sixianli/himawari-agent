@@ -153,6 +153,7 @@ import {
   TOOL_SEARCH_NONE,
   TOOL_SEARCH_QUERY,
   TOOL_TALK_ONLY_RUN,
+  WENT_ROUND_IN_CIRCLES,
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { answeredWithin } from "./answered-within.js";
@@ -262,6 +263,7 @@ import {
 import { type ModelRoute, quickerRoute } from "./quicker-route.js";
 import { quotedToolResults } from "./quoted-tool-results.js";
 import { fitRebuiltHistory } from "./rebuilt-history.js";
+import { FIRST_LOOK, RepeatingOutput, SECOND_LOOK } from "./repeating-output.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
   type RuntimeEnvironmentSending,
@@ -541,6 +543,10 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly calls?: RunInCallPort;
   readonly asksAhead?: AsksAhead;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onWentRoundInCircles?: (
+    request: RuntimeRequest,
+    dropped: { readonly timestamp: unknown; readonly characters: number; readonly again: boolean },
+  ) => void;
   readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
     request: RuntimeRequest,
@@ -864,6 +870,7 @@ const TOOL_PATH_CLOSED_MESSAGE_TYPE = "himawari.tool-path.closed";
 const GO_ON_MESSAGE_TYPE = "himawari.run.go-on";
 const THINKING_STOPPED_MESSAGE_TYPE = "himawari.thinking.stopped";
 const CALL_WRITTEN_IN_THOUGHT_MESSAGE_TYPE = "himawari.call.written-in-thought";
+const WENT_ROUND_IN_CIRCLES_MESSAGE_TYPE = "himawari.went-round-in-circles";
 const THINKS_AS_LONG_AS_ASKED: ReadonlySet<string | undefined> = new Set(["high", "xhigh", "max"]);
 
 interface RunRound {
@@ -908,6 +915,15 @@ function callWrittenInThoughtMessage({ thought }: InterruptedDraft): SteeredMess
   return {
     customType: CALL_WRITTEN_IN_THOUGHT_MESSAGE_TYPE,
     content: callWrittenInThoughtNote(thought),
+    display: false,
+    details: {},
+  };
+}
+
+function wentRoundInCirclesMessage(): SteeredMessage {
+  return {
+    customType: WENT_ROUND_IN_CIRCLES_MESSAGE_TYPE,
+    content: WENT_ROUND_IN_CIRCLES.text,
     display: false,
     details: {},
   };
@@ -2743,6 +2759,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const roundStartedAt = performance.now();
     let pace: ThinkingPace | undefined;
     let callWrittenInThought: (() => void) | undefined;
+    let wentRoundInCircles: ((message: AssistantMessage) => void) | undefined;
+    let askedAfterCircles = false;
+    let gaveUpInCircles = false;
+    const repeating = new RepeatingOutput();
     const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
     this.#shownAnswers.set(request.runId, shown);
     const opening = new OpeningWords(this.#dependencies.openingWords, request, shown);
@@ -3557,10 +3577,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           : undefined;
       const callLimits = inTime?.inCalls?.limits ?? CALL_LIMITS;
       const limits = spokenInCall ? callLimits : (inTime?.limits ?? THINKING_LIMITS);
-      const goOnWithoutThinking = (note: (draft: InterruptedDraft) => SteeredMessage): boolean => {
+      const goOnWithoutThinking = (
+        note: (draft: InterruptedDraft) => SteeredMessage,
+        leaves: "words" | "nothing" = "words",
+      ): boolean => {
         const active = this.#activeSessions.get(request.runId);
         if (!active || compacting || suspended || unknownTool) return false;
-        const cut = answerInHand?.cut();
+        const cut = answerInHand?.cut(leaves);
         if (!cut) return false;
         answerNow = steer(active, note(cut.draft));
         cut.letGo();
@@ -3572,6 +3595,21 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       callWrittenInThought = () => {
         if (askedWithoutThinking || !goOnWithoutThinking(callWrittenInThoughtMessage)) return;
         this.#dependencies.onCallWrittenInThought?.(request);
+      };
+      wentRoundInCircles = ({ content, timestamp }) => {
+        const again = askedAfterCircles;
+        if (again) {
+          const cut = answerInHand?.cut("unfinished");
+          if (!cut) return;
+          gaveUpInCircles = true;
+          cut.letGo();
+        } else if (!goOnWithoutThinking(wentRoundInCirclesMessage, "nothing")) return;
+        askedAfterCircles = true;
+        const characters = content.reduce(
+          (sum, part) => sum + (part.type === "text" ? part.text.length : 0),
+          0,
+        );
+        this.#dependencies.onWentRoundInCircles?.(request, { timestamp, characters, again });
       };
       const tellThought = inTime?.tellThought;
       if (inTime)
@@ -4283,6 +4321,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           } catch {}
         }
 
+        if (
+          event.type === "message_update" &&
+          event.message.role === "assistant" &&
+          event.assistantMessageEvent &&
+          repeating.heard(
+            event.message,
+            event.assistantMessageEvent,
+            askedAfterCircles ? SECOND_LOOK : FIRST_LOOK,
+          )
+        )
+          wentRoundInCircles?.(event.message);
+
         if (event.type === "message_update" || event.type === "message_end")
           this.#reportToolCallProgress(request, event, shownToolProgress, (shown) => {
             shownToolProgress = shown;
@@ -4415,7 +4465,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             runtimeFailure(
               request,
               this.now(),
-              finalAssistant.stopReason === "length" &&
+              !gaveUpInCircles &&
+                finalAssistant.stopReason === "length" &&
                 (finalAssistant.usage?.output ?? MIN_CONTEXT_ANSWER_TOKENS) <
                   MIN_CONTEXT_ANSWER_TOKENS
                 ? PI_CONTEXT_WINDOW_EXHAUSTED

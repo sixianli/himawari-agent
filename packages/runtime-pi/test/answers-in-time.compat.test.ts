@@ -10,12 +10,16 @@ import type {
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import { expect, it } from "vitest";
 import { type AnswersInTime, PiAgentRuntimeAdapter } from "../src/index.js";
-import { createScriptedModelFixture, type ScriptedReply } from "./faux-model-fixture.js";
+import {
+  createScriptedModelFixture,
+  longThought,
+  type ScriptedReply,
+} from "./faux-model-fixture.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 const NOW = "2026-12-29T07:43:00.000Z";
-const LONG = "先想好关卡、障碍和计分。".repeat(400);
+const LONG = longThought(400);
 const OTHER = "pi-local-test-fast";
 const LIMITS = {
   otherRouteAfterMs: 150,
@@ -116,6 +120,7 @@ async function asked(
   const asking: unknown[] = [];
   let stopped = 0;
   let callsInThought = 0;
+  const circles: boolean[] = [];
   const tools = new Tools(options.offered ?? []);
   const adapter = new PiAgentRuntimeAdapter({
     timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -125,6 +130,7 @@ async function asked(
     onCallWrittenInThought: () => {
       callsInThought += 1;
     },
+    onWentRoundInCircles: (_request, { again }) => circles.push(again),
     models: {
       resolve: async (ref) => {
         resolved.push(ref);
@@ -188,6 +194,7 @@ async function asked(
     stopped: () => stopped,
     callsInThought: () => callsInThought,
     ran: tools.ran,
+    circles,
   };
 }
 
@@ -345,8 +352,8 @@ it.each([
 it("[I-261230-8phl] does not go round in circles when the next request writes a call in its thought too", async () => {
   const round = await asked(
     [
-      { thinking: LOST_IN_THOUGHT, text: "没查到" },
-      { thinking: LOST_IN_THOUGHT, text: "还没查，我现在查不了" },
+      { thinking: `${PLAN}${WRITTEN_CALL}`, text: "没查到" },
+      { thinking: `${PLAN}${WRITTEN_CALL}`, text: "还没查，我现在查不了" },
     ],
     { thinkingLevel: "low", answersInTime: { applies: async () => false } },
   );
@@ -361,4 +368,51 @@ it("[I-261230-8phl] REVERSE: leaves a thought alone that only talks about callin
   expect(round.answer).toBe("answer:不用查");
   expect(round.observed).toHaveLength(1);
   expect(round.callsInThought()).toBe(0);
+});
+
+const EMPTY_WORDS = ["Now", "Tool", "Go", "Emit", "Stop"];
+const CIRCLES = `Need to call the tool now.\n${Array.from(
+  { length: 1_500 },
+  (_, at) => `${EMPTY_WORDS[at % EMPTY_WORDS.length]}. ${at}\n\n...\n\n`,
+).join("")}`;
+
+it("[I-261231-h6ak] stops an answer that goes round in circles, drops it whole and asks once more", async () => {
+  const round = await asked(
+    [
+      { text: CIRCLES },
+      { tools: [{ name: "web_search", id: "call-1", arguments: { query: "今日要闻" } }] },
+      { text: "两国重启谈判" },
+    ],
+    { offered: [SEARCH] },
+  );
+  expect(round.answer).toBe("answer:两国重启谈判");
+  expect(round.ran).toEqual(["web.search"]);
+  expect(round.circles).toEqual([false]);
+  expect(sent(round.observed[1])).toContain("一直在重复同样的字");
+  for (const request of round.observed.slice(1)) expect(sent(request)).not.toContain("Emit.");
+  expect(JSON.stringify(round.projection.histories)).not.toContain("Emit.");
+});
+
+it("[I-261231-h6ak] ends the round without an answer when it goes round in circles again", async () => {
+  const round = await asked([{ text: CIRCLES }, { text: CIRCLES }, { text: "不该再问" }]);
+  expect(round.circles).toEqual([false, true]);
+  expect(round.observed).toHaveLength(2);
+  expect(round.answer).toMatchObject({
+    type: "runtime.failed",
+    errorCode: "PI_FINAL_ANSWER_INCOMPLETE",
+  });
+  expect(JSON.stringify(round.projection.histories)).not.toContain("Emit.");
+});
+
+it("[I-261231-h6ak] REVERSE: lets a long list and a long table finish", async () => {
+  const places = ["东京", "大阪", "京都", "名古屋", "札幌", "福冈", "神户"];
+  const text = Array.from({ length: 300 }, (_, at) =>
+    at < 150
+      ? `${at + 1}. ${places[(at * at) % 7]}到${places[(at * 5 + 3) % 7]}，第 ${(at * 37) % 97} 班车`
+      : `| ${at} | ${(at * 37) % 991} | ${places[(at * at) % 7]} |`,
+  ).join("\n");
+  const round = await asked([{ text }]);
+  expect(round.answer).toBe(`answer:${text}`);
+  expect(round.circles).toEqual([]);
+  expect(round.observed).toHaveLength(1);
 });
