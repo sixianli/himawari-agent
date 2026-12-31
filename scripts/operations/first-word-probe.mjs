@@ -6,7 +6,7 @@ const [configPath, secretDirectory, databasePath, datasetPath, candidatesPath] =
   process.argv.slice(2);
 const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
-const MOST_USD_TO_READ = 0.03;
+const MOST_USD_TO_READ = 0.04;
 const SYSTEM = "你在和用户通电话。用一两句口语回答。";
 
 const say = (name, fields) => console.log(`OPS_MODEL ${name} ${JSON.stringify(fields)}`);
