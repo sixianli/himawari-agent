@@ -76,7 +76,7 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 | 1 | 已做 | 合并后的滑动测速拦：外壳重算时各块 0 次、来新内容时外壳 0 次，`test/tooling/iphone-suite.test.mjs`「滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）」 | |
 | 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「nothingAboutAnotherChatWakesTheOneBeingRead」；`clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「whatTheChatShowsStillWakesIt」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「theSameRowsHaveNoDifference」；`clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「onlyWhatIsBelowTheRowsNearTheScreenWaits」 | |
-| 4 | 没做 | 两个 PR 合并前各比一次手机和 Mac 的截图。体验审核线程做 | 2027-01-14 |
+| 4 | 已做 | 手机和 Mac 的截图合并前逐张比过，Mac 是[运行 52928004834](https://github.com/sixianli/himawari-agent/actions/runs/52928004834)，手机是[运行 52935032524](https://github.com/sixianli/himawari-agent/actions/runs/52935032524)；截图等静止的头像画完再拍，`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「drawingStopsOnlyAfterTheStillFrameIsOnScreen」 | |
 | 5 | 已做 | 上限写在 `scripts/ci/iphone-suite.mjs`，`test/tooling/iphone-suite.test.mjs`「滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）」 | |
 | 6 | 没做 | 拆块和对话概要都进包、用满一天后，读真机记录里带整页重算（chat-view）和各块重算（chat-part）记号的晚帧。体验审核线程做 | 2027-01-14 |
 
