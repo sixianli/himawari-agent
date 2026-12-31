@@ -8,7 +8,9 @@
   "flaky": [],
   "incidents": [],
   "reverts": [],
-  "settledRuns": [],
+  "settledRuns": [
+    "52906353920"
+  ],
   "current": {
     "base": null,
     "head": "5a78b854919cc45f2b33c7996a3b8e18e9dc1545",
@@ -60,9 +62,9 @@
         "units": [
           "build"
         ],
-        "state": "running",
-        "run": "52906353920",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       },
       {
