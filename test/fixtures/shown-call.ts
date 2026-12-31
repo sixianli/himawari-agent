@@ -82,7 +82,7 @@ export interface ShownQuestion {
   readonly asked: string;
   readonly picture: Buffer;
   readonly tools: readonly RuntimeToolDescriptor[];
-  readonly elsewhere: string;
+  readonly elsewhere: (tool: string, given: RuntimeToolInvocation["arguments"]) => string;
 }
 
 export interface ShownAnswer {
@@ -103,8 +103,9 @@ export async function answerWhileShown(
     ...options,
     tools: [viewLookDescriptor(), viewCloseDescriptor(), ...tools],
     returns: ({ capabilityRef, arguments: given }) => {
-      did.push(`${names.get(capabilityRef) ?? capabilityRef} ${JSON.stringify(given)}`);
-      return elsewhere;
+      const tool = names.get(capabilityRef) ?? capabilityRef;
+      did.push(`${tool} ${JSON.stringify(given)}`);
+      return elsewhere(tool, given);
     },
   });
   const { phone } = call;

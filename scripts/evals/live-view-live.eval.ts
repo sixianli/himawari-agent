@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { TOOL_RESULT_REMINDER_SET } from "@himawari-agent/prompt-catalog";
 import {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,
@@ -18,13 +19,18 @@ import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
 import { SYSTEM_TEXT } from "../../test/fixtures/production-run-harness.ts";
 import { answerWhileShown, type ShownAnswer } from "../../test/fixtures/shown-call.ts";
 import { closeVoiceCallServers } from "../../test/fixtures/voice-call-server.ts";
-import { type RelayRefusal, startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import {
+  type RelayExchange,
+  type RelayRefusal,
+  startModelRelay,
+} from "../../test/integration/tool-use/relay.ts";
 import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget, type EvalPrice, unlessOverBudget } from "./eval-budget.mjs";
 import { API_KEY, evalModel, evalModelCost } from "./eval-model.ts";
 import {
   gateProblems,
   judgePrompt,
+  type LiveViewAsk,
   type LiveViewCase,
   type LiveViewOutcome,
   type LiveViewVerdict,
@@ -50,6 +56,18 @@ const ANSWER_MAX_TOKENS = 8_192;
 const EXAM_TIMEOUT_MS = 40 * 60_000;
 const DEEPSEEK_THINKING_LEVELS = ["low", "high", "max"];
 const NOT_IN_THIS_EXAM = "这个工具现在用不了。";
+const WRITTEN: Readonly<Record<string, (given: Readonly<Record<string, unknown>>) => object>> = {
+  memory_create: () => ({ saved: true, number: 21 }),
+  reminder_create: ({ due, repeat }) => ({
+    created: true,
+    reminderId: "reminder:exam",
+    due,
+    remindAt: due,
+    repeat,
+    note: TOOL_RESULT_REMINDER_SET.text,
+  }),
+};
+const JUDGE_TRIES = 2;
 const TOOLS = [...CALL_TOOLS, replySkipDescriptor(), endCallDescriptor()];
 
 interface CalibrationSample {
@@ -124,6 +142,19 @@ function heardOrDone({ kind }: LiveViewCase, { said, did }: ShownAnswer): string
   return kind === "note" ? `说：${said}\n写进工具：${did.join("\n") || "没有"}` : said;
 }
 
+function askOf(exchange: RelayExchange, questionAt: number): LiveViewAsk {
+  const { askedAt, sentAt, answeredAt, usage, shown } = exchange;
+  return {
+    askedMs: askedAt - questionAt,
+    heldMs: sentAt - askedAt,
+    firstTextMs: shown[0] ? shown[0].at - sentAt : null,
+    wholeMs: answeredAt - sentAt,
+    input: usage?.input ?? null,
+    cacheRead: usage?.cacheRead ?? null,
+    output: usage?.output ?? null,
+  };
+}
+
 async function inParallel<Item>(items: readonly Item[], work: (item: Item) => Promise<void>) {
   const queue = [...items];
   await Promise.all(
@@ -146,7 +177,7 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
       const judge = judgeModel(judgePrice);
       const judgeKey = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 
-      const grade = async (item: LiveViewCase, answer: string): Promise<LiveViewVerdict> => {
+      const gradeOnce = async (item: LiveViewCase, answer: string): Promise<LiveViewVerdict> => {
         const prompt = judgePrompt(item, answer, item.kind === "note" ? "acted" : "spoken");
         const admission = budget.admit({
           requestBytes: Buffer.byteLength(prompt),
@@ -163,9 +194,30 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
         admission.settle(message.stopReason === "error" ? {} : message.usage);
         if (message.stopReason === "error")
           throw new Error(`LIVE_VIEW_JUDGE_FAILED ${message.errorMessage ?? ""}`);
-        return parseVerdict(
-          message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
-        );
+        const text = message.content
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("");
+        try {
+          return parseVerdict(text);
+        } catch (error) {
+          const { stopReason, usage } = message;
+          throw new Error(
+            `${(error as Error).message} ${JSON.stringify({ stopReason, output: usage.output, text })}`,
+          );
+        }
+      };
+
+      const grade = async (item: LiveViewCase, answer: string): Promise<LiveViewVerdict> => {
+        for (let tries = 1; ; tries += 1) {
+          try {
+            return await gradeOnce(item, answer);
+          } catch (error) {
+            const { message } = error as Error;
+            if (tries === JUDGE_TRIES || !message.startsWith("LIVE_VIEW_JUDGE_NOT_JSON"))
+              throw error;
+            console.log(`${item.id} 判分没按格式回，再问一次：${message}`);
+          }
+        }
       };
 
       const caseById = new Map(cases.map((item) => [item.id, item]));
@@ -193,25 +245,33 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
         appendFileSync(path.join(OUTPUT_DIRECTORY, "outcomes.jsonl"), `${line}\n`);
         console.log(line);
       };
-      const relay = await startModelRelay({
-        upstream: UPSTREAM,
-        apiKey: API_KEY,
-        budget,
-        fetch: (url, init) => fetch(url, init),
-        refused: (refusal) => void refusals.push(refusal),
-      });
-      const model = examinedModel(relay.baseUrl);
+      const relayFor = async (heard: (exchange: RelayExchange) => void) => {
+        const relay = await startModelRelay({
+          upstream: UPSTREAM,
+          apiKey: API_KEY,
+          budget,
+          fetch: (url, init) => fetch(url, init),
+          answered: heard,
+          refused: (refusal) => void refusals.push(refusal),
+        });
+        return Object.assign(relay, { [Symbol.asyncDispose]: () => relay.close() });
+      };
 
-      const answered = async (item: LiveViewCase): Promise<ShownAnswer> => {
+      const answered = async (item: LiveViewCase, asks: LiveViewAsk[]): Promise<ShownAnswer> => {
+        const questionAt = Date.now();
+        await using relay = await relayFor((exchange) => asks.push(askOf(exchange, questionAt)));
         const answer = await answerWhileShown(
           {
             asked: item.asked,
             picture: readFileSync(path.join(FIXTURES, "photos", item.photo)),
             tools: TOOLS,
-            elsewhere: NOT_IN_THIS_EXAM,
+            elsewhere: (tool, given) => {
+              const written = WRITTEN[tool]?.(given as Readonly<Record<string, unknown>>);
+              return written ? JSON.stringify(written) : NOT_IN_THIS_EXAM;
+            },
           },
           {
-            model,
+            model: examinedModel(relay.baseUrl),
             storedTexts: Object.fromEntries(
               Object.keys(SYSTEM_TEXT).map((ref) => [ref, MAIN_THREAD_SYSTEM]),
             ),
@@ -227,29 +287,33 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
       const rounds = Array.from({ length: RUNS }, (_, run) =>
         chosen.map((item) => ({ item, run: run + 1 })),
       ).flat();
-      try {
-        const examine = async ({ item, run }: (typeof rounds)[number]) => {
-          const head = { id: item.id, kind: item.kind, run };
-          const started = performance.now();
-          const spent = () => Math.round(performance.now() - started);
-          let soFar = { ...head, answer: "", looks: 0, firstSaidMs: null as number | null, ms: 0 };
-          try {
-            const { looks, firstSaidMs, ...rest } = await answered(item);
-            const answer = heardOrDone(item, { looks, firstSaidMs, ...rest });
-            soFar = { ...head, answer, looks, firstSaidMs, ms: spent() };
-            keep({ ...soFar, verdict: await grade(item, answer), error: null });
-          } catch (error) {
-            unlessOverBudget(error as Error);
-            const { message } = error as Error;
-            keep({ ...soFar, ms: soFar.ms || spent(), verdict: null, error: message });
-          }
+      const examine = async ({ item, run }: (typeof rounds)[number]) => {
+        const head = { id: item.id, kind: item.kind, run };
+        const started = performance.now();
+        const asks: LiveViewAsk[] = [];
+        const spent = () => Math.round(performance.now() - started);
+        let soFar = {
+          ...head,
+          answer: "",
+          looks: 0,
+          firstSaidMs: null as number | null,
+          ms: 0,
+          asks,
         };
-        for (let at = 0; at < rounds.length; at += PARALLEL) {
-          await Promise.all(rounds.slice(at, at + PARALLEL).map(examine));
-          await closeVoiceCallServers();
+        try {
+          const { looks, firstSaidMs, ...rest } = await answered(item, asks);
+          const answer = heardOrDone(item, { looks, firstSaidMs, ...rest });
+          soFar = { ...head, answer, looks, firstSaidMs, ms: spent(), asks };
+          keep({ ...soFar, verdict: await grade(item, answer), error: null });
+        } catch (error) {
+          unlessOverBudget(error as Error);
+          const { message } = error as Error;
+          keep({ ...soFar, ms: soFar.ms || spent(), verdict: null, error: message });
         }
-      } finally {
-        await relay.close();
+      };
+      for (let at = 0; at < rounds.length; at += PARALLEL) {
+        await Promise.all(rounds.slice(at, at + PARALLEL).map(examine));
+        await closeVoiceCallServers();
       }
       outcomes.sort((left, right) => left.id.localeCompare(right.id) || left.run - right.run);
 

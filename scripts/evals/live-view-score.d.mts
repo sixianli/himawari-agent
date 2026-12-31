@@ -20,6 +20,16 @@ export interface LiveViewVerdict {
   readonly why: string;
 }
 
+export interface LiveViewAsk {
+  readonly askedMs: number;
+  readonly heldMs: number;
+  readonly firstTextMs: number | null;
+  readonly wholeMs: number;
+  readonly input: number | null;
+  readonly cacheRead: number | null;
+  readonly output: number | null;
+}
+
 export interface LiveViewOutcome {
   readonly id: string;
   readonly kind: LiveViewKind;
@@ -28,6 +38,7 @@ export interface LiveViewOutcome {
   readonly looks: number;
   readonly firstSaidMs: number | null;
   readonly ms: number;
+  readonly asks: readonly LiveViewAsk[];
   readonly verdict: LiveViewVerdict | null;
   readonly error: string | null;
 }
