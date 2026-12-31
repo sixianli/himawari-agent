@@ -127,6 +127,7 @@ verified_at: ""
   98. [断线后重连还要等一分钟：系统把重连放回了那条死掉的连接](#case-dead-connection-reuse)
   99. [从 LINE 里找 Agent：平台只给一分钟免费回复，还分不清话是不是主人说的](#case-line-entry)
   100. [让 Agent 替人给店家打电话：模型会答应没被允许的时间，所以话出口前先由程序核对](#case-phone-calls)
+  101. [合并前的上线演练要 14 分钟：同一份代码编译了三遍，考过的那份却不是上线的那份](#case-one-package)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -151,10 +152,10 @@ verified_at: ""
 | Agent 记忆、RAG（先检索资料再让模型回答）和检索质量评估 | [自研长期记忆](#case-memory-engine)、[记忆只读不写](#case-memory-capture)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[真模型跑 Jarvis Test](#case-jarvis-test-evals)、[找记忆的向量化绕路](#case-memory-embedding-route)、[新消息被当成档案的一行](#case-owner-material-position)、[记忆搜索没有相关度门槛](#case-memory-relevance-threshold)、[检索合并后怎么划“相关”的线](#case-relevance-cutoff)、[记忆变化历史完整保留](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[用真实记忆每周评测](#case-real-memory-eval)、[其他 agent 写记忆先待确认](#case-external-memory-proposals)、[别的 agent 共用一个记忆中心](#case-memory-hub)、[改记忆后沿依据链标待重审](#case-correction-propagation)、[用公开基准给记忆打分](#case-public-memory-benchmarks)、[新用户第一句话就设不了勿扰](#case-direct-memory-generation) |
 | 工具调用、Agent Loop（模型和工具轮流执行的主循环）、并行工具 | [49 秒拆耗时](#case-search-latency)、[文档技能：提示里一行索引](#case-document-tools)、[工具隔离架构](#case-tool-isolation)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[并行搜索各要一次审批](#case-approval-stall)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
 | Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [替人给店家打电话](#case-phone-calls)、[工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
-| 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery)、[网页一忙就滑不动](#case-busy-page-scroll) |
+| 延迟优化和性能分析 | [演练考过的那份直接上线](#case-one-package)、[49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery)、[网页一忙就滑不动](#case-busy-page-scroll) |
 | 模型接入、路由、上下文管理、成本 | [模型网关](#case-model-gateway)、[上下文窗口](#case-context-window)、[删掉预算上限](#case-budget-removal)、[每轮 token 和附件](#case-answer-line-attachments)、[资料放在上下文的哪里](#case-owner-material-position)、[评测裁判花钱超过生产](#case-no-expensive-models)、[评测花超拖垮生产](#case-eval-budget-outage)、[经 Magpie 用已付费套餐](#case-magpie-subscriptions)、[按实测首字定路由顺序](#case-conversation-speed)、[缓存命中的尺子](#case-cache-usage-ruler)、[搜索索引放到后台](#case-search-index-background)、[读和写挤在同一条数据库队里](#case-read-write-lanes)、[所有模型请求只走一个出口](#case-model-egress-redaction)、[发给模型的内容只追加](#case-append-only-prefix)、[Pi 升到 1.5.0](#case-pi-1-5-upgrade)、[模型预评什么时候能少给主人看](#case-model-prereview) |
 | 可靠性：失败恢复、回退、熔断 | [断线后重连用回死连接](#case-dead-connection-reuse)、[停顿半分钟就误停任务](#case-expired-is-not-lost)、[等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
-| 上线、回滚和事故复盘 | [第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[旧前端事故](#case-static-root)、[快速交付模式](#case-fast-mode)、[第十一、十二次上线](#case-eleventh-twelfth-deploy)、[按参数生成操作包](#case-packet-generator)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[第十八次上线启动超时](#case-startup-permission-audit)、[每个事故落一道自动检查](#case-incident-gates)、[手机输入框整页放大](#case-phone-input-zoom)、[评测花超拖垮生产](#case-eval-budget-outage)、[检查脚本读了没写的字段](#case-s6-report-contract)、[上线只装不拆磁盘不够](#case-release-cleanup) |
+| 上线、回滚和事故复盘 | [演练考过的那份直接上线](#case-one-package)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[旧前端事故](#case-static-root)、[快速交付模式](#case-fast-mode)、[第十一、十二次上线](#case-eleventh-twelfth-deploy)、[按参数生成操作包](#case-packet-generator)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[第十八次上线启动超时](#case-startup-permission-audit)、[每个事故落一道自动检查](#case-incident-gates)、[手机输入框整页放大](#case-phone-input-zoom)、[评测花超拖垮生产](#case-eval-budget-outage)、[检查脚本读了没写的字段](#case-s6-report-contract)、[上线只装不拆磁盘不够](#case-release-cleanup) |
 | Agent 交互体验：把执行过程如实展示给用户 | [标志“长出来”](#case-sunflower-growth-mark)、[发送后先上屏](#case-optimistic-send)、[22 条界面意见：只给主人需要的信息](#case-ui-batch-1028)、[运行中却显示“已完成”](#case-narration-status)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[每一步的时间要准](#case-process-timeline)、[回答下方一行和附件](#case-answer-line-attachments)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[文件和后台命令的“更多”栏](#case-more-panel)、[筛选按钮上的数字要真](#case-filter-counts)、[回答整段像粗体](#case-answer-weight)、[手机输入框整页放大](#case-phone-input-zoom)、[真浏览器检查先找低级错误](#case-ui-batch-1029)、[“相关记忆”其实不相关](#case-memory-relevance-threshold)、[记忆变化画成两条线](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[Word、Excel、PDF 直接预览](#case-file-preview)、[审批弹两次、批准后卡住](#case-approval-stall)、[写文件时思考 44 秒一动不动](#case-silent-file-writing)、[结果早就出了，30 分钟后才推送失败](#case-unknown-result-late-settle)、[回答写完才整块出现](#case-streaming-answers) |
 | 用 AI 编码代理做工程、管理多代理协作 | [管住 AI 编码代理](#case-agent-governance)、[快速交付模式](#case-fast-mode)、[按参数生成操作包](#case-packet-generator)、[每个事故落一道自动检查](#case-incident-gates)、[CI 关掉后 main 红了 17 小时](#case-red-main-without-ci)、[云端线程读到哪些规则和技能](#case-cloud-thread-loading)、[AI 代码复核降本](#case-cheaper-code-review) |
 | 多用户 / 多租户隔离和登录方式选择 | [多用户隔离](#case-multi-user)、[改登录方式停服](#case-login-switch-outage)、[验证码后自动进入](#case-silent-access-entry) |
@@ -6316,6 +6317,59 @@ App 一周报了 38 次“连不上服务器”，但域名解析、加密握手
 
 **面试 30 秒版**
 我让个人 Agent 替用户给日本的店打电话。试的时候发现，提示词写了范围，模型还是会答应用户没允许的时间。所以每句话念出来之前，都先和用户点过头的那张卡核对；核对 0.16 秒，再用“对方一停就先想”把时间省回来。104 通模拟里没有一次越界。代码已上线，还没有接真的号码，所以真实通话的数据还没有。
+
+[返回目录](#contents)
+
+<a id="case-one-package"></a>
+
+## 案例 101：合并前的上线演练要 14 分钟：同一份代码编译了三遍，考过的那份却不是上线的那份
+
+**背景与现象**
+每次改动合并前，都要在一台临时机器上把“装旧版、换新版、退回旧版”完整做一遍，叫上线演练。最近 36 次成功的演练中位 14.5 分钟，最快 10.1，最慢 19.4。它是合并前最慢的一步。
+
+**根因**
+逐段量一次演练（运行 52778715878）就看清了，慢的不是检查：
+
+- 同一份代码编译三遍：旧版在演练机上一遍，新版在演练机上一遍，上线时在生产机上又一遍。
+- 电脑镜像（Himawari 干活用的隔离电脑的系统盘）旧版新版各做一遍，内容一模一样。
+- 核对文件权限给 6487 个文件各开一次进程，还查两遍，花 25 秒。放进一个进程只要 0.1 秒。
+
+顺着查出一个更要紧的漏洞：演练考过的那份装完就扔，真正上线的是生产机另外编译出来的一份。
+
+**我们的方案**
+
+- 每个合并候选只编译一次，做成一份安装包。演练考它，上线装它。
+- 上线时按 git 的内容编号找包，不按提交号，因为合并会换提交号，内容不变。再核对校验值和 GitHub 的来源签名，对不上就不上线，旧版照常服务。
+- 旧版也用它当初那份包。电脑镜像内容变了才重做，演练和生产按校验值取同一份。
+- 动手前先把演练里的 73 条检查列成清单，每次演练由程序对照，少一条就报红。用真日志逐条拿掉一条，73 次都报红。
+
+**方案讨论与备选**
+
+- 少跑几条检查，或者只在部分改动上演练：最省事，但等于拿安全换时间，放弃。
+- 换更快的机器：要花钱，而且同一份代码还是编译三遍，放弃。
+- 找不到包就退回生产机上编译：多一条平时没人走的路，坏了也不知道，放弃。改成在 GitHub 上用同一套步骤现做。
+
+**业界主流做法**
+
+- ✅ [《持续交付》作者的网站](https://continuousdelivery.com/implementing/patterns/)：“Only build packages once. We want to be sure the thing we’re deploying is the same thing we’ve tested throughout the deployment pipeline”。
+- ✅ [Google《Site Reliability Engineering》发布工程一章](https://sre.google/sre-book/release-engineering/)：测试跑在 “packaged build artifacts” 上，包 “versioned with a unique hash, and signed to ensure authenticity”。
+
+**对比与取舍**
+只编译一次、按校验值认、带签名，和它们一样。不同的是包由演练自己做，不另设发布系统，因为只有一台生产机。代价是上线依赖 GitHub 还存着那份包，过了保存期要重做一次。
+
+**结果数据**
+
+- 只改安装包这一步，整场演练 9 分 9 秒（运行 52886646450）。电脑镜像也只做一次以后，7 分 47 秒（运行 52904686223）。各只有一次，连续 20 次的中位数未测量。
+- 准备旧机器从 392 秒降到 174 秒。
+- 2026-12-31 第一次用演练考过的那份包上线（运行 52901731682）：687 次请求 0 次失败，最久等 3.25 秒。
+- 故意让新版起不来（运行 52888157270）：演练报红并自动退回旧版，409 次请求 0 次失败。
+- 第二步的第一场演练就拦下一处真错：出包时把镜像清单搬走了，切换后那一步找不到它（运行 52901986911）。
+
+**相关 ADR/PR**
+[ADR 0436](adr/0436-the-package-that-passed-the-rehearsal-is-the-one-that-goes-live.md)、[PR 2125](https://github.com/sixianli/himawari-agent/pull/2125)、[PR 2164](https://github.com/sixianli/himawari-agent/pull/2164)。
+
+**面试 30 秒版**
+合并前的上线演练要 14 分钟。我没有删检查，先逐段量时间，发现同一份代码编译了三遍，而且演练考过的那份并不是上线的那份。改成只做一份包，按内容编号和签名认，演练考它、上线装它。演练降到约 8 分钟，73 条检查由程序对照，一条没少；第一次这样上线，687 次请求没有一次失败。
 
 [返回目录](#contents)
 

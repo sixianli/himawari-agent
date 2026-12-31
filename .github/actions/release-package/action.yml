@@ -1,5 +1,5 @@
 name: Release package
-description: 把取下来的这个提交编译一次，做成安装包，签上来源，存成这次运行的产物；调用的作业要给 id-token、attestations、artifact-metadata 写权限
+description: 把取下来的这个提交编译一次，做成安装包，签上来源，存成这次运行的产物；调用的作业要给 id-token、attestations、artifact-metadata、packages 写权限
 runs:
   using: composite
   steps:
@@ -30,6 +30,11 @@ runs:
       run: |
         node scripts/ci/install-tools.mjs --directory .ci-output/tools --node 22.22.3 > /dev/null
         node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner > /dev/null
+    - name: 登录本仓库的镜像库，电脑镜像变了才往里放新的
+      shell: bash
+      env:
+        REGISTRY_TOKEN: ${{ github.token }}
+      run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
     - name: 编译一次，做成安装包
       shell: bash
       run: bash scripts/delivery-mode/release-package/build-package.sh .ci-output/tools "$RUNNER_TEMP/release-package/release-package.tar"

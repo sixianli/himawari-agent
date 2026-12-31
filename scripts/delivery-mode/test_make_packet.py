@@ -1030,7 +1030,7 @@ class TemplateTest(RenderedPacket):
 
     def test_the_packet_runs_no_web_walkthrough(self):
         maker = Path(packet_maker.__file__).read_text()
-        builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'hermes').iterdir())
+        builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'release-package').iterdir())
         self.assertNotRegex(maker, r'(?i)walkthrough|browser-acceptance')
         self.assertFalse([name for name in builder if 'walkthrough' in name])
 
@@ -2163,71 +2163,6 @@ class UntestedClaimGateTest(unittest.TestCase):
         self.assertLess(body.index('require_claims_proven('), body.index('discover('))
 
 
-class DependencyReinstallTest(unittest.TestCase):
-    TAG = '[PG-4]'
-
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        self.source = root / 'source'
-        self.source.mkdir()
-        (self.source / 'package-lock.json').write_text('{"lockfileVersion": 3, "packages": {"": {}}}')
-        self.tools = root / 'tools'
-        self.calls = root / 'node-calls'
-        self.outcome = root / 'node-outcome'
-        self.outcome.write_text('0')
-        bin_directory = root / 'bin'
-        bin_directory.mkdir()
-        node = bin_directory / 'node'
-        node.write_text('#!/bin/bash\necho "$PWD $*" >> ' + shlex.quote(str(self.calls)) + '\nmkdir -p node_modules\nexit "$(cat ' + shlex.quote(str(self.outcome)) + ')"\n')
-        node.chmod(0o755)
-        self.environment = dict(os.environ, PATH=str(bin_directory) + ':/usr/bin:/bin:/sbin')
-        self.evidence = root / 'evidence'
-        self.evidence.mkdir()
-
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def install(self, run):
-        return subprocess.run(['bash', str(HERE / 'hermes' / 'install-dependencies-if-changed.sh'), str(self.source), str(self.tools), str(self.evidence / ('install-' + run))], capture_output=True, text=True, env=self.environment, check=False)
-
-    def installs(self):
-        return self.calls.read_text().splitlines() if self.calls.exists() else []
-
-    def test_a_changed_dependency_lock_reinstalls_before_the_build_and_an_unchanged_one_does_not(self):
-        first = self.install('run-1')
-        self.assertEqual(first.returncode, 0, first.stderr)
-        self.assertTrue(first.stdout.startswith('dependencies=reinstalled'))
-        self.assertEqual(self.installs(), [str(self.source) + ' scripts/ci/install-dependencies.mjs --root . --tools ' + str(self.tools) + ' --evidence ' + str(self.evidence / 'install-run-1') + ' --cache .ci-output/npm-cache'])
-        second = self.install('run-2')
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertTrue(second.stdout.startswith('dependencies=unchanged'))
-        self.assertEqual(len(self.installs()), 1)
-        (self.source / 'package-lock.json').write_text('{"lockfileVersion": 3, "packages": {"": {}, "node_modules/docx-preview": {}}}')
-        third = self.install('run-3')
-        self.assertEqual(third.returncode, 0, third.stderr)
-        self.assertTrue(third.stdout.startswith('dependencies=reinstalled'))
-        self.assertEqual(len(self.installs()), 2)
-
-    def test_a_failed_install_stops_the_build_and_is_retried_next_time(self):
-        self.install('run-1')
-        (self.source / 'package-lock.json').write_text('{"lockfileVersion": 3, "packages": {"": {}, "node_modules/web-push": {}}}')
-        self.outcome.write_text('1')
-        failed = self.install('run-2')
-        self.assertEqual(failed.returncode, 5)
-        self.assertIn('DEPENDENCY_INSTALL_FAILED', failed.stderr)
-        self.outcome.write_text('0')
-        retried = self.install('run-3')
-        self.assertTrue(retried.stdout.startswith('dependencies=reinstalled'))
-        self.assertEqual(len(self.installs()), 3)
-
-    def test_missing_installed_dependencies_are_reinstalled_even_when_the_lock_matches(self):
-        self.install('run-1')
-        shutil.rmtree(self.source / 'node_modules')
-        again = self.install('run-2')
-        self.assertTrue(again.stdout.startswith('dependencies=reinstalled'))
-
-
 class SourceBundleTest(unittest.TestCase):
     TAG = '[PG-1]'
 
@@ -2332,6 +2267,18 @@ class SourceBundleTest(unittest.TestCase):
                 packet_maker.adopt_package(package, fourth)
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PACKAGE_OTHER_CONTENT'):
                 packet_maker.adopt_package(self.package(built, third, tree='f' * 40), release)
+
+    def test_the_packet_takes_only_its_own_files_and_leaves_the_computer_images_for_the_step_after_the_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package, materials = Path(directory) / 'package', Path(directory) / 'materials'
+            package.mkdir()
+            materials.mkdir()
+            names = ['computer-images.json', 'context.json', 'node-modules.tar.gz', 'source.bundle']
+            for name in names:
+                (package / name).write_text(name)
+            packet_maker.take_materials(package, {'files': {name: {} for name in names}}, materials)
+            self.assertEqual(sorted(path.name for path in materials.iterdir()), ['context.json', 'node-modules.tar.gz'])
+            self.assertEqual(sorted(path.name for path in package.iterdir()), ['computer-images.json', 'source.bundle'])
 
     def test_only_the_latest_packages_stay_in_the_checkout(self):
         first, second, third, fourth = self.commits

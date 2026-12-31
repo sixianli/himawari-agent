@@ -15,6 +15,7 @@ export const packageChecks = [
   "source-inputs",
   "installed-dependencies",
   "python-material",
+  "computer-images",
 ];
 
 export function treeOf(repo, commit = "HEAD") {
@@ -31,6 +32,7 @@ export function releasePackage({ tree, commit = "a".repeat(40), arch = "arm64" }
     const materials = path.join(directory, "materials");
     mkdirSync(materials);
     for (const name of [
+      "computer-images.json",
       "context.json",
       "node-modules.json",
       "node-modules.tar.gz",

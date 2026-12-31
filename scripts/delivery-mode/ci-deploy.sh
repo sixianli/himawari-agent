@@ -96,7 +96,7 @@ ensure_computers() {
   local running_release installed status
   running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
   echo "CI_DEPLOY_COMPUTERS $running_release"
-  installed="$(remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'")"
+  installed="$(remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release' --images '$package/computer-images.json'")"
   status=$?
   echo "$installed"
   browser_unchanged=0
@@ -144,6 +144,17 @@ check_browser() {
   refuse BROWSER_BROKEN "the release runs, but the browser does not pass, and neither does the one before it on the same sites" 10
 }
 
+packages="$output_root/incoming-package"
+package="$packages/unpacked"
+trap 'rm -rf "$packages"' EXIT
+receive_package() {
+  echo "CI_DEPLOY_PACKAGE"
+  rm -rf "$packages"
+  mkdir -p "$packages" || refuse PACKAGE_REFUSED "cannot write $packages" 3
+  /usr/bin/python3 -I "$here/release-package/package.py" unpack - "$package" --tree "$(git -C "$repo" rev-parse "$commit^{tree}")" <&3 || refuse PACKAGE_REFUSED "the release package has to come in on standard input and hold exactly the content of $commit; see the RELEASE_PACKAGE_REFUSED line above" 3
+  exec 3<&-
+}
+
 since_read_from_host=0
 if [[ -z "$since" ]]; then
   since_read_from_host=1
@@ -155,6 +166,7 @@ echo "CI_DEPLOY_RUNNING $since"
 if [[ "$since" == "$commit" ]]; then
   echo "CI_DEPLOY_SKIPPED already-running"
   if [[ "$since_read_from_host" == 1 ]]; then
+    receive_package
     ensure_computers
     check_browser "$running_dir"
   fi
@@ -196,7 +208,6 @@ resume_backup_timers() {
   paused_backup_timers=""
 }
 prepare_log=""
-packages="$output_root/incoming-package"
 handoff_pid=""
 handoff_samples=""
 on_exit() {
@@ -207,12 +218,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
-package="$packages/unpacked"
-echo "CI_DEPLOY_PACKAGE"
-rm -rf "$packages"
-mkdir -p "$packages" || refuse PACKAGE_REFUSED "cannot write $packages" 3
-/usr/bin/python3 -I "$here/release-package/package.py" unpack - "$package" --tree "$(git -C "$repo" rev-parse "$commit^{tree}")" <&3 || refuse PACKAGE_REFUSED "the release package has to come in on standard input and hold exactly the content of $commit; see the RELEASE_PACKAGE_REFUSED line above" 3
-exec 3<&-
+receive_package
 
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 

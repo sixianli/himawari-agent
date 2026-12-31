@@ -242,7 +242,11 @@ describe("上线装的就是演练考过的那一份 [ADR-0436]", () => {
     expect(makers.map(({ name }) => name)).toEqual(["deploy-rehearsal/package", "release-package"]);
     for (const { steps, permissions } of makers) {
       expect(steps.at(-1).uses).toBe("./.github/actions/release-package");
-      expect(permissions).toMatchObject({ "id-token": "write", attestations: "write" });
+      expect(permissions).toMatchObject({
+        "id-token": "write",
+        attestations: "write",
+        packages: "write",
+      });
     }
     expect(jobs("deploy-production.yml").deploy.permissions).toMatchObject({
       actions: "write",

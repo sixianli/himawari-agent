@@ -2,9 +2,9 @@
 set -euo pipefail
 usage() {
   cat >&2 <<'TEXT'
-usage: bash install-computers.sh ensure --release <release prefix>
+usage: bash install-computers.sh ensure --release <release prefix> --images <computer-images.json>
        bash install-computers.sh go-back --release <release prefix>
-       bash install-computers.sh prepare
+       bash install-computers.sh prepare [--images <computer-images.json>]
        bash install-computers.sh render --release <release prefix> --image-digest <sha256:...> --project-image-digest <sha256:...> --group-id <gid> --config <file> --unit <file>
        bash install-computers.sh status
 TEXT
@@ -22,8 +22,10 @@ project_digest=""
 group_id=""
 config_out=""
 unit_out=""
+images=""
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
+    --images) images="${2:-}"; shift 2 ;;
     --release) release="${2:-}"; shift 2 ;;
     --image-digest) digest="${2:-}"; shift 2 ;;
     --project-image-digest) project_digest="${2:-}"; shift 2 ;;
@@ -59,6 +61,7 @@ previous_image="$config_path.previous-image"
 service_group="$(setting serviceGroup)"
 repository="$(setting image.repository)"
 project_repository="$(setting image.projectRepository)"
+registry="$(setting image.registry)"
 
 if [[ "$mode" == status ]]; then
   systemctl is-active himawari-computers.service || true
@@ -69,6 +72,7 @@ fi
 
 [[ "$mode" == ensure || "$mode" == go-back || "$mode" == prepare ]] || usage
 [[ "$mode" != prepare || -z "$release" ]] || usage
+[[ "$mode" != ensure || -n "$images" ]] || usage
 [[ "$(id -u)" == 0 ]] || refuse NEEDS_ROOT "run as root" 77
 if [[ "$mode" != prepare ]]; then
   [[ -n "$release" ]] || usage
@@ -79,6 +83,21 @@ group_id="$(getent group "$service_group" | cut -d: -f3)"
 [[ -n "$group_id" ]] || refuse GROUP_MISSING "$service_group" 3
 
 step() { echo "COMPUTERS_STEP $1"; }
+fetched_image() {
+  local reference tries=0
+  reference="$(/usr/bin/python3 -I -c 'import json, re, sys
+reference = json.load(open(sys.argv[1]))[sys.argv[2]]
+if not re.fullmatch(re.escape(sys.argv[3]) + "@sha256:[0-9a-f]{64}", reference):
+    raise SystemExit("COMPUTERS_IMAGE_REFERENCE_INVALID " + reference)
+print(reference)' "$images" "$1" "$registry/$2")" || refuse IMAGE_LIST_INVALID "$images" 3
+  until "$docker_bin" image inspect "$reference" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [[ "$tries" -le 3 ]] || refuse IMAGE_NOT_FETCHED "$reference" 3
+    timeout 600 "$docker_bin" pull --quiet "$reference" >/dev/null || sleep "$tries"
+  done
+  "$docker_bin" tag "$reference" "$registry/$2:$version"
+  "$docker_bin" image inspect --format '{{.Id}}' "$reference"
+}
 running_image() { /usr/bin/python3 -I -c 'import json,sys
 config=json.load(open(sys.argv[1]))
 print((config["projects"] if sys.argv[2] == "project" else config)["image"]["digest"])' "$config_path" "$1" 2>/dev/null; }
@@ -126,8 +145,14 @@ else
   version="$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
   tag="$repository:$version"
   project_tag="$project_repository:$version"
-  "$docker_bin" build -q --target computer -t "$tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
-  digest="$("$docker_bin" image inspect --format '{{.Id}}' "$tag")"
+  if [[ -n "$images" ]]; then
+    digest="$(fetched_image computer "$repository")"
+    project_digest="$(fetched_image project "$project_repository")"
+    echo "COMPUTERS_IMAGES_FETCHED computer=$digest project=$project_digest"
+  else
+    "$docker_bin" build -q --target computer -t "$tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
+    digest="$("$docker_bin" image inspect --format '{{.Id}}' "$tag")"
+  fi
   "$docker_bin" run --rm --runtime=runsc --network none "$digest" sh -c 'node --version && test -x /usr/local/bin/himawari-browser' >/dev/null || refuse IMAGE_CHECK_FAILED "$tag" 3
   for selftest in "$repo"/apps/agent-service/src/skills/*/selftest.sh; do
     [[ -f "$selftest" ]] || continue
@@ -135,8 +160,10 @@ else
     "$docker_bin" run --rm --runtime=runsc --network none -v "$(dirname "$selftest"):/opt/himawari/skill:ro" "$digest" sh /opt/himawari/skill/selftest.sh >/dev/null || refuse SKILL_SELFTEST_FAILED "$skill $tag" 3
   done
 
-  "$docker_bin" build -q --target project -t "$project_tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
-  project_digest="$("$docker_bin" image inspect --format '{{.Id}}' "$project_tag")"
+  if [[ -z "$images" ]]; then
+    "$docker_bin" build -q --target project -t "$project_tag" "$repo/packages/runtime-sandbox/computer-image" >/dev/null
+    project_digest="$("$docker_bin" image inspect --format '{{.Id}}' "$project_tag")"
+  fi
   "$docker_bin" run --rm --runtime=runsc --network none "$project_digest" sh -c 'pi --version && gh --version && git --version && make --version && test -x /usr/bin/tini' >/dev/null || refuse PROJECT_IMAGE_CHECK_FAILED "$project_tag" 3
 fi
 
@@ -189,7 +216,7 @@ systemctl is-active --quiet himawari-computers.service || { journalctl -u himawa
 
 if [[ "$mode" == ensure ]]; then
   step prune
-  /usr/bin/python3 -I "$here/prune-images.py" "$docker_bin" "$repository,$project_repository" "$digest" "$project_digest" "$(cat "$previous_image" 2>/dev/null || true)" || echo "COMPUTERS_IMAGES_NOT_PRUNED: images of earlier releases may still take room" >&2
+  /usr/bin/python3 -I "$here/prune-images.py" "$docker_bin" "$repository,$project_repository,$registry/$repository,$registry/$project_repository" "$digest" "$project_digest" "$(cat "$previous_image" 2>/dev/null || true)" || echo "COMPUTERS_IMAGES_NOT_PRUNED: images of earlier releases may still take room" >&2
 fi
 
 echo "COMPUTERS_READY image=$digest project_image=$project_digest release=$release"
