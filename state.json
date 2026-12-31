@@ -249,10 +249,21 @@
         "units": [
           "audit:0/13"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52885476285",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:0/13",
+            "state": "failed",
+            "scenes": [
+              "19-senses-4-detail",
+              "next-26-answered-below",
+              "voice-11-long-call"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-2",
@@ -2427,7 +2438,8 @@
     "52847783138",
     "52860831917",
     "52881846897",
-    "52881852395"
+    "52881852395",
+    "52885476285"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
