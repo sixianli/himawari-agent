@@ -40,6 +40,10 @@ public struct OngoingJob: Sendable, Equatable, Identifiable {
         return [own].compactMap { $0 } + handedOut
     }
 
+    var isWorkOfItsOwn: Bool {
+        !matters.isEmpty || rounds.contains(where: \.isWorkOfItsOwn)
+    }
+
     var startedAt: Date {
         (rounds.map(\.progress.receivedAt) + matters.flatMap(\.subthreads).map(\.openedAt)).min() ?? .distantPast
     }
@@ -53,7 +57,7 @@ public struct OngoingWork: Sendable, Equatable {
 
     public static let none = OngoingWork(work: nil, chat: [], threadId: "")
 
-    public let rounds: [OngoingRound]
+    public let underWay: [OngoingJob]
     public let jobs: [OngoingJob]
     public let strip: Strip?
 
@@ -62,7 +66,7 @@ public struct OngoingWork: Sendable, Equatable {
         let listed = Dictionary(chat.filter { known.contains($0.runId) }.map { ($0.runId, $0) }, uniquingKeysWith: { first, _ in first })
         let aside = (work?.rounds ?? []).map { OngoingRound(run: $0.run.following(listed[$0.runId]), threadId: $0.threadId, title: $0.title, inBackground: true) }
         let here = chat.filter { !known.contains($0.runId) }.map { OngoingRound(run: $0, threadId: threadId, title: nil, inBackground: $0.inBackground) }
-        rounds = (aside + here).compactMap { $0 }.sorted { $0.progress.receivedAt < $1.progress.receivedAt }
+        let rounds = (aside + here).compactMap { $0 }.sorted { $0.progress.receivedAt < $1.progress.receivedAt }
 
         var roundsOf: [String: [OngoingRound]] = [:]
         var mattersOf: [String: [BackgroundWork.Matter]] = [:]
@@ -78,9 +82,10 @@ public struct OngoingWork: Sendable, Equatable {
             if let question { questions[key] = question }
             mattersOf[key, default: []].append(matter)
         }
-        jobs = Set(roundsOf.filter { $0.value.contains(where: \.isWorkOfItsOwn) }.keys).union(mattersOf.keys)
+        underWay = Set(roundsOf.keys).union(mattersOf.keys)
             .map { OngoingJob(id: $0, question: questions[$0], rounds: roundsOf[$0] ?? [], matters: mattersOf[$0] ?? []) }
             .sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
+        jobs = underWay.filter(\.isWorkOfItsOwn)
         strip = Self.strip(jobs)
     }
 

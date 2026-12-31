@@ -637,7 +637,7 @@ public final class ChatStore {
     }
 
     func roundsUnderWay(in threadId: String) -> [String: Date] {
-        Dictionary(ongoing(in: threadId).rounds.map { ($0.id, $0.progress.receivedAt) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(ongoing(in: threadId).underWay.flatMap(\.rounds).map { ($0.id, $0.progress.receivedAt) }, uniquingKeysWith: { first, _ in first })
     }
 
     func waited(forRoundsDoneSince before: [String: Date], in threadId: String, now: Date) -> TimeInterval? {

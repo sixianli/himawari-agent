@@ -23,9 +23,9 @@ import Testing
         let now = ongoing(chat: [Chat.run("r1", for: "q1", Chat.step("看邮件")), Chat.run("r2", for: "q2", .queued)])
         #expect(now.jobs.isEmpty)
         #expect(now.strip == nil)
-        #expect(now.rounds.map(\.id) == ["r1", "r2"])
+        #expect(now.underWay.map(\.id) == ["q1", "q2"])
         #expect(OngoingWork.none.strip == nil)
-        #expect(ongoing(chat: [Chat.run("r1", for: "q1", .done), Chat.run("r2", for: "q2", Chat.broke), Chat.run("r3", for: "q3", .stopped)]).rounds.isEmpty)
+        #expect(ongoing(chat: [Chat.run("r1", for: "q1", .done), Chat.run("r2", for: "q2", Chat.broke), Chat.run("r3", for: "q3", .stopped)]).underWay.isEmpty)
     }
 
     @Test func anAnswerThatOnlyTalksIsNotAJobEvenAfterYouSaySomethingElse() {
