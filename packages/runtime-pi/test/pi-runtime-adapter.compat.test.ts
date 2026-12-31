@@ -396,7 +396,7 @@ class HistoryRecordingProjection extends RecordingProjection {
 }
 
 class RecordingRuntimeTools implements RuntimeToolPort {
-  readonly preflight = vi.fn(async () => ({
+  readonly preflight = vi.fn<RuntimeToolPort["preflight"]>(async () => ({
     allowed: true,
     permissionDecisionRef: "permission-task-11",
     reasonCode: "grant_allows",
@@ -2027,7 +2027,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         },
       ]);
       tools.preflight.mockResolvedValue({
-        allowed,
+        ...(allowed
+          ? { allowed: true as const }
+          : { allowed: false as const, errorCode: "not_authorized" as const }),
         permissionDecisionRef: "file-read-unavailable",
         reasonCode: "FILE_READ_AUTHORIZATION_UNAVAILABLE",
       });
@@ -2110,6 +2112,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const tools = new RecordingRuntimeTools();
     tools.preflight.mockResolvedValue({
       allowed: false,
+      errorCode: "not_authorized",
       permissionDecisionRef: "permission-denied-task-11",
       reasonCode: "permission_revoked",
     });
@@ -3333,7 +3336,7 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
           return {
             outcome: "failed",
             resultRef: null,
-            errorCode: "OWNER_DENIED",
+            errorCode: "approval_denied",
             externalActionId: null,
             modelContent: "用户拒绝，未执行",
           };
@@ -3342,7 +3345,7 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
           return {
             outcome: "result_unknown",
             resultRef: null,
-            errorCode: "RECEIPT_LOST",
+            errorCode: "RUNTIME_TOOL_EXECUTION_UNRESOLVED",
             externalActionId: "test-effect",
             modelContent: "结果待核查",
           };
@@ -3899,7 +3902,7 @@ it("waits for cancelled native history persistence before acknowledging cancel",
     return {
       outcome: "failed",
       resultRef: null,
-      errorCode: "CANCELLED",
+      errorCode: "action_cancelled",
       externalActionId: null,
       modelContent: "工具已停止",
     };
@@ -4384,6 +4387,7 @@ it("[ADR-0257] counts a call the tool layer refuses before dispatch toward the r
   const tools = new RecordingRuntimeTools();
   tools.preflight.mockImplementation(async () => ({
     allowed: false,
+    errorCode: "not_authorized",
     permissionDecisionRef: "denied",
     reasonCode: "OWNER_SCOPE",
   }));

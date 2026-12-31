@@ -541,7 +541,7 @@ describe("the phone as the production service puts it together", () => {
     expect(await read("https://sushi.example/", new AbortController().signal)).toBe(pages.join(""));
     expect(offsets).toEqual([0, 1]);
     const refused = phonePageText(
-      { execute: async () => ({ ok: false, code: "WEB", output: "{}" }) },
+      { execute: async () => ({ ok: false, code: "WEB_FETCH_UNREACHABLE", output: "{}" }) },
       { runPolicy: { publicFetch: {} }, secretReferences: [] } as never,
     );
     expect(await refused("https://sushi.example/", new AbortController().signal)).toBeNull();

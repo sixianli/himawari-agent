@@ -18,6 +18,7 @@ import { isToolDefinition, partScales } from "./part-sizes.js";
 import { commitOfRelease } from "./release-history.js";
 import { activeAt, type RunView, type Span, waitInside } from "./run-spans.js";
 import { type Finding, verdict } from "./say.js";
+import { failureWords } from "./tool-errors.js";
 
 export interface ContextLimits {
   readonly compaction: number;
@@ -42,6 +43,8 @@ const CONTEXT_ITEMS = 600;
 const CONTEXT_CHILDREN = 200;
 const PLACEHOLDER_TOOL = "__pi_deferred_placeholder__";
 const SEARCH_TOOL = "tool_search";
+const RESULT_KEY = "result";
+const RESULT_TITLE = "报错原文";
 const TEXT_JOINER = "\n\n———\n\n";
 
 type Swatch = (typeof DEVELOPER_SWATCHES)[number];
@@ -810,6 +813,47 @@ function mono(title: string, body: string | null): DeveloperBlock[] {
   ];
 }
 
+function missedBlocks(context: ScreenContext, input: RunScreenInput, span: Span): DeveloperBlock[] {
+  if (!span.tool || !span.failed) return [];
+  const { title, meaning } = failureWords(context, span.tool);
+  const target = span.result ? runTarget(input.view.detail.id, span.index, RESULT_KEY) : null;
+  return [
+    {
+      kind: "card",
+      rows: [
+        row({
+          title: context.toolAction(
+            span.tool.tool,
+            span.input ? textOf(input, [span.input]) : null,
+          ),
+          detail: stamp(Date.parse(span.tool.occurredAt), context.timeZone, true),
+        }),
+        row({
+          title: span.tool.outcome === "unresolved" ? title : `没成：${title}`,
+          detail: meaning,
+        }),
+      ],
+    },
+    {
+      kind: "card",
+      rows: [
+        row({
+          title: RESULT_TITLE,
+          detail: target === null ? GONE : null,
+          open: target === null ? null : { screen: "text", target },
+        }),
+      ],
+    },
+    {
+      kind: "text",
+      label: null,
+      body: "原文是写给模型看的，只留 30 天。",
+      style: "body",
+      mark: null,
+    },
+  ];
+}
+
 export function stepScreen(context: ScreenContext): DeveloperBlock[] {
   const input = context.run;
   const span = spanOf(context);
@@ -880,15 +924,13 @@ export function stepScreen(context: ScreenContext): DeveloperBlock[] {
     );
     if (span.failed) pairs.push({ key: "结果", value: "出错", valueTone: "red" });
   }
-  if (span.tool)
-    pairs.push({
-      key: "结果",
-      value: span.failed ? (span.sub ?? "出错") : "成功",
-      valueTone: span.failed ? "red" : "ink",
-    });
+  if (span.tool && !span.failed) pairs.push({ key: "结果", value: "成功", valueTone: "ink" });
   if (span.kind !== "wait" && spanWait(span) > 0)
     pairs.push({ key: "另外等你批准", value: duration(spanWait(span)), valueTone: "ink" });
-  const blocks: DeveloperBlock[] = [{ kind: "pairs", pairs }];
+  const blocks: DeveloperBlock[] = [
+    ...missedBlocks(context, input, span),
+    { kind: "pairs", pairs },
+  ];
   if (span.kind === "model") {
     blocks.push(
       ...(call?.parts?.length
@@ -911,7 +953,7 @@ export function stepScreen(context: ScreenContext): DeveloperBlock[] {
   } else if (span.kind === "tool") {
     blocks.push(
       ...mono("输入", span.input ? textOf(input, [span.input]) : null),
-      ...mono(span.failed ? "错误" : "输出", span.result ? textOf(input, [span.result]) : null),
+      ...(span.failed ? [] : mono("输出", span.result ? textOf(input, [span.result]) : null)),
     );
   } else if (span.children.length) {
     blocks.push(
@@ -956,19 +998,24 @@ function itemOf(context: ScreenContext): ContextItem | null {
   return null;
 }
 
+function resultOf(context: ScreenContext): ModelRequestPart | null {
+  return targetParts(context.target)[2] === RESULT_KEY ? (spanOf(context)?.result ?? null) : null;
+}
+
 export function textTitle(context: ScreenContext): string | null {
-  return itemOf(context)?.name ?? null;
+  return resultOf(context) ? RESULT_TITLE : (itemOf(context)?.name ?? null);
 }
 
 export function textScreen(context: ScreenContext): DeveloperBlock[] {
   const input = context.run;
-  const item = itemOf(context);
-  if (!input || !item) return notFound();
+  const result = resultOf(context);
+  const parts = result ? [result] : itemOf(context)?.parts;
+  if (!input || !parts) return notFound();
   return [
     {
       kind: "text",
       label: null,
-      body: textOf(input, item.parts) ?? GONE,
+      body: textOf(input, parts) ?? GONE,
       style: "mono",
       mark: null,
     },
@@ -985,10 +1032,13 @@ export function digestsFor(
   if (!span) return [];
   if (screen === "step") {
     if (span.output?.kind === "parts") return span.output.parts.map((part) => part.digest);
-    return [span.input, span.result].flatMap((part) => (part ? [part.digest] : []));
+    return [span.input, span.failed ? null : span.result].flatMap((part) =>
+      part ? [part.digest] : [],
+    );
   }
   if (screen === "text") {
     const key = parts[2];
+    if (key === RESULT_KEY) return span.result ? [span.result.digest] : [];
     const own = span.call?.parts ?? [];
     if (key?.startsWith("h.")) {
       const [kind, name] = key.slice(2).split(".");

@@ -126,11 +126,13 @@ class Tools implements RuntimeToolPort {
   async preflight(invocation: Parameters<RuntimeToolPort["preflight"]>[0]) {
     if (invocation.capabilityRef === "context.reply_skip" && !invocation.ownerAnswered)
       return {
-        allowed: this.maySkip,
         permissionDecisionRef: "skip",
         reasonCode: "REPLY_SKIP_OWNER_WAITS",
+        ...(this.maySkip
+          ? { allowed: true as const }
+          : { allowed: false as const, errorCode: "REPLY_SKIP_OWNER_WAITS" as const }),
       };
-    return { allowed: true, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
+    return { allowed: true as const, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
   }
 
   async execute(
@@ -166,7 +168,7 @@ class Tools implements RuntimeToolPort {
     return {
       outcome: blocked ? "failed" : "succeeded",
       resultRef: null,
-      errorCode: blocked ? "BROWSER_CHALLENGE" : null,
+      errorCode: blocked ? "BROWSER_NAVIGATION_FAILED" : null,
       externalActionId: null,
       modelContent: `${site} 的内容`,
     };

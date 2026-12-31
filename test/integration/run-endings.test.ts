@@ -103,7 +103,7 @@ async function turn(
           ? {
               outcome: "failed" as const,
               resultRef: null,
-              errorCode: "WEATHER_CITY_UNKNOWN",
+              errorCode: "WEB_FETCH_UNREACHABLE" as const,
               externalActionId: null,
               modelContent: "没查到",
             }

@@ -618,7 +618,7 @@ describe("[ADR-0386] 出错", () => {
     ).toBe(4);
   });
 
-  it("工具动手后出错和没动手就被拦下分开数，按错误码列原因，点进去是那几次", async () => {
+  it("工具动手后出错和没动手就被拦下分开数，按原因列，写人看得懂的话，点进去是那几次", async () => {
     const scene = world.scene();
     scene.run({
       at: "2026-12-19T00:00:00.000Z",
@@ -637,20 +637,115 @@ describe("[ADR-0386] 出错", () => {
     expect(
       rowsUnder(page, "执行出错的原因").map((row) => [row.title, row.value, row.open]),
     ).toEqual([
-      [
-        "BROWSER_NAVIGATION_FAILED",
-        "1 次",
-        { screen: "toolerror", target: "failed|BROWSER_NAVIGATION_FAILED" },
-      ],
+      ["网站没打开", "1 次", { screen: "toolerror", target: "failed|BROWSER_NAVIGATION_FAILED" }],
     ]);
     const blocked = rowsUnder(page, "被拦下的原因");
     expect(blocked.map((row) => [row.title, row.value, row.open?.target])).toEqual([
-      ["TOOL_REJECTED_BEFORE_RUN", "2 次", "not_dispatched|TOOL_REJECTED_BEFORE_RUN"],
+      ["工具的参数不合要求", "2 次", "not_dispatched|TOOL_REJECTED_BEFORE_RUN"],
     ]);
     expect(blocked[0]?.detail).toContain("打开网页、读文件");
     expect(blocksOf(page, "section").map((block) => block.title)).not.toContain("结果不明的原因");
     const each = await scene.read("toolerror", "not_dispatched|TOOL_REJECTED_BEFORE_RUN");
-    expect(rowsUnder(each, "每一次（点开看这一步）")).toHaveLength(2);
+    expect(blocksOf(each, "card")[0]?.rows.map((row) => row.title)).toEqual([
+      "这一轮最后",
+      "打开网页",
+      "读文件",
+    ]);
+  });
+
+  describe("[I-261229-wbcy] 点开一种报错，先说要不要管", () => {
+    const missed = [
+      { tool: "web_fetch", outcome: "failed", errorCode: "WEB_FETCH_UNREACHABLE" },
+    ] as const;
+    const WANTED = "failed|WEB_FETCH_UNREACHABLE";
+    const opened = async (
+      endings: readonly Parameters<ReturnType<typeof world.scene>["run"]>[0][],
+      target = WANTED,
+    ) => {
+      const scene = world.scene({ endingsGoOn: true });
+      for (const run of endings) scene.run({ tools: missed, ...run });
+      return scene.read("toolerror", target);
+    };
+    const done = {
+      at: "2026-12-19T00:00:00.000Z",
+      ending: { kind: "done", succeeded: 2 },
+    } as const;
+
+    it("出错的几轮最后都办成了，才说不用管", async () => {
+      const page = await opened([
+        { ...done, text: "周末去哪家书店" },
+        { ...done, at: "2026-12-20T00:00:00.000Z", text: "明早的电车停不停" },
+      ]);
+      expect(page.title).toBe("网页打不开");
+      expect(verdictOf(page)).toMatchObject({
+        judgement: "good",
+        title: "不用管：出错的 2 轮最后都办成了",
+        detail: "页面不存在、要登录，或者网站不让读。",
+      });
+      expect(shown(rowsUnder(page, "周末去哪家书店"))).toEqual([
+        ["这一轮最后", "办成了", null],
+        ["打开网页", null, "12-19 09:00"],
+      ]);
+    });
+
+    it("有一轮没办到底、办不到或失败了，就说要看一眼，并写清是哪一轮", async () => {
+      for (const [last, words] of [
+        [{ ending: { kind: "untried", failed: 1, wentOn: 1 } }, "没办到底"],
+        [{ ending: { kind: "cannot", failed: 1 } }, "办不到"],
+        [{ failure: "PI_MODEL_UNAVAILABLE" }, "失败了"],
+      ] as const) {
+        const page = await opened([
+          done,
+          { at: "2026-12-20T00:00:00.000Z", text: "比较三家搬家公司", ...last },
+        ]);
+        expect(verdictOf(page)).toMatchObject({
+          judgement: "bad",
+          title: "要看一眼：2 轮里有 1 轮没办到底",
+        });
+        expect(rowsUnder(page, "比较三家搬家公司")[0]).toMatchObject({
+          value: words,
+          valueTone: "red",
+        });
+      }
+    });
+
+    it("看不出结果的不装作没事：拿不准、没核对、你叫停、只是聊天都写说不准", async () => {
+      for (const last of [
+        { ending: { kind: "could_start", failed: 1 } },
+        { ending: { kind: "unchecked" } },
+        { ending: { kind: "chat" } },
+        { status: "cancelled" },
+        {},
+      ] as const) {
+        const alone = await opened([{ at: "2026-12-20T00:00:00.000Z", ...last }]);
+        expect(verdictOf(alone)).toMatchObject({
+          judgement: "unsure",
+          title: "说不准：出错的 1 轮，看不出办没办成",
+        });
+        const mixed = await opened([done, { at: "2026-12-20T00:00:00.000Z", ...last }]);
+        expect(verdictOf(mixed)).toMatchObject({
+          judgement: "unsure",
+          title: "说不准：出错的 2 轮里，有 1 轮看不出办没办成",
+        });
+      }
+    });
+
+    it("没登记过的报错按工具说话，不把代号露出来", async () => {
+      const scene = world.scene({ endingsGoOn: true });
+      scene.run({
+        ...done,
+        tools: [
+          { tool: "web_fetch", outcome: "failed", errorCode: "SOMETHING_OLD" },
+          { tool: "web_fetch", outcome: "failed" },
+        ],
+      });
+      const [reason] = rowsUnder(await scene.read("failed"), "执行出错的原因");
+      expect([reason?.title, reason?.value]).toEqual(["打开网页没成功", "2 次"]);
+      const page = await scene.read("toolerror", reason?.open?.target ?? null);
+      expect(page.title).toBe("打开网页没成功");
+      expect(verdictOf(page).detail).toBe("这是工具自己报的错，原文在每一步里。");
+      expect(JSON.stringify(page.blocks)).not.toContain("SOMETHING_OLD");
+    });
   });
 
   it("没有失败写好；一轮都没有写还看不出来", async () => {
@@ -1104,7 +1199,7 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
       expect([page, verdictOf(await scene.read(page)).judgement]).not.toEqual([page, "bad"]);
   });
 
-  it("点得动的每一行打开都有东西，看不见内部代号", async () => {
+  it("[I-261229-wbcy] 点得动的每一行打开都有东西，看不见内部代号", async () => {
     const scene = world.scene();
     healthyProactive(scene);
     chats(scene, 20, {
@@ -1112,7 +1207,12 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
       cacheRead: 100,
       costMicros: 10_000,
       text: "你好",
-      tools: [{ tool: "web_fetch", outcome: "failed" }, { tool: "read" }],
+      tools: [
+        { tool: "web_fetch", outcome: "failed", errorCode: "WEB_FETCH_UNREACHABLE" },
+        { tool: "web_fetch", outcome: "failed", errorCode: "SOMETHING_NEVER_SEEN" },
+        { tool: "bash", outcome: "not_dispatched", errorCode: "approval_denied" },
+        { tool: "read" },
+      ],
       firstTextAfterSeconds: 30,
       compacted: true,
     });
@@ -1158,17 +1258,22 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
         ...blocksOf(page, "section").map((block) => block.title),
         ...(["step", "text", "misscall", "run", "server"].includes(next.screen)
           ? []
-          : cards.map((row) => row.title)),
+          : cards.flatMap((row) => [row.title, row.detail, row.value])),
+        ...blocksOf(page, "verdict").flatMap((block) => [block.title, block.detail]),
+        ...blocksOf(page, "headline").flatMap((block) =>
+          block.items.flatMap((item) => [item.value, item.label, item.sub]),
+        ),
       ];
       for (const title of titles)
-        if (/[A-Z]{3,}_|[a-z]+[-_][a-z]+/u.test(title))
-          problems.push(`${key} 标题是代号：${title}`);
+        if (title !== null && /[A-Z]{3,}_|[a-z]+[-_][a-z]+|\{"/u.test(title))
+          problems.push(`${key} 露出代号：${title}`);
       for (const row of cards) if (row.open) queue.push(row.open);
       for (const tile of blocksOf(page, "tiles").flatMap((block) => block.tiles))
         queue.push(tile.open);
     }
     expect(problems).toEqual([]);
     expect(visited.get("runs")).toBeGreaterThan(3);
+    expect(visited.get("toolerror")).toBe(2);
     expect(visited.size).toBeGreaterThan(12);
   });
 });

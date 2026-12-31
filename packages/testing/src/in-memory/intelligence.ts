@@ -259,6 +259,7 @@ export class IdempotentRuntimeToolPort implements RuntimeToolPort {
     if (!descriptor) {
       return frozenCopy({
         allowed: false,
+        errorCode: "TOOL_NOT_OFFERED",
         permissionDecisionRef: "permission-runtime-tool-missing",
         reasonCode: "not_authorized",
       });

@@ -1,5 +1,6 @@
 import type { AgentId, IdempotencyKey, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
+import type { ToolFailureCode } from "./tool-failures.js";
 export type ActionSideEffect = "none" | "reversible" | "irreversible";
 export const ACTION_KINDS = Object.freeze([
   "READ",
@@ -393,7 +394,7 @@ export interface PermissionAskDecision {
 
 export interface PermissionDenyDecision {
   readonly decision: "DENY";
-  readonly reasonCode: string;
+  readonly reasonCode: ToolFailureCode;
   readonly alternativesAllowed: boolean;
   readonly automaticReview?: {
     readonly outcome: "alternative";

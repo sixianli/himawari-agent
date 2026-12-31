@@ -25,6 +25,7 @@ import {
   type VaultTotpCode,
   vaultOrigin,
 } from "@himawari-agent/application";
+import { knownToolFailure, type ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import { registrableSite } from "@himawari-agent/platform-node";
 import {
   TOOL_BROWSER,
@@ -576,10 +577,10 @@ export interface ProductionBrowserToolsOptions {
 }
 
 export class BrowserToolError extends Error {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly note: string;
   readonly detail: string | undefined;
-  constructor(code: string, note: string, detail?: string, state?: ProgramState) {
+  constructor(code: ToolFailureCode, note: string, detail?: string, state?: ProgramState) {
     super(code);
     this.code = code;
     this.detail = detail;
@@ -874,25 +875,23 @@ interface CardStep extends ReportedStep {
   readonly sites: readonly string[];
 }
 
-const PAYMENT_REFUSALS: Readonly<Record<PaymentRefusal, readonly [code: string, note: string]>> =
-  Object.freeze({
-    numbers: ["BROWSER_PURCHASE_NUMBERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
-    not_on_page: ["BROWSER_PURCHASE_NOT_ON_PAGE", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
-    differs: ["BROWSER_PURCHASE_DIFFERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
-    closed: ["BROWSER_PURCHASE_CLOSED", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
-    not_paying: ["BROWSER_PURCHASE_NOT_PAYING", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
-    not_a_purchase: [
-      "BROWSER_PAYMENT_NOT_A_PURCHASE",
-      TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text,
-    ],
-    charges_again: ["BROWSER_PAYMENT_CHARGES_AGAIN", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
-    not_stored: ["BROWSER_PAYMENT_NOT_STORED", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
-    shop_terms: ["BROWSER_PAYMENT_SHOP_TERMS", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
-    page_instructs: ["BROWSER_CARD_PAGE_INSTRUCTS", TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS.text],
-    not_checked: ["BROWSER_CARD_NOT_CHECKED", TOOL_RESULT_BROWSER_CARD_NOT_CHECKED.text],
-    changed: [BROWSER_PAYMENT_CHANGED, TOOL_RESULT_BROWSER_PAYMENT_CHANGED.text],
-    unconfirmed: ["BROWSER_PAYMENT_UNCONFIRMED", TOOL_RESULT_BROWSER_PAYMENT_UNCONFIRMED.text],
-  });
+const PAYMENT_REFUSALS: Readonly<
+  Record<PaymentRefusal, readonly [code: ToolFailureCode, note: string]>
+> = Object.freeze({
+  numbers: ["BROWSER_PURCHASE_NUMBERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+  not_on_page: ["BROWSER_PURCHASE_NOT_ON_PAGE", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+  differs: ["BROWSER_PURCHASE_DIFFERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+  closed: ["BROWSER_PURCHASE_CLOSED", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+  not_paying: ["BROWSER_PURCHASE_NOT_PAYING", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+  not_a_purchase: ["BROWSER_PAYMENT_NOT_A_PURCHASE", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+  charges_again: ["BROWSER_PAYMENT_CHARGES_AGAIN", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+  not_stored: ["BROWSER_PAYMENT_NOT_STORED", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+  shop_terms: ["BROWSER_PAYMENT_SHOP_TERMS", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+  page_instructs: ["BROWSER_CARD_PAGE_INSTRUCTS", TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS.text],
+  not_checked: ["BROWSER_CARD_NOT_CHECKED", TOOL_RESULT_BROWSER_CARD_NOT_CHECKED.text],
+  changed: [BROWSER_PAYMENT_CHANGED, TOOL_RESULT_BROWSER_PAYMENT_CHANGED.text],
+  unconfirmed: ["BROWSER_PAYMENT_UNCONFIRMED", TOOL_RESULT_BROWSER_PAYMENT_UNCONFIRMED.text],
+});
 
 function paymentError(error: unknown): unknown {
   if (!(error instanceof PaymentRefused)) return error;
@@ -952,7 +951,7 @@ const SIGN_UP_SHARES_ADDRESS = "Himawari 自己的邮箱地址";
 const mailRefused = (why: string) =>
   new BrowserToolError("BROWSER_MAIL_REFUSED", TOOL_RESULT_BROWSER_MAIL_REFUSED.text, why);
 
-const vaultRefused = (code: string, detail?: string) =>
+const vaultRefused = (code: ToolFailureCode, detail?: string) =>
   new BrowserToolError(code, TOOL_RESULT_BROWSER_VAULT_REFUSED.text, detail);
 
 export function currentTotp(held: HeldCodes, nowSeconds: number): string | null {
@@ -3103,7 +3102,11 @@ export class ProductionBrowserTools {
         error instanceof Error && "detail" in error && typeof error.detail === "string"
           ? error.detail
           : undefined;
-      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
+      throw new BrowserToolError(
+        knownToolFailure(code, "BROWSER_COMPUTER_UNAVAILABLE"),
+        TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+        detail,
+      );
     }
     if (result.truncated)
       throw new BrowserToolError("BROWSER_OUTPUT_TOO_LARGE", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
@@ -3155,7 +3158,7 @@ export class ProductionBrowserTools {
   #answered(response: ProgramResponse): ProgramResponse {
     if (response.ok) return response;
     const { state } = response;
-    const code = response.error?.code ?? "BROWSER_FAILED";
+    const code = knownToolFailure(response.error?.code ?? "BROWSER_FAILED", "BROWSER_FAILED");
     const detail = response.error?.detail;
     if (code === BROWSER_INPUT_INVALID && detail === "action")
       throw new BrowserToolError(

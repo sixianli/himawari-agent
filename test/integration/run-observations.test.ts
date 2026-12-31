@@ -31,7 +31,7 @@ async function service(options: { readonly observe: boolean }) {
           : {
               outcome: "failed" as const,
               resultRef: null,
-              errorCode: "WEATHER_CITY_UNKNOWN",
+              errorCode: "WEB_FETCH_UNREACHABLE" as const,
               externalActionId: null,
               modelContent: "没查到",
             },

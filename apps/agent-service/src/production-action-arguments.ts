@@ -1,3 +1,4 @@
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 export type ArgumentFault = "missing" | "not_for_this_action" | "not_allowed_value" | "used_twice";
 
 export interface ArgumentProblem {
@@ -10,6 +11,14 @@ export type NamedProblems = readonly [ArgumentProblem, ...ArgumentProblem[]];
 export interface ActionFields {
   readonly required: readonly string[];
   readonly optional: readonly string[];
+}
+
+export interface ToolRejection {
+  readonly errorCode: ToolFailureCode;
+  readonly note: string;
+  readonly problems?: readonly ArgumentProblem[];
+  readonly open?: string;
+  readonly lines?: readonly string[];
 }
 
 export class ActionArgumentsError extends Error {

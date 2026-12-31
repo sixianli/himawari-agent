@@ -23,8 +23,8 @@ export const MODEL_ERROR_RATE_RED = 0.05;
 const MODEL_ERRORS = new Set(["provider_unresolved", "transport_unresolved"]);
 const DAY_STEP_MS = 15 * 60_000;
 
-export interface ToolErrorText {
-  readonly line: string | null;
+export interface MissedStep {
+  readonly action: string;
   readonly step: number | null;
 }
 
@@ -40,6 +40,7 @@ export interface ScreenContext {
   readonly actionsFrom: number;
   readonly errandName: (capabilityRef: string) => string | null;
   readonly toolName: (tool: string) => string;
+  readonly toolAction: (tool: string, argumentsText: string | null) => string;
   readonly briefs: ReadonlyMap<string, string>;
   readonly history: ReleaseHistory;
   readonly cacheAlert: CacheAlertConfiguration;
@@ -49,7 +50,7 @@ export interface ScreenContext {
   readonly resolveFrame: FrameResolver;
   readonly run: RunScreenInput | null;
   readonly missCall: MissCallInput | null;
-  readonly toolErrors: ReadonlyMap<string, ToolErrorText>;
+  readonly missedSteps: ReadonlyMap<string, MissedStep>;
   readonly evalRounds: readonly EvalRound[];
   readonly machine: DeveloperMachine | null;
   readonly models: readonly Pick<ConfiguredModelDescriptor, "model" | "cost">[];

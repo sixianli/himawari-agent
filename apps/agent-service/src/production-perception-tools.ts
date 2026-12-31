@@ -21,6 +21,7 @@ import {
   type RuntimeToolInvocation,
   zonedTime,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   ownerTimeZoneForModel,
   PERCEPTION_DATA_NOTICE,
@@ -229,9 +230,9 @@ export interface ProductionPerceptionToolsOptions {
 }
 
 export class PerceptionToolError extends Error {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly note: string;
-  constructor(code: string, note: string) {
+  constructor(code: ToolFailureCode, note: string) {
     super(code);
     this.name = "PerceptionToolError";
     this.code = code;
@@ -1051,7 +1052,10 @@ function unreadableReason(outcome: DeviceActionOutcome): string {
     : TOOL_RESULT_HEALTH_UNREADABLE_FAILED.text;
 }
 
-export function perceptionReadUnavailable(): { readonly errorCode: string; readonly note: string } {
+export function perceptionReadUnavailable(): {
+  readonly errorCode: ToolFailureCode;
+  readonly note: string;
+} {
   return {
     errorCode: "PERCEPTION_READ_UNAVAILABLE",
     note: TOOL_RESULT_PERCEPTION_READ_UNAVAILABLE.text,

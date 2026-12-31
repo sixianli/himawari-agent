@@ -174,7 +174,7 @@ verified_at: "880d75be"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
+| 1 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「[I-261229-wbcy] 点得动的每一行打开都有东西，看不见内部代号」 | |
 | 2 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「数的是看了几件、开口几次和原因：同一轮里的几件算一次，撤回说明也算」 | |
 | 3 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
 | 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：停在半路等你同意，标题没写就用交代它的第一句话」 | |
@@ -189,7 +189,7 @@ verified_at: "880d75be"
 | 13 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「opens a run from the list and shows its question, answer, time split, waterfall, money and context」 | |
 | 14 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testTheRangeButtonNamesTheRangeThePageReallyCovers」 | |
 | 15 | 已做 | `packages/platform-node/test/developer-judgement-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy and fills the ones left out」。其中记忆那一条从 ADR 0412 决定 6 起改成看考试自己的线：过线标好，没过线标坏 | |
-| 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
+| 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「[I-261229-wbcy] 点得动的每一行打开都有东西，看不见内部代号」 | |
 | 17 | 已做 | `test/integration/developer-pages-readback.test.ts`「用正在服务的版本把开发者每一页打开一遍，说出耗时和结论，不带主人的内容」；上线前后的核对见下面 | |
 
 决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
@@ -210,6 +210,8 @@ verified_at: "880d75be"
 决定 15 里等 ADR 0395 上线后再加的那条（你的话因为别的活多等了 8 秒以上）已经加上，证明是 `apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮」。
 
 2026-12-29 起，“App、服务器、模型服务”和“App”两页里的闪退只按现在用的版本判断（Andy 当天在决策卡上选“照原型改”，[原型第 1 版](https://claude.ai/artifact/PB4cSRMozStp4xQKT4Rn9B)）。同一个原因的闪退（停在 App 自己的同一个函数）归成一组：现在的版本上有，就标坏；没有，就用这组在旧版上每次启动崩几次，乘以之后各版的启动次数，算出“没修好的话本该再崩几次”。照这个数，一次都没崩纯属碰巧的可能不到 5%（也就是本该再崩约 3 次以上），才写“没再出现”，否则写“还看不出来”。5% 用的是已有的 `developerJudgement.confidencePermille`。iPhone 和 Mac 各看各的版本。代码在 `apps/agent-service/src/developer-screens/crashes.ts`，测试是 `apps/agent-service/test/production-developer-control.unit.test.ts`「闪退只按现在用的版本判断」。
+
+2026-12-31 起，“出错”页里工具出错的原因写成日常话，不写代号（Andy 当天在决策卡上选“照原型改”，[原型第 1 版](https://claude.ai/artifact/8KWaap2WqaKzoj9mbC5FHe)）。点开一种原因，第一句先说要不要管：出过错的几轮最后都办成了，写“不用管”；有一轮没办到底、办不到或失败，写“要看一眼”；其余写“说不准”。下面按哪一轮分开，每次出错一行。报错原文是写给模型看的，收进那一步里，再点一下才看到。每种报错在 `packages/application/src/ports/tool-failures.ts` 里登记时就要写好给人看的两句话，少写就编译不过；不认识的报错写“哪个工具没成功”，不显示代号。
 
 <a id="options"></a>
 

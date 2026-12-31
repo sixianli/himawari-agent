@@ -1,29 +1,40 @@
 import type { DeveloperToolFact } from "@himawari-agent/application/developer-metrics";
+import { type ToolFailure, toolFailure } from "@himawari-agent/application/tool-failures";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
 import { runsIn, type ScreenContext } from "./context.js";
+import { howRunEnded } from "./endings.js";
 import { row, stamp } from "./format.js";
-import { noneRow } from "./runs.js";
-import { section } from "./say.js";
+import { noneRow, runTitle } from "./runs.js";
+import { section, verdict } from "./say.js";
 
-const NO_CODE = "none";
-const NO_CODE_TITLE = "没记错误码";
+const OF_TOOL = "tool:";
 const SHOWN = 60;
 
 const KINDS = [
-  { outcome: "failed", name: "执行出错", meaning: "工具动手了，没成功" },
-  { outcome: "not_dispatched", name: "被拦下", meaning: "没动手就被拒绝" },
-  { outcome: "unresolved", name: "结果不明", meaning: "发出去了，不知道办没办成" },
+  { outcome: "failed", name: "执行出错", runs: "出错的" },
+  { outcome: "not_dispatched", name: "被拦下", runs: "被拦下的" },
+  { outcome: "unresolved", name: "结果不明", runs: "结果不明的" },
 ] as const;
 
-type Kind = (typeof KINDS)[number];
+type Calls = readonly [DeveloperToolFact, ...DeveloperToolFact[]];
+
+function groupedInOrder(
+  calls: readonly DeveloperToolFact[],
+  key: (call: DeveloperToolFact) => string,
+): [string, Calls][] {
+  const groups = new Map<string, Calls>();
+  for (const call of calls) {
+    const own = groups.get(key(call));
+    groups.set(key(call), own ? [...own, call] : [call]);
+  }
+  return [...groups.entries()];
+}
 
 function groupedBy(
   calls: readonly DeveloperToolFact[],
   key: (call: DeveloperToolFact) => string,
-): [string, DeveloperToolFact[]][] {
-  const groups = new Map<string, DeveloperToolFact[]>();
-  for (const call of calls) groups.set(key(call), [...(groups.get(key(call)) ?? []), call]);
-  return [...groups.entries()].sort(
+): [string, Calls][] {
+  return groupedInOrder(calls, key).sort(
     ([leftKey, left], [rightKey, right]) =>
       right.length - left.length || leftKey.localeCompare(rightKey, "en"),
   );
@@ -34,33 +45,42 @@ function missedCalls(context: ScreenContext): DeveloperToolFact[] {
   return context.facts.tools.filter((call) => ids.has(call.runId) && call.outcome !== "succeeded");
 }
 
-function reasonTarget(call: DeveloperToolFact): string {
-  return `${call.outcome}|${call.errorCode ?? NO_CODE}`;
+export function failureWords(
+  context: ScreenContext,
+  { tool, errorCode }: Pick<DeveloperToolFact, "tool" | "errorCode">,
+): ToolFailure {
+  return (
+    toolFailure(errorCode) ?? {
+      title: `${context.toolName(tool)}没成功`,
+      meaning: "这是工具自己报的错，原文在每一步里。",
+    }
+  );
 }
 
-function wantedReason(
-  target: string | null,
-): { readonly kind: Kind; readonly code: string | null } | null {
-  const [outcome, code] = (target ?? "").split("|");
-  const kind = KINDS.find((entry) => entry.outcome === outcome);
-  return kind && code ? { kind, code: code === NO_CODE ? null : code } : null;
+function reasonTarget({ outcome, errorCode, tool }: DeveloperToolFact): string {
+  return `${outcome}|${toolFailure(errorCode) ? errorCode : `${OF_TOOL}${tool}`}`;
 }
 
-function allWithReason(context: ScreenContext): DeveloperToolFact[] {
-  const wanted = wantedReason(context.target);
-  if (!wanted) return [];
+function wantedCalls(context: ScreenContext): DeveloperToolFact[] {
   return missedCalls(context)
-    .filter((call) => call.outcome === wanted.kind.outcome && call.errorCode === wanted.code)
+    .filter((call) => reasonTarget(call) === context.target)
     .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
 }
 
-export function toolErrorCalls(context: ScreenContext): DeveloperToolFact[] {
-  return allWithReason(context).slice(0, SHOWN);
+export function missedToolCalls(context: ScreenContext): DeveloperToolFact[] {
+  return wantedCalls(context).slice(0, SHOWN);
+}
+
+function wantedWords(context: ScreenContext): ToolFailure | null {
+  const reason = context.target?.split("|")[1];
+  if (!reason) return null;
+  return reason.startsWith(OF_TOOL)
+    ? failureWords(context, { tool: reason.slice(OF_TOOL.length), errorCode: null })
+    : toolFailure(reason);
 }
 
 export function toolErrorTitle(context: ScreenContext): string | null {
-  const wanted = wantedReason(context.target);
-  return wanted ? `${wanted.kind.name}的原因` : null;
+  return wantedWords(context)?.title ?? null;
 }
 
 export function toolErrorKey(call: Pick<DeveloperToolFact, "runId" | "toolCallId">): string {
@@ -91,15 +111,11 @@ function toolRow(
   });
 }
 
-function reasonRow(
-  context: ScreenContext,
-  target: string,
-  own: readonly DeveloperToolFact[],
-): DeveloperRow {
+function reasonRow(context: ScreenContext, target: string, own: Calls): DeveloperRow {
   const latest = Math.max(...own.map((call) => Date.parse(call.occurredAt)));
   const tools = [...new Set(own.map((call) => context.toolName(call.tool)))];
   return row({
-    title: own[0]?.errorCode ?? NO_CODE_TITLE,
+    title: failureWords(context, own[0]).title,
     detail: `${tools.join("、")} · 最近 ${stamp(latest, context.timeZone)}`,
     value: `${own.length} 次`,
     open: { screen: "toolerror", target },
@@ -111,64 +127,98 @@ export function toolErrorSections(context: ScreenContext): DeveloperBlock[] {
   const total = runsIn(context).reduce((sum, run) => sum + run.toolCalls, 0);
   const tools = groupedBy(missed, (call) => call.tool);
   const most = tools[0]?.[1].length ?? 1;
+  const reasons = KINDS.flatMap(({ outcome, name }) =>
+    section(
+      `${name}的原因`,
+      groupedBy(
+        missed.filter((call) => call.outcome === outcome),
+        reasonTarget,
+      ).map(([target, own]) => reasonRow(context, target, own)),
+    ),
+  );
   return [
     ...section(
       `工具没办成 ${missed.length} 次，共 ${total} 次`,
       tools.map(([tool, own]) => toolRow(context, tool, own, most)),
     ),
-    ...KINDS.flatMap(({ outcome, name }) =>
-      section(
-        `${name}的原因`,
-        groupedBy(
-          missed.filter((call) => call.outcome === outcome),
-          reasonTarget,
-        ).map(([target, own]) => reasonRow(context, target, own)),
-      ),
-    ),
+    ...reasons,
+    ...(reasons.length ? [note("点开看要不要管。")] : []),
   ];
 }
 
+function note(body: string): DeveloperBlock {
+  return { kind: "text", label: null, body, style: "body", mark: null };
+}
+
+function missedRuns(context: ScreenContext, calls: readonly DeveloperToolFact[]) {
+  const runs = new Map(runsIn(context).map((run) => [run.id, run]));
+  return groupedInOrder(calls, (call) => call.runId).flatMap(([id, own]) => {
+    const run = runs.get(id);
+    return run ? [{ run, own, ended: howRunEnded(context, run) }] : [];
+  });
+}
+
+function whetherToCare(
+  context: ScreenContext,
+  calls: readonly DeveloperToolFact[],
+  meaning: string,
+): DeveloperBlock {
+  const ended = missedRuns(context, calls).map((entry) => entry.ended.judgement);
+  const bad = ended.filter((judgement) => judgement === "bad").length;
+  const unsure = ended.filter((judgement) => judgement === "unsure").length;
+  const kind = KINDS.find(({ outcome }) => outcome === calls[0]?.outcome) ?? KINDS[0];
+  const those = `${kind.runs} ${ended.length} 轮`;
+  if (bad)
+    return verdict({
+      judgement: "bad",
+      title: `要看一眼：${ended.length} 轮里有 ${bad} 轮没办到底`,
+      detail: meaning,
+    });
+  if (unsure)
+    return verdict({
+      judgement: "unsure",
+      title:
+        unsure === ended.length
+          ? `说不准：${those}，看不出办没办成`
+          : `说不准：${those}里，有 ${unsure} 轮看不出办没办成`,
+      detail: meaning,
+    });
+  return verdict({ judgement: "good", title: `不用管：${those}最后都办成了`, detail: meaning });
+}
+
+function missedRow(context: ScreenContext, call: DeveloperToolFact): DeveloperRow {
+  const found = context.missedSteps.get(toolErrorKey(call));
+  const step = found?.step ?? null;
+  return row({
+    title: found?.action ?? context.toolName(call.tool),
+    detail: stamp(Date.parse(call.occurredAt), context.timeZone),
+    open:
+      step === null
+        ? { screen: "run", target: call.runId }
+        : { screen: "step", target: `${call.runId}|${step}` },
+  });
+}
+
 export function toolErrorScreen(context: ScreenContext): DeveloperBlock[] {
-  const wanted = wantedReason(context.target);
-  if (!wanted) return [{ kind: "card", rows: [noneRow()] }];
-  const calls = toolErrorCalls(context);
+  const words = wantedWords(context);
+  const all = wantedCalls(context);
+  if (!words || !all.length) return [{ kind: "card", rows: [noneRow()] }];
+  const shown = missedToolCalls(context);
   return [
-    {
-      kind: "headline",
-      items: [
-        {
-          value: `${allWithReason(context).length} 次`,
-          valueTone: "ink",
-          label: wanted.code ?? NO_CODE_TITLE,
-          sub: wanted.kind.meaning,
-          subTone: "sub",
-        },
-      ],
-    },
-    { kind: "section", title: "每一次（点开看这一步）" },
-    {
-      kind: "card",
-      rows: calls.length
-        ? calls.map((call) => {
-            const found = context.toolErrors.get(toolErrorKey(call));
-            const step = found?.step ?? null;
-            return row({
-              title: `${stamp(Date.parse(call.occurredAt), context.timeZone, true)} · ${context.toolName(call.tool)}`,
-              detail: found?.line ?? "报错原文只留 30 天，已经删了或没记下",
-              open:
-                step === null
-                  ? { screen: "run", target: call.runId }
-                  : { screen: "step", target: `${call.runId}|${step}` },
-            });
-          })
-        : [noneRow()],
-    },
-    {
-      kind: "text",
-      label: null,
-      body: "每一行下面是工具返回的报错原文第一行，从这一轮加密保存的过程记录里读出来。",
-      style: "body",
-      mark: null,
-    },
+    whetherToCare(context, all, words.meaning),
+    ...missedRuns(context, shown).flatMap(({ run, own, ended }) =>
+      section(runTitle(context, run), [
+        row({
+          title: "这一轮最后",
+          detail: ended.detail,
+          value: ended.title,
+          valueTone: ended.judgement === "bad" ? "red" : "ink",
+        }),
+        ...own.map((call) => missedRow(context, call)),
+      ]),
+    ),
+    ...(all.length > shown.length
+      ? [note(`只列最近 ${shown.length} 次，一共 ${all.length} 次。`)]
+      : []),
   ];
 }

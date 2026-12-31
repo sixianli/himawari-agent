@@ -17,6 +17,7 @@ import {
   webProviderEgress,
   webProviderRecipients,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
 import { callAsFingerprinted } from "./parameter-fingerprint.js";
@@ -75,7 +76,7 @@ function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) 
     },
   };
 }
-const failed = (code: string): RuntimeToolExecutionResult => ({
+const failed = (code: ToolFailureCode): RuntimeToolExecutionResult => ({
   dispatchState: "not_sent",
   outcome: "failed",
   resultRef: null,

@@ -48,6 +48,7 @@ import {
   type ToolActionRegistry,
   type ToolActionRow,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import { APPROVAL_ALLOWANCE_INTENT_PREFIX } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
@@ -296,7 +297,7 @@ function mayBeDirect(intent: GovernedActionIntent): boolean {
   );
 }
 
-function denied(reasonCode: string): PermissionDecision {
+function denied(reasonCode: ToolFailureCode): PermissionDecision {
   return Object.freeze({ decision: "DENY", reasonCode, alternativesAllowed: false });
 }
 

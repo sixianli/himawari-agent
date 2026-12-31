@@ -152,7 +152,7 @@ beforeAll(async () => {
           fetched.push(request.arguments.url);
           return pageIsUp
             ? { ok: true, code: null, output: "page words" }
-            : { ok: false, code: "WEB_FETCH_FAILED", output: "" };
+            : { ok: false, code: "WEB_FETCH_UNAVAILABLE", output: "" };
         },
       },
     } as never,
