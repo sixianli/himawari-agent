@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53043011771"
+    "53043011771",
+    "53049031636"
   ],
   "current": {
     "base": null,
@@ -67,8 +68,67 @@
           "ui:HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithItProbe271",
           "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53049031636",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmptyProbe271",
+            "state": "passed",
+            "seconds": 78.688
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEndProbe271",
+            "state": "passed",
+            "seconds": 24.093
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testOneOrdinaryLongPressOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOneProbe271",
+            "state": "passed",
+            "seconds": 69.475
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testOpeningTheLongPressMenuNeverRebuildsTheChatBehindItProbe271",
+            "state": "passed",
+            "seconds": 48.739
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testPressingTheWordsBesideHimawariOpensTheMenuOfTheAnswerProbe271",
+            "state": "passed",
+            "seconds": 20.067
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testManySegmentTapsProbe271",
+            "state": "failed",
+            "seconds": 186.917
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271",
+            "state": "failed",
+            "seconds": 20.385
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithItProbe271",
+            "state": "passed",
+            "seconds": 49.939
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271",
+            "state": "failed",
+            "seconds": 41.698
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/PerceptionDeletionTests/testManySegmentTapsProbe271",
+          "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271",
+          "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
