@@ -1,20 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
-import { readFileSync } from "node:fs";
-import { connect } from "node:net";
+import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout as rest } from "node:timers/promises";
 
-const [configPath, secretDirectory, databasePath, datasetPath, planAddress, restFor] =
+const [configPath, secretDirectory, databasePath, datasetPath, planAddress, candidatesPath] =
   process.argv.slice(2);
 const EFFORT = "medium";
 const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
-const CONNECT_ROUNDS = 5;
-const RESTED_ROUNDS = 3;
-const LESS_THINKING = [EFFORT, "low", "minimal", "none"];
-const THINKING_ROUNDS = 3;
-const REST_MS = Number(restFor || 60_000);
+const MOST_USD_TO_READ = 0.03;
+const LINES_PER_MODEL = 4;
+const TOO_MANY = 429;
 const SYSTEM = "你在和用户通电话。用一两句口语回答。";
 
 let bodySent = () => {};
@@ -72,7 +68,7 @@ async function asked(way, messages, session, effort = EFFORT) {
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: ANSWER_MAX_TOKENS,
-    reasoning_effort: effort,
+    ...(effort === null ? {} : { reasoning_effort: effort }),
   });
   const started = performance.now();
   const passed = () => Math.round(performance.now() - started);
@@ -130,22 +126,6 @@ async function asked(way, messages, session, effort = EFFORT) {
   };
 }
 
-async function connectedMs(address) {
-  const { hostname, port, protocol } = new URL(address);
-  const started = performance.now();
-  const socket = connect({
-    host: hostname,
-    port: Number(port) || (protocol === "http:" ? 80 : 443),
-    timeout: ANSWER_MS,
-  });
-  await new Promise((resolve, reject) => {
-    socket.once("connect", resolve);
-    socket.once("error", reject);
-    socket.once("timeout", () => reject(new Error("the connection timed out")));
-  }).finally(() => socket.destroy());
-  return Math.round((performance.now() - started) * 10) / 10;
-}
-
 const ways = [
   {
     name: "gateway",
@@ -165,10 +145,7 @@ const ways = [
 
 say("first_word_probe", { model, ways: ways.map(({ name }) => name) });
 let failed = false;
-const connections = [];
-for (let round = 0; round < CONNECT_ROUNDS; round += 1)
-  connections.push(await connectedMs(planAddress).catch(() => null));
-say("first_word_connect", { connectMs: connections });
+let longestInput = 0;
 const longest = Math.max(...dataset.historyCharacters);
 for (const characters of dataset.historyCharacters) {
   const talks = ways.map((way) => ({
@@ -191,6 +168,7 @@ for (const characters of dataset.historyCharacters) {
         continue;
       }
       talk.heard.push(answer);
+      longestInput = Math.max(longestInput, answer.input ?? 0);
       talk.messages.push({ role: "assistant", content: words || "嗯。" });
     }
   for (const { way, heard } of talks) {
@@ -205,56 +183,53 @@ for (const characters of dataset.historyCharacters) {
       output: middle(warm.flatMap(({ output }) => output ?? [])),
     });
   }
-  const [throughGateway] = talks;
-  if (characters !== longest || throughGateway.silent) continue;
-  const waits = Array.from({ length: RESTED_ROUNDS }, () => [0, REST_MS]).flat();
-  const rested = new Map([
-    [0, []],
-    [REST_MS, []],
-  ]);
-  for (const [turn, restedMs] of waits.entries()) {
-    const { id, says } = dataset.lines[turn % dataset.lines.length];
-    throughGateway.messages.push({ role: "user", content: says });
-    await rest(restedMs);
+}
+
+const listed = existsSync(candidatesPath)
+  ? JSON.parse(readFileSync(candidatesPath, "utf8")).models
+  : [];
+const affordable = listed.filter(
+  ({ provider, contextWindow, cost }) =>
+    provider !== null &&
+    contextWindow > longestInput + ANSWER_MAX_TOKENS &&
+    (cost.input * longestInput) / 1_000_000 <= MOST_USD_TO_READ,
+);
+say("first_word_models", { listed: listed.length, asked: affordable.map((one) => one.model) });
+const [gateway] = ways;
+for (const { provider, model: name, thinkingLevels } of failed ? [] : affordable) {
+  const level = thinkingLevels.includes("low") ? "low" : (thinkingLevels[0] ?? null);
+  const effort = level === "off" ? "none" : level;
+  const messages = earlierTalk(longest);
+  const session = randomUUID();
+  const heard = [];
+  let refused = null;
+  for (const { says } of dataset.lines.slice(0, LINES_PER_MODEL)) {
+    messages.push({ role: "user", content: says });
     const { words, ...answer } = await asked(
-      throughGateway.way,
-      throughGateway.messages,
-      throughGateway.session,
+      { ...gateway, model: `${provider}/${name}` },
+      messages,
+      session,
+      effort,
     ).catch((error) => ({ error: plain(String(error)) }));
-    say("first_word_rested", { restedMs, characters, line: id, ...answer });
     if (answer.error) {
-      failed = true;
+      refused = { status: answer.status ?? null, error: answer.error };
       break;
     }
-    rested.get(restedMs).push(answer);
-    throughGateway.messages.push({ role: "assistant", content: words || "嗯。" });
+    heard.push(answer);
+    messages.push({ role: "assistant", content: words || "嗯。" });
   }
-  for (const [restedMs, heard] of rested)
-    say("first_word_rested_middle", {
-      restedMs,
-      headersMs: middle(heard.map(({ headersMs }) => headersMs)),
-      firstTextMs: middle(heard.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
-    });
-  const thought = new Map(LESS_THINKING.map((effort) => [effort, []]));
-  for (let turn = 0; turn < THINKING_ROUNDS * LESS_THINKING.length; turn += 1) {
-    const effort = LESS_THINKING[turn % LESS_THINKING.length];
-    const { id, says } = dataset.lines[turn % dataset.lines.length];
-    const { words: _, ...answer } = await asked(
-      throughGateway.way,
-      [...throughGateway.messages, { role: "user", content: says }],
-      throughGateway.session,
-      effort,
-    ).catch((error) => ({ error: plain(String(error)) }));
-    say("first_word_thinking", { effort, characters, line: id, ...answer });
-    if (!answer.error) thought.get(effort).push(answer);
-  }
-  for (const [effort, heard] of thought)
-    say("first_word_thinking_middle", {
-      effort,
-      answered: heard.length,
-      firstTextMs: middle(heard.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
-      doneMs: middle(heard.map(({ doneMs }) => doneMs)),
-      output: middle(heard.flatMap(({ output }) => output ?? [])),
-    });
+  const warm = heard.slice(1);
+  say("first_word_model", {
+    model: name,
+    effort,
+    firstTextMs: middle(warm.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
+    each: warm.map(({ firstTextMs }) => firstTextMs),
+    coldMs: heard[0]?.firstTextMs ?? null,
+    input: heard[0]?.input ?? null,
+    cached: warm.map(({ cached }) => cached),
+    output: warm.map(({ output }) => output),
+    ...(refused ? { refused } : {}),
+  });
+  if (refused?.status === TOO_MANY) break;
 }
 process.exitCode = failed ? 70 : 0;

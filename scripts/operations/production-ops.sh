@@ -129,7 +129,7 @@ if [[ "$action" == first-word-probe ]]; then
   git -C "$mirror" archive main scripts/operations/first-word-probe.mjs test/fixtures/call-first-word-eval/dataset.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
     || refuse FIRST_WORD_SCRIPT_MISSING "main in $mirror has no scripts/operations/first-word-probe.mjs" 70
   chmod -R a+rX "$work"
-  (cd /tmp && printf '%s\n' "$plan_key" | "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$work/scripts/operations/first-word-probe.mjs" "$config" "$state_root/state/secrets" "$database" "$work/test/fixtures/call-first-word-eval/dataset.json" "${HIMAWARI_OPS_PLAN_ADDRESS:-https://opencode.ai/inference/go/openai/v1}" "${HIMAWARI_OPS_REST_MS:-60000}") || refuse FIRST_WORD_UNANSWERED "a line went unanswered; see the lines above" 70
+  (cd /tmp && printf '%s\n' "$plan_key" | "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$work/scripts/operations/first-word-probe.mjs" "$config" "$state_root/state/secrets" "$database" "$work/test/fixtures/call-first-word-eval/dataset.json" "${HIMAWARI_OPS_PLAN_ADDRESS:-https://opencode.ai/inference/go/openai/v1}" "$(dirname "$eval_rounds")/candidates.json") || refuse FIRST_WORD_UNANSWERED "a line went unanswered; see the lines above" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
