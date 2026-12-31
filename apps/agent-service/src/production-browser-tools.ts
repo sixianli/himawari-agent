@@ -25,7 +25,10 @@ import {
   type VaultTotpCode,
   vaultOrigin,
 } from "@himawari-agent/application";
-import { knownToolFailure, type ToolFailureCode } from "@himawari-agent/application/tool-failures";
+import {
+  reportedToolFailure,
+  type ToolFailureCode,
+} from "@himawari-agent/application/tool-failures";
 import { registrableSite } from "@himawari-agent/platform-node";
 import {
   TOOL_BROWSER,
@@ -3102,10 +3105,11 @@ export class ProductionBrowserTools {
         error instanceof Error && "detail" in error && typeof error.detail === "string"
           ? error.detail
           : undefined;
+      const failure = reportedToolFailure(code, "BROWSER_COMPUTER_UNAVAILABLE", detail);
       throw new BrowserToolError(
-        knownToolFailure(code, "BROWSER_COMPUTER_UNAVAILABLE"),
+        failure.code,
         TOOL_RESULT_BROWSER_UNAVAILABLE.text,
-        detail,
+        failure.detail,
       );
     }
     if (result.truncated)
@@ -3158,8 +3162,11 @@ export class ProductionBrowserTools {
   #answered(response: ProgramResponse): ProgramResponse {
     if (response.ok) return response;
     const { state } = response;
-    const code = knownToolFailure(response.error?.code ?? "BROWSER_FAILED", "BROWSER_FAILED");
-    const detail = response.error?.detail;
+    const { code, detail } = reportedToolFailure(
+      response.error?.code ?? "BROWSER_FAILED",
+      "BROWSER_FAILED",
+      response.error?.detail,
+    );
     if (code === BROWSER_INPUT_INVALID && detail === "action")
       throw new BrowserToolError(
         "BROWSER_MAC_CHROME_OUTDATED",

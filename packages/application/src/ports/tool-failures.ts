@@ -60,6 +60,14 @@ const BROWSER_FAILURES = {
     title: "网站没打开",
     meaning: "网站拒绝了，或者在时限内一直没有回应。",
   },
+  BROWSER_NAVIGATION_TIMEOUT: {
+    title: "网页等太久，没打开",
+    meaning: "Mac 上的 Chrome 等到时限，网页还没打开。",
+  },
+  BROWSER_SCREENSHOT_TIMEOUT: {
+    title: "网页的画面没截到",
+    meaning: "等到时限也没有拿到画面。",
+  },
   BROWSER_DEADLINE_PASSED: { title: "浏览器这一步到时限了", meaning: "时间用完，这一步没做成。" },
   BROWSER_INPUT_INVALID: {
     title: "给浏览器的指令写得不对",
@@ -245,6 +253,14 @@ const PASSWORD_FAILURES = {
   },
   VAULT_FIELD_MISSING: { title: "网页上找不到填密码的地方", meaning: "没有填。" },
   VAULT_PAGE_CHANGED: { title: "要填密码时网页变了", meaning: "为了安全没有填。" },
+  VAULT_FIELD_NOT_ALLOWED: {
+    title: "网页上那一栏填不了",
+    meaning: "那一栏不是账号或密码框，或者看不见、不能填，所以没有填。",
+  },
+  VAULT_FORM_ELSEWHERE: {
+    title: "这个登录框会把密码交给别的网站",
+    meaning: "为了安全没有填。",
+  },
   VAULT_PAGE_NOT_HTTPS: { title: "这个网页没有加密，不填密码", meaning: "网址不是 https 开头。" },
   PASSWORD_ASK_INPUT_INVALID: { title: "问你要密码的指令写得不对", meaning: "没有问到你这里。" },
   PASSWORD_ASK_UNAVAILABLE: { title: "没能问你要密码", meaning: "问密码的那一步出错了。" },
@@ -642,6 +658,16 @@ export function isToolFailureCode(code: string): code is ToolFailureCode {
 
 export function knownToolFailure(code: string, otherwise: ToolFailureCode): ToolFailureCode {
   return isToolFailureCode(code) ? code : otherwise;
+}
+
+export function reportedToolFailure(
+  reported: string,
+  otherwise: ToolFailureCode,
+  detail?: string,
+): { readonly code: ToolFailureCode; readonly detail: string | undefined } {
+  return isToolFailureCode(reported)
+    ? { code: reported, detail }
+    : { code: otherwise, detail: detail === undefined ? reported : `${reported}: ${detail}` };
 }
 
 export function toolFailure(code: string | null): ToolFailure | null {
