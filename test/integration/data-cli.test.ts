@@ -24,6 +24,7 @@ import {
   EnvelopePayloadProtector,
   initializeStateRoot,
   RestrictedSecretFileSource,
+  readMemoryCorrections,
   readRealJobs,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -1005,6 +1006,67 @@ describe("data admin CLI", () => {
     } finally {
       await serviceLock.release();
     }
+  });
+
+  describe("[ADR-0440] load-memory-corrections", () => {
+    const corrections = {
+      id: "first",
+      undo: ["cascade:33"],
+      reword: [{ memoryId: "memory:chat:abc", revision: 4, text: "主人养了一只叫 Mika 的猫" }],
+    };
+    const load = async (source: Awaited<ReturnType<typeof prepare>>, content: unknown) =>
+      runDataCommand(
+        [
+          "data",
+          "load-memory-corrections",
+          "--live",
+          "--config",
+          source.configurationPath,
+          "--secret-dir",
+          source.secretDirectory,
+          "--operator",
+          "memory-corrections",
+        ],
+        sink().stream,
+        () => "2026-12-31T00:00:00.000Z",
+        Readable.from([JSON.stringify(content)]),
+      );
+
+    it("keeps the list encrypted while the service runs, says only how many, and takes no second list; REVERSE refuses a list that says nothing", async () => {
+      const source = await prepare("memory-corrections", false);
+      const stateRoot = path.join(source.root, "state");
+      const serviceLock = await acquireStateRootLock(stateRoot);
+      try {
+        for (const wrong of [
+          { ...corrections, undo: [], reword: [] },
+          { ...corrections, undo: ["有字的编号"] },
+          { ...corrections, reword: [{ ...corrections.reword[0], revision: 0 }] },
+          { ...corrections, reword: [{ ...corrections.reword[0], text: " " }] },
+        ])
+          await expect(load(source, wrong)).rejects.toThrow("MEMORY_CORRECTIONS_INVALID");
+        const report = await load(source, corrections);
+        expect(report).toMatchObject({ counts: { undo: 1, reword: 1 } });
+        expect(JSON.stringify(report)).not.toContain("Mika");
+        const stored = await readFile(
+          path.join(stateRoot, "evals", "memory-corrections.sealed.json"),
+          "utf8",
+        );
+        expect(stored).not.toContain("Mika");
+        expect(
+          await readMemoryCorrections({
+            scope: { ownerId: createOwnerId(OWNER), agentId: createAgentId(AGENT) },
+            stateRoot,
+            protector: new EnvelopePayloadProtector({
+              keys: new RestrictedSecretFileSource(source.secretDirectory),
+              activeKey: { keyRef: "payload-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+            }),
+          }),
+        ).toEqual(corrections);
+        await expect(load(source, corrections)).rejects.toThrow("MEMORY_CORRECTIONS_WAITING");
+      } finally {
+        await serviceLock.release();
+      }
+    });
   });
 
   describe("[ADR-0400] load-real-jobs", () => {

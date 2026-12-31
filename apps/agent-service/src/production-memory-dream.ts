@@ -12,6 +12,7 @@ import {
   type MemoryCategory,
   type MemoryChangeBatch,
   type MemoryChangeBatchAction,
+  type MemoryChangeBatchItem,
   type MemoryChangeBatchPosition,
   type MemoryChangeBatchResumable,
   type MemoryChangeBatchStorePort,
@@ -45,6 +46,8 @@ import {
   MEMORY_WRITE_POLICY_VERSION,
   type MemoryWriteInput,
   type MemoryWritePerson,
+  memoryChangeKey,
+  memoryWordingRef,
   type ProductionMemoryWriter,
 } from "./production-memory-write.js";
 
@@ -951,7 +954,7 @@ export class ProductionMemoryDream {
       quote === null ? undefined : plan.owners.find(({ text }) => textHoldsQuote(quote, text));
     const threadId = said?.message.threadId ?? null;
     const common: Omit<MemoryWriteInput, "text"> = {
-      key: `${batch.id}:${ordinal}`,
+      key: memoryChangeKey(batch.id, ordinal),
       runId: batch.id,
       threadId,
       ownerWords: (said ? [said] : []).map(({ text, before, message }) => ({
@@ -1035,6 +1038,11 @@ export interface MemoryBatchUndoResult {
   readonly skipped: readonly MemoryId[];
 }
 
+function stillAsLeft(item: MemoryChangeBatchItem, current: ProductMemoryRecord): boolean {
+  if (item.action === "trashed") return current.revision === item.afterRevision;
+  return current.contentRef === memoryWordingRef(memoryChangeKey(item.batchId, item.ordinal));
+}
+
 export async function undoMemoryChangeBatch(
   options: MemoryBatchUndoOptions,
   scope: {
@@ -1057,7 +1065,7 @@ export async function undoMemoryChangeBatch(
   for (const item of items) {
     if (item.undoneRevision !== null) continue;
     const current = await options.state.read(item.memoryId);
-    if (!current || current.revision !== item.afterRevision) {
+    if (!current || !stillAsLeft(item, current)) {
       skipped.push(item.memoryId);
       continue;
     }
@@ -1073,7 +1081,7 @@ export async function undoMemoryChangeBatch(
     )
       restored = await options.memory.restoreVersion({
         memoryId: item.memoryId,
-        expectedRevision: item.afterRevision,
+        expectedRevision: current.revision,
         contentRef: item.beforeContentRef,
         stance: item.beforeStance,
         origin: item.beforeOrigin,

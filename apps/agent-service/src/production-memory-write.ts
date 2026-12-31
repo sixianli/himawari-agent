@@ -371,6 +371,10 @@ function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
 }
 
+export const memoryWordingRef = (key: string) => `memory-content:chat:${hash(key)}`;
+
+export const memoryChangeKey = (batchId: string, ordinal: number) => `${batchId}:${ordinal}`;
+
 export class ProductionMemoryWriter {
   readonly #options: ProductionMemoryWriterOptions;
   readonly #writesPerRun = new Map<string, number>();
@@ -844,7 +848,7 @@ export class ProductionMemoryWriter {
     if (existing) return { number: await this.#numberOf(memoryId), memoryId, replayed: true };
     await this.#assertCapturing();
     this.#countWrite(input.runId);
-    const contentRef = `memory-content:chat:${key}`;
+    const contentRef = memoryWordingRef(input.key);
     const classification = await this.#writeText(contentRef, checked.text);
     const quoteRef = await this.#quoteRef(key, checked.quote);
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
@@ -917,7 +921,7 @@ export class ProductionMemoryWriter {
   async update(input: MemoryWriteInput & { readonly number: number }): Promise<MemoryWriteResult> {
     const target = await this.#target(input.number);
     const key = hash(input.key);
-    const contentRef = `memory-content:chat:${key}`;
+    const contentRef = memoryWordingRef(input.key);
     if (target.contentRef === contentRef)
       return { number: input.number, memoryId: target.id, replayed: true };
     await this.#assertCapturing();
@@ -1017,7 +1021,7 @@ export class ProductionMemoryWriter {
   ): Promise<
     { readonly text: string; readonly before: string | null; readonly memoryId: string } | undefined
   > {
-    const written = `memory-content:chat:${hash(key)}`;
+    const written = memoryWordingRef(key);
     if (action === "save") {
       const record = await this.#options.state.read(`memory:chat:${hash(key)}` as MemoryId);
       if (!this.#owned(record)) return undefined;
@@ -1048,7 +1052,7 @@ export class ProductionMemoryWriter {
     const memoryId = `memory:chat:${hash(key)}` as MemoryId;
     const record = await this.#options.state.read(memoryId);
     if (!this.#owned(record) || record.status !== "active") return "gone";
-    if (record.contentRef !== `memory-content:chat:${hash(key)}`) return "changed";
+    if (record.contentRef !== memoryWordingRef(key)) return "changed";
     return {
       apply: async () => {
         const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
@@ -1064,7 +1068,7 @@ export class ProductionMemoryWriter {
     const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
     const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
     if (!this.#owned(record) || record.status !== "active") return "gone";
-    const written = `memory-content:chat:${hash(key)}`;
+    const written = memoryWordingRef(key);
     if (record.contentRef !== written || (record.attributes?.supersededBy ?? null) !== null)
       return "changed";
     const history = await this.#options.state.listHistory({
