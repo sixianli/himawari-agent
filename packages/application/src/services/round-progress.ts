@@ -7,7 +7,11 @@ import {
   unnamedStepText,
 } from "@himawari-agent/gateway-contracts";
 import { JOB_STEP_ANSWERING, JOB_STEP_THINKING } from "@himawari-agent/prompt-catalog";
-import type { RoundFacts, ThreadRunSummaryRecord } from "../ports/threads.js";
+import type {
+  OwnerWordsReceiptFacts,
+  RoundFacts,
+  ThreadRunSummaryRecord,
+} from "../ports/threads.js";
 import {
   isToolPlaceEvent,
   OWNER_MAC_PLACE_RECORD_NAME,
@@ -190,6 +194,11 @@ export function recentSteps(
 
 const CHANGES_A_JOB: ReadonlySet<string | undefined> = new Set(["this_job", "job_done"]);
 
+const toldByTheJob = (
+  facts: RoundFacts,
+): facts is RoundFacts & { readonly receipt: OwnerWordsReceiptFacts } =>
+  facts.receipt?.meant === "same_job" && facts.receipt.heardAt !== null;
+
 type RoundRun = Pick<ThreadRunSummaryRecord, "status" | "background">;
 
 function lineKind({ status, background }: RoundRun, facts: RoundFacts): Line["kind"] {
@@ -197,7 +206,7 @@ function lineKind({ status, background }: RoundRun, facts: RoundFacts): Line["ki
     case "completed":
       return "done";
     case "cancelled":
-      return CHANGES_A_JOB.has(facts.receipt?.meant) ? "done" : "stopped";
+      return CHANGES_A_JOB.has(facts.receipt?.meant) || toldByTheJob(facts) ? "done" : "stopped";
     case "failed":
     case "reconciling_external_result":
       return "failed";
@@ -236,7 +245,7 @@ function receipt(run: RoundRun, { receipt: words }: RoundFacts): ThreadRoundProg
     heardAt,
   });
   if (meant === "not_sure") return ANSWERED.has(run.status) ? told("separate") : null;
-  if (meant === "something_else") return told("separate");
+  if (meant === "something_else" || meant === "same_job") return told("separate");
   if (heardAt !== null) return told("joined");
   if (meant === "job_done") return told("job_done");
   if (JOB_GAVE_UP.has(jobStatus)) return null;
@@ -270,7 +279,7 @@ export function roundProgress(
           ? failure(run, records)
           : { kind },
     receipt: receipt(run, facts),
-    foldedInto: facts.foldedInto,
+    foldedInto: facts.foldedInto ?? (toldByTheJob(facts) ? facts.receipt.jobMessageId : null),
     answer: facts.answer,
   };
 }

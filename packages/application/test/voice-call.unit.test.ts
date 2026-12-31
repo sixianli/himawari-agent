@@ -25,6 +25,7 @@ const PACE = {
   stopReportMs: 1_000,
   longestPerLetterMs: 400,
   playedReportMs: 5_000,
+  resultComingMs: 4_500,
   quietMs: 180_000,
   phoneGoneMs: 30_000,
   millisecondsPerLetter: 200,
@@ -120,6 +121,7 @@ function setup(options: { readonly cannotKeep?: boolean } = {}) {
             : Promise.resolve({ messageId: `m${asked.length}` }),
         };
       },
+      speaks: (runId) => void log.push(`speaks:${runId}`),
       listen: (listener) => {
         news = listener;
         return () => void log.push("brain unheard");
@@ -404,6 +406,126 @@ describe("一张嘴，边写边念", () => {
     call.phonePlayed(1, 1_000);
 
     expect(said()).toBe("最便宜的是周五那班。|你说。");
+  });
+});
+
+describe("催一句、重复一句，算在同一件事里", () => {
+  const urgedCall = async () => {
+    const parts = setup();
+    const { says, news } = parts;
+    const job = await says("帮我看一下福冈周五的天气");
+    news({ type: "started", runId: job });
+    news({ type: "doing", runId: job, what: "在查福冈的天气" });
+    news({ type: "steps", runId: job, allOver: false });
+    const urges = async (text: string) => {
+      const runId = await says(text);
+      news({ type: "urges", runId, jobRunId: job });
+      news({ type: "started", runId });
+      return runId;
+    };
+    return { ...parts, job, urges };
+  };
+
+  it("[ADR-0437-D2] 考试里那通的先后：天气查到以后，两句“还在查”都不念，直接念结果", async () => {
+    const { job, urges, news, writes, answers, call, said } = await urgedCall();
+    const first = await urges("福冈周五");
+    const second = await urges("就是天气怎么样");
+    news({ type: "steps", runId: job, allOver: true });
+    writes(first, "还在查福冈周五的天气，查到马上告诉你。");
+    answers(first, "还在查福冈周五的天气，查到马上告诉你。");
+    writes(second, "我正在查福冈周五的天气，查到了马上告诉你。");
+    answers(second, "我正在查福冈周五的天气，查到了马上告诉你。");
+    expect(said()).toBe("");
+    writes(job, "多云转雷阵雨，最高 17 度。");
+    expect(said()).toBe("多云转雷阵雨，最高 17 度。");
+    answers(job, "多云转雷阵雨，最高 17 度。");
+    call.phonePlayed(1, 1_000);
+
+    expect(said()).toBe("多云转雷阵雨，最高 17 度。");
+  });
+
+  it("[ADR-0437-D2] 反向：还在查的时候催，马上有回应；开了口的说完再念结果", async () => {
+    const { job, urges, news, writes, answers, call, said, phoneGot } = await urgedCall();
+    const urged = await urges("查到没有");
+    writes(urged, "还在查。");
+    expect(said()).toBe("还在查。");
+    news({ type: "steps", runId: job, allOver: true });
+    answers(job, "多云转雷阵雨。");
+    news({ type: "takes_back", runId: urged });
+    answers(urged, "还在查。查到马上说。");
+    expect(phoneGot.some(({ type }) => type === "stop")).toBe(false);
+    call.phonePlayed(1, 1_000);
+    call.phonePlayed(2, 1_000);
+    call.phonePlayed(3, 1_000);
+
+    expect(said().split("|")).toContain("多云转雷阵雨。");
+    expect(said().startsWith("还在查。")).toBe(true);
+  });
+
+  it("[ADR-0437-D2] 查完一样又去查下一样，催的那句这时照样答", async () => {
+    const { job, urges, news, answers, said } = await urgedCall();
+    const urged = await urges("查到没有");
+    news({ type: "steps", runId: job, allOver: true });
+    answers(urged, "还在查。");
+    expect(said()).toBe("");
+    news({ type: "steps", runId: job, allOver: false });
+
+    expect(said()).toBe("还在查。");
+  });
+
+  it("[ADR-0437-D2] 查完以后迟迟写不出结果，催的那句不会一直没人应", async () => {
+    const { job, urges, news, answers, said, clock } = await urgedCall();
+    const urged = await urges("查到没有");
+    news({ type: "steps", runId: job, allOver: true });
+    answers(urged, "还在查。");
+    await clock.pass(PACE.resultComingMs - 1);
+    expect(said()).toBe("");
+    await clock.pass(1);
+
+    expect(said()).toBe("还在查。");
+  });
+
+  it("[ADR-0437-D2] 那件没办成，也是先说没办成，不再说还在查", async () => {
+    const { job, urges, news, answers, call, said } = await urgedCall();
+    const urged = await urges("查到没有");
+    news({ type: "steps", runId: job, allOver: true });
+    answers(urged, "还在查。");
+    news({
+      type: "answered",
+      runId: job,
+      messageId: null,
+      answer: { outcome: "failed", text: "" },
+    });
+    call.phonePlayed(1, 1_000);
+
+    expect(said()).toBe(WORDS.failed);
+  });
+
+  it("[ADR-0437-D3] 连催两句，前一句还没开口就只答后一句", async () => {
+    const { urges, answers, call, said, log } = await urgedCall();
+    const first = await urges("福冈周五");
+    const second = await urges("就是天气怎么样");
+    answers(first, "还在查一。");
+    expect(said()).toBe("");
+    answers(second, "还在查二。");
+    call.phonePlayed(1, 1_000);
+
+    expect(said()).toBe("还在查二。");
+    expect(log).toContain(`speaks:${second}`);
+    expect(log).not.toContain(`speaks:${first}`);
+  });
+
+  it("[ADR-0437-D1] 反向：边查边问的另一件事，两个答案都念", async () => {
+    const { job, says, news, answers, call, said } = await urgedCall();
+    const other = await says("一打鸡蛋是几个");
+    news({ type: "started", runId: other });
+    news({ type: "steps", runId: job, allOver: true });
+    answers(job, "多云转雷阵雨。");
+    answers(other, "十二个。");
+    expect(said()).toBe("十二个。");
+    call.phonePlayed(1, 1_000);
+
+    expect(said()).toBe("十二个。|多云转雷阵雨。");
   });
 });
 

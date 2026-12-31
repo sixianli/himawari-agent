@@ -76,6 +76,54 @@ describe("a whole call replayed line by line on the real server", () => {
     expect(replayed.used).toEqual({ weather: 1 });
   }, 60_000);
 
+  const judged = (...choices: readonly string[]) => {
+    const waiting = [...choices];
+    return {
+      settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
+      judge: async () => ({ choice: waiting.shift() ?? "separate", confidence: 990 }) as never,
+    };
+  };
+  const urged = (afterMs: number, ...said: readonly string[]) => ({
+    ...call,
+    lines: [
+      { say: "仙台明天冷不冷", wants: "speaks" as const },
+      ...said.map((say) => ({ say, whileWorking: true })),
+    ],
+    returns: { weather: { afterMs, text: "仙台：明天大风，最高 3 度" } },
+  });
+
+  it("[ADR-0437-D2] says the result alone when the look-up is over before either urging was answered aloud", async () => {
+    const replayed = await replayCall(urged(2_500, "仙台明天", "就是冷不冷"), {
+      judge: judged("still_job_1", "still_job_1"),
+      replies: [
+        { tools: [asks("first")] },
+        { text: "还在查仙台的天气。", silentForMs: 2_200 },
+        { text: "明天大风，最高三度。", silentForMs: 2_200 },
+        { text: "正在查，查到马上说。" },
+      ],
+    });
+
+    expect(replayed.failures).toEqual([]);
+    expect(replayed.replies).toEqual([["明天大风，最高三度。"]]);
+    expect(replayed.staleAnswers).toEqual([]);
+    expect(replayed.used).toEqual({ weather: 1 });
+  }, 60_000);
+
+  it("[ADR-0437-D2] REVERSE: a long job still gets its urging answered at once, then its result", async () => {
+    const replayed = await replayCall(urged(9_000, "查到没有"), {
+      judge: judged("still_job_1"),
+      replies: [
+        { tools: [asks("first")] },
+        { text: "还在查仙台的天气。" },
+        { text: "明天大风，最高三度。" },
+      ],
+    });
+
+    expect(replayed.failures).toEqual([]);
+    expect(replayed.replies).toEqual([["还在查仙台的天气。"], ["明天大风，最高三度。"]]);
+    expect(replayed.lines[1]?.firstSaidMs).toBeLessThan(5_000);
+  }, 60_000);
+
   it("[ADR-0428] REVERSE: looks it up again, tells it again and says a fixed line, and each is counted", async () => {
     const replayed = await replayCall(call, {
       replies: [

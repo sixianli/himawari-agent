@@ -525,9 +525,9 @@
     "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
   },
   "chat.said-while-working.question": {
-    "sha256": "2504137bae2395901f77d4ef1c1fdfd67b8e3941e4f398b1d7267fa12d2a894c",
-    "changedIn": "ADR 0418",
-    "reason": "你在它干活时又说一句，先认出是不是在改手上哪一件，是就当场停下来听；分不清时选不打断的那一项"
+    "sha256": "4e5b4848ab7394dc0b4520276f470be9987a7bb54bf79d226fa67e14259023fe",
+    "changedIn": "ADR 0437",
+    "reason": "你在它干活时又说一句，先认出是在改手上哪一件、只是在催或重复同一件，还是另一件事；改的当场停下来听，催的等结果一起答，分不清时选不打断的那一项"
   },
   "chat.said-while-working.step-answering": {
     "sha256": "dde84ae68d85d719d12b4fc07fccf4e706b1e2d2189759302b65eea2fab5ac5c",
