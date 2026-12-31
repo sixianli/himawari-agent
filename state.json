@@ -237,10 +237,24 @@
         "units": [
           "audit:0/1"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52870777771",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:0/1",
+            "state": "passed",
+            "scenes": [],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-9-timers": 43,
+              "next-9-timers-empty": 26,
+              "next-9-timers-reminders": 47,
+              "next-9-timers-condition-done": 23
+            }
+          }
+        ],
         "scenes": [
           "next-9-timers",
           "next-9-timers-empty",
@@ -494,7 +508,8 @@
     "52775730235",
     "52859082345",
     "52869594415",
-    "52869814823"
+    "52869814823",
+    "52870777771"
   ],
   "current": null
 }
