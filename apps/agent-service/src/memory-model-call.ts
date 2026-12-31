@@ -4,8 +4,6 @@ export interface MemoryModelCall {
   readonly batchId?: string;
   readonly invocationId: string;
   readonly retryToolCall: boolean;
-  readonly maxOutputTokens?: number;
-  readonly requestTimeoutMs?: number;
   readonly job: ModelJob;
   readonly check: (answer: string) => void | Promise<void>;
 }

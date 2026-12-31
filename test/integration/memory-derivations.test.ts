@@ -165,6 +165,45 @@ describe.each(["worker", "direct"] as const)("memory derivations through %s", (e
     }
   });
 
+  it("[ADR-0440] hands what was derived from a merged duplicate to the memory that is kept, and asks no one to doubt it", async () => {
+    const { repository, memory, state } = await fixture();
+    const pending = () => repository.memoryChangeBatches().pendingCascades({ ...scope, limit: 10 });
+    try {
+      await chain(memory);
+      await memory.applyProposal(create("m-city-again"), GENERATION_ID);
+      await memory.trash(createMemoryId("m-city"), GENERATION_ID, createMemoryId("m-city-again"));
+      expect(await pending()).toEqual([]);
+      expect((await state.downstreamOf(query("m-city"))).nodes).toEqual([]);
+      expect(
+        (await state.downstreamOf(query("m-city-again"))).nodes.map(({ memoryId }) => memoryId),
+      ).toEqual(["m-weekend", "m-habit"]);
+      expect(
+        (await state.upstreamOf(query("m-habit"))).nodes.map(({ memoryId }) => memoryId).sort(),
+      ).toEqual(["m-city-again", "m-weekend"]);
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("REVERSE [ADR-0440] a memory really thrown away still asks about the rest; a merge never makes a cycle nor names a memory that is gone", async () => {
+    const { repository, memory, state } = await fixture();
+    try {
+      await chain(memory);
+      await memory.trash(createMemoryId("m-city"), GENERATION_ID, createMemoryId("m-habit"));
+      expect((await state.downstreamOf(query("m-habit"))).nodes).toEqual([]);
+      await expect(
+        memory.trash(createMemoryId("m-latte"), GENERATION_ID, createMemoryId("m-city")),
+      ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+      expect((await state.read(createMemoryId("m-latte")))?.status).toBe("active");
+      await memory.trash(createMemoryId("m-latte"), GENERATION_ID);
+      expect(
+        await repository.memoryChangeBatches().pendingCascades({ ...scope, limit: 10 }),
+      ).toMatchObject([{ memoryId: "m-latte", trashed: true }]);
+    } finally {
+      await repository.close();
+    }
+  });
+
   it("reports truncation when the depth or the node limit cuts the walk", async () => {
     const { repository, memory, state } = await fixture();
     try {

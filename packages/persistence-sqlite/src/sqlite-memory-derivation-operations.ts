@@ -85,6 +85,73 @@ export function closeDerivations(
     .run(at, at, saved.id, saved.revision);
 }
 
+export function mergeIntoKept(
+  database: Database.Database,
+  dropped: Pick<ProductMemoryRecord, "id" | "ownerId" | "agentId" | "revision" | "status">,
+  keptId: MemoryId,
+  at: string,
+  fail: SqliteApplicationFailure,
+): void {
+  const kept = database
+    .prepare(
+      `SELECT revision FROM memory_records
+       WHERE id = ? AND id <> ? AND owner_id = ? AND agent_id = ? AND status = 'active'`,
+    )
+    .get(keptId, dropped.id, dropped.ownerId, dropped.agentId) as { revision: number } | undefined;
+  if (!kept || dropped.status !== "trashed")
+    fail("PORT_INVALID_OPERATION", "Memory duplicate has no kept memory");
+  const edges = database
+    .prepare(
+      `WITH RECURSIVE basis(id) AS (
+         SELECT ?
+         UNION
+         SELECT edge.upstream_memory_id FROM memory_derivations edge
+         JOIN basis ON edge.downstream_memory_id = basis.id WHERE edge.valid_to IS NULL
+       )
+       SELECT id, downstream_memory_id AS downstreamId, downstream_revision AS downstreamRevision,
+         batch_id AS batchId
+       FROM memory_derivations
+       WHERE upstream_memory_id = ? AND valid_to IS NULL
+         AND downstream_memory_id NOT IN (SELECT id FROM basis)`,
+    )
+    .all(keptId, dropped.id) as {
+    id: number;
+    downstreamId: string;
+    downstreamRevision: number;
+    batchId: string;
+  }[];
+  const close = database.prepare(
+    "UPDATE memory_derivations SET valid_to = max(valid_from, ?) WHERE id = ?",
+  );
+  const move = database.prepare(
+    `INSERT INTO memory_derivations (
+       owner_id, agent_id, downstream_memory_id, downstream_revision, upstream_memory_id,
+       upstream_revision, batch_id, valid_from, valid_to
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+     ON CONFLICT (downstream_memory_id, upstream_memory_id, downstream_revision)
+       DO UPDATE SET valid_to = NULL`,
+  );
+  for (const { id, downstreamId, downstreamRevision, batchId } of edges) {
+    close.run(at, id);
+    move.run(
+      dropped.ownerId,
+      dropped.agentId,
+      downstreamId,
+      downstreamRevision,
+      keptId,
+      kept.revision,
+      batchId,
+      at,
+    );
+  }
+  database
+    .prepare(
+      `UPDATE memory_cascade_requests SET outcome = 'skipped', done_at = ?
+       WHERE memory_id = ? AND after_revision = ? AND done_at IS NULL`,
+    )
+    .run(at, dropped.id, dropped.revision);
+}
+
 export function walkDerivations(
   database: Database.Database,
   query: MemoryDerivationQuery,

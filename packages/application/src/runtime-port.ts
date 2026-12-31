@@ -209,4 +209,4 @@ export {
 } from "./services/run-account.js";
 export { soulVersionIn, splitSoul } from "./services/soul-section.js";
 export { stepsWithoutResult } from "./services/steps-without-result.js";
-export { closestThinkingLevel } from "./services/thinking-levels.js";
+export { closestThinkingLevel, usualThinkingLevel } from "./services/thinking-levels.js";

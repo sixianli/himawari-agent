@@ -2,9 +2,7 @@ import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
   type ClockPort,
-  closestThinkingLevel,
   type DataClassification,
-  defaultThinkingLevel,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type IdGeneratorPort,
@@ -16,6 +14,7 @@ import {
   type RunExecutionSource,
   type RunPayloadArtifactPort,
   runArtifactKey,
+  usualThinkingLevel,
   type WebProviderId,
   webProviderChain,
 } from "@himawari-agent/application";
@@ -140,10 +139,10 @@ export function createProductionRunPolicy(options: {
     const commands = policy.coding ? options.computerCommands?.() : undefined;
     const modelRef = automatic?.modelRef ?? selected.ref;
     const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
-    const ownerLevel = selection?.thinkingLevel;
-    const thinkingLevel = ownerLevel
-      ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
-      : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
+    const thinkingLevel = usualThinkingLevel(levels, {
+      byOwner: selection?.thinkingLevel,
+      byExam: automatic?.thinkingLevel,
+    });
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,

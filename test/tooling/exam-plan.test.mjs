@@ -124,8 +124,10 @@ describe("[ADR-0396] 点名考", () => {
       thinkingLevels: ["low", "medium"],
     });
     expect(name({ suite: "titles", effort: "low" }).exams).toMatchObject([
-      { effort: "", judge_model: "steady-1" },
+      { effort: "low", judge_model: "steady-1" },
     ]);
+    expect(name({ suite: "titles", effort: "medium" }).exams).toMatchObject([{ effort: "medium" }]);
+    expect(name({ suite: "titles" }).exams).toMatchObject([{ effort: "low" }]);
   });
 
   it.each([
@@ -149,7 +151,7 @@ describe("[ADR-0396] 出了新款自动考", () => {
       ["titles", "steady-2"],
       ["hard", "steady-2"],
     ]);
-    expect(exams[0]).toMatchObject({ judge_model: "steady-1", effort: "", only: "" });
+    expect(exams[0]).toMatchObject({ judge_model: "steady-1", effort: "low", only: "" });
     expect(JSON.parse(exams[0].judge_cost)).toEqual(cost);
     expect(exams[1]).toMatchObject({ judge_model: "", effort: "medium" });
     expect(exams.reduce((sum, { cap_usd }) => sum + Number(cap_usd), 0)).toBeLessThanOrEqual(4);
@@ -266,6 +268,65 @@ describe("[ADR-0396] 出了新款自动考", () => {
       models: [model("steady-1"), model("steady-2")],
     };
     expect(plan({ candidates }).exams.map(({ suite }) => suite)).toEqual(["hard"]);
+  });
+
+  describe("[ADR-0440] 每个型号从最低一档考起，多想能多对才往上一档", () => {
+    const five = { ...small, judged: false, questionIds: ["t1", "t2", "t3", "t4", "t5"] };
+    const levels = ["off", "low", "high"];
+    const right = (count) =>
+      Object.fromEntries(five.questionIds.map((id, index) => [id, index < count]));
+    const next = (sat, thinkingLevels = levels) =>
+      plan({
+        models: [model("steady-1", { thinkingLevels })],
+        suites: [five],
+        rounds: sat.map(([thinkingLevel, count]) =>
+          round(five, "steady-1", right(count), { exam: { thinkingLevel } }),
+        ),
+      }).exams.map(({ effort }) => effort);
+
+    it.each([
+      ["最低一档错得多，考上一档", [["off", 1]], ["low"]],
+      [
+        "上一档多对了两题以上，还错得多，再往上",
+        [
+          ["off", 0],
+          ["low", 3],
+        ],
+        ["high"],
+      ],
+    ])("%s", (_, sat, expected) => {
+      expect(next(sat)).toEqual(expected);
+    });
+
+    it.each([
+      ["最多错一题，已经够了", [["off", 4]]],
+      [
+        "多想只多对一题",
+        [
+          ["off", 1],
+          ["low", 2],
+        ],
+      ],
+      [
+        "已经是最深一档",
+        [
+          ["off", 0],
+          ["low", 2],
+          ["high", 3],
+        ],
+      ],
+    ])("REVERSE: %s，就不再花钱", (_, sat) => {
+      expect(next(sat)).toEqual([]);
+    });
+
+    it("新款从它自己最低的一档考起", () => {
+      const { exams } = plan({
+        models: [model("steady-1"), model("steady-2", { thinkingLevels: ["minimal", "high"] })],
+        suites: [five],
+        rounds: [round(five, "steady-1", right(5))],
+      });
+      expect(exams).toMatchObject([{ model: "steady-2", effort: "minimal" }]);
+    });
   });
 
   it("题号、几遍、每周上限都照仓库里的题集清单现读", () => {

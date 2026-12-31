@@ -401,8 +401,12 @@ export class DurableMemoryService {
     return this.deactivate(memoryId, "deletion_pending", generationId);
   }
 
-  trash(memoryId: MemoryId, generationId: MemoryGenerationId): Promise<ProductMemoryRecord> {
-    return this.deactivate(memoryId, "trashed", generationId);
+  trash(
+    memoryId: MemoryId,
+    generationId: MemoryGenerationId,
+    duplicateOf?: MemoryId,
+  ): Promise<ProductMemoryRecord> {
+    return this.deactivate(memoryId, "trashed", generationId, duplicateOf);
   }
 
   async recover(
@@ -600,6 +604,7 @@ export class DurableMemoryService {
     memoryId: MemoryId,
     status: "archived" | "trashed" | "deletion_pending",
     generationId: MemoryGenerationId,
+    duplicateOf?: MemoryId,
   ): Promise<ProductMemoryRecord> {
     const current = requireRecord(await this.options.state.read(memoryId), memoryId);
     if (current.status === "deleted_verified" || current.status === "deletion_pending") {
@@ -623,6 +628,10 @@ export class DurableMemoryService {
       current.revision,
       "delete",
       generationId,
+      undefined,
+      undefined,
+      undefined,
+      duplicateOf,
     );
     return saved;
   }
@@ -645,6 +654,7 @@ export class DurableMemoryService {
     history?: MemoryHistoryNote,
     ledger?: DecisionLedgerWrite,
     derivation?: MemoryDerivationWrite,
+    duplicateOf?: MemoryId,
   ) {
     return this.options.state.saveWithProjection({
       memory,
@@ -653,6 +663,7 @@ export class DurableMemoryService {
       ...(history ? { history } : {}),
       ...(ledger ? { ledger } : {}),
       ...(derivation ? { derivation } : {}),
+      ...(duplicateOf ? { duplicateOf } : {}),
     });
   }
 

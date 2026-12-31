@@ -1,3 +1,4 @@
+import { RUN_THINKING_LEVELS } from "@himawari-agent/application";
 import type {
   ModelDescriptor,
   ModelInvocationRequest,
@@ -9,6 +10,10 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { testModelEgress } from "@himawari-agent/testing";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
+import {
+  type ModelCallLimits,
+  outputCeiling,
+} from "../../apps/agent-service/src/model-job-calls.ts";
 import { type RelayFetch, startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { createEvalBudget, type EvalBudget } from "./eval-budget.mjs";
 import { evalModel } from "./eval-model.ts";
@@ -32,7 +37,7 @@ export interface Examinee {
   readonly thinkingLevel: string | null;
   readonly relayBaseUrl: string;
   readonly budget: EvalBudget;
-  ask(prompt: string, maxOutputTokens: number): Promise<ExamineeAnswer>;
+  ask(prompt: string, limits: ModelCallLimits): Promise<ExamineeAnswer>;
   close(): Promise<void>;
 }
 
@@ -52,30 +57,16 @@ function throughProxy(): RelayFetch {
     }) as unknown as Promise<Response>;
 }
 
-function withThinking(ask: RelayFetch, level: string | undefined): RelayFetch {
-  if (level === undefined) return ask;
-  return (url, init) =>
-    ask(url, {
-      ...init,
-      body: new TextEncoder().encode(
-        JSON.stringify({
-          ...JSON.parse(new TextDecoder().decode(init.body as Uint8Array)),
-          reasoning_effort: level,
-        }),
-      ),
-    });
-}
-
 export async function openExaminee(options: ExamineeOptions): Promise<Examinee> {
   const upstream = (
     process.env["EVAL_BASE_URL"]?.trim() || "https://opencode.ai/inference/go/v1"
   ).replace(/\/+$/u, "");
   const { model, cost, messagesEndpoint, ...abilities } = evalModel(process.env);
   const apiKey = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
-  const chosenLevel = process.env["EVAL_THINKING_LEVEL"]?.trim() || undefined;
-  if (chosenLevel !== undefined && messagesEndpoint)
-    throw new Error("EVAL_THINKING_LEVEL_UNSUPPORTED");
-  const ask = withThinking(options.fetch ?? throughProxy(), chosenLevel);
+  const named = process.env["EVAL_THINKING_LEVEL"]?.trim();
+  const chosenLevel = RUN_THINKING_LEVELS.find((level) => level === named);
+  if (named && !chosenLevel) throw new Error("EVAL_THINKING_LEVEL_UNKNOWN");
+  const ask = options.fetch ?? throughProxy();
   const pauseMs = options.pauseMs ?? ((attempt: number) => 5000 * attempt);
   const budget = createEvalBudget({ capUsd: options.capUsd, price: cost });
   const relay = await startModelRelay({ upstream, apiKey, budget, fetch: ask });
@@ -109,9 +100,11 @@ export async function openExaminee(options: ExamineeOptions): Promise<Examinee> 
     secretSource: { productionSuitable: true, resolve: async () => apiKey },
   });
   const binding = await models.resolve(descriptor.ref);
+  const thinkingLevel =
+    chosenLevel ?? (abilities.thinkingLevels.length > 0 ? leastThinkingLevel(binding.model) : null);
   let asked = 0;
 
-  async function once(prompt: string, maxOutputTokens: number) {
+  async function once(prompt: string, limits: ModelCallLimits) {
     asked += 1;
     const written: string[] = [];
     const transport = new PiModelTransport({
@@ -125,9 +118,9 @@ export async function openExaminee(options: ExamineeOptions): Promise<Examinee> 
         },
       },
       clock: { now: () => new Date().toISOString() },
-      maxOutputTokens,
+      maxOutputTokens: outputCeiling(descriptor, limits),
       requestTimeoutMs: REQUEST_TIMEOUT_MS,
-      disableThinking: true,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
     });
     const request: ModelInvocationRequest = {
       invocationId: `eval:${asked}`,
@@ -167,21 +160,19 @@ export async function openExaminee(options: ExamineeOptions): Promise<Examinee> 
 
   return {
     model,
-    thinkingLevel:
-      chosenLevel ??
-      (abilities.thinkingLevels.length > 0 ? leastThinkingLevel(binding.model) : null),
+    thinkingLevel,
     relayBaseUrl: relay.baseUrl,
     budget,
-    async ask(prompt, maxOutputTokens) {
+    async ask(prompt, limits) {
       for (let attempt = 1; ; attempt += 1) {
-        const { answer, failed } = await once(prompt, maxOutputTokens);
-        if (answer) return answer;
+        const { answer, failed } = await once(prompt, limits);
+        if (answer) return answer.ms > limits.requestTimeoutMs ? { ...answer, text: "" } : answer;
         if (relay.refusedOverBudget) throw relay.refusedOverBudget;
         if (UNFIT_ANSWERS.includes(failed.errorCode) && (!failed.retryable || attempt >= ATTEMPTS))
           return {
             text: "",
             ms: failed.latencyMs,
-            usd: (maxOutputTokens * cost.output) / 1_000_000,
+            usd: (outputCeiling(descriptor, limits) * cost.output) / 1_000_000,
           };
         if (!failed.retryable || attempt >= ATTEMPTS)
           throw new Error(`EVAL_MODEL_FAILED ${failed.errorCode}`);

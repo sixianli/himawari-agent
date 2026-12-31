@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "1141d4a51d22"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2P6i9NbeVBrkAW8VxvL7VM"
+approved_at: "2026-12-31T08:05:06Z"
+approved_choice: "同意,连错的一起撤回"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md"
@@ -86,6 +90,19 @@ flowchart LR
 4. **说明写清两句。** 什么叫“有关系”：这次改动让它很可能不再属实，或很可能用不上了；只是话题相近的不标。“删掉一条”：只是不要这一条，不说明别的不对。改写后意思没变的，程序直接不写。
 5. **考的和线上用的必须是同一种做法。** 考试和线上从同一处取说明、档位和长度上限，加一道自动检查，两边不一样就不让合并。考题补上照线上样子出的长记忆。
 6. **已经错的撤回，只动错的。** 改完上线后，撤掉标错的 12 处标记，去掉多写的那句，补回漏掉的半句；历史都留着，以后还能改回来。另外，每晚整理 12-31 01:00 JST 合并重复时，留下的那条没带上你名字的日文读法，也补回去；被删的那条 1-7 01:00 JST 会彻底删除，所以这一项一同意就先做。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/model-jobs.unit.test.ts`「[I-261231-cak1] 同一个型号关着思考 3/13、低档 12/13，就用低档」；`test/tooling/exam-plan.test.mjs`「新款从它自己最低的一档考起」 | |
+| 2 | 已做 | `apps/agent-service/test/model-jobs.unit.test.ts`「REVERSE [I-261231-cak1] 一种过线的都没有，就不问模型，也不拿主对话的模型顶上」；`apps/agent-service/test/production-memory-background.unit.test.ts`「[ADR-0440] leaves work that changes memories alone until an exam is passed, says so once, and does it afterwards」 | |
+| 3 | 已做 | `test/integration/memory-derivations.test.ts`「[ADR-0440] hands what was derived from a merged duplicate to the memory that is kept, and asks no one to doubt it」 | |
+| 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「写清什么才算有关系，也写清删掉一条不等于别的记忆不对」；`test/integration/memory-cascade.test.ts`「[ADR-0440] writes nothing when the rewrite says the same words again」 | |
+| 5 | 已做 | `test/tooling/exam-asks-like-production.test.ts`「%s，想到 %s 这一档」 | |
+| 6 | 没做 | 差：上线后先补回名字的日文读法，再撤回线上标错的 12 处、改错的 2 条；做这个 PR（[2171](https://github.com/sixianli/himawari-agent/pull/2171)）的线程接着做 | 2027-01-14 |
 
 <a id="cost"></a>
 

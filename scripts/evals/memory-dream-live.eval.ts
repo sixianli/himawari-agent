@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { modelJobLimits } from "../../apps/agent-service/src/model-job-calls.ts";
 import {
-  DEFAULT_DREAM_SETTINGS,
   type DreamChange,
   type DreamMemory,
   type DreamMessage,
@@ -64,7 +64,7 @@ async function changesFor(examinee: Examinee, item: Item): Promise<Answered> {
       now: NOW,
       timeZone: TIME_ZONE,
     }),
-    DEFAULT_DREAM_SETTINGS.maximumOutputTokens,
+    modelJobLimits("memory-dream"),
   );
   try {
     const parsed = parseDream({
