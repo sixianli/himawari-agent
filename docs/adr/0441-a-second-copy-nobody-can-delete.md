@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "7a04b4d20e0f"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrHPBXMjg29Dssy2UFXxLtdY"
+approved_at: "2026-12-31T17:50:20Z"
+approved_choice: "三样都做"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -173,3 +177,20 @@ flowchart LR
 - **每分钟整库同步一次：** 比每次只传新写的内容费机器，丢的还更多。
 - **上锁份一直用一个仓库：** 守不住“最多 30 天”。
 - **上锁份每小时一次：** 容量约多 20 倍，每月约 2 美元起，只在有人闯进服务器时才多救回几小时。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 已有每小时备份，默认全备后要重新核对 | 2027-01-15 |
+| 2 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 3 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 4 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 5 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 6 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 7 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 8 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 9 | 没做 | 等写代码的线程，含一页取回手册 | 2027-01-15 |
+| 10 | 没做 | 等写代码的线程，含删账号页的文字 | 2027-01-15 |
