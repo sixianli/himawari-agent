@@ -106,6 +106,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "run-ending.proof-question",
         "run-ending.question",
         "chat.said-while-working.question",
+        "chat.sent-away.question",
       ].sort(),
     );
   });

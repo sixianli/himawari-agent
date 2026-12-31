@@ -10,6 +10,7 @@ import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inb
 import {
   lettingTouchesPass,
   ownSessionOf,
+  seeingWhereAClickLanded,
   stayingOnThePage,
 } from "../../packages/runtime-sandbox/computer-image/browser-playwright.mjs";
 import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
@@ -324,5 +325,20 @@ describe("[I-261228-mjnl] the script Playwright puts into every page", () => {
 
   it("says so when a new Playwright keeps its own line to the page somewhere else", () => {
     expect(() => ownSessionOf({})).toThrow("BROWSER_PLAYWRIGHT_SESSION_MOVED");
+  });
+});
+
+describe("a press Playwright held back because something slid over the button", () => {
+  it("is noticed without waiting for the page that a press opens", () => {
+    const click = "{ ...options, waitAfter: !options.noWaitAfter }";
+    const [one, other] = seeingWhereAClickLanded(`${click};${click}`).split(";");
+    const waits = new Function("options", `return (${one}).waitAfter`);
+    expect(waits({ noWaitAfter: true })).toBe("disabled");
+    expect(waits({})).toBe(true);
+    expect(other).toBe(one);
+  });
+
+  it("says so when a new Playwright decides that elsewhere", () => {
+    expect(() => seeingWhereAClickLanded("nothing")).toThrow("BROWSER_PLAYWRIGHT_CLICK_MOVED");
   });
 });

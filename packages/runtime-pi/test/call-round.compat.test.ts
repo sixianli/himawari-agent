@@ -105,6 +105,28 @@ it("[ADR-0428-D8] 没办过事就选安静，记成“没接这句”；办过�
   expect(await c.says(inCall("m2", "看看天气，不用告诉我"))).toBe(NOTHING_SAID);
 });
 
+const LEFT_BEHIND = 200_000;
+
+function compactableAfter(c: Awaited<ReturnType<typeof conversation>>) {
+  const history = (
+    c.projection.history as { role: string; usage?: { readonly totalTokens: number } }[]
+  ).map((message) =>
+    message.usage && message.usage.totalTokens > 0
+      ? { ...message, usage: { ...message.usage, input: LEFT_BEHIND, cacheRead: 0, cacheWrite: 0 } }
+      : message,
+  );
+  return planIdleCompaction({
+    ahead: false,
+    lastRequest: { messages: [] },
+    history,
+    promptTokens: LEFT_BEHIND,
+    keepRecentTokens: 10,
+    contextWindow: 1_000_000,
+    maxTokens: 8_000,
+    cwd: process.cwd(),
+  });
+}
+
 it.each([
   ["a tool that ends the round", { tools: [call("reply_skip")] }],
   ["words", { text: "在三楼。" }],
@@ -114,23 +136,47 @@ it.each([
     const c = await conversation([{ text: "旧回答".repeat(50) }, last]);
     await c.says("旧问题");
     await c.says(inCall("m1", "妈妈我要吃饭"));
-    const input = 200_000;
-    const history = (c.projection.history as { role: string; usage?: object }[]).map((message) =>
-      message.usage ? { ...message, usage: { ...message.usage, input } } : message,
-    );
-    const { usage } = history.findLast(({ role }) => role === "assistant") as unknown as {
-      usage: { cacheRead: number; cacheWrite: number };
-    };
-    const plan = planIdleCompaction({
-      ahead: false,
-      lastRequest: { messages: [] },
-      history,
-      promptTokens: input + usage.cacheRead + usage.cacheWrite,
-      keepRecentTokens: 10,
-      contextWindow: 1_000_000,
-      maxTokens: 8_000,
-      cwd: process.cwd(),
-    });
-    expect(plan).toBeDefined();
+    expect(compactableAfter(c)).toBeDefined();
   },
 );
+
+it("[I-261231-poem] it can be compacted later too when the call was hung up without asking the model", async () => {
+  let leaves = false;
+  const c = await conversation(
+    [{ text: "旧回答".repeat(50) }, { text: "好的，那我退下了。", silentForMs: 600_000 }],
+    { sentAway: async () => leaves },
+  );
+  await c.says(inCall("m1", "旧问题"));
+  leaves = true;
+  expect(await c.says(inCall("m2", "好吧退下"))).toBe(CALL_HUNG_UP);
+  const plan = compactableAfter(c);
+  expect(JSON.stringify(plan?.summaryRequest.messages)).toContain("好吧退下");
+});
+
+it("[ADR-0439-D2] 判断已经说是叫它走：不等主对话写完，这一轮照挂断那样收尾，一个字不留", async () => {
+  const c = await conversation([{ text: "好的，那我退下了。", silentForMs: 600_000 }], {
+    sentAway: async () => true,
+  });
+  expect(await c.says(inCall("m1", "好吧退下"))).toBe(CALL_HUNG_UP);
+  expect(c.hungUp).toEqual(["run-1"]);
+  expect(c.shown()).toEqual([]);
+});
+
+it("[ADR-0439-D2] 判断来晚了，主对话已经开口：让它说完，不再改成挂断", async () => {
+  const c = await conversation([{ text: "你说的是谁？" }], {
+    sentAway: () => new Promise((resolve) => setTimeout(() => resolve(true), 1_500)),
+  });
+  expect(await c.says(inCall("m1", "他退下了吗"))).toBe("你说的是谁？");
+  expect(c.hungUp).toEqual([]);
+});
+
+it("[ADR-0439-D2] 反向：判断说不是，照旧由主对话答；挂断之后再聊，历史里那次挂断照样能接着用", async () => {
+  let leaves = true;
+  const c = await conversation([{ text: "你说的是谁？" }, { text: "你说的是谁？" }], {
+    sentAway: async () => leaves,
+  });
+  await c.says(inCall("m1", "先这样"));
+  leaves = false;
+  expect(await c.says(inCall("m2", "他退下了吗"))).toBe("你说的是谁？");
+  expect(c.hungUp).toEqual(["run-1"]);
+});

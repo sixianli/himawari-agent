@@ -49,6 +49,11 @@
         "minConfidence": 900,
         "timeoutMs": 8000
       },
+      "sentAway": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 4000
+      },
       "purchase": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,

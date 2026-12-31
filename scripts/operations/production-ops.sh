@@ -120,6 +120,28 @@ if [[ "$action" == typed-secret-count ]]; then
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
+if [[ "$action" == cloud-voice-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  [[ -x "$node_bin" && -r "$config" ]] || refuse CLOUD_VOICE_UNAVAILABLE "$node_bin or $config is missing" 70
+  voice_script="$(git -C "$mirror" show main:scripts/operations/cloud-voice-probe.mjs 2> /dev/null)"
+  [[ -n "$voice_script" ]] || refuse CLOUD_VOICE_SCRIPT_MISSING "main in $mirror has no scripts/operations/cloud-voice-probe.mjs" 70
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module - "$config" "$state_root/state/secrets" <<< "$voice_script") || refuse CLOUD_VOICE_SILENT "the voice did not say every sentence; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+if [[ "$action" == first-word-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  [[ -x "$node_bin" && -r "$config" ]] || refuse FIRST_WORD_UNAVAILABLE "$node_bin or $config is missing" 70
+  IFS= read -r -t 5 plan_key || true
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/first-word-probe.mjs test/fixtures/call-first-word-eval/dataset.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse FIRST_WORD_SCRIPT_MISSING "main in $mirror has no scripts/operations/first-word-probe.mjs" 70
+  chmod -R a+rX "$work"
+  (cd /tmp && printf '%s\n' "$plan_key" | "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$work/scripts/operations/first-word-probe.mjs" "$config" "$state_root/state/secrets" "$database" "$work/test/fixtures/call-first-word-eval/dataset.json" "${HIMAWARI_OPS_PLAN_ADDRESS:-https://opencode.ai/inference/go/openai/v1}") || refuse FIRST_WORD_UNANSWERED "a line went unanswered; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 if [[ "$action" == exam-candidates ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
