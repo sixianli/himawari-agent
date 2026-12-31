@@ -10,6 +10,8 @@ export interface LiveCall {
   stopLooking(): void;
   hangUp(runId: string): void;
   tryingAgain(runId: string): void;
+  urges(runId: string, jobRunId: string): void;
+  takeBack(runId: string): boolean;
 }
 
 type Threads = Pick<ThreadRepositoryPort, "readRunOwnerMessages" | "readCallSpeech">;
@@ -97,5 +99,13 @@ export class LiveCalls implements RunInCallPort {
 
   tryingAgain(runId: string): void {
     this.#live?.tryingAgain(runId);
+  }
+
+  urges(runId: string, jobRunId: string): void {
+    this.#live?.urges(runId, jobRunId);
+  }
+
+  takeBack(runId: string): boolean {
+    return this.#live?.takeBack(runId) ?? true;
   }
 }

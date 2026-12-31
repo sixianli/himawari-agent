@@ -177,18 +177,20 @@ public struct RoundProgress: Codable, Sendable, Equatable {
     public let startedAt: Date?
     public let waitedForRunId: String?
     public let inBackground: Bool
+    public let tookStep: Bool?
     public let line: ProcessLine
     public let receipt: Receipt?
     public let foldedInto: String?
     public let answer: Answer?
 
-    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, line: ProcessLine, receipt: Receipt? = nil, foldedInto: String? = nil, answer: Answer? = nil) {
+    public init(messageId: String?, forMessageId: String?, receivedAt: Date, startedAt: Date? = nil, waitedForRunId: String? = nil, inBackground: Bool = false, tookStep: Bool? = nil, line: ProcessLine, receipt: Receipt? = nil, foldedInto: String? = nil, answer: Answer? = nil) {
         self.messageId = messageId
         self.forMessageId = forMessageId
         self.receivedAt = receivedAt
         self.startedAt = startedAt
         self.waitedForRunId = waitedForRunId
         self.inBackground = inBackground
+        self.tookStep = tookStep
         self.line = line
         self.receipt = receipt
         self.foldedInto = foldedInto

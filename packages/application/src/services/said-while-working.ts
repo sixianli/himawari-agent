@@ -9,6 +9,7 @@ const ASKED_CHARACTERS = 800;
 const STEP_CHARACTERS = 200;
 const STEPS = 5;
 const SEPARATE = "separate";
+const STILL = "still_";
 
 export interface WorkInHand {
   readonly id: string;
@@ -43,7 +44,7 @@ export async function askWhichJobIsMeant(
     {
       kind: "saidWhileWorking",
       instructions: SAID_WHILE_WORKING_QUESTION.text,
-      choices: [...jobs.map(({ id }) => id), SEPARATE],
+      choices: [...jobs.flatMap(({ id }) => [id, `${STILL}${id}`]), SEPARATE],
       data,
     },
     signal,
@@ -54,5 +55,16 @@ export function jobThatIsMeant(
   { choice, confidence }: JudgmentAnswer,
   minimumConfidence: number,
 ): string | null {
-  return choice !== SEPARATE && confidence >= minimumConfidence ? choice : null;
+  return choice !== SEPARATE && !choice.startsWith(STILL) && confidence >= minimumConfidence
+    ? choice
+    : null;
+}
+
+export function jobThatIsUrged(
+  { choice, confidence }: JudgmentAnswer,
+  minimumConfidence: number,
+): string | null {
+  return choice.startsWith(STILL) && confidence >= minimumConfidence
+    ? choice.slice(STILL.length)
+    : null;
 }
