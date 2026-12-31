@@ -20,6 +20,11 @@ const installer = path.join(root, "scripts/operations/computers/install-computer
 const settings = JSON.parse(
   readFileSync(path.join(root, "scripts/operations/computers/settings.json"), "utf8"),
 );
+const NOBODY = 65534;
+const asAnotherUser = {
+  encoding: "utf8",
+  ...(process.getuid?.() === 0 ? { uid: NOBODY } : {}),
+};
 const directories = [];
 const digest = `sha256:${"b".repeat(64)}`;
 const projectDigest = `sha256:${"c".repeat(64)}`;
@@ -105,13 +110,17 @@ describe("每人一台电脑的生产安装", () => {
   });
 
   it("不是 root 时 ensure 直接拒绝", () => {
-    if (process.getuid?.() === 0) return;
     const child = spawnSync(
       "bash",
-      [installer, "ensure", "--release", "/opt/himawari/releases/x"],
-      {
-        encoding: "utf8",
-      },
+      [
+        installer,
+        "ensure",
+        "--release",
+        "/opt/himawari/releases/x",
+        "--images",
+        "/opt/himawari/releases/x/computer-images.json",
+      ],
+      asAnotherUser,
     );
     expect(child.status).toBe(77);
     expect(child.stderr).toContain("NEEDS_ROOT");
@@ -151,8 +160,7 @@ describe("每人一台电脑的生产安装", () => {
       { encoding: "utf8" },
     );
     expect(withRelease.status).toBe(64);
-    if (process.getuid?.() === 0) return;
-    const child = spawnSync("bash", [installer, "prepare"], { encoding: "utf8" });
+    const child = spawnSync("bash", [installer, "prepare"], asAnotherUser);
     expect(child.status).toBe(77);
     expect(child.stderr).toContain("NEEDS_ROOT");
   });
