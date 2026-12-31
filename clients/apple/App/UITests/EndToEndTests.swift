@@ -1092,6 +1092,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(report.contains(" done "), "the chat never reported how it moved: \(report.prefix(200))")
         XCTAssertGreaterThan(Self.number("up", in: report), 20, "the messages above did not make room for the new one: \(report.prefix(300))")
         XCTAssertLessThanOrEqual(Self.number("down", in: report), 2, "after sending, the messages above went up and came back down: \(report.prefix(200))")
+        XCTAssertTrue(app.waitFor(90) { !self.stopButton().exists }, "the answer to \(name) never finished")
     }
 
     private static func number(_ name: String, in report: String) -> Int {

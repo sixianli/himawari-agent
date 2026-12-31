@@ -100,7 +100,7 @@ final class ChatComposerTests: XCTestCase {
         let window = app.windows.firstMatch
         var mostInk = [0.0, 0.0]
         var mostInkUnderStatusBar = 0.0
-        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk.contains(where: { $0 <= 0.01 }) || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk.contains(where: { $0 <= 0.01 }) || mostInkUnderStatusBar <= 0.01 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -112,13 +112,13 @@ final class ChatComposerTests: XCTestCase {
             let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
             mostInk = zip(mostInk, sides).map { max($0, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: [$1])) }
             let underStatusBar = (frame.minY + (mark.minY - frame.minY) * 0.8)...mark.minY
-            mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
+            mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides, darkerThan: InkSample.fadedText))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
         for (side, ink) in zip(["left", "right"], mostInk) {
             XCTAssertGreaterThan(ink, 0.01, "message text scrolled to the top is hidden on the \(side) of the Himawari mark, as if an opaque bar covered the top: \(ink) ink at eight resting places")
         }
-        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
+        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.01, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
     func testNothingStandsAtTheTopButHimawariWhileWorkGoesOn() {
@@ -1040,9 +1040,12 @@ final class ChatComposerTests: XCTestCase {
 }
 
 enum InkSample {
-    static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) -> Double {
+    static let text = 0.6
+    static let fadedText = 0.85
+
+    static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>], darkerThan limit: Double = text) -> Double {
         share(of: image, in: frame, rows: rows, columns: columns) { red, green, blue in
-            0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.6 * 255
+            0.2126 * red + 0.7152 * green + 0.0722 * blue < limit * 255
         }
     }
 
