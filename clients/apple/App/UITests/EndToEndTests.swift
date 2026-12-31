@@ -1077,7 +1077,7 @@ final class EndToEndTests: XCTestCase {
 
     private func sendsSmoothly(_ name: String, _ text: String) async throws {
         compose(text)
-        Thread.sleep(forTimeInterval: 1.5)
+        try await Task.sleep(for: .seconds(1.5))
         app.sendButton.tap()
         let probe = app.descendants(matching: .any)["chat.transcript.motion"].firstMatch
         var report = ""
