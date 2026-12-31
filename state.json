@@ -196,6 +196,7 @@
     }
   ],
   "audit": null,
+  "audited": {},
   "version": 1,
   "rounds": [
     {
@@ -354,6 +355,17 @@
       "red": [],
       "flaky": [],
       "unrun": 399
+    },
+    {
+      "sha": "85368681d56e80a090df805931d7297520d594c8",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "undecided",
+      "at": "2026-12-31T00:21:42.235Z",
+      "startedAt": "2026-12-30T23:31:11.650Z",
+      "units": 2,
+      "red": [],
+      "flaky": [],
+      "unrun": 2
     }
   ],
   "seconds": {},
@@ -406,37 +418,20 @@
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
-    "head": "85368681d56e80a090df805931d7297520d594c8",
-    "units": [
-      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
-      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
-    ],
+    "head": "02195c714ffb0e551be8d02355be54fcdaaeee83",
+    "units": [],
     "known": [],
-    "id": "52862408727",
+    "id": "52869594415",
     "nightly": false,
-    "at": "2026-12-30T23:31:11.650Z",
+    "at": "2026-12-31T00:21:42.235Z",
     "macs": 1,
     "claim": "",
     "runs": [],
     "tasks": [
       {
-        "id": "build-1",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "waiting",
-        "run": null,
-        "failures": 0,
-        "results": null
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
-        ],
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "waiting",
         "run": null,
         "failures": 0,
