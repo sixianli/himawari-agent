@@ -54,7 +54,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "52911248069"
+      "52911248069",
+      "52913802778"
     ],
     "tasks": [
       {
@@ -90,8 +91,8 @@
           "ui:HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn",
           "ui:HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52913802778",
         "failures": 0,
         "results": null
       },
