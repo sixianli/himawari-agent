@@ -481,8 +481,10 @@ struct DemoSceneView: View {
             .preferredColorScheme(DemoScene.requestedColorScheme)
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
-                try? await Task.sleep(for: .milliseconds(300))
-                guard !Task.isCancelled else { return }
+                repeat {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                } while !AvatarPlayback.everyStillAvatarIsDrawn
                 let marker = FileManager.default.temporaryDirectory.appendingPathComponent(DemoScene.shownMarker)
                 try? Data(scene.rawValue.utf8).write(to: marker, options: .atomic)
             }
