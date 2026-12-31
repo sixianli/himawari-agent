@@ -208,6 +208,7 @@ extension M {
         case "phoneConfirmation": text("电话里订好没有", ja: "電話での予約成立の確認", en: "Checking that a booking is confirmed")
         case "memoryEvidence": text("核对记忆的出处", ja: "記憶の根拠の確認", en: "Checking where memories come from")
         case "saidWhileWorking": text("认出干活时的插话", ja: "作業中の一言の見分け", en: "Reading what you say mid-job")
+        case "sentAway": text("认出叫它离开的话", ja: "通話を終える一言の見分け", en: "Reading when you send it away")
         case "recallPick": text("挑旧对话", ja: "過去の会話選び", en: "Picking past chats")
         case "recallUse": text("看旧对话用上没有", ja: "過去の会話が役立ったかの確認", en: "Checking whether past chats helped")
         case "messageEffort": text("认出难的那句", ja: "難しい質問の見分け", en: "Spotting hard questions")

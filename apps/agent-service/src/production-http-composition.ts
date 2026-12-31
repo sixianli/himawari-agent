@@ -1835,6 +1835,7 @@ export async function createProductionHttpComposition(
     configuration,
     calls: options.liveCalls,
     ahead: options.askAhead,
+    judge: options.judge,
     store: repository.voiceCalls(),
     threads,
     runs: approvalRuns,

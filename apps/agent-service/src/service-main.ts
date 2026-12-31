@@ -5695,6 +5695,7 @@ export async function startTenantRuntime(
             loudestDecibels: report.loudestDecibels ?? "none",
             firstWordsMs: report.firstWordsMs ?? "none",
             answerWaitsMs: report.answerWaitsMs.map(String),
+            hungUpAfterMs: report.hungUpAfterMs ?? "none",
           }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {

@@ -102,6 +102,7 @@ export * from "./runtime-tool-authorization.js";
 export * from "./said-while-working.js";
 export * from "./same-source-dedupe.js";
 export * from "./sensitive-interception-recorder.js";
+export * from "./sent-away.js";
 export * from "./session-trace-recorder.js";
 export * from "./skill-trial-steps.js";
 export * from "./skill-trial-verdict.js";

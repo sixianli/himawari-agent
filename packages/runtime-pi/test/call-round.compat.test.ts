@@ -103,3 +103,31 @@ it("[ADR-0428-D8] 没办过事就选安静，记成“没接这句”；办过�
   expect(await c.says(inCall("m1", "妈妈我要吃饭"))).toBe(PASSED_OVER);
   expect(await c.says(inCall("m2", "看看天气，不用告诉我"))).toBe(NOTHING_SAID);
 });
+
+it("[ADR-0439-D2] 判断已经说是叫它走：不等主对话写完，这一轮照挂断那样收尾，一个字不留", async () => {
+  const c = await conversation([{ text: "好的，那我退下了。", silentForMs: 600_000 }], {
+    sentAway: async () => true,
+  });
+  expect(await c.says(inCall("m1", "好吧退下"))).toBe(CALL_HUNG_UP);
+  expect(c.hungUp).toEqual(["run-1"]);
+  expect(c.shown()).toEqual([]);
+});
+
+it("[ADR-0439-D2] 判断来晚了，主对话已经开口：让它说完，不再改成挂断", async () => {
+  const c = await conversation([{ text: "你说的是谁？" }], {
+    sentAway: () => new Promise((resolve) => setTimeout(() => resolve(true), 1_500)),
+  });
+  expect(await c.says(inCall("m1", "他退下了吗"))).toBe("你说的是谁？");
+  expect(c.hungUp).toEqual([]);
+});
+
+it("[ADR-0439-D2] 反向：判断说不是，照旧由主对话答；挂断之后再聊，历史里那次挂断照样能接着用", async () => {
+  let leaves = true;
+  const c = await conversation([{ text: "你说的是谁？" }, { text: "你说的是谁？" }], {
+    sentAway: async () => leaves,
+  });
+  await c.says(inCall("m1", "先这样"));
+  leaves = false;
+  expect(await c.says(inCall("m2", "他退下了吗"))).toBe("你说的是谁？");
+  expect(c.hungUp).toEqual(["run-1"]);
+});
