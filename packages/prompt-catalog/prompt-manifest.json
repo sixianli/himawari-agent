@@ -5313,5 +5313,20 @@
     "sha256": "c4e27f03e07a87fec2a6aa071001dd4653f85f892aa246d290a774a22c1feafe",
     "changedIn": "ADR 0401 决定 5、12",
     "reason": "再看一眼拿到的是一张新画面，不再是别的模型写的文字"
+  },
+  "view.danger-question": {
+    "sha256": "d070abb95ec2e83a17dfc6187a2fa02133a8e0ca5cea4f16829ab81fc4d17ca4",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：画面开着时固定多问的一件，有没有正在发生的危险；平常做饭、可能会危险都不算，免得乱叫"
+  },
+  "view.watch-doing-question": {
+    "sha256": "fe292714e51922173f434d54cee6289a30122986f0a0c13bfe19db33ee17282d",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：他一步一步动手时，看连着的几张画面判断这一步是不是正在做错；还没动手、拿不准都不算错"
+  },
+  "view.watch-waiting-question": {
+    "sha256": "483c59a5adda2a321fcb7d82b419a6ab5755a2518491f53458f494bf37a9ab65",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：他托 Himawari 看住一件事时，看连着的几张画面判断等的事发生了没有；看着像的不算"
   }
 }

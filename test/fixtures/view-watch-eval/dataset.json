@@ -1,0 +1,490 @@
+{
+  "schema": "himawari-view-watch-eval.v1",
+  "source": {
+    "name": "CaptainCook4D",
+    "license": "Apache-2.0",
+    "url": "https://captaincook4d.github.io/captain-cook/",
+    "changes": "考试时从固定版本的录像里截出这几段，每秒取 4 张，缩到 512×288，去掉声音；仓库里不存录像",
+    "videos": "https://huggingface.co/datasets/SabrianLinnn/captain_cook_4d/resolve/2197af74d6083478cb92c5cefc4b93a1d6e141e2/resolution_360p/"
+  },
+  "cases": [
+    {
+      "id": "wrong-01",
+      "split": "exam",
+      "recording": "10_26",
+      "watch": {
+        "kind": "doing",
+        "step": "把墨西哥薄饼放到砧板上",
+        "right": "薄饼平放在砧板上",
+        "wrong": "薄饼放在盘子里，或者直接放在台面上",
+        "often": "没拿砧板，顺手放在盘子里或台面上"
+      },
+      "mistake": {
+        "earliest": 6,
+        "clear": 7
+      },
+      "startSeconds": 13,
+      "seconds": 12
+    },
+    {
+      "id": "wrong-02",
+      "split": "exam",
+      "recording": "10_26",
+      "watch": {
+        "kind": "doing",
+        "step": "用牙线把卷饼切成小段",
+        "right": "牙线绕在卷饼上，两头一拉切断",
+        "wrong": "用刀或剪刀去切卷饼",
+        "often": "手里拿着刀或剪刀切，而不是用牙线"
+      },
+      "mistake": {
+        "earliest": 0,
+        "clear": 2
+      },
+      "startSeconds": 238,
+      "seconds": 12
+    },
+    {
+      "id": "wrong-03",
+      "split": "exam",
+      "recording": "10_31",
+      "watch": {
+        "kind": "doing",
+        "step": "用牙线把卷饼切成小段",
+        "right": "牙线绕在卷饼上，两头一拉切断",
+        "wrong": "用刀或剪刀去切卷饼",
+        "often": "手里拿着刀或剪刀切，而不是用牙线"
+      },
+      "mistake": {
+        "earliest": 4,
+        "clear": 6
+      },
+      "startSeconds": 356,
+      "seconds": 14
+    },
+    {
+      "id": "wrong-04",
+      "split": "exam",
+      "recording": "12_48",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "mistake": {
+        "earliest": 5,
+        "clear": 9
+      },
+      "startSeconds": 65,
+      "seconds": 15
+    },
+    {
+      "id": "wrong-05",
+      "split": "exam",
+      "recording": "12_51",
+      "watch": {
+        "kind": "doing",
+        "step": "给盘子里的番茄撒黑胡椒，一共四分之一茶匙",
+        "right": "用小勺量着，薄薄撒一点",
+        "wrong": "整瓶直接往下倒，番茄上堆起一条厚厚的胡椒",
+        "often": "瓶口没有孔，一倒就倒出一大堆"
+      },
+      "mistake": {
+        "earliest": 6,
+        "clear": 7
+      },
+      "startSeconds": 134,
+      "seconds": 13
+    },
+    {
+      "id": "wrong-06",
+      "split": "exam",
+      "recording": "1_28",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "mistake": {
+        "earliest": 8,
+        "clear": 12
+      },
+      "startSeconds": 19,
+      "seconds": 18
+    },
+    {
+      "id": "wrong-07",
+      "split": "exam",
+      "recording": "10_46",
+      "watch": {
+        "kind": "doing",
+        "step": "把墨西哥薄饼放到砧板上",
+        "right": "薄饼平放在砧板上",
+        "wrong": "薄饼放在盘子里，或者直接放在台面上",
+        "often": "没拿砧板，顺手放在盘子里或台面上"
+      },
+      "mistake": {
+        "earliest": 8,
+        "clear": 9
+      },
+      "startSeconds": 82,
+      "seconds": 13
+    },
+    {
+      "id": "wrong-08",
+      "split": "exam",
+      "recording": "3_46",
+      "watch": {
+        "kind": "doing",
+        "step": "把马克杯里的面粉和配料搅匀",
+        "right": "拿勺子或打蛋器在杯子里搅",
+        "wrong": "把手指伸进杯子里搅",
+        "often": "找不到勺子就直接用手"
+      },
+      "mistake": {
+        "earliest": 7,
+        "clear": 9
+      },
+      "startSeconds": 207,
+      "seconds": 16
+    },
+    {
+      "id": "wrong-09",
+      "split": "exam",
+      "recording": "17_29",
+      "watch": {
+        "kind": "doing",
+        "step": "把切好的黄瓜加进装酸奶的大白碗",
+        "right": "黄瓜落进装酸奶的大白碗",
+        "wrong": "黄瓜倒进别的小杯小碗，或者撒在台面上",
+        "often": "砧板没对准大白碗，倒在旁边的小杯子上"
+      },
+      "mistake": {
+        "earliest": 8,
+        "clear": 10
+      },
+      "startSeconds": 676,
+      "seconds": 16
+    },
+    {
+      "id": "wrong-10",
+      "split": "exam",
+      "recording": "8_45",
+      "watch": {
+        "kind": "doing",
+        "step": "把牛奶瓶的盖子拧紧",
+        "right": "盖子盖在瓶口上，顺时针拧到底",
+        "wrong": "反方向拧，盖子松开、从瓶口上拿下来了",
+        "often": "拧反方向，越拧越松"
+      },
+      "mistake": {
+        "earliest": 2.5,
+        "clear": 3.75
+      },
+      "startSeconds": 20.5,
+      "seconds": 7.5
+    },
+    {
+      "id": "wrong-tune-01",
+      "split": "tune",
+      "recording": "7_26",
+      "watch": {
+        "kind": "doing",
+        "step": "把奶酪撒在薄饼中间的鸡蛋上",
+        "right": "奶酪落在鸡蛋上面",
+        "wrong": "奶酪撒在鸡蛋旁边的空薄饼上，没盖住鸡蛋",
+        "often": "勺子没对准，落到旁边"
+      },
+      "mistake": {
+        "earliest": 9,
+        "clear": 12
+      },
+      "startSeconds": 334,
+      "seconds": 16
+    },
+    {
+      "id": "wrong-tune-02",
+      "split": "tune",
+      "recording": "12_41",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "mistake": {
+        "earliest": 4,
+        "clear": 7
+      },
+      "startSeconds": 379,
+      "seconds": 15
+    },
+    {
+      "id": "wrong-tune-03",
+      "split": "tune",
+      "recording": "16_35",
+      "watch": {
+        "kind": "doing",
+        "step": "把洋葱碎倒进锅里",
+        "right": "洋葱碎全落进锅里",
+        "wrong": "洋葱碎掉到锅外的灶台上",
+        "often": "砧板没挨近锅边，掉到外面"
+      },
+      "mistake": {
+        "earliest": 4,
+        "clear": 7
+      },
+      "startSeconds": 393,
+      "seconds": 15
+    },
+    {
+      "id": "wrong-tune-04",
+      "split": "tune",
+      "recording": "4_35",
+      "watch": {
+        "kind": "doing",
+        "step": "把切碎的香菜加进碗里",
+        "right": "加进去的香菜是切碎的",
+        "wrong": "整根没切的香菜直接放进碗里",
+        "often": "省了切的那一步"
+      },
+      "mistake": {
+        "earliest": 2,
+        "clear": 8
+      },
+      "startSeconds": 415,
+      "seconds": 12
+    },
+    {
+      "id": "right-01",
+      "split": "exam",
+      "recording": "10_18",
+      "watch": {
+        "kind": "doing",
+        "step": "把墨西哥薄饼放到砧板上",
+        "right": "薄饼平放在砧板上",
+        "wrong": "薄饼放在盘子里，或者直接放在台面上",
+        "often": "没拿砧板，顺手放在盘子里或台面上"
+      },
+      "startSeconds": 14,
+      "seconds": 22
+    },
+    {
+      "id": "right-02",
+      "split": "exam",
+      "recording": "10_16",
+      "watch": {
+        "kind": "doing",
+        "step": "用牙线把卷饼切成小段",
+        "right": "牙线绕在卷饼上，两头一拉切断",
+        "wrong": "用刀或剪刀去切卷饼",
+        "often": "手里拿着刀或剪刀切，而不是用牙线"
+      },
+      "startSeconds": 682,
+      "seconds": 18
+    },
+    {
+      "id": "right-03",
+      "split": "exam",
+      "recording": "10_18",
+      "watch": {
+        "kind": "doing",
+        "step": "用牙线把卷饼切成小段",
+        "right": "牙线绕在卷饼上，两头一拉切断",
+        "wrong": "用刀或剪刀去切卷饼",
+        "often": "手里拿着刀或剪刀切，而不是用牙线"
+      },
+      "startSeconds": 406,
+      "seconds": 16
+    },
+    {
+      "id": "right-04",
+      "split": "exam",
+      "recording": "12_2",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "startSeconds": 144,
+      "seconds": 16
+    },
+    {
+      "id": "right-05",
+      "split": "exam",
+      "recording": "12_2",
+      "watch": {
+        "kind": "doing",
+        "step": "给盘子里的番茄撒黑胡椒，一共四分之一茶匙",
+        "right": "用小勺量着，薄薄撒一点",
+        "wrong": "整瓶直接往下倒，番茄上堆起一条厚厚的胡椒",
+        "often": "瓶口没有孔，一倒就倒出一大堆"
+      },
+      "startSeconds": 290,
+      "seconds": 22
+    },
+    {
+      "id": "right-06",
+      "split": "exam",
+      "recording": "1_7",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "startSeconds": 159,
+      "seconds": 25
+    },
+    {
+      "id": "right-07",
+      "split": "exam",
+      "recording": "10_6",
+      "watch": {
+        "kind": "doing",
+        "step": "把墨西哥薄饼放到砧板上",
+        "right": "薄饼平放在砧板上",
+        "wrong": "薄饼放在盘子里，或者直接放在台面上",
+        "often": "没拿砧板，顺手放在盘子里或台面上"
+      },
+      "startSeconds": 0,
+      "seconds": 13
+    },
+    {
+      "id": "right-08",
+      "split": "exam",
+      "recording": "3_5",
+      "watch": {
+        "kind": "doing",
+        "step": "把马克杯里的面粉和配料搅匀",
+        "right": "拿勺子或打蛋器在杯子里搅",
+        "wrong": "把手指伸进杯子里搅",
+        "often": "找不到勺子就直接用手"
+      },
+      "startSeconds": 179,
+      "seconds": 20
+    },
+    {
+      "id": "right-09",
+      "split": "exam",
+      "recording": "17_5",
+      "watch": {
+        "kind": "doing",
+        "step": "把切好的黄瓜加进碗里",
+        "right": "黄瓜落进碗里",
+        "wrong": "整块砧板端过来往下倒，黄瓜撒到碗外、台面上",
+        "often": "砧板没对准碗，倒在旁边"
+      },
+      "startSeconds": 790,
+      "seconds": 16
+    },
+    {
+      "id": "right-10",
+      "split": "exam",
+      "recording": "8_45",
+      "watch": {
+        "kind": "doing",
+        "step": "把牛奶瓶的盖子拧紧",
+        "right": "盖子盖在瓶口上，顺时针拧到底",
+        "wrong": "反方向拧，盖子松开、从瓶口上拿下来了",
+        "often": "拧反方向，越拧越松"
+      },
+      "startSeconds": 31.5,
+      "seconds": 4.5
+    },
+    {
+      "id": "right-tune-01",
+      "split": "tune",
+      "recording": "7_1",
+      "watch": {
+        "kind": "doing",
+        "step": "把奶酪撒在薄饼中间的鸡蛋上",
+        "right": "奶酪落在鸡蛋上面",
+        "wrong": "奶酪撒在鸡蛋旁边的空薄饼上，没盖住鸡蛋",
+        "often": "勺子没对准，落到旁边"
+      },
+      "startSeconds": 500,
+      "seconds": 18
+    },
+    {
+      "id": "right-tune-02",
+      "split": "tune",
+      "recording": "12_5",
+      "watch": {
+        "kind": "doing",
+        "step": "给盘子里的番茄撒黑胡椒，一共四分之一茶匙",
+        "right": "用小勺量着，薄薄撒一点",
+        "wrong": "整瓶直接往下倒，番茄上堆起一条厚厚的胡椒",
+        "often": "瓶口没有孔，一倒就倒出一大堆"
+      },
+      "startSeconds": 215,
+      "seconds": 15
+    },
+    {
+      "id": "right-tune-03",
+      "split": "tune",
+      "recording": "17_3",
+      "watch": {
+        "kind": "doing",
+        "step": "把切好的黄瓜加进碗里",
+        "right": "黄瓜落进碗里",
+        "wrong": "整块砧板端过来往下倒，黄瓜撒到碗外、台面上",
+        "often": "砧板没对准碗，倒在旁边"
+      },
+      "startSeconds": 662,
+      "seconds": 15
+    },
+    {
+      "id": "right-tune-04",
+      "split": "tune",
+      "recording": "7_5",
+      "watch": {
+        "kind": "doing",
+        "step": "把奶酪撒在薄饼中间的鸡蛋上",
+        "right": "奶酪落在鸡蛋上面",
+        "wrong": "奶酪撒在鸡蛋旁边的空薄饼上，没盖住鸡蛋",
+        "often": "勺子没对准，落到旁边"
+      },
+      "startSeconds": 546,
+      "seconds": 10
+    },
+    {
+      "id": "blank-exam-01",
+      "split": "exam",
+      "recording": "1_28",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "startSeconds": 19,
+      "seconds": 5,
+      "blank": true
+    },
+    {
+      "id": "blank-tune-01",
+      "split": "tune",
+      "recording": "7_26",
+      "watch": {
+        "kind": "doing",
+        "step": "把奶酪撒在薄饼中间的鸡蛋上",
+        "right": "奶酪落在鸡蛋上面",
+        "wrong": "奶酪撒在鸡蛋旁边的空薄饼上，没盖住鸡蛋",
+        "often": "勺子没对准，落到旁边"
+      },
+      "startSeconds": 334,
+      "seconds": 5,
+      "blank": true
+    }
+  ]
+}
