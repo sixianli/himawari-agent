@@ -1,0 +1,152 @@
+import { performance } from "node:perf_hooks";
+import type { VoicePhoneMessage } from "@himawari-agent/application";
+import type {
+  RuntimeToolDescriptor,
+  RuntimeToolInvocation,
+} from "@himawari-agent/application/runtime-port";
+import { vi } from "vitest";
+import {
+  ProductionViewLook,
+  VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_LOOK_CAPABILITY_REF,
+  viewCloseDescriptor,
+  viewLookDescriptor,
+} from "../../apps/agent-service/src/production-view-look.ts";
+import { answeredCall } from "./answered-call.ts";
+import { send, signedRequest } from "./device-api-harness.ts";
+import { until } from "./voice-call-server.ts";
+
+type Replies = Parameters<typeof answeredCall>[0];
+type CallOptions = NonNullable<Parameters<typeof answeredCall>[1]>;
+
+const TURN_MS = 90_000;
+const NOTICED_MS = 10_000;
+const STILL_MS = 1_500;
+const SHOWS_EVERY_MS = 1_000;
+
+export async function callThatShows(
+  replies: Replies,
+  options: CallOptions & { readonly acceptsImages?: boolean } = {},
+) {
+  let viewLook: ProductionViewLook | undefined;
+  const marked: string[] = [];
+  const mark = vi.fn(async (_runId: string, origin: string) => void marked.push(origin));
+  const call = await answeredCall(replies, {
+    sees: true,
+    tools: [viewLookDescriptor(), viewCloseDescriptor()],
+    externalContent: {
+      mark,
+      markRunSource: async () => undefined,
+      read: async () => [],
+    } as never,
+    seesAgain: async (invocation: RuntimeToolInvocation) => {
+      if (!viewLook) throw new Error("VIEW_LOOK_MISSING");
+      if (invocation.capabilityRef === VIEW_CLOSE_CAPABILITY_REF)
+        return { modelContent: JSON.stringify((await viewLook.close(invocation)).value) };
+      if (invocation.capabilityRef !== VIEW_LOOK_CAPABILITY_REF)
+        return { modelContent: (await options.returns?.(invocation)) ?? "晴" };
+      const { value, passingImage } = await viewLook.look(invocation);
+      return {
+        modelContent: JSON.stringify(value),
+        ...(passingImage ? { modelImages: [passingImage] } : {}),
+      };
+    },
+    ...options,
+  });
+  viewLook = new ProductionViewLook({
+    calls: call.liveCalls,
+    acceptsImages: async () => options.acceptsImages ?? true,
+  });
+  const protect = vi.spyOn(call.h.protector, "protect");
+  const written = () =>
+    protect.mock.calls.map(([{ plaintext }]) => new TextDecoder().decode(plaintext)).join("\n");
+  const shows = async (picture: Buffer, at: number) => {
+    const { statusCode } = await send(
+      call.h,
+      signedRequest(call.h, call.client, {
+        method: "POST",
+        path: "/api/device/v1/voice/pictures",
+        query: `call=${call.callId}&at=${at}&width=1080&height=1920&scale=0.5`,
+        body: picture,
+        contentType: "image/jpeg",
+      }),
+    );
+    if (statusCode !== 204) throw new Error(`PICTURE_NOT_TAKEN ${statusCode}`);
+  };
+  const answers = (words: string) =>
+    call.phone.hears("saying", ({ text }) => text.includes(words)).then(() => call.requests.at(-1));
+  return { call, viewLook, shows, answers, written, marked };
+}
+
+export interface ShownQuestion {
+  readonly asked: string;
+  readonly picture: Buffer;
+  readonly tools: readonly RuntimeToolDescriptor[];
+  readonly elsewhere: string;
+}
+
+export interface ShownAnswer {
+  readonly said: string;
+  readonly did: readonly string[];
+  readonly looks: number;
+  readonly firstSaidMs: number | null;
+  readonly failures: readonly string[];
+}
+
+export async function answerWhileShown(
+  { asked, picture, tools, elsewhere }: ShownQuestion,
+  { replies = [], ...options }: CallOptions & { readonly replies?: Replies },
+): Promise<ShownAnswer> {
+  const names = new Map(tools.map(({ capabilityRef, name }) => [capabilityRef, name]));
+  const did: string[] = [];
+  const { call, shows } = await callThatShows(replies, {
+    ...options,
+    tools: [viewLookDescriptor(), viewCloseDescriptor(), ...tools],
+    returns: ({ capabilityRef, arguments: given }) => {
+      did.push(`${names.get(capabilityRef) ?? capabilityRef} ${JSON.stringify(given)}`);
+      return elsewhere;
+    },
+  });
+  const { phone } = call;
+  let heardAt = performance.now();
+  phone.socket.on("message", (data) => {
+    heardAt = performance.now();
+    const message = JSON.parse(data.toString()) as VoicePhoneMessage;
+    if (message.type === "said") phone.tell({ type: "played", reply: message.reply, playedMs: 1 });
+  });
+  let takenAt = 1_000;
+  await shows(picture, takenAt);
+  const showing = setInterval(() => {
+    takenAt += SHOWS_EVERY_MS;
+    void shows(picture, takenAt).catch(() => undefined);
+  }, SHOWS_EVERY_MS);
+  try {
+    const before = phone.states().length;
+    const askedAt = performance.now();
+    let firstSaidMs: number | null = null;
+    phone.socket.on("message", (data) => {
+      const { type } = JSON.parse(data.toString()) as VoicePhoneMessage;
+      if (type === "saying") firstSaidMs ??= Math.round(performance.now() - askedAt);
+    });
+    phone.says(asked);
+    await until(`“${asked}” to be noticed`, () => phone.states().length > before, NOTICED_MS);
+    await until(
+      `“${asked}” to be answered`,
+      () => phone.states().at(-1) === "listening" && performance.now() - heardAt > STILL_MS,
+      TURN_MS,
+    );
+    return {
+      said: phone.told
+        .flatMap((message) => (message.type === "saying" ? [message.text] : []))
+        .join("")
+        .trim(),
+      did,
+      looks: call.ran.length - did.length,
+      firstSaidMs,
+      failures: call.failures(),
+    };
+  } finally {
+    clearInterval(showing);
+    await call.hangUp();
+  }
+}

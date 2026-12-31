@@ -202,12 +202,6 @@
 ----
 画面开着，但这一次没有看成。不要猜画面里有什么；告诉用户刚才没看清楚，请用户再说一遍，你就再看一次。
 
-== tool-result.view-look-input-invalid ==
-用途：view_look 的 question 不对时工具结果里的说明
-位置：tool-result　输出：free-text
-----
-没有看。question 要写清想从画面里知道什么，不超过 500 个字。改好再看一次。
-
 == tool-results.trial-tool-failed ==
 用途：试跑和验收用的几个工具自己出错时返回给模型的说明
 位置：tool-result　输出：free-text

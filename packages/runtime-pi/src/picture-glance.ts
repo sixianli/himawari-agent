@@ -16,12 +16,7 @@ import {
   type PictureGlanceRequest,
   type PictureGlanceWritten,
 } from "@himawari-agent/application/runtime-port";
-import {
-  PICTURE_ASKED,
-  PICTURE_BEFORE,
-  PICTURE_KNOWN,
-  renderPrompt,
-} from "@himawari-agent/prompt-catalog";
+import { PICTURE_ASKED, renderPrompt } from "@himawari-agent/prompt-catalog";
 import type { JudgmentUsage } from "./pi-judge.js";
 import { askedOnce, leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
@@ -75,23 +70,10 @@ export interface PiPictureGlanceOptions {
   readonly onUsage?: (usage: JudgmentUsage) => void;
 }
 
-function askedText({ asked, before, known }: PictureGlanceRequest): string {
-  const said = before
-    .flatMap(({ owner, reply }) => [
-      ...(owner === null ? [] : [`用户：${owner}`]),
-      ...(reply === null ? [] : [`你：${reply}`]),
-    ])
-    .join("\n");
-  return renderPrompt(PICTURE_ASKED, {
-    before: said === "" ? "" : renderPrompt(PICTURE_BEFORE, { lines: said }),
-    known: known.length === 0 ? "" : renderPrompt(PICTURE_KNOWN, { lines: known.join("\n") }),
-    asked,
-  });
-}
-
 function writtenIn(request: PictureGlanceRequest | PictureGlanceWritten) {
   const lead = "lead" in request ? [{ type: "text" as const, text: request.lead }] : [];
-  const tail = "tail" in request ? request.tail : askedText(request);
+  const tail =
+    "tail" in request ? request.tail : renderPrompt(PICTURE_ASKED, { asked: request.asked });
   return { lead, tail: { type: "text" as const, text: tail } };
 }
 
