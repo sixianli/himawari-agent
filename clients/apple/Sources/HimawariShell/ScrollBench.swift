@@ -517,6 +517,7 @@ struct CPUSpan {
         MainWork.shared.totals.notes["chat-part", default: 0]
     }
 
+    @MainActor
     private static var chatViewsSoFar: Int {
         MainWork.shared.totals.notes["chat-view", default: 0]
     }
