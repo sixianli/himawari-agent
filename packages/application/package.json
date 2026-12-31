@@ -25,6 +25,7 @@
     "./developer-metrics": "./src/ports/developer-metrics.ts",
     "./run-endings": "./src/ports/run-endings.ts",
     "./run-observations": "./src/ports/run-observations.ts",
+    "./tool-failures": "./src/ports/tool-failures.ts",
     "./device-actions": "./src/ports/device-actions.ts",
     "./authorization": "./src/ports/authorization.ts",
     "./apple-push": "./src/ports/apple-push.ts",

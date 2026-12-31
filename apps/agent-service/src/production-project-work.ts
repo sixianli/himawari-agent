@@ -123,6 +123,7 @@ import {
   actionArguments,
   argumentProblems,
   missingArguments,
+  type ToolRejection,
   wrongArgument,
 } from "./production-action-arguments.js";
 import type { ProductionProjectFiles } from "./production-project-files.js";
@@ -323,7 +324,7 @@ export class ProjectToolError extends Error {
   }
 }
 
-export const projectToolRejection = (error: unknown) => ({
+export const projectToolRejection = (error: unknown): ToolRejection => ({
   errorCode:
     error instanceof ActionArgumentsError ||
     error instanceof ProjectToolError ||

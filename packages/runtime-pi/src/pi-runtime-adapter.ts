@@ -79,6 +79,7 @@ import type {
   RuntimeToolInvocation,
   RuntimeToolPort,
   SaidWords,
+  ToolFailureCode,
 } from "@himawari-agent/application/runtime-port";
 import {
   CALL_HUNG_UP,
@@ -738,7 +739,7 @@ function rejectedBeforeRun(result: unknown): unknown {
       ...details,
       productOutcome: "failed",
       dispatchState: "not_sent",
-      errorCode: "TOOL_REJECTED_BEFORE_RUN",
+      errorCode: "TOOL_REJECTED_BEFORE_RUN" satisfies ToolFailureCode,
     },
   };
 }
@@ -835,7 +836,7 @@ const MIN_CONTEXT_ANSWER_TOKENS = 512;
 const TOOL_NOT_LOADED_DETAILS = Object.freeze({
   productOutcome: "failed",
   dispatchState: "not_sent",
-  errorCode: "TOOL_NOT_LOADED",
+  errorCode: "TOOL_NOT_LOADED" satisfies ToolFailureCode,
 });
 const BACKGROUND_COMMAND_MESSAGE_TYPE = "himawari.background.command";
 const OWNER_FOLLOW_UP_MESSAGE_TYPE = "himawari.owner.follow_up";
@@ -988,7 +989,7 @@ function steeredMessageKey(message: { readonly customType: string; readonly deta
 }
 
 const RETIRED_TOOL_CAPABILITY_REF = "runtime.tool.retired";
-const RETIRED_TOOL_REASON = "TOOL_RETIRED";
+const RETIRED_TOOL_REASON = "TOOL_RETIRED" satisfies ToolFailureCode;
 
 function withRetiredTools(
   offered: readonly RuntimeToolDescriptor[],
@@ -4877,6 +4878,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               allowed: false,
               permissionDecisionRef: `${RETIRED_TOOL_REASON}:${toolCallId}`,
               reasonCode: RETIRED_TOOL_REASON,
+              errorCode: RETIRED_TOOL_REASON,
             }
           : await this.#dependencies.tools.preflight(invocation);
       signal?.throwIfAborted();
@@ -4886,6 +4888,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           details: {
             permissionDecisionRef: decision.permissionDecisionRef,
             reasonCode: decision.reasonCode,
+            errorCode: decision.errorCode,
             productOutcome: "failed",
             dispatchState: "not_sent",
             refused: true,
@@ -4960,7 +4963,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             dispatchState: "accepted",
             productRunId: request.runId,
             resultRef: null,
-            errorCode: recalled.found ? null : "TOOL_RESULT_RECALL_NOT_FOUND",
+            errorCode: (recalled.found
+              ? null
+              : "TOOL_RESULT_RECALL_NOT_FOUND") satisfies ToolFailureCode | null,
             externalActionId: null,
           },
           isError: !recalled.found,
@@ -4978,7 +4983,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           details: {
             productOutcome: "failed",
             dispatchState: "not_sent",
-            errorCode: "RUNTIME_TOOL_CHECKPOINT_FAILED",
+            errorCode: "RUNTIME_TOOL_CHECKPOINT_FAILED" satisfies ToolFailureCode,
           },
           isError: true,
         };

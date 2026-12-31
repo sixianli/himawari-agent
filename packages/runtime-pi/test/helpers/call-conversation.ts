@@ -99,11 +99,12 @@ class Tools implements RuntimeToolPort {
   async preflight(invocation: Parameters<RuntimeToolPort["preflight"]>[0]) {
     if (invocation.capabilityRef === "context.end_call" && !this.live)
       return {
-        allowed: false,
+        allowed: false as const,
+        errorCode: "END_CALL_NOT_IN_CALL" as const,
         permissionDecisionRef: "end-call",
         reasonCode: "END_CALL_NOT_IN_CALL",
       };
-    return { allowed: true, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
+    return { allowed: true as const, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
   }
 
   async execute({ capabilityRef }: Parameters<RuntimeToolPort["execute"]>[0]) {

@@ -5,6 +5,7 @@ import {
   DEVELOPER_JUDGEMENT_DEFAULTS,
   type DeveloperJudgementConfiguration,
   isModelVisible,
+  type JsonObject,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ToolActionRegistry,
@@ -49,10 +50,10 @@ import {
 import { changesScreen } from "./developer-screens/changes.js";
 import {
   earlierContext,
+  type MissedStep,
   monthStart,
   runsIn,
   type ScreenContext,
-  type ToolErrorText,
 } from "./developer-screens/context.js";
 import { crashesScreen } from "./developer-screens/crashes.js";
 import { endingsScreen, endingsTitle } from "./developer-screens/endings.js";
@@ -92,7 +93,7 @@ import {
 } from "./developer-screens/server.js";
 import { speedScreen } from "./developer-screens/speed.js";
 import {
-  toolErrorCalls,
+  missedToolCalls,
   toolErrorKey,
   toolErrorScreen,
   toolErrorTitle,
@@ -125,7 +126,7 @@ const SCREENS: Readonly<
       stacks?: boolean;
       run?: boolean;
       missCall?: boolean;
-      toolErrors?: boolean;
+      missedSteps?: boolean;
       machine?: boolean;
       release?: boolean;
       named?: (context: ScreenContext) => string | null;
@@ -170,7 +171,8 @@ const SCREENS: Readonly<
   toolerror: {
     title: "工具没成功的原因",
     build: toolErrorScreen,
-    toolErrors: true,
+    questions: true,
+    missedSteps: true,
     named: toolErrorTitle,
   },
   money: { title: "花费", build: moneyScreen, compare: true, questions: true },
@@ -235,6 +237,18 @@ export interface ProductionDeveloperControlOptions {
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
   Object.keys(SCREENS) as DeveloperScreenName[],
 );
+
+function argumentsOf(text: string | null): JsonObject {
+  if (text === null) return {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as JsonObject)
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 export class ProductionDeveloperControl {
   readonly #options: ProductionDeveloperControlOptions;
@@ -313,6 +327,8 @@ export class ProductionDeveloperControl {
       actionsFrom,
       errandName: (ref) => errandName(this.#toolActions, ref),
       toolName: (tool) => this.#toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
+      toolAction: (tool, argumentsText) =>
+        this.#toolActions.forTool(tool)?.detail(argumentsOf(argumentsText), "zh") ?? tool,
       briefs: new Map(),
       history,
       cacheAlert: this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT,
@@ -322,18 +338,18 @@ export class ProductionDeveloperControl {
       resolveFrame: NO_SYMBOLS,
       run: null,
       missCall: null,
-      toolErrors: new Map(),
+      missedSteps: new Map(),
       evalRounds,
       machine,
       models: this.#options.models,
     };
-    const [questions, briefs, resolveFrame, runInput, missCall, toolErrors] = await Promise.all([
+    const [questions, briefs, resolveFrame, runInput, missCall, missedSteps] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
       page.briefs ? this.#briefs(facts) : base.briefs,
       page.stacks ? this.#symbols(base) : NO_SYMBOLS,
       run ? this.#runInput(screen, target, run, facts, now) : null,
       page.missCall ? this.#missCall(target) : null,
-      page.toolErrors ? this.#toolErrors(base, now) : base.toolErrors,
+      page.missedSteps ? this.#missedSteps(base, now) : base.missedSteps,
     ]);
     const context = {
       ...base,
@@ -342,7 +358,7 @@ export class ProductionDeveloperControl {
       resolveFrame,
       run: runInput,
       missCall,
-      toolErrors,
+      missedSteps,
     };
     const payload: DeveloperScreen = {
       screen,
@@ -461,27 +477,31 @@ export class ProductionDeveloperControl {
     };
   }
 
-  async #toolErrors(
+  async #missedSteps(
     context: ScreenContext,
     now: number,
-  ): Promise<ReadonlyMap<string, ToolErrorText>> {
-    const calls = toolErrorCalls(context);
+  ): Promise<ReadonlyMap<string, MissedStep>> {
+    const calls = missedToolCalls(context);
     const readText = this.#options.requestText;
     const runIds = [...new Set(calls.map((call) => call.runId))];
     const details = await Promise.all(runIds.map((runId) => this.#runDetail(runId)));
     const entries = await Promise.all(
       calls.map(async (call) => {
         const detail = details.find((entry) => entry?.id === call.runId);
-        if (!detail) return [toolErrorKey(call), { line: null, step: null }] as const;
+        if (!detail)
+          return [
+            toolErrorKey(call),
+            { action: context.toolAction(call.tool, null), step: null },
+          ] as const;
         const fact = context.facts.runs.find((run) => run.id === call.runId);
         const span = runView(detail, fact?.status ?? "completed", now).spans.find(
           (entry) => entry.tool?.toolCallId === call.toolCallId,
         );
         const text =
-          span?.result && readText ? await readText(span.result.digest).catch(() => null) : null;
+          span?.input && readText ? await readText(span.input.digest).catch(() => null) : null;
         return [
           toolErrorKey(call),
-          { line: text === null ? null : firstLine(text), step: span?.index ?? null },
+          { action: context.toolAction(call.tool, text), step: span?.index ?? null },
         ] as const;
       }),
     );

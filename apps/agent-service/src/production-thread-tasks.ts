@@ -14,6 +14,7 @@ import type {
   ThreadTaskWrite,
 } from "@himawari-agent/application";
 import { highestClassification, THREAD_TASK_STATUSES } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   TOOL_TASK_CREATE,
   TOOL_TASK_GET,
@@ -74,7 +75,7 @@ export class SubthreadToolError extends Error {
   }
 }
 
-export const subthreadErrorCode = (error: unknown, otherwise: string): string =>
+export const subthreadErrorCode = (error: unknown, otherwise: ToolFailureCode): ToolFailureCode =>
   error instanceof ActionArgumentsError || error instanceof SubthreadToolError
     ? error.code
     : otherwise;

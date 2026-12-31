@@ -31,7 +31,7 @@ async function service(options: { readonly observe: boolean }) {
           : {
               outcome: "failed" as const,
               resultRef: null,
-              errorCode: "WEATHER_CITY_UNKNOWN",
+              errorCode: "WEB_FETCH_UNREACHABLE" as const,
               externalActionId: null,
               modelContent: "没查到",
             },
@@ -89,6 +89,50 @@ describe("[ADR-0327] a real run leaves the numbers the developer overview reads"
         toolFailures: 1,
       }),
     ]);
+  });
+
+  it("[I-261229-wbcy] keeps the registered reason when a tool was refused before it ran, so the page can say why; reverse: the tool that ran keeps none", async () => {
+    const turn = await runProductionTurn(
+      {
+        prompt: "帮我查一下东京和大阪的天气。",
+        answer: "东京晴，大阪那边没有权限查。",
+        toolBatches: [
+          [
+            { name: "weather", id: "call-tokyo", arguments: { city: "Tokyo" } },
+            { name: "weather", id: "call-osaka", arguments: { city: "Osaka" } },
+          ],
+        ],
+        refuse: (invocation) =>
+          (invocation.arguments as { city?: string }).city === "Osaka"
+            ? { reasonCode: "permission_revoked", errorCode: "not_authorized" }
+            : undefined,
+        execute: () => ({
+          outcome: "succeeded" as const,
+          resultRef: null,
+          errorCode: null,
+          externalActionId: null,
+          modelContent: "晴",
+        }),
+        observe: true,
+      },
+      cleanups,
+    );
+    expect(turn.status).toBe("completed");
+    const read = openQualifiedDatabase(turn.databasePath);
+    try {
+      expect(
+        read
+          .prepare(
+            "SELECT tool_call_id AS id, outcome, error_code AS errorCode FROM tool_call_observations ORDER BY tool_call_id",
+          )
+          .all(),
+      ).toEqual([
+        { id: "call-osaka", outcome: "not_dispatched", errorCode: "not_authorized" },
+        { id: "call-tokyo", outcome: "succeeded", errorCode: null },
+      ]);
+    } finally {
+      read.close();
+    }
   });
 
   it("REVERSE: a service that is not given the observation store records nothing and still answers", async () => {

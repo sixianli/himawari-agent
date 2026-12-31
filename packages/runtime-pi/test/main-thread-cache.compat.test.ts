@@ -143,7 +143,11 @@ class Projection implements RuntimeProjectionPort {
 
 class Tools implements RuntimeToolPort {
   async preflight() {
-    return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
+    return {
+      allowed: true as const,
+      permissionDecisionRef: "permission",
+      reasonCode: "grant_allows",
+    };
   }
 
   async execute() {

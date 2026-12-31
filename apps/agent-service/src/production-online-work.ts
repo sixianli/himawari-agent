@@ -14,6 +14,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application/runtime-port";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import type { ThreadOnlineComputer } from "@himawari-agent/gateway-contracts";
 import {
   ONLINE_BRIEF,
@@ -817,7 +818,7 @@ export class ProductionOnlineWork implements ProjectRunEndings {
   }
 }
 
-export const onlineErrorCode = (error: unknown): string =>
+export const onlineErrorCode = (error: unknown): ToolFailureCode =>
   error instanceof ActionArgumentsError ||
   error instanceof OnlineToolError ||
   error instanceof SubthreadToolError ||

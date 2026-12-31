@@ -311,6 +311,15 @@ function blocks<K extends DeveloperBlock["kind"]>(
   >[];
 }
 
+const titlesOf = (screen: DeveloperScreen) =>
+  screen.blocks.flatMap((block) =>
+    block.kind === "card"
+      ? block.rows.flatMap((entry) => [entry.title, entry.detail, entry.value])
+      : block.kind === "verdict" || block.kind === "section"
+        ? [block.title]
+        : [],
+  );
+
 const rowsOf = (screen: DeveloperScreen, nth: number) =>
   (blocks(screen, "card")[nth]?.rows ?? []).map((entry) => [
     entry.title,
@@ -321,44 +330,58 @@ const rowsOf = (screen: DeveloperScreen, nth: number) =>
   ]);
 
 describe("[ADR-0327] developer cache and money screens", () => {
-  it("lists each call behind one tool error code with the first line the tool returned and opens that step", async () => {
+  it("[I-261229-wbcy] says what went wrong in plain words and keeps the raw text one tap away from the step", async () => {
+    const raw = '{"error":"BROWSER_NAVIGATION_FAILED","message":"不要重试同一网址"}';
     const { read, close } = await developer([
-      { section: "steps", kind: "tool_call", name: "web_search", text: '{"query":"x.com"}' },
-      {
-        section: "steps",
-        kind: "tool_result",
-        name: "web_search",
-        text: "\nnet::ERR_HTTP_RESPONSE_CODE_FAILURE at https://x.com/\n第二行不显示",
-      },
+      { section: "steps", kind: "tool_call", name: "web_search", text: '{"query":"周末的书店"}' },
+      { section: "steps", kind: "tool_result", name: "web_search", text: raw },
     ]);
     try {
       const reason = await read("toolerror", "failed|BROWSER_NAVIGATION_FAILED");
-      expect(reason.title).toBe("执行出错的原因");
-      expect(blocks(reason, "headline")[0]?.items).toEqual([
-        {
-          value: "1 次",
-          valueTone: "ink",
-          label: "BROWSER_NAVIGATION_FAILED",
-          sub: "工具动手了，没成功",
-          subTone: "sub",
-        },
+      expect(reason.title).toBe("网站没打开");
+      expect(reason.blocks[0]).toEqual({
+        kind: "verdict",
+        judgement: "bad",
+        title: "要看一眼：1 轮里有 1 轮没办到底",
+        detail: "网站拒绝了，或者在时限内一直没有回应。",
+      });
+      expect(rowsOf(reason, 0).map((entry) => entry.toSpliced(1, 1))).toEqual([
+        ["这一轮最后", "失败了", "red", null],
+        ["联网搜索: 周末的书店", null, "ink", "step"],
       ]);
-      expect(rowsOf(reason, 0)).toEqual([
-        [
-          "12-14 10:00:10 · 联网搜索",
-          "net::ERR_HTTP_RESPONSE_CODE_FAILURE at https://x.com/",
-          null,
-          "ink",
-          "step",
-        ],
+      const target = blocks(reason, "card")[0]?.rows[1]?.open?.target ?? null;
+      const step = await read("step", target);
+      expect(rowsOf(step, 0)).toEqual([
+        ["联网搜索: 周末的书店", "12-14 10:00:10", null, "ink", null],
+        ["没成：网站没打开", "网站拒绝了，或者在时限内一直没有回应。", null, "ink", null],
       ]);
-      expect(blocks(reason, "card")[0]?.rows[0]?.open?.target).toMatch(/^run:second\|\d+$/u);
+      expect(rowsOf(step, 1)).toEqual([["报错原文", null, null, "ink", "text"]]);
+      for (const page of [await read("failed"), reason, step]) {
+        const shown = JSON.stringify(page.blocks.map((block) => ({ ...block, open: null })));
+        expect(shown).not.toContain("不要重试同一网址");
+        expect(JSON.stringify(titlesOf(page))).not.toMatch(/[A-Z]+_[A-Z]+/u);
+      }
+      const text = await read("text", blocks(step, "card")[1]?.rows[0]?.open?.target ?? null);
+      expect([text.title, blocks(text, "text")[0]?.body]).toEqual(["报错原文", raw]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("[I-261229-wbcy] says the raw text is gone, not a dead link, and shows nothing for a reason nobody hit", async () => {
+    const { read, close } = await developer();
+    try {
       const blocked = await read("toolerror", "not_dispatched|TOOL_REJECTED_BEFORE_RUN");
-      expect(rowsOf(blocked, 0)).toEqual([
-        ["12-14 10:00:10 · 运行命令", "报错原文只留 30 天，已经删了或没记下", null, "ink", "step"],
+      expect(blocked.title).toBe("工具的参数不合要求");
+      expect(rowsOf(blocked, 0)[1]).toEqual(["运行命令", "12-14 10:00", null, "ink", "step"]);
+      const step = await read("step", blocks(blocked, "card")[0]?.rows[1]?.open?.target ?? null);
+      expect(rowsOf(step, 1)).toEqual([
+        ["报错原文", "原文只留 30 天，这一段已经删了，或这一轮还没记下。", null, "ink", null],
       ]);
-      const other = await read("toolerror", "failed|TOOL_REJECTED_BEFORE_RUN");
-      expect(rowsOf(other, 0)).toEqual([["这段时间没有", null, null, "ink", null]]);
+      for (const target of ["failed|TOOL_REJECTED_BEFORE_RUN", "failed|none", "failed"])
+        expect(rowsOf(await read("toolerror", target), 0)).toEqual([
+          ["这段时间没有", null, null, "ink", null],
+        ]);
     } finally {
       await close();
     }

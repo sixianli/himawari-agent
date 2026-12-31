@@ -2027,17 +2027,23 @@ final class SettingsPagesTests: XCTestCase {
     func testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall() {
         let app = DemoApp.launch("next-14-her-developer-failed")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        let failed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "BROWSER_NAVIGATION_FAILED")).firstMatch
+        let failed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "网站没打开")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(failed, in: app), "a failure reason is not listed")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("被拦下的原因"), in: app), "blocked calls are not told apart from failed ones")
         XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failed, in: app), "the failure reason went away")
         failed.tap()
-        XCTAssertTrue(line("net::ERR_HTTP_RESPONSE_CODE_FAILURE").waitForExistence(timeout: 10), "a reason does not show what the tool returned")
+        XCTAssertTrue(line("不用管：出错的 1 轮最后都办成了").waitForExistence(timeout: 10), "a reason does not say first whether it needs a look")
+        let step = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "联网搜索: 附近的牙医")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(step, in: app), "a reason does not list what it was doing each time")
+        step.tap()
+        XCTAssertTrue(line("没成：网站没打开").waitForExistence(timeout: 10), "a failed step does not say in plain words what went wrong")
+        let raw = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "报错原文")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(raw, in: app), "the raw error cannot be opened from its step")
         app.terminate()
 
         let none = DemoApp.launch("next-14-her-developer-toolerror-none")
         XCTAssertTrue(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这段时间没有")).firstMatch.waitForExistence(timeout: 10), "a reason with no calls is not empty")
-        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ERR_HTTP")).firstMatch.exists, "a reason with no calls shows another reason's calls")
+        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这一轮最后")).firstMatch.exists, "a reason with no calls shows another reason's calls")
     }
 
     func testTheProactiveAndErrandPagesCountWhatReallyHappened() {

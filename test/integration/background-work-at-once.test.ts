@@ -223,6 +223,7 @@ async function service(
       listAuthorized: async () => [],
       preflight: async () => ({
         allowed: false,
+        errorCode: "not_authorized",
         permissionDecisionRef: "test-policy",
         reasonCode: "test",
       }),
