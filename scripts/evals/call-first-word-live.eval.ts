@@ -8,11 +8,13 @@ import {
   type Message,
   type Model,
   type ModelThinkingLevel,
+  type Tool,
 } from "@earendil-works/pi-ai";
 import { builtinModels, getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { CHAT_CALL_RULES } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
+import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
 import { API_KEY } from "./eval-model.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
@@ -24,6 +26,8 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/call-first-word"
 const ASKED = (process.env["EVAL_ONLY"] || process.env["EVAL_MODEL"] || "")
   .split(",")
   .filter(Boolean);
+const WITH_TOOLS = "+tools";
+const ASKED_THROUGH = "@";
 const ANSWER_MAX_TOKENS = 2_048;
 const ASK_TIMEOUT_MS = 60_000;
 
@@ -89,14 +93,31 @@ function middle(values: readonly number[]): number | null {
   return sorted[Math.floor(sorted.length / 2)] ?? null;
 }
 
-function examined(name: string): { model: Model<Api>; levels: readonly ModelThinkingLevel[] } {
-  const [id = "", ...chosen] = name.split(":");
-  const model = (getBuiltinModels(PROVIDER) as Model<Api>[]).find((offered) => offered.id === id);
-  if (!model) throw new Error(`CALL_FIRST_WORD_MODEL_UNKNOWN ${id}`);
+interface Examined {
+  readonly model: Model<Api>;
+  readonly levels: readonly ModelThinkingLevel[];
+  readonly tools: Tool[];
+}
+
+function examined(name: string): Examined {
+  const [asked = "", ...chosen] = name.split(":");
+  const tools = asked.endsWith(WITH_TOOLS)
+    ? CALL_TOOLS.flatMap((tool) =>
+        "parameters" in tool
+          ? [{ name: tool.name, description: tool.description, parameters: tool.parameters }]
+          : [],
+      )
+    : [];
+  const [id, api] = asked.replace(WITH_TOOLS, "").split(ASKED_THROUGH);
+  const published = (getBuiltinModels(PROVIDER) as Model<Api>[]).find(
+    (offered) => offered.id === id,
+  );
+  if (!published) throw new Error(`CALL_FIRST_WORD_MODEL_UNKNOWN ${id}`);
+  const model = api ? { ...published, api } : published;
   const offered = getSupportedThinkingLevels(model);
   const levels = chosen.length > 0 ? offered.filter((level) => chosen.includes(level)) : offered;
   if (levels.length === 0) throw new Error(`CALL_FIRST_WORD_LEVEL_UNKNOWN ${name}`);
-  return { model, levels };
+  return { model, levels, tools: tools as Tool[] };
 }
 
 describe.skipIf(!(CAP_USD > 0))("通话里长长的历史后面，隔多久听到第一个字", () => {
@@ -107,17 +128,17 @@ describe.skipIf(!(CAP_USD > 0))("通话里长长的历史后面，隔多久听�
     const errors: string[] = [];
     let spentUsd = 0;
     for (const name of ASKED) {
-      const { model, levels } = examined(name);
+      const { model, levels, tools } = examined(name);
       const budget = createEvalBudget({ capUsd: CAP_USD - spentUsd, price: model.cost });
       for (const level of levels)
         for (const characters of dataset.historyCharacters) {
           const system = `${MAIN_THREAD_SYSTEM}\n\n${CHAT_CALL_RULES.text}`;
           const messages = earlierTalk(model, characters);
-          const sessionId = `first-word-${process.env["GITHUB_RUN_ID"] ?? "local"}-${model.id}-${level}-${characters}`;
+          const sessionId = `first-word-${process.env["GITHUB_RUN_ID"] ?? "local"}-${name.replace(/[^a-z0-9.]+/gu, "-")}-${level}-${characters}`;
           const heard: Heard[] = [];
           for (const { id, says } of dataset.lines) {
             messages.push({ role: "user", content: says, timestamp: 0 });
-            const context: Context = { systemPrompt: system, messages: [...messages], tools: [] };
+            const context: Context = { systemPrompt: system, messages: [...messages], tools };
             const admission = budget.admit({
               requestBytes: Buffer.byteLength(JSON.stringify(context)),
               maxOutputTokens: ANSWER_MAX_TOKENS,
@@ -159,6 +180,8 @@ describe.skipIf(!(CAP_USD > 0))("通话里长长的历史后面，隔多久听�
           const warm = heard.slice(1);
           const row = {
             model: model.id,
+            api: model.api,
+            tools: tools.length,
             level,
             characters,
             coldFirstTextMs: heard[0]?.firstTextMs ?? null,
