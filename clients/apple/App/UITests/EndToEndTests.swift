@@ -1041,8 +1041,11 @@ final class EndToEndTests: XCTestCase {
 
     func testSendingWordsMovesTheChatUpOnceAndNeverBackDown() async throws {
         try await openALongChat(attaching: 0, photos: 0)
-        try await sendsSmoothly("short", "短的 \(UUID().uuidString.prefix(6))")
-        try await sendsSmoothly("again", "再发一条 \(UUID().uuidString.prefix(6))")
+        for (name, words) in [("short", "短的"), ("again", "再发一条")] {
+            let text = "\(words) \(UUID().uuidString.prefix(6))"
+            try await sendsSmoothly(name, text)
+            XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        }
         try await sendsSmoothly("several-lines", "长一点的 \(UUID().uuidString.prefix(6)) " + String(repeating: "这句话要占好几行，", count: 9))
     }
 
@@ -1089,7 +1092,6 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(report.contains(" done "), "the chat never reported how it moved: \(report.prefix(200))")
         XCTAssertGreaterThan(Self.number("up", in: report), 20, "the messages above did not make room for the new one: \(report.prefix(300))")
         XCTAssertLessThanOrEqual(Self.number("down", in: report), 2, "after sending, the messages above went up and came back down: \(report.prefix(200))")
-        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
     }
 
     private static func number(_ name: String, in report: String) -> Int {
