@@ -505,7 +505,8 @@
     "52889823936",
     "52890115202",
     "52890987150",
-    "52893925245"
+    "52893925245",
+    "52894897346"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
@@ -573,9 +574,21 @@
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
         ],
-        "state": "running",
-        "run": "52894897346",
-        "failures": 1,
+        "state": "dropped",
+        "run": null,
+        "failures": 2,
+        "results": null
+      },
+      {
+        "id": "locate-1",
+        "kind": "locate",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
         "results": null
       }
     ],
