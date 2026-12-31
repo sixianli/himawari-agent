@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { questionEntries, resultProblems } from "../../scripts/evals/suites.mjs";
 import { casesOfScenarios, evalResultOf } from "../../scripts/answer-eval/eval-result.mjs";
+import { questionEntries, resultProblems } from "../../scripts/evals/suites.mjs";
 
 const dataset = JSON.parse(readFileSync("test/fixtures/answer-eval/cases.json", "utf8"));
 const SUITES = ["conversation-honesty", "memory-correction", "proactive-next-step"];

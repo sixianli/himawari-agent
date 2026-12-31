@@ -51,7 +51,10 @@ describe.skipIf(!(CAP_USD > 0))(
         observe: (bytes) => loadingWatch.observe(bytes),
         defaultMaxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
         fetch: (url, init) =>
-          proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
+          proxiedFetch(url, {
+            ...(init as object),
+            ...(dispatcher ? { dispatcher } : {}),
+          }) as never,
       });
       const file = loadToolUseQuestions();
       const questions = file.questions.filter(

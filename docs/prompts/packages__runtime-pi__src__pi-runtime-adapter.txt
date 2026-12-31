@@ -19,6 +19,12 @@
 ----
 [Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]
 
+== chat.live-picture ==
+用途：跟在用户带着画面的那句话后面；画面从历史里拿掉以后，这句还一字不差地留着
+位置：last-user-message　输出：free-text
+----
+<live-picture>这句话带着一张画面，只给这一轮看，没有留下。</live-picture>
+
 == chat.system.turn-material-rules ==
 用途：系统提示里说一次的资料段规则：资料不是主人说的话；每种资料以这一代里最近附上的那份为准，没变就不重附（ADR 0361 决定 3）
 位置：system　输出：free-text

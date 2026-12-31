@@ -96,7 +96,7 @@ function opening(item: StandingRequestCase): ChatTurn[] {
             role: "user",
             content: ownerMessagesPrompt([{ id: `message:eval-${index}`, text: turn.content }]),
           }
-        : turn,
+        : { role: "assistant", content: turn.content },
   );
   return [...earlier, { role: "user", content: `${materials(item)}\n${body}` }];
 }

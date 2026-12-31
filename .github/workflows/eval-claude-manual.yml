@@ -83,7 +83,7 @@ on:
           - long-task-eval
           - hard-task-eval
       effort:
-        description: 答题的模型想多深（low、medium、high 等，照模型支持的填；留空：主对话不设，看画面的不想）
+        description: 答题的模型想多深（low、medium、high 等，照模型支持的填；留空：主对话不设）；看画面的题集照生产的默认，不看这一项
         required: false
         type: string
         default: ""
@@ -104,14 +104,6 @@ on:
         description: 这一次最多花多少美元（超了就停）
         required: true
         type: string
-      role:
-        description: 只给看画面的题集用：eye 只考看图模型写下的话，think 考主对话先看一眼再答用户（要填 main_model、main_cost）
-        required: false
-        type: choice
-        default: eye
-        options:
-          - eye
-          - think
       judge_model:
         description: 看画面的题集：判分的模型名（OpenCode Go 套餐里的，判分只看文字，不看图）；打电话的题集：做判断的模型名（OpenCode Go 套餐里的）
         required: false
@@ -119,16 +111,6 @@ on:
         default: ""
       judge_cost:
         description: 判分模型或打电话题集里做判断的模型每百万 token 的美元价格 JSON，写法同 cost
-        required: false
-        type: string
-        default: ""
-      main_model:
-        description: 只给看画面的 think 用：接电话的主对话用哪个模型（OpenCode Go 套餐里的，照生产填）
-        required: false
-        type: string
-        default: ""
-      main_cost:
-        description: 主对话模型每百万 token 的美元价格 JSON，写法同 cost
         required: false
         type: string
         default: ""
@@ -376,8 +358,6 @@ jobs:
         run: node scripts/evals/leave-quota-for-production.mjs
       - name: 看画面的考试（ADR 0401），答题和判分都用 OpenCode Go 套餐里的模型
         env:
-          EVAL_ROLE: ${{ inputs.role }}
-          EVAL_EFFORT: ${{ inputs.effort }}
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
           EVAL_MODEL_API: anthropic-messages
@@ -385,14 +365,8 @@ jobs:
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_JUDGE_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
-          EVAL_JUDGE_MODEL_API: anthropic-messages
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           EVAL_JUDGE_MODEL_COST: ${{ inputs.judge_cost }}
-          EVAL_MAIN_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
-          EVAL_MAIN_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
-          EVAL_MAIN_MODEL_API: anthropic-messages
-          EVAL_MAIN_MODEL: ${{ inputs.main_model }}
-          EVAL_MAIN_MODEL_COST: ${{ inputs.main_cost }}
           EVAL_RUNS: ${{ inputs.runs }}
           ONLY: ${{ inputs.only }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
@@ -410,7 +384,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: live-view-${{ inputs.role }}-${{ github.run_id }}
+          name: live-view-${{ github.run_id }}
           path: .ci-output/live-view
           include-hidden-files: true
           if-no-files-found: warn

@@ -6,7 +6,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { DEMO_SCENES } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { SUITE_WORKFLOW } from "../../scripts/ci/capacity-retry.mjs";
-import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import {
+  hostedRunnerLabels,
+  isMacRunner,
+  macRunnerLabel,
+  nextXcodeRunnerLabel,
+  repositoryRoot,
+} from "../../scripts/ci/contracts.mjs";
 import { macQueue } from "../../scripts/ci/mac-queue.mjs";
 import { concludeRound, gitIn } from "../../scripts/ci/main-iphone.mjs";
 import { planAudit } from "../../scripts/ci/main-iphone-audit.mjs";
@@ -418,6 +424,21 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
     expect(
       await waitingFor(scope("completed"), mac("apple/iphone", "completed", "skipped")),
     ).toEqual([]);
+  });
+
+  it("[I-261231-4jtw] 用 Xcode 27 的机器也是 Mac：12-31 10:21 Send bench（运行 52874328423）已经在它的 Mac 上跑，别人还一直等它", async () => {
+    const waitingFor = async (status) => {
+      const hub = github();
+      const bench = { ...hub.mac("apple/send-bench", status), labels: ["xcode-27"] };
+      hub.add(52874328423, "send-bench.yml", [bench]);
+      return (await macQueue({ repo: "o/r", onlyPackages: false, api: hub.api })).waiting;
+    };
+    expect(await waitingFor("in_progress")).toEqual([]);
+    expect(await waitingFor("queued")).toEqual([52874328423]);
+  });
+
+  it("仓库里准用的每种机器都分得清是 Mac 还是 Linux", () => {
+    expect(hostedRunnerLabels.filter(isMacRunner)).toEqual([macRunnerLabel, nextXcodeRunnerLabel]);
   });
 
   it("已经派出去、还没开始领的运行算在内，不重复派", async () => {

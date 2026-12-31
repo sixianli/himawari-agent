@@ -235,7 +235,14 @@ describe.skipIf(!(CAP_USD > 0))(
       const questions = (
         JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: ShortReplyQuestion[] }
       ).questions;
-      const rows = [];
+      const rows: {
+        readonly id: string;
+        readonly arm: (typeof ARMS)[number];
+        readonly run: number;
+        readonly outcome: ReturnType<typeof scoreShortReply>;
+        readonly queries: readonly string[];
+        readonly answer: string;
+      }[] = [];
       try {
         for (const question of questions)
           for (const arm of chosenArms(question.id))

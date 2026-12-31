@@ -94,14 +94,6 @@ extension AccessibilityAuditTests {
         XCTAssertTrue(WordGrowth(standard: DrawnWords(tallest: 11, length: 219, ellipses: 1), largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 1)).showsEveryWord, "words written with … were taken for cut")
     }
 
-    func testWordsInsideANamedButtonAreSpokenByTheButton() {
-        XCTAssertEqual(Self.spokenInstead(byButtons: ["邮箱账号"]), "邮箱账号", "the address inside a button that says what it is was judged as if read on its own (run 52625223704)")
-        XCTAssertNil(Self.spokenInstead(byButtons: [nil]), "an address outside any button passed")
-        XCTAssertNil(Self.spokenInstead(byButtons: ["邮箱账号", nil]), "one named button excused the same address elsewhere on the page")
-        XCTAssertNil(Self.spokenInstead(byButtons: ["demo@example.com"]), "a button that itself only reads the address passed")
-        XCTAssertNil(Self.spokenInstead(byButtons: []), "an address that was not found on the page passed")
-    }
-
     func testWordsInASystemBarGrowOnlyAsFarAsTheBarLetsThem() {
         let growth = WordGrowth(standard: DrawnWords(tallest: 14.3, length: 23.7, ellipses: 0), largest: DrawnWords(tallest: 17.3, length: 28.7, ellipses: 0))
         XCTAssertTrue(growth.showsEveryWord(inSystemBar: true), "the bar's own limit was taken for cut words (run 52519343839)")

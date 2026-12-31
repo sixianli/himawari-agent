@@ -320,7 +320,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 14 | 已做 | 生产配置里没有快速版：`scripts/delivery-mode/instances/andy-production.json` 的 `voiceCall`；没有这一项就只问普通版：`packages/platform-node/test/startup-configuration.unit.test.ts`；卡住时再问的也是普通版：`packages/runtime-pi/test/ask-ahead.compat.test.ts`「[ADR-0428-D14] 只问普通版时，2.5 秒没动静再问的也是普通版，反向：不碰快速版」。重算后要不要换，另发卡 |  |
 | 15 | 已做 | 快速版：单句 `scripts/evals/call-round-live.eval.ts`「分得清该答、该办、该安静还是该挂断，没做的事不说做了，第一句来得快」 213/216（运行 52685140242），整通重放 `scripts/evals/call-replay-live.eval.ts`「同一件事只答一遍，不多办一件，不念固定的垫场话，说走就挂」（运行 52681117291、52686046875）。生产用的普通版 2026-12-31 也过线：单句 265/270，没做却说做了 0 句（运行 52830122712），整通 4 通各 3 遍，叫它走 12/12 挂断、该安静的 15 句全安静，说完到开口中位 2.4 秒、九成 4.4 秒（运行 52828790386）；补考中间没过的几场和改法见 [PR 2121](https://github.com/sixianli/himawari-agent/pull/2121)。“没记却说记住了”的门槛：单句这一套里每句没调用工具的回答都查，一次都不许说做了没做的事 |  |
 | 16 | 没做 | 上线时从生产配置去掉显卡，读回当月用量 | 2027-01-13 |
-| 17 | 已做 | 主对话的工具 `view_look`（`apps/agent-service/src/production-view-look.ts`），没打开镜头功能时不出现；`test/integration/view-look.test.ts`「[ADR-0428-D17] [ADR-0401-D12] looks at the newest picture and answers from the words it gets, never from a picture in its own history」 |  |
+| 17 | 已做 | 主对话的工具 `view_look`（`apps/agent-service/src/production-view-look.ts`），没打开镜头功能时不出现；画面开着时，用户每句话另外直接带着最新一张（ADR 0401 决定 5）；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「[ADR-0428-D17] [ADR-0401-D13] looks at the shown picture as outside content, REVERSE: is not offered while showing is not configured」 |  |
 
 <a id="premises"></a>
 

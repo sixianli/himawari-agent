@@ -29,6 +29,7 @@ import {
   toolUsageFor,
 } from "../../test/fixtures/tool-loading.ts";
 import { type RelayExchange, startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { EffortWatch } from "./effort-sent.ts";
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
@@ -80,7 +81,7 @@ export interface TrialInput {
   readonly id: string;
   readonly trial: number;
   readonly message: string;
-  readonly files?: readonly { readonly path: string; readonly content: string }[];
+  readonly files?: readonly { readonly path: string; readonly content: string }[] | undefined;
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
@@ -151,6 +152,7 @@ export interface TrialOutcome {
   readonly measures: readonly TurnMeasure[];
   readonly modelCalls: readonly RelayExchange[];
   readonly toolUses: readonly ToolUse[];
+  readonly effortsSent: Readonly<Record<string, number>>;
   readonly runs: readonly {
     readonly runId: string;
     readonly threadId: string;
@@ -271,7 +273,7 @@ async function settle(
       return false;
     }
     const counts = busy(databasePath);
-    const state = settleState({
+    const state: ReturnType<typeof settleState> = settleState({
       unfinishedRuns: counts.runs,
       awaitingApprovalRuns: counts.awaitingApproval,
       pendingInbox: counts.inbox + counts.lineEndings + counts.skillTrials,
@@ -284,7 +286,8 @@ async function settle(
       calm = null;
       return false;
     }
-    const steady = calm?.state === state ? calm : { state, since: Date.now() };
+    const steady: { state: Exclude<Ending, "timeout">; since: number } =
+      calm?.state === state ? calm : { state, since: Date.now() };
     calm = steady;
     return Date.now() - steady.since >= QUIET_MS;
   }, timeoutMs);
@@ -434,6 +437,7 @@ export async function openProductPathBench(build: {
   const reasoningLevels = EFFORT ? PRODUCT_PATH_MODEL.thinkingLevels : [];
   let modelCalls: RelayExchange[] = [];
   let toolUses = new Map<string, ToolUse>();
+  let effortWatch = new EffortWatch();
   const relay = await startModelRelay({
     upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
@@ -452,6 +456,7 @@ export async function openProductPathBench(build: {
       }
       loadingWatch.observe(bytes);
       const request = JSON.parse(bytes.toString("utf8"));
+      effortWatch.observe(request);
       for (const name of requestToolNames(request)) offeredTools.add(name);
       for (const use of toolUsesIn(request)) toolUses.set(use.id, use);
     },
@@ -488,6 +493,7 @@ export async function openProductPathBench(build: {
     requestCount = 0;
     modelCalls = [];
     toolUses = new Map();
+    effortWatch = new EffortWatch();
     const spentBeforeUsd = budget.spentUsd;
     loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
@@ -718,6 +724,7 @@ export async function openProductPathBench(build: {
       );
       await installation.close();
     }
+    effortWatch.requireSent(EFFORT);
     return {
       ending,
       turnsSent,
@@ -733,6 +740,7 @@ export async function openProductPathBench(build: {
       measures,
       modelCalls,
       toolUses: [...toolUses.values()],
+      effortsSent: effortWatch.seen(),
       runs,
       toolLoading: loadingWatch.seen(),
       approvalsGiven,

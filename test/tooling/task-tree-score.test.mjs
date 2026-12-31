@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { TASK_TREE_SUMMARY_SCHEMA as SERVICE_SCHEMA } from "../../apps/agent-service/src/production-task-tree-summary.ts";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
-  datasetProblems,
   DEFAULT_METRIC,
+  datasetProblems,
   EVAL_RESULT_SCHEMA,
   metricName,
   questionSha256,

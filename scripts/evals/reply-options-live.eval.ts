@@ -23,6 +23,7 @@ import {
   type EvalPrice,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { toolDefinition } from "./tool-definition.ts";
 
 const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
@@ -93,11 +94,12 @@ const { cases, judgeChecks } = JSON.parse(
   readFileSync("test/fixtures/reply-options-eval/dataset.json", "utf8"),
 ) as { cases: readonly Case[]; judgeChecks: readonly JudgeCheck[] };
 
-const offerTool = offerOptionsDescriptor();
+const offerTool = toolDefinition(offerOptionsDescriptor());
 const notifyTool = tellOwnerDescriptor();
 const limit = (offerTool.parameters as { properties: { options: { maxItems: number } } }).properties
   .options.maxItems;
 const tools = [offerTool, recordProposalOutcomeDescriptor(), notifyTool, mailSendDescriptor()]
+  .map(toolDefinition)
   .map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
   .concat({
     name: "reply_skip",
@@ -130,7 +132,10 @@ async function send(request: object, budget: Budget): Promise<readonly Block[]> 
       lastError = response.message;
       continue;
     }
-    const body = await response.json().catch(() => ({}));
+    const body = (await response.json().catch(() => ({}))) as {
+      content?: unknown;
+      stop_reason?: string;
+    };
     if (response.ok) return (body.content ?? []) as Block[];
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;
     if (response.status !== 429 && response.status < 500) break;

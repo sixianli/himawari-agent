@@ -78,7 +78,11 @@ export interface ProductionTurnScript {
 }
 
 type Composition = Parameters<typeof createProductionRunComposition>[0];
-type Model = Awaited<ReturnType<typeof createScriptedModelFixture>>;
+type ScriptedModel = Awaited<ReturnType<typeof createScriptedModelFixture>>;
+type Model = Omit<ScriptedModel, "descriptor" | "observed"> & {
+  readonly descriptor: Composition["modelRegistry"][number];
+  readonly observed: readonly ScriptedModel["observed"][number][];
+};
 const SYSTEM_REF = "production-turn-system";
 
 export const SYSTEM_TEXT = { [SYSTEM_REF]: "你是助手。" };

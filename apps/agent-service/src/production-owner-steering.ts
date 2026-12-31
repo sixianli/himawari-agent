@@ -39,6 +39,10 @@ export interface ProductionOwnerSteeringOptions {
   readonly readCarried?: ThreadRepositoryPort["readCarriedOwnerWords"];
   readonly hearing?: OwnerWordsHearing;
   readonly skills: NamedSkillPort;
+  readonly pictureSaidWith?: (
+    runId: string,
+    messageIds: readonly string[],
+  ) => Promise<RuntimeSteerNote["livePicture"]>;
 }
 
 export interface OwnerWordsHearing {
@@ -323,10 +327,15 @@ export class ProductionOwnerSteering {
       },
       images,
     );
+    const livePicture = await this.#options.pictureSaidWith?.(
+      runId,
+      folded.map(({ messageId }) => messageId),
+    );
     return {
       ref: `owner-follow-up:${runId}:${first.position}`,
       modelContent,
       ...(images.length ? { images } : {}),
+      ...(livePicture ? { livePicture } : {}),
     };
   }
 

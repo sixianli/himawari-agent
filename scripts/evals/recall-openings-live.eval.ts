@@ -358,7 +358,10 @@ function totalsOf(rows: readonly Row[], sets: readonly Row["set"][]) {
         },
       ];
     }),
-  ) as Record<Arm, { right: number; of: number }>;
+  ) as Partial<Record<Arm, { right: number; of: number }>> as Record<
+    Arm,
+    { right: number; of: number }
+  >;
 }
 
 describe.skipIf(!(CAP_USD > 0))(
