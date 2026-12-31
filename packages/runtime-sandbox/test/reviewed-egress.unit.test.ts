@@ -339,6 +339,19 @@ describe("[ADR-0376] 能上网的电脑的出口看得见每个请求", () => {
       expect(answer.status, host).toMatch(/^(?:403|502)/u);
     }
   });
+
+  it("[I-261231-fbpa] 网站的名字指到内网时说清楚是我们不连，不冒充对方网站坏了", async () => {
+    const { curl, port, received } = await door(judged([], "allow"), {
+      lookup: publicAddressesOnly,
+    });
+    const answer = await curl([], `https://localhost:${port}/`);
+    expect(answer.status).toBe("403/200");
+    expect(answer.body).toContain("指到了内网地址");
+    expect(answer.body).toContain("不是对方网站坏了");
+    expect(received).toEqual([]);
+    const unanswered = await curl([], "https://nowhere.invalid/");
+    expect(unanswered).toEqual({ body: "Bad Gateway", status: "502/200" });
+  });
 });
 
 describe("[ADR-0376] 电脑开出来的出口", () => {

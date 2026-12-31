@@ -1,9 +1,12 @@
 import type { CallPicture, CallView, ThreadRepositoryPort } from "@himawari-agent/application";
-import type { RunInCallPort } from "@himawari-agent/application/runtime-port";
+import type {
+  RunInCallPort,
+  RuntimeProjectionImage,
+} from "@himawari-agent/application/runtime-port";
 
 export interface LiveCall {
   readonly callId: string;
-  readonly view: Pick<CallView, "latest" | "turnOff"> | null;
+  readonly view: Pick<CallView, "latest" | "turnOff" | "wentWith"> | null;
   stopLooking(): void;
   hangUp(runId: string): void;
   tryingAgain(runId: string): void;
@@ -12,25 +15,33 @@ export interface LiveCall {
 type Threads = Pick<ThreadRepositoryPort, "readRunOwnerMessages" | "readCallSpeech">;
 type Scope = Pick<Parameters<Threads["readCallSpeech"]>[0], "ownerId" | "agentId">;
 
-export async function callsHeardIn(
+export interface HeardInCall {
+  readonly callId: string;
+  readonly messageId: string;
+}
+
+export function pictureForModel({ mimeType, bytes }: CallPicture): RuntimeProjectionImage {
+  return { mimeType, data: Buffer.from(bytes).toString("base64") };
+}
+
+export async function heardInCalls(
   threads: Threads,
   scope: Scope,
   runId: string,
-): Promise<readonly string[]> {
+): Promise<readonly HeardInCall[]> {
   const heard = await threads.readRunOwnerMessages({ ...scope, runId: runId as never });
-  const spoken = await threads.readCallSpeech({
+  return threads.readCallSpeech({
     ...scope,
     messageIds: heard.map(({ messageId }) => messageId),
   });
-  return spoken.map(({ callId }) => callId);
 }
 
 export class LiveCalls implements RunInCallPort {
-  readonly #callsHeardIn: (runId: string) => Promise<readonly string[]>;
+  readonly #heardInCalls: (runId: string) => Promise<readonly HeardInCall[]>;
   #live: LiveCall | null = null;
 
-  constructor(callsHeardIn: (runId: string) => Promise<readonly string[]>) {
-    this.#callsHeardIn = callsHeardIn;
+  constructor(heardInCalls: (runId: string) => Promise<readonly HeardInCall[]>) {
+    this.#heardInCalls = heardInCalls;
   }
 
   open(call: LiveCall): () => void {
@@ -42,11 +53,22 @@ export class LiveCalls implements RunInCallPort {
 
   async spokenInCall(runId: string): Promise<boolean> {
     const live = this.#live;
-    return live !== null && (await this.#callsHeardIn(runId)).includes(live.callId);
+    return live !== null && (await this.#saidIn(live, runId)).length > 0;
   }
 
-  async picturesShownTo(runId: string, count: number): Promise<readonly CallPicture[]> {
-    return (await this.#showing(runId))?.view.latest(count) ?? [];
+  async pictureSaidWith(runId: string): Promise<RuntimeProjectionImage | undefined> {
+    const live = this.#live;
+    return live?.view ? this.pictureOf(await this.#saidIn(live, runId)) : undefined;
+  }
+
+  pictureOf(messageIds: readonly string[]): RuntimeProjectionImage | undefined {
+    const picture = this.#live?.view?.wentWith(messageIds);
+    return picture && pictureForModel(picture);
+  }
+
+  async pictureShownTo(runId: string): Promise<RuntimeProjectionImage | undefined> {
+    const [picture] = (await this.#showing(runId))?.view.latest(1) ?? [];
+    return picture && pictureForModel(picture);
   }
 
   async stopLooking(runId: string): Promise<boolean> {
@@ -57,9 +79,15 @@ export class LiveCalls implements RunInCallPort {
     return shown;
   }
 
+  async #saidIn({ callId }: LiveCall, runId: string): Promise<readonly string[]> {
+    return (await this.#heardInCalls(runId)).flatMap((heard) =>
+      heard.callId === callId ? [heard.messageId] : [],
+    );
+  }
+
   async #showing(runId: string) {
     const live = this.#live;
-    if (!live?.view || !(await this.#callsHeardIn(runId)).includes(live.callId)) return null;
+    if (!live?.view || (await this.#saidIn(live, runId)).length === 0) return null;
     return { live, view: live.view };
   }
 

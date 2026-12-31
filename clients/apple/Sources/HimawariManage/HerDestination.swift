@@ -95,8 +95,10 @@ struct HerDestination: View {
             HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
         case .allowance(let id):
             AllowancePage(memory: workspace.memory, allowanceId: id) { path.leave(page) }
-        case .timers:
-            TimersPage(store: workspace.timers)
+        case .ahead:
+            HerAheadPage(workspace: workspace)
+        case .past(let part):
+            HerPastPage(workspace: workspace, doors: doors, part: part)
         case .timer(let id):
             TimerDetailPage(store: workspace.timers, timerId: id) { path.leave(page) }
         case .mailbox:
@@ -125,16 +127,14 @@ struct HerDestination: View {
             PhoneShopsPage(store: workspace.phone)
         case .phoneLimit:
             PhoneLimitPage(store: workspace.phone) { path.leave(page) }
-        case .doneActions:
-            DoneActionsPage(store: workspace.doneActions, files: workspace.files)
+        case .finishedMatter(let id):
+            doors.work?.finished(id)
         case .doneAction(let id):
             DoneActionPage(store: workspace.doneActions, entryId: id)
         case .doneActionBatch(let runId):
             DoneActionBatchPage(store: workspace.doneActions, runId: runId)
         case .doneActionFile(let id):
             DoneActionFilePage(store: workspace.doneActions, files: workspace.files, entryId: id)
-        case .owed:
-            OwedPage(store: workspace.owed)
         case .owedThing(let id):
             OwedThingPage(store: workspace.owed, itemId: id, messageOpener: doors.messageOpener)
         case .owedPast:
@@ -188,8 +188,6 @@ struct HerDestination: View {
             ProjectHomePage(store: workspace.projects, projectId: projectId, links: doors.projectLinks)
         case .projectLine(let place):
             ProjectMentionedLinePage(store: workspace.projects, place: place, links: doors.projectLinks)
-        case .tasks:
-            doors.work?.rounds()
         case .name:
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
@@ -211,6 +209,11 @@ struct HerDestination: View {
         case .approvals:
             if let actions = doors.actions {
                 ApprovalsView(model: actions, opening: doors.opening, openThread: { _ in doors.openChat() }) { path.leave(page) }
+                    .environment(\.heldFileStore, workspace.files)
+            }
+        case .handledApprovals:
+            if let actions = doors.actions {
+                ApprovalsView(model: actions, startsHandled: true, openThread: { _ in doors.openChat() }) { path.leave(page) }
                     .environment(\.heldFileStore, workspace.files)
             }
         case .waitingAgent(let agent):

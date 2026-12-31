@@ -8,6 +8,12 @@ extension M {
         text("\(count) 件能办了", ja: "\(count) 件できるようになりました", en: "\(count) ready")
     }
 
+    static var owedNeedsAbility: String { text("还差本事，办不到", ja: "まだできないこと", en: "Can't Do Yet") }
+
+    static func owedNowReady(_ missing: String) -> String {
+        text("当时差\(missing)，现在能办了", ja: "足りなかったもの（\(missing)）がそろい、できるようになりました", en: "This was missing before: \(missing). It can be done now")
+    }
+
     static var owedReadyGroup: String { text("能办了，等你说", ja: "できるようになりました。返事待ち", en: "Ready, waiting for you") }
 
     static var owedWaitGroup: String { text("在等", ja: "復旧待ち", en: "Waiting") }

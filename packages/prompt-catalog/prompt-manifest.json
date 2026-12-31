@@ -1060,9 +1060,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "169db775e6b7dc9a966fe5f3398155cc7a25a3399fe6d9746cb767ba3384a375",
-    "changedIn": "ADR 0368、0417",
-    "reason": "回顾里提醒：用户反复纠正同一件事时可以提议改 Soul"
+    "sha256": "f0f3fcf5414c1e559bd7829eda77fb6ffe97161d20087d34c5877ef3c4f095fa",
+    "changedIn": "I-261231-v2kz",
+    "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -2555,9 +2555,14 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "reviews.ending.check": {
-    "sha256": "94c71247e09ae88fa33c13a6b00323efcb3ca61df14202becec5c4a307dad980",
-    "changedIn": "I-261225-k1df",
-    "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
+    "sha256": "9ad882b668a507be75da518e4bc06b9d6afa4c78ac05ab566a844f667981310b",
+    "changedIn": "I-261231-v2kz",
+    "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
+  },
+  "reviews.ending.unrecorded": {
+    "sha256": "7e7568bd07b8cb11e8d808dbad695639a29ae02b1484ee0f9a2f1d080c3261c8",
+    "changedIn": "I-261231-v2kz",
+    "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
   "reviews.ending.unscheduled": {
     "sha256": "1bf2cb4b2b2d8458d96640acf1530334c4dc36fb483ef40cbdc33de05297c067",
@@ -3639,11 +3644,6 @@
     "changedIn": "ADR 0428 决定 17",
     "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
   },
-  "tool-result.view-look-input-invalid": {
-    "sha256": "c0a7adf30dcb03db415c34efa0e08600d21b254118c7d4cad5030b5018546d04",
-    "changedIn": "ADR 0428 决定 17",
-    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
-  },
   "tool-result.view-not-shown": {
     "sha256": "49b83a7427c37078cf0c1fdb06dd8198d5aa67e10d757bf1791e2a6bb68545d0",
     "changedIn": "ADR 0428 决定 17",
@@ -4290,9 +4290,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-set": {
-    "sha256": "6cd02a6017bc94155490017c727d6de60522a5a4ff3562f35460b06f772809c1",
-    "changedIn": "claude/project-thread-o9ogz3",
-    "reason": "一条提醒只管一件事：第一次回顾把两件不相干的事合进一条提醒"
+    "sha256": "680f103087cf690ae1fc34643289631520bde069a8655469fa09731535e4a38b",
+    "changedIn": "claude/project-thread-hqsn7e",
+    "reason": "设提醒时起一个短名字，任务页靠它认出这件事（ADR 0434 决定 1）"
   },
   "tools.reply-skip": {
     "sha256": "d9be52fd2efa17680003dd8f967d8257615f10a33b183ebd2f59fff9aa8ddaa7",
@@ -5145,14 +5145,9 @@
     "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
   "tools.view-look": {
-    "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",
-    "changedIn": "ADR 0428 决定 17",
-    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
-  },
-  "tools.view-look.question": {
-    "sha256": "3f43f972b22e2fb68bfc1c42512c349e87af9d6c69635ad4f633798256c253a0",
-    "changedIn": "ADR 0428 决定 17",
-    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+    "sha256": "ca2266e38e883689ef92ad49b09a42ff19bed242009f40ef0b97a8a5b9ab1b0b",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "每句话已经带着最新一张，这个工具只在要看现在的样子时用，带回来的是画面"
   },
   "tools.view-results": {
     "sha256": "82c26b61a2f2af989d4542c02405559fec17bbf56582555f5470669bfe3af7c2",
@@ -5215,24 +5210,9 @@
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
   },
   "view.asked": {
-    "sha256": "7ce551257e15cbfa9b9067d1f0e1cfa4846157034f85ccd442ad5099059f2ca3",
-    "changedIn": "ADR 0401",
-    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
-  },
-  "view.before": {
-    "sha256": "1c87843a95981be982879fd2218016050f11430208216b2791fd909f830e5c13",
-    "changedIn": "ADR 0401",
-    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
-  },
-  "view.describe": {
-    "sha256": "7f0d13fd204f40168140e07f4fdc0cb8052892250a25649ecde607102718f5b0",
-    "changedIn": "ADR 0401",
-    "reason": "主对话看不到画面：让看图模型先写清是什么东西和牌子，再写办这件事要用到的画面内容；考试里漏写过东西叫什么"
-  },
-  "view.known": {
-    "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
-    "changedIn": "ADR 0401",
-    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+    "sha256": "022f0e6cc6336bb018ef55310355433ca648b4b8bd3821c972f7a56971e2a637",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "通话不再用它，只剩找照片和操作手机两处用"
   },
   "acceptance.user-words": {
     "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
@@ -5288,6 +5268,26 @@
     "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
     "changedIn": "ADR 0432",
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "chat.call-sight-rules": {
+    "sha256": "8172825bea3a87778a13cbf1dee5c6288f011b5a4ad0fd855eb1a9414c0f8cc6",
+    "changedIn": "ADR 0401 决定 6、13",
+    "reason": "画面改由主对话自己看：看不清怎么说、和画面无关就不提、涂黑的和画面里的字怎么对待，从看图模型的提示词搬到这里，放在图前面，一代历史只附一次"
+  },
+  "chat.live-picture": {
+    "sha256": "076c61fdcf3b0d3d921d8f185d9829af75317506cc24639f3f9ec1fb69d97a7e",
+    "changedIn": "ADR 0401 决定 12",
+    "reason": "跟在带图的那句话后面；图拿掉以后这句留着，前后一字不差"
+  },
+  "tool-result.view-model-cannot-see": {
+    "sha256": "68b4633a99a15019978b3929d14e813ae5044cd304c0e508c0b3e5537afe8bdb",
+    "changedIn": "ADR 0401 决定 15",
+    "reason": "通话中途换成不收图的模型时照实说"
+  },
+  "tool-result.view-shown": {
+    "sha256": "c4e27f03e07a87fec2a6aa071001dd4653f85f892aa246d290a774a22c1feafe",
+    "changedIn": "ADR 0401 决定 5、12",
+    "reason": "再看一眼拿到的是一张新画面，不再是别的模型写的文字"
   },
   "tools.result.device-action.usage.mac-app-allow": {
     "sha256": "22743c0a9c9ec0688fc2b95136ae9a3b4b141106c9578e6516f18b7af2681cc1",

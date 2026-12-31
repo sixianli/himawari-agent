@@ -2,95 +2,6 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct BackgroundWorkCapsule: View {
-    let strip: OngoingWork.Strip
-    var overBudget = 0
-    let open: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var title: String {
-        switch strip {
-        case let .waiting(count, _): L.format("background.waiting", count)
-        case let .working(count): L.format("background.capsule", count)
-        }
-    }
-
-    private var ofAll: String? {
-        guard case let .waiting(_, all?) = strip else { return nil }
-        return L.format("background.waiting.all", all)
-    }
-
-    private var over: String? {
-        overBudget > 0 ? L.format("background.capsule.over", overBudget) : nil
-    }
-
-    private var spoken: String {
-        [[title, ofAll].compactMap { $0 }.joined(separator: " "), over].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
-                if dynamicTypeSize.isAccessibilitySize { stackedWords } else { words }
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .hmType(TypeToken(size: DesignTokens.Avatar.backgroundPillFontSize, weight: 400, lineHeight: nil, face: .system, tracking: 0))
-            .padding(.leading, DesignTokens.Avatar.backgroundPillPaddingLeft)
-            .padding(.trailing, DesignTokens.Avatar.backgroundPillPaddingRight)
-            .headerPill(.regular.interactive())
-        }
-        .buttonStyle(.pressable)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: spoken))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("chat.backgroundWork")
-        .headerPillHalo()
-    }
-
-    @ViewBuilder
-    private var words: some View {
-        Text(title)
-            .foregroundStyle(Color.hmText)
-            .lineLimit(1)
-        if let ofAll {
-            Text(ofAll)
-                .foregroundStyle(Color.hmMuted)
-                .fixedSize()
-        }
-        if let over {
-            Text("·")
-                .foregroundStyle(Color.hmMuted)
-            warning(over)
-        }
-    }
-
-    private var stackedWords: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .foregroundStyle(Color.hmText)
-                .lineLimit(2)
-            if let ofAll {
-                Text(ofAll)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            if let over {
-                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { warning(over) }
-            }
-        }
-        .multilineTextAlignment(.leading)
-    }
-
-    @ViewBuilder
-    private func warning(_ words: String) -> some View {
-        Circle()
-            .fill(Color.hmWarning)
-            .frame(width: DesignTokens.Chat.backgroundAlertDot, height: DesignTokens.Chat.backgroundAlertDot)
-        Text(words)
-            .foregroundStyle(Color.hmText)
-    }
-}
-
 enum BackgroundWorkText {
     static func money(_ micros: Int) -> String {
         MicroDollars.dollars(micros).map { L.format("background.dollars", $0) } ?? L.text("background.dollars.tiny")
@@ -162,20 +73,14 @@ enum BackgroundWorkText {
     }
 }
 
-public struct OngoingJobSections: View {
+#if os(macOS)
+struct OngoingJobSections: View {
     let store: ChatStore
     let threadId: String
     let openApprovals: () -> Void
     let close: () -> Void
 
-    public init(store: ChatStore, threadId: String, openApprovals: @escaping () -> Void, close: @escaping () -> Void) {
-        self.store = store
-        self.threadId = threadId
-        self.openApprovals = openApprovals
-        self.close = close
-    }
-
-    public var body: some View {
+    var body: some View {
         let jobs = store.ongoing(in: threadId).jobs
         ForEach(jobs) { job in
             Section {
@@ -187,14 +92,10 @@ public struct OngoingJobSections: View {
     }
 }
 
-public struct FinishedTodaySections: View {
+struct FinishedTodaySections: View {
     let store: ChatStore
 
-    public init(store: ChatStore) {
-        self.store = store
-    }
-
-    public var body: some View {
+    var body: some View {
         let finished = store.finishedToday
         ForEach(finished) { matter in
             Section {
@@ -207,7 +108,6 @@ public struct FinishedTodaySections: View {
     }
 }
 
-#if os(macOS)
 struct BackgroundWorkPage: View {
     let store: ChatStore
     let threadId: String
@@ -227,7 +127,7 @@ struct BackgroundWorkPage: View {
 }
 #endif
 
-private struct OngoingJobRows: View {
+struct OngoingJobRows: View {
     let store: ChatStore
     let threadId: String
     let job: OngoingJob
@@ -240,7 +140,7 @@ private struct OngoingJobRows: View {
     @State private var stopping = false
 
     var body: some View {
-        JobTitle(words: words, spent: spent, jump: jump)
+        JobTitle(words: store.words(of: job, in: threadId), spent: spent, jump: jump)
         if let round = job.round {
             PageLink {
                 RoundPage(store: store, threadId: round.threadId, runId: round.run.runId)
@@ -274,41 +174,23 @@ private struct OngoingJobRows: View {
         }
     }
 
-    private var words: String {
-        if let question = job.question.flatMap({ store.message($0, in: threadId) }), let raw = store.texts[question.contentRef] {
-            let shown = MessageReply.quoteLine(raw)
-            if !shown.isEmpty { return shown }
-        }
-        return job.title ?? L.text("background.ownIdea")
-    }
-
     private var spent: String? {
         job.matters.isEmpty ? nil : BackgroundWorkText.spent(job.matters.reduce(0) { $0 + $1.spentMicros })
     }
 
-    private var canStop: Bool {
-        (job.rounds.isEmpty || stopRun != nil) && (job.matters.isEmpty || stopBackground != nil)
-    }
+    private var canStop: Bool { job.canStop(run: stopRun, background: stopBackground) }
 
     private func stop() {
         guard !stopping else { return }
         stopping = true
-        Haptics.shared.report(.stopPressed)
         Task {
-            do {
-                for round in job.rounds { try await stopRun?(round.threadId, round.run) }
-                for matter in job.matters { try await stopBackground?(threadId, matter.matter) }
-            } catch {
-                stopFailed = true
-            }
-            await store.load(threadId)
-            await store.refreshBackgroundWork()
+            stopFailed = !(await store.stop(job, in: threadId, run: stopRun, background: stopBackground))
             stopping = false
         }
     }
 }
 
-private struct SubthreadRows: View {
+struct SubthreadRows: View {
     let store: ChatStore
     let matter: BackgroundWork.Matter
     @Environment(\.chatStopBackground) private var stopBackground
@@ -404,7 +286,7 @@ private struct JobTitle: View {
     }
 }
 
-private struct MatterRow: View {
+struct MatterRow: View {
     let matter: BackgroundWork.Matter
 
     var body: some View {

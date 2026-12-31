@@ -993,14 +993,12 @@ const shippedStepsClose = `                    Button(action: close) {
 it("catches the timer row that opened its page from a plain button and showed no arrow", () => {
   const codes = findDrillInViolations(
     shippedTimerRow,
-    "Sources/HimawariManage/Timers/TimersPage.swift",
+    "Sources/HimawariManage/Timers/TimerRows.swift",
   ).map((v) => v.code);
   expect(codes).toEqual(["drill-in-button"]);
   const fixed = `            NavigationLink(value: HerPage.Page.timer(timer.timerId)) {
                 VStack(alignment: .leading, spacing: SL.rowTextGap) {`;
-  expect(findDrillInViolations(fixed, "Sources/HimawariManage/Timers/TimersPage.swift")).toEqual(
-    [],
-  );
+  expect(findDrillInViolations(fixed, "Sources/HimawariManage/Timers/TimerRows.swift")).toEqual([]);
   expect(
     findDrillInViolations(
       `Button(M.open) { openURL(url) }`,

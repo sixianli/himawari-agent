@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ExecutionLiveEvent, ExecutionLiveFeed, OpeningLine } from "../src/index.js";
+import { executionMessageItemId } from "../src/services/thread-execution-projection.js";
 
 const threadId = "thread-opening";
 const runId = "run-opening";
@@ -8,6 +9,8 @@ const OPENING = "我先搜一下昨晚到今早的新闻，再写成简报。";
 describe("[ADR-0429] the sentence before the first tool goes on the progress line, not into a bubble", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  const itemId = (timestamp: number) => executionMessageItemId(runId, timestamp);
 
   function talk() {
     const feed = new ExecutionLiveFeed();
@@ -116,7 +119,25 @@ describe("[ADR-0429] the sentence before the first tool goes on the progress lin
     says(1, OPENING);
     calls(["call-1", "web_search"]);
     expect(feed.current(threadId)).toEqual([]);
-    expect(feed.withdrawnItem(runId)).not.toBeNull();
+    expect(feed.isWithdrawn({ runId, itemId: itemId(1) })).toBe(true);
+  });
+
+  it("[I-261231-ik1j] a later sentence taken back does not bring the first one back, nor the other way round", () => {
+    const { feed, line, shown, says, calls } = talk();
+    says(1, OPENING);
+    calls(["call-1", "web_search"]);
+    calls();
+    line.withdraw({ threadId, runId, timestamp: 1 });
+    says(2, "我再打开第一家看看。");
+    calls(["call-2", "browser"]);
+    line.withdraw({ threadId, runId, timestamp: 2 });
+    says(3, "找到了。");
+    expect(shown()).toEqual(["找到了。"]);
+    expect([1, 2, 3].map((at) => feed.isWithdrawn({ runId, itemId: itemId(at) }))).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 
   it("stops holding the moment the reply ends without a tool", () => {

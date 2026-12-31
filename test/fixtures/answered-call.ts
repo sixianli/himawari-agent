@@ -6,9 +6,13 @@ import {
   OpeningLine,
   ownerMessagesPrompt,
 } from "@himawari-agent/application";
-import type { RuntimeToolInvocation } from "@himawari-agent/application/runtime-port";
+import type {
+  RuntimeProjectionImage,
+  RuntimeToolInvocation,
+} from "@himawari-agent/application/runtime-port";
 import { createThreadId } from "@himawari-agent/domain";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { CALL_PICTURE_ORIGIN } from "../../apps/agent-service/src/context-external-content.ts";
 import type { LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
@@ -32,6 +36,8 @@ import { type VoiceCallServerOptions, voiceCallServer } from "./voice-call-serve
 type Runs = ReturnType<typeof runsWithTestModel>;
 type Options = Parameters<typeof runsWithTestModel>[0];
 
+type Steering = ConstructorParameters<typeof ProductionOwnerSteering>[0];
+
 type Judge = NonNullable<ConstructorParameters<typeof ProductionSaidWhileWorking>[0]["judge"]>;
 
 const TICK_MS = 50;
@@ -41,10 +47,12 @@ function ownerInbox(
   { repository, protector, clock }: Harness,
   {
     judge,
+    pictureSaidWith,
     wakeRuns,
     onFailure,
   }: {
     readonly judge: Judge | undefined;
+    readonly pictureSaidWith: Steering["pictureSaidWith"];
     readonly wakeRuns: () => void;
     readonly onFailure: (error: unknown) => void;
   },
@@ -58,6 +66,7 @@ function ownerInbox(
     payloads,
     protector,
     skills: { readNamedSkill: async () => undefined },
+    ...(pictureSaidWith ? { pictureSaidWith } : {}),
     readCarried: (input) => threads.readCarriedOwnerWords(input),
     hearing: {
       receipts: threads,
@@ -117,6 +126,8 @@ export async function answeredCall(
     readonly tokensPerSecond?: number;
     readonly ear?: VoiceCallServerOptions["ear"];
     readonly sees?: boolean;
+    readonly modelTakesPictures?: boolean;
+    readonly externalContent?: Options["externalContent"];
     readonly answersInTime?: Options["answersInTime"];
     readonly recall?: Pick<Options, "conversationRecall" | "recallPick" | "searchMemoriesAhead">;
     readonly storedTexts?: Readonly<Record<string, string>> | undefined;
@@ -124,6 +135,10 @@ export async function answeredCall(
     readonly tools?: Options["tools"];
     readonly judge?: Judge | undefined;
     readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
+    readonly seesAgain?: (invocation: RuntimeToolInvocation) => Promise<{
+      readonly modelContent: string;
+      readonly modelImages?: readonly RuntimeProjectionImage[];
+    }>;
   } = {},
 ) {
   const live = new ExecutionLiveFeed();
@@ -138,6 +153,9 @@ export async function answeredCall(
     readAloud: (runId) => openingLine.readAloud(runId),
     ...(options.ear ? { ear: options.ear } : {}),
     ...(options.sees ? { sees: true } : {}),
+    ...(options.modelTakesPictures === undefined
+      ? {}
+      : { modelTakesPictures: options.modelTakesPictures }),
     ahead: {
       begin: (sentence) =>
         runs?.askAhead({
@@ -152,6 +170,11 @@ export async function answeredCall(
     ownerQueued: () => inbox?.loop.wake(),
   });
   const { h, threadId, liveCalls } = server;
+  const seen = async (runId: string, messageIds: readonly string[]) => {
+    const picture = liveCalls.pictureOf(messageIds);
+    if (picture) await options.externalContent?.mark(runId as never, CALL_PICTURE_ORIGIN);
+    return picture;
+  };
   for (const [ref, text] of Object.entries({ ...SYSTEM_TEXT, ...options.storedTexts }))
     await h.repository.payloadStore(ownerId, agentId).put(
       await h.protector.protect({
@@ -175,6 +198,7 @@ export async function answeredCall(
   const adapters = createReferenceAdapterSet({ clock: h.clock });
   inbox = ownerInbox(h, {
     judge: options.judge,
+    pictureSaidWith: seen,
     wakeRuns: () => runs?.loop.wakeup(),
     onFailure: (error) => void failures.push(String(error)),
   });
@@ -192,9 +216,12 @@ export async function answeredCall(
         resultRef: null,
         errorCode: null,
         externalActionId: null,
-        modelContent: (await options.returns?.(invocation)) ?? "晴，20 度",
+        ...((await options.seesAgain?.(invocation)) ?? {
+          modelContent: (await options.returns?.(invocation)) ?? "晴，20 度",
+        }),
       };
     },
+    ...(options.externalContent ? { externalContent: options.externalContent } : {}),
     live,
     openingLine,
     calls: liveCalls satisfies LiveCalls,

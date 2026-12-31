@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ownerMessagesPrompt } from "@himawari-agent/application";
-import type { JsonObject } from "@himawari-agent/domain";
+import { type JsonObject, ownerMessagesPrompt } from "@himawari-agent/application";
 import { CHAT_IDENTITY, SOUL_FACTORY } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";

@@ -26,6 +26,7 @@ const WRITE_ATTEMPTS = 5;
 const SOURCE_REF_LIMIT = 512;
 const ORIGIN_IN_REF_LIMIT = 256;
 export const OWNER_ATTACHMENT_ORIGIN = "owner_attachment";
+export const CALL_PICTURE_ORIGIN = "view_look";
 export const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
 export const BROWSER_EXTERNAL_ORIGIN = "browser_page";
 export const RECALLED_EXTERNAL_RECORD_ORIGIN = "recalled_external_record";

@@ -208,7 +208,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               toolCalls: outcome.toolCalls,
               costUsd: trialCost,
               ms,
-              usd: outcome.ledgerUsd,
+              usd: outcome.receiptsUsd,
               judgements,
               answers: outcome.answers,
               files: Object.keys(outcome.workspace).filter((file) => !seeded.has(file)),

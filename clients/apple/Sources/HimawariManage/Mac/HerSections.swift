@@ -35,10 +35,10 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     var entry: HerEntry? {
         switch self {
         case .approvals: nil
-        case .timers: .timers
-        case .tasks: .tasks
-        case .doneActions: .doneActions
-        case .owed: .owed
+        case .timers: .ahead
+        case .tasks: .past
+        case .doneActions: .past
+        case .owed: .ahead
         case .soul: .soul
         case .memory: .memory
         case .skills: .skills
@@ -54,11 +54,21 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .approvals: L.text("approval.title")
         case .tasks: M.tasksTitle
+        case .timers: M.timersTitle
+        case .doneActions: M.doneActionsTitle
+        case .owed: M.owedTitle
         default: entry?.title ?? ""
         }
     }
 
-    public var icon: IconName { entry?.icon ?? .hourglass }
+    public var icon: IconName {
+        switch self {
+        case .approvals: .hourglass
+        case .tasks: .listCheck
+        case .owed: .receipt
+        default: entry?.icon ?? .hourglass
+        }
+    }
 }
 
 public enum HerSettingsTab: String, CaseIterable, Hashable, Sendable {
@@ -102,8 +112,14 @@ public enum HerSettingsTab: String, CaseIterable, Hashable, Sendable {
 extension HerWorkspace {
     public func sections(doors: HerDoors) -> [HerSection] {
         HerSection.allCases.filter { section in
-            guard let entry = section.entry else { return (doors.actions?.waitingCount ?? 0) > 0 }
-            return isAvailable(entry, doors: doors)
+            switch section {
+            case .approvals: (doors.actions?.waitingCount ?? 0) > 0
+            case .timers: timers.phase != .unsupported
+            case .tasks: doors.work != nil
+            case .doneActions: doneActions.phase != .unsupported
+            case .owed: owed.everOwed
+            default: section.entry.map { isAvailable($0, doors: doors) } ?? false
+            }
         }
     }
 }

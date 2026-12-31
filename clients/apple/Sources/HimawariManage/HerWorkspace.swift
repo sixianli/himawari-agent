@@ -293,13 +293,11 @@ extension HerWorkspace {
         case .soul: soul.phase != .unsupported
         case .skills: !skills.skills.isEmpty
         case .projects: !projects.projects.isEmpty
-        case .tasks: doors.work != nil
+        case .ahead: timers.phase != .unsupported || owed.phase != .unsupported
+        case .past: doors.work != nil || doneActions.phase != .unsupported
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
-        case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil
         case .phone: phone.phone != nil
-        case .doneActions: doneActions.phase != .unsupported
-        case .owed: owed.everOwed
         case .voice: doors.listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || doors.actions != nil || doors.senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported

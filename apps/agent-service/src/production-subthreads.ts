@@ -488,7 +488,19 @@ export interface SubthreadTimerView {
   readonly ownerWords: string | null;
   readonly lastResult: { readonly text: string; readonly at: string } | null;
   readonly schedule: string;
+  readonly repeats: TimerRepeats | null;
   readonly spentMicros: number;
+}
+
+export interface TimerRepeats {
+  readonly every: "day" | "minutes";
+  readonly minutes: number | null;
+}
+
+function timerRepeats(schedule: TimerSchedule): TimerRepeats | null {
+  if (schedule.kind === "one_shot") return null;
+  if (schedule.kind === "daily") return { every: "day", minutes: null };
+  return { every: "minutes", minutes: Math.max(1, Math.round(schedule.intervalMs / 60_000)) };
 }
 
 function viewResultsDescriptor(needsMatter: boolean): RuntimeToolDescriptor {
@@ -3152,6 +3164,7 @@ export class ProductionSubthreads {
         ownerWords: timer.ownerWordsRef ? ((await this.#text(timer.ownerWordsRef)) ?? null) : null,
         lastResult: await this.#lastResult(timer),
         schedule: scheduleText(storedSchedule(timer.schedule), this.#timeZone),
+        repeats: timerRepeats(storedSchedule(timer.schedule)),
         spentMicros: await this.#options.store.spentMicros({
           ...this.#scope,
           threadId: timer.threadId,

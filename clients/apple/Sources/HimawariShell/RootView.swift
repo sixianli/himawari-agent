@@ -403,6 +403,7 @@ struct MainChat: View {
             .environment(\.chatRoundDeletion, ChatRoundDeletionLink.make(client: ChatDeletionClient(api: model.api, confirmKey: model.confirmKey)))
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
+            .modifier(CountsOwed(model: model, chat: chat, threadId: threadId, covered: covered, hasButton: doors.tasks != nil))
             .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))
             .environment(\.chatProjectCard, projectCard)
             .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }

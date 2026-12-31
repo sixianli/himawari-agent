@@ -64,6 +64,7 @@ const localComputer: AppCodeComputer = {
           truncated: false,
         });
       });
+      child.stdin.on("error", () => {});
       child.stdin.end(Buffer.from(input.stdin));
     }),
 };

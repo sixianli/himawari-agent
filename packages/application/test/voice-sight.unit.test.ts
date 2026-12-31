@@ -88,4 +88,39 @@ describe("the pictures of a call live only in memory", () => {
 
     expect(taken(view.latest(4))).toEqual([100, 300]);
   });
+
+  it("[ADR-0401-D5] remembers which picture went with which words, and the last words decide", () => {
+    const clock = { at: 0 };
+    const view = viewAt(clock);
+    view.show(pictureAt(1));
+    view.goesWith("first", pictureAt(1));
+    view.goesWith("second", pictureAt(2));
+    view.show(pictureAt(3));
+
+    expect(view.wentWith(["first"])?.takenAtMs).toBe(1);
+    expect(view.wentWith(["first", "second"])?.takenAtMs).toBe(2);
+    expect(view.wentWith(["first", "typed"])?.takenAtMs).toBe(1);
+    expect(view.wentWith(["typed"])).toBeUndefined();
+  });
+
+  it("[ADR-0401-D11] words that waited too long get what is in front of the camera now, and nothing once it is off", () => {
+    const clock = { at: 0 };
+    const view = viewAt(clock);
+    view.show(pictureAt(1));
+    view.goesWith("waited", pictureAt(1));
+    clock.at = 4_000;
+    view.show(pictureAt(4_000));
+    clock.at = KEEP_MS + 1;
+    expect(view.wentWith(["waited"])?.takenAtMs).toBe(4_000);
+
+    view.goesWith("spoken", pictureAt(4_000));
+    view.turnOff();
+    expect(view.wentWith(["waited", "spoken"])).toBeUndefined();
+
+    view.close();
+    view.show(pictureAt(5_000));
+    view.goesWith("again", pictureAt(5_000));
+    view.close();
+    expect(view.wentWith(["again"])).toBeUndefined();
+  });
 });

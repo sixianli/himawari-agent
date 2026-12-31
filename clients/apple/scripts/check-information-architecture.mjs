@@ -13,8 +13,8 @@ export const TASKS_PAGE_PATH = "clients/apple/Sources/HimawariManage/HerTasksPag
 const OWN_SOURCES = [/github\.com\/sixianli\//iu, /himawari/iu, /localhost/iu, /127\.0\.0\.1/u];
 const ALLOWED_LINKS = ["NavigationLink(value: page)"];
 const ALLOWED_TASKS_LINKS = [
-  "NavigationLink(value: HerPage.Page.approvals)",
-  "NavigationLink(value: HerPage.Page.timer(timer.timerId)",
+  "NavigationLink(value: HerPage.Page.owedThing(item.itemId)",
+  "NavigationLink(value: done.page)",
 ];
 
 function enumBody(source, name) {
@@ -70,7 +70,9 @@ export function entriesInCode(source) {
 export function handWrittenRows(pageSource, allowed = ALLOWED_LINKS) {
   return [...pageSource.matchAll(/NavigationLink\s*\([^)]*\)/gu)]
     .map((match) => match[0].replace(/\s+/gu, " "))
-    .filter((link) => !allowed.includes(link));
+    .filter(
+      (link) => !allowed.some((one) => link === one || (one.endsWith("(") && link.startsWith(one))),
+    );
 }
 
 function tasksPageLinks(code) {
@@ -78,7 +80,10 @@ function tasksPageLinks(code) {
   const entries = [...code.groupOf].filter(([, group]) => onPage.includes(group));
   return [
     ...ALLOWED_TASKS_LINKS,
-    ...entries.map(([entry]) => `NavigationLink(value: HerPage.Page.${entry})`),
+    ...entries.flatMap(([entry]) => [
+      `NavigationLink(value: HerPage.Page.${entry})`,
+      `NavigationLink(value: HerPage.Page.${entry}(`,
+    ]),
   ];
 }
 
@@ -130,7 +135,10 @@ export function macPlaces(source) {
   const entryOf =
     sections.match(/var\s+entry\s*:\s*HerEntry\?\s*\{([\s\S]*?)\n\s{4}\}/u)?.[1] ?? "";
   return {
-    sidebar: [...entryOf.matchAll(/case +\.\w+: *\.(\w+)/gu)].map((match) => match[1]),
+    sidebar: [...entryOf.matchAll(/case +\.(\w+): *\.(\w+)/gu)].map((match) => ({
+      section: match[1],
+      entry: match[2],
+    })),
     tabs: plainCases(tabs),
   };
 }
@@ -140,10 +148,11 @@ export function checkMacPlaces({ table, mac }) {
   const errors = [];
   const entries = table.entries ?? [];
   for (const { id, mac: at } of entries) {
-    const inSidebar = mac.sidebar.includes(id);
-    if (at?.place === "sidebar" ? !inSidebar : inSidebar)
+    const shown = mac.sidebar.filter(({ entry }) => entry === id).map(({ section }) => section);
+    const promised = at?.place === "sidebar" ? (at.sections ?? [id]) : [];
+    if (shown.length !== promised.length || promised.some((section) => !shown.includes(section)))
       errors.push(
-        `IA_MAC_SIDEBAR_MISMATCH ${id}: ${MAC_PATH} ${inSidebar ? "shows" : "does not show"} it in the sidebar, the table says ${at?.place ?? "nothing"}`,
+        `IA_MAC_SIDEBAR_MISMATCH ${id}: ${MAC_PATH} shows it in the sidebar as ${shown.join(", ") || "nothing"}, the table says ${promised.join(", ") || (at?.place ?? "nothing")}`,
       );
     else if (at?.place === "settings" && !mac.tabs.includes(at.tab))
       errors.push(`IA_MAC_TAB_GONE ${id}: the settings window has no ${at.tab ?? "(none)"} page`);

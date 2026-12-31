@@ -8,47 +8,10 @@ final class BackgroundWorkTests: XCTestCase {
         continueAfterFailure = true
     }
 
-    func testTheCapsuleOpensBackgroundWorkAndShowsOnlyWhenThereIsSome() {
-        let none = DemoApp.launch("next-8-background-none")
-        XCTAssertTrue(none.descendants(matching: .any)["chat.input"].firstMatch.waitForExistence(timeout: 10), "the chat did not open")
-        XCTAssertFalse(capsule(in: none).exists, "the chat shows the background work capsule with nothing running in the background")
-        none.terminate()
-        let app = DemoApp.launch("next-8-background")
-        let pill = capsule(in: app)
-        XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
-        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")), "the capsule does not say one job waits for the owner: \(pill.label)")
-        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")), "the capsule does not say how many jobs are going: \(pill.label)")
-        pill.tap()
-        let title = app.navigationBars[SourceText.zh(module, "tasks.door")]
-        XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open the tasks page")
-        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "background.underWay")].firstMatch.exists, "the tasks page does not say what is under way")
-        app.navigationBars.buttons["完成"].firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the tasks page")
-        XCTAssertTrue(pill.isHittable, "the capsule is gone after closing background work")
-    }
-
-    func testTheCapsuleStillSaysItsWordsAtTheLargestTextSize() {
-        func words(in app: XCUIApplication) -> (waiting: CGRect, all: CGRect, warning: CGRect, pill: CGRect) {
-            defer { app.terminate() }
-            let pill = capsule(in: app)
-            XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
-            let waiting = app.staticTexts[SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")].firstMatch
-            let all = app.staticTexts[SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")].firstMatch
-            let warning = app.staticTexts[SourceText.zh(module, "background.capsule.over").replacingOccurrences(of: "%d", with: "1")].firstMatch
-            XCTAssertTrue(waiting.exists && all.exists && warning.exists, "the capsule does not show what waits for the owner, how many jobs are going and the budget warning")
-            return (waiting.frame, all.frame, warning.frame, pill.frame)
-        }
-        let usual = words(in: DemoApp.launch("next-8-background"))
-        let largest = words(in: DemoApp.launch("next-8-background", textSize: DemoApp.largestText))
-        for (name, before, after) in [("jobs waiting for the owner", usual.waiting, largest.waiting), ("number of jobs", usual.all, largest.all), ("budget warning", usual.warning, largest.warning)] {
-            XCTAssertTrue(TextGrowth(standard: before.size, largest: after.size).showsEveryWord, "the \(name) is cut off at the largest text size: \(before.size) became \(after.size)")
-            XCTAssertTrue(largest.pill.contains(after), "the \(name) sticks out of the capsule at the largest text size: \(after) in \(largest.pill)")
-        }
-    }
-
     func testWhatAJobIsDoingIsReadableAtTheLargestTextSize() {
         func doing(in app: XCUIApplication) -> CGRect {
             defer { app.terminate() }
+            open("冲绳行程", in: app)
             let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "正在写给酒店的信")).firstMatch
             XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { DemoApp.scrollUntilOnScreen(words, in: app) }, "background work does not say what the job is doing")
             attachScreenshot("what a job is doing", app: app)
@@ -61,14 +24,16 @@ final class BackgroundWorkTests: XCTestCase {
 
     func testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-8-background-sheet")
+        open("12 月 3 日大阪出差", in: app)
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "background work is not a system list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5, leavingAlone: [SourceText.zh(module, "background.stopJob")])
+        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 4, leavingAlone: [SourceText.zh(module, "background.stopJob")])
     }
 
     func testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove() {
         let app = DemoApp.launch("next-8-background-sheet")
+        open("12 月 3 日大阪出差", in: app)
         let stopped = SourceText.zh(module, "background.tag.stopped")
         let middle = row("比三家航空公司的价格", in: app)
         XCTAssertTrue(middle.waitForExistence(timeout: 10), "the second-layer subthread is not listed")
@@ -83,6 +48,21 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertFalse(row("订梅田附近的酒店", in: app).label.contains(stopped), "stopping one subthread stopped its sibling")
     }
 
+    private func open(_ matter: String, in app: XCUIApplication) {
+        let entry = row(matter, in: app)
+        XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10), "the tasks page has no list")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { DemoApp.scrollUntilOnScreen(entry, in: app) }, "\(matter) is not on the tasks page")
+        let title = DemoApp.barTitle(app)
+        entry.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.barTitle(app) != title }, "\(matter) opens nothing")
+    }
+
+    private func goBack(in app: XCUIApplication) {
+        let title = DemoApp.barTitle(app)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.barTitle(app) != title }, "cannot go back from \(title ?? "a page")")
+    }
+
     private func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
@@ -91,6 +71,7 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background-own")
         let himawari = SourceText.zh(module, "background.startedBy.himawari")
         let owner = SourceText.zh(module, "background.startedBy.owner")
+        open("冲绳行程", in: app)
         let own = row("看航班改了影响什么", in: app)
         XCTAssertTrue(own.waitForExistence(timeout: 10), "Himawari's own work is not listed")
         XCTAssertTrue(own.label.contains(himawari), "the row does not say Himawari thought of it: \(own.label)")
@@ -105,10 +86,12 @@ final class BackgroundWorkTests: XCTestCase {
         attachScreenshot("background-own-page", app: app)
         stop.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !stop.exists }, "the stop button stayed after stopping")
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("看航班改了影响什么", in: app).label.contains(SourceText.zh(self.module, "background.tag.stopped")) }, "the stopped work does not show stopped in the list")
-        XCTAssertFalse(row("看航班改了影响什么", in: app).label.contains("正在写给酒店的信"), "the stopped work still says it is writing")
         attachScreenshot("background-own-stopped", app: app)
+        goBack(in: app)
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.buttons["background.job.stop"].exists }, "the stopped work can still be stopped")
+        app.terminate()
+        app.launch()
+        open("宠物保险", in: app)
         let asked = row("比较三家宠物保险", in: app)
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
         XCTAssertTrue(asked.label.contains(owner), "the owner's own request is not marked as theirs: \(asked.label)")
@@ -119,8 +102,8 @@ final class BackgroundWorkTests: XCTestCase {
     func testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot() {
         let app = DemoApp.launch("next-8-background-own")
         let outcome = app.descendants(matching: .any)["subthread.outcome"].firstMatch
+        open("停电", in: app)
         let quiet = row("看停电通知影响什么", in: app)
-        XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10), "the tasks page has no list")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(quiet, in: app), "the quiet work is not listed")
         quiet.tap()
         XCTAssertTrue(outcome.waitForExistence(timeout: 5), "the page does not say the owner was not told")
@@ -128,13 +111,17 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(outcome.label.contains(SourceText.zh(module, "background.own.keptQuiet")), "wrong outcome: \(outcome.label)")
         XCTAssertTrue(outcome.label.contains("没影响"), "the reason for keeping quiet is missing: \(outcome.label)")
         XCTAssertFalse(app.buttons["subthread.stop"].exists, "finished work can still be stopped")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(in: app)
+        goBack(in: app)
+        open("签证", in: app)
         let told = row("看签证材料还差什么", in: app)
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(told, in: app), "could not go back to the list")
         told.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { outcome.exists && outcome.label.contains(SourceText.zh(self.module, "background.own.told")) }, "the page does not say the owner was told in the chat")
         attachScreenshot("background-own-told-page", app: app)
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(in: app)
+        goBack(in: app)
+        open("宠物保险", in: app)
         let asked = row("比较三家宠物保险", in: app)
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
         asked.tap()
@@ -198,10 +185,6 @@ final class BackgroundWorkTests: XCTestCase {
 
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.texts(containing: text).firstMatch
-    }
-
-    private func capsule(in app: XCUIApplication) -> XCUIElement {
-        app.buttons["chat.backgroundWork"].firstMatch
     }
 
     private func exchangesButton(in app: XCUIApplication) -> XCUIElement {

@@ -16,6 +16,7 @@ import { vaultToolDescriptors } from "../../apps/agent-service/src/production-va
 import { budgetedFetch, createEvalBudget } from "./eval-budget.mjs";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import { RESULT_SCHEMA } from "./suites.mjs";
+import { toolDefinition } from "./tool-definition.ts";
 
 const DATASET = "test/fixtures/browser-hand-over-eval/dataset.json";
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
@@ -81,6 +82,7 @@ const tools = [
   ...conversationToolDescriptors(),
   ...mainSubthreadDescriptors(),
 ]
+  .map(toolDefinition)
   .map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
   .concat({
     name: "web_search",

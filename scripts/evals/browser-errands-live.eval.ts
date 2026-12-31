@@ -111,11 +111,12 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               `${question.id} 第 ${trial} 次 ${ok ? "过" : "不过"}${reasons.length ? ` ${reasons.join("；")}` : ""}（工具 ${outcome.toolCalls} 次，问主人 ${outcome.asked.length} 次，这次 $${outcome.receiptsUsd.toFixed(3)}，累计 $${spent.toFixed(3)}）`,
             );
           }
+          const capped = bench.overBudget as Error | undefined;
           if (unscored.at(-1)?.startsWith(question.id))
             console.log(`评测自己出错，这次不算成绩：${unscored.at(-1)}`);
           else if (trials.length < RUNS)
             console.log(
-              `${question.id} 只跑了 ${trials.length}/${RUNS} 次：${bench.overBudget?.message ?? `再跑一次预计超过上限 $${CAP_USD}（累计 $${spent.toFixed(3)}，最贵一次 $${costliestTrial.toFixed(3)}）`}`,
+              `${question.id} 只跑了 ${trials.length}/${RUNS} 次：${capped?.message ?? `再跑一次预计超过上限 $${CAP_USD}（累计 $${spent.toFixed(3)}，最贵一次 $${costliestTrial.toFixed(3)}）`}`,
             );
           outcomes.push({ id: question.id, trials });
         }

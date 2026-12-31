@@ -723,7 +723,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "memory_reminders",
     "MemoryReminderStorePort",
-    "one reminder per Memory, scheduled until dismissed or cancelled; yearly ones roll forward",
+    "one reminder per Memory with a short title, scheduled until dismissed or cancelled; yearly ones roll forward; the title is cleared when the Memory is deleted",
     "metadata_only",
     "cascade with its Memory record",
   ),

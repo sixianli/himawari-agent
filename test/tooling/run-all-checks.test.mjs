@@ -409,7 +409,9 @@ describe("npm run check", () => {
 
   it("compiles with the native compiler in every step that runs one", () => {
     const compiler = "node node_modules/@typescript/native/bin/tsc -p ";
-    expect(manifest.scripts.typecheck).toBe(`${compiler}tsconfig.json`);
+    expect(manifest.scripts.typecheck).toBe(
+      `${compiler}tsconfig.json && ${compiler}tsconfig.evals.json`,
+    );
     expect(manifest.scripts["build:node"].split(" && ")[0]).toBe(
       `${compiler}tsconfig.node-build.json`,
     );

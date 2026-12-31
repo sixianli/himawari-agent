@@ -68,6 +68,7 @@ export class Live {
       env: environment,
       stdio: ["pipe", "pipe", "pipe"],
     });
+    this.child.stdin.on("error", () => {});
     this.child.stdout.setEncoding("utf8");
     this.child.stdout.on("data", (chunk: string) => {
       this.#buffer += chunk;
@@ -264,6 +265,7 @@ export class LiveBrowser {
       child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
       child.once("error", reject);
       child.once("close", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+      child.stdin.on("error", () => {});
       child.stdin.end(JSON.stringify(withLimits(request)));
     });
   }
