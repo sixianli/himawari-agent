@@ -32,7 +32,8 @@ const PASSWORD = `Vault-Canary-Pw-${randomBytes(4).toString("hex")}`;
 const API_KEY = `vault-canary-key-${randomBytes(4).toString("hex")}`;
 const USERNAME = "vault-canary-user-31c8";
 const SEED = "VAULTCANARYSEEDQK7";
-const CANARIES = [PASSWORD, API_KEY, USERNAME, SEED];
+const FILE_PASSWORD = `Vault-Canary-File-${randomBytes(4).toString("hex")}`;
+const CANARIES = [PASSWORD, API_KEY, USERNAME, SEED, FILE_PASSWORD];
 
 afterEach(async () => {
   await removeDeviceHarnessDirectories();
@@ -185,6 +186,38 @@ describe("[vault-canary] a stored value never shows up outside the release", () 
     expect(outcome.secrets.items[0]?.fields.get("password")?.toString("utf8")).toBe(PASSWORD);
     await h.vault.recordFill(scope, outcome.secrets, "filled");
     outcome.secrets.wipe();
+    const file = phone.add({
+      name: "工资单.pdf",
+      kind: "file",
+      origins: [],
+      values: { password: FILE_PASSWORD },
+    });
+    found.push(...leaks("file upload request", JSON.stringify(file.change)));
+    expect((await post(h, client, "vault/change", file.change)).statusCode).toBe(200);
+    found.push(...leaks("tool result with a file", JSON.stringify(await tools.run(invocation()))));
+    const opening = await h.vault.requestFileRelease({
+      ...scope,
+      approvalId: "approval:canary",
+      fileName: "\u200b11月工资单.pdf",
+    });
+    const asked = (await h.vault.snapshot(scope)).pending.find(
+      ({ id }) => id === opening?.requestId,
+    );
+    if (!opening || !asked) throw new Error("NOT_ASKED");
+    expect(asked.purpose).toBe("11月工资单.pdf");
+    const agreed = await post(
+      h,
+      client,
+      "vault/approve",
+      await phone.approval({ request: asked, deviceId: client.deviceId }),
+      true,
+    );
+    expect(agreed.statusCode).toBe(200);
+    found.push(...leaks("file approve response", agreed.body));
+    const opened = (await opening.outcome) as Extract<VaultReleaseOutcome, { kind: "approved" }>;
+    expect(opened.secrets.items[0]?.fields.get("password")?.toString("utf8")).toBe(FILE_PASSWORD);
+    await h.vault.recordFileOpening(scope, opened.secrets, file.id);
+    opened.secrets.wipe();
     const usage = await send(
       h,
       signedRequest(h, client, { method: "GET", path: "/api/device/v1/vault/usage" }),

@@ -74,5 +74,6 @@
 "handOver.needsYou" = "需要你来一下";
 "handOver.signIn" = "输入密码";
 "handOver.loginNotSaved" = "账号密码已经填进网页，但没存进保险箱。";
+"handOver.filePasswordNotSaved" = "文件已经打开，但密码没存进保险箱。";
 "macChrome.always" = "这个网站以后都用 Mac";
 "macChrome.openMyself" = "我自己打开网站";

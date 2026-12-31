@@ -7,8 +7,11 @@ import {
   GrantService,
   type HostDirectoryGrant,
   type RuntimeToolInvocation,
+  VaultService,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { NodeVaultCrypto } from "@himawari-agent/platform-node";
+import { type VaultPhoneItemSpec, VaultTestPhone } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
@@ -34,6 +37,9 @@ import {
 const THREAD_ID = "thread-capability-invocation";
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const RIGHT = "Sunny-Test-0401";
+const CLOUDY = "Cloudy-Test-0401";
+const RAINY = "Rainy-Test-0401";
+const BANK = "Bank-Test-0401";
 const FILE = "/work/uploads/t/12 月工资单.pdf";
 
 const closers: (() => Promise<void>)[] = [];
@@ -43,20 +49,24 @@ afterEach(async () => {
 
 function computerWith(state: LockedFileState) {
   const seen: string[] = [];
+  const tried: (readonly string[])[] = [];
   const computer: Pick<ProductionComputerTools, "lockedFiles" | "placeFile"> = {
     lockedFiles: {
       inspect: async ({ path: asked }) => {
         seen.push(asked);
         return state;
       },
-      unlock: async ({ path: asked, password }, use) => {
+      unlock: async ({ path: asked, passwords }, use) => {
         seen.push(asked);
-        if (password !== RIGHT) return { state: "wrong_password" };
+        tried.push(passwords);
+        const used = passwords.indexOf(RIGHT);
+        if (used < 0) return { state: "wrong_password" };
         const source = (async function* () {
           yield new TextEncoder().encode("net pay 412300");
         })();
         return {
           state: "opened",
+          used,
           value: await use({ name: "12 月工资单.pdf", bytes: 14, source }),
         };
       },
@@ -68,7 +78,7 @@ function computerWith(state: LockedFileState) {
       encoding: null,
     }),
   };
-  return { computer, seen };
+  return { computer, seen, tried };
 }
 
 async function setup(state: LockedFileState = "locked") {
@@ -93,12 +103,41 @@ async function setup(state: LockedFileState = "locked") {
     await repository.close();
     await rm(stateRoot, { recursive: true, force: true });
   });
-  const { computer, seen } = computerWith(state);
+  const { computer, seen, tried } = computerWith(state);
+  const pushed: string[] = [];
+  const vault = new VaultService({
+    store: repository.vault(),
+    crypto: new NodeVaultCrypto(),
+    notifier: {
+      approvalNeeded: async ({ requestId }) => {
+        pushed.push(requestId);
+      },
+    },
+    now: () => new Date(Date.parse(now)),
+  });
+  const phone = new VaultTestPhone();
+  const keep = async (spec: Partial<VaultPhoneItemSpec> & Pick<VaultPhoneItemSpec, "values">) => {
+    const { id, change } = phone.add({ name: "存过的.pdf", kind: "file", origins: [], ...spec });
+    await vault.applyDeviceChange(scope, change);
+    now = new Date(Date.parse(now) + 1_000).toISOString();
+    return id;
+  };
+  const faceId = async (requestId: string) => {
+    const request = (await vault.snapshot(scope)).pending.find(({ id }) => id === requestId);
+    if (!request) throw new Error("NO_REQUEST");
+    await vault.approve(
+      scope,
+      { deviceId: "device-1", confirmed: true },
+      await phone.approval({ request, deviceId: "device-1" }),
+    );
+    return request;
+  };
   const events: Parameters<ProductionInbox["submit"]>[0][] = [];
   const asks = new ProductionPasswordAsks({
     ownerId: OWNER_ID,
     store: repository.authorizationStore(),
     computer,
+    vault: { scope, service: vault },
     grant: async () => ({ displayPath: "/work" }) as HostDirectoryGrant,
     locale: async () => "zh-CN",
     now: () => Date.parse(now),
@@ -224,7 +263,20 @@ async function setup(state: LockedFileState = "locked") {
     if (!settled) throw new Error("NO_CARD");
     expect(await asks.answered(settled)).toBe(true);
   };
-  return { asks, offered, approvals, use, answered, events, seen };
+  return {
+    asks,
+    offered,
+    approvals,
+    use,
+    answered,
+    events,
+    seen,
+    tried,
+    vault,
+    keep,
+    faceId,
+    pushed,
+  };
 }
 
 describe("[ADR-0409] asking the owner for a password on a card", () => {
@@ -252,6 +304,70 @@ describe("[ADR-0409] asking the owner for a password on a card", () => {
     const kept = JSON.stringify([left, await approvals(), events]);
     expect(kept).not.toContain(RIGHT);
     expect(kept).not.toContain("Rainy-Test-0401");
+  });
+
+  const waitingCard = async (context: Awaited<ReturnType<typeof setup>>) => {
+    await context.use("ask", { for: "file", path: FILE });
+    const [card] = await context.approvals();
+    if (!card) throw new Error("NO_CARD");
+    return card.id;
+  };
+
+  it("opens the next file with a saved password after one Face ID, and notes which one fit", async () => {
+    const context = await setup();
+    const { asks, keep, faceId, vault, tried, events, answered } = context;
+    await keep({ values: { password: CLOUDY } });
+    const fits = await keep({ values: { password: RIGHT } });
+    await keep({ values: { password: RAINY } });
+    await keep({
+      kind: "login",
+      origins: ["https://bank.example.com"],
+      values: { password: BANK },
+    });
+    const card = await waitingCard(context);
+    const asked = await asks.askSaved(card);
+    if (!asked) throw new Error("NOT_ASKED");
+    expect(tried).toEqual([]);
+    const request = await faceId(asked.requestId);
+    expect(request.origin).toBe(`himawari-file:${card}`);
+    expect(await asks.openSaved(card, asked.requestId)).toBe("opened");
+    expect(tried).toEqual([[RAINY, RIGHT, CLOUDY]]);
+    expect(context.pushed).toEqual([]);
+    const outcomes = (await vault.usage(scope, null)).filter(({ outcome }) => outcome === "filled");
+    expect(outcomes.map(({ itemId }) => itemId)).toEqual([fits]);
+    await answered(true);
+    expect(events[0]?.summary).toContain("/work/uploads/t/12 月工资单 (2).pdf");
+    expect(
+      JSON.stringify([events, await context.approvals(), await vault.snapshot(scope)]),
+    ).not.toContain(RIGHT);
+  });
+
+  it("says none of the saved ones fit, and still takes a typed one", async () => {
+    const context = await setup();
+    const { asks, keep, faceId } = context;
+    await keep({ values: { password: RAINY } });
+    const card = await waitingCard(context);
+    const asked = await asks.askSaved(card);
+    await faceId(asked?.requestId ?? "");
+    expect(await asks.openSaved(card, asked?.requestId ?? "")).toBe("wrong_password");
+    expect(await asks.open(card, RIGHT)).toBe("opened");
+  });
+
+  it("touches no file without Face ID, for another card, or with nothing saved", async () => {
+    const context = await setup();
+    const { asks, keep, vault, tried } = context;
+    const card = await waitingCard(context);
+    expect(await asks.askSaved(card)).toBeNull();
+    await keep({ values: { password: RIGHT } });
+    expect(await asks.askSaved("approval:not-there")).toBeNull();
+    const asked = await asks.askSaved(card);
+    const requestId = asked?.requestId ?? "";
+    expect(await asks.openSaved("approval:not-there", requestId)).toBe("gone");
+    expect(await asks.openSaved(card, "vr_another")).toBe("gone");
+    const nonce = (await vault.snapshot(scope)).pending[0]?.nonce;
+    await vault.deny(scope, { requestId, nonce });
+    expect(await asks.openSaved(card, requestId)).toBe("failed");
+    expect(tried).toEqual([]);
   });
 
   it("says it was not opened when the card is approved without a password, and leaves it when declined", async () => {

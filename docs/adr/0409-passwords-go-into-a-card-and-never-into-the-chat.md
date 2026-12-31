@@ -2,11 +2,11 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "3d89efe2ab58"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMLzZc9sV8iuU94JVJQjcyD"
-approved_at: "2026-12-25T01:43:00Z"
-approved_choice: "同意（3d89efe2ab58）"
-implementation: in_progress
+approved_version: "b695449a737d"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrFBkWG66YhsqTLx1hGTCGie"
+approved_at: "2026-12-31T12:34:52Z"
+approved_choice: "同意(b695449a737d)"
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md, docs/adr/0305-recognizing-and-masking-secrets.md"
@@ -37,7 +37,9 @@ verified_at: "ae41e3220090dc9df56b72342f327ea0b7857e55"
 
 ## 要你定什么
 
-以后密码一律打进弹出的输入卡，聊天框里像密码的先停一下再发，行不行？六种情形都能点：<https://claude.ai/artifact/9gnhnrqshmfLdtfj9TLQ5r>
+文件密码可以存，下次来了别的文件，刷一次脸就开，行不行？新加的四种情形都能点：<https://claude.ai/artifact/9gnhnrqshmfLdtfj9TLQ5r>
+
+其余部分（密码一律打进弹出的输入卡，聊天框里像密码的先停一下再发）你 2026-12-25 已经同意，也已经上线，这次不动。
 
 ```mermaid
 flowchart LR
@@ -49,7 +51,9 @@ flowchart LR
   Q -->|"是"| C
   C --> W["填进正开着的登录页"]
   C --> F["打开这一份文件"]
+  F -.->|"你打开开关"| V
   C --> V["手机上加密，存进保险箱"]
+  V -->|"下次刷一次脸"| F
   C -.->|"只说：填好了，或者没给"| M["模型"]
 ```
 
@@ -65,6 +69,8 @@ flowchart LR
 - Claude：“requests the credential from 1Password instead of asking you to type it”，你用指纹或刷脸批准（[官方帮助页](https://support.claude.com/en/articles/15936181-get-started-with-1password-for-claude)）。1Password 是一个存密码的软件。
 - Meta 的 Muse：“What you enter goes straight to secure storage and is not visible to your main agent”（[官方文章](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)）。
 
+- 文件密码：苹果的 Pages 设密码时可以勾“Remember this password in my keychain”，“so you don't have to type the password each time”，或者改用指纹打开（[Mac 官方文档](https://support.apple.com/guide/pages/password-protect-a-document-tanca246d3ac/mac)）；iPhone 有刷脸或指纹的，“you can use it to open password-protected documents”（[iPhone 官方文档](https://support.apple.com/guide/pages-iphone/tanca246d3ac/ios)）。都是你选了才存。Claude 的接口只收没有密码的 PDF：“Standard PDF (no passwords/encryption)”（[官方文档](https://platform.claude.com/docs/en/build-with-claude/pdf-support)）；ChatGPT 没查到官方说明。
+
 没查到这三家会在你把密码打进聊天时先拦住，它们只写了“别这么做”。先停一下、让你一点就能照常发，是照 GitHub 的做法：它“blocks pushes that contain secrets before they reach your repository”，说明理由就能放行（[官方文档](https://docs.github.com/en/code-security/concepts/secret-security/push-protection)）。
 
 **根因还是表面。** 根因。现在密码漏给模型，是因为它先进了聊天，服务器再从文字里猜哪一段是密码；猜总有猜不中的。这次让密码不进聊天，就不用猜。继续加猜的规则，算表面修补。
@@ -76,9 +82,9 @@ flowchart LR
 1. **只有一张输入卡。** 浏览器里的“输入账号密码”、设置里的“手动加”和这次新加的，合成同一张。用苹果的密码输入框，能从苹果“密码”App 里直接选。验证码那张卡和刷脸批准那张卡不变。
 2. **密码只有三个去处。** 填进正开着的登录页；打开指定的那一份文件；在手机上加密，存进保险箱。填和打开都由程序做，模型写的命令里拿不到密码，结果里出现密码也遮掉。只用一次的，用完就从内存里清掉，服务重启了就重新问你。
 3. **要用时卡自己出来。** Himawari 走到要密码的地方，或者你说想给它一个密码，卡就出现在聊天里。卡上写的网站和文件名由程序填，不用模型的话。你可以点“先不给”，卡没有时限。模型只知道你填好了，还是没给。
-4. **登录网站时，“存进保险箱”默认打开；打开文件时默认关。** 免得同一个网站让你打两遍。开关你随时能拨。
+4. **登录网站时，“存进保险箱”默认打开；打开文件时默认关。** 免得同一个网站让你打两遍。开关你随时能拨。存过文件密码以后，下次打开别的文件，卡上多一行“刷脸，用存过的密码打开”：刷一次脸，程序拿最近用过的几个文件密码（数量照保险箱一次批准的上限，现在是 8 个）去试，都不对就请你填一次。没存过就没有这一行。
 5. **聊天框里像密码的先停一下。** 单独一串、又有字母又有数字或符号的，和“密码：”“密码是”后面跟着一串的，都在手机上停住，你选“存起来”或“照常发”。有卡在等你时，单独一个英文词或一串数字也停。选了存，密码搬进卡里，不用重打；那句话里其余的字照发。手机和 Mac 一样。判断在你的设备上做，用和服务器同一套规则、同一份考题。
-6. **不能用的不收。** 保险箱只收网站密码。程序用的 key 现在存了也没处用，先从“手动加”里拿掉，等 ADR 0288 第四步做完再放回来；已经存的不动。只想自己记的（例如家里的 Wi-Fi），告诉你放苹果“密码”App。
+6. **不能用的不收。** 保险箱收两种：网站密码，和从打开文件的卡上存下来的文件密码。文件密码用当时的文件名记着，只能用来打开文件，填不进网页；每次用都要你刷脸，在“密码”页能换、能删、不能看。“手动加”只收网站密码。程序用的 key 现在存了也没处用，先从“手动加”里拿掉，等 ADR 0288 第四步做完再放回来；已经存的不动。只想自己记的（例如家里的 Wi-Fi），告诉你放苹果“密码”App。
 7. **语音和 LINE 里不收密码。** 只说“手机上有张卡，请在那里填”。
 8. **服务器上现有的遮盖照旧。** 它是最后一道，管你选了“照常发”、贴进来的长文字和收到的邮件。
 
@@ -117,6 +123,8 @@ flowchart LR
 7. 有密码的文件现在打不开：在 `apps` 和 `packages` 里没找到任何处理加密 PDF、压缩包的代码。
 8. 没有时限的卡已经有先例：[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 决定 4“留给你的那一步不设时限”。
 9. 生产上 2026-12-24 查过两遍：9254 条消息里，修好的那种漏法漏过 0 个，另有 1 处疑似是“先发后说”，等你看。所以这件事不急，但那种漏法真有可能发生过。
+10. 打开过的文件不用再要密码：`packages/prompt-catalog/src/password-asks.ts` 第 14 行写着“打开的那份会放在原文件旁边”。所以存文件密码的用处在下一份。
+11. 保险箱现在只有两种：`packages/application/src/ports/vault.ts` 第 5 行 `["login", "api_key"]`，每一项至少要有一个网站（`packages/application/src/services/vault-service.ts` 第 183 行）；一次批准最多管 8 项（同一个 `vault.ts` 第 28 行 `itemsPerRequest: 8`）。所以要加第三种，刷脸批准沿用现有那一套，签名里盖住的从网站换成这张卡。
 
 <a id="implementation-table"></a>
 
@@ -127,9 +135,9 @@ flowchart LR
 | 1 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard」 | — |
 | 2 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testALockedFileAsksForItsPasswordOnlyAndAWrongOneIsAskedAgain」 | — |
 | 3 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway」 | — |
-| 4 | 没做 | 登录网站时默认打开已写。打开文件的卡先不放这个开关：决定 6 只让保险箱收网站密码，文件密码存了也没处用；要加回开关，得先让保险箱收文件密码 | 2027-01-15 |
+| 4 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testASavedPasswordOpensTheNextFileWithoutTyping」「testWhenNoSavedPasswordFitsTheCardAsksForItOnce」，`test/integration/password-ask.test.ts` | — |
 | 5 | 已做 | `clients/apple/App/UITests/ChatPasswordTests.swift`「testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead」 | — |
-| 6 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testAddingByHandTakesOnlyWebsitePasswords」 | — |
+| 6 | 已做 | 网站密码：`clients/apple/App/UITests/EndToEndTests.swift`「testAddingByHandTakesOnlyWebsitePasswords」；文件密码：`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheVaultListsFilePasswordsThatCanBeReplacedOrDeletedButNotSeen」 | — |
 | 7 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0409] says the password goes into the card on the phone, once, and nothing about it without a card」 | — |
 | 8 | 已做 | `packages/application/test/model-egress-split-passwords.unit.test.ts`「[ADR-0409] still masks what the owner chose to send anyway: %s」；打进卡里的查过模型请求、聊天记录、文件、推送、日志：`test/integration/ios-e2e-backend.test.ts`「[ADR-0409] a password typed into the card is nowhere in what the model got, the chat, the stored files, the notifications or the logs」 | — |
 
@@ -166,14 +174,18 @@ flowchart LR
 - **让模型判断是不是密码。** 请它判断，它就已经看到了。
 - **聊天框改成一律不许发像密码的。** 型号、单号也长这样，不留“照常发”会挡住正常的话。
 - **把密码换回原文交给模型写的命令。** 被网页里的坏话骗一次，命令就能把密码换个写法带出来，遮盖认不出。
-- **只用一次的密码也存进保险箱。** 打开一份文件还要多刷一次脸，存下来的以后也用不上。
+- **文件密码默认就存。** 多数文件只开一次，存下来的用不上；每月都来的（例如工资单）你自己打开开关。
+- **文件密码干脆不让存。** 每月同样密码的文件要你每次重打。
+- **让你自己挑用哪个存过的密码。** 刷脸时交给服务器的密码更少，但你得记得哪个文件配哪个，多点一次。本机试错不会锁文件，所以直接试。
+- **只认同一份文件。** 打开过的那份已经放在原文件旁边，再问不用密码；真正省事的是下一份。
 
 <a id="consequences"></a>
 
 ## 后果
 
 - 你多做的：第一次给密码要点开一张卡；偶尔单独发型号时多点一下。
-- 你少做的：给过的网站不用再打；有密码的文件能直接打开；不用自己去设置里找“手动加”。
+- 你少做的：给过的网站不用再打；有密码的文件能直接打开，存过密码的刷一次脸就开；不用自己去设置里找“手动加”。
+- 刷一次脸，最多 8 个存过的文件密码会一起短暂经过服务器内存，试完就清掉；网站密码不在里面。
 - 只用一次的密码会短暂经过服务器内存，和现在登录网站时一样；存进保险箱的，服务器只收到密文。
 - 点了“照常发”的，会和今天一样留在聊天记录里。
 

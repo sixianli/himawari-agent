@@ -108,6 +108,15 @@ struct VaultFixture: Decodable {
     }
 
     @Test(arguments: [
+        ("11月工资单.pdf", "11月工资单.pdf"),
+        (" a\u{200B}b.pdf\n", "ab.pdf"),
+        (String(repeating: "长", count: 80), String(repeating: "长", count: 64)),
+        ("\u{200B} ", nil),
+    ]) func aFileNameBecomesANameTheVaultTakes(_ typed: String, _ name: String?) {
+        #expect(VaultContract.fileName(typed) == name)
+    }
+
+    @Test(arguments: [
         ("example.com", "https://example.com"),
         (" Example.com ", "https://example.com"),
         ("https://example.com/login?next=1", "https://example.com"),

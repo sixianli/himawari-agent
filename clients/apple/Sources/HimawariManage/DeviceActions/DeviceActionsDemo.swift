@@ -77,14 +77,17 @@ public extension DeviceActionsModel {
         return model
     }
 
-    static func demoPasswordFor(_ use: String, runId: String) -> DeviceActionsModel {
+    static func demoPasswordFor(_ use: String, runId: String, savedFits: Bool? = nil) -> DeviceActionsModel {
         let model = DeviceActionsModel(
             pending: DeviceActionsDemo.passwordFor(use, runId: runId), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
             send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
         )
         model.fillsPage = { entry in
             if entry.password == "wrong" { return .refused(code: "wrong_password") }
-            return .filled(PasswordSaid(outcome: use == PendingApproval.PasswordFor.file ? .opened : .saved, inChat: true))
+            return .filled(PasswordSaid(outcome: use != PendingApproval.PasswordFor.file ? .saved : entry.keeps ? .openedAndSaved : .opened, inChat: true))
+        }
+        if let savedFits {
+            model.opensWithSaved = { savedFits ? .filled(PasswordSaid(outcome: .openedWithSaved, inChat: true)) : .refused(code: "wrong_password") }
         }
         return model
     }

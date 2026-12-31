@@ -466,7 +466,7 @@ export interface ProductionHttpCompositionOptions {
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly passwordAsks?: Pick<
     ProductionPasswordAsks,
-    "registerSource" | "attach" | "answered" | "open"
+    "registerSource" | "attach" | "answered" | "open" | "askSaved" | "openSaved"
   >;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
@@ -2486,6 +2486,10 @@ export async function createProductionHttpComposition(
     ...passwordSaid,
     open: async ({ approvalRequestId, password }) =>
       (await passwordAsks?.open(approvalRequestId, password)) ?? "gone",
+    askSaved: async (approvalRequestId) =>
+      (await passwordAsks?.askSaved(approvalRequestId)) ?? null,
+    openSaved: async ({ approvalRequestId, requestId }) =>
+      (await passwordAsks?.openSaved(approvalRequestId, requestId)) ?? "gone",
   };
   const app = buildHttpGatewayServer({
     ...routeOptions(

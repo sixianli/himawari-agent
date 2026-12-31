@@ -51,9 +51,9 @@ struct DemoPasswordForChat: View {
     @State private var chat: ChatStore
     @State private var actions: DeviceActionsModel
 
-    init(use: String, asked: String) {
+    init(use: String, asked: String, savedFits: Bool? = nil) {
         _chat = State(initialValue: .demo(DemoChatFixtures.passwordFor(asked)))
-        _actions = State(initialValue: .demoPasswordFor(use, runId: DemoChatFixtures.handOverRunId))
+        _actions = State(initialValue: .demoPasswordFor(use, runId: DemoChatFixtures.handOverRunId, savedFits: savedFits))
     }
 
     var body: some View {

@@ -30,6 +30,18 @@ extension M {
     static var vaultKeepSitePlaceholder: String { "example.com" }
     static var vaultKindLogin: String { text("登录", ja: "ログイン", en: "Login") }
     static var vaultKindKey: String { text("API key", ja: "API key", en: "API key") }
+    static var vaultKindFile: String { text("文件", ja: "ファイル", en: "Files") }
+    static func vaultFileUsed(_ when: String) -> String { text("\(when)用过", ja: "\(when)に使用", en: "Used \(when)") }
+    static func vaultFileOutcome(_ outcome: VaultUsageOutcome) -> String {
+        switch outcome {
+        case .filled: text("打开了", ja: "開きました", en: "Opened it")
+        case .failed: text("打不开这份", ja: "開けませんでした", en: "Didn't fit")
+        case .approved, .denied, .expired: vaultUsageOutcome(outcome)
+        }
+    }
+    static func vaultFileReason(_ name: String) -> String {
+        text("用存过的密码打开“\(name)”", ja: "保存したパスワードで「\(name)」を開く", en: "Open “\(name)” with a saved password")
+    }
     static var vaultSite: String { text("网站", ja: "サイト", en: "Site") }
     static func vaultSiteSaved(_ origin: String) -> String { text("存成 \(origin)", ja: "\(origin) として保存", en: "Saved as \(origin)") }
     static var vaultSiteInvalid: String { text("只收 https 开头的网站", ja: "https で始まるサイトだけです", en: "Only https sites") }

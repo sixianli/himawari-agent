@@ -1428,9 +1428,9 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(await inspect("plain.pdf")).toBe("open");
     expect(await inspect("none.pdf")).toBe("missing");
     expect(await inspect("note.txt")).toBe("unsupported");
-    const open = (name: string, password: string) =>
+    const open = (name: string, ...passwords: string[]) =>
       files.unlock(
-        { ownerId: owner, path: `locked/${name}`, password, deadlineAt: deadlineAt() },
+        { ownerId: owner, path: `locked/${name}`, passwords, deadlineAt: deadlineAt() },
         async (opened) =>
           tools.placeFile?.({
             ownerId: owner,
@@ -1446,8 +1446,8 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     for (const name of ["pay.pdf", "pay.docx", "pay.zip"]) {
       expect(await inspect(name), name).toBe("locked");
       expect(await open(name, "Rainy-Test-0401"), name).toEqual({ state: "wrong_password" });
-      const opened = await open(name, right);
-      expect(opened.state, name).toBe("opened");
+      const opened = await open(name, "Rainy-Test-0401", "Cloudy-Test-0401", right);
+      expect(opened, name).toMatchObject({ state: "opened", used: 2 });
       if (opened.state === "opened" && !name.endsWith(".zip"))
         expect(opened.value?.text, name).toContain("Net pay 412300");
     }

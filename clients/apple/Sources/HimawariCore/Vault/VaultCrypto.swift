@@ -105,7 +105,7 @@ public struct VaultKeyring: Sendable {
             guard let normalized = VaultContract.origin(origin) else { throw VaultCryptoError.invalidField("origin") }
             return normalized
         }
-        guard !origins.isEmpty, origins.count <= VaultContract.originsPerItem, Set(origins).count == origins.count else {
+        guard origins.isEmpty == (item.kind == .file), origins.count <= VaultContract.originsPerItem, Set(origins).count == origins.count else {
             throw VaultCryptoError.invalidField("origins")
         }
         let itemKey = SymmetricKey(size: .bits256)
@@ -166,7 +166,7 @@ public struct VaultKeyring: Sendable {
             guard let item = byId[itemId], index < request.itemVersions.count, item.version == request.itemVersions[index] else {
                 throw VaultCryptoError.unknownItem(itemId)
             }
-            guard item.origins.contains(request.origin) else { throw VaultCryptoError.originNotAllowed }
+            guard VaultContract.opens(kind: item.kind, origins: item.origins, at: request.origin) else { throw VaultCryptoError.originNotAllowed }
             var payload: [String: Any] = ["itemKey": try itemKey(item).base64EncodedString()]
             if item.fields.contains("totp") {
                 guard let parameters = VaultTOTP.Parameters(stored: try open(item).values["totp"] ?? "") else { throw VaultCryptoError.invalidTOTPSeed }

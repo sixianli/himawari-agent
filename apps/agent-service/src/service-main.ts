@@ -2740,6 +2740,10 @@ export async function startTenantRuntime(
           getApproval: (id) => requireValue(repository).authorizationStore().getApproval(id),
         },
         ...(computer ? { computer } : {}),
+        vault: {
+          scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+          service: activeVault,
+        },
         grant: configuredWorkspaceGrant(configuration, repository, clock),
         locale: async () =>
           (

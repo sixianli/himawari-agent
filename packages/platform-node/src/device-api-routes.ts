@@ -235,6 +235,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "browser/sign-in", signed: true },
   { method: "POST", path: "passwords/said", signed: true },
   { method: "POST", path: "passwords/open", signed: true },
+  { method: "POST", path: "passwords/saved", signed: true },
+  { method: "POST", path: "passwords/saved/open", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
   { method: "GET", path: "browser/chrome/socket", signed: false },
@@ -486,7 +488,14 @@ export interface DeviceBrowserPort {
 export const DEVICE_PASSWORD_OPENINGS = ["opened", "wrong_password", "gone", "failed"] as const;
 export type DevicePasswordOpening = (typeof DEVICE_PASSWORD_OPENINGS)[number];
 
-export const DEVICE_PASSWORD_OUTCOMES = ["filled", "filled_and_saved", "saved", "opened"] as const;
+export const DEVICE_PASSWORD_OUTCOMES = [
+  "filled",
+  "filled_and_saved",
+  "saved",
+  "opened",
+  "opened_and_saved",
+  "opened_with_saved",
+] as const;
 export type DevicePasswordOutcome = (typeof DEVICE_PASSWORD_OUTCOMES)[number];
 
 export interface DevicePasswordsPort {
@@ -497,6 +506,11 @@ export interface DevicePasswordsPort {
   open(input: {
     readonly approvalRequestId: string;
     readonly password: string;
+  }): Promise<DevicePasswordOpening>;
+  askSaved(approvalRequestId: string): Promise<{ readonly requestId: string } | null>;
+  openSaved(input: {
+    readonly approvalRequestId: string;
+    readonly requestId: string;
   }): Promise<DevicePasswordOpening>;
 }
 
@@ -2278,6 +2292,38 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           approvalRequestId: approvalRequestId as string,
           password: password as string,
         });
+        return opening === "opened"
+          ? options.sendJson(reply, 200, { opened: true })
+          : options.sendJson(reply, 409, { code: opening });
+      });
+
+      device.post("/passwords/saved", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["approvalRequestId"]);
+        const { approvalRequestId } = body;
+        if (typeof approvalRequestId !== "string" || !MACHINE_STRING.test(approvalRequestId))
+          return options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        const asked = await passwords.askSaved(approvalRequestId);
+        return asked
+          ? options.sendJson(reply, 200, { requestId: asked.requestId })
+          : options.sendJson(reply, 409, { code: "failed" });
+      });
+
+      device.post("/passwords/saved/open", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["approvalRequestId", "requestId"]);
+        const { approvalRequestId, requestId } = body;
+        if (typeof approvalRequestId !== "string" || !MACHINE_STRING.test(approvalRequestId))
+          return options.rejectBody(400);
+        if (typeof requestId !== "string" || !MACHINE_STRING.test(requestId))
+          return options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        const opening = await passwords.openSaved({ approvalRequestId, requestId });
         return opening === "opened"
           ? options.sendJson(reply, 200, { opened: true })
           : options.sendJson(reply, 409, { code: opening });

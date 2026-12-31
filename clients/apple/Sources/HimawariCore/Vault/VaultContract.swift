@@ -3,10 +3,11 @@ import Foundation
 public enum VaultItemKind: String, Codable, Sendable, CaseIterable {
     case login
     case apiKey = "api_key"
+    case file
 
     public var requiredFields: [String] {
         switch self {
-        case .login: ["password"]
+        case .login, .file: ["password"]
         case .apiKey: ["api_key"]
         }
     }
@@ -14,12 +15,13 @@ public enum VaultItemKind: String, Codable, Sendable, CaseIterable {
     public var optionalFields: [String] {
         switch self {
         case .login: ["username", "totp"]
-        case .apiKey: []
+        case .apiKey, .file: []
         }
     }
 }
 
 public enum VaultContract {
+    static let filePlace = "himawari-file:"
     public static let format = "himawari-vault-v1"
     public static let phoneOnlyFields: Set<String> = ["totp"]
     public static let nameCharacters = 64
@@ -84,6 +86,21 @@ public enum VaultContract {
         let host = site[scheme.upperBound...].prefix { !"/?#".contains($0) }
         guard host.contains(".") else { return nil }
         return origin(String(site[..<scheme.upperBound]) + String(host))
+    }
+
+    public static func isFilePlace(_ origin: String) -> Bool {
+        origin.hasPrefix(filePlace)
+    }
+
+    public static func opens(kind: VaultItemKind, origins: [String], at place: String) -> Bool {
+        kind == .file ? isFilePlace(place) : origins.contains(place)
+    }
+
+    public static func fileName(_ typed: String) -> String? {
+        let shown = String(String.UnicodeScalarView(typed.unicodeScalars.filter { !isHidden($0) }))
+        let trimmed = shown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let short = String(String.UnicodeScalarView(trimmed.unicodeScalars.prefix(nameCharacters)))
+        return name(short.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     public static func fieldsValid(kind: VaultItemKind, fields: [String]) -> Bool {
