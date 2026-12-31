@@ -6,7 +6,7 @@ approved_version: "b7abbd363f19"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJKFqwB9sQhK11YSed5L75r"
 approved_at: "2026-12-31T01:19:36Z"
 approved_choice: "同意，照方案拆"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: ""
