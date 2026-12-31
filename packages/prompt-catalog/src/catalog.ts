@@ -35,6 +35,44 @@ import * as toolsEntries from "./tools.js";
 import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
 
+const ENTRY_FILES: readonly object[] = [
+  acceptanceEntries,
+  activityEntries,
+  appsEntries,
+  authorizationEntries,
+  backgroundEntries,
+  chatEntries,
+  chatDeletionEntries,
+  evalEntries,
+  filesEntries,
+  inboxEntries,
+  judgmentEntries,
+  memoryEntries,
+  messageEffortEntries,
+  onlineEntries,
+  owedEntries,
+  perceptionEntries,
+  passwordAskEntries,
+  phoneEntries,
+  phoneAppsEntries,
+  proactiveEntries,
+  projectCoordinatorEntries,
+  projectsEntries,
+  runEndingEntries,
+  runtimeEntries,
+  settingsEntries,
+  sitePostEntries,
+  realJobsEntries,
+  skillTrialsEntries,
+  skillsEntries,
+  soulEntries,
+  subthreadsEntries,
+  toolRecoveryEntries,
+  toolsEntries,
+  trialsEntries,
+  viewEntries,
+];
+
 function isPromptEntry(value: unknown): value is PromptEntry {
   return (
     typeof value === "object" &&
@@ -46,45 +84,7 @@ function isPromptEntry(value: unknown): value is PromptEntry {
 
 export function promptCatalogEntries(): readonly PromptEntry[] {
   return Object.freeze(
-    (
-      [
-        ...Object.values(acceptanceEntries),
-        ...Object.values(activityEntries),
-        ...Object.values(appsEntries),
-        ...Object.values(authorizationEntries),
-        ...Object.values(backgroundEntries),
-        ...Object.values(chatEntries),
-        ...Object.values(chatDeletionEntries),
-        ...Object.values(evalEntries),
-        ...Object.values(filesEntries),
-        ...Object.values(inboxEntries),
-        ...Object.values(judgmentEntries),
-        ...Object.values(memoryEntries),
-        ...Object.values(messageEffortEntries),
-        ...Object.values(onlineEntries),
-        ...Object.values(owedEntries),
-        ...Object.values(perceptionEntries),
-        ...Object.values(passwordAskEntries),
-        ...Object.values(phoneEntries),
-        ...Object.values(phoneAppsEntries),
-        ...Object.values(proactiveEntries),
-        ...Object.values(projectCoordinatorEntries),
-        ...Object.values(projectsEntries),
-        ...Object.values(runEndingEntries),
-        ...Object.values(runtimeEntries),
-        ...Object.values(settingsEntries),
-        ...Object.values(sitePostEntries),
-        ...Object.values(realJobsEntries),
-        ...Object.values(skillTrialsEntries),
-        ...Object.values(skillsEntries),
-        ...Object.values(soulEntries),
-        ...Object.values(subthreadsEntries),
-        ...Object.values(toolRecoveryEntries),
-        ...Object.values(toolsEntries),
-        ...Object.values(trialsEntries),
-        ...Object.values(viewEntries),
-      ] as unknown[]
-    )
+    ENTRY_FILES.flatMap((file): unknown[] => Object.values(file))
       .filter(isPromptEntry)
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
   );

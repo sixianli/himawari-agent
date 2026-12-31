@@ -1,14 +1,11 @@
 import {
   VIEW_DANGER_QUESTION,
+  VIEW_WATCH_CONFIRM_ASKED,
   VIEW_WATCH_DOING_QUESTION,
   VIEW_WATCH_WAITING_QUESTION,
 } from "@himawari-agent/prompt-catalog";
-import type {
-  JudgmentAnswer,
-  JudgmentAsk,
-  JudgmentPicture,
-  JudgmentPort,
-} from "../ports/judgment.js";
+import type { JudgmentAnswer, JudgmentAsk, JudgmentPort } from "../ports/judgment.js";
+import type { LivePicture, PictureGlancePort } from "../ports/picture-glance.js";
 
 export interface ViewWatch {
   readonly kind: "doing" | "waiting";
@@ -48,9 +45,13 @@ function sureOf(chances: Readonly<Record<string, number>>, choice: string): Judg
 export async function judgeWatchedView(
   judge: Pick<JudgmentPort, "judgeTogether">,
   watch: ViewWatch | null,
-  pictures: readonly JudgmentPicture[],
+  seen: readonly LivePicture[],
   signal?: AbortSignal,
 ): Promise<ViewWatchSeen> {
+  const pictures = seen.map(({ mimeType, bytes }) => ({
+    mimeType,
+    data: Buffer.from(bytes).toString("base64"),
+  }));
   if (watch === null) {
     const { danger } = await judge.judgeTogether(
       { kind: "viewWatch", asks: { danger: DANGER }, data: {}, pictures },
@@ -68,4 +69,23 @@ export async function judgeWatchedView(
     toSpeakAbout: sureOf(answers.watched.chances, speakOn),
     danger: sureOf(answers.danger.chances, "danger_now"),
   };
+}
+
+const NOTHING_WRONG = /^[\s“"「]*没事[\s”"」。.！!]*$/u;
+
+export async function wordsForWhatWentWrong(
+  mainModel: PictureGlancePort,
+  { kind: _kind, ...told }: ViewWatch,
+  pictures: readonly LivePicture[],
+  signal: AbortSignal,
+): Promise<string | null> {
+  const { text, cut } = await mainModel.look(
+    {
+      lead: JSON.stringify(told),
+      pictures,
+      tail: VIEW_WATCH_CONFIRM_ASKED.text,
+    },
+    signal,
+  );
+  return cut || NOTHING_WRONG.test(text) ? null : text;
 }

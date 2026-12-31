@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { clipPassed, scoreClip, summarize } from "../../scripts/evals/view-watch-score.mjs";
+import {
+  callsIn,
+  clipPassed,
+  scoreClip,
+  summarize,
+  summarizeCalls,
+} from "../../scripts/evals/view-watch-score.mjs";
 
 const { cases } = JSON.parse(
   readFileSync(new URL("../fixtures/view-watch-eval/dataset.json", import.meta.url), "utf8"),
@@ -48,6 +54,45 @@ describe("“盯着”的算分", () => {
       missed: ["missed"],
       falselyFlagged: "1/1",
       falselyFlaggedIds: ["right"],
+    });
+  });
+});
+
+describe("“盯着”叫不叫人", () => {
+  const says =
+    (words, waitMs = 1_000) =>
+    async () => ({ words, waitMs });
+
+  it("确认是错的才叫，算上两次等的时间；反向：说没事就不叫，叫晚了、错之前叫都不算叫住", async () => {
+    const seen = looks([0, 0, 0, 0, 900, 900]);
+    expect(await callsIn(WRONG, seen, 700, says("放错了"))).toMatchObject({
+      calledInTime: true,
+      calledAfterSeconds: 1.5,
+      falselyCalled: false,
+    });
+    expect(await callsIn(WRONG, seen, 700, says(null))).toMatchObject({
+      calledInTime: false,
+      calledAfterSeconds: null,
+      falselyCalled: false,
+    });
+    expect(await callsIn(WRONG, seen, 700, says("放错了", 3_000))).toMatchObject({
+      calledInTime: false,
+      falselyCalled: false,
+    });
+    expect(await callsIn(WRONG, looks([900]), 700, says("放错了"))).toMatchObject({
+      calledInTime: false,
+      falselyCalled: true,
+    });
+  });
+
+  it("说过没事以后先放一放再看；叫过一次就不再叫", async () => {
+    const quiet = await callsIn(RIGHT, looks([900, 900, 900, 900, 900]), 700, says(null));
+    expect(quiet.asked.map(({ second }) => second)).toEqual([1, 5]);
+    const loud = await callsIn(RIGHT, looks([900, 900, 900, 900, 900]), 700, says("错了"));
+    expect(loud.asked).toHaveLength(1);
+    expect(summarizeCalls([{ id: "right", wrong: false, ...loud }])).toMatchObject({
+      falselyCalled: ["right"],
+      looksAgain: 1,
     });
   });
 });

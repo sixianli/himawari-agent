@@ -7,4 +7,4 @@ export function secondsOfPictures(
     readonly blank?: boolean;
   },
   videos: string,
-): Promise<{ readonly mimeType: string; readonly data: string }[][]>;
+): Promise<{ readonly mimeType: "image/jpeg"; readonly bytes: Uint8Array }[][]>;

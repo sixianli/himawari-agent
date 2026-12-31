@@ -25,7 +25,7 @@ export async function secondsOfPictures(item, videos) {
     const pictures = await Promise.all(
       (await readdir(directory)).toSorted().map(async (name) => ({
         mimeType: "image/jpeg",
-        data: (await readFile(path.join(directory, name))).toString("base64"),
+        bytes: new Uint8Array(await readFile(path.join(directory, name))),
       })),
     );
     return Array.from({ length: Math.floor(pictures.length / PICTURES_A_SECOND) }, (_, second) =>

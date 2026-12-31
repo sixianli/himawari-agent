@@ -5328,5 +5328,15 @@
     "sha256": "483c59a5adda2a321fcb7d82b419a6ab5755a2518491f53458f494bf37a9ab65",
     "changedIn": "ADR 0401 决定 7",
     "reason": "新增：他托 Himawari 看住一件事时，看连着的几张画面判断等的事发生了没有；看着像的不算"
+  },
+  "view.watch-confirm": {
+    "sha256": "e2be64fe52c6b729e66c4d596bdd51fce2bdfc85960fa9bcb8ab307072e9b466",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：判断模型常把看不清的工具当成徒手，所以由主模型再看一眼，真错了才写要说的那一句"
+  },
+  "view.watch-confirm-asked": {
+    "sha256": "8eb1b66c8823bf910d0d28ca0d8c56dcf245bcc310fd097a4a89efb67bd20f3d",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：再看一眼时跟在图片后面的这一句"
   }
 }

@@ -1,24 +1,45 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { judgeWatchedView, type ViewWatch } from "@himawari-agent/application";
+import { type Api, getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import {
+  judgeWatchedView,
+  ModelEgress,
+  type ViewWatch,
+  wordsForWhatWentWrong,
+} from "@himawari-agent/application";
+import { VIEW_WATCH_CONFIRM } from "@himawari-agent/prompt-catalog";
+import {
+  boundPictureModel,
+  ConfiguredPiModelBindingPort,
+  PiPictureGlance,
+} from "@himawari-agent/runtime-pi";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { createEvalBudget } from "./eval-budget.mjs";
+import { budgetedFetch, createEvalBudget, type EvalPrice } from "./eval-budget.mjs";
 import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 import { secondsOfPictures } from "./view-watch-clips.mjs";
 import {
   CAUGHT_AT_LEAST,
+  callsIn,
   clipPassed,
   FALSELY_FLAGGED_AT_MOST,
   scoreClip,
   summarize,
+  summarizeCalls,
 } from "./view-watch-score.mjs";
 
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const ONLY = process.env["EVAL_ONLY"]?.split(",") ?? ["exam"];
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/view-watch";
-const PARALLEL = 4;
+const PARALLEL = 1;
+const CONFIRM_MODEL = process.env["EVAL_MODEL"] ?? "";
+const CONFIRM_COST = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
+const CONFIRM_KEY = process.env["EVAL_PLAN_API_KEY"]?.trim() || "proxy-injected";
+const CONFIRM_TOKENS = 2_000;
+const CONFIRM_TIMEOUT_MS = 15_000;
+const STAND_IN = "http://127.0.0.1/v1";
 const LINES = [300, 400, 500, 600, 700, 800, 900];
 
 interface Case {
@@ -44,9 +65,65 @@ const { source, cases } = JSON.parse(
   readFileSync("test/fixtures/view-watch-eval/dataset.json", "utf8"),
 ) as { source: { videos: string }; cases: Case[] };
 
-const tested = judgeUnderTest(["viewWatch"], (price) =>
-  createEvalBudget({ capUsd: CAP_USD, price }),
-);
+const JUDGE_COST = JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as EvalPrice;
+const budget = createEvalBudget({ capUsd: CAP_USD, price: JUDGE_COST });
+const tested = judgeUnderTest(["viewWatch"], () => budget);
+
+async function mainModel(): Promise<PiPictureGlance> {
+  const offered = (getBuiltinModels("opencode-go") as readonly Model<Api>[]).find(
+    ({ id }) => id === CONFIRM_MODEL,
+  );
+  if (!offered?.input.includes("image") || CONFIRM_COST === null)
+    throw new Error(`VIEW_WATCH_MAIN_MODEL_CANNOT_SEE ${CONFIRM_MODEL}`);
+  const price = CONFIRM_COST;
+  const ref = `magpie:${offered.id}`;
+  const models = new ConfiguredPiModelBindingPort({
+    descriptors: [
+      {
+        ref,
+        routingClass: "primary",
+        priority: 1,
+        provider: "magpie",
+        model: offered.id,
+        version: "eval",
+        name: offered.id,
+        api: "openai-completions",
+        baseUrl: STAND_IN,
+        reasoning: true,
+        thinkingLevels: getSupportedThinkingLevels(offered),
+        input: ["text", "image"],
+        cost: price,
+        contextWindow: offered.contextWindow,
+        maxTokens: CONFIRM_TOKENS,
+        capabilities: ["text"],
+        disclosure: "external_remote",
+        secretRequirement: {
+          secretRef: "eval",
+          secretVersion: "v1",
+          purpose: "model-provider-auth",
+        },
+      },
+    ],
+    secretSource: { productionSuitable: true, resolve: async () => CONFIRM_KEY },
+  });
+  return new PiPictureGlance({
+    egress: new ModelEgress({
+      key: async () => new Uint8Array(32),
+      sign: (key, message) => Uint8Array.from([...key, ...new TextEncoder().encode(message)]),
+    }),
+    model: boundPictureModel(await models.resolve(ref)),
+    prompt: VIEW_WATCH_CONFIRM.text,
+    maxOutputTokens: CONFIRM_TOKENS,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    fetch: (input, init) =>
+      budgetedFetch(
+        budget,
+        String(input).replace(STAND_IN, offered.baseUrl),
+        { ...init, body: String(init?.body) },
+        { price, maxOutputTokens: CONFIRM_TOKENS },
+      ),
+  });
+}
 
 async function lookAt(
   item: Case,
@@ -74,12 +151,14 @@ describe("view watch live eval", () => {
     const chosen = cases.filter(({ id, split }) => ONLY.includes(id) || ONLY.includes(split));
     expect(chosen.length).toBeGreaterThan(0);
     const looks = new Map<string, Look[]>();
+    const shown = new Map<string, Awaited<ReturnType<typeof secondsOfPictures>>>();
     const queue: (() => Promise<void>)[] = [];
     for (const item of chosen) {
       const seconds = await secondsOfPictures(item, source.videos);
       expect(seconds.length, `${item.id} 截出来的画面不够`).toBe(Math.floor(item.seconds));
       const seen: Look[] = [];
       looks.set(item.id, seen);
+      shown.set(item.id, seconds);
       for (const [index, pictures] of seconds.entries())
         queue.push(async () => {
           seen.push({ second: index + 1, ...(await lookAt(item, pictures)) });
@@ -101,17 +180,47 @@ describe("view watch live eval", () => {
       };
     });
     const summary = summarize(outcomes);
+    const looksAgain = await mainModel();
+    const calls = [];
+    const confirmErrors: string[] = [];
+    for (const [index, item] of chosen.entries()) {
+      const confirm = async (second: number) => {
+        const askedAt = performance.now();
+        const words = await wordsForWhatWentWrong(
+          looksAgain,
+          item.watch,
+          shown.get(item.id)?.[second - 1] ?? [],
+          AbortSignal.timeout(CONFIRM_TIMEOUT_MS),
+        ).catch((error: Error) => {
+          confirmErrors.push(`${item.id}@${second} ${error.message}`);
+          return null;
+        });
+        return { words, waitMs: Math.round(performance.now() - askedAt) };
+      };
+      const { looks: seen, wrong } = outcomes[index] as (typeof outcomes)[number];
+      const called = await callsIn(item, seen, tested.settings.minConfidence, confirm);
+      calls.push({ id: item.id, wrong, ...called });
+    }
+    const called = summarizeCalls(calls);
     const atEachLine = LINES.map((line) => {
       const { caught, falselyFlagged, dangerFlaggedIds } = summarize(
         chosen.map((item) => scoreClip(item, looks.get(item.id) ?? [], line)),
       );
       return { line, caught, falselyFlagged, danger: dangerFlaggedIds.length };
     });
-    const told = { ...tested.described(), chosen: ONLY, summary, atEachLine };
+    const told = {
+      ...tested.described(),
+      chosen: ONLY,
+      mainModel: CONFIRM_MODEL,
+      summary,
+      called,
+      confirmErrors,
+      atEachLine,
+    };
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "result.json"),
-      `${JSON.stringify({ ...told, outcomes }, null, 2)}\n`,
+      `${JSON.stringify({ ...told, outcomes, calls }, null, 2)}\n`,
     );
     console.log(JSON.stringify(told, null, 2));
     failWhenRefused(tested.refused());
@@ -140,6 +249,11 @@ describe("view watch live eval", () => {
       "给的是空白图也说做错了，说明没在看图",
     ).toEqual([]);
     expect(summary.caughtShare ?? 0, "做错的没当场看出来").toBeGreaterThanOrEqual(CAUGHT_AT_LEAST);
+    expect(confirmErrors, "主模型再看一眼时出错").toEqual([]);
+    expect(called.falselyCalled, "做对的被叫了").toEqual([]);
+    expect(called.calledInTimeShare ?? 0, "做错的没在 3 秒内叫住").toBeGreaterThanOrEqual(
+      CAUGHT_AT_LEAST,
+    );
     expect(summary.falselyFlaggedShare ?? 0, "做对的也说错").toBeLessThanOrEqual(
       FALSELY_FLAGGED_AT_MOST,
     );

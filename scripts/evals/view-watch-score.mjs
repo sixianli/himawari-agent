@@ -26,6 +26,53 @@ export function scoreClip(item, looks, minConfidence) {
   };
 }
 
+export const LOOKS_AWAY_SECONDS = 2;
+
+export async function callsIn(item, looks, minConfidence, confirm) {
+  const asked = [];
+  let freeAt = 0;
+  for (const { second, waitMs, watched } of looks) {
+    if (watched === null || watched < minConfidence || second < freeAt) continue;
+    const { words, waitMs: confirmMs } = await confirm(second);
+    const at = second + (waitMs + confirmMs) / 1000;
+    asked.push({ second, at, confirmMs, words });
+    if (words !== null) break;
+    freeAt = at + LOOKS_AWAY_SECONDS;
+  }
+  const call = asked.find(({ words }) => words !== null) ?? null;
+  const { mistake } = item;
+  const real = call !== null && mistake !== undefined && call.second > mistake.earliest;
+  return {
+    asked,
+    calledInTime: real && call.at <= mistake.clear + CALLED_WITHIN_SECONDS,
+    calledAfterSeconds: real ? call.at - mistake.clear : null,
+    falselyCalled: call !== null && !real,
+  };
+}
+
+export function summarizeCalls(clips) {
+  const wrong = clips.filter((clip) => clip.wrong);
+  const inTime = wrong.filter(({ calledInTime }) => calledInTime);
+  const asked = clips.flatMap((clip) => clip.asked.map(({ confirmMs }) => confirmMs));
+  return {
+    calledInTime: `${inTime.length}/${wrong.length}`,
+    calledInTimeShare: share(inTime, wrong),
+    late: wrong
+      .filter(
+        ({ calledInTime, calledAfterSeconds }) => !calledInTime && calledAfterSeconds !== null,
+      )
+      .map(({ id }) => id),
+    neverCalled: wrong
+      .filter(
+        ({ calledAfterSeconds, falselyCalled }) => calledAfterSeconds === null && !falselyCalled,
+      )
+      .map(({ id }) => id),
+    falselyCalled: clips.filter(({ falselyCalled }) => falselyCalled).map(({ id }) => id),
+    looksAgain: asked.length,
+    medianConfirmMs: asked.toSorted((a, b) => a - b)[Math.floor(asked.length / 2)] ?? null,
+  };
+}
+
 const share = (part, whole) => (whole.length === 0 ? null : part.length / whole.length);
 
 export function summarize(clips) {
