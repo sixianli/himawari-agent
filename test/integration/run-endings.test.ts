@@ -604,7 +604,7 @@ const request: RunEndingCheckRequest = {
 describe("[ADR-0400] asking how a run ended", () => {
   it("asks where the job got to with everything, and whether it was tried with only the answer and the steps", async () => {
     const { judge, askedEndings, askedProofs } = await judging(["stopped_short"]);
-    expect(await new RunEndingJudgment(judge).check(request)).toEqual({
+    expect(await new RunEndingJudgment(judge).check(request)).toMatchObject({
       ending: { choice: "stopped_short", confidence: 950 },
       proof: { choice: "fine", confidence: 950 },
       claim: { choice: "fine", confidence: 950 },

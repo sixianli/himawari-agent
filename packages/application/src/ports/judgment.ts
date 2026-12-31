@@ -55,6 +55,10 @@ export interface JudgmentAnswer<Choice extends string = string> {
   readonly confidence: number;
 }
 
+export interface JudgmentSpread<Choice extends string = string> extends JudgmentAnswer<Choice> {
+  readonly chances: Readonly<Record<Choice, number>>;
+}
+
 export interface JudgmentAsk<Choice extends string = string> {
   readonly instructions: string;
   readonly choices: readonly Choice[];
@@ -79,7 +83,7 @@ export interface JudgmentTogether<Choices extends JudgmentChoices = JudgmentChoi
 }
 
 export type JudgmentAnswers<Choices extends JudgmentChoices> = {
-  readonly [Id in keyof Choices]: JudgmentAnswer<Choices[Id]>;
+  readonly [Id in keyof Choices]: JudgmentSpread<Choices[Id]>;
 };
 
 export const JUDGMENT_FAILURES = Object.freeze([
@@ -111,11 +115,11 @@ export interface JudgmentPort {
   judge<Choice extends string>(
     question: JudgmentQuestion<Choice>,
     signal?: AbortSignal,
-  ): Promise<JudgmentAnswer<Choice>>;
+  ): Promise<JudgmentSpread<Choice>>;
   judgeEach<Choice extends string>(
     question: JudgmentOfEach<Choice>,
     signal?: AbortSignal,
-  ): Promise<ReadonlyMap<string, JudgmentAnswer<Choice>>>;
+  ): Promise<ReadonlyMap<string, JudgmentSpread<Choice>>>;
   judgeTogether<Choices extends JudgmentChoices>(
     question: JudgmentTogether<Choices>,
     signal?: AbortSignal,

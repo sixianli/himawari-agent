@@ -70,7 +70,6 @@ export type {
   RuntimeWebHistory,
 } from "./ports/intelligence.js";
 export {
-  type JudgmentAnswer,
   type JudgmentAnswers,
   type JudgmentAsk,
   type JudgmentChoices,
@@ -81,6 +80,7 @@ export {
   type JudgmentPort,
   type JudgmentQuestion,
   type JudgmentSettings,
+  type JudgmentSpread,
   type JudgmentsConfiguration,
   type JudgmentTogether,
 } from "./ports/judgment.js";
