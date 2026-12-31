@@ -112,7 +112,7 @@ ADR 0352 和 2026-12-18 的审查各改了几十处，都是一处一处的规�
 | --- | --- | --- | --- |
 | 1 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 | |
 | 2 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：事放到任务页，头像页只留它是谁和收着什么，三个预览去掉。`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
-| 3 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：这几行都在任务页。`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」 |  |
+| 3 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：这几行都在任务页。`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappenAndEachKindLooksItsOwnWay」 |  |
 | 4 | 已做 | 后来照 [ADR 0419](0419-tasks-get-their-own-door.md) 改：“开发者”放设置最后一行。`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |
 | 5 | 已做 | `test/tooling/apple-design-check.test.mjs`「rejects a page that brings its own list, scrolling container, card or row height」 | |
 | 6 | 已做 | 应用的标志从应用自己的登记信息读。`test/integration/app-connections-added.test.ts`「shows the app's own logo and whether it can change anything, read from the app itself, and forgets both with the app」 | |

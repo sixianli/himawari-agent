@@ -113,6 +113,8 @@ const glyphSizes = [
   "DesignTokens.IconSize.glassButton",
   "L.closeIcon",
   "DesignTokens.Senses.introIcon",
+  "TasksLayout.kindIconShare",
+  "TasksLayout.doneIconShare",
 ];
 const systemLabelContexts =
   /Menu\s*[{(]|\.contextMenu|\.swipeActions|ToolbarItem|ContentUnavailableView/u;
@@ -188,7 +190,7 @@ function settingsIconProblems(root = apple) {
       if (/\bImage\(/u.test(line))
         problems.push(`${at}: settings draws no images directly; use RowIcon`);
       for (const call of line.matchAll(/(?<![A-Za-z])Icon\(([^)]*)\)/gu)) {
-        const size = call[1].match(/size:\s*(.+)$/u)?.[1]?.trim();
+        const size = call[1].match(/(?:size|share):\s*(.+)$/u)?.[1]?.trim();
         if (!size || !glyphSizes.some((allowed) => size.startsWith(allowed))) {
           problems.push(`${at}: Icon(${call[1]}) is a row-sized icon; use RowIcon`);
         }

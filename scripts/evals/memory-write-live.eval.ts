@@ -14,9 +14,11 @@ import {
   perMillion,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import type { ScoredTrials } from "./exam-sitting.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 import { scoreWriteTrials } from "./memory-write-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
+import { toolDefinition } from "./tool-definition.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL = process.env["EVAL_MODEL"] ?? "deepseek-v4.1-flash";
@@ -68,14 +70,16 @@ const subset = { ...dataset, items };
 const tools = memoryWriteToolDescriptors({
   maximumCharacters: 300,
   maximumWritesPerRun: 50,
-}).map((descriptor) => ({
-  type: "function",
-  function: {
-    name: descriptor.name,
-    description: "description" in descriptor ? descriptor.description : "",
-    parameters: descriptor.parameters,
-  },
-}));
+})
+  .map(toolDefinition)
+  .map((descriptor) => ({
+    type: "function",
+    function: {
+      name: descriptor.name,
+      description: descriptor.description,
+      parameters: descriptor.parameters,
+    },
+  }));
 const system = MAIN_THREAD_SYSTEM;
 const usage = { prompt: 0, cached: 0, completion: 0, calls: 0 };
 let spentUsd = 0;
@@ -117,7 +121,14 @@ async function chat(messages: unknown[]): Promise<any> {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
     }
-    const body = await response.json().catch(() => ({}));
+    const body = (await response.json().catch(() => ({}))) as {
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number };
+      };
+      choices?: { message?: unknown }[];
+    };
     if (response.ok) {
       const prompt = body.usage?.prompt_tokens ?? 0;
       const cached = body.usage?.prompt_tokens_details?.cached_tokens ?? 0;
@@ -192,7 +203,7 @@ describe.skipIf(!(CAP_USD > 0))("主模型自己存、改记忆的评测（真�
           writes: await writesFor(item),
         })),
       );
-    const scored = scoreWriteTrials(subset, runs);
+    const scored: ScoredTrials = scoreWriteTrials(subset, runs);
     const byId = new Map(items.map((item) => [item.id, item]));
     const summary = scored.runs.map(({ items: _items, ...metrics }) => metrics);
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });

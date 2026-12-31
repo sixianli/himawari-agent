@@ -59,7 +59,7 @@ export class ExecutionLiveFeed {
     { readonly threadId: string; readonly itemId: string; readonly shown: string }
   >();
 
-  readonly #withdrawn = new Map<string, string>();
+  readonly #withdrawn = new Map<string, Set<string>>();
   readonly #openings = new Map<string, { readonly revision: number; readonly words: string }>();
   readonly #routeSwitches = new Map<string, { readonly revision: number; readonly at: string }>();
   readonly #firstEmittedAt = new Map<string, string>();
@@ -129,7 +129,7 @@ export class ExecutionLiveFeed {
   }): void {
     if (!input.threadId) return;
     const itemId = executionMessageItemId(input.runId, input.timestamp);
-    this.#withdrawn.set(input.runId, itemId);
+    this.#withdrawn.set(input.runId, (this.#withdrawn.get(input.runId) ?? new Set()).add(itemId));
     if (this.#texts.get(input.runId)?.itemId === itemId) this.#texts.delete(input.runId);
     this.#emit({
       kind: "text",
@@ -142,8 +142,8 @@ export class ExecutionLiveFeed {
     });
   }
 
-  giveBack(runId: string): void {
-    this.#withdrawn.delete(runId);
+  giveBack({ runId, timestamp }: { readonly runId: string; readonly timestamp: unknown }): void {
+    this.#withdrawn.get(runId)?.delete(executionMessageItemId(runId, timestamp));
   }
 
   opening(input: {
@@ -176,8 +176,8 @@ export class ExecutionLiveFeed {
     return this.#routeSwitches.get(runId)?.at ?? null;
   }
 
-  withdrawnItem(runId: string): string | null {
-    return this.#withdrawn.get(runId) ?? null;
+  isWithdrawn({ runId, itemId }: Pick<ExecutionLiveText, "runId" | "itemId">): boolean {
+    return this.#withdrawn.get(runId)?.has(itemId) ?? false;
   }
 
   firstEmittedAt(runId: string): string | null {

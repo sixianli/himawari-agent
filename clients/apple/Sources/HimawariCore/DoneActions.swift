@@ -393,7 +393,23 @@ public struct DoneActionGroup: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct DoneRound: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let entries: [DoneAction]
+    public var at: Date { entries.map(\.createdAt).max() ?? .distantPast }
+    public var canUndo: Bool { entries.contains { $0.undo == .available } }
+}
+
 public enum DoneActionList {
+    public static func rounds(_ entries: [DoneAction], on day: Date, calendar: Calendar) -> [DoneRound] {
+        let done = entries.filter {
+            $0.state == .done && $0.undo != .undone && $0.memoryChange == nil && calendar.isDate($0.createdAt, inSameDayAs: day)
+        }
+        return Dictionary(grouping: done) { $0.runId ?? $0.entryId }
+            .map { DoneRound(id: $0, entries: $1.sorted { $0.createdAt > $1.createdAt }) }
+            .sorted { ($0.at, $0.id) > ($1.at, $1.id) }
+    }
+
     public static func groups(_ entries: [DoneAction], now: Date, calendar: Calendar = .current) -> [DoneActionGroup] {
         var groups: [DoneActionGroup] = []
         for entry in entries.sorted(by: { $0.createdAt > $1.createdAt }) {

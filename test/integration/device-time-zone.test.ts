@@ -255,6 +255,7 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
     const told = tellMainConversation(h, writer);
     const wakeUp = await writer.create({
       createdBy: "owner",
+      title: null,
       key: "wake-up",
       text: "起床",
       due: "2026-11-14T08:00",
@@ -262,6 +263,7 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
     });
     const meeting = await writer.create({
       createdBy: "owner",
+      title: null,
       key: "tokyo-meeting",
       text: "和东京团队开会",
       due: "2026-11-14T15:00",
@@ -280,6 +282,7 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
     });
     const older = await writer.create({
       createdBy: "owner",
+      title: null,
       key: "older",
       text: "交房租",
       due: "2026-11-15T10:00",

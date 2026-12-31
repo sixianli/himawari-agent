@@ -180,3 +180,26 @@ it("[ADR-0390] REVERSE: an answer that needed no lookup, or a round outside the 
   expect(elsewhere.judged).toEqual([]);
   expect(elsewhere.answers).toEqual([`${OPENING}\n\n${ANSWER}`]);
 });
+
+it("[ADR-0390] takes back every expired sentence said between steps, and only those", async () => {
+  const says = (text: string, id: string) => ({
+    text,
+    tools: [{ name: "calendar_read", id, arguments: {} }],
+  });
+  const replies = [
+    looking,
+    says("再看下路况。", "traffic"),
+    says("牙医改到了三点，我核对下地址。", "address"),
+    { text: ANSWER },
+  ];
+  const kept = `牙医改到了三点，我核对下地址。\n\n${ANSWER}`;
+  const { answers, judged, atOnce, history } = await round({
+    replies,
+    expired: async (text) => !text.includes("改到了"),
+  });
+  expect(judged).toEqual([OPENING, "再看下路况。", "牙医改到了三点，我核对下地址。"]);
+  expect(answers).toEqual([kept]);
+  expect(atOnce.at(-1)).toBe(kept);
+  expect(atOnce.some((shown) => shown.includes(OPENING) && shown.includes("再看"))).toBe(false);
+  expect(history).toContain("再看下路况。");
+});

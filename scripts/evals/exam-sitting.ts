@@ -11,6 +11,17 @@ function median(values: readonly number[]): number {
     : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
 }
 
+export interface ScoredTrials {
+  readonly runs: readonly { readonly items: unknown; readonly [metric: string]: unknown }[];
+  readonly questions: readonly {
+    readonly id: string;
+    readonly ok: boolean;
+    readonly trials: number;
+    readonly passes: number;
+  }[];
+  readonly passAll: number | null;
+}
+
 export function measuredQuestion(trials: readonly MeasuredTrial[]): MeasuredTrial {
   if (trials.length === 0) throw new Error("EVAL_QUESTION_NEVER_ASKED");
   return {

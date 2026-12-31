@@ -198,6 +198,28 @@ describe("反复出过事的界面，改到画它的代码就在合并前跑看�
     expect(guards.filter((test) => test.unit === beside)).toEqual([{ unit: beside, why: "guard" }]);
   });
 
+  it("把项目输出页合成一段字的提交 93fd66e4ef 只改 App 代码，也挑得到看着它的那条（I-261231-avxz）", () => {
+    expect(
+      guardingTests({
+        changed: ["clients/apple/Sources/HimawariManage/Projects/ProjectOutputPage.swift"],
+        map,
+      }).map(({ unit }) => unit),
+    ).toEqual([
+      "ui:HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing",
+    ]);
+  });
+
+  it("同一个提交改的试跑那张表，也挑得到看着它的那条（I-261231-avxz 第 2 次）", () => {
+    expect(
+      guardingTests({
+        changed: ["clients/apple/Sources/HimawariManage/Skills/SkillTrialPages.swift"],
+        map,
+      }).map(({ unit }) => unit),
+    ).toContain(
+      "ui:HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
+    );
+  });
+
   it("反向：没碰聊天顶上的改动不多跑", () => {
     expect(
       guardingTests({ changed: ["clients/apple/Sources/HimawariManage/Changes/a.txt"], map }),

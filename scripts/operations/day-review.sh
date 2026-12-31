@@ -31,6 +31,8 @@ serving="$(grep -oE "$pattern" "$unit_path" 2> /dev/null | head -1)"
 [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse DAY_REVIEW_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases"
 serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
 [[ -n "$serving_path" ]] || refuse DAY_REVIEW_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH"
+pi="$(find "$serving" -maxdepth 8 -path '*/node_modules/@earendil-works/pi-ai' 2> /dev/null | head -1)"
+[[ -n "$pi" && -r "$pi/dist/providers/all.js" ]] || refuse DAY_REVIEW_PI_MISSING "the serving release ${serving##*/} carries no pi-ai to ask a model with"
 
 work="$(mktemp -d)"
 staging="$(as_himawari mktemp -d)" || refuse DAY_REVIEW_STAGING_FAILED "the service account could not make a temporary directory"
@@ -47,7 +49,7 @@ for window in 0 1 2 3 4 5 6 7; do
 done
 
 echo "OPS_DAY_REVIEW since $(date -u -d "@$start" +%Y-%m-%dT%H:%M:%SZ)"
-printf '%s\n' "$exam_key" | as_himawari env -i "$node_bin" --no-warnings "$work/code/day-review.mjs" "$config" "$state_root/state/data/product.sqlite" "$staging/found.json" "${traces[@]}" 2> "$work/error"
+printf '%s\n' "$exam_key" | as_himawari env -i "$node_bin" --no-warnings "$work/code/day-review.mjs" "$config" "$state_root/state/data/product.sqlite" "$pi" "$staging/found.json" "${traces[@]}" 2> "$work/error"
 status=$?
 if [[ "$status" -ne 0 ]]; then
   refuse DAY_REVIEW_BROKE "status=$status $(grep -oE '^[A-Za-z]*Error( \[[A-Z_]+\])?' "$work/error" | head -1)"

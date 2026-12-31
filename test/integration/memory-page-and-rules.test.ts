@@ -1120,6 +1120,37 @@ describe("memory page, reminders and rules", () => {
     });
   });
 
+  it("[ADR-0434] a reminder keeps the short name it was set with, one from an older call has none, and deleting its memory clears the name", async () => {
+    const context = await setup("提醒我给植物浇水");
+    const set = async (callId: string, title: unknown) =>
+      (await context.reminderTools.run({
+        runId: createRunId("run-named-reminder"),
+        toolCallId: callId,
+        capabilityRef: "reminder.set",
+        arguments: {
+          ...(title === undefined ? {} : { title }),
+          text: "阳台的三盆植物该浇水了，绿萝少浇一点",
+          due: "2026-10-30T15:00",
+          repeat: "none",
+        },
+        dataClassification: "private",
+        context: { threadId: THREAD_ID },
+      } as never)) as { reminderId: string };
+    const reminders = context.repository.memoryReminders();
+    const named = await set("call-named", "  给植物\n浇水 ");
+    expect(await reminders.read(named.reminderId)).toMatchObject({ title: "给植物 浇水" });
+    const unnamed = await set("call-unnamed", undefined);
+    expect(await reminders.read(unnamed.reminderId)).toMatchObject({ title: null });
+    for (const wrong of ["", "   ", "一".repeat(21), 7, null])
+      await expect(set("call-wrong", wrong)).rejects.toThrow("REMINDER_INPUT_INVALID");
+    context.sql((rows) => {
+      rows
+        .prepare("UPDATE memory_records SET status = 'deletion_pending' WHERE id = ?")
+        .run(named.reminderId.slice("reminder:".length));
+    });
+    expect(await reminders.read(named.reminderId)).toMatchObject({ title: null });
+  });
+
   it("keeps a reminder set from the conversation out of the remembered list while the fact the owner stated stays", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });

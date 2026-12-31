@@ -110,11 +110,13 @@ verified_at: 7fb148a959238813cf0a5a83e344b0e6027d6df9
 
 ## 实现对照
 
+决定 1、2、3 由 [ADR 0434](0434-tasks-page-by-what-happens.md) 取代：“任务”按钮从右上角挪到输入框左边、写出在做和等你的件数，任务页按“等你点头、正在做、接下来、今天办完的”四种事四种样子排，四个只当门的行并成标题右边的“全部”和“以前的”。
+
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
-| 2 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」；小条已经写了时不重复：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」 |  |
-| 3 | 已做 | 五段和空的时候：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappen」，`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat」；“欠着的事”那一行，有才显示：`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheTasksPageHasAnOwedRowOnlyWhenSomethingIsOwed」 |  |
+| 2 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」 |  |
+| 3 | 已做 | 五段和空的时候：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappenAndEachKindLooksItsOwnWay」，`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「comingUpIsTodayAndTomorrowOrTheNearestOneAfterThat」；欠着的事里现在能办的在任务页问：`clients/apple/App/UITests/SettingsPagesTests.swift`「testWhatBecamePossibleIsAskedOnTheTasksPageAndWhatIsStillMissingIsNot」 |  |
 | 4 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」 |  |
 | 5 | 已做 | 不再出现「LatestFilesStrip」；不再出现「her.latestFile」 |  |
 | 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheSettingsPageHoldsTheRarelyChangedEntries」 |  |

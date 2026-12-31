@@ -22,11 +22,9 @@ function seconds(from, to) {
 }
 
 export function machineOf(job) {
-  if ((job.labels ?? []).some(isMacRunner)) return "mac";
-  const labels = (job.labels ?? []).join(",");
-  if (/ubuntu/u.test(labels)) return "linux";
-  if (labels === "") return "unknown";
-  return "other";
+  const labels = job.labels ?? [];
+  if (labels.length === 0) return "unknown";
+  return labels.some(isMacRunner) ? "mac" : "linux";
 }
 
 export function hadRunner(job) {

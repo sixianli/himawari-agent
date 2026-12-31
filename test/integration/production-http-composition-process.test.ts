@@ -2769,6 +2769,7 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
       {
         tool: "reminder_create",
         input: {
+          title: "交房租",
           text: "交房租",
           due: `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T09:00`,
         },
@@ -3004,6 +3005,7 @@ function reminderReply(said: string): ChatReply {
     sentenceMs: 50,
     tool: "reminder_create",
     input: {
+      title: "交房租",
       text: "交房租",
       due: `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T09:00`,
     },

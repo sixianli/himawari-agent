@@ -97,6 +97,7 @@ function watch(open?: Awaited<ReturnType<typeof tools.openingAgain>>["open"]): {
       buffer = buffer.slice(end + 1);
     }
   });
+  child.stdin.on("error", () => {});
   const send = (message: Record<string, unknown>) =>
     child.stdin.write(`${JSON.stringify(message)}\n`);
   send({

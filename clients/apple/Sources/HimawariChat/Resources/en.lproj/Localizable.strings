@@ -124,12 +124,10 @@
 "chat.skill.used" = "Used the skill %@";
 "chat.skill.remove" = "Remove the skill %@";
 "chat.copied" = "Copied";
-"background.capsule" = "In the background · %d";
-"background.capsule.over" = "%d over budget";
 "background.title" = "In the background";
 "background.waiting" = "%d waiting for your OK";
-"background.waiting.all" = "· %d in all";
 "background.stopJob" = "Stop this";
+"background.stopThis" = "Stop: %@";
 "background.allDone" = "All done";
 "background.underWay" = "In progress";
 "background.doneToday" = "Done today";
@@ -185,9 +183,9 @@
 "chat.attachment.counter" = "%d / %d";
 "chat.file.tile.unreadable" = "Can’t read";
 "chat.file.tile.paused" = "Waiting for network";
-"tasks.title" = "All Tasks";
 "tasks.door" = "Tasks";
-"tasks.door.waiting" = "Tasks, %d waiting for your OK";
+"tasks.door.waiting" = "Tasks, %d waiting for you";
+"tasks.door.working" = "Tasks, %d in progress";
 "tasks.empty" = "Nothing asked yet";
 "tasks.round.asked" = "You said";
 "tasks.round.steps" = "Steps";

@@ -59,4 +59,12 @@ struct OwedThingsTests {
             #expect(!thing("x", status, missing: "", messages: []).canPutBack)
         }
     }
+
+    @Test func onlyAThingWithAnOpenQuestionCanBeAnsweredOnTheTasksPage() throws {
+        let options = try JSONDecoder().decode(MessageOptions.self, from: Data(#"{"setId":"s","items":[{"optionId":"go","label":"现在办","state":"open"}]}"#.utf8))
+        let asked = OwedThing(itemId: "podcast", status: .asked, what: "把播客转成文字", missing: "转写声音", progress: "", requests: [], question: OwedThing.Question(threadId: "t", messageId: "m", optionId: "go", options: options), createdAt: Date(), updatedAt: Date())
+        let items = [asked, thing("silent", .asked, missing: "看日历", messages: []), thing("mail", .owed, missing: "自己的邮箱", messages: [])]
+        #expect(OwedList.answerable(items).map(\.itemId) == ["podcast"])
+        #expect(OwedList.unanswerable(items).map(\.itemId) == ["silent"])
+    }
 }

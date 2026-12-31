@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { planOf } from "./browser-walk/plan-relay.mjs";
@@ -14,6 +15,8 @@ const JOB_THREAD = /^thread:(?:subthread|trial|trial-bench):/u;
 const QUOTA_WITHIN_MS = 15_000;
 const ANSWER_WITHIN_MS = 300_000;
 const MOST_OUTPUT_TOKENS = 24_000;
+const THINKING = "medium";
+const SEPARATORS = 1_000;
 
 export const KINDS = Object.freeze({
   asked_again: "用户不得不把同一件事再说一遍、再催或再纠正",
@@ -216,45 +219,70 @@ export function checked(answer, rounds) {
   return { found, dropped };
 }
 
-export async function askModel({ upstream, model, key, day, fetchImpl = fetch }) {
-  const response = await fetchImpl(`${upstream}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${key}`,
-      "user-agent": "himawari-day-review",
-      "x-opencode-session": `himawari-day-review-${randomUUID()}`,
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: MOST_OUTPUT_TOKENS,
-      stream: false,
-      messages: [
-        { role: "system", content: RULES },
-        { role: "user", content: day },
-      ],
-    }),
-    signal: AbortSignal.timeout(ANSWER_WITHIN_MS),
-  });
-  if (!response.ok) return { refused: response.status, plan: PLAN_REFUSES.has(response.status) };
-  const body = await response.json();
+export async function piIn(directory) {
+  const load = (file) => import(pathToFileURL(path.join(directory, "dist", file)).href);
+  const [{ builtinModels }, { calculateCost }, { adjustMaxTokensForThinking }] = await Promise.all([
+    load("providers/all.js"),
+    load("models.js"),
+    load("api/simple-options.js"),
+  ]);
+  const models = builtinModels();
   return {
-    text: body.choices?.[0]?.message?.content ?? "",
-    finish: body.choices?.[0]?.finish_reason ?? null,
-    usage: body.usage ?? null,
+    models,
+    mostOutputOf: (model) =>
+      adjustMaxTokensForThinking(MOST_OUTPUT_TOKENS, model.maxTokens, THINKING).maxTokens,
+    costOf: (model, input, output) =>
+      calculateCost(model, { input, output, cacheRead: 0, cacheWrite: 0, cost: {} }).total,
   };
 }
 
-export function charactersWithin({ mostUsd, price }) {
-  const forReading = mostUsd - (MOST_OUTPUT_TOKENS * price.output) / 1e6;
-  const separators = 1_000;
-  return Math.min(
-    MOST_CHARACTERS,
-    Math.floor((forReading * 1e6) / price.input) - RULES.length - separators,
+export async function askModel({ pi, model, key, day }) {
+  let status = null;
+  const answer = await pi.models.completeSimple(
+    model,
+    {
+      systemPrompt: RULES,
+      messages: [{ role: "user", content: day, timestamp: Date.now() }],
+    },
+    {
+      apiKey: key,
+      reasoning: THINKING,
+      maxTokens: MOST_OUTPUT_TOKENS,
+      maxRetries: 0,
+      cacheRetention: "none",
+      sessionId: `himawari-day-review-${randomUUID()}`,
+      headers: { "user-agent": "himawari-day-review" },
+      signal: AbortSignal.timeout(ANSWER_WITHIN_MS),
+      onResponse: (response) => {
+        status = response.status;
+      },
+    },
   );
+  if (status !== null && status >= 400) return { refused: status, plan: PLAN_REFUSES.has(status) };
+  if (answer.stopReason === "error" || answer.stopReason === "aborted")
+    return { failed: status === null ? "MODEL_NOT_REACHED" : "ANSWER_BROKEN_OFF" };
+  return {
+    text: answer.content
+      .filter(({ type }) => type === "text")
+      .map(({ text }) => text)
+      .join(""),
+    finish: answer.stopReason,
+    usage: answer.usage,
+  };
 }
 
-const costOf = (price, input, output) => (input * price.input + output * price.output) / 1e6;
+export function charactersWithin({ mostUsd, cost, mostOutput }) {
+  const bands = [{ ...cost, inputTokensAbove: 0 }, ...(cost.tiers ?? [])].sort(
+    (one, other) => one.inputTokensAbove - other.inputTokensAbove,
+  );
+  const readable = bands.map(({ input, output, inputTokensAbove }, index) => {
+    const paidFor = Math.floor(((mostUsd - (mostOutput * output) / 1e6) * 1e6) / input);
+    return paidFor > inputTokensAbove
+      ? Math.min(paidFor, bands[index + 1]?.inputTokensAbove ?? Infinity)
+      : 0;
+  });
+  return Math.max(0, Math.min(MOST_CHARACTERS, Math.max(...readable) - RULES.length - SEPARATORS));
+}
 
 export async function quotaLeft({ upstream, key, stopAt, fetchImpl = fetch }) {
   try {
@@ -278,7 +306,7 @@ export async function quotaLeft({ upstream, key, stopAt, fetchImpl = fetch }) {
   }
 }
 
-export function chatPlan(configFile, databaseFile, plans) {
+export function modelsThatAnswered(configFile, databaseFile) {
   const config = JSON.parse(readFileSync(configFile, "utf8"));
   const primary = (config.modelDescriptors ?? []).find(({ role }) => role === "primary");
   const database = new DatabaseSync(databaseFile, { readOnly: true });
@@ -286,26 +314,61 @@ export function chatPlan(configFile, databaseFile, plans) {
     const chosen = database
       .prepare("SELECT model_ref FROM owner_preferences LIMIT 1")
       .get()?.model_ref;
-    return planOf(String(chosen ?? primary?.model ?? "").replace(/^magpie:/u, ""), plans);
+    const lately = database
+      .prepare(
+        "SELECT model_ref FROM model_invocation_identities WHERE status = 'settled' GROUP BY model_ref ORDER BY MAX(reserved_at) DESC",
+      )
+      .all()
+      .map(({ model_ref }) => model_ref);
+    return [
+      ...new Set(
+        [chosen ?? primary?.model ?? "", ...lately].map((ref) =>
+          String(ref).replace(/^magpie:/u, ""),
+        ),
+      ),
+    ];
   } finally {
     database.close();
   }
 }
 
-async function main([configFile, databaseFile, outFile, ...traceFiles]) {
+export function readerFor({ names, plans, pi, mostUsd, size }) {
+  const readers = names.flatMap((name) => {
+    const plan = planOf(name, plans);
+    const listed = plan && pi.models.getModel(name.slice(0, name.indexOf("/")), plan.model);
+    if (!listed) return [];
+    const mostOutput = pi.mostOutputOf(listed);
+    const characters = charactersWithin({ mostUsd, cost: listed.cost, mostOutput });
+    const baseUrl = new URL(new URL(listed.baseUrl).pathname, plan.upstream).href;
+    return characters > 0
+      ? [{ upstream: plan.upstream, model: { ...listed, baseUrl }, mostOutput, characters }]
+      : [];
+  });
+  return (
+    readers.find(({ characters }) => characters >= size) ??
+    readers.sort((one, other) => other.characters - one.characters)[0] ??
+    null
+  );
+}
+
+async function main([configFile, databaseFile, piDirectory, outFile, ...traceFiles]) {
   const say = (name, value) => console.log(`OPS_DAY_REVIEW ${name} ${JSON.stringify(value)}`);
   const settings = JSON.parse(
     readFileSync(fileURLToPath(new URL("./browser-walk/settings.json", import.meta.url)), "utf8"),
   );
-  const plan = chatPlan(configFile, databaseFile, settings.plans);
   const key = readFileSync(0, "utf8").trim();
-  const { mostUsd, keepForChatFromPercent, usdPerMillionTokens } = settings.dayReview;
-  const price =
-    plan && Object.hasOwn(usdPerMillionTokens, plan.model) ? usdPerMillionTokens[plan.model] : null;
-  const day = dayOf(
-    traceFiles.map((file) => JSON.parse(readFileSync(file, "utf8"))),
-    price ? charactersWithin({ mostUsd, price }) : undefined,
-  );
+  const { mostUsd, keepForChatFromPercent } = settings.dayReview;
+  const traces = traceFiles.map((file) => JSON.parse(readFileSync(file, "utf8")));
+  const pi = await piIn(piDirectory);
+  const names = modelsThatAnswered(configFile, databaseFile);
+  const reader = readerFor({
+    names,
+    plans: settings.plans,
+    pi,
+    mostUsd,
+    size: dayOf(traces).rounds.reduce((sum, { text }) => sum + text.length, 0),
+  });
+  const day = dayOf(traces, reader?.characters);
   say("read", { rounds: day.rounds.length, quiet: day.quiet, jobs: day.jobs, cut: day.cut.length });
   const write = (value) => writeFileSync(outFile, JSON.stringify(value, null, 1));
   if (day.rounds.length === 0) {
@@ -313,13 +376,13 @@ async function main([configFile, databaseFile, outFile, ...traceFiles]) {
     return say("found", { total: 0 });
   }
   if (!key) return say("not_done", { reason: "NO_KEY" });
-  if (!plan) return say("not_done", { reason: "CHAT_MODEL_NOT_PAID_BY_PLAN" });
-  if (!price) return say("not_done", { reason: "PRICE_UNKNOWN", model: plan.model });
-  const quota = await quotaLeft({ upstream: plan.upstream, key, stopAt: keepForChatFromPercent });
+  if (!reader) return say("not_done", { reason: "NO_MODEL_CAN_READ_IT", chosen: names[0] });
+  const { model, mostOutput } = reader;
+  const quota = await quotaLeft({ upstream: reader.upstream, key, stopAt: keepForChatFromPercent });
   if (quota.reason) return say("not_done", quota);
   say("quota", quota.percents);
   const text = day.rounds.map((round) => round.text).join("\n\n");
-  const dearest = costOf(price, text.length + RULES.length, MOST_OUTPUT_TOKENS);
+  const dearest = pi.costOf(model, text.length + RULES.length, mostOutput);
   let spent = 0;
   const started = Date.now();
   let answer = { failed: "OVER_BUDGET" };
@@ -329,23 +392,16 @@ async function main([configFile, databaseFile, outFile, ...traceFiles]) {
     attempt <= 2 && result === null && spent + dearest <= mostUsd;
     attempt += 1
   ) {
-    try {
-      answer = await askModel({ ...plan, key, day: text });
-    } catch (error) {
-      answer = { failed: error.name };
-    }
-    if (!answer.refused)
-      spent += answer.usage
-        ? costOf(price, answer.usage.prompt_tokens, answer.usage.completion_tokens)
-        : dearest;
+    answer = await askModel({ pi, model, key, day: text });
+    if (!answer.refused) spent += answer.usage?.cost.total ?? dearest;
     if (answer.plan) break;
     result = answer.text ? checked(answer.text, day.rounds) : null;
   }
   say("model", {
-    model: plan.model,
+    model: model.id,
     ms: Date.now() - started,
-    input: answer.usage?.prompt_tokens ?? null,
-    output: answer.usage?.completion_tokens ?? null,
+    input: answer.usage?.input ?? null,
+    output: answer.usage?.output ?? null,
     usd: Number(spent.toFixed(4)),
   });
   if (result === null)

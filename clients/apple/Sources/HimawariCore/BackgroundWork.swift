@@ -58,6 +58,14 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public var spentMicros: Int { subthreads.filter(\.isTaskRoot).reduce(0) { $0 + $1.spentMicros } }
         public var updatedAt: Date { subthreads.map(\.updatedAt).max() ?? .distantPast }
         public var forMessageId: String? { subthreads.lazy.compactMap(\.forMessageId).first }
+        public var runIds: Set<String> { Set(subthreads.flatMap(\.runs).map(\.runId)) }
+
+        public var result: String? {
+            let latest = subthreads.filter(\.isTaskRoot).max { $0.updatedAt < $1.updatedAt }
+            let handedBack = latest?.exchangesInOrder.last { $0.direction == .toMain && $0.kind == .result }?.text
+            return Subthread.present(handedBack) ?? Subthread.present(latest?.progress)
+        }
+
         var openedByRunIds: [String] { subthreads.compactMap(\.openedByRunId) }
 
         public func depth(of subthread: Subthread) -> Int {
@@ -476,10 +484,6 @@ public enum OwnWorkOutcome: Equatable, Sendable {
 public extension BackgroundWork {
     func following(_ push: ExecutionPush) -> BackgroundWork {
         BackgroundWork(matters: matters, rounds: rounds.map { $0.following(push) })
-    }
-
-    var overBudgetCount: Int {
-        matters.flatMap(\.subthreads).filter { $0.status == .open && $0.activity == .overBudget }.count
     }
 
     func finishedToday(now: Date, calendar: Calendar) -> [Matter] {

@@ -6,12 +6,11 @@ approved_version: "e557b35ee8e8"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrAe9uuErFE2mEsuSJXmx2w8"
 approved_at: "2026-12-30T16:37:13Z"
 approved_choice: "两样都照推荐做"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0419-tasks-get-their-own-door.md, docs/adr/0395-each-job-stays-under-the-message-that-asked-for-it.md, docs/adr/0384-the-chat-input-is-one-thin-bar-whose-buttons-appear-only-when-they-can-act.md"
 date: "2026-12-30"
-covers: "clients/apple/Sources/HimawariManage/HerTasksPage.swift, clients/apple/Sources/HimawariChat/TasksButton.swift, clients/apple/Sources/HimawariCore/Timers.swift"
+covers: "clients/apple/Sources/HimawariManage/HerTasksPage.swift, clients/apple/Sources/HimawariManage/HerAheadPage.swift, clients/apple/Sources/HimawariManage/HerPastPage.swift, clients/apple/Sources/HimawariChat/JobCards.swift, clients/apple/Sources/HimawariChat/TasksButton.swift, clients/apple/Sources/HimawariCore/Timers.swift"
 verified_at: 4ce438cbe45ec15bf32d345d5be483b34504cd86
 ---
 
@@ -66,14 +65,14 @@ verified_at: 4ce438cbe45ec15bf32d345d5be483b34504cd86
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 差：提醒存短名字、去掉 20 字硬截，交给任务页编码线程 | 2027-01-13 |
-| 2 | 没做 | 差：四种事四种样子，交给任务页编码线程 | 2027-01-13 |
-| 3 | 没做 | 差：“全部”和“以前的”两页，交给任务页编码线程 | 2027-01-13 |
-| 4 | 没做 | 差：入口放到输入框左边，交给任务页编码线程 | 2027-01-13 |
-| 5 | 没做 | 差：打字时按钮收起，交给任务页编码线程 | 2027-01-13 |
-| 6 | 没做 | 差：去掉右上角按钮和形象下的小条，交给任务页编码线程 | 2027-01-13 |
-| 7 | 没做 | 差：入口登记表和测试，交给任务页编码线程 | 2027-01-13 |
-| 8 | 没做 | 差：真实画面截图和反向验收，交给任务页编码线程 | 2027-01-13 |
+| 1 | 已做 | 以前没名字的显示原话、不再数 20 个字：`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「aTimerWithoutATitleShowsTheWholeFirstLineOfItsTaskAndIsNotCutByCounting」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testAReminderWithoutANameShowsItsWordsInsteadOfBeingCutByCounting」；设提醒时起名并存下来：`test/integration/memory-page-and-rules.test.ts`「[ADR-0434] a reminder keeps the short name it was set with, one from an older call has none, and deleting its memory clears the name」 |  |
+| 2 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksPageListsMattersInTheOrderTheyHappenAndEachKindLooksItsOwnWay」；`clients/apple/Tests/HimawariCoreTests/TimersTests.swift`「timersAreListedDayByDayInTheOrderTheyHappen」；欠着的事里现在能办的在这里问：`clients/apple/App/UITests/SettingsPagesTests.swift`「testWhatBecamePossibleIsAskedOnTheTasksPageAndWhatIsStillMissingIsNot」 |  |
+| 3 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonOpensWhatIsUnderWayNextAndDone」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesAreNoLongerAmongThem」 |  |
+| 4 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonStandsLeftOfTheInputAndLeavesWhileTyping」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheTasksButtonCountsIt」 |  |
+| 5 | 已做 | `clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheTasksButtonStandsLeftOfTheInputAndLeavesWhileTyping」 |  |
+| 6 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testNothingStandsAtTheTopButHimawariWhileWorkGoesOn」；不再出现「BackgroundWorkCapsule」 |  |
+| 7 | 已做 | `npm run check:information-architecture`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」 |  |
+| 8 | 已做 | 五种情况的浅色、深色和最大字号截图：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheFiveKindsOfDayInLightDarkAndTheLargestText」；反向：`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber」 |  |
 
 <a id="options"></a>
 

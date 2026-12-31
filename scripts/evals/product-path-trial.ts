@@ -80,7 +80,7 @@ export interface TrialInput {
   readonly id: string;
   readonly trial: number;
   readonly message: string;
-  readonly files?: readonly { readonly path: string; readonly content: string }[];
+  readonly files?: readonly { readonly path: string; readonly content: string }[] | undefined;
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
   readonly settleMs?: number;
@@ -271,7 +271,7 @@ async function settle(
       return false;
     }
     const counts = busy(databasePath);
-    const state = settleState({
+    const state: ReturnType<typeof settleState> = settleState({
       unfinishedRuns: counts.runs,
       awaitingApprovalRuns: counts.awaitingApproval,
       pendingInbox: counts.inbox + counts.lineEndings + counts.skillTrials,
@@ -284,7 +284,8 @@ async function settle(
       calm = null;
       return false;
     }
-    const steady = calm?.state === state ? calm : { state, since: Date.now() };
+    const steady: { state: Exclude<Ending, "timeout">; since: number } =
+      calm?.state === state ? calm : { state, since: Date.now() };
     calm = steady;
     return Date.now() - steady.since >= QUIET_MS;
   }, timeoutMs);

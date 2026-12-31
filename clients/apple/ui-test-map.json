@@ -20,7 +20,38 @@
       ],
       "tests": [
         "HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari",
-        "HimawariUITests/ChatComposerTests/testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari"
+        "HimawariUITests/ChatComposerTests/testNothingStandsAtTheTopButHimawariWhileWorkGoesOn"
+      ]
+    },
+    {
+      "why": "ADR 0434：Andy 说任务页“一眼看上去看不出区别”。入口挪到输入框左边、打字时收起、只有等他的事才用红色，这几样要在真模拟器上看位置和颜色，改到这些文件就在合并前跑",
+      "changed": [
+        "clients/apple/Sources/HimawariChat/JobCards.swift",
+        "clients/apple/Sources/HimawariChat/TasksButton.swift",
+        "clients/apple/Sources/HimawariManage/HerTasksPage.swift",
+        "clients/apple/Sources/HimawariManage/Timers/TimerRows.swift"
+      ],
+      "tests": [
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonStandsLeftOfTheInputAndLeavesWhileTyping",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageListsMattersInTheOrderTheyHappenAndEachKindLooksItsOwnWay"
+      ]
+    },
+    {
+      "why": "I-261231-avxz：项目“输出”页把命令、输出和状态合成一段字，只改了 App 代码，合并前没跑到看着它的用例，夜里整套测试才红",
+      "changed": ["clients/apple/Sources/HimawariManage/Projects/ProjectOutputPage.swift"],
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing"
+      ]
+    },
+    {
+      "why": "I-261231-avxz 第 2 次：试跑那张表的一行改成一整个读屏元素，念的字没变，但不再算一段文字，用例找不到；同一个 PR 也动了装插件的页面",
+      "changed": [
+        "clients/apple/Sources/HimawariManage/Skills/SkillImportPages.swift",
+        "clients/apple/Sources/HimawariManage/Skills/SkillTrialPages.swift"
+      ],
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
+        "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked"
       ]
     }
   ],
@@ -366,27 +397,47 @@
       ]
     },
     {
-      "feature": "每件事的进度只跟着你那句话：旧任务在等你、在做、没做成、后来做完，都留在它自己那句话下面；头像下的小条数在办的事（ADR 0395）；聊天页右上角的“任务”按钮和任务页（ADR 0419）",
+      "feature": "每件事的进度只跟着你那句话：旧任务在等你、在做、没做成、后来做完，都留在它自己那句话下面；输入框左边的“任务”按钮数在等你的和在做的（ADR 0395、ADR 0434）",
       "scenes": [
         "next-23-jobs-waiting",
         "next-23-jobs-working",
         "next-23-jobs-queued",
         "next-23-jobs-failed",
         "next-23-jobs-finished",
-        "next-23-jobs-several",
-        "next-25-tasks-quiet"
+        "next-23-jobs-several"
       ],
-      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，原来那句下面写“答在下面”；紧跟在问题下面的回答两样都没有；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处；“任务”按钮不小于 44 点、不压着头像，小条已写几件等你同意时按钮不重复写；从聊天点一下到任务页，点两下到全部定时提醒、全部任务、做过的事、记忆、照片和文件；任务页依次是等你同意、正在做、接下来、今天做完的、做过的事；什么事都没有时写“现在没有事”、没有空分组、按钮没有数字，仍能进那三样",
+      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；后来才到的回答带着你当时那句话，原来那句下面写“答在下面”；紧跟在问题下面的回答两样都没有；“任务”按钮读出几件等你、几件在做，都没有时只读“任务”；任务页列出每件事，停止键不小于 44 点，停掉一件别的照做，点一件看它的步骤，再点那句话回到聊天里的原处",
       "tests": [
-        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonOpensWhatIsUnderWayNextAndDone",
-        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageListsMattersInTheOrderTheyHappen",
-        "HimawariUITests/JobsUnderTheirQuestionTests/testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber",
-        "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheTasksButtonCountsIt",
         "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobStillGoingShowsOnlyThisStepUnderItsOwnQuestion",
         "HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
-        "HimawariUITests/JobsUnderTheirQuestionTests/testAJobThatFailedSaysWhyUnderItsOwnQuestionAndLeavesNoStrip",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAJobThatFailedSaysWhyUnderItsOwnQuestionAndTheTasksButtonCountsNothing",
         "HimawariUITests/JobsUnderTheirQuestionTests/testAnAnswerThatComesLaterQuotesYourWordsAndAnOrdinaryAnswerDoesNot",
-        "HimawariUITests/JobsUnderTheirQuestionTests/testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing"
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageShowsEveryJobAndStoppingOneLeavesTheOthersGoing"
+      ]
+    },
+    {
+      "feature": "任务页按“等你点头、正在做、接下来、今天办完的”四种样子列事，入口是输入框左边的圆按钮（ADR 0434）",
+      "scenes": [
+        "next-31-chat-busy",
+        "next-31-tasks-busy",
+        "next-31-chat-waiting",
+        "next-31-tasks-waiting",
+        "next-31-chat-quiet",
+        "next-31-tasks-quiet",
+        "next-31-chat-many",
+        "next-31-tasks-many",
+        "next-31-chat-empty",
+        "next-31-tasks-empty"
+      ],
+      "checks": "五种情况（忙、等你、没事、很多提醒、全空）各在浅色、深色、最大字号下打开一遍：按钮读出几件等你、几件在做，只有有事等你时角上才是红的；按钮在输入框左边、和它同一行、不小于 44 点，打字时收起、输入框变宽，键盘收下去再出现；点一下到任务页，点两下到“接下来”的全部、“以前的”、记忆、照片和文件；等你的事当场能答，正在做的只写一行步骤、不写花费，接下来的写名字、“提醒你”还是“Himawari 去办”和周期，办完的写结果、没改东西的不写“能撤回”；没名字的提醒不按字数截断；什么事都没有时写“现在没有事”、没有空分组、没有打不开的门，仍能进“以前的”",
+      "tests": [
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonOpensWhatIsUnderWayNextAndDone",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonStandsLeftOfTheInputAndLeavesWhileTyping",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksPageListsMattersInTheOrderTheyHappenAndEachKindLooksItsOwnWay",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAReminderWithoutANameShowsItsWordsInsteadOfBeingCutByCounting",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testWithNothingGoingTheTasksPageSaysSoAndTheButtonShowsNoNumber",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheFiveKindsOfDayInLightDarkAndTheLargestText"
       ]
     },
     {
@@ -819,7 +870,7 @@
       ]
     },
     {
-      "feature": "后台在办：入口胶囊、列表、子线程、往来记录",
+      "feature": "后台在办：任务页的卡片、子线程、往来记录",
       "scenes": [
         "next-8-background",
         "next-8-background-none",
@@ -827,9 +878,8 @@
         "next-8-background-subthread",
         "next-8-background-exchanges"
       ],
-      "checks": "有后台事时聊天顶上出现胶囊、没有时不出现，点开是任务页，能关；列表里每个子线程（含缩进的下层）点开都有页面、能回来；左滑停一个子线程，它和它下面的一起停，上级和同级不停；往来记录点一下展开、再点收起",
+      "checks": "任务页点一件在做的事，里面每个子线程（含缩进的下层）点开都有页面、能回来；左滑停一个子线程，它和它下面的一起停，上级和同级不停；往来记录点一下展开、再点收起；没有在办的事时“任务”按钮不数数",
       "tests": [
-        "HimawariUITests/BackgroundWorkTests/testTheCapsuleOpensBackgroundWorkAndShowsOnlyWhenThereIsSome",
         "HimawariUITests/BackgroundWorkTests/testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom",
         "HimawariUITests/BackgroundWorkTests/testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove",
         "HimawariUITests/BackgroundWorkTests/testTheExchangesOpenAndClose"
@@ -1139,15 +1189,15 @@
         "next-30-chat-waiting",
         "next-30-her-owed-waiting"
       ],
-      "checks": "记下了的回答下面写“欠着了，差：打电话”，普通回答没有；任务页有欠着的事才有这一行，从没欠过就没有；列表按差什么分组、写要过几次，要过次数多的在前，能办了的挪到最上面；详情页有差什么、做到哪了、你说的每句原话；划掉后显示不要了、能放回去；能办了的点选项变成在办；还没有能办的不出现选项；过时的收在“办成的和不要的”里并写明原因；工具一时坏了的，回答下面写“在等：联网搜索恢复”，页里有“在等”一组写等到几点，点“不要了”就没了，没有在等的就没有这一组（真去办要连真实服务器，这里没测）",
+      "checks": "记下了的回答下面写“欠着了，差：打电话”，普通回答没有；能办了的在任务页“等你点头”里问，点选项就去办，还没能办的不在那里问，在“接下来”的全部里找得到；列表按差什么分组、写要过几次，要过次数多的在前，能办了的不在列表里再列一遍；详情页有差什么、做到哪了、你说的每句原话；划掉后显示不要了、能放回去；能办了的点选项变成在办；还没有能办的不出现选项；过时的收在“办成的和不要的”里并写明原因；工具一时坏了的，回答下面写“在等：联网搜索恢复”，页里有“在等”一组写等到几点，点“不要了”就没了，没有在等的就没有这一组（真去办要连真实服务器，这里没测）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testAReplyThatOwesSomethingSaysWhatIsMissingAndAnOrdinaryReplyDoesNot",
         "HimawariUITests/ChatOptionsTests/testAReplyThatWaitsForAToolSaysWhichAndAnOrdinaryReplyDoesNot",
         "HimawariUITests/SettingsPagesTests/testWhatWaitsForAToolIsOnTheOwedPageUntilItIsDropped",
-        "HimawariUITests/SettingsPagesTests/testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesMoveToTheTop",
+        "HimawariUITests/SettingsPagesTests/testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesAreNoLongerAmongThem",
         "HimawariUITests/SettingsPagesTests/testDroppingAnOwedThingKeepsItWhereItCanBePutBack",
         "HimawariUITests/SettingsPagesTests/testAReadyThingOffersItsChoiceAndAMissingOneDoesNot",
-        "HimawariUITests/SettingsPagesTests/testTheTasksPageHasAnOwedRowOnlyWhenSomethingIsOwed"
+        "HimawariUITests/SettingsPagesTests/testWhatBecamePossibleIsAskedOnTheTasksPageAndWhatIsStillMissingIsNot"
       ]
     },
     {
@@ -1265,11 +1315,11 @@
       ]
     },
     {
-      "feature": "聊天顶上有“后台在办”小条时往上翻",
+      "feature": "后台在办时往上翻聊天：顶上只有形象（ADR 0434 决定 6）",
       "scenes": ["next-8-background-reading-back"],
-      "checks": "停在五个位置，小条左右两边 3 点内都没有字；小条旁边、Himawari 形象旁边照常看得到消息文字",
+      "checks": "停在五个位置，形象旁边、形象下面照常看得到消息文字，和形象同高的地方没有别的按钮",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari"
+        "HimawariUITests/ChatComposerTests/testNothingStandsAtTheTopButHimawariWhileWorkGoesOn"
       ]
     },
     {

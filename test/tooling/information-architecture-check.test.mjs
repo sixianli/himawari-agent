@@ -101,10 +101,8 @@ describe("the Himawari page information architecture check", () => {
       "skills",
       "files",
       "projects",
-      "tasks",
-      "doneActions",
-      "owed",
-      "timers",
+      "ahead",
+      "past",
       "mailbox",
       "phone",
     ];
@@ -121,12 +119,12 @@ describe("the Himawari page information architecture check", () => {
       .replace("    static let onTasksPage: [HerEntryGroup] = [.matters]\n", "")
       .replace("[.own, .kept, .more]", "[.own, .more]")
       .replace(
-        /case \.timers, \.tasks, \.doneActions, \.owed: \.matters[\s\S]*?case \.settings: \.more/u,
+        /case \.ahead, \.past: \.matters[\s\S]*?case \.settings: \.more/u,
         `case ${own.map((id) => `.${id}`).join(", ")}: .own\n        case .settings, .developer: .more`,
       )
       .replace("case .about, .developer: .about", "case .about: .about");
     expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual(
-      ["timers", "tasks", "doneActions", "owed"].map((id) =>
+      ["ahead", "past"].map((id) =>
         expect.stringMatching(
           new RegExp(`^IA_QUESTION_MISMATCH ${id}: it answers now, but own answers who`, "u"),
         ),
@@ -136,26 +134,26 @@ describe("the Himawari page information architecture check", () => {
 
   it("fails when an entry or a group does not say which question it answers", () => {
     const changed = table();
-    delete changed.entries.find((entry) => entry.id === "timers").question;
+    delete changed.entries.find((entry) => entry.id === "ahead").question;
     delete changed.groups.find((group) => group.id === "kept").question;
     expect(checkTable({ table: changed, code: entriesInCode(entrySource), pageSource })).toEqual([
       expect.stringMatching(/^IA_GROUP_QUESTION_MISSING kept\b/u),
-      expect.stringMatching(/^IA_ENTRY_QUESTION_MISSING timers\b/u),
+      expect.stringMatching(/^IA_ENTRY_QUESTION_MISSING ahead\b/u),
     ]);
   });
 
   it("fails when an entry is in two groups or a group is on two pages", () => {
     const changed = table();
-    changed.entries.push({ ...changed.entries.find((entry) => entry.id === "tasks") });
+    changed.entries.push({ ...changed.entries.find((entry) => entry.id === "past") });
     const source = entrySource
       .replace(
         "case .files, .projects, .mailbox, .phone: .kept",
-        "case .files, .projects, .mailbox, .phone: .kept\n        case .timers: .matters",
+        "case .files, .projects, .mailbox, .phone: .kept\n        case .ahead: .matters",
       )
       .replace("[.own, .kept, .more]", "[.own, .kept, .more, .matters]");
     expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual([
-      "IA_ENTRY_TWICE tasks: one entry belongs to one group",
-      "IA_ENTRY_TWICE timers: one entry belongs to one group",
+      "IA_ENTRY_TWICE past: one entry belongs to one group",
+      "IA_ENTRY_TWICE ahead: one entry belongs to one group",
       "IA_GROUP_TWICE matters: it is on two pages",
     ]);
   });
@@ -170,8 +168,22 @@ describe("the Himawari page information architecture check", () => {
     expect(errors).toEqual([expect.stringMatching(/^IA_HAND_WRITTEN_ROW .*Page\.mailbox/u)]);
   });
 
+  it("fails on the four rows that were only doors before ADR 0434", () => {
+    const rows = ["timers", "tasks", "doneActions", "owed"]
+      .map((id) => `NavigationLink(value: HerPage.Page.${id}) { }`)
+      .join("\n");
+    const errors = checkTable({
+      table: table(),
+      code: entriesInCode(entrySource),
+      pageSource,
+      tasksPageSource: rows,
+    });
+    expect(errors).toHaveLength(4);
+    for (const error of errors) expect(error).toMatch(/^IA_HAND_WRITTEN_ROW /u);
+  });
+
   it("lets the tasks page link only to entries that HerEntry puts on it", () => {
-    const row = "NavigationLink(value: HerPage.Page.owed) { }";
+    const row = "NavigationLink(value: HerPage.Page.past(.matters)) { }";
     const check = (source) =>
       checkTable({
         table: table(),
@@ -181,9 +193,9 @@ describe("the Himawari page information architecture check", () => {
       }).filter((error) => error.startsWith("IA_HAND_WRITTEN_ROW"));
     expect(check(entrySource)).toEqual([]);
     const moved = entrySource
-      .replace(".doneActions, .owed: .matters", ".doneActions: .matters")
-      .replace("case .files, ", "case .owed, .files, ");
-    expect(check(moved)).toEqual([expect.stringMatching(/Page\.owed/u)]);
+      .replace("case .ahead, .past: .matters", "case .ahead: .matters")
+      .replace("case .files, ", "case .past, .files, ");
+    expect(check(moved)).toEqual([expect.stringMatching(/Page\.past/u)]);
   });
 });
 
@@ -193,13 +205,22 @@ describe("where each entry is on the Mac", () => {
   it("fails on the first Mac sidebar, which had no files, tasks or done actions and said nothing about it", () => {
     const first = macSource
       .replace("        case .files: .files\n", "")
-      .replace("        case .tasks: .tasks\n", "")
-      .replace("        case .doneActions: .doneActions\n", "");
+      .replace("        case .tasks: .past\n", "")
+      .replace("        case .doneActions: .past\n", "");
     expect(checkMacPlaces({ table: table(), mac: macPlaces(first) })).toEqual(
-      ["tasks", "doneActions", "files"].map((id) =>
+      ["past", "files"].map((id) =>
         expect.stringMatching(new RegExp(`^IA_MAC_SIDEBAR_MISMATCH ${id}\\b`, "u")),
       ),
     );
+  });
+
+  it("fails when one of the two sidebar rows of an entry disappears", () => {
+    const lost = macSource.replace("        case .owed: .ahead\n", "");
+    expect(checkMacPlaces({ table: table(), mac: macPlaces(lost) })).toEqual([
+      expect.stringMatching(
+        /^IA_MAC_SIDEBAR_MISMATCH ahead: .* as timers, the table says timers, owed/u,
+      ),
+    ]);
   });
 
   it("fails when a new entry says nothing about the Mac or is left out without a reason", () => {

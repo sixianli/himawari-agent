@@ -418,7 +418,7 @@ export interface ProductionHttpCompositionOptions {
     | "routeSwitchedAt"
     | "revisionOf"
     | "toolContents"
-    | "withdrawnItem"
+    | "isWithdrawn"
   >;
   readonly openingLine?: Pick<OpeningLine, "readAloud">;
   readonly appFieldTitles?: AppFieldTitles;

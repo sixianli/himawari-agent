@@ -128,6 +128,14 @@ public struct OwedGroup: Sendable, Equatable, Identifiable {
 }
 
 public enum OwedList {
+    public static func answerable(_ items: [OwedThing]) -> [OwedThing] {
+        ready(items).filter { $0.question?.item != nil }
+    }
+
+    public static func unanswerable(_ items: [OwedThing]) -> [OwedThing] {
+        ready(items).filter { $0.question?.item == nil }
+    }
+
     public static func ready(_ items: [OwedThing]) -> [OwedThing] {
         items.filter { $0.status == .asked }.sorted { $0.updatedAt > $1.updatedAt }
     }

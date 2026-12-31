@@ -1689,6 +1689,7 @@ export class ProductionMemoryControl {
         const created = await writer.create({
           key: `owner:${command.idempotencyKey}`,
           createdBy: "owner",
+          title: null,
           contentRef: command.payload.contentRef,
           due: command.payload.due,
           repeat: command.payload.repeat,

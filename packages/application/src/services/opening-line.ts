@@ -61,7 +61,7 @@ export class OpeningLine {
 
   withdraw(input: Withdrawal): void {
     const round = this.#round(input.runId);
-    round.hidden = false;
+    if (round.first?.timestamp === input.timestamp) round.hidden = false;
     this.#feed.withdraw(input);
   }
 
@@ -105,7 +105,7 @@ export class OpeningLine {
   #giveBack(round: Round): void {
     if (!round.hidden || !round.first) return;
     round.hidden = false;
-    this.#feed.giveBack(round.first.runId);
+    this.#feed.giveBack(round.first);
     this.#feed.opening({ ...round.first, words: null });
     this.#feed.assistantText(round.first);
   }

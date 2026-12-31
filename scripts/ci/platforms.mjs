@@ -4,6 +4,10 @@ const BUILD_PLATFORM_KEYS = Object.freeze({
   "linux-arm64": "linux-arm64",
 });
 
+const MAC_RUNNER = /^(?:macos|xcode)-/u;
+
+export const isMacRunner = (label) => MAC_RUNNER.test(label);
+
 export const hostOs = () => process.platform;
 
 export const hostArch = () => process.arch;
@@ -27,5 +31,3 @@ export function buildPlatformKey(os = hostOs(), arch = hostArch()) {
     throw new Error(`CI_PLATFORM_UNSUPPORTED: ${platform}`);
   return BUILD_PLATFORM_KEYS[platform];
 }
-
-export const isMacRunner = (label) => /^(?:macos|xcode)-/u.test(label);

@@ -183,8 +183,8 @@ export class RunAccount {
     string,
     { name: string; arguments: unknown; reply: number; outcome?: RunStep["outcome"] | "held" }
   >();
-  #opening: { readonly key: string; readonly words: SaidWords } | undefined;
-  #withdrawn = false;
+  readonly #beforeSteps = new Map<string, SaidWords>();
+  readonly #withdrawn = new Set<string>();
   readonly #results = new Map<string, string>();
   #reply = 0;
   #untold = false;
@@ -204,12 +204,12 @@ export class RunAccount {
     return this.#untold;
   }
 
-  get opening(): SaidWords | undefined {
-    return this.#opening?.words;
+  get saidBeforeSteps(): readonly SaidWords[] {
+    return [...this.#beforeSteps.values()];
   }
 
-  withdrawOpening(): void {
-    this.#withdrawn = true;
+  withdraw(words: SaidWords): void {
+    for (const [key, said] of this.#beforeSteps) if (said === words) this.#withdrawn.add(key);
   }
 
   get answered(): readonly SaidWords[] {
@@ -257,7 +257,7 @@ export class RunAccount {
     const kept = [...this.#replies.entries()].filter(
       ([key, reply]) => reply.text && keep(reply, key),
     );
-    const lasting = this.#withdrawn ? kept.filter(([key]) => key !== this.#opening?.key) : kept;
+    const lasting = kept.filter(([key]) => !this.#withdrawn.has(key));
     return (lasting.length > 0 ? lasting : kept).map(([, { timestamp, text }]) => ({
       timestamp,
       text,
@@ -273,8 +273,7 @@ export class RunAccount {
     const text = saidInMessage(content);
     if (!finished && !text) return;
     this.#replies.set(key, { timestamp, text, passedOn: passedOnInMessage(content), finished });
-    if (this.#reply === 0 && this.#calls.size === 0 && finished && text && startsWork(content))
-      this.#opening = { key, words: { timestamp, text } };
+    if (finished && text && startsWork(content)) this.#beforeSteps.set(key, { timestamp, text });
     this.#reply += 1;
     if (!finished) return;
     if (text || content.some(isMainThreadTellCall)) {
