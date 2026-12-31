@@ -11,10 +11,10 @@ import {
   githubExpression,
   hostedRunnerLabels,
   linuxRunnerLabel,
+  olderMacJobs,
+  olderMacRunnerLabel,
   membersForEvent,
   parseArguments,
-  pictureWordsRunnerLabel,
-  pictureWordsWorkflow,
   readJson,
   repositoryRoot,
   safeRelativePath,
@@ -516,11 +516,10 @@ export function matrixIncludeEntries(include) {
 export function validateHostedRunners(workflows) {
   for (const [file, text] of Object.entries(workflows)) {
     const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
-    const allowed =
-      file === pictureWordsWorkflow
-        ? [...hostedRunnerLabels, pictureWordsRunnerLabel]
-        : hostedRunnerLabels;
     for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+      const allowed = olderMacJobs[file]?.includes(id)
+        ? [...hostedRunnerLabels, olderMacRunnerLabel]
+        : hostedRunnerLabels;
       if (job.uses) {
         assert(job["runs-on"] === undefined, `HOSTED_RUNNER_REQUIRED ${file}/${id}`);
         continue;

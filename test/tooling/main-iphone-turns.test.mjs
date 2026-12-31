@@ -10,7 +10,7 @@ import {
   hostedRunnerLabels,
   isMacRunner,
   macRunnerLabel,
-  pictureWordsRunnerLabel,
+  olderMacRunnerLabel,
   repositoryRoot,
 } from "../../scripts/ci/contracts.mjs";
 import { macQueue } from "../../scripts/ci/mac-queue.mjs";
@@ -438,9 +438,9 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
   });
 
   it("仓库里准用的每种机器都分得清是 Mac 还是 Linux", () => {
-    expect([...hostedRunnerLabels, pictureWordsRunnerLabel].filter(isMacRunner)).toEqual([
+    expect([...hostedRunnerLabels, olderMacRunnerLabel].filter(isMacRunner)).toEqual([
       macRunnerLabel,
-      pictureWordsRunnerLabel,
+      olderMacRunnerLabel,
     ]);
   });
 
