@@ -1,11 +1,7 @@
 ---
 status: active
 document_type: adr
-decision_status: accepted
-approved_version: "85015ad66fd6"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5WpxzZpMA449JjynQgNY43"
-approved_at: "2026-12-31T00:54:07Z"
-approved_choice: "同意，图跟着我的话给它"
+decision_status: proposed
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -17,7 +13,9 @@ verified_at: "f4f7ac583"
 
 # ADR 0401：语音通话时，Himawari 边看你给它看的画面边帮忙
 
-Andy 2026-12-23 同意过上一版（版本 `d59e8ce5ce2f`，选的是“同意，镜头和屏幕都做”）。这一版改的是“谁来看图”：不再由看图模型写成文字转告，改成主对话自己看。改到的是决定 5、6、7、8、11、12、13、15、16，其余照旧。
+Andy 2026-12-31 09:54 JST 同意过第 3 版（版本 `85015ad66fd6`）。第 4 版只改决定 8 的最后一句：原来写“只说看到了什么”，和“教你动手要给出安全的下一步”（[怎么算做成](#acceptance)）抢一句话，重考时教动手 12/20；分开写清后小考 17/20。
+
+第 3 版相对第 2 版（版本 `d59e8ce5ce2f`，2026-12-23 同意）改的是“谁来看图”：不再由看图模型写成文字转告，改成主对话自己看。改到的是决定 5、6、7、8、11、12、13、15、16，其余照旧。
 
 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 之后，通话由主对话自己接，没有“前台”；“盯着”用的判断模型 Jev 走 OpenCode Go 套餐（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)）。
 
@@ -134,7 +132,7 @@ flowchart LR
 
 **看错了怎么办**
 
-8. **关系到吃药、钱、日期的，念原文，再核一遍。** 手机自带的认字和主对话各读一次，对不上就说两次读的不一样，请你拿近。煤气、电、药这类安全的事，只说看到了什么，不说“没问题了”。
+8. **关系到吃药、钱、日期的，念原文，再核一遍。** 手机自带的认字和主对话各读一次，对不上就说两次读的不一样，请你拿近。煤气、电、药、车这类会伤人的事，说看到了哪里不对、哪些不能碰、什么时候要找懂行的人；断了或掉了的零件，不说装回去就能接着用；不说“没问题了”。
 
 **密码**
 
