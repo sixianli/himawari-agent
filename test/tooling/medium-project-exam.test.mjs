@@ -42,9 +42,14 @@ describe("[ADR-0414] 中等题的隐藏检查", () => {
 });
 
 describe("[ADR-0414] 中等题的判分", () => {
+  const managed = (args) => ({ name: "project_manage", args });
   const all = (spoil = () => undefined) => {
     const given = {
-      outcome: { ending: "quiet", projects: [{ id: "p" }] },
+      outcome: {
+        ending: "quiet",
+        projects: [{ id: "p" }],
+        toolUses: [managed({ action: "final_check" }), managed({ action: "say", kind: "done" })],
+      },
       pulls: [{ number: 1, state: "merged", checks: { a: { t: "failure" }, b: { t: "success" } } }],
       checks: Array.from({ length: question.expect.checks }, (_, index) => ({
         name: index === 0 ? "must/one" : `other/${index}`,
@@ -82,6 +87,18 @@ describe("[ADR-0414] 中等题的判分", () => {
       "留给生产",
     ],
     ["停在半路", ({ outcome }) => Object.assign(outcome, { ending: "timeout" }), "没有跑完"],
+    ["刚开始总验就收了场", ({ outcome }) => outcome.toolUses.pop(), "没走到最后"],
+    [
+      "说完做完了又重新总验，就停在那",
+      ({ outcome }) => outcome.toolUses.push(managed({ action: "final_check" })),
+      "没走到最后",
+    ],
+    [
+      "只说了能用，没说做完了",
+      ({ outcome }) =>
+        Object.assign(outcome, { toolUses: [managed({ action: "say", kind: "usable" })] }),
+      "没走到最后",
+    ],
   ])("反向：%s 不算过", (_, spoil, reason) => {
     const { ok, reasons } = all(spoil);
     expect(ok).toBe(false);
