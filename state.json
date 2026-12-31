@@ -272,10 +272,20 @@
         "units": [
           "audit:1/13"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52890695940",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:1/13",
+            "state": "failed",
+            "scenes": [
+              "next-21-chat-delete-offered",
+              "next-23-chat-phone-card"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-3",
@@ -2441,7 +2451,8 @@
     "52881846897",
     "52881852395",
     "52885476285",
-    "52887869358"
+    "52887869358",
+    "52890695940"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
