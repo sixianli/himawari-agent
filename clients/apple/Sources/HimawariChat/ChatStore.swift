@@ -29,6 +29,9 @@ public final class ChatStore {
     public internal(set) var threads: [ThreadSummary] = []
     public let texts = ObservedByKey<String>()
     public let details = ObservedByKey<ThreadDetail>()
+    let outlines = ObservedByKey<ChatOutline>()
+    private let ongoingOutlines = ObservedByKey<OngoingOutline>()
+    private let motions = ObservedByKey<String>()
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
@@ -50,7 +53,9 @@ public final class ChatStore {
     public internal(set) var written: [String: WrittenText] = [:]
     public private(set) var loadingThreads = false
     public let executions = ObservedByKey<[ExecutionRecord]>()
-    public internal(set) var backgroundWork: BackgroundWork?
+    public internal(set) var backgroundWork: BackgroundWork? {
+        didSet { for threadId in outlines.all.keys { outlineOngoing(in: threadId) } }
+    }
     var stepResults: [String: [String: StepResult]] = [:]
     var writingSteps: [String: Set<String>] = [:]
     public internal(set) var taskTrees: [String: TaskTree] = [:]
@@ -148,6 +153,8 @@ public final class ChatStore {
         let snapshot = cache.load()
         threads = snapshot.threads
         texts.replace(with: snapshot.texts)
+        details.changed = { [weak self] threadId in self?.outline(threadId) }
+        executions.changed = { [weak self] runId in self?.stepped(runId) }
         details.replace(with: snapshot.details)
         streaming.changed = { [weak self] threadId in self?.syncStreamingRuns(in: threadId) }
         notice = OfflineNotice { [weak self] shown in self?.offlineShown = shown }
@@ -282,18 +289,40 @@ public final class ChatStore {
     }
 
     public func messages(in threadId: String) -> [ThreadMessage] {
-        details[threadId]?.messages ?? []
+        outlines[threadId]?.messages ?? []
+    }
+
+    private func outline(_ threadId: String) {
+        let outline = details[threadId].map(ChatOutline.init)
+        if outlines[threadId] != outline { outlines[threadId] = outline }
+        outlineOngoing(in: threadId)
+        noteMotion(in: threadId)
+    }
+
+    private func outlineOngoing(in threadId: String) {
+        let outline = details[threadId].map { _ in OngoingOutline(ongoing(in: threadId)) }
+        if ongoingOutlines[threadId] != outline { ongoingOutlines[threadId] = outline }
+    }
+
+    private func stepped(_ runId: String) {
+        for (threadId, outline) in outlines.all where outline.newestRun?.runId == runId { noteMotion(in: threadId) }
+    }
+
+    private func noteMotion(in threadId: String) {
+        let taken = outlines[threadId]?.newestRun.map { steps(ofRun: $0.runId) } ?? []
+        let motion = (taken.last(where: \.isUnderWay) ?? taken.last)?.motion
+        if motions[threadId] != motion { motions[threadId] = motion }
     }
 
     func transcriptIndex(in threadId: String) -> TranscriptIndex {
-        guard let detail = details[threadId] else { return .empty }
+        guard let outline = outlines[threadId] else { return .empty }
         let writing = streamingVisibleRuns[threadId] ?? []
         let held = indexes[threadId]
-        if let held, held.checkedAt == details.changes(of: threadId), held.index.writing == writing { return held.index }
+        if let held, held.checkedAt == outlines.changes(of: threadId), held.index.writing == writing { return held.index }
         indexChecks += 1
-        let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs, writing: writing) ? $0 : nil }
-            ?? TranscriptIndex(messages: detail.messages, runs: detail.runs, writing: writing)
-        indexes[threadId] = (index, details.changes(of: threadId))
+        let index = held.map(\.index).flatMap { $0.covers(messages: outline.messages, runs: outline.runs, writing: writing) ? $0 : nil }
+            ?? TranscriptIndex(messages: outline.messages, runs: outline.runs, writing: writing)
+        indexes[threadId] = (index, outlines.changes(of: threadId))
         return index
     }
 
@@ -357,7 +386,7 @@ public final class ChatStore {
     }
 
     func streamingRows(in threadId: String) -> [String] {
-        (streamingVisibleRuns[threadId] ?? []).filter { run($0, in: threadId) != nil }
+        (streamingVisibleRuns[threadId] ?? []).filter { transcriptIndex(in: threadId).position(ofRun: $0) != nil }
     }
 
     public func showsStreaming(in threadId: String) -> Bool {
@@ -369,7 +398,20 @@ public final class ChatStore {
     }
 
     public func isBusy(in threadId: String) -> Bool {
-        workingRun(in: threadId) != nil
+        workingRunId(in: threadId) != nil
+    }
+
+    func workingRunId(in threadId: String) -> String? {
+        outlines[threadId]?.workingRun?.runId
+    }
+
+    func canStop(in threadId: String) -> Bool {
+        outlines[threadId]?.runs.stoppable != nil
+    }
+
+    func status(ofRun runId: String, in threadId: String) -> String? {
+        guard let position = transcriptIndex(in: threadId).position(ofRun: runId) else { return nil }
+        return outlines[threadId]?.runs[position].status
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -631,8 +673,12 @@ public final class ChatStore {
         OngoingWork(work: backgroundWork, chat: details[threadId]?.runs ?? [], threadId: threadId)
     }
 
+    func ongoingOutline(in threadId: String) -> OngoingOutline {
+        ongoingOutlines[threadId] ?? OngoingOutline(ongoing(in: threadId))
+    }
+
     func roundsUnderWay(in threadId: String) -> [String: Date] {
-        Dictionary(ongoing(in: threadId).underWay.flatMap(\.rounds).map { ($0.id, $0.progress.receivedAt) }, uniquingKeysWith: { first, _ in first })
+        ongoingOutline(in: threadId).underWay
     }
 
     func waited(forRoundsDoneSince before: [String: Date], in threadId: String, now: Date) -> TimeInterval? {
@@ -648,6 +694,7 @@ public final class ChatStore {
     }
 
     func answers(ofRounds runIds: [String], in threadId: String) -> [FinishedAnswer] {
+        guard !runIds.isEmpty else { return [] }
         let index = transcriptIndex(in: threadId)
         return runIds.compactMap { runId in
             guard let progress = run(runId, in: threadId)?.progress, progress.line == .done, let question = progress.forMessageId,
@@ -661,18 +708,16 @@ public final class ChatStore {
         backgroundWork?.allSubthreads.contains { $0.status == .open && $0.forMessageId == messageId } ?? false
     }
 
-    private func newestRun(in threadId: String) -> ThreadRunSummary? {
-        details[threadId]?.runs.last { !$0.inBackground }
+    public func newestLine(in threadId: String) -> ProcessLine? {
+        details[threadId]?.runs.last { !$0.inBackground }?.progress?.line
     }
 
-    public func newestLine(in threadId: String) -> ProcessLine? {
-        newestRun(in: threadId)?.progress?.line
+    func newestState(in threadId: String) -> ProcessLine? {
+        outlines[threadId]?.newestRun?.progress?.line
     }
 
     func newestMotion(in threadId: String) -> String? {
-        guard let run = newestRun(in: threadId) else { return nil }
-        let steps = steps(ofRun: run.runId)
-        return (steps.last(where: \.isUnderWay) ?? steps.last)?.motion
+        motions[threadId]
     }
 
     func steps(ofRun runId: String) -> [ProcessStep] {

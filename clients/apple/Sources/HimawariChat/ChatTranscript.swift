@@ -42,6 +42,18 @@ struct ChatTranscript: View, Equatable {
 
     var body: some View {
         HoldsWhileCoveringScrolls { transcript }
+            .environment(\.processOffline, store.offlineShown)
+            .environment(\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
+            .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
+            .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
+            .environment(\.chatOpenSentFile, { [store] attachment in try await store.openSent(attachment) })
+            .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { ChatView.describe($0) } })
+            .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
+            .environment(\.openURL, OpenURLAction { doors.openLink($0) })
+            .environment(\.openBrowserLive, doors.openBrowser)
+            #if os(iOS)
+            .environment(\.liftBoard, doors.lift)
+            #endif
     }
 
     private var transcript: some View {
@@ -63,18 +75,6 @@ struct ChatTranscript: View, Equatable {
             actions: actions,
             showMore: page.hidesOlder ? { state.showMore(than: window) } : nil
         )
-        .environment(\.processOffline, store.offlineShown)
-        .environment(\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
-        .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
-        .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
-        .environment(\.chatOpenSentFile, { [store] attachment in try await store.openSent(attachment) })
-        .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { ChatView.describe($0) } })
-        .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
-        .environment(\.openURL, OpenURLAction { doors.openLink($0) })
-        .environment(\.openBrowserLive, doors.openBrowser)
-        #if os(iOS)
-        .environment(\.liftBoard, doors.lift)
-        #endif
         .onChange(of: store.revealRequest) { _, request in
             if let request { reveal(request) }
         }
