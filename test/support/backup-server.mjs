@@ -47,20 +47,21 @@ export function realRestic() {
   return program;
 }
 
-export function realRclone() {
-  const { version, url, sha256 } = pins.rclone;
-  const folder = path.join(os.tmpdir(), `himawari-real-rclone-${version}`);
-  const program = path.join(folder, "rclone");
+const debian = () => execFileSync("dpkg", ["--print-architecture"], { encoding: "utf8" }).trim();
+
+function pinned(name, arch, unpack) {
+  const { version, url, sha256 } = pins[name];
+  const folder = path.join(os.tmpdir(), `himawari-real-${name}-${version}`);
+  const program = path.join(folder, name);
   if (existsSync(program)) return program;
-  const arch = execFileSync("dpkg", ["--print-architecture"], { encoding: "utf8" }).trim();
-  const download = mkdtempSync(path.join(os.tmpdir(), "rclone-download-"));
+  const download = mkdtempSync(path.join(os.tmpdir(), `${name}-download-`));
   directories.push(download);
   const address = url.replaceAll("{version}", version).replaceAll("{arch}", arch);
   const fetched = spawnSync(
     "sh",
     [
       "-c",
-      'curl -fsSL --max-time 200 -o rclone.zip "$1" && echo "$2  rclone.zip" | sha256sum -c --quiet - && mkdir unpacked && unzip -q -j rclone.zip "*/rclone" -d unpacked',
+      `curl -fsSL --max-time 200 -o archive "$1" && echo "$2  archive" | sha256sum -c --quiet - && mkdir unpacked && ${unpack}`,
       "sh",
       address,
       sha256[arch],
@@ -68,9 +69,18 @@ export function realRclone() {
     { cwd: download, encoding: "utf8" },
   );
   expect(fetched.status, fetched.stderr).toBe(0);
-  renameSync(path.join(download, "unpacked"), folder);
+  try {
+    renameSync(path.join(download, "unpacked"), folder);
+  } catch (error) {
+    if (!existsSync(program)) throw error;
+  }
   return program;
 }
+
+export const realRclone = () =>
+  pinned("rclone", debian(), 'unzip -q -j archive "*/rclone" -d unpacked');
+export const realLitestream = () =>
+  pinned("litestream", debian(), "install -m 0755 archive unpacked/litestream");
 
 export function buildSqliteRsync() {
   const built = spawnSync(

@@ -52,7 +52,7 @@
     "scripts/magpie/gateway-lock.json": 4,
     "scripts/magpie/gateway.mjs": 3,
     "scripts/operations/backup/install-backup.sh": 2,
-    "scripts/operations/backup/pins.json": 1
+    "scripts/operations/backup/pins.json": 2
   },
   "fixed-hostname": {
     "scripts/delivery-mode/release-package/capture-build-source-inputs.template.mjs": 1
