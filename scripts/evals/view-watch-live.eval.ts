@@ -69,6 +69,8 @@ const JUDGE_COST = JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as
 const budget = createEvalBudget({ capUsd: CAP_USD, price: JUDGE_COST });
 const tested = judgeUnderTest(["viewWatch"], () => budget);
 
+const confirmErrors: string[] = [];
+
 async function mainModel(): Promise<PiPictureGlance> {
   const offered = (getBuiltinModels("opencode-go") as readonly Model<Api>[]).find(
     ({ id }) => id === CONFIRM_MODEL,
@@ -115,13 +117,19 @@ async function mainModel(): Promise<PiPictureGlance> {
     prompt: VIEW_WATCH_CONFIRM.text,
     maxOutputTokens: CONFIRM_TOKENS,
     timeoutMs: CONFIRM_TIMEOUT_MS,
-    fetch: (input, init) =>
-      budgetedFetch(
+    fetch: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("x-opencode-session", "himawari-view-watch-eval");
+      const response = await budgetedFetch(
         budget,
         String(input).replace(STAND_IN, offered.baseUrl),
-        { ...init, body: String(init?.body) },
+        { ...init, headers, body: String(init?.body) },
         { price, maxOutputTokens: CONFIRM_TOKENS },
-      ),
+      );
+      if (!response.ok)
+        confirmErrors.push(`${response.status} ${(await response.clone().text()).slice(0, 300)}`);
+      return response;
+    },
   });
 }
 
@@ -182,7 +190,6 @@ describe("view watch live eval", () => {
     const summary = summarize(outcomes);
     const looksAgain = await mainModel();
     const calls = [];
-    const confirmErrors: string[] = [];
     for (const [index, item] of chosen.entries()) {
       const confirm = async (second: number) => {
         const askedAt = performance.now();
