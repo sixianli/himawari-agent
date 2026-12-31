@@ -3071,7 +3071,8 @@
     "53029083730",
     "53029793856",
     "53034936096",
-    "53032304606"
+    "53032304606",
+    "53036844596"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -5556,8 +5557,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
           "ui:HimawariUITests/ShareToHimawariTests/testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords"
         ],
-        "state": "running",
-        "run": "53036844596",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
