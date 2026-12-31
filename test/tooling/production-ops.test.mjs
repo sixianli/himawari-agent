@@ -1807,7 +1807,15 @@ add.run("web_fetch", null, process.argv[2]);`,
     fill(path.join(deployBase, "production/two-change-packet-01/materials/big"), 2048);
     fill(path.join(stateRoot, "workspace/thread-1/secret-dinner/big"), 2048);
     fill(path.join(computers, "computers/secret-owner/big"), 2048);
-    const computersConfig = path.join(directory, "computers.json");
+    for (const day of ["20261220", "20261221"])
+      fill(path.join(stateRoot, `c46ff048e286d-${day}-evidence/copy`), 1024);
+    fill(path.join(stateRoot, "state/data/chat-uploads/secret-photo"), 1024);
+    const browser = path.join(computers, "computers/one-browser");
+    fill(path.join(browser, "disk.img"), 4);
+    fill(path.join(browser, "home/secret-report"), 1024);
+    fill(path.join(browser, "home/.himawari/browser/profile/Default/Cache/secret-page"), 1024);
+    const computersConfig = path.join(directory, "etc/himawari-computers/config.json");
+    mkdirSync(path.dirname(computersConfig), { recursive: true });
     writeFileSync(computersConfig, JSON.stringify({ stateDirectory: computers }));
     const docker = path.join(directory, "docker");
     writeFileSync(
@@ -1828,7 +1836,16 @@ add.run("web_fetch", null, process.argv[2]);`,
     expect(child.stdout).toMatch(/OPS_DISK_USE mb=5 folders=2 \S+\/deploy\/production\n/);
     expect(child.stdout).toContain("OPS_DISK_USE_PACKETS mb=5 packets=2 materials");
     expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/workspace\/thread-1\n/);
-    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/computers\/computers\n/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=\d folders=2 \S+\/computers\/computers\n/);
+    expect(child.stdout).toMatch(
+      /OPS_DATA_FOLDER kb=20\d\d count=2 \S+\/himawari\/\*-\*-evidence\n/,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DATA_FOLDER kb=10\d\d count=1 \S+\/state\/data\/chat-uploads\n/,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DATA_FOLDER kb=10\d\d count=1 browser-profile\/Default\/Cache\n/,
+    );
     expect(child.stdout).not.toContain("secret");
     expect(child.stdout).toContain("OPS_DISK_USE_DOCKER type=Images total=4 active=2 size=9GB");
     expect(child.stdout).toContain("OPS_DISK_USE_IMAGE himawari/project:abc id=1 size=4GB");
