@@ -3,7 +3,19 @@
   "audit": null,
   "audited": {},
   "version": 1,
-  "rounds": [],
+  "rounds": [
+    {
+      "sha": "f256df8fe3b933c0ee39559256a809fd024eec53",
+      "base": null,
+      "state": "undecided",
+      "at": "2026-12-31T06:49:52.324Z",
+      "startedAt": "2026-12-31T05:29:58.587Z",
+      "units": 30,
+      "red": [],
+      "flaky": [],
+      "unrun": 30
+    }
+  ],
   "seconds": {},
   "broken": [],
   "flaky": [],
@@ -16,7 +28,7 @@
   ],
   "current": {
     "base": null,
-    "head": "f256df8fe3b933c0ee39559256a809fd024eec53",
+    "head": "9728372d406a4b238b0db552bef15e9446702289",
     "units": [
       "ui:HimawariUITests/ApprovalsTests/testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway",
       "ui:HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
@@ -50,16 +62,12 @@
       "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver"
     ],
     "known": [],
-    "id": "52907830940",
+    "id": "52918472888",
     "nightly": false,
-    "at": "2026-12-31T05:29:58.587Z",
+    "at": "2026-12-31T06:49:52.324Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "52911248069",
-      "52913802778",
-      "52917334402"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -67,15 +75,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52911248069",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -94,71 +97,10 @@
           "ui:HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn",
           "ui:HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt"
         ],
-        "state": "done",
-        "run": "52913802778",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
-            "state": "failed",
-            "seconds": 61.939
-          },
-          {
-            "unit": "ui:HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
-            "state": "failed",
-            "seconds": 31.446
-          },
-          {
-            "unit": "ui:HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens",
-            "state": "passed",
-            "seconds": 24.198
-          },
-          {
-            "unit": "ui:HimawariUITests/ChatComposerTests/testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar",
-            "state": "passed",
-            "seconds": 22.215
-          },
-          {
-            "unit": "ui:HimawariUITests/ChatComposerTests/testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage",
-            "state": "passed",
-            "seconds": 19.626
-          },
-          {
-            "unit": "ui:HimawariUITests/ChatOptionsTests/testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs",
-            "state": "passed",
-            "seconds": 64.59
-          },
-          {
-            "unit": "ui:HimawariUITests/ChatPasswordTests/testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard",
-            "state": "passed",
-            "seconds": 48.177
-          },
-          {
-            "unit": "ui:HimawariUITests/ChatPasswordTests/testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway",
-            "state": "passed",
-            "seconds": 30.858
-          },
-          {
-            "unit": "ui:HimawariUITests/PhoneAppTests/testTheCardBeforeUsingThePhoneSaysHowLongAndOffersThreeAnswers",
-            "state": "passed",
-            "seconds": 14.255
-          },
-          {
-            "unit": "ui:HimawariUITests/PhoneCallTests/testChangingTheCardShowsTheNewTermsAndALaterCallDoesNotOpen",
-            "state": "failed",
-            "seconds": 32.898
-          },
-          {
-            "unit": "ui:HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn",
-            "state": "passed",
-            "seconds": 14.42
-          },
-          {
-            "unit": "ui:HimawariUITests/VoiceCallTests/testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt",
-            "state": "passed",
-            "seconds": 16.197
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-2",
@@ -178,7 +120,7 @@
         ],
         "state": "waiting",
         "run": null,
-        "failures": 1,
+        "failures": 0,
         "results": null
       },
       {
