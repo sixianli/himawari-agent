@@ -1,0 +1,59 @@
+name: Real iPhone build
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - .github/workflows/real-iphone-build.yml
+      - clients/apple/Sources/HimawariCore/PhoneApps/**
+      - clients/apple/Sources/HimawariCore/SecureEnclaveKeys.swift
+      - clients/apple/Sources/HimawariListen/PhoneCallAudio.swift
+      - clients/apple/Sources/HimawariListen/VoiceCallSound.swift
+      - clients/apple/Sources/HimawariShell/PhoneAppsHere.swift
+      - clients/apple/Sources/HimawariShell/PhoneErrandHost.swift
+      - clients/apple/Sources/HimawariShell/ScreenRecorder.swift
+      - clients/apple/scripts/iphone-release-build.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: real-iphone-build-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  build:
+    name: real-iphone/build
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
+      - name: 关掉 Spotlight 索引，编译期间它会抢 CPU（事故 I-261130-ltnr）
+        run: clients/apple/scripts/spotlight-off.sh
+      - name: 照出包那样为真 iPhone 编正式版：录屏这类代码模拟器里没有，别的检查都编不到（事故 I-112 第 16 次）
+        timeout-minutes: 20
+        run: clients/apple/scripts/iphone-release-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"

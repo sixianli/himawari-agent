@@ -1,7 +1,7 @@
 name: Capacity retry
 on:
   workflow_run:
-    workflows: [Apple, Apple screens, Mac release, Picture words, Send bench, TestFlight, TestFlight trial, Voice front phone words]
+    workflows: [Apple, Apple screens, Mac release, Picture words, Real iPhone build, Send bench, TestFlight, TestFlight trial, Voice front phone words]
     types: [completed]
   schedule:
     - cron: "*/20 * * * *"

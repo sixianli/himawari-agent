@@ -457,10 +457,8 @@ public final class AppModel {
     }
 
     private func lookingInApps(api: DeviceAPI, store: FileLocalStore) -> DeviceActionHandler? {
-        #if os(iOS) && canImport(ScreenCaptureKit)
-        guard #available(iOS 27.0, *) else { return nil }
-        let host = PhoneErrandHost(server: api, store: store) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
-        return PhoneAppActions(errands: host)
+        #if os(iOS)
+        return PhoneAppsHere.handler(server: api, store: store) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
         #else
         return nil
         #endif

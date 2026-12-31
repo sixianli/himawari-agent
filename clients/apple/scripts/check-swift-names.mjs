@@ -347,18 +347,30 @@ function describe(files) {
     for (const { kind, name, heading, start, open, end } of bodies) {
       const body = code.slice(open + 1, end);
       const shallow = bodyAtDepthOne(body);
+      const lineBefore = (text, index) => text.slice(text.lastIndexOf("\n", index) + 1, index);
+      const extendsForAll =
+        kind === "extension" && SHOWN_TO_OTHER_MODULES.test(lineBefore(code, start));
       const inits = [];
+      const shownInits = new Set();
       for (const init of shallow.matchAll(/(?<![\w.])init[?!]?\s*(?:<[^>(]*>)?\s*\(/gu)) {
         const opening = init.index + init[0].length - 1;
-        inits.push(parameters(body.slice(opening + 1, matching(body, opening))));
+        const written = parameters(body.slice(opening + 1, matching(body, opening)));
+        inits.push(written);
+        if (extendsForAll || SHOWN_TO_OTHER_MODULES.test(lineBefore(shallow, init.index)))
+          shownInits.add(written);
       }
       if (kind === "struct" && inits.length === 0) inits.push(memberwise(shallow));
-      if (kind === "class" || kind === "actor") inits.push([]);
+      const conformances = heading.replace(/<[^>]*>/gu, "").split(/\bwhere\b/u)[0];
+      const parents = conformances.match(/[A-Z]\w*/gu) ?? [];
+      if (kind === "class" || kind === "actor") {
+        const givenBySwift = [];
+        inits.push(givenBySwift);
+        if (kind === "class" && parents.length > 0) shownInits.add(givenBySwift);
+      }
       const members = new Set();
       for (const [, member] of shallow.matchAll(STATIC_MEMBER)) members.add(member);
       for (const [, nested] of shallow.matchAll(NESTED_TYPE)) members.add(nested);
       for (const member of enumCases(shallow)) members.add(member);
-      const conformances = heading.replace(/<[^>]*>/gu, "").split(/\bwhere\b/u)[0];
       const parts = types.get(name) ?? [];
       types.set(name, parts);
       parts.push({
@@ -367,15 +379,12 @@ function describe(files) {
         nested: depthAt(code, start) > 0,
         owner: bodies.findLast((outer) => outer.open < start && end < outer.end)?.name,
         inits,
+        hiddenInits: new Set(inits.filter((init) => !shownInits.has(init))),
         members,
-        hidden:
-          kind === "extension" &&
-          SHOWN_TO_OTHER_MODULES.test(code.slice(code.lastIndexOf("\n", start) + 1, start))
-            ? new Set()
-            : hiddenFromOtherModules(shallow),
+        hidden: extendsForAll ? new Set() : hiddenFromOtherModules(shallow),
         payloads: kind === "enum" ? casePayloads(body, shallow) : new Map(),
         names: namesDeclaredIn(shallow),
-        parents: conformances.match(/[A-Z]\w*/gu) ?? [],
+        parents,
       });
     }
   }
@@ -403,6 +412,11 @@ function resolve(types, name, file) {
     membersOfNamesakes: new Set(namesakes.flatMap(({ members }) => [...members])),
     kinds: new Set(declared.map(({ kind }) => kind)),
     inits: all.flatMap(({ inits }) => inits),
+    hiddenInits: new Map(
+      all.flatMap(({ file, hiddenInits }) =>
+        [...hiddenInits].map((init) => [init, moduleOf(file)]),
+      ),
+    ),
     members: new Set(all.flatMap(({ members }) => [...members])),
     payloads: all.map(({ payloads }) => payloads),
     names: new Set(all.flatMap(({ names }) => [...names])),
@@ -594,8 +608,16 @@ function renamedIn(code) {
   );
 }
 
+function modulesSeenFrom({ file, code }) {
+  const opened = new Set(
+    [...code.matchAll(/@testable\s+import\s+(\w+)/gu)].map(([, name]) => name),
+  );
+  return (module) => module === moduleOf(file) || opened.has(path.basename(module));
+}
+
 function wrongCalls({ file, code }, types) {
   const renamed = renamedIn(code);
+  const seesInto = modulesSeenFrom({ file, code });
   const problems = [];
   const bodies = typeBodies(code);
   for (const match of code.matchAll(
@@ -618,10 +640,13 @@ function wrongCalls({ file, code }, types) {
       (parent) => resolve(types, parent, file)?.inits ?? [],
     );
     const call = { labels, trailing: trailingClosures(code, close + 1) };
-    if ([...type.inits, ...inherited].some((init) => fits(call, init))) continue;
+    const fitting = [...type.inits, ...inherited].filter((init) => fits(call, init));
+    const outOfSight = (init) =>
+      type.hiddenInits.has(init) && !seesInto(type.hiddenInits.get(init));
+    if (fitting.length > 0 && !fitting.every(outOfSight)) continue;
     problems.push({
       index: match.index,
-      kind: "call",
+      kind: fitting.length > 0 ? "hidden" : "call",
       text: `${match[1] ? name : `${name}.self.init`}(${labels.map((label) => `${label}:`).join("")})`,
     });
   }
@@ -862,18 +887,12 @@ function missingMembers({ file, code }, types) {
 
 function hiddenMembers({ file, code }, types) {
   const renamed = renamedIn(code);
-  const module = moduleOf(file);
-  const opened = new Set(
-    [...code.matchAll(/@testable\s+import\s+(\w+)/gu)].map(([, name]) => name),
-  );
+  const seesInto = modulesSeenFrom({ file, code });
   return [...code.matchAll(/(?<![\w@.])([A-Z]\w*)\.`?(\w+)`?/gu)].flatMap((match) => {
     const [, name, member] = match;
     if (renamed.has(name) || !resolve(types, name, file)) return [];
     const holders = types.get(name).filter(({ members }) => members.has(member));
-    const outOfSight = (part) =>
-      part.hidden.has(member) &&
-      moduleOf(part.file) !== module &&
-      !opened.has(path.basename(moduleOf(part.file)));
+    const outOfSight = (part) => part.hidden.has(member) && !seesInto(moduleOf(part.file));
     if (holders.length === 0 || !holders.every(outOfSight)) return [];
     return [{ index: match.index, kind: "hidden", text: `${name}.${member}` }];
   });
@@ -1182,7 +1201,7 @@ const WHAT_IT_MEANS = {
   macro:
     "#require 里又套了一个 #require（#expect 同理），编译器报 recursive expansion；先把里面那个存成常量",
   hidden:
-    "这个名字在另一个模块里，没有写 public，这里看不见（编译器报 inaccessible due to 'internal' protection level）；在声明的地方加 public",
+    "这个名字在另一个模块里，没有写 public，这里看不见（编译器报 inaccessible due to 'internal' protection level）；在声明的地方加 public；struct 自动得到的 init 不会跟着 public，要自己写一个 public init",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
