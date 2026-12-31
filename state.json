@@ -2807,7 +2807,8 @@
       "52994579559",
       "52997059815",
       "52999498925",
-      "53004104958"
+      "53004104958",
+      "53008229784"
     ],
     "tasks": [
       {
@@ -2940,8 +2941,8 @@
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend",
           "ui:HimawariUITests/SettingsPagesTests/testAPhotoSearchStepOnAnotherDeviceSaysTheSmallPicturesWereNotKept"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53008229784",
         "failures": 0,
         "results": null
       },
