@@ -25,6 +25,7 @@ INSTANCES = HERE / 'instances'
 CHECK_ACCOUNT = HERE / 'check-account.json'
 PACKAGE_MANIFEST = 'package.json'
 PACKAGE_BUNDLE = 'source.bundle'
+PACKAGE_COMPUTER_IMAGES = 'computer-images.json'
 PACKAGE_REFS = 'refs/himawari-packages/'
 PACKAGE_REFS_KEPT = 20
 PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
@@ -1258,7 +1259,7 @@ def adopt_package(package, release_commit):
 
 def take_materials(package, manifest, materials):
     for name in manifest['files']:
-        if name != PACKAGE_BUNDLE:
+        if name not in (PACKAGE_BUNDLE, PACKAGE_COMPUTER_IMAGES):
             shutil.move(str(package / name), str(materials / name))
 
 

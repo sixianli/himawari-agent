@@ -2268,6 +2268,18 @@ class SourceBundleTest(unittest.TestCase):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PACKAGE_OTHER_CONTENT'):
                 packet_maker.adopt_package(self.package(built, third, tree='f' * 40), release)
 
+    def test_the_packet_takes_only_its_own_files_and_leaves_the_computer_images_for_the_step_after_the_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package, materials = Path(directory) / 'package', Path(directory) / 'materials'
+            package.mkdir()
+            materials.mkdir()
+            names = ['computer-images.json', 'context.json', 'node-modules.tar.gz', 'source.bundle']
+            for name in names:
+                (package / name).write_text(name)
+            packet_maker.take_materials(package, {'files': {name: {} for name in names}}, materials)
+            self.assertEqual(sorted(path.name for path in materials.iterdir()), ['context.json', 'node-modules.tar.gz'])
+            self.assertEqual(sorted(path.name for path in package.iterdir()), ['computer-images.json', 'source.bundle'])
+
     def test_only_the_latest_packages_stay_in_the_checkout(self):
         first, second, third, fourth = self.commits
         with unittest.mock.patch.object(packet_maker, 'PACKAGE_REFS_KEPT', 2), contextlib.redirect_stdout(io.StringIO()):
