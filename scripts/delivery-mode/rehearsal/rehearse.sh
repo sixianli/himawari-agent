@@ -4,16 +4,18 @@ umask 022
 
 usage() {
   cat >&2 <<'TEXT'
-usage: rehearse.sh host <old commit> <checkout>
+usage: rehearse.sh host <old commit> <checkout> [<release package of the old commit>]
        rehearse.sh backup-storm
-       rehearse.sh deploy <commit> <checkout>
+       rehearse.sh deploy <commit> <checkout> [<release package of the commit>]
        rehearse.sh rollback
        rehearse.sh erase-account <checkout>
        rehearse.sh status
 Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
 off-site backup included, with a local directory standing in for the object storage bucket; backup-storm makes
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
-for production; rollback restores the release that ran before the last deploy; erase-account pretends the owner deleted the
+for production, and with a package the machine is given that package and a commit of its own that holds the same content,
+because main gets a merge commit of its own too; without one the commit is from before packages and builds on the machine;
+rollback restores the release that ran before the last deploy; erase-account pretends the owner deleted the
 account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
 timer-started backup ran while they were changing the database.
 TEXT
@@ -176,14 +178,24 @@ mode="$1"
 shift
 
 publish() {
-  local checkout="$1" commit="$2"
+  local checkout="$1" commit="$2" readers="${3:-every-account}"
   if [[ ! -d "$origin" ]]; then
     mkdir -p "$base"
     chmod 0755 "$base"
     git init --quiet --bare "$origin" || refuse ORIGIN_FAILED "$origin"
+    [[ "$readers" == every-account ]] || printf '%s/objects\n' "$(git -C "$checkout" rev-parse --absolute-git-dir)" > "$origin/objects/info/alternates" || refuse ORIGIN_FAILED "$origin"
   fi
   git -C "$checkout" push --quiet --force "$origin" "$commit:refs/heads/main" || refuse PUBLISH_FAILED "$commit"
   chmod -R a+rX "$origin"
+}
+
+same_content_as() {
+  local checkout="$1" commit="$2" date parent parents=()
+  date="$(git -C "$checkout" show -s --format=%cI "$commit")" || return 1
+  for parent in $(git -C "$checkout" show -s --format=%P "$commit"); do parents+=(-p "$parent"); done
+  GIT_AUTHOR_NAME=rehearsal GIT_AUTHOR_EMAIL=rehearsal@localhost GIT_AUTHOR_DATE="$date" \
+    GIT_COMMITTER_NAME=rehearsal GIT_COMMITTER_EMAIL=rehearsal@localhost GIT_COMMITTER_DATE="$date" \
+    git -C "$checkout" commit-tree "$commit^{tree}" "${parents[@]}" -m "The merge commit main gets for $commit"
 }
 
 running_release() {
@@ -220,8 +232,13 @@ install_embedding_artifact() {
 }
 
 prepare_computers_meanwhile() {
-  local started=$SECONDS
-  if bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh prepare > "$base/computers-prepare.log" 2>&1; then
+  local program="$1/scripts/operations/computers/install-computers.sh" started
+  for _ in $(seq 1 600); do
+    [[ -x /opt/himawari/node/bin/node ]] && getent group himawari-prod > /dev/null && break
+    sleep 0.5
+  done
+  started=$SECONDS
+  if bash "$program" prepare > "$base/computers-prepare.log" 2>&1; then
     echo "REHEARSAL_COMPUTERS_PREPARED $((SECONDS - started))s"
   else
     echo "REHEARSAL_COMPUTERS_PREPARE_FAILED: the computers step below builds the images again and stops here if that fails too"
@@ -265,18 +282,29 @@ leave_check_computer_on_deleted_release() {
 
 case "$mode" in
   host)
-    [[ "$#" -eq 2 ]] || usage
+    [[ "$#" -eq 2 || "$#" -eq 3 ]] || usage
     old="$1"
     checkout="$(cd "$2" && pwd)"
+    old_package="${3:-}"
+    [[ -z "$old_package" ]] || old_package="$(realpath -e "$old_package")" || refuse PACKAGE_MISSING "$3"
     old="$(git -C "$checkout" rev-parse --verify "$old^{commit}")" || refuse COMMIT_UNKNOWN "$1"
     git config --system --replace-all safe.directory '*'
     step publish
-    publish "$checkout" "$old"
-    step scripts
     scripts="$base/old-scripts"
-    rm -rf "$scripts"
-    mkdir -p "$scripts"
-    git -C "$checkout" archive "$old" scripts packages | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
+    if [[ -n "$old_package" ]]; then
+      publish "$checkout" "$old" root-only
+      step scripts
+      rm -rf "$scripts"
+      git clone --quiet --shared --no-checkout "$origin" "$scripts" && git -C "$scripts" checkout --quiet --detach "$old" || refuse OLD_CHECKOUT_FAILED "$old"
+      installed_from="$scripts"
+    else
+      publish "$checkout" "$old"
+      step scripts
+      rm -rf "$scripts"
+      mkdir -p "$scripts"
+      git -C "$checkout" archive "$old" scripts packages | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
+      installed_from=/home/himawari-build/src
+    fi
     step seed
     seed="$base/seed"
     rm -rf "$seed"
@@ -291,7 +319,14 @@ case "$mode" in
     chmod 755 /opt
     stat -c 'REHEARSAL_PATH %n %U:%G %a' / /opt /opt/himawari 2>/dev/null
     install_log="$base/first-install.log"
-    HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "$old" "$seed" 2>&1 | tee "$install_log"
+    if [[ -n "$old_package" ]]; then
+      prepare_computers_meanwhile "$installed_from" &
+      preparing=$!
+      install=(--package "$old_package" "$seed")
+    else
+      install=("$old" "$seed")
+    fi
+    HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "${install[@]}" 2>&1 | tee "$install_log"
     if [[ "${PIPESTATUS[0]}" -ne 0 ]]; then
       find /opt/himawari/node -maxdepth 2 \( ! -user root -o ! -group root -o -perm /022 \) ! -type l -printf 'REHEARSAL_NOT_ROOT_ONLY %u:%g %m %p\n' 2>/dev/null | head -n 20
       if grep -q '^FIRST_INSTALL_HEALTH_FAILED' "$install_log" && grep -q '"code":"IDENTITY_LOGIN_REJECTED"' "$install_log"; then
@@ -301,10 +336,12 @@ case "$mode" in
       fi
     fi
     grant_existing_workspace "$checkout"
-    prepare_computers_meanwhile &
-    preparing=$!
-    step host-tools
-    bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
+    if [[ -z "$old_package" ]]; then
+      prepare_computers_meanwhile "$installed_from" &
+      preparing=$!
+      step host-tools
+      bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
+    fi
     step backup
     install_backup "$scripts"
     step embedding
@@ -317,19 +354,30 @@ case "$mode" in
     chown -R root:root "$entry_library"
     chmod -R u=rwX,go=rX "$entry_library"
     step last-checkout
-    leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source
+    if [[ -z "$old_package" ]]; then
+      leave_checkouts_of_the_last_deploy "$installed_from" /home/himawari-build/packet-builder/source
+    else
+      rm -rf "$deploy_base/checkout"
+      install -d -m 0755 "$deploy_base"
+      git clone --quiet --shared --no-checkout "$origin" "$deploy_base/checkout" || refuse CHECKOUT_FAILED "$origin"
+    fi
     step computers
     wait "$preparing"
     release="$(running_release)" || refuse RELEASE_UNREADABLE "$unit_path"
-    bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh ensure --release "$release" || refuse COMPUTERS_FAILED "$release"
+    bash "$installed_from/scripts/operations/computers/install-computers.sh" ensure --release "$release" || refuse COMPUTERS_FAILED "$release"
     step old-state
-    leave_check_computer_on_deleted_release /home/himawari-build/src/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs "$release"
+    leave_check_computer_on_deleted_release "$installed_from/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs" "$release"
     echo "REHEARSAL_HOST_READY commit=$old release=$release"
     ;;
   deploy)
-    [[ "$#" -eq 2 ]] || usage
+    [[ "$#" -eq 2 || "$#" -eq 3 ]] || usage
     checkout="$(cd "$2" && pwd)"
     commit="$(git -C "$checkout" rev-parse --verify "$1^{commit}")" || refuse COMMIT_UNKNOWN "$1"
+    package=/dev/null
+    if [[ "$#" -eq 3 ]]; then
+      package="$(realpath -e "$3")" || refuse PACKAGE_MISSING "$3"
+      commit="$(same_content_as "$checkout" "$commit")" || refuse RELEASE_COMMIT_FAILED "$1"
+    fi
     step "deploy $commit"
     publish "$checkout" "$commit"
     before="$(running_release)"
@@ -337,7 +385,7 @@ case "$mode" in
     marks="$(mktemp -d)"
     began="$(date +%s)"
     : > "$marks/window"
-    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
+    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 < "$package" | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
     code="${PIPESTATUS[0]}"
     backups_during DEPLOY - "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"

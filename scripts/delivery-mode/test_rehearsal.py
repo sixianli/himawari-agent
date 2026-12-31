@@ -331,12 +331,94 @@ class LastDeployCheckoutTest(unittest.TestCase):
             self.assertEqual(list(builder.iterdir()), [])
             self.assertFalse(checkout.exists())
 
-    def test_run_51406540979_the_dependencies_come_from_where_the_host_preparation_installs_them(self):
-        prepare = (REPO / 'scripts/install/prepare-host-tools.sh').read_text()
+    def test_run_51406540979_only_an_old_release_from_before_packages_leaves_installed_dependencies_behind(self):
         script = (REHEARSAL / 'rehearse.sh').read_text()
-        self.assertIn('source_dir=$build_home/src\n', prepare)
-        self.assertIn('install-dependencies-if-changed.sh "$1" "$2" "$3/prepare-dependencies-$4"\' _ "$source_dir"', prepare)
-        self.assertIn('leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source\n', script)
+        step = script[script.index('    step last-checkout\n'):script.index('    step computers\n')]
+        before, packaged = step.split('    else\n')
+        self.assertIn('if [[ -z "$old_package" ]]; then\n      leave_checkouts_of_the_last_deploy "$installed_from" /home/himawari-build/packet-builder/source\n', before)
+        self.assertNotIn('node_modules', packaged)
+        self.assertIn('installed_from=/home/himawari-build/src\n', script)
+
+
+class CheckInventoryTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.inventory = {'retired': [], 'checks': [
+            {'id': 'runs', 'log': 'host.log', 'what': '能起来', 'line': '^HOST_READY '},
+            {'id': 'answers', 'log': 'deploy.log', 'what': '一直有人答', 'line': '^PROBE down=0 ', 'times': 2},
+        ]}
+        (self.root / 'logs').mkdir()
+        self.logs({'host.log': 'HOST_READY commit=1\n', 'deploy.log': 'PROBE down=0 a\nother\nPROBE down=0 b\n'})
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def logs(self, files):
+        for name, text in files.items():
+            (self.root / 'logs' / name).write_text(text)
+
+    def check(self, before=None):
+        (self.root / 'checks.json').write_text(json.dumps(self.inventory, ensure_ascii=False))
+        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), str(self.root / 'logs')]
+        if before is not None:
+            (self.root / 'before.json').write_text(before)
+            command.append(str(self.root / 'before.json'))
+        child = subprocess.run(command, capture_output=True, text=True)
+        return child.returncode, child.stdout
+
+    def test_every_check_with_its_result_line_passes(self):
+        self.assertEqual(self.check(), (0, 'REHEARSAL_CHECKS_PRESENT 2/2\n'))
+
+    def test_a_check_that_left_no_result_line_fails_and_is_named(self):
+        self.logs({'deploy.log': 'PROBE down=0 a\nPROBE down=3 b\n'})
+        code, said = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn('REHEARSAL_CHECK_MISSING answers (一直有人答): deploy.log has 1 of 2 lines', said)
+        self.assertNotIn('REHEARSAL_CHECKS_PRESENT', said)
+
+    def test_a_missing_log_fails_every_check_it_should_hold(self):
+        (self.root / 'logs/host.log').unlink()
+        code, said = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn('REHEARSAL_CHECK_MISSING runs ', said)
+
+    def test_a_check_the_old_release_had_cannot_vanish_without_a_reason(self):
+        before = json.dumps(self.inventory)
+        dropped = self.inventory['checks'].pop()
+        self.assertIn('REHEARSAL_CHECK_DROPPED answers ', self.check(before)[1])
+        self.inventory['retired'] = [{'id': dropped['id'], 'why': ' '}]
+        self.assertEqual(self.check(before)[0], 1)
+        self.inventory['retired'] = [{'id': dropped['id'], 'why': '这个入口已经删了'}]
+        self.assertEqual(self.check(before)[0], 0)
+
+    def test_an_old_release_from_before_the_list_is_not_compared(self):
+        self.assertEqual(self.check('')[0], 0)
+
+    def test_the_real_list_names_each_check_once_and_in_plain_words(self):
+        checks = json.loads((REHEARSAL / 'checks.json').read_text())['checks']
+        self.assertEqual(len({check['id'] for check in checks}), len(checks))
+        for check in checks:
+            re.compile(check['line'])
+            self.assertTrue(check['what'].strip() and check['log'].endswith('.log'), check['id'])
+
+
+class SameContentCommitTest(unittest.TestCase):
+    def test_the_rehearsed_release_has_the_content_of_the_candidate_under_another_number(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            git = lambda *arguments: subprocess.run(['git', '-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@localhost', *arguments], check=True, capture_output=True, text=True).stdout.strip()
+            git('init', '-q')
+            (repo / 'app').write_text('app')
+            git('add', '-A')
+            git('commit', '-q', '-m', 'one')
+            (repo / 'app').write_text('app 2')
+            git('commit', '-q', '-a', '-m', 'two')
+            script = (REHEARSAL / 'rehearse.sh').read_text()
+            body = script[script.index('same_content_as() {'):script.index('\nrunning_release() {')]
+            made = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + body + '\nsame_content_as "$1" HEAD', 'same', directory], check=True, capture_output=True, text=True).stdout.strip()
+            self.assertNotEqual(made, git('rev-parse', 'HEAD'))
+            self.assertEqual(git('rev-parse', made + '^{tree}', made + '^'), git('rev-parse', 'HEAD^{tree}', 'HEAD^'))
 
 
 class BackupWindowTest(unittest.TestCase):

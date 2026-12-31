@@ -17,7 +17,7 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { relativeModuleClosure } from "../../scripts/ci/source-inputs.mjs";
 import { sourceTreeDigest } from "../../scripts/ci/verify-artifact.mjs";
 
-const TEMPLATE = "scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs";
+const TEMPLATE = "scripts/delivery-mode/release-package/capture-build-source-inputs.template.mjs";
 const BUILD_ENTRYPOINTS = [
   "scripts/ci/build.mjs",
   "scripts/package-node-runtime.mjs",
@@ -38,7 +38,7 @@ let revision;
 const git = (...args) => execFileSync("git", args, { cwd: source, encoding: "utf8" }).trim();
 
 beforeEach(async () => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "hermes-capture-")));
+  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "build-source-capture-")));
   source = path.join(root, "source");
   mkdirSync(source);
   symlinkSync(path.join(repositoryRoot, "node_modules"), path.join(root, "node_modules"));

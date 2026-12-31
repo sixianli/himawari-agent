@@ -6,14 +6,14 @@ ALLOWED_PUBLICATION_ERRORS = {"SECURITY_REVIEW_HTTP_NOT_FOUND"}
 
 
 def fail(reason):
-    print(f"LAYER3_VERDICT_FAILED {reason}")
+    print(f"BUILD_VERDICT_FAILED {reason}")
     raise SystemExit(1)
 
 
 def main(argv):
     if len(argv) != 3:
         fail(
-            "usage layer3-verdict.py <local-summary.json> <tested sha> "
+            "usage build-verdict.py <local-summary.json> <tested sha> "
             "<required checks comma separated>"
         )
     path, tested_sha, required = argv
@@ -57,7 +57,7 @@ def main(argv):
         error = entry.get("error") if isinstance(entry, dict) else None
         if error not in ALLOWED_PUBLICATION_ERRORS:
             fail(f"PUBLICATION_FAILURE {error}")
-    print(f"LAYER3_VERDICT_PASSED checks={','.join(required_checks)}")
+    print(f"BUILD_VERDICT_PASSED checks={','.join(required_checks)}")
 
 
 main(sys.argv[1:])
