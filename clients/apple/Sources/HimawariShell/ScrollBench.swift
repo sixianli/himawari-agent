@@ -215,8 +215,11 @@ private struct FeedBench: View {
             report.problem = "no scroll view"
             return report
         }
+        list.delegate?.scrollViewWillBeginDragging?(list)
         list.setContentOffset(CGPoint(x: 0, y: list.contentSize.height * ScrollBench.feedReadsAt), animated: false)
+        list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false)
         try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+        let parkedAt = list.contentOffset.y
         var cost = FeedCost()
         report.cpu.start()
         ScrollBench.markStarted()
@@ -230,6 +233,7 @@ private struct FeedBench: View {
         report.contentHeight = list.contentSize.height
         report.reachedTop = true
         report.feed = cost
+        if abs(list.contentOffset.y - parkedAt) > 1 { report.problem = "the reader was moved from \(parkedAt) to \(list.contentOffset.y)" }
         return report
     }
 }
