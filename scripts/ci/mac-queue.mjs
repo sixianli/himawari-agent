@@ -6,9 +6,10 @@ import {
   WATCHED_WORKFLOWS,
 } from "./capacity-retry.mjs";
 import { isNightly } from "./main-green.mjs";
+import { isMacRunner } from "./platforms.mjs";
 
 const PAGE = 100;
-const needsMac = ({ labels = [] }) => labels.some((label) => label.startsWith("macos"));
+const needsMac = ({ labels = [] }) => labels.some(isMacRunner);
 const workflowOf = ({ path }) => path.split("@")[0].split("/").at(-1);
 
 async function activeRuns({ repo, api }) {

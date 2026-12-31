@@ -133,12 +133,16 @@ import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { type ClosedAccountRuntime, startClosedAccountRuntime } from "./closed-account-runtime.js";
 import { createComputerCommands } from "./computer-commands.js";
 import { createConfiguredAppConnections } from "./configured-app-connections.js";
-import { ContextExternalContent, originsOf } from "./context-external-content.js";
+import {
+  CALL_PICTURE_ORIGIN,
+  ContextExternalContent,
+  originsOf,
+} from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
-import { callsHeardIn, LiveCalls } from "./live-calls.js";
+import { heardInCalls, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -973,7 +977,7 @@ export async function startTenantRuntime(
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   const liveCalls = new LiveCalls((runId) =>
-    callsHeardIn(
+    heardInCalls(
       requireValue(repository).threadRepository(),
       { ownerId: configuration.ownerId, agentId: configuration.agentId },
       runId,
@@ -2883,6 +2887,11 @@ export async function startTenantRuntime(
               },
             }),
         skills: skills.tools,
+        pictureSaidWith: async (runId, messageIds) => {
+          const picture = liveCalls.pictureOf(messageIds);
+          if (picture) await externalContent.mark(runId as never, CALL_PICTURE_ORIGIN);
+          return picture;
+        },
       });
       const subthreadCommands = new ThreadCommandService({
         repository: repository.threadRepository(),
@@ -3289,16 +3298,9 @@ export async function startTenantRuntime(
                 }),
             })
           : null;
-      const shownInCalls = configuration.voiceCall?.view;
-      const viewEye = shownInCalls && modelComposition.composition.viewEye?.(shownInCalls);
-      const viewLook =
-        shownInCalls && viewEye
-          ? new ProductionViewLook({
-              calls: liveCalls,
-              eye: viewEye,
-              pictures: shownInCalls.glancePictures,
-            })
-          : undefined;
+      const viewLook = configuration.voiceCall?.view
+        ? new ProductionViewLook({ calls: liveCalls, acceptsImages: modelAcceptsImages })
+        : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(phone ? { phoneCalls: phone.tool } : {}),

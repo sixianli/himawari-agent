@@ -1056,12 +1056,15 @@ export async function createProductionHttpComposition(
   const chatModel = configuration.modelDescriptors.find(
     (descriptor) => descriptor.role === "primary",
   );
-  const chatAttachments = Object.freeze({
-    images:
-      options.modelCatalog?.entries().find((entry) => entry.ref === chatModel?.ref)?.images ??
-      chatModel?.input.includes("image") ??
-      false,
-  });
+  const takesPictures = (modelRef: string | undefined) =>
+    options.modelCatalog?.entries().find(({ ref }) => ref === modelRef)?.images ??
+    configuration.modelDescriptors.some(
+      (descriptor) =>
+        descriptor.ref === modelRef &&
+        descriptor.role === "primary" &&
+        descriptor.input.includes("image"),
+    );
+  const chatAttachments = Object.freeze({ images: takesPictures(chatModel?.ref) });
   const deviceModels = deviceChatModels({
     catalog: options.modelCatalog,
     configuration,
@@ -1844,6 +1847,10 @@ export async function createProductionHttpComposition(
       authorityEpoch: authority.authorityEpoch,
       fencingToken: authority.fencingToken,
     }),
+    modelTakesPictures: async () =>
+      takesPictures(
+        (await deviceModels?.ownerChoice({ ownerId, agentId }))?.modelRef ?? chatModel?.ref,
+      ),
     modelSelection: async () => {
       const choice = await deviceModels?.ownerChoice({ ownerId, agentId });
       const thinkingLevel = RUN_THINKING_LEVELS.find((level) => level === choice?.thinkingLevel);

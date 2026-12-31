@@ -24,6 +24,7 @@ import {
 import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_CAPABILITIES_SKILLS,
+  CHAT_LIVE_PICTURE,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_SKILL_CHANGES_MARKER,
   CHAT_SKILL_CHANGES_NONE,
@@ -238,6 +239,7 @@ interface Turn {
   readonly threadId?: string;
   readonly thinkingLevel?: RuntimeRequest["thinkingLevel"];
   readonly needsMoreThought?: true;
+  readonly livePicture?: RuntimeProjection["prompt"]["livePicture"];
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -253,7 +255,12 @@ class ConversationProjection implements RuntimeProjectionPort {
       ...(this.saved.length > 0
         ? { nativeHistory: { messages: this.saved, coveredRunIds: this.covered } }
         : {}),
-      prompt: { id: "prompt", content: this.turn.prompt, occurredAt: this.turn.occurredAt ?? NOW },
+      prompt: {
+        id: "prompt",
+        content: this.turn.prompt,
+        occurredAt: this.turn.occurredAt ?? NOW,
+        ...(this.turn.livePicture ? { livePicture: this.turn.livePicture } : {}),
+      },
       contextBlocks: this.turn.blocks ?? [],
       ...(this.turn.needsMoreThought ? { needsMoreThought: true as const } : {}),
     };
@@ -510,7 +517,7 @@ async function conversation(
         ...(nativeApi === undefined ? {} : { nativeApi }),
         baseUrl: server.baseUrl,
         reasoning: model !== undefined,
-        input: ["text"],
+        input: ["text", "image"],
         cost:
           nativeApi === undefined
             ? { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
@@ -663,6 +670,57 @@ describe("[CACHE-ROUTE] every run of a conversation asks the provider for the sa
     );
     expect(affinities).toHaveLength(2);
     expect(affinities[0]).not.toBe(affinities[1]);
+  });
+});
+
+describe("[ADR-0401-D12] a picture that went with the words sits at the very end and only for that round", () => {
+  const picture = {
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  };
+  const showing: readonly Turn[] = [
+    { prompt: "明天是否需要带伞" },
+    { prompt: "这个是什么", livePicture: picture },
+    { prompt: "那这个呢", livePicture: picture },
+    { prompt: "谢谢" },
+  ];
+  const parsed = (body: string) =>
+    JSON.parse(body) as { messages: { content: string | { type: string }[] }[] };
+  const pictureLess = (body: string) => {
+    const request = parsed(body);
+    const last = request.messages.at(-1);
+    if (!Array.isArray(last?.content) || last.content.at(-1)?.type !== "image_url")
+      throw new Error("THE_PICTURE_IS_NOT_LAST");
+    last.content = last.content.slice(0, -1);
+    return JSON.stringify(request);
+  };
+
+  it("repeats every byte before the picture in the next round, which carries only its own picture", async () => {
+    const { bodies, requestsPerTurn } = await conversation(showing, () => ({ text: "好的" }));
+    expect(requestsPerTurn).toEqual([1, 1, 1, 1]);
+    const [before = "", first = "", second = "", after = ""] = bodies;
+    expect(findPrefixBreak(before, first)).toBeNull();
+    expect(findPrefixBreak(pictureLess(first), second)).toBeNull();
+    expect(findPrefixBreak(pictureLess(second), after)).toBeNull();
+    expect(
+      [before, first, second, after].map((body) => body.split(picture.data).length - 1),
+    ).toEqual([0, 1, 1, 0]);
+    expect(after.split("<call-sight>").length - 1).toBe(1);
+    expect(after.split(CHAT_LIVE_PICTURE.text).length - 1).toBe(2);
+  });
+
+  it("REVERSE: catches a saved round that also lost the words saying it carried a picture", async () => {
+    const { bodies } = await conversation(
+      showing,
+      () => ({ text: "好的" }),
+      (projection) => {
+        projection.rewriteSaved = (messages) =>
+          JSON.parse(JSON.stringify(messages).replaceAll(CHAT_LIVE_PICTURE.text, ""));
+      },
+    );
+    expect(findPrefixBreak(pictureLess(bodies[1] ?? ""), bodies[2] ?? "")).toMatchObject({
+      where: "message-changed",
+    });
   });
 });
 

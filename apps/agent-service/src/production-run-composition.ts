@@ -65,6 +65,7 @@ import {
   type SentenceAhead,
 } from "@himawari-agent/runtime-pi";
 import {
+  CALL_PICTURE_ORIGIN,
   type ContextExternalContent,
   markRecalledExternalRecords,
   OWNER_ATTACHMENT_ORIGIN,
@@ -554,19 +555,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...input,
           text: recallCitations.stoppedAnswer(input.text),
         }),
-      ...(externalContent
-        ? {
-            resolveProjection: async (request: RuntimeProjectionRequest) => {
-              const [resolved] = await Promise.all([
-                resolvedProjection.resolveProjection(request),
-                externalContent.markRunSource(request.runId),
-              ]);
-              if (resolved.ownerAttachments)
-                await externalContent.mark(request.runId, OWNER_ATTACHMENT_ORIGIN);
-              return resolved;
-            },
-          }
-        : {}),
+      resolveProjection: async (request: RuntimeProjectionRequest) => {
+        const [resolved, livePicture] = await Promise.all([
+          resolvedProjection.resolveProjection(request),
+          options.calls?.pictureSaidWith?.(request.runId),
+          externalContent?.markRunSource(request.runId),
+        ]);
+        if (resolved.ownerAttachments)
+          await externalContent?.mark(request.runId, OWNER_ATTACHMENT_ORIGIN);
+        if (!livePicture) return resolved;
+        await externalContent?.mark(request.runId, CALL_PICTURE_ORIGIN);
+        return { ...resolved, prompt: { ...resolved.prompt, livePicture } };
+      },
     },
   );
   const projection = contentProjection;

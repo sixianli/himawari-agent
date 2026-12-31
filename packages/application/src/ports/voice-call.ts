@@ -1,3 +1,5 @@
+import type { RuntimeProjectionImage } from "./intelligence.js";
+
 export const VOICE_CALL_SOURCE_ATTRIBUTE = 'source="voice-call"';
 
 export type VoiceCallEndReason =
@@ -138,6 +140,7 @@ export interface VoiceCallReport {
 
 export interface RunInCallPort {
   spokenInCall(runId: string): Promise<boolean>;
+  pictureSaidWith?(runId: string): Promise<RuntimeProjectionImage | undefined>;
   hangUp(runId: string): void;
   tryingAgain(runId: string): void;
 }

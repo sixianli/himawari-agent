@@ -96,9 +96,12 @@ struct AnswerSelectionTests {
         }
     }
 
-    @Test(arguments: [260, 311, 333] as [CGFloat])
-    func everyCharacterIsSelectedExactlyWhereItIsDrawn(width: CGFloat) {
-        let text = "## 今天的面包\n\n面包店在青葉ベーカリー南口店隔壁，傍晚六点打烊；下周三换新模具，换好以前只卖吐司。\n\n- 别忘了 `oven --preheat`，黑麦粉 5kg，**放阴凉处**\n- 第二条：先称面粉、再加水"
+    private static let bread = "## 今天的面包\n\n面包店在青葉ベーカリー南口店隔壁，傍晚六点打烊；下周三换新模具，换好以前只卖吐司。\n\n- 别忘了 `oven --preheat`，黑麦粉 5kg，**放阴凉处**\n- 第二条：先称面粉、再加水"
+
+    private static let widths: [CGFloat] = [260, 311, 333] + stride(from: 322, through: 344, by: 2)
+
+    @Test(arguments: [bread, DemoChatFixtures.mixedQuotesAnswer], widths)
+    func everyCharacterIsSelectedExactlyWhereItIsDrawn(text: String, width: CGFloat) {
         let layout = AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))
         let selection = AnswerSelection.make(layout)
         let whole = selection.string as NSString
