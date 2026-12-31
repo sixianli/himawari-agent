@@ -111,6 +111,7 @@ struct ObservedByKeyTests {
         _ = store.messages(in: shown)
         _ = store.message("\(shown)-m0", in: shown)
         _ = store.status(ofRun: "run", in: shown)
+        _ = store.pageToShow(in: shown, since: .distantPast)
     }
 
     private func wakesTheParts(_ store: ChatStore, when change: () throws -> Void) rethrows -> Bool {
@@ -128,6 +129,18 @@ struct ObservedByKeyTests {
         #expect(!wakesTheParts(store) { store.executions["run"] = [step(1), step(2)] })
         #expect(store.newestLine(in: shown) == working("第二条路线", revision: 2).progress?.line)
         #expect(try wakes(store) { store.details[shown] = try detail(shown, runs: [working("第三条路线", revision: 3)]) })
+    }
+
+    @Test func whoeverMakesTheStoreIsNotWokenByIt() throws {
+        let woke = Woke()
+        var state = DemoChatState()
+        state.details = [shown: try detail(shown, runs: [working("第一条路线", revision: 1)])]
+        state.executions = ["run": [step(1)]]
+        let store = withObservationTracking { ChatStore.demo(state) } onChange: { woke.value = true }
+        store.details[shown] = try detail(shown, messages: 2)
+        store.executions["run"] = [step(1)]
+        store.backgroundWork = BackgroundWork(matters: [])
+        #expect(!woke.value)
     }
 
     @Test func whatThePartsShowStillWakesThem() throws {

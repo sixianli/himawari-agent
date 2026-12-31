@@ -32,6 +32,7 @@ public final class ChatStore {
     let outlines = ObservedByKey<ChatOutline>()
     private let ongoingOutlines = ObservedByKey<OngoingOutline>()
     private let motions = ObservedByKey<String>()
+    private let pages = ObservedByKey<ProcessStep>()
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
@@ -54,7 +55,7 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public let executions = ObservedByKey<[ExecutionRecord]>()
     public internal(set) var backgroundWork: BackgroundWork? {
-        didSet { for threadId in outlines.all.keys { outlineOngoing(in: threadId) } }
+        didSet { for threadId in outlines.peekedAll.keys { outlineOngoing(in: threadId) } }
     }
     var stepResults: [String: [String: StepResult]] = [:]
     var writingSteps: [String: Set<String>] = [:]
@@ -293,25 +294,28 @@ public final class ChatStore {
     }
 
     private func outline(_ threadId: String) {
-        let outline = details[threadId].map(ChatOutline.init)
-        if outlines[threadId] != outline { outlines[threadId] = outline }
+        outlines.tell(details.peek(threadId).map(ChatOutline.init), for: threadId)
         outlineOngoing(in: threadId)
-        noteMotion(in: threadId)
+        noteSteps(in: threadId)
     }
 
     private func outlineOngoing(in threadId: String) {
-        let outline = details[threadId].map { _ in OngoingOutline(ongoing(in: threadId)) }
-        if ongoingOutlines[threadId] != outline { ongoingOutlines[threadId] = outline }
+        let work = _backgroundWork
+        let outline = details.peek(threadId).map { OngoingOutline(OngoingWork(work: work, chat: $0.runs, threadId: threadId)) }
+        ongoingOutlines.tell(outline, for: threadId)
     }
 
     private func stepped(_ runId: String) {
-        for (threadId, outline) in outlines.all where outline.newestRun?.runId == runId { noteMotion(in: threadId) }
+        for (threadId, outline) in outlines.peekedAll where outline.newestRun?.runId == runId || outline.runs.last?.runId == runId {
+            noteSteps(in: threadId)
+        }
     }
 
-    private func noteMotion(in threadId: String) {
-        let taken = outlines[threadId]?.newestRun.map { steps(ofRun: $0.runId) } ?? []
-        let motion = (taken.last(where: \.isUnderWay) ?? taken.last)?.motion
-        if motions[threadId] != motion { motions[threadId] = motion }
+    private func noteSteps(in threadId: String) {
+        let outline = outlines.peek(threadId)
+        let taken = outline?.newestRun.flatMap { run in executions.peek(run.runId).map { readings.steps(of: run.runId, records: $0) } } ?? []
+        motions.tell((taken.last(where: \.isUnderWay) ?? taken.last)?.motion, for: threadId)
+        pages.tell(outline?.runs.last.flatMap { ProcessStep.inBrowser(executions.peek($0.runId) ?? []).last(where: \.showsPage) }, for: threadId)
     }
 
     func transcriptIndex(in threadId: String) -> TranscriptIndex {
@@ -442,8 +446,7 @@ public final class ChatStore {
     }
 
     public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {
-        guard let run = details[threadId]?.runs.last else { return nil }
-        return ProcessStep.inBrowser(executions[run.runId] ?? []).last { $0.showsPage && $0.startedAt >= since }
+        pages[threadId].flatMap { $0.startedAt >= since ? $0 : nil }
     }
 
     func watchedRun(_ runId: String?, in threadId: String) -> ThreadRunSummary? {
