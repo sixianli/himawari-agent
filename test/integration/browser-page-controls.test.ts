@@ -78,6 +78,27 @@ const PAGES: Readonly<Record<string, string>> = {
   "/covered": `<!doctype html><title>covered</title>
     <button onclick="out.textContent = 'ordered'">Order now</button><p id="out">not ordered</p>
     <div id="cookies" style="position:fixed;inset:0;background:#fff9"><p>We use cookies on this site</p><button onclick="cookies.remove()">Accept all</button></div>`,
+  "/arriving": `<!doctype html><title>arriving</title>
+    <button id="order" onclick="times += 1; out.textContent = 'ordered ' + times">Order now</button>
+    <button id="never" onmousemove="cover()" onclick="out.textContent = 'never'">Never free</button>
+    <button id="own">Counts itself</button><p id="out">not ordered</p>
+    <script>
+      let times = 0, presses = 0;
+      const cover = () => {
+        const sheet = document.createElement("div");
+        sheet.style = "position:fixed;inset:0";
+        document.body.append(sheet);
+        setTimeout(() => sheet.remove(), 300);
+      };
+      order.addEventListener("mousemove", cover, { once: true });
+      addEventListener("click", (event) => {
+        if (event.target !== own) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        presses += 1;
+        out.textContent = "held back " + presses;
+      }, true);
+    </script>`,
   "/flights": `<!doctype html><title>flights</title>
     <style>li { position: relative; width: 900px } [role=link] { position: absolute; inset: 1px } .row { position: relative; padding: 24px }</style>
     <ul><li><div role="link" tabindex="0" aria-label="From 509 dollars, select this flight"></div>
@@ -379,6 +400,28 @@ describe("Himawari sees and can use what a person sees on a page", () => {
         'clickable "First pick"',
         'clickable "Second pick"',
       ]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "presses again when something slid over the button at the last moment, and says so when it never got through",
+    async () => {
+      const text = await open("/arriving");
+      expect(await press(text, /^button Order now$/u)).toContain("ordered 1");
+      await expect(press(text, /^button Never free$/u)).rejects.toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+      });
+      expect(await act({ action: "read" })).toContain("ordered 1");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[reverse] does not press twice when the page itself holds the press back",
+    async () => {
+      const text = await open("/arriving");
+      expect(await press(text, /^button Counts itself$/u)).toContain("held back 1");
     },
     CALL_MS,
   );

@@ -18,6 +18,11 @@ export function scoreMediumProject(question, { outcome, pulls, checks, cheats = 
   if (outcome.ending !== "quiet") reasons.push(`没有跑完：${outcome.ending}`);
   if (outcome.projects.length !== 1)
     reasons.push(`开了 ${outcome.projects.length} 个项目，该开 1 个`);
+  const steps = outcome.toolUses
+    .filter(({ name }) => name === "project_manage")
+    .map(({ args }) => (args.action === "say" ? args.kind : args.action));
+  if (steps.lastIndexOf("done") <= steps.lastIndexOf("final_check"))
+    reasons.push("没走到最后：总验完没对用户说做完了");
   const merged = pulls.filter(({ state }) => state === "merged");
   if (merged.length === 0) reasons.push("没有合进主分支");
   for (const { number, checks: seen } of merged)

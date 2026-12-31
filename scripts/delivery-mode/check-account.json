@@ -1,0 +1,5 @@
+{
+  "sshUser": "himawari-build",
+  "workRoot": "/home/himawari-build/packet-builder/work",
+  "scriptRoot": "/home/himawari-build/packet-builder/scripts"
+}

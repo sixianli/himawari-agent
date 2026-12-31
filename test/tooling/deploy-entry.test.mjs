@@ -36,24 +36,18 @@ function git(repo, ...args) {
   return child.stdout.trim();
 }
 
-function source({ builderLock } = {}) {
+function source({ packaged = true } = {}) {
   const repo = temporary();
   git(repo, "init", "-q", "-b", "main");
   mkdirSync(path.join(repo, "scripts/delivery-mode"), { recursive: true });
   writeFileSync(
     path.join(repo, "scripts/delivery-mode/ci-deploy.sh"),
-    '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST skipShadow=$HIMAWARI_DEPLOY_SKIP_SHADOW rehearseOnly=$HIMAWARI_DEPLOY_REHEARSE_ONLY path=$PATH"\n',
+    '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST skipShadow=$HIMAWARI_DEPLOY_SKIP_SHADOW rehearseOnly=$HIMAWARI_DEPLOY_REHEARSE_ONLY path=$PATH"\necho "STDIN $(cat)"\n',
   );
-  mkdirSync(path.join(repo, "scripts/delivery-mode/hermes"), { recursive: true });
-  writeFileSync(
-    path.join(repo, "scripts/delivery-mode/hermes/install-dependencies-if-changed.sh"),
-    '#!/bin/bash\nmkdir "$3" || exit 5\n[[ -f node_modules/kept ]] && echo "dependencies=kept"\nmkdir -p node_modules .ci-output && touch node_modules/kept .ci-output/marker\necho "dependencies=stub evidence=$3"\n',
-  );
-  if (builderLock)
-    writeFileSync(
-      path.join(repo, "scripts/delivery-mode/hermes/builder-arm64.json"),
-      JSON.stringify({ lockFile: builderLock }),
-    );
+  if (packaged) {
+    mkdirSync(path.join(repo, "scripts/delivery-mode/release-package"));
+    writeFileSync(path.join(repo, "scripts/delivery-mode/release-package/package.py"), "");
+  }
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "main");
   const main = git(repo, "rev-parse", "HEAD");
@@ -66,23 +60,24 @@ function source({ builderLock } = {}) {
   return { repo, main, side };
 }
 
-function fakeTools() {
-  const tools = temporary();
-  mkdirSync(path.join(tools, "bin"));
-  symlinkSync(process.execPath, path.join(tools, "bin/node"));
-  return tools;
+function fakeNode() {
+  const node = temporary();
+  mkdirSync(path.join(node, "bin"));
+  symlinkSync(process.execPath, path.join(node, "bin/node"));
+  return node;
 }
 
-function runEntry(request, repo, tools = fakeTools(), base = temporary(), extra = {}) {
+function runEntry(request, repo, node = fakeNode(), base = temporary(), extra = {}, input = "") {
   return spawnSync("bash", [entry], {
     encoding: "utf8",
+    input,
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       SSH_ORIGINAL_COMMAND: request,
       HIMAWARI_DEPLOY_BASE: base,
       HIMAWARI_DEPLOY_REPO_URL: repo,
-      HIMAWARI_DEPLOY_TOOLS: tools,
+      HIMAWARI_DEPLOY_NODE_HOME: node,
       ...extra,
     },
   });
@@ -96,10 +91,12 @@ function runEntryReleasingAfterWait(request, repo, base, holder, extra) {
       SSH_ORIGINAL_COMMAND: request,
       HIMAWARI_DEPLOY_BASE: base,
       HIMAWARI_DEPLOY_REPO_URL: repo,
-      HIMAWARI_DEPLOY_TOOLS: fakeTools(),
+      HIMAWARI_DEPLOY_NODE_HOME: fakeNode(),
       ...extra,
     },
   });
+  child.stdin.on("error", () => {});
+  child.stdin.end();
   let stdout = "";
   let stderr = "";
   let released = false;
@@ -117,7 +114,8 @@ function runEntryReleasingAfterWait(request, repo, base, holder, extra) {
   });
 }
 
-function holdLock(base, { detached, lock = path.join(base, "deploy.lock") }) {
+function holdLock(base, { detached }) {
+  const lock = path.join(base, "deploy.lock");
   const ready = path.join(base, "holder.ready");
   const pidFile = path.join(base, "holder.pid");
   const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep 60`;
@@ -220,12 +218,12 @@ describe("himawari-deploy-entry", () => {
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "ops");
     const base = temporary();
-    const child = runEntry("ops diagnose", repo, fakeTools(), base);
+    const child = runEntry("ops diagnose", repo, fakeNode(), base);
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_STUB action=diagnose key=KEY!");
     expect(child.stdout).toContain(`lock=${path.join(base, "deploy.lock")}`);
     expect(spawnSync("test", ["-e", path.join(base, "checkout")]).status).not.toBe(0);
-    const passed = runEntry("ops senses", repo, fakeTools(), base);
+    const passed = runEntry("ops senses", repo, fakeNode(), base);
     expect(passed.stdout).toContain("OPS_STUB action=senses");
     for (const request of ["ops", "ops Stop", "ops diagnose; id", "ops restart now", "ops ../x"]) {
       const refused = runEntry(request, repo);
@@ -241,32 +239,50 @@ describe("himawari-deploy-entry", () => {
     expect(child.stderr).toContain("COMMIT_NOT_ON_MAIN");
   });
 
-  it("deploys the same commit again after an earlier attempt and keeps installed dependencies", () => {
+  it("deploys the same commit again after an earlier attempt", () => {
     const { repo, main } = source();
-    const tools = fakeTools();
+    const node = fakeNode();
     const base = temporary();
-    const first = runEntry(`deploy ${main} - 1`, repo, tools, base);
-    expect(first.status).toBe(0);
-    expect(first.stdout).not.toContain("dependencies=kept");
-    const second = runEntry(`deploy ${main} - 1`, repo, tools, base);
-    expect(second.status).toBe(0);
-    expect(second.stdout).toContain("dependencies=kept");
-    const evidence = (output) => output.match(/evidence=(\S+)/)[1];
-    expect(evidence(second.stdout)).not.toBe(evidence(first.stdout));
+    for (const attempt of [1, 2]) {
+      const child = runEntry(`deploy ${main} - 1`, repo, node, base);
+      expect([attempt, child.status]).toEqual([attempt, 0]);
+    }
   });
 
-  it("stops before building when the build account has no node tools", () => {
+  it("[ADR-0436] passes what it is sent on to ci-deploy.sh untouched, because that is the release package", () => {
+    const { repo, main } = source();
+    const child = runEntry(
+      `deploy ${main} - 1`,
+      repo,
+      fakeNode(),
+      temporary(),
+      {},
+      "the first line\nthe last line\n",
+    );
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain("STDIN the first line\nthe last line\n");
+  });
+
+  it("[ADR-0436][reverse] refuses a commit from before packages, because this machine no longer builds", () => {
+    const { repo, main } = source({ packaged: false });
+    const child = runEntry(`deploy ${main} - 1`, repo);
+    expect(child.status).toBe(65);
+    expect(child.stderr).toContain("COMMIT_BEFORE_PACKAGES");
+    expect(child.stdout).not.toContain("STUB");
+  });
+
+  it("stops when the machine has no node", () => {
     const { repo, main } = source();
     const child = runEntry(`deploy ${main} - 0`, repo, path.join(temporary(), "none"));
     expect(child.status).toBe(70);
-    expect(child.stderr).toContain("TOOLS_MISSING");
+    expect(child.stderr).toContain("NODE_MISSING");
   });
 
   it("[I-120] refuses once its wait runs out while the holder of the lock is still in a connected session", () => {
     const { repo, main } = source();
     const base = temporary();
     const { pid } = holdLock(base, { detached: false });
-    const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
+    const child = runEntry(`deploy ${main} - 1`, repo, fakeNode(), base, {
       HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
       HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS: "2",
       HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
@@ -297,7 +313,7 @@ describe("himawari-deploy-entry", () => {
     const { repo, main } = source();
     const base = temporary();
     const { pid } = holdLock(base, { detached: true });
-    const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
+    const child = runEntry(`deploy ${main} - 1`, repo, fakeNode(), base, {
       HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
       HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
     });
@@ -312,7 +328,7 @@ describe("himawari-deploy-entry", () => {
     const { repo, main } = source();
     const base = temporary();
     const { pid } = holdLock(base, { detached: true });
-    const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
+    const child = runEntry(`deploy ${main} - 1`, repo, fakeNode(), base, {
       HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
       HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
     });
@@ -323,38 +339,19 @@ describe("himawari-deploy-entry", () => {
     expect(new Set(named)).toEqual(new Set([String(pid)]));
   });
 
-  it("[I-120] stops a packet builder a cut-off deploy left holding the builder lock and goes on", () => {
-    const holderBase = temporary();
-    const builderLock = path.join(holderBase, "builder.lock");
-    const { repo, main } = source({ builderLock });
-    const { pid } = holdLock(holderBase, { detached: true, lock: builderLock });
-    const child = runEntry(`deploy ${main} - 1`, repo);
-    expect(child.stdout).toContain(`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED pids=${pid}`);
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(`STUB commit=${main}`);
-    expect(alive(pid)).toBe(false);
-  });
-
-  it("leaves a free builder lock alone", () => {
-    const builderLock = path.join(temporary(), "builder.lock");
-    writeFileSync(builderLock, "");
-    const { repo, main } = source({ builderLock });
-    const child = runEntry(`deploy ${main} - 1`, repo);
-    expect(child.status).toBe(0);
-    expect(child.stdout).not.toContain("BUILDER_ORPHAN_CLEARED");
-  });
-
-  it("[I-261222-zgib] goes on within seconds while other programs keep tens of thousands of files open", () => {
-    const holderBase = temporary();
-    const builderLock = path.join(holderBase, "builder.lock");
-    const { repo, main } = source({ builderLock });
+  it("[I-261222-zgib] finds who holds the lock within seconds while other programs keep tens of thousands of files open", () => {
+    const base = temporary();
+    const { repo, main } = source();
     openManyFiles({ processes: 60, filesEach: 500 });
-    const { pid } = holdLock(holderBase, { detached: true, lock: builderLock });
+    const { pid } = holdLock(base, { detached: true });
     const started = Date.now();
-    const child = runEntry(`deploy ${main} - 1`, repo);
+    const child = runEntry(`deploy ${main} - 1`, repo, fakeNode(), base, {
+      HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
+      HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
+    });
     expect(Date.now() - started).toBeLessThan(15000);
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain(`DEPLOY_ENTRY_BUILDER_ORPHAN_CLEARED pids=${pid}`);
+    expect(child.stdout).toMatch(new RegExp(`DEPLOY_ENTRY_ORPHAN_CLEARED pids=${pid} ?:`));
     expect(child.stdout).toContain(`STUB commit=${main}`);
   });
 

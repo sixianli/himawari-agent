@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   Api,
@@ -269,6 +269,7 @@ import {
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
+import { unlessSentAway } from "./sent-away-answer.js";
 import { skillChangesToAttach } from "./skill-changes.js";
 import { soulToAttach } from "./soul-changes.js";
 import {
@@ -1439,6 +1440,7 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
 }
 
 const THINKING_IN_CALL = "low";
+const NEVER_SENT_AWAY = Promise.resolve(false);
 
 const NOTHING_USED: AssistantMessage["usage"] = {
   input: 0,
@@ -1657,6 +1659,21 @@ function failedPiStream(model: Model<Api>, errorMessage: string): AssistantMessa
 function unansweredMessage(model: Model<Api>): AssistantMessage {
   const { errorMessage: _errorMessage, ...message } = piErrorEvent(model, "").error;
   return { ...message, content: [] };
+}
+
+function hangsUpMessage(model: Model<Api>): AssistantMessage {
+  return {
+    ...unansweredMessage(model),
+    content: [
+      {
+        type: "toolCall",
+        id: `call_${randomUUID().replaceAll("-", "")}`,
+        name: END_CALL_TOOL_NAME,
+        arguments: {},
+      },
+    ],
+    stopReason: "toolUse",
+  };
 }
 
 function deferredPiStream(
@@ -3832,11 +3849,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           };
           const askInCall = async (
             already: AskedAnswer | undefined,
+            left: AbortSignal,
           ): Promise<AssistantMessageEventStream> => {
             const gaveUp = new AbortController();
-            const signal = options?.signal
-              ? AbortSignal.any([options.signal, gaveUp.signal])
-              : gaveUp.signal;
+            const signal = AbortSignal.any([
+              ...(options?.signal ? [options.signal] : []),
+              gaveUp.signal,
+              left,
+            ]);
             const fastRef =
               binding.descriptor && inTime?.inCalls?.firstRoute(binding.descriptor.ref);
             const target =
@@ -3899,11 +3919,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               redactionRuleset: bundle?.redactionRuleset,
             }));
           const first = inCall
-            ? resentOnceWhenCut(
-                await askInCall(already ?? undefined),
-                (errorMessage) => cutMidway(errorMessage, options?.signal),
-                () => askInCall(undefined),
-              )
+            ? unlessSentAway({
+                sentAway: this.#dependencies.calls?.sentAway?.(request.runId) ?? NEVER_SENT_AWAY,
+                ask: async (left) =>
+                  resentOnceWhenCut(
+                    await askInCall(already ?? undefined, left),
+                    (errorMessage) => cutMidway(errorMessage, options?.signal),
+                    () => askInCall(undefined, left),
+                  ),
+                hangsUp: () => hangsUpMessage(model),
+              })
             : already
               ? await admit(binding, model, options, forward, undefined, already)
               : inTime && other

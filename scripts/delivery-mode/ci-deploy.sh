@@ -1,5 +1,6 @@
 #!/bin/bash
 set -uo pipefail
+exec 3<&0 < /dev/null
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 instance_name="${HIMAWARI_DEPLOY_INSTANCE:-andy-production}"
@@ -195,14 +196,24 @@ resume_backup_timers() {
   paused_backup_timers=""
 }
 prepare_log=""
+packages="$output_root/incoming-package"
 handoff_pid=""
 handoff_samples=""
 on_exit() {
   [[ -z "$handoff_pid" ]] || kill -TERM "$handoff_pid" 2>/dev/null || true
   resume_backup_timers
   [[ -z "$prepare_log" ]] || rm -f "$prepare_log"
+  rm -rf "$packages"
 }
 trap on_exit EXIT
+
+package="$packages/unpacked"
+echo "CI_DEPLOY_PACKAGE"
+rm -rf "$packages"
+mkdir -p "$packages" || refuse PACKAGE_REFUSED "cannot write $packages" 3
+/usr/bin/python3 -I "$here/release-package/package.py" unpack - "$package" --tree "$(git -C "$repo" rev-parse "$commit^{tree}")" <&3 || refuse PACKAGE_REFUSED "the release package has to come in on standard input and hold exactly the content of $commit; see the RELEASE_PACKAGE_REFUSED line above" 3
+exec 3<&-
+
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 
 writeback_background="${HIMAWARI_DEPLOY_DIRTY_BACKGROUND_BYTES:-4194304}"
@@ -249,9 +260,6 @@ remote "cd /var/lib/himawari/state/data && for f in product.sqlite product.sqlit
 echo "CI_DEPLOY_CONFIG_DIRECTORY_OWNERSHIP"
 remote 'config="$(dirname /etc/himawari/config.json)"; owner="$(stat -c %U /etc/himawari/config.json)"; [ "$owner" != root ] && chown "$owner:$owner" "$config"' || refuse CONFIG_DIRECTORY_OWNERSHIP_FAILED "cannot give the service account the configuration directory /etc/himawari on $host, so S7_HANDOVER could not write config.json.next there" 3
 
-echo "CI_DEPLOY_BUILDER_HOME_OWNERSHIP"
-remote 'tools="$(getent passwd himawari-build | cut -d: -f6)/packet-builder/tools"; for d in "$tools/home" "$tools/tmp"; do [ -d "$d" ] && chown -R himawari-build:himawari-build "$d"; done; true' || refuse BUILDER_HOME_OWNERSHIP_FAILED "cannot give the packet builder its own tool home back on $host" 3
-
 echo "CI_DEPLOY_NODE_OWNERSHIP"
 remote "chown -R root:root /opt/himawari/node && chmod -R go-w /opt/himawari/node" || refuse NODE_OWNERSHIP_FAILED "cannot make /opt/himawari/node root-owned on $host" 3
 
@@ -272,7 +280,7 @@ fi
 
 echo "CI_DEPLOY_PREPARE $commit"
 prepare_log="$(mktemp)"
-/usr/bin/python3 -I "$here/make-packet.py" prepare --instance "$instance_name" --host "$host" --commit "$commit" --since "$since" --output-root "$output_root" 2>&1 | tee "$prepare_log"
+/usr/bin/python3 -I "$here/make-packet.py" prepare --instance "$instance_name" --host "$host" --commit "$commit" --since "$since" --package "$package" --output-root "$output_root" 2>&1 | tee "$prepare_log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || refuse PREPARE_FAILED "make-packet.py prepare did not produce a packet" 3
 packet="$(sed -n 's/^PACKET_READY //p' "$prepare_log" | tail -1 | /usr/bin/python3 -I -c 'import json,sys; print(json.loads(sys.stdin.read())["packet"])')"
 [[ -d "$packet" ]] || refuse PACKET_MISSING "no PACKET_READY line" 3

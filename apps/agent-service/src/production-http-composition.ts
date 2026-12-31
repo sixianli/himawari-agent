@@ -246,6 +246,7 @@ import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import { movedWordsReader } from "./production-moved-words.js";
+import type { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import type { ProductionOwed } from "./production-owed.js";
 import {
   PRODUCTION_OWED_OPERATIONS,
@@ -435,6 +436,7 @@ export interface ProductionHttpCompositionOptions {
   readonly judge?: JudgmentPort | undefined;
   readonly liveCalls?: ProductionVoiceOptions["calls"];
   readonly askAhead?: ProductionVoiceOptions["ahead"];
+  readonly overtakenWords?: Pick<ProductionOvertakenWords, "urged">;
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontLines?: VoiceFrontLines;
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
@@ -1400,6 +1402,7 @@ export async function createProductionHttpComposition(
                 onFailure: (error) => options.onWordsNotJudged?.(error),
               }),
             }),
+        overtaken: options.overtakenWords,
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1832,6 +1835,7 @@ export async function createProductionHttpComposition(
     configuration,
     calls: options.liveCalls,
     ahead: options.askAhead,
+    judge: options.judge,
     store: repository.voiceCalls(),
     threads,
     runs: approvalRuns,

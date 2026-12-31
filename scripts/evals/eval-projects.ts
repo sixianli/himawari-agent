@@ -11,10 +11,13 @@ export interface ProjectOutcome {
   readonly line: string | null;
   readonly orders: number;
   readonly versions: number;
-  readonly checks: readonly {
-    readonly status: string;
-    readonly outcomes: readonly string[];
-  }[];
+  readonly checks: readonly CheckOutcome[];
+  readonly finalChecks: readonly CheckOutcome[];
+}
+
+interface CheckOutcome {
+  readonly status: string;
+  readonly outcomes: readonly string[];
 }
 
 export interface CommandCheck {
@@ -94,12 +97,20 @@ export function readProjects(databasePath: string): readonly ProjectOutcome[] {
           "SELECT thread_id FROM project_lines WHERE project_id = ? AND checks_thread_id IS NULL ORDER BY created_at DESC, thread_id",
           id,
         )[0]?.thread_id ?? null;
-      const checks = line
-        ? all<{ id: string; status: string }>(
-            "SELECT id, status FROM acceptance_checks WHERE subject_kind = 'project_line' AND subject_id = ? ORDER BY started_at, id",
-            line,
-          )
-        : [];
+      const checksOf = (subject: string): readonly CheckOutcome[] =>
+        all<{ id: string; status: string }>(
+          "SELECT id, status FROM acceptance_checks WHERE subject_kind = 'project_line' AND subject_id = ? ORDER BY started_at, id",
+          subject,
+        ).map((check) => ({
+          status: check.status,
+          outcomes: all<{ outcome: string | null }>(
+            `SELECT results.outcome FROM acceptance_requirements AS wanted
+             LEFT JOIN acceptance_results AS results
+               ON results.check_id = wanted.check_id AND results.requirement_id = wanted.requirement_id
+             WHERE wanted.check_id = ? ORDER BY wanted.ordinal`,
+            check.id,
+          ).map(({ outcome }) => outcome ?? "missing"),
+        }));
       const count = (table: "project_orders" | "project_versions") =>
         all<{ n: number }>(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?`, id)[0]?.n ??
         0;
@@ -109,16 +120,8 @@ export function readProjects(databasePath: string): readonly ProjectOutcome[] {
         line,
         orders: count("project_orders"),
         versions: count("project_versions"),
-        checks: checks.map((check) => ({
-          status: check.status,
-          outcomes: all<{ outcome: string | null }>(
-            `SELECT results.outcome FROM acceptance_requirements AS wanted
-             LEFT JOIN acceptance_results AS results
-               ON results.check_id = wanted.check_id AND results.requirement_id = wanted.requirement_id
-             WHERE wanted.check_id = ? ORDER BY wanted.ordinal`,
-            check.id,
-          ).map(({ outcome }) => outcome ?? "missing"),
-        })),
+        checks: line ? checksOf(line) : [],
+        finalChecks: checksOf(id),
       };
     });
   } finally {

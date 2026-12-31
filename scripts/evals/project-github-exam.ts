@@ -104,9 +104,13 @@ export function waitingToBuild(databasePath: string): boolean {
   if (waitingOnGithub(databasePath)) return true;
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
-    const { n } = database.prepare("SELECT count(*) AS n FROM project_planned_lines").get() as {
-      n: number;
-    };
+    const { n } = database
+      .prepare(
+        `SELECT (SELECT count(*) FROM project_planned_lines)
+              + (SELECT count(*) FROM project_merges
+                 WHERE state = 'merged' AND main_checked_at IS NULL) AS n`,
+      )
+      .get() as { n: number };
     return n > 0;
   } finally {
     database.close();

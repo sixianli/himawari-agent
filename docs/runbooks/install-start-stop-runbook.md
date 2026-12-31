@@ -5,7 +5,7 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 date: "2026-11-26"
-covers: "scripts/install/first-install.sh, scripts/install/prepare-host-tools.sh, scripts/operations/install-deploy-key.sh, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/admin-cli/src/sign-in-command.ts"
+covers: "scripts/install/first-install.sh, .github/workflows/release-package.yml, scripts/operations/install-deploy-key.sh, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/admin-cli/src/sign-in-command.ts"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ---
 
@@ -40,8 +40,8 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 ## Authoritative Sources
 
-- `scripts/install/first-install.sh`：装软件包、建账号、构建、安装、写配置、初始化数据库、搬密钥、写 systemd 单元并启动。
-- `scripts/install/prepare-host-tools.sh`：装构建账号要用的工具（Node、Python、测试用的浏览器）。
+- `.github/workflows/release-package.yml`：在 GitHub 上编译，做出安装包 `release-package.tar`。
+- `scripts/install/first-install.sh`：装软件包、建账号、核对并安装这份包、写配置、初始化数据库、搬密钥、写 systemd 单元并启动。
 - `scripts/operations/install-deploy-key.sh`：建 `himawari-deploy` 账号和上线入口，把上线钥匙放进 GitHub 的 `production` 环境。
 - `scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs`：服务单元实际运行的成对启动程序。
 
@@ -49,9 +49,9 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 ## Safety and Preconditions
 
-- 首次安装和 `prepare-host-tools.sh` 都以 root 运行，会装软件包、建账号、改 systemd；只在一台还没有生产数据、或已经决定要换上去的新机器上运行。
-- 从旧机器搬过来时，`first-install.sh` 的第二个参数是一个“种子目录”：里面按原路径放旧机器的 `/etc/himawari/config.json` 和状态目录下的 `secrets/`（可选再放旧数据库，用来带过登录身份绑定）。种子目录含密钥，传完即删，不打印、不提交。
-- 旧机器的数据不由这两个脚本搬：搬数据用[机外备份恢复](production-offsite-backup-runbook.md#restore-to-production)。
+- 首次安装以 root 运行，会装软件包、建账号、改 systemd；只在一台还没有生产数据、或已经决定要换上去的新机器上运行。
+- 从旧机器搬过来时，`first-install.sh` 要一个“种子目录”：里面按原路径放旧机器的 `/etc/himawari/config.json` 和状态目录下的 `secrets/`（可选再放旧数据库，用来带过登录身份绑定）。种子目录含密钥，传完即删，不打印、不提交。
+- 旧机器的数据不由这个脚本搬：搬数据用[机外备份恢复](production-offsite-backup-runbook.md#restore-to-production)。
 - 停服、改配置、改数据库都要先按交付模式的生产访问规则先备份；删除或不可逆地改动生产数据要先问 Andy。
 
 <a id="live-state-preflight"></a>
@@ -78,14 +78,22 @@ df -h / /opt /var/lib
 
 ### 第一次安装
 
-1. 把种子目录传到目标机器（例如 `/root/seed`），以 root 运行：
+1. 在能登录 `gh` 的地方取 `main` 上这个提交的安装包（`fetch-package.mjs` 会核对来源签名；没有现成的就让 GitHub 现做一份）：
 
    ```bash
-   bash first-install.sh <提交号> /root/seed [--public-origin https://<域名>]
+   GITHUB_REPOSITORY=sixianli/himawari-agent GITHUB_TOKEN="$(gh auth token)" node scripts/delivery-mode/fetch-package.mjs deploy <提交号> /tmp/first-install
    ```
 
-   它装 git 和构建工具，建服务账号 `himawari-prod` 和构建账号 `himawari-build`，按 `ci/toolchain-lock.json` 下载并核对 Node，在构建账号里构建，安装到 `/opt/himawari/releases/<日期>-<提交前 8 位>/`，写配置、初始化数据库、搬密钥、生成新的 Worker 令牌，写 `himawari-prod.service` 并启动，最后对本机 `/health/ready` 请求 90 秒，拿到 200 打印 `FIRST_INSTALL_OK`（网页删除后首页是 404，不能拿来判断服务起来没有）。
-2. 以 root 运行 `bash prepare-host-tools.sh <同一提交号>`。它按 `ci/toolchain-lock.json` 下载并核对构建账号用的 Python 和 Node，装好测试用的浏览器。结束打印 `PREPARE_HOST_OK`。
+   把 `/tmp/first-install/release-package.tar` 和种子目录传到目标机器（例如 `/root/release-package.tar`、`/root/seed`）。
+2. 在目标机器上以 root 取代码、检出同一个提交，再安装：
+
+   ```bash
+   git clone https://github.com/sixianli/himawari-agent.git /root/himawari-agent
+   git -C /root/himawari-agent checkout --detach <提交号>
+   bash /root/himawari-agent/scripts/install/first-install.sh --package /root/release-package.tar /root/seed [--public-origin https://<域名>]
+   ```
+
+   包的内容和检出的不同、检出改动过，或者包是给另一种 CPU 做的，它就停下，什么都不装。它建服务账号 `himawari-prod` 和跑出包检查的账号 `himawari-build`，按 `ci/toolchain-lock.json` 下载并核对 Node，把包安装到 `/opt/himawari/releases/<日期>-<提交前 8 位>/`，写配置、初始化数据库、搬密钥、生成新的 Worker 令牌，写 `himawari-prod.service` 并启动，最后对本机 `/health/ready` 请求 90 秒，拿到 200 打印 `FIRST_INSTALL_OK`（网页删除后首页是 404，不能拿来判断服务起来没有）。
 3. 在能以 root SSH 到这台机器、并已登录 `gh` 的地方，运行 `HIMAWARI_PACKET_HOST=<地址> bash scripts/operations/install-deploy-key.sh`。之后合进 `main` 的提交会自动上线到这台机器。
 4. 按[机外备份 Runbook 的安装](production-offsite-backup-runbook.md#install)装备份。
 5. Cloudflare 隧道和边缘关卡不由这些脚本装，按[生产公网入口 Runbook](production-web-entry-runbook.md) 核对。
@@ -121,7 +129,7 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 
 ## Verification
 
-- 首次安装：输出里有 `FIRST_INSTALL_OK` 和 `PREPARE_HOST_OK`；`curl -s -o /dev/null -w '%{http_code}' -H 'Host: <域名>' http://<实例文件 door.listen，配置用端口时是 127.0.0.1:http.listenPort>/health/ready` 是 200。
+- 首次安装：输出里有 `FIRST_INSTALL_OK`；`curl -s -o /dev/null -w '%{http_code}' -H 'Host: <域名>' http://<实例文件 door.listen，配置用端口时是 127.0.0.1:http.listenPort>/health/ready` 是 200。
 - 上线钥匙：脚本最后打印 `DEPLOY_KEY_INSTALLED`；下一次合进 `main` 的上线工作流不再提示钥匙缺失。
 - 启停：`systemctl is-active himawari-prod.service himawari-door.service` 都是 `active`，日志里有 `service.ready`。
 
@@ -129,7 +137,7 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 
 ## Evidence
 
-脚本的输出（每步以 `FIRST_INSTALL_STEP`、`PREPARE_HOST_STEP` 开头）和 `journalctl -u himawari-prod.service` 就是记录；交付报告里写提交号、安装目录和最后一行结果，不写密钥、种子目录内容或配置全文。
+脚本的输出（每步以 `FIRST_INSTALL_STEP` 开头）和 `journalctl -u himawari-prod.service` 就是记录；交付报告里写提交号、安装目录和最后一行结果，不写密钥、种子目录内容或配置全文。
 
 <a id="rollback"></a>
 
@@ -142,7 +150,8 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 
 ## Stop Conditions
 
-- `FIRST_INSTALL_NODE_DIGEST_MISMATCH`、`PREPARE_HOST_PYTHON_DIGEST_MISMATCH` 等下载核对失败：不改摘要，查清下载来源。
+- `FIRST_INSTALL_NODE_DIGEST_MISMATCH`：不改摘要，查清下载来源。
+- `RELEASE_PACKAGE_REFUSED`、`FIRST_INSTALL_CHECKOUT_DIRTY`、`FIRST_INSTALL_PACKAGE_OTHER_MACHINE`：包坏了、检出改动过或不是给这台机器做的；重新取包、重新取代码，不改核对。
 - `FIRST_INSTALL_HEALTH_FAILED`：先看脚本打印的最后 40 行日志，不要放宽检查。
 - 目标机器上已经在跑生产服务、而这次不是有意替换它。
 

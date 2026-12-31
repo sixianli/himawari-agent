@@ -1,9 +1,11 @@
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -123,12 +125,14 @@ class CollectedDependenciesTest(unittest.TestCase):
 FAKE_NODE = r"""#!/bin/bash
 root="${0%/tools/bin/node}"
 case "$*" in
+  "-p process.arch") echo arm64 ;;
   *local.mjs*)
     echo build-started > "$root/build.started"
     for _ in $(seq 100); do [[ -e "$root/collect.started" ]] && break; sleep 0.05; done
     [[ -e "$root/collect.started" ]] || { echo "dependencies were not being packed while the build ran" >&2; exit 9; }
     [[ ! -e "$root/break-build" ]] || exit 1
     output="${@: -1}"
+    [[ ! -e "$root/other-build" ]] || { exec /usr/bin/python3 -I "$root/fake-build.py" "$output" "$(git rev-parse HEAD)" "another archive"; }
     exec /usr/bin/python3 -I "$root/fake-build.py" "$output" "$(git rev-parse HEAD)"
     ;;
   *capture-build-source-inputs.mjs*) echo '{}' > "$(dirname "$1")/source-build-inputs.json" ;;
@@ -152,11 +156,13 @@ archive.write_bytes(b'archive')
 context = {'testedSha': revision}
 (report / 'context.json').write_text(json.dumps(context))
 (output / 'local-summary.json').write_text(json.dumps({'context': context, 'checks': [{'checkId': 'build', 'status': 'passed'}], 'publicationFailures': []}))
-(report / 'build/build.json').write_text(json.dumps({'status': 'passed', 'archiveSha256': hashlib.sha256(b'archive').hexdigest(), 'archiveBytes': 7, 'manifest': {'context': context, 'sourceTreeSha256': 'a' * 64}}))
+(report / 'build/build.json').write_text(json.dumps({'status': 'passed', 'archiveSha256': hashlib.sha256(sys.argv[3].encode() if len(sys.argv) == 4 else b'archive').hexdigest(), 'archiveBytes': 7, 'manifest': {'context': context, 'sourceTreeSha256': 'a' * 64}}))
 """
 
 
-class BuildCandidateTest(unittest.TestCase):
+class BuildPackageTest(unittest.TestCase):
+    CHECKS = ['source-clean', 'git-modes', 'build', 'build-record', 'source-inputs', 'installed-dependencies', 'python-material']
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name).resolve()
@@ -165,60 +171,176 @@ class BuildCandidateTest(unittest.TestCase):
         (self.source / 'scripts/ci').mkdir(parents=True)
         for name in ('verify-artifact.mjs', 'source-inputs.mjs'):
             (self.source / 'scripts/ci' / name).write_text('export {};\n')
-        (self.source / 'ci/toolchain-lock.json').write_text(json.dumps({'python': {'version': LOCKED_PYTHON}}))
+        python = {'filename': 'cpython.tar.gz', 'sha256': hashlib.sha256(b'python').hexdigest()}
+        (self.source / 'ci/toolchain-lock.json').write_text(json.dumps({'python': {'version': LOCKED_PYTHON, 'artifacts': {'linux-arm64': python}}}))
         (self.source / 'package-lock.json').write_text('{}')
-        (self.source / '.gitignore').write_text('node_modules\n.ci-output\n')
+        (self.source / '.gitignore').write_text('node_modules\n.ci-output\n__pycache__\n')
+        here = self.source / 'scripts/delivery-mode'
+        shutil.copytree(HERE / 'release-package', here / 'release-package', ignore=shutil.ignore_patterns('__pycache__'))
+        collector = here / COLLECTOR.relative_to(HERE)
+        collector.parent.mkdir(parents=True)
+        shutil.copy(COLLECTOR, collector)
         git(self.source, 'init', '-q')
         git(self.source, 'add', '.')
-        git(self.source, 'commit', '-q', '-m', 'probe')
+        git(self.source, 'commit', '-q', '-m', 'the commit on main')
+        self.base = git(self.source, 'rev-parse', 'HEAD')
+        git(self.source, 'update-ref', 'refs/remotes/origin/main', self.base)
+        (self.source / 'change.txt').write_text('change\n')
+        git(self.source, 'add', '.')
+        git(self.source, 'commit', '-q', '-m', 'the candidate')
         self.head = git(self.source, 'rev-parse', 'HEAD')
-        git(self.source, 'bundle', 'create', '-q', str(self.root / 'source.bundle'), 'HEAD')
         (self.source / 'node_modules').mkdir()
-        (self.source / '.ci-output').mkdir()
-        (self.source / '.ci-output/installed-package-lock.sha256').write_text(hashlib.sha256(b'{}').hexdigest())
-        scripts = self.root / 'scripts'
-        shutil.copytree(HERE / 'hermes', scripts)
-        shutil.copy(COLLECTOR, scripts / COLLECTOR.name)
         node = self.root / 'tools/bin/node'
         node.parent.mkdir(parents=True)
         node.write_text(FAKE_NODE)
         node.chmod(0o755)
+        (self.root / 'tools/downloads').mkdir()
+        (self.root / 'tools/downloads/cpython.tar.gz').write_text('python')
         (self.root / 'fake-build.py').write_text(FAKE_BUILD)
-        (self.root / 'python.tar.gz').write_text('python')
-        (self.root / 'evidence').mkdir()
-        settings = json.loads((HERE / 'hermes/builder-arm64.json').read_text())
-        settings.update(hostname=os.uname().nodename, workRoot=str(self.root / 'work'), lockFile=str(self.root / 'builder.lock'), source=str(self.source), evidenceRoot=str(self.root / 'evidence'), tools=str(self.root / 'tools'), browsers=str(self.root / 'browsers'), pythonMaterial=str(self.root / 'python.tar.gz'))
-        (scripts / 'builder.json').write_text(json.dumps(settings))
-        self.script = scripts / 'build-candidate.sh'
-        self.work = self.root / 'work/run-1'
+        self.package = self.root / 'made/release-package.tar'
 
     def tearDown(self):
         self.directory.cleanup()
 
     def build(self, timeout=20):
-        return subprocess.run(['bash', str(self.script), str(self.root / 'source.bundle'), self.head, 'run-1'], capture_output=True, text=True, timeout=timeout)
+        environment = {key: value for key, value in os.environ.items() if key != 'GITHUB_ACTIONS'}
+        return subprocess.run(['bash', str(self.source / 'scripts/delivery-mode/release-package/build-package.sh'), str(self.root / 'tools'), str(self.package)], capture_output=True, text=True, timeout=timeout, cwd=self.source, env=environment)
 
-    def test_the_dependencies_are_packed_while_the_build_runs_and_every_part_reports_its_time(self):
+    def unpack(self, name='unpacked', *arguments):
+        return subprocess.run(['/usr/bin/python3', '-I', str(HERE / 'release-package/package.py'), 'unpack', str(self.package), str(self.root / name), *arguments], capture_output=True, text=True)
+
+    def test_one_build_makes_one_package_that_says_which_content_it_holds_and_which_checks_passed(self):
         child = self.build()
-        self.assertEqual(child.returncode, 0, child.stderr + (self.work / 'build.log').read_text())
-        self.assertEqual(sorted(path.name for path in (self.work / 'materials').iterdir()), ['context.json', 'linux-arm64-abi127-' + self.head + '-local-1.tar.gz', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'python-' + LOCKED_PYTHON + '.tar.gz', 'source-build-inputs.json'])
-        steps = [line.split()[1] for line in (self.work / 'summary').read_text().splitlines() if line.startswith('BUILD_STEP ')]
-        self.assertEqual(steps, ['dependencies', 'build', 'source-inputs', 'installed-dependencies-in-parallel', 'waited-for-dependencies', 'materials'])
+        self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
+        self.assertEqual([line.split()[1] for line in child.stdout.splitlines() if line.startswith('PACKAGE_BUILD_STEP ')], self.CHECKS)
+        tree = git(self.source, 'rev-parse', 'HEAD^{tree}')
+        unpacked = self.unpack('unpacked', '--tree', tree)
+        self.assertEqual(unpacked.returncode, 0, unpacked.stderr)
+        self.assertEqual([line for line in unpacked.stdout.splitlines() if line.startswith('RELEASE_PACKAGE_CHECK ')], ['RELEASE_PACKAGE_CHECK ' + check + ' passed' for check in self.CHECKS])
+        manifest = json.loads((self.root / 'unpacked/package.json').read_text())
+        self.assertEqual((manifest['commit'], manifest['tree'], manifest['base'], manifest['arch']), (self.head, tree, self.base, 'arm64'))
+        self.assertEqual(sorted(manifest['files']), ['context.json', 'linux-arm64-abi127-' + self.head + '-local-1.tar.gz', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'python-' + LOCKED_PYTHON + '.tar.gz', 'source-build-inputs.json', 'source.bundle'])
+        self.assertEqual(git(self.source, 'status', '--porcelain'), '')
 
-    def test_a_failed_packing_fails_the_whole_build(self):
+    def test_a_receiver_that_only_has_main_gets_the_commit_from_the_package(self):
+        self.assertEqual(self.build().returncode, 0)
+        self.assertEqual(self.unpack().returncode, 0)
+        receiver = self.root / 'receiver'
+        subprocess.run(['git', 'init', '-q', str(receiver)], check=True)
+        git(receiver, 'fetch', '-q', str(self.source), self.base)
+        git(receiver, 'fetch', '-q', str(self.root / 'unpacked/source.bundle'), 'HEAD:refs/heads/built')
+        self.assertEqual(git(receiver, 'rev-parse', 'built'), self.head)
+
+    def refused(self, code, exit):
+        child = self.build(timeout=15)
+        self.assertIn('PACKAGE_BUILD_FAILED ' + code, child.stderr)
+        self.assertEqual(child.returncode, exit)
+        self.assertFalse(self.package.exists())
+
+    def test_a_checkout_with_changes_makes_no_package(self):
+        (self.source / 'change.txt').write_text('not committed\n')
+        self.refused('SOURCE_DIRTY', 3)
+
+    def test_a_build_whose_archive_is_not_the_recorded_one_makes_no_package(self):
+        (self.root / 'other-build').write_text('')
+        self.refused('BUILD_RECORD_MISMATCH', 8)
+
+    def test_another_python_than_the_locked_one_makes_no_package(self):
+        (self.root / 'tools/downloads/cpython.tar.gz').write_text('another python')
+        self.refused('PYTHON_MATERIAL_DIGEST', 4)
+
+    def test_a_failed_packing_of_the_dependencies_fails_the_whole_build(self):
         (self.root / 'break-collect').write_text('')
-        child = self.build()
-        self.assertEqual(child.returncode, 4)
-        self.assertIn('HERMES_BUILD_FAILED COLLECT_FAILED', child.stderr)
+        self.refused('COLLECT_FAILED', 4)
 
-    def test_a_failed_build_stops_the_packing_and_leaves_the_builder_free(self):
+    def test_a_failed_build_stops_the_packing_that_runs_beside_it(self):
         for name in ('break-build', 'slow-collect'):
             (self.root / name).write_text('')
-        child = self.build(timeout=15)
-        self.assertEqual(child.returncode, 8)
-        self.assertEqual(subprocess.run(['flock', '-n', str(self.root / 'builder.lock'), 'true']).returncode, 0)
+        self.refused('BUILD_NOT_PASSED', 8)
         packing = (self.root / 'collect.started').read_text().strip()
         self.assertFalse(Path('/proc/' + packing).exists())
+
+
+class GitModesTest(unittest.TestCase):
+    def test_modes_git_records_are_put_back_and_only_what_cannot_be_put_back_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git(root, 'init', '-q')
+            for name, mode in (('run.sh', 0o755), ('说明.txt', 0o644)):
+                (root / name).write_text(name)
+                (root / name).chmod(mode)
+            git(root, 'add', '.')
+            command = ['/usr/bin/python3', '-I', str(HERE / 'release-package/git_modes.py'), str(root)]
+            kept = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual((kept.returncode, kept.stdout), (0, 'GIT_MODES_OK files=2 fixed=0\n'))
+            (root / 'run.sh').chmod(0o777)
+            (root / '说明.txt').chmod(0o600)
+            put_back = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual((put_back.returncode, put_back.stdout), (0, 'GIT_MODES_OK files=2 fixed=2\n'))
+            self.assertEqual([(root / name).stat().st_mode & 0o777 for name in ('run.sh', '说明.txt')], [0o755, 0o644])
+
+    def test_a_tree_without_tracked_files_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            git(Path(directory), 'init', '-q')
+            child = subprocess.run(['/usr/bin/python3', '-I', str(HERE / 'release-package/git_modes.py'), directory], capture_output=True, text=True)
+            self.assertEqual(child.returncode, 3)
+
+
+class ReceivedPackageTest(unittest.TestCase):
+    TREE, COMMIT = 'c' * 40, 'a' * 40
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.files = {name: name.encode() for name in ('context.json', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'source-build-inputs.json', 'source.bundle', 'python-3.12.1.tar.gz', 'linux-arm64-abi127-' + self.COMMIT + '-0.1.0-1.tar.gz')}
+        self.manifest = {'schemaVersion': 1, 'commit': self.COMMIT, 'tree': self.TREE, 'base': 'b' * 40, 'arch': 'arm64', 'checks': list(BuildPackageTest.CHECKS), 'files': {name: {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)} for name, data in self.files.items()}}
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def send(self, members=None, cut=None):
+        package = io.BytesIO()
+        with tarfile.open(fileobj=package, mode='w') as archive:
+            for name, data in members or [('package.json', json.dumps(self.manifest).encode()), *self.files.items()]:
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        return subprocess.run(['/usr/bin/python3', '-I', str(HERE / 'release-package/package.py'), 'unpack', '-', str(self.root / 'received'), '--tree', self.TREE], input=package.getvalue()[:cut], capture_output=True)
+
+    def refused(self, code, **how):
+        child = self.send(**how)
+        self.assertEqual(child.returncode, 1, child.stderr)
+        self.assertIn('RELEASE_PACKAGE_REFUSED ' + code, child.stderr.decode())
+        self.assertEqual(child.stdout, b'')
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_a_whole_package_is_unpacked_with_every_file_as_listed(self):
+        child = self.send()
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual({path.name: path.read_bytes() for path in (self.root / 'received').iterdir() if path.name != 'package.json'}, self.files)
+
+    def test_a_package_cut_off_on_the_way_is_refused(self):
+        self.refused('PACKAGE_UNREADABLE', cut=6000)
+
+    def test_a_file_changed_on_the_way_is_refused(self):
+        self.files['context.json'] = b'context.jsoX'
+        self.refused('PACKAGE_FILE_DIGEST_DIFFERENT context.json')
+
+    def test_a_file_that_is_missing_or_unlisted_is_refused(self):
+        listed = [('package.json', json.dumps(self.manifest).encode()), *self.files.items()]
+        self.refused('PACKAGE_FILE_MISSING', members=listed[:-1])
+        self.refused('PACKAGE_FILE_UNLISTED', members=[*listed, ('extra.sh', b'x')])
+
+    def test_a_name_that_leaves_the_directory_is_refused(self):
+        self.refused('PACKAGE_MEMBER_UNSAFE', members=[('package.json', json.dumps(self.manifest).encode()), ('../outside', b'x')])
+
+    def test_a_package_that_skipped_a_check_is_refused(self):
+        self.manifest['checks'].remove('source-inputs')
+        self.refused('PACKAGE_CHECKS_INCOMPLETE source-inputs')
+
+    def test_a_package_of_other_content_is_refused(self):
+        self.manifest['tree'] = 'd' * 40
+        self.refused('PACKAGE_OTHER_CONTENT')
 
 
 if __name__ == '__main__':

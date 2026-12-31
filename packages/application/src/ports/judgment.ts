@@ -16,6 +16,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "messageEffort",
   "memoryEvidence",
   "saidWhileWorking",
+  "sentAway",
   "recallPick",
   "recallUse",
   "ownRecord",

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import BetterSqlite3 from "better-sqlite3";
+import { createRequire } from "node:module";
 import {
   isRetiredName,
   olderReleaseBreaks,
@@ -7,6 +7,10 @@ import {
   retiredButStillThere,
   retiredNamesInUse,
 } from "../../packages/persistence-sqlite/src/schema-shape.ts";
+
+const BetterSqlite3 = createRequire(process.env.HIMAWARI_SQLITE_FROM || import.meta.url)(
+  "better-sqlite3",
+);
 
 const FORBIDDEN = [
   { pattern: /\battach\b/i, label: "ATTACH" },

@@ -1,14 +1,14 @@
 import {
   askWhichJobIsMeant,
-  isModelVisible,
   type JudgmentPort,
   jobThatIsMeant,
+  jobThatIsUrged,
   type OwnerWordsMeant,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { looksLikeCredential } from "./production-memory-classification.js";
+import { ProductionThreadWords } from "./production-thread-words.js";
 
 type Scope = Parameters<ThreadRepositoryPort["readRunOwnerMessages"]>[0];
 type ThreadId = Parameters<ThreadRepositoryPort["listRuns"]>[2];
@@ -19,8 +19,6 @@ type MessageId = Parameters<
 type Message = Awaited<ReturnType<ThreadRepositoryPort["readCommittedMessagesByIds"]>>[number];
 type Run = Awaited<ReturnType<ThreadRepositoryPort["listRuns"]>>[number];
 
-const BEFORE_MESSAGES = 4;
-const BEFORE_WINDOW = 12;
 const IN_HAND: ReadonlySet<Run["status"]> = new Set([
   "building_context",
   "running",
@@ -59,9 +57,11 @@ export interface ProductionSaidWhileWorkingOptions {
 
 export class ProductionSaidWhileWorking {
   readonly #options: ProductionSaidWhileWorkingOptions;
+  readonly #words: ProductionThreadWords;
 
   constructor(options: ProductionSaidWhileWorkingOptions) {
     this.#options = options;
+    this.#words = new ProductionThreadWords(options);
   }
 
   async meantFor(input: SaidWhileWorkingInput): Promise<MeantFor | null> {
@@ -74,7 +74,7 @@ export class ProductionSaidWhileWorking {
     if (!judge || !settings) return notSure;
     try {
       const said = await this.#message(input.threadId, input.messageId);
-      const words = said && (await this.#text(said));
+      const words = said && (await this.#words.text(said));
       if (!said || !words) return notSure;
       const inHand = await Promise.all(
         jobs.map(async (run, at) => ({
@@ -85,12 +85,18 @@ export class ProductionSaidWhileWorking {
       );
       const answer = await askWhichJobIsMeant(
         judge,
-        { before: await this.#before(input.threadId, said), said: words, jobs: inHand },
+        {
+          before: await this.#words.before(input.threadId, said.sequence),
+          said: words,
+          jobs: inHand,
+        },
         input.signal,
       );
-      const chosen = jobThatIsMeant(answer, settings.minConfidence);
-      const job = jobs[inHand.findIndex(({ id }) => id === chosen)];
-      if (job) return { job: job.runId, meant: "this_job" };
+      const named = (id: string | null) => jobs[inHand.findIndex((job) => job.id === id)];
+      const changed = named(jobThatIsMeant(answer, settings.minConfidence));
+      if (changed) return { job: changed.runId, meant: "this_job" };
+      const urged = named(jobThatIsUrged(answer, settings.minConfidence));
+      if (urged) return { job: urged.runId, meant: "same_job" };
       return answer.confidence >= settings.minConfidence
         ? { job: latest.runId, meant: "something_else" }
         : notSure;
@@ -129,30 +135,10 @@ export class ProductionSaidWhileWorking {
     });
     const words: string[] = [];
     for (const message of messages.toSorted((one, other) => one.sequence - other.sequence)) {
-      const text = await this.#text(message);
+      const text = await this.#words.text(message);
       if (text) words.push(text);
     }
     return words.join("\n");
-  }
-
-  async #before(threadId: ThreadId, said: Message) {
-    const { ownerId, agentId, threads } = this.#options;
-    const window = await threads.listMessages(
-      ownerId,
-      agentId,
-      threadId,
-      Math.max(0, said.sequence - 1 - BEFORE_WINDOW),
-      BEFORE_WINDOW,
-    );
-    const before: { readonly who: "user" | "himawari"; readonly text: string }[] = [];
-    for (const message of window.filter(
-      ({ sequence, status, internal }) =>
-        sequence < said.sequence && status === "committed" && internal !== true,
-    )) {
-      const text = await this.#text(message);
-      if (text) before.push({ who: message.role === "owner" ? "user" : "himawari", text });
-    }
-    return before.slice(-BEFORE_MESSAGES);
   }
 
   async #message(threadId: ThreadId, messageId: MessageId): Promise<Message | undefined> {
@@ -165,19 +151,5 @@ export class ProductionSaidWhileWorking {
         messageIds: [messageId],
       })
     )[0];
-  }
-
-  async #text({
-    contentRef,
-    dataClassification,
-  }: Pick<Message, "contentRef" | "dataClassification">): Promise<string | undefined> {
-    if (!isModelVisible(dataClassification)) return undefined;
-    const { ownerId, agentId, payloads, protector } = this.#options;
-    const payload = await payloads.get(contentRef);
-    if (!payload) return undefined;
-    const text = new TextDecoder("utf-8", { fatal: false })
-      .decode(await protector.unprotect({ ownerId, agentId, payload }))
-      .trim();
-    return text && !looksLikeCredential(text) ? text : undefined;
   }
 }

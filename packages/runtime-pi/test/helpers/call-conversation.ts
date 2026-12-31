@@ -131,6 +131,7 @@ export async function conversation(
     readonly limits?: Partial<CallLimits>;
     readonly fastFirst?: boolean;
     readonly tokensPerSecond?: number;
+    readonly sentAway?: (runId: string) => Promise<boolean>;
   } = {},
 ) {
   const model = await createScriptedModelFixture(replies, options.tokensPerSecond);
@@ -152,6 +153,7 @@ export async function conversation(
     calls: {
       spokenInCall: async () => tools.live,
       hangUp: (runId) => hungUp.push(runId),
+      ...(options.sentAway ? { sentAway: options.sentAway } : {}),
       tryingAgain: (runId) => triedAgain.push(runId),
     },
     asksAhead: {

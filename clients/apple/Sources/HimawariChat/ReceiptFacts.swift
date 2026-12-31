@@ -54,7 +54,7 @@ extension ChatStore {
         case .jobDone: return own.hasEnded || own.progress?.answer != nil ? nil : .jobDone
         case .joined:
             guard let heardAt = receipt.heardAt, let job = run(receipt.jobRunId, in: threadId), job.status != "completed", !wroteNewWords(receipt, since: heardAt, in: threadId) else { return nil }
-            let several = ongoing(in: threadId).jobs.count > 1
+            let several = ongoing(in: threadId).underWay.count > 1
             return .heard(job: several ? jobName(receipt.jobRunId, askedIn: receipt.jobMessageId, in: threadId) : nil)
         }
     }
@@ -95,7 +95,7 @@ extension ChatStore {
     }
 
     func jobsTheseWordsMayChange(_ messageId: String, receipt: RoundProgress.Receipt, in threadId: String) -> [ReceiptJob] {
-        var jobs = ongoing(in: threadId).jobs.filter { $0.question != messageId }.compactMap { job -> ReceiptJob? in
+        var jobs = ongoing(in: threadId).underWay.filter { $0.question != messageId }.compactMap { job -> ReceiptJob? in
             guard let round = job.round, round.threadId == threadId else { return nil }
             return ReceiptJob(id: round.id, name: jobName(round.id, askedIn: job.question, in: threadId))
         }

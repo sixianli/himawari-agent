@@ -1,0 +1,29 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "通话里一句话是不是在叫它走：该挂的认得出，不该挂的一次都不挂",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/sent-away-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/sent-away.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["chat.sent-away.question"],
+  "judges": ["scripts/evals/sent-away-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/sent-away-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  }
+}
