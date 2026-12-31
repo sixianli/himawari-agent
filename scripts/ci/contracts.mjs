@@ -10,6 +10,7 @@ export {
   hostArch,
   hostOs,
   hostPlatform,
+  isMacRunner,
   supportedPlatforms,
 } from "./platforms.mjs";
 
@@ -81,6 +82,13 @@ export function membersForEvent(check, event) {
   return check.members.filter(
     (member) => member.events === undefined || member.events.includes(event),
   );
+}
+
+export function testProjectsRunFor(policy, event) {
+  const projects = policy.checks.flatMap((check) =>
+    membersForEvent(check, event).flatMap((member) => member.projects ?? check.projects),
+  );
+  return [...new Set(projects)].sort();
 }
 
 function reportingMembers(policy, select) {

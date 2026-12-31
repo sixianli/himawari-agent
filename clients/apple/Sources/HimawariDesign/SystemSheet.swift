@@ -15,9 +15,18 @@ public struct SystemCloseButton: View {
 public extension View {
     func roomOnMac() -> some View {
         #if os(macOS)
-        return frame(minWidth: DesignTokens.Mac.settingsWidth, minHeight: DesignTokens.Mac.settingsHeight)
+        return frame(minWidth: DesignTokens.Mac.sheetWidth, minHeight: DesignTokens.Mac.sheetHeight)
+            .ownPageHeader()
         #else
         return self
+        #endif
+    }
+
+    func sheetHeights(_ heights: Set<PresentationDetent>) -> some View {
+        #if os(macOS)
+        return roomOnMac()
+        #else
+        return presentationDetents(heights)
         #endif
     }
 
@@ -37,5 +46,8 @@ public extension View {
         NavigationStack {
             systemSheetBar(title, close: close)
         }
+        #if os(macOS)
+        .ownPageHeader()
+        #endif
     }
 }

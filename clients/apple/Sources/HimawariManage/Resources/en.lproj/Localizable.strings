@@ -2,6 +2,8 @@
 "common.done" = "Done";
 "actions.changed" = "This just changed and has been reloaded. Take another look";
 "actions.notSent" = "Couldn't send. Check the network and try again";
+"actions.refused" = "Himawari couldn't do this. It isn't your network. Try again in a moment";
+"actions.failed" = "That didn't work. Tap again";
 "actions.needsFace" = "This step needs Face ID first";
 "approval.title" = "Needs your OK";
 "approval.segment.pending" = "Needs your OK %d";
@@ -26,6 +28,8 @@
 "approval.from.subthread" = "Subthread \"%@\"";
 "payment.page" = "See this page";
 "approval.asked.in" = "You asked in %@";
+"approval.result" = "Result";
+"approval.showInChat" = "Show in Chat";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
 "approval.status.expired" = "You didn't decide, it expired and wasn't done";
@@ -43,6 +47,7 @@
 "abilities.choice.never" = "Never";
 "abilities.until" = "No need to ask until %@";
 "abilities.outsideNote" = "After reading a web page or email, changes still ask you first.";
+"abilities.notRead" = "Couldn't load what Himawari can do here.";
 "permission.status.authorized" = "Allowed";
 "permission.status.notDetermined" = "Not asked yet";
 "permission.status.denied" = "Not allowed";
@@ -55,7 +60,6 @@
 "permission.openSettings" = "Open Settings";
 "common.close" = "Close";
 "result.withReason" = "%@. %@";
-"actions.cannotUndo" = "This can't be undone any more";
 "result.undo" = "Undo";
 "result.undone" = "Undone";
 "result.undo.failed" = "Couldn't undo";

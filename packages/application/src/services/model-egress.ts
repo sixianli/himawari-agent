@@ -744,28 +744,4 @@ export class ModelEgress {
   async externalTag(): Promise<(kind: EgressPlaceholderKind, value: string) => string> {
     return placeholderTag(this.#options, await this.#options.key());
   }
-
-  async reportMasked(
-    context: ModelEgressContext,
-    part: SensitiveInterceptionPart,
-    sightings: readonly EgressRedactionSighting[],
-  ): Promise<void> {
-    const report = this.#options.report;
-    if (report === undefined || sightings.length === 0) return;
-    try {
-      const key = await this.#options.key();
-      const unique = new Map<string, ModelEgressSighting>();
-      for (const { kind, ruleId, value } of sightings) {
-        const fingerprint = fingerprintOf(this.#options.sign, key, kind, value);
-        if (!unique.has(`${kind}\u0000${fingerprint}`))
-          unique.set(
-            `${kind}\u0000${fingerprint}`,
-            Object.freeze({ part, category: kind, ruleId, fingerprint }),
-          );
-      }
-      report(context, Object.freeze([...unique.values()]));
-    } catch {
-      return;
-    }
-  }
 }

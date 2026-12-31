@@ -35,7 +35,7 @@ def main(argv, runner=subprocess.run, errors=sys.stderr):
     parser = argparse.ArgumentParser()
     for name in ("--unit-path", "--releases-root", "--config", "--secret-dir", "--event-file"):
         parser.add_argument(name, required=True)
-    parser.add_argument("--kind", choices=("outage", "testflight"), default="outage")
+    parser.add_argument("--kind", choices=("outage", "testflight", "magpie"), default="outage")
     arguments = parser.parse_args(argv)
     try:
         cli, environment = serving_cli(arguments.unit_path, arguments.releases_root)

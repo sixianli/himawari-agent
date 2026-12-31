@@ -27,6 +27,10 @@ public final class OwedStore {
     @ObservationIgnored private let send: (String, Change) async throws -> Void
     @ObservationIgnored private let answer: (OwedThing.Question, MessageOptions.Item) async throws -> Void
 
+    public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner) {
+        self.init(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)))
+    }
+
     public init(gateway: ManageGateway) {
         let chooser = ThreadOptionChooser(gateway: gateway)
         read = { try await gateway.read(.v2, "owed.read", decode: OwedSnapshot.decode) }
@@ -73,6 +77,8 @@ public final class OwedStore {
 
     public var everOwed: Bool { !items.isEmpty || !waits.isEmpty }
     public var ready: [OwedThing] { OwedList.ready(items) }
+    public var answerable: [OwedThing] { OwedList.answerable(items) }
+    public var unanswerable: [OwedThing] { OwedList.unanswerable(items) }
     public var groups: [OwedGroup] { OwedList.groups(items) }
     public var past: [OwedThing] { OwedList.past(items) }
 

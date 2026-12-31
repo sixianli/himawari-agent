@@ -4,6 +4,7 @@ public enum DeviceActionStep: Sendable, Equatable {
     case reported(id: String, outcome: DeviceActionOutcome, readBack: Bool)
     case replayed(id: String)
     case held(id: String)
+    case underWay(id: String)
 }
 
 public actor DeviceActionExecutor {
@@ -17,6 +18,7 @@ public actor DeviceActionExecutor {
     private var running = false
     private var again = false
     private var steps: [DeviceActionStep] = []
+    private var underWay: [String: Task<Void, Never>] = [:]
 
     public init(
         transport: DeviceActionTransport,
@@ -74,6 +76,10 @@ public actor DeviceActionExecutor {
             await pass()
         } while again
         return steps
+    }
+
+    public func untilNothingUnderWay() async {
+        for task in underWay.values { await task.value }
     }
 
     private func pass() async {
@@ -139,6 +145,10 @@ public actor DeviceActionExecutor {
     }
 
     private func process(_ delivery: DeviceActionDelivery) async {
+        guard underWay[delivery.id] == nil else {
+            steps.append(.underWay(id: delivery.id))
+            return
+        }
         let entry: DeviceActionJournalEntry?
         do {
             entry = try journal.entry(delivery.id)
@@ -159,7 +169,7 @@ public actor DeviceActionExecutor {
     }
 
     private func readWithoutJournal(_ delivery: DeviceActionDelivery) async {
-        guard let handler = handlers[delivery.action], handler.readOnly.contains(delivery.action), let blockedNames else {
+        guard let handler = handlers[delivery.action], handler.readOnly.contains(delivery.action), !handler.takesMinutes.contains(delivery.action), let blockedNames else {
             steps.append(.held(id: delivery.id))
             return
         }
@@ -218,6 +228,17 @@ public actor DeviceActionExecutor {
             }
         }
         guard record(delivery, stage: .started, before: before) else { return }
+        guard handler.takesMinutes.contains(delivery.action) else {
+            return await carryOut(delivery, with: handler, before: before)
+        }
+        steps.append(.underWay(id: delivery.id))
+        underWay[delivery.id] = Task {
+            await carryOut(delivery, with: handler, before: before)
+            underWay[delivery.id] = nil
+        }
+    }
+
+    private func carryOut(_ delivery: DeviceActionDelivery, with handler: DeviceActionHandler, before: JSONObject?) async {
         let made: JSONObject?
         do {
             made = try await handler.perform(delivery)
@@ -236,6 +257,9 @@ public actor DeviceActionExecutor {
     private func verify(_ delivery: DeviceActionDelivery, made: JSONObject?, before: JSONObject?) async {
         guard let handler = handlers[delivery.action], handler.handles(delivery), await handler.permission.status() == .authorized else {
             return await finish(delivery, .resultUnknown, readBack: false, evidence: nil, reason: .cannotCheck)
+        }
+        if handler.takesMinutes.contains(delivery.action) {
+            return await finish(delivery, .failed, readBack: false, evidence: Self.evidence(made: made, before: before), reason: .cutOff)
         }
         if delivery.readBack == .none {
             guard handler.readOnly.contains(delivery.action) else {

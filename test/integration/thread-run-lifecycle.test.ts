@@ -15,6 +15,7 @@ import {
   type ExecuteCoordinatedRunInput,
   ExecutionLiveFeed,
   fixedTimeZone,
+  OpeningLine,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
   ProductThreadGatewayAdapter,
@@ -1294,6 +1295,38 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         .all(setup.runId);
       database.close();
       expect(kept).toEqual([{ internal: unshown ? 1 : 0 }]);
+    },
+  );
+
+  it.each([
+    ["通话里说的、没人接的一句", true, true, 1],
+    ["打字发的一句", false, true, 0],
+    ["通话里说的、选了安静但办过事的一句", true, false, 0],
+  ] as const)(
+    "[ADR-0428-D8] 不是对它说的话从聊天里收回，别的都留着：%s",
+    async (_name, spoken, passedOver, internal) => {
+      const setup = await runningFixture();
+      const database = openQualifiedDatabase(setup.databasePath);
+      const { id } = database
+        .prepare("SELECT id FROM thread_messages WHERE run_id = ? AND role = 'owner'")
+        .get(setup.runId) as { id: string };
+      if (spoken)
+        database
+          .prepare(
+            `INSERT INTO thread_message_speech (
+               message_id, owner_id, agent_id, thread_id, call_id, recorded_at
+             ) SELECT id, owner_id, agent_id, thread_id, 'call-1', committed_at
+             FROM thread_messages WHERE id = ?`,
+          )
+          .run(id);
+      await setup.runs.completeRun({
+        ...completionInput(setup),
+        unshown: true,
+        ...(passedOver ? { passedOver } : {}),
+      });
+      const kept = database.prepare("SELECT internal FROM thread_messages WHERE id = ?").get(id);
+      database.close();
+      expect(kept).toEqual({ internal });
     },
   );
 
@@ -3080,6 +3113,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       }),
       clock,
       execution: projection,
+      changes: setup.repository.storedChanges(),
     });
     const request = threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",
@@ -5115,6 +5149,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
+      openingLine: new OpeningLine(live),
       conversationRecall: conversationsBringing({
         payloadRef: "cite-recall",
         dataClassification: "private",

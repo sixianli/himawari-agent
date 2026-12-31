@@ -13,7 +13,6 @@ import {
 import { validateAgainst } from "./schema.js";
 import {
   CONSOLIDATION_SCHEMA,
-  CONVERSATION_REVIEW_SCHEMA,
   DATA_FILES,
   DECISION_SCHEMA,
   EXTERNAL_PROPOSAL_SCHEMA,
@@ -210,26 +209,6 @@ export interface ParsedConsolidation {
   }[];
 }
 
-export interface ParsedConversationReview {
-  readonly id: string;
-  readonly day: string;
-  readonly status: string;
-  readonly attempts: number;
-  readonly errorCode: string | null;
-  readonly startedAt: string;
-  readonly finishedAt: string | null;
-  readonly undoneAt: string | null;
-  readonly changes: readonly {
-    readonly memoryId: string;
-    readonly action: string;
-    readonly afterRevision: number;
-    readonly beforeSupersededBy: string | null;
-    readonly beforeValidTo: string | null;
-    readonly createdAt: string;
-    readonly undoneRevision: number | null;
-  }[];
-}
-
 export interface ParsedDecision {
   readonly id: string;
   readonly kind: string;
@@ -261,7 +240,6 @@ export interface ParsedPortable {
   readonly pairedDevices: readonly ParsedPairedDevice[];
   readonly perception: Readonly<Record<PerceptionFileKey, readonly Record<string, unknown>[]>>;
   readonly consolidations: readonly ParsedConsolidation[];
-  readonly conversationReviews: readonly ParsedConversationReview[];
   readonly decisions: readonly ParsedDecision[];
   readonly rules: readonly PortableRule[];
   readonly externalProposals: readonly ParsedExternalProposal[];
@@ -433,11 +411,6 @@ export function parsePortable(
     DATA_FILES.consolidations,
     CONSOLIDATION_SCHEMA,
   );
-  const conversationReviews = parseLines<ParsedConversationReview>(
-    files,
-    DATA_FILES.conversationReviews,
-    CONVERSATION_REVIEW_SCHEMA,
-  );
   const decisions = parseLines<ParsedDecision>(files, DATA_FILES.decisions, DECISION_SCHEMA);
   const soul = parseLines<ParsedSoulVersion>(files, DATA_FILES.soul, SOUL_VERSION_SCHEMA);
   soul.forEach(({ version, restoredFrom }, index) => {
@@ -477,15 +450,6 @@ export function parsePortable(
     consolidations.flatMap(({ changes }) => changes.map(({ id }) => id)),
     "整理改动",
   );
-  unique(
-    conversationReviews.map(({ id }) => id),
-    "回看对话",
-  );
-  for (const review of conversationReviews)
-    unique(
-      review.changes.map(({ memoryId }) => memoryId),
-      `回看对话 ${review.id} 的改动`,
-    );
   const broken = (detail: string): never => {
     throw new DataExportError(DATA_EXPORT_ERROR_CODES.REFERENCE_BROKEN, detail);
   };
@@ -506,13 +470,6 @@ export function parsePortable(
       if (change.relatedMemoryId !== null && !memoryIds.has(change.relatedMemoryId))
         broken(`整理改动 ${change.id} 的相关记忆`);
       for (const id of change.basis) if (!memoryIds.has(id)) broken(`整理改动 ${change.id} 的依据`);
-    }
-  for (const review of conversationReviews)
-    for (const change of review.changes) {
-      if (!memoryIds.has(change.memoryId))
-        broken(`回看对话 ${review.id} 改动的记忆 ${change.memoryId}`);
-      if (change.beforeSupersededBy !== null && !memoryIds.has(change.beforeSupersededBy))
-        broken(`回看对话 ${review.id} 改动前的 supersededBy`);
     }
   void decisionIds;
   const proposalIds = unique(
@@ -579,11 +536,6 @@ export function parsePortable(
     ) as Record<PerceptionFileKey, number>),
     consolidations: consolidations.length,
     consolidationChanges: consolidations.reduce((total, { changes }) => total + changes.length, 0),
-    conversationReviews: conversationReviews.length,
-    conversationReviewChanges: conversationReviews.reduce(
-      (total, { changes }) => total + changes.length,
-      0,
-    ),
     decisions: decisions.length,
     markdownMemories: manifest.counts.markdownMemories,
     soulVersions: soul.length,
@@ -627,7 +579,6 @@ export function parsePortable(
     pairedDevices,
     perception,
     consolidations,
-    conversationReviews,
     decisions,
     rules,
     externalProposals,

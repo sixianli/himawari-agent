@@ -84,20 +84,6 @@ export const EXTERNAL_PROPOSAL_REASON_CODES = {
   superseded: `${EXTERNAL_PROPOSAL_REASON_PREFIX}superseded`,
 } as const;
 
-export const MEMORY_CAPTURE_FAILURE_OUTCOMES = [
-  "capture_retrying",
-  "capture_queued",
-  "capture_gave_up",
-] as const;
-
-export type MemoryCaptureFailureOutcome = (typeof MEMORY_CAPTURE_FAILURE_OUTCOMES)[number];
-
-export function isMemoryCaptureFailure(outcome: string | null): boolean {
-  return (MEMORY_CAPTURE_FAILURE_OUTCOMES as readonly (string | null)[]).includes(outcome);
-}
-
-export type DecisionOutcome = (typeof DECISION_OUTCOMES)[LedgerWriteKind][number];
-
 export const DECISION_RATINGS = ["useful", "unneeded", "missed"] as const;
 
 export type DecisionRating = (typeof DECISION_RATINGS)[number];

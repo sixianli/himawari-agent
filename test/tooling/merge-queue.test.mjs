@@ -74,6 +74,7 @@ function setup({ mode = "fast" } = {}) {
     "ci/deploy-rehearsal-paths.json": JSON.stringify({
       rehearse: ["scripts/delivery-mode/**"],
       replay: ["ci/deploy-rehearsal-paths.json"],
+      erase: ["scripts/operations/account/**"],
     }),
   });
   git(scratch, ["add", "-A"]);

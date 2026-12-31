@@ -139,7 +139,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -864,6 +864,27 @@ JS
   exit 0
 fi
 
+if [[ "$action" == magpie-update ]]; then
+  [[ -x "$node_bin" && -f "$database" && -r "$config" ]] || refuse MAGPIE_UNAVAILABLE "$node_bin, $database or $config is missing" 70
+  magpie_wanted=""
+  IFS= read -r -t 2 magpie_wanted || true
+  magpie_wanted="$(tr -d '[:space:]' <<< "$magpie_wanted")"
+  [[ "$magpie_wanted" =~ ^(|now|back|auto-on|auto-off)$ ]] || refuse MAGPIE_INPUT_INVALID "give nothing to look, now to take the newest version, back to go back, auto-on or auto-off" 64
+  [[ -z "$magpie_wanted" ]] || take_lock
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/magpie/host scripts/operations/heartbeat/himawari-outage-push.py "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$work" 2> /dev/null || refuse MAGPIE_SCRIPT_MISSING "main in $mirror has no scripts/magpie/host" 70
+  magpie_host="$work/scripts/magpie/host"
+  case "$magpie_wanted" in
+    auto-on) MAGPIE_UPDATE_SYSTEMCTL="$systemctl_bin" bash "$magpie_host/install-magpie-update.sh" install --instance "$work/scripts/delivery-mode/instances/$instance.json" --lock "${lock_file:-/var/lib/himawari-deploy/deploy.lock}" || refuse MAGPIE_AUTO_NOT_INSTALLED "see the line above" 70 ;;
+    auto-off) MAGPIE_UPDATE_SYSTEMCTL="$systemctl_bin" bash "$magpie_host/install-magpie-update.sh" remove || refuse MAGPIE_AUTO_NOT_REMOVED "see the line above" 70 ;;
+    *) (cd /tmp && HIMAWARI_OPS_DATABASE="$database" HIMAWARI_OPS_CONFIG="$config" HIMAWARI_OPS_STATE_ROOT="$state_root" "$node_bin" --no-warnings "$magpie_host/magpie-update.mjs" "$magpie_wanted") || exit $? ;;
+  esac
+  echo "OPS_MAGPIE_AUTO timer=$("$systemctl_bin" is-active magpie-update.timer 2>&1) push=$("$systemctl_bin" is-active magpie-update-push.path 2>&1) next=$("$systemctl_bin" show magpie-update.timer --no-pager -p NextElapseUSecRealtime --value 2> /dev/null)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 judge_refs_of() {
   "$node_bin" --no-warnings -e '
 const [judgments] = [JSON.parse(require("node:fs").readFileSync(0, "utf8"))].map((settings) => settings.runPolicy?.judgments ?? settings.configTargets?.judgments ?? {});
@@ -983,19 +1004,67 @@ if [[ "$action" == judge-check ]]; then
   exit 0
 fi
 
-if [[ "$action" == judge-install ]]; then
-  [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
-  refs="$(git -C "$mirror" show "main:scripts/delivery-mode/instances/$instance.json" 2> /dev/null | judge_refs_of)" || refuse JUDGE_CONFIG_UNREADABLE "main in $mirror has no instance $instance" 70
-  models="$(grep -oE "\"magpie:$judge_provider/[A-Za-z0-9._-]+\"" <<< "$refs" | sed -e 's|.*/||' -e 's|"$||' | paste -sd, -)"
-  [[ -n "$models" ]] || refuse JUDGE_MODELS_MISSING "instance $instance asks no model of $judge_provider" 70
+reach_magpie() {
   magpie_bin="$("$systemctl_bin" show magpie.service --no-pager -p ExecStart 2> /dev/null | grep -oE 'path=[^ ;]+' | head -1 | cut -d= -f2)"
   magpie_user="$("$systemctl_bin" show magpie.service --no-pager -p User 2> /dev/null | sed -n 's/^User=//p' | head -1)"
   magpie_home="$(getent passwd "${magpie_user:-root}" | cut -d: -f6)"
   magpie_settings="$("$systemctl_bin" show magpie.service --no-pager -p Environment 2> /dev/null | grep -oE '(HOME|XDG_CONFIG_HOME)=[^ ]+')"
-  [[ -x "$magpie_bin" && -n "$magpie_home" ]] || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
-  magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
-  held() { magpie provider keys "$1" < /dev/null 2> /dev/null | grep -c .; }
-  settle() { said="$(magpie provider "$@" < /dev/null 2>&1)" || refuse JUDGE_PROVIDER_NOT_SETTLED "$1 $judge_provider: $(tail -1 <<< "$said" | tr -cd '[:print:]' | cut -c1-200)" 70; }
+  [[ -x "$magpie_bin" && -n "$magpie_home" ]]
+}
+
+magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
+
+try_connections() {
+  "$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$node_bin" --no-warnings "$trial_program" try-connections --config "$2" --secret-dir "$state_root/state/secrets" 2>&1 \
+    | grep -aE '^\{"step":"[a-z]+"|"code":"[A-Z0-9_]+"' | cut -c1-300 | sed "s/^/OPS_CONNECTION_TRIAL $1 /"
+  return "${PIPESTATUS[0]}"
+}
+
+if [[ "$action" == connection-trial ]]; then
+  [[ -x "$node_bin" && -r "$config" ]] || refuse CONNECTION_TRIAL_UNAVAILABLE "$node_bin or $config is missing" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
+  trial_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
+  [[ -n "$serving" && -n "$trial_program" && -e "$(dirname "$trial_program")/try-connections.js" ]] \
+    || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot try a connection yet; wait for the deploy that carries it" 70
+  reach_magpie || refuse CONNECTION_TRIAL_MAGPIE_MISSING "magpie.service names no program that can run" 70
+  take_lock
+  work="$(mktemp -d)"
+  trial_key="$state_root/state/secrets/connection-trial.v1"
+  trap 'rm -rf "$work" "$trial_key"' EXIT
+  git -C "$mirror" show main:scripts/operations/connection-trial.mjs > "$work/trial.mjs" 2> /dev/null && [[ -s "$work/trial.mjs" ]] \
+    || refuse CONNECTION_TRIAL_SCRIPT_MISSING "main in $mirror has no scripts/operations/connection-trial.mjs" 70
+  install -o "$service_account" -m 0600 /dev/null "$trial_key" || refuse CONNECTION_TRIAL_KEY_NOT_KEPT "no place for the key" 70
+  magpie provider keys "$judge_plan" < /dev/null 2> /dev/null | awk 'NF {printf "%s", $1; exit}' > "$trial_key"
+  [[ -s "$trial_key" ]] || refuse CONNECTION_TRIAL_KEY_MISSING "Magpie holds no key for $judge_plan" 70
+  (cd /tmp && "$node_bin" --no-warnings "$work/trial.mjs" "$config" "$work/direct.json" connection-trial ${HIMAWARI_OPS_DIRECT_URL:-}) \
+    || refuse CONNECTION_TRIAL_NOT_WRITTEN "the configuration without Magpie could not be written" 70
+  chown -R "$service_account" "$work"
+  try_connections direct "$work/direct.json" || refuse CONNECTION_TRIAL_FAILED "without Magpie something did not answer; the service still uses Magpie" 69
+  rm -f "$trial_key"
+  try_connections usual "$config" || refuse CONNECTION_TRIAL_USUAL_FAILED "the configuration in use did not answer everything" 69
+  echo "OPS_CONNECTION_TRIAL_DONE the running service was not touched"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+judge_models() {
+  local refs
+  refs="$(git -C "$mirror" show "main:scripts/delivery-mode/instances/$instance.json" 2> /dev/null | judge_refs_of)" || refuse JUDGE_CONFIG_UNREADABLE "main in $mirror has no instance $instance" 70
+  judge_asked="$refs"
+  models="$(grep -oE "\"magpie:$judge_provider/[A-Za-z0-9._-]+\"" <<< "$refs" | sed -e 's|.*/||' -e 's|"$||' | paste -sd, -)"
+  [[ -n "$models" ]] || refuse JUDGE_MODELS_MISSING "instance $instance asks no model of $judge_provider" 70
+}
+
+keys_of() { magpie provider keys "$1" < /dev/null 2> /dev/null | grep .; }
+held() { keys_of "$1" | grep -c .; }
+settle() { said="$(magpie provider "$@" < /dev/null 2>&1)" || refuse JUDGE_PROVIDER_NOT_SETTLED "$1 $judge_provider: $(tail -1 <<< "$said" | tr -cd '[:print:]' | cut -c1-200)" 70; }
+
+if [[ "$action" == judge-install ]]; then
+  [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
+  judge_models
+  reach_magpie || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
   [[ "$(held "$judge_plan")" != 0 ]] || refuse JUDGE_PLAN_KEY_MISSING "Magpie holds no key for $judge_plan" 70
   if magpie provider "$judge_provider" < /dev/null > /dev/null 2>&1; then
     echo "OPS_JUDGE_PROVIDER state=already_there"
@@ -1008,7 +1077,66 @@ if [[ "$action" == judge-install ]]; then
   fi
   settle set "$judge_provider" "decide=$judge_url" "models=$models"
   echo "OPS_JUDGE_PROVIDER keys=$(held "$judge_provider")"
-  ask_judges "$refs" || refuse JUDGE_SILENT "a judge does not answer; see the OPS_JUDGE lines" 69
+  ask_judges "$judge_asked" || refuse JUDGE_SILENT "a judge does not answer; see the OPS_JUDGE lines" 69
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == judge-keys ]]; then
+  [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
+  judge_keys_wanted=""
+  IFS= read -r -t 2 judge_keys_wanted || true
+  [[ "$judge_keys_wanted" =~ ^(|share|back)$ ]] || refuse JUDGE_KEYS_INPUT_INVALID "give nothing to look, share to give the judge every key of the plan, or back to undo the last share" 64
+  reach_magpie || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
+  judge_keys_before="$state_root/judge-keys-before"
+  fingerprints() { local key; while IFS= read -r key; do printf '%s' "$key" | sha256sum | cut -d' ' -f1; done; }
+  spread() {
+    (cd /tmp && env -i "HOME=$magpie_home" $magpie_settings "$node_bin" --no-warnings -e '
+const [ask, ...names] = process.argv.slice(1);
+const file = `${process.env.XDG_CONFIG_HOME ?? `${process.env.HOME}/.config`}/magpie/providers.json`;
+const { providers = [], groups = [] } = JSON.parse(require("node:fs").readFileSync(file, "utf8"));
+const setting = ({ id, routing, affinity }) => ({ id, routing: routing ?? "default", stays: affinity ?? "default" });
+if (ask === "routing") console.log(providers.find(({ id }) => id === names[0])?.routing ?? "");
+else console.log(`OPS_JUDGE_KEYS spread ${JSON.stringify({ providers: providers.filter(({ id }) => names.includes(id)).map(setting), groups: groups.map(setting) })}`);
+' "$@" 2> /dev/null)
+  }
+  missing_keys() { keys_of "$judge_plan" | grep -Fxv -f <(keys_of "$judge_provider"); }
+  count_keys() {
+    echo "OPS_JUDGE_KEYS $1 $judge_plan=$(held "$judge_plan") $judge_provider=$(held "$judge_provider") missing=$(missing_keys | grep -c .)"
+  }
+  take_back() {
+    local kept routing
+    [[ -s "$judge_keys_before" ]] || refuse JUDGE_KEYS_NOTHING_TO_UNDO "no share was kept to go back to" 70
+    kept="$(keys_of "$judge_provider" | while IFS= read -r key; do if grep -Fxq "$(fingerprints <<< "$key")" "$judge_keys_before"; then printf '%s\n' "$key"; fi; done)"
+    [[ -n "$kept" ]] || refuse JUDGE_KEYS_NOTHING_TO_UNDO "$judge_provider holds none of the keys it had before" 70
+    routing="$(spread routing "$judge_provider")"
+    settle rm "$judge_provider"
+    settle add "$judge_provider" "decide=$judge_keyless_url" "models=$models"
+    magpie provider keys "$judge_provider" add - <<< "$kept" > /dev/null 2>&1 || refuse JUDGE_KEY_NOT_COPIED "$judge_provider has no key now; run judge-install" 70
+    settle set "$judge_provider" "decide=$judge_url" "models=$models" ${routing:+"routing=$routing"}
+    rm -f "$judge_keys_before"
+  }
+  count_keys now
+  spread all "$judge_plan" "$judge_provider" || refuse JUDGE_KEYS_SPREAD_UNREADABLE "Magpie's settings could not be read" 70
+  if [[ -n "$judge_keys_wanted" ]]; then
+    judge_models
+    [[ "$(held "$judge_provider")" != 0 ]] || refuse JUDGE_NOT_INSTALLED "$judge_provider holds no key; run judge-install" 70
+    take_lock
+    if [[ "$judge_keys_wanted" == back ]]; then
+      take_back
+      count_keys back
+      ask_judges "$judge_asked" || refuse JUDGE_SILENT "a judge does not answer; see the OPS_JUDGE lines" 69
+    elif [[ "$(missing_keys | grep -c .)" != 0 ]]; then
+      (umask 077 && keys_of "$judge_provider" | fingerprints > "$judge_keys_before.new") && mv -f "$judge_keys_before.new" "$judge_keys_before" || refuse JUDGE_KEYS_NOT_REMEMBERED "$judge_keys_before could not be written" 70
+      missing_keys | magpie provider keys "$judge_provider" add - > /dev/null 2>&1 || refuse JUDGE_KEY_NOT_COPIED "the keys of $judge_plan could not be given to $judge_provider" 70
+      count_keys shared
+      if ! ask_judges "$judge_asked"; then
+        take_back
+        count_keys back
+        refuse JUDGE_SILENT "a judge stopped answering, so the keys were taken back" 69
+      fi
+    fi
+  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -2346,9 +2474,11 @@ PY
     rm -rf "$work"
     return 1
   fi
-  "$python_bin" -I - "$work/out" <<'PY'
+  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" expiring --max-days 30) > "$work/expiring" 2> /dev/null || : > "$work/expiring"
+  "$python_bin" -I - "$work/out" "$work/expiring" <<'PY'
 import json, re, sys
 line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_STATUS ")), None)
+expiring = next((row for row in open(sys.argv[2], encoding="utf-8") if row.startswith("BACKUP_EXPIRING ")), None)
 try:
     report = json.loads(line[len("BACKUP_STATUS "):])
     rows = report["snapshots"]
@@ -2367,6 +2497,16 @@ print("OPS_BACKUP_LATEST count=%d %s" % (count, " ".join("%s=%s" % (kind, latest
 for row in rows[-8:]:
     found = [tag for tag in row.get("tags") or [] if tag in kinds]
     print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
+print("OPS_BACKUP_DELETION_LIST %s" % (safe(report.get("deletionListAt") or "none")))
+if expiring is None:
+    print("OPS_BACKUP_EXPIRING unavailable")
+else:
+    due = json.loads(expiring[len("BACKUP_EXPIRING "):])
+    print("OPS_BACKUP_EXPIRING maxDays=%d snapshots=%d localCopies=%d" % (due["maxDays"], len(due["snapshots"]), len(due["localCopies"])))
+    for item in due["snapshots"]:
+        print("OPS_BACKUP_EXPIRING_SNAPSHOT %s %s %s" % (safe(item["id"])[:8], safe(item["time"]), ",".join(tag for tag in item["tags"] if tag in kinds) or "unknown"))
+    for item in due["localCopies"]:
+        print("OPS_BACKUP_EXPIRING_LOCAL %s %s" % (safe(item["path"].rsplit("/", 1)[-1]), safe(item["time"])))
 PY
   status=$?
   rm -rf "$work"
@@ -2397,7 +2537,41 @@ if [[ "$action" == backup-run ]]; then
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { execFileSync } = require("node:child_process");
+const { Worker } = require("node:worker_threads");
 const [databasePath, device, doneFile, fsyncFile] = process.argv.slice(2);
+const overwrite = `
+  const fs = require("node:fs");
+  const { parentPort, workerData } = require("node:worker_threads");
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const handle = fs.openSync(workerData.file, "w", 0o600);
+  fs.writeSync(handle, Buffer.alloc(65536, 1));
+  fs.fsyncSync(handle);
+  const block = Buffer.alloc(4096, 2);
+  for (;;) {
+    const begun = performance.now();
+    fs.writeSync(handle, block, 0, block.length, 0);
+    fs[workerData.sync](handle);
+    parentPort.postMessage(performance.now() - begun);
+    Atomics.wait(wait, 0, 0, 50);
+  }
+`;
+const overwrites = ["fsyncSync", "fdatasyncSync"].map((sync) => {
+  const file = `${fsyncFile}-${sync}`;
+  const taken = { name: `overwrite_${sync.replace("Sync", "")}`, file, now: [], all: [] };
+  taken.worker = new Worker(overwrite, { eval: true, workerData: { file, sync } });
+  taken.worker.on("message", (ms) => {
+    taken.now.push(ms);
+    taken.all.push(ms);
+  });
+  taken.worker.on("error", () => {});
+  return taken;
+});
+const spread = (times) => {
+  if (times.length === 0) return "none";
+  const sorted = [...times].sort((left, right) => left - right);
+  const at = (share) => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))].toFixed(1);
+  return `${at(0.5)}/${at(0.99)}/${at(1)}ms`;
+};
 const fsyncTime = () => {
   const begun = process.hrtime.bigint();
   try {
@@ -2463,13 +2637,18 @@ const tick = () => {
     : "disk=n/a";
   previous = current;
   previousAt = now;
-  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()}`);
+  console.log(`OPS_BACKUP_SAMPLE t=${Math.round((now - started) / 1000)}s phase=${phase()} ${io} io_psi=${pressure("io")} cpu_psi=${pressure("cpu")} mem_psi=${pressure("memory")} load=${fs.readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 1)} ${memory()} db_read=${query()} fsync=${fsyncTime()} ${overwrites.map(({ name, now }) => `${name}=${spread(now.splice(0))}`).join(" ")}`);
 };
 const timer = setInterval(() => {
   tick();
   if (fs.existsSync(doneFile)) {
     clearInterval(timer);
     fs.rmSync(fsyncFile, { force: true });
+    for (const { name, file, all, worker } of overwrites) {
+      console.log(`OPS_BACKUP_OVERWRITE ${name} samples=${all.length} p50/p99/max=${spread(all)}`);
+      worker.terminate();
+      fs.rmSync(file, { force: true });
+    }
   }
 }, 3000);
 JS
@@ -3275,6 +3454,7 @@ console.log(`OPS_ACTIONS_COLUMNS ${JSON.stringify(Array.isArray(columns) ? colum
 const indexes = all("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = 'action_ledger' ORDER BY name");
 console.log(`OPS_ACTIONS_INDEXES ${JSON.stringify(Array.isArray(indexes) ? indexes.map((row) => row.name) : indexes)}`);
 console.log(`OPS_ACTIONS_GROUPS ${JSON.stringify(all("SELECT capability_ref, undo, state, basis, error_code, undo_of IS NOT NULL AS is_undo, hold_until IS NOT NULL AS held, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2, 3, 4, 5, 6, 7"))}`);
+console.log(`OPS_CARDS_GROUPS ${JSON.stringify(all("SELECT json_extract(a.record_json, '$.intentSnapshot.capabilityRef') AS capability_ref, (SELECT group_concat(json_extract(t.value, '$.type')) FROM json_each(a.record_json, '$.intentSnapshot.targets') t) AS target_types, a.status, json_extract(a.record_json, '$.answerGoesTo') AS answer_goes_to, r.status AS run_status, count(*) AS n, max(a.requested_at) AS last_at, max(a.decided_at) AS last_decided_at FROM approval_requests a LEFT JOIN runs r ON r.id = a.run_id WHERE a.status = 'pending' OR a.decided_at >= ? GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5", new Date(Date.now() - 2 * 86400 * 1000).toISOString()))}`);
 JS
   ) 2>&1 | cut -c1-12000
 }
@@ -3403,6 +3583,10 @@ console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_pay
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
 console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
+if (tableNames.includes("perception_records")) {
+  const byType = database.prepare("SELECT type, count(*) AS n FROM perception_records GROUP BY type ORDER BY type").all();
+  console.log(`OPS_DB_PERCEPTION_TYPES ${byType.map((row) => `${row.type}=${row.n}`).join(" ") || "none"}`);
+}
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }
@@ -3684,6 +3868,35 @@ for (const row of all("SELECT run_id, ending, confidence, steps_succeeded AS ok,
 console.log(`OPS_DEVELOPER_OWNERS ${JSON.stringify(all("SELECT count(DISTINCT owner_id) AS owners FROM runs WHERE created_at >= ?", since))}`);
 JS
   ) 2>&1 | cut -c1-4000
+}
+
+phone_errands_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_PHONE_ERRANDS unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const known = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'product_state_records'").get();
+const row = known && database.prepare("SELECT value_json FROM product_state_records WHERE key = 'phone-errands:numbers'").get();
+const errands = row ? JSON.parse(row.value_json).errands : [];
+const enough = { taps: 50, hits: 48, slowest_tap_ms: 4000 };
+const recent = [];
+let taps = 0;
+for (const errand of errands.toReversed()) {
+  if (taps >= enough.taps) break;
+  recent.push(errand);
+  taps += errand.taps;
+}
+const hits = recent.reduce((sum, errand) => sum + errand.hits, 0);
+const slowest = Math.max(0, ...recent.map((errand) => errand.slowestTapMs));
+const proven = taps >= enough.taps && hits / taps >= enough.hits / enough.taps && slowest <= enough.slowest_tap_ms;
+console.log(`OPS_PHONE_ERRANDS ${JSON.stringify({ kept: errands.length, recent: recent.length, taps, hits, slowest_tap_ms: slowest, proven_on_the_phone: proven })}`);
+for (const { at, end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals } of errands.slice(-20))
+  console.log(`OPS_PHONE_ERRAND ${JSON.stringify({ at, end, app: appVersion, board: boardVersion, looks, taps, hits, unheard, slowest_tap_ms: slowestTapMs, slowest_look_ms: slowestLookMs, longest_gap_ms: longestPictureGapMs, refusals })}`);
+JS
+  ) || echo "OPS_PHONE_ERRANDS failed"
 }
 
 app_health_report() {
@@ -4101,7 +4314,7 @@ for (const row of rows) console.log(`OPS_VOICE_CALLS ${JSON.stringify(row)}`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null \
-    | sed -E 's/^<[0-9]>//' | grep -E '"event":"voice_call\.(ended|phone|failed)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
+    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(voice_call\.(ended|phone|failed)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
 }
 
 if [[ "$action" == voice-calls ]]; then
@@ -4149,6 +4362,7 @@ fi
 if [[ "$action" == developer-numbers ]]; then
   developer_numbers_report
   app_health_report
+  phone_errands_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

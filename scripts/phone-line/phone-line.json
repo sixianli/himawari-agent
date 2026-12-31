@@ -3,7 +3,9 @@
   "user": "himawari",
   "secret": { "ref": "phone-line", "version": "v1" },
   "endpoint": "PJSIP/{number}@line",
+  "practiceEndpoint": "PJSIP/practice",
   "ringSeconds": 40,
+  "incoming": { "app": "himawari-incoming", "quietMs": 1000 },
   "sip": {
     "port": 5060,
     "expiresSeconds": 300,

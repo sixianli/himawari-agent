@@ -70,6 +70,7 @@ struct ChatFontTests {
         ("カレー", .japanese),
         ("Book the 9:30 train.", .chinese),
         ("東京駅", .chinese),
+        ("面包店在青葉ベーカリー南口店隔壁，烤箱坏了一个，师傅还没来修", .chinese),
     ])
     func kanaMakesAParagraphJapanese(_ text: String, _ script: ChatScript) {
         #expect(ChatScript.of(text) == script)

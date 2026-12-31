@@ -473,12 +473,12 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
   });
 
-  it("[ADR-0365] lists every word the voice front and its judge are given in the catalog and trusts its fixed text", () => {
+  it("[ADR-0428-D13] lists the rules of a call and the way to hang up in the catalog and trusts their fixed text", () => {
     const fixed = [
-      catalog.VOICE_TURN_QUESTION,
-      catalog.VOICE_FRONT_NAME,
-      catalog.VOICE_FRONT_HANDS_OVER,
-      catalog.VOICE_FRONT_NEVER_CLAIMS,
+      catalog.CHAT_CALL_RULES,
+      catalog.END_CALL,
+      catalog.END_CALL_DONE,
+      catalog.END_CALL_NOT_IN_CALL,
     ];
     expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
       expect.arrayContaining(fixed.map(({ id }) => id)),

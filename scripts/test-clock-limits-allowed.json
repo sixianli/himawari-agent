@@ -11,7 +11,6 @@
   "clients/apple/Tests/HimawariCoreTests/VoiceCallServerTests.swift": 1,
   "clients/apple/Tests/HimawariCoreTests/VoiceConversationTests.swift": 1,
   "clients/apple/Tests/HimawariListenEngineTests/BundledSpeakerModelTests.swift": 1,
-  "clients/apple/Tests/HimawariMacUITests/MacChatApprovalTests.swift": 1,
   "packages/application/test/thread-execution-watch.unit.test.ts": 1,
   "packages/platform-node/test/local-onnx-embedding.unit.test.ts": 2,
   "packages/runtime-sandbox/test/user-computer-cancel.unit.test.ts": 1,

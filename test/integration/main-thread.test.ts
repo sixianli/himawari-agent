@@ -142,7 +142,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       }),
       mainThread,
       clock,
-      waitForEvents: async () => Promise.resolve(),
+      changes: repository.storedChanges(),
     });
     const parsed = threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",
@@ -321,7 +321,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
   });
 
   it("streams only the owner's runs to the App, never what she writes in an inbox run", async () => {
-    const { threads, commands, clock } = await fixture();
+    const { threads, commands, clock, repository } = await fixture();
     const main = await commands.create({
       ownerId,
       agentId,
@@ -368,7 +368,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
         }),
       },
       clock,
-      executionPollMilliseconds: 60_000,
+      changes: repository.storedChanges(),
       live,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
     live.assistantText({
@@ -413,8 +413,8 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     expect(shown).toEqual([[ownerRun, "好的"]]);
   });
 
-  it("[PR631-4][PR631-5] leaves internal messages out of search and the memory index watermarks", async () => {
-    const { commands, repository, databasePath } = await fixture();
+  it("[PR631-4][PR631-5] leaves internal messages out of the memory index watermarks", async () => {
+    const { commands, repository } = await fixture();
     const main = await commands.create({
       ownerId,
       agentId,
@@ -446,17 +446,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       resultRef: "payload-note-result",
       internal: true,
     });
-    const database = openQualifiedDatabase(databasePath);
-    database
-      .prepare("UPDATE payloads SET content_type = 'text/plain' WHERE ref IN (?, ?)")
-      .run("payload-said", "payload-note");
-    database.close();
-    const pending = await repository
-      .threadSearchProjectionSource()
-      .pending({ ownerId, agentId, projectionVersion: "v-test", limit: 50 });
-    expect(
-      pending.filter((source) => source.kind === "message").map((source) => source.messageId),
-    ).toEqual([said.message.id]);
     expect(note.message.sequence).toBeGreaterThan(said.message.sequence);
     expect(
       (await repository.conversationTurns().listBehind({ ownerId, agentId, limit: 10 })).map(

@@ -76,6 +76,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public var handOver: HandOver? = nil
         public var passwordAsk: PasswordFor? = nil
         public var card: Card? = nil
+        public var phoneCallId: String? = nil
         public var macChrome: MacChrome? = nil
         public var purchase: Purchase? = nil
     }
@@ -100,6 +101,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [Row]
         public let confirm: String
         public let decline: String
+        public var always: String? = nil
         public var newLogin: NewLogin? = nil
 
         public struct Row: Codable, Sendable, Equatable {

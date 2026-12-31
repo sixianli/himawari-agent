@@ -42,8 +42,17 @@ if [ "$exam" = gpu ]; then
   exit
 fi
 
+front="$here/../phone-front"
+
+if [ "$exam" = deploy ]; then
+  python3 -m venv "$work/front"
+  "$work/front/bin/pip" install --quiet "$(pick .gpu.packages)"
+  "$work/front/bin/modal" run "$front/phone_app.py::fetch_models"
+  "$work/front/bin/modal" deploy "$front/phone_app.py"
+  exit
+fi
+
 if [ "$exam" = front ]; then
-  front="$here/../phone-front"
   python3 -m venv "$work/front"
   read -ra packages <<<"$(pick '.tools + " " + .gpu.packages') websockets"
   "$work/front/bin/pip" install --quiet "${packages[@]/#soundfile==*/soundfile}" "$(jq -er .packages "$front/phone-front.json")"

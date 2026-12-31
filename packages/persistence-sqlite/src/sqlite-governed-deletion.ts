@@ -1324,7 +1324,6 @@ export class SqliteGovernedDeletionAdapter {
     }
     if (runIds.length === 0) return unique(refs);
     const bindings = [
-      ["run_checkpoints", "checkpoint_ref"],
       ["run_coordination_checkpoints", "context_ref"],
       ["run_coordination_checkpoints", "final_answer_ref"],
       ["run_coordination_worker_results", "result_ref"],

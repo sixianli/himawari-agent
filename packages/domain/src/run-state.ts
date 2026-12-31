@@ -27,6 +27,10 @@ export interface Run {
 
 const TERMINAL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled"]);
 
+export function isTerminalRunStatus(status: RunStatus): boolean {
+  return TERMINAL_RUN_STATUSES.has(status);
+}
+
 const ALLOWED_TRANSITIONS: Readonly<Record<RunStatus, ReadonlySet<RunStatus>>> = {
   accepted: new Set(["building_context", "reconciling_external_result", "failed", "cancelled"]),
   building_context: new Set(["running", "reconciling_external_result", "failed", "cancelled"]),

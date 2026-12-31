@@ -390,10 +390,10 @@ describe("production model composition", () => {
     });
   });
 
-  it("fails closed instead of inventing a Pi route for an unregistered generation provider", () => {
+  it("fails closed instead of inventing an address for a connection that has none", () => {
     const configuration = {
       modelDescriptors: [
-        { ...primaryModel, role: "primary" as const, provider: "unknown-provider" },
+        { ...primaryModel, role: "primary" as const, baseUrl: undefined },
         {
           ref: "model-embedding",
           role: "embedding" as const,
@@ -413,7 +413,7 @@ describe("production model composition", () => {
         : [],
     } as never;
     expect(() => resolveConfiguredModelDescriptorSet(configuration)).toThrow(
-      "MODEL_PI_PROVIDER_UNSUPPORTED",
+      "MODEL_PI_BASE_URL_REQUIRED",
     );
   });
 
@@ -690,6 +690,9 @@ it("项目的统筹只带自己的身份和这个项目的记录，不带主对�
   };
   const coordinator = await said("coordinator");
   expect(coordinator.system).toBe(PROJECT_COORDINATOR_IDENTITY.text);
+  expect(coordinator.system).toContain(
+    "用户点名要照着做的规格、文档，把网址写进用得到它的每一件和它的 done_when",
+  );
   expect(coordinator.environment).toContain("项目的记录");
   expect(coordinator.environment).not.toContain("主对话的提议");
   expect(coordinator.made.ownThreadOnly).toBe(true);
@@ -2695,4 +2698,56 @@ it("[MEMORY-DATE] hands each selected memory's recorded date and validity range 
       dates: { recordedAt: "2026-10-01T00:00:00.000Z", validFrom: "2026-09-01", validTo: null },
     },
   ]);
+});
+
+it("[ADR-0402] talks on the phone with the model and limits it is given, and files what it used under phone calls", async () => {
+  const adapters = createReferenceAdapterSet();
+  const asked: Record<string, unknown>[] = [];
+  const record = vi.fn(async (_usage: unknown) => undefined);
+  const chunk = (choices: readonly unknown[], usage?: unknown) =>
+    `data: ${JSON.stringify({ id: "generation:phone", object: "chat.completion.chunk", model: primaryModel.model, choices, ...(usage ? { usage } : {}) })}\n\n`;
+  const prepared = compositionOptions(adapters, {
+    usage: { store: { record } as never, onFailure: vi.fn() },
+    fetch: vi.fn(async (_url: unknown, init?: RequestInit) => {
+      asked.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(
+        chunk([
+          { index: 0, delta: { role: "assistant", content: "十九時で" }, finish_reason: null },
+        ]) +
+          chunk([{ index: 0, delta: { content: "お願いします。" }, finish_reason: "stop" }]) +
+          chunk([], { prompt_tokens: 300, completion_tokens: 20, total_tokens: 320 }) +
+          "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }) as never,
+  });
+  const composition = createProductionModelComposition(prepared.options);
+  try {
+    const talk = composition.phoneTalk?.({
+      modelRef: primaryModel.ref,
+      maxOutputTokens: 700,
+      timeoutMs: 5_000,
+      asksAgainAfterMs: 4_000,
+    });
+    const written: string[] = [];
+    const reply = await talk?.next(
+      { system: "あなたは電話係。", messages: [{ role: "user", content: "はい、鮨みなとです。" }] },
+      new AbortController().signal,
+      (soFar) => written.push(soFar),
+    );
+    expect(reply).toBe("十九時でお願いします。");
+    expect(written[0]).toBe("十九時で");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.["model"]).toBe(primaryModel.model);
+    expect(asked[0]?.["max_completion_tokens"] ?? asked[0]?.["max_tokens"]).toBe(700);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]?.[0]).toMatchObject({
+      purpose: "phone-call",
+      invocationId: expect.stringMatching(/^phone-call:/u),
+      inputTokens: 300,
+      outputTokens: 20,
+    });
+  } finally {
+    await composition.close();
+  }
 });

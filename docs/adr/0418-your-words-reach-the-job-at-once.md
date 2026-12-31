@@ -103,6 +103,8 @@ flowchart LR
 
 ## 实现对照
 
+决定 5 里回执写什么、决定 6 里从哪里改判，由 [ADR 0430](0430-answers-stay-with-the-question-they-answer.md) 决定 6 和 7 取代：读到了写“听到了”，单独答的不写，改判在长按菜单里。
+
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/owner-messages-inbox.test.ts`「goes into the job at once, without the three-second wait or a round of its own, and says when it was heard」；`test/integration/owner-messages-inbox.test.ts`「REVERSE: when the judge is not sure, or gives no answer, the old way decides」 |  |

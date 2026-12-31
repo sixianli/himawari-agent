@@ -167,6 +167,15 @@ export function changedTests({ changed, files, read, before }) {
   return found.sort((a, b) => order.indexOf(a.why) - order.indexOf(b.why));
 }
 
+export const UI_TEST_MAP = "clients/apple/ui-test-map.json";
+
+export function guardingTests({ changed, map }) {
+  const units = (map.beforeMerge ?? [])
+    .filter((guard) => guard.changed.some((file) => changed.includes(file)))
+    .flatMap((guard) => guard.tests.map((test) => `ui:${test}`));
+  return [...new Set(units)].map((unit) => ({ unit, why: "guard" }));
+}
+
 export const PULL_REQUEST_TEST_SECONDS = 8 * 60;
 export const SECONDS_WHEN_NEVER_MEASURED = { ui: 30, e2e: 70 };
 export const BACKEND_START_SECONDS = 120;
@@ -209,6 +218,19 @@ export function smokeTest({ changed, files, read }, seconds = {}) {
   return [shortest ?? units[0]].filter(Boolean).map((unit) => ({ unit, why: "smoke" }));
 }
 
+const DRAWS_THE_MAC_WINDOWS = [
+  /^\.github\/workflows\/apple\.yml$/u,
+  /^clients\/apple\/Sources\/HimawariMacUI\//u,
+  /^clients\/apple\/Sources\/[^/]+\/(?:.+\/)?Mac\//u,
+  /^clients\/apple\/Sources\/HimawariDesign\/Generated\//u,
+  /^clients\/apple\/App\/macOS\//u,
+  /^clients\/apple\/scripts\/mac-ui-review\.sh$/u,
+];
+
+export function touchesTheMacWindows(changed) {
+  return changed.some((file) => DRAWS_THE_MAC_WINDOWS.some((pattern) => pattern.test(file)));
+}
+
 function measuredSeconds(root) {
   try {
     return createStateStore({ cwd: root }).load().state.seconds;
@@ -237,8 +259,14 @@ export function pullRequestTests(root, base, head, seconds = measuredSeconds(roo
       return "";
     }
   };
-  const own = changedTests({ changed, files, read, before });
-  return fitInTime(own.length > 0 ? own : smokeTest({ changed, files, read }, seconds), seconds);
+  const guards = guardingTests({ changed, map: JSON.parse(read(UI_TEST_MAP) || "{}") });
+  const guarded = new Set(guards.map((test) => test.unit));
+  const own = [
+    ...guards,
+    ...changedTests({ changed, files, read, before }).filter((test) => !guarded.has(test.unit)),
+  ];
+  const chosen = own.length > 0 ? own : smokeTest({ changed, files, read }, seconds);
+  return { ...fitInTime(chosen, seconds), macWindows: touchesTheMacWindows(changed) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -247,8 +275,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     process.stderr.write("usage: apple-ui-tests.mjs <base> <head>\n");
     process.exit(64);
   }
-  const { run, left, seconds } = pullRequestTests(process.cwd(), base, head);
-  process.stdout.write(`units=${JSON.stringify(run.map((test) => test.unit))}\n`);
+  const { run, left, seconds, macWindows } = pullRequestTests(process.cwd(), base, head);
+  process.stdout.write(
+    `units=${JSON.stringify(run.map((test) => test.unit))}\nmac_windows=${macWindows}\n`,
+  );
   process.stderr.write(
     `UI_TESTS_CHOSEN ${run.length} left=${left.length} seconds=${Math.round(seconds)}\n`,
   );

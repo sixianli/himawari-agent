@@ -32,6 +32,7 @@ describe("read-only tool offer", () => {
       "ability_list",
       "conversation_open",
       "conversation_search",
+      "end_call",
       "mail_read",
       "memory_open",
       "memory_search",
@@ -49,6 +50,8 @@ describe("read-only tool offer", () => {
       "trial_work",
       "user_tell",
       "vault_list",
+      "view_close",
+      "view_look",
       "web_fetch",
       "web_search",
     ]);

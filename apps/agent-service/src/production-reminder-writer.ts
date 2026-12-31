@@ -18,7 +18,12 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { classificationRank, supportedTimeZone } from "@himawari-agent/application";
+import {
+  classificationRank,
+  dateTimeFormat,
+  MEMORY_REMINDER_TITLE_LIMIT,
+  supportedTimeZone,
+} from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { MACHINE_STRING_MAX_LENGTH } from "@himawari-agent/gateway-contracts";
 import { localDayStart } from "@himawari-agent/memory-engine";
@@ -34,11 +39,6 @@ import { reminderSchedule } from "./production-reminder-schedule.js";
 export const REMINDER_SET_CAPABILITY_REF = "reminder.set";
 export const REMINDER_LIST_CAPABILITY_REF = "reminder.list";
 export const REMINDER_CANCEL_CAPABILITY_REF = "reminder.cancel";
-export const REMINDER_CAPABILITY_REFS: readonly string[] = [
-  REMINDER_SET_CAPABILITY_REF,
-  REMINDER_LIST_CAPABILITY_REF,
-  REMINDER_CANCEL_CAPABILITY_REF,
-];
 
 const REMINDER_POLICY_VERSION = "memory-reminder:v1";
 const REMINDER_IMPORTANCE = 500;
@@ -63,7 +63,7 @@ function reminderKey(key: string): string {
 }
 
 const LIST_WINDOW_MS = 2 * 366 * 24 * 3_600_000;
-const SET_ARGUMENTS = ["text", "due", "repeat", "remindBefore", "timeZone"];
+const SET_ARGUMENTS = ["title", "text", "due", "repeat", "remindBefore", "timeZone"];
 const MAXIMUM_REMIND_BEFORE_MINUTES = 366 * 24 * 60;
 const CANCEL_ARGUMENTS = ["reminderId"];
 const DUE_FORMAT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?$/u;
@@ -96,13 +96,14 @@ export function reminderToolDescriptors(): readonly RuntimeToolDescriptor[] {
       parameters: {
         type: "object",
         properties: {
+          title: { type: "string", minLength: 1, maxLength: MEMORY_REMINDER_TITLE_LIMIT },
           text: { type: "string", minLength: 1, maxLength: MAXIMUM_TEXT },
           due: { type: "string", minLength: 10, maxLength: 16 },
           repeat: { type: "string", enum: ["none", "yearly"] },
           remindBefore: { type: "integer", minimum: 0, maximum: MAXIMUM_REMIND_BEFORE_MINUTES },
           timeZone: { type: "string", minLength: 1, maxLength: 64 },
         },
-        required: ["text", "due"],
+        required: ["title", "text", "due"],
         additionalProperties: false,
       },
     },
@@ -156,6 +157,7 @@ export interface CreatedReminder {
 export interface ListedReminder {
   readonly reminderId: string;
   readonly memoryId: string;
+  readonly title: string | null;
   readonly text: string;
   readonly dueAt: string;
   readonly remindAt: string;
@@ -188,6 +190,7 @@ export class ProductionReminderWriter {
   async create(input: {
     readonly key: string;
     readonly createdBy: MemoryReminderCreator;
+    readonly title: string | null;
     readonly text?: string;
     readonly contentRef?: string;
     readonly due: string;
@@ -292,6 +295,7 @@ export class ProductionReminderWriter {
     await this.#options.reminders.schedule({
       ...schedule,
       id: reminderId,
+      title: input.title,
       ...this.#scope(),
       memoryId,
       createdBy: input.createdBy,
@@ -335,6 +339,7 @@ export class ProductionReminderWriter {
       listed.push({
         reminderId: reminder.id,
         memoryId: reminder.memoryId,
+        title: reminder.title,
         text,
         dueAt: reminder.dueAt,
         remindAt: reminder.remindAt,
@@ -401,45 +406,6 @@ export class ProductionReminderWriter {
       repeat: reminder.repeat,
       live: reminder.status === "scheduled" && memory.status === "active",
     };
-  }
-
-  schedulePreview(due: string, repeat: "none" | "yearly") {
-    return reminderSchedule(
-      due,
-      repeat,
-      this.#options.clock.now(),
-      this.#options.timeZone.current(),
-    );
-  }
-
-  async moveSchedule(input: {
-    readonly reminderId: string;
-    readonly expectedUpdatedAt: string;
-    readonly dueAt: string;
-    readonly remindAt: string;
-  }): Promise<{ readonly updatedAt: string; readonly dueAt: string; readonly remindAt: string }> {
-    const reminder = await this.#options.reminders.read(input.reminderId);
-    const { ownerId, agentId } = this.#options.configuration;
-    if (!reminder || reminder.ownerId !== ownerId || reminder.agentId !== agentId)
-      throw new ReminderInputError("REMINDER_NOT_FOUND");
-    if (reminder.status !== "scheduled" || reminder.updatedAt !== input.expectedUpdatedAt)
-      throw new ReminderInputError("REMINDER_UNAVAILABLE");
-    const now = this.#options.clock.now();
-    const updatedAt =
-      Date.parse(now) > Date.parse(reminder.updatedAt)
-        ? now
-        : new Date(Date.parse(reminder.updatedAt) + 1).toISOString();
-    const updated = await this.#options.reminders.update({
-      id: reminder.id,
-      expectedUpdatedAt: input.expectedUpdatedAt,
-      status: "scheduled",
-      dueAt: input.dueAt,
-      remindAt: input.remindAt,
-      dismissedAt: null,
-      updatedAt,
-    });
-    if (!updated) throw new ReminderInputError("REMINDER_UNAVAILABLE");
-    return { updatedAt, dueAt: input.dueAt, remindAt: input.remindAt };
   }
 
   async followOwnerTimeZone(): Promise<number> {
@@ -552,7 +518,7 @@ export class ProductionReminderWriter {
 }
 
 export function sameWallClock(instant: string, from: string, to: string): string | null {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone: from,
     hourCycle: "h23",
     year: "numeric",
@@ -576,7 +542,7 @@ export function sameWallClock(instant: string, from: string, to: string): string
 }
 
 export function localTimeText(instant: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     hourCycle: "h23",
     year: "numeric",
@@ -591,6 +557,13 @@ export function localTimeText(instant: string, timeZone: string): string {
       return all;
     }, {});
   return `${parts["year"]}-${parts["month"]}-${parts["day"]} ${parts["hour"]}:${parts["minute"]}`;
+}
+
+function reminderTitle(value: unknown): string | null | undefined {
+  if (value === undefined) return null;
+  if (typeof value !== "string") return undefined;
+  const title = value.replace(/\s+/gu, " ").trim();
+  return title.length > 0 && [...title].length <= MEMORY_REMINDER_TITLE_LIMIT ? title : undefined;
 }
 
 export interface ProductionReminderToolsOptions {
@@ -629,6 +602,7 @@ export class ProductionReminderTools {
       return {
         reminders: listed.reminders.map((reminder) => ({
           reminderId: reminder.reminderId,
+          ...(reminder.title === null ? {} : { title: reminder.title }),
           text: reminder.text,
           due: this.#local(reminder.dueAt),
           repeat: reminder.repeat,
@@ -648,6 +622,7 @@ export class ProductionReminderTools {
       const cancelled = await this.#writer.cancel(reminderId);
       return { cancelled: true, reminderId, due: this.#local(cancelled.dueAt) };
     }
+    const title = reminderTitle(args["title"]);
     const text = args["text"];
     const due = args["due"];
     const repeat = args["repeat"] ?? "none";
@@ -655,6 +630,7 @@ export class ProductionReminderTools {
     const pinnedTimeZone = args["timeZone"];
     if (
       (pinnedTimeZone !== undefined && !supportedTimeZone(pinnedTimeZone)) ||
+      title === undefined ||
       typeof text !== "string" ||
       typeof due !== "string" ||
       (repeat !== "none" && repeat !== "yearly") ||
@@ -669,6 +645,7 @@ export class ProductionReminderTools {
     const created = await this.#writer.create({
       key: `${invocation.runId}:${invocation.toolCallId}`.replace(/[^A-Za-z0-9:._-]/gu, "_"),
       createdBy: source?.sourceType === "user_message" ? "owner" : "self",
+      title,
       text,
       due,
       repeat,

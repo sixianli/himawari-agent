@@ -1,7 +1,7 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
-import type { JudgmentsConfiguration } from "./judgment.js";
+import type { JudgmentPlanLimit, JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
 
@@ -18,6 +18,10 @@ export interface ModelCostDescriptor {
   readonly cacheRead: number;
   readonly cacheWrite: number;
 }
+
+export const MODEL_GATEWAYS = ["magpie", "opencode-go", "openai-compatible"] as const;
+export type ModelGatewayKind = (typeof MODEL_GATEWAYS)[number];
+export const DEFAULT_MODEL_GATEWAY: ModelGatewayKind = "magpie";
 
 interface ConfiguredModelDescriptorBase {
   readonly ref: string;
@@ -47,9 +51,8 @@ export interface ConfiguredCompletionsGenerationModelDescriptor
   readonly contextWindow: number;
   readonly maxTokens: number;
   readonly baseUrl?: string;
+  readonly gateway?: ModelGatewayKind;
 }
-
-export type ConfiguredGenerationModelDescriptor = ConfiguredCompletionsGenerationModelDescriptor;
 
 export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescriptorBase {
   readonly role: "embedding";
@@ -443,6 +446,7 @@ export interface RunPolicyConfiguration {
   readonly proactive?: ProactiveConfiguration;
   readonly appConnections?: readonly AppConnectionConfiguration[];
   readonly mailbox?: MailboxConfiguration;
+  readonly phone?: PhoneConfiguration;
   readonly coding?: CodingRouteConfiguration;
   readonly publicSearch?: PublicSearchRouteConfiguration;
   readonly publicFetch?: PublicFetchRouteConfiguration;
@@ -551,9 +555,11 @@ export interface AutomaticReviewConfiguration {
 export const SPEECH_ADAPTERS = ["dashscope-qwen-tts"] as const;
 export type SpeechAdapter = (typeof SPEECH_ADAPTERS)[number];
 
-export interface SpeechConfiguration {
+export type SpeechConfiguration = SpeechVoice &
+  ({ readonly magpieModelRef: string } | { readonly baseUrl: string; readonly secretRef: string });
+
+export interface SpeechVoice {
   readonly adapter: SpeechAdapter;
-  readonly magpieModelRef: string;
   readonly provider: string;
   readonly model: string;
   readonly voice: string;
@@ -562,34 +568,52 @@ export interface SpeechConfiguration {
   readonly maximumCharacters: number;
 }
 
+export interface PhoneConfiguration {
+  readonly number: string;
+  readonly country: string;
+  readonly timeZone: string;
+  readonly rates: Readonly<
+    Record<string, { readonly yenHundredths: number; readonly everySeconds: number }>
+  >;
+  readonly mostYenAMonth: number;
+  readonly mostMinutesACall: number;
+  readonly lateByMostMinutes: number;
+  readonly talkModelRef: string;
+  readonly translateModelRef: string;
+  readonly line: {
+    readonly url: string;
+    readonly user: string;
+    readonly secretRef: string;
+    readonly endpoint: string;
+    readonly ringSeconds: number;
+    readonly incomingApp: string;
+  };
+  readonly front: {
+    readonly app: string;
+    readonly className: string;
+    readonly method: string;
+    readonly secretRef: string;
+    readonly monthlyCreditMicros: number;
+    readonly waitSeconds: number;
+    readonly machines: readonly {
+      readonly gpu: string;
+      readonly cpu: number;
+      readonly memoryMiB: number;
+      readonly regionMultiplier: number;
+      readonly idleSeconds: number;
+    }[];
+  };
+}
+
 export interface VoiceCallViewConfiguration {
-  readonly eyeModelRef: string;
-  readonly timeoutMs: number;
-  readonly maxOutputTokens: number;
   readonly keepSeconds: number;
   readonly keepPictures: number;
-  readonly glancePictures: number;
 }
 
 export interface VoiceCallConfiguration {
-  readonly host: {
-    readonly app: string;
-    readonly classNames: readonly string[];
-    readonly preferFirstSeconds: number;
-    readonly startupSeconds: number;
-    readonly method: string;
-    readonly secretRef: string;
-  };
-  readonly session: {
-    readonly voice: string;
-    readonly promptLanguage: "zh" | "en";
-    readonly decode: Readonly<Record<string, number>>;
-  };
-  readonly talkModelRef?: string;
   readonly view?: VoiceCallViewConfiguration;
-  readonly monthlyCreditMicros: number;
-  readonly frontWaitSeconds: number;
   readonly quietSeconds: number;
+  readonly fastWhilePlanLasts?: JudgmentPlanLimit & { readonly windows: readonly string[] };
 }
 
 export interface ProductConfiguration {
@@ -607,6 +631,7 @@ export interface ProductConfiguration {
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;
   readonly voiceCall?: VoiceCallConfiguration;
+
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];
   readonly memory: ConfiguredMemoryDescriptor;
   readonly repositoryAllowlistRefs: readonly string[];

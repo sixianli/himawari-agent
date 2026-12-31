@@ -62,3 +62,14 @@ public enum FileThumbnails {
     }
 }
 #endif
+#if os(macOS)
+import AppKit
+import QuickLookThumbnailing
+
+public enum FileThumbnails {
+    public static func image(of url: URL, size: CGSize, scale: CGFloat) async -> NSImage? {
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+    }
+}
+#endif

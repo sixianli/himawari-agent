@@ -4,6 +4,7 @@
     "scripts/install/**",
     "scripts/operations/**",
     "scripts/embedding-models/**",
+    "scripts/boundary-policy.mjs",
     "scripts/install-node-runtime.mjs",
     "scripts/package-node-runtime.mjs",
     "scripts/generate-artifact-manifest.mjs",
@@ -12,11 +13,14 @@
     "scripts/ci/build.mjs",
     "scripts/ci/contracts.mjs",
     "scripts/ci/install-dependencies.mjs",
+    "scripts/ci/install-gate-dependencies.mjs",
     "scripts/ci/install-tools.mjs",
     "scripts/ci/local.mjs",
     "scripts/ci/source-inputs.mjs",
     "scripts/ci/verify-artifact.mjs",
     "scripts/voice-front/front.json",
+    "scripts/phone-front/phone-front.json",
+    "scripts/phone-line/phone-line.json",
     "ci/toolchain-lock.json",
     "package.json",
     "package-lock.json",
@@ -33,5 +37,14 @@
     ".github/workflows/deploy-rehearsal.yml",
     "scripts/ci/deploy-rehearsal-scope.mjs",
     "ci/deploy-rehearsal-paths.json"
+  ],
+  "erase": [
+    "scripts/operations/account/**",
+    "scripts/operations/backup/**",
+    "scripts/install/**",
+    "apps/admin-cli/src/initialize-command.ts",
+    "apps/admin-cli/src/workspace-command.ts",
+    "packages/platform-node/src/account-deletion.ts",
+    "packages/platform-node/src/state-root-layout.ts"
   ]
 }

@@ -95,6 +95,7 @@ function workspace() {
       '[ -n "$FAKE_HEARTBEAT_INSTALLED" ] || FAKE_HEARTBEAT_INSTALLED=1',
       '[ -n "$FAKE_HEARTBEAT_EXIT" ] || FAKE_HEARTBEAT_EXIT=0',
       '[ -n "$FAKE_WRITEBACK_EXIT" ] || FAKE_WRITEBACK_EXIT=0',
+      '[ -n "$FAKE_ACCOUNT_ERASE_EXIT" ] || FAKE_ACCOUNT_ERASE_EXIT=0',
       `echo "$command" >> ${repo}-remote.log`,
       'case "$command" in',
       '  "test -f /etc/himawari-backup/settings.json") exit "$FAKE_BACKUP_INSTALLED" ;;',
@@ -105,6 +106,7 @@ function workspace() {
       '  "test -f /etc/himawari-heartbeat/healthcheck-url") exit "$FAKE_HEARTBEAT_INSTALLED" ;;',
       '  *"df --output=avail"*) [ -n "$FAKE_FREE_BYTES" ] || FAKE_FREE_BYTES=60000000000; echo "$FAKE_FREE_BYTES"; exit 0 ;;',
       '  *install-heartbeat.sh*) exit "$FAKE_HEARTBEAT_EXIT" ;;',
+      '  *install-account-erase.sh*) exit "$FAKE_ACCOUNT_ERASE_EXIT" ;;',
       `  "/usr/bin/python3 -I -") cat > ${repo}-host-system.py; exit "$FAKE_HOST_SYSTEM_EXIT" ;;`,
       "esac",
       `echo /opt/himawari/releases/2026-11-25-${first.slice(0, 8)}`,
@@ -516,6 +518,24 @@ describe("ci-deploy.sh", () => {
     expect(child.status).toBe(6);
     expect(child.stderr).toContain("CI_DEPLOY_REFUSED BACKUP_FAILED");
     expect(child.stdout).not.toContain("CI_DEPLOY_PREPARE");
+  });
+
+  it("每次上线都把到期清空账号的程序一起更新，更新不了就不上线", () => {
+    const { repo, fakeSsh } = workspace();
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const settings = {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+    };
+    expect(run(repo, settings).stdout).toContain("CI_DEPLOY_PREPARE");
+    expect(readFileSync(`${repo}-remote.log`, "utf8")).toContain(
+      `bash '${repo}/scripts/operations/account/install-account-erase.sh' install --instance '${repo}/scripts/delivery-mode/instances/andy-production.json'`,
+    );
+    const failed = run(repo, { ...settings, FAKE_ACCOUNT_ERASE_EXIT: "2" });
+    expect(failed.status).toBe(3);
+    expect(failed.stderr).toContain("CI_DEPLOY_REFUSED ACCOUNT_ERASE_REFRESH_FAILED");
+    expect(failed.stdout).not.toContain("CI_DEPLOY_PREPARE");
   });
 
   it("reinstalls the heartbeat with the outage push from the deployed commit before building", () => {

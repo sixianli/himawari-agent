@@ -47,12 +47,27 @@ describe("电话线路的生产安装", () => {
     expect(unit).not.toContain(password);
   });
 
+  it("[ADR-0402] adds one practice extension, whatever number is dialed, only when the account names it", () => {
+    const { child, read } = render("line:secret@sip.example.org/my-phone");
+    expect(child.stderr).toBe("");
+    const line = read("config/pjsip.conf");
+    expect(line).toContain("[practice]\ntype=aor\ncontact=sip:my-phone@sip.example.org\n");
+    expect(line).toContain("server_uri=sip:sip.example.org\n");
+    expect(line).toMatch(/\[practice\]\ntype=endpoint\n[^[]*aors=practice\n/u);
+    expect(render("line:secret@sip.example.org").read("config/pjsip.conf")).not.toContain(
+      "[practice]",
+    );
+    expect(settings.practiceEndpoint).toBe("PJSIP/practice");
+  });
+
   it("refuses an account it cannot read without repeating it", () => {
     for (const account of [
       "0501234@sip.example.jp",
       "0501234:hunter2 hunter2@sip.example.jp",
       "0501234:hunter2\\@sip.example.jp",
       "0501234:hunter2@sip.example.jp]",
+      "0501234:hunter2@sip.example.jp/",
+      "0501234:hunter2@sip.example.jp/two words",
     ]) {
       const { child, out } = render(account);
       expect(child.status, account).toBe(1);

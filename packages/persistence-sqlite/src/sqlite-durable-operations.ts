@@ -34,6 +34,7 @@ import type {
   TraceEvent,
 } from "@himawari-agent/application";
 import {
+  APPROVAL_RUN_OVER,
   approvalMatchesIntent,
   approvalOutlivesRun,
   isApprovalResolutionReplay,
@@ -75,6 +76,7 @@ import {
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCacheKeepaliveOperations } from "./sqlite-cache-keepalive-operations.ts";
 import { SqliteChatAppOperations } from "./sqlite-chat-app-operations.ts";
+import { SqliteChatDeletionOperations } from "./sqlite-chat-deletion-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
@@ -403,6 +405,7 @@ export class SqliteDurableOperations {
   private readonly fail: SqliteApplicationFailure;
   private readonly assertDiskHeadroom: () => void;
   private readonly memory: SqliteMemoryOperations;
+  private readonly chatDeletions: SqliteChatDeletionOperations;
   private readonly conversationTurns: SqliteConversationTurnOperations;
   private readonly memoryBasis: SqliteMemoryBasisOperations;
   private readonly memoryReminders: SqliteMemoryReminderOperations;
@@ -513,6 +516,7 @@ export class SqliteDurableOperations {
       this.modelBudget,
     );
     this.memory = new SqliteMemoryOperations(database, fail, assertDiskHeadroom, vectorEngine);
+    this.chatDeletions = new SqliteChatDeletionOperations(database, fail, assertDiskHeadroom);
     this.conversationTurns = new SqliteConversationTurnOperations(
       database,
       fail,
@@ -754,6 +758,8 @@ export class SqliteDurableOperations {
     ) {
       return this.memory.execute(operation, payload);
     }
+    if (operation.startsWith("chatDeletion."))
+      return this.chatDeletions.execute(operation, payload);
     if (operation.startsWith("conversationTurn."))
       return this.conversationTurns.execute(operation, payload);
     if (operation.startsWith("memoryBasis.")) return this.memoryBasis.execute(operation, payload);
@@ -2090,15 +2096,16 @@ export class SqliteDurableOperations {
         const run = this.database
           .prepare("SELECT status FROM runs WHERE id=? AND owner_id=? AND agent_id=?")
           .get(current.runId, current.ownerId, current.agentId) as { status: string } | undefined;
-        const { display, intentSnapshot } = current as GovernedApprovalRequest;
+        const { intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          (!approvalOutlivesRun(display) &&
+          (!approvalOutlivesRun(current) &&
             terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
             "PORT_NOT_AUTHORITATIVE",
             "A terminal Run cannot acquire new approval authority",
+            { reasonCode: APPROVAL_RUN_OVER },
           );
         if (input.decidedAt >= current.expiresAt)
           this.fail("PORT_NOT_AUTHORITATIVE", "Approval expired before durable decision");

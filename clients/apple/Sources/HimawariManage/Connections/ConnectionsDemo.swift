@@ -12,8 +12,15 @@ enum ConnectionsDemo {
             AppConnection(name: "gmail", title: "Gmail", status: "connected", account: "demo@example.com", connectedAt: day, logo: logo(.red), access: OwnerAccess(reads: true, sends: true)),
             AppConnection(name: "github", title: "GitHub", status: "connected", account: nil, connectedAt: day, logo: logo(.indigo), access: OwnerAccess(reads: true, changes: true)),
             AppConnection(name: "app_0a1b2c3d4e5f", title: "Linear", status: "needs_reconnect", account: nil, connectedAt: day, added: true),
+            AppConnection(name: "google_drive", title: "Google 云端硬盘", status: "disconnected", account: nil, connectedAt: nil, logo: logo(.green)),
         ])
     }
+
+    static let client = AppClientRequest(
+        name: "google_drive",
+        redirectUri: "https://himawari.example/api/connections/v1/callback",
+        setup: AppClientSetup(serverUrl: "https://drive.example/mcp", page: URL(string: "https://console.example/setup"))
+    )
 
     static func agents() -> AgentsStore {
         let agents = try? JSONDecoder().decode([ConnectedAgent].self, from: Data("""

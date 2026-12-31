@@ -257,7 +257,7 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
     async () => {
       places = [];
       const live = await takeOverBusyPage("late", false);
-      const looking = live.picturesUntilStill(TURN * 4_000).catch(() => undefined);
+      void live.picturesUntilStill(CALL_MS).catch(() => undefined);
       const y = 350 / PHONE.height;
       for (let turn = 0; turn < TURN; turn += 1) {
         turnBusy();
@@ -275,7 +275,6 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
       }
       expect(places).toEqual(Array.from({ length: TURN }, () => ({ x: 250, moves: 350 })));
       await live.close();
-      await looking;
     },
     CALL_MS,
   );

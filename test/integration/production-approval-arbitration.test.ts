@@ -336,10 +336,10 @@ it.each(["denied", "cancelled", "expired"] as const)(
       });
     }
     gate.release();
-    const rejectionCode = {
-      denied: "PORT_CONFLICT",
-      cancelled: "PORT_NOT_AUTHORITATIVE",
-      expired: "PORT_INVALID_OPERATION",
+    const [rejectionCode, repeatedCode] = {
+      denied: ["PORT_CONFLICT", "PORT_CONFLICT"],
+      cancelled: ["PORT_CONFLICT", "PORT_CONFLICT"],
+      expired: ["PORT_INVALID_OPERATION", "PORT_INVALID_OPERATION"],
     }[winner];
     expect((await settled)[0]).toMatchObject({
       status: "rejected",
@@ -348,13 +348,16 @@ it.each(["denied", "cancelled", "expired"] as const)(
     const stored = f.snapshot();
     expect(stored.grants).toHaveLength(0);
     if (winner === "cancelled") expect(stored.run).toEqual({ status: "cancelled" });
-    else expect(stored.approval).toMatchObject({ status: winner, revision: 2 });
+    expect(stored.approval).toMatchObject({
+      status: winner === "cancelled" ? "expired" : winner,
+      revision: 2,
+    });
     const reopened = await f.open();
     await expect(
       f
         .gateway(reopened)
         .request(f.authentication("device-one"), f.command("device-one", "approved")),
-    ).rejects.toMatchObject({ code: rejectionCode });
+    ).rejects.toMatchObject({ code: repeatedCode });
     expect(f.snapshot()).toEqual(stored);
   },
 );

@@ -91,7 +91,7 @@
     {
       "id": "matters",
       "question": "now",
-      "why": "任务页，聊天页右上角的“任务”按钮进。每天看的“事”：要你点头的、正在做的、接下来的、做完的。它们和“Himawari 是谁”回答的不是一个问题，所以有自己的门（ADR 0419）"
+      "why": "任务页，聊天输入框左边的“任务”按钮进，按钮上写着几件在等你、几件在做。每天看的“事”：要你点头的、正在做的、接下来的、今天办完的。它们和“Himawari 是谁”回答的不是一个问题，所以有自己的门（ADR 0419、ADR 0434 决定 4）"
     },
     {
       "id": "own",
@@ -126,41 +126,34 @@
   ],
   "entries": [
     {
-      "id": "timers",
+      "id": "ahead",
       "group": "matters",
       "question": "now",
       "goal": "G13",
-      "why": "定时提醒是以后要做的事，和正在做的排在同一页：任务页直接列今天和明天的，全部的点一行进去；ChatGPT 把定时任务单独放在“任务”页，不当设置",
-      "benchmark": ["https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"]
-    },
-    {
-      "id": "tasks",
-      "group": "matters",
-      "question": "now",
-      "goal": "G11",
-      "why": "交代过的每一件事按天列出，接在“今天做完的”下面；对话里只有右上角一个门，不在每条回答下放入口（Andy 2026-12-28 同意，ADR 0419）",
+      "why": "还没办的都在这里：到点的、等条件的、暂停的、还差本事办不到的。任务页“接下来”只列今天和明天的，标题右边“全部”点进来，和 Things 把日程上的事按天列在“计划”里一样（Andy 2026-12-31 同意，ADR 0434 决定 3）；还差本事的（G18）原来自成一行，也是还没办的事，并进来少一个只当门的行",
       "benchmark": [
-        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt",
-        "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
-      ]
+        "https://culturedcode.com/things/support/articles/4001304/",
+        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"
+      ],
+      "mac": {
+        "place": "sidebar",
+        "sections": ["timers", "owed"]
+      }
     },
     {
-      "id": "doneActions",
+      "id": "past",
       "group": "matters",
       "question": "now",
       "goal": "G14",
-      "why": "改过、发过、删过什么，是已经做完的事，放任务页最后，能撤的在里面撤；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
-      "benchmark": ["https://support.google.com/mail/answer/2819488"]
-    },
-    {
-      "id": "owed",
-      "group": "matters",
-      "question": "now",
-      "goal": "G18",
-      "why": "欠着的事和“做过的事”是同一件事的两面：一个是替我办成的，一个是还差本事没办成的，所以放在它下面，有才显示（Andy 2026-12-22 同意原型，ADR 0377；2026-12-28 同意挪到任务页，ADR 0419 决定 3）；在等工具恢复的事也在这一页（ADR 0400 决定 6，Andy 2026-12-24 同意原型）；页里按差什么分组、要过次数多的排前面，和 Intercom 把没解决的对话按影响大小排先后一样",
+      "why": "办过的都在这里，分两栏：交代的事（G11）、改动（能撤的在里面撤）。任务页“今天办完的”只列当天的，标题右边“以前的”点进来（Andy 2026-12-31 同意，ADR 0434 决定 3）；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
       "benchmark": [
-        "https://www.intercom.com/help/en/articles/11394959-use-ai-powered-content-recommendations-to-improve-fin"
-      ]
+        "https://support.google.com/mail/answer/2819488",
+        "https://help.openai.com/en/articles/10291617-tasks-in-chatgpt"
+      ],
+      "mac": {
+        "place": "sidebar",
+        "sections": ["tasks", "doneActions"]
+      }
     },
     {
       "id": "soul",
@@ -168,7 +161,10 @@
       "question": "who",
       "goal": "G2",
       "why": "它怎么说话、怎么判断、什么主动什么克制，一页能看能改能换回旧版的文字；和记忆分开，放总页第一组最上面（Andy 2026-12-28 同意，ADR 0417）。Meta Muse 也把 Soul 和记忆分成两份，都能打开直接改",
-      "benchmark": ["https://www.meta.com/help/superintelligence/2225571704857152/"]
+      "benchmark": ["https://www.meta.com/help/superintelligence/2225571704857152/"],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "memory",
@@ -176,7 +172,10 @@
       "question": "who",
       "goal": "G2",
       "why": "它记住了我什么、我立的规矩，接在 Soul 下面；原来在“个性化”里，要多点一层才看得到",
-      "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"]
+      "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "skills",
@@ -184,7 +183,10 @@
       "question": "who",
       "goal": "G2",
       "why": "你教 Himawari 的做法和它自带的做法，紧跟在记忆下面；有技能才显示（ADR 0368 定内容，ADR 0385 决定 2 把入口从“个性化”挪到总页第一组）",
-      "benchmark": ["https://support.google.com/gemini/answer/17094296"]
+      "benchmark": ["https://support.google.com/gemini/answer/17094296"],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "files",
@@ -195,7 +197,10 @@
       "benchmark": [
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios",
         "https://faq.whatsapp.com/842274731791640/"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "projects",
@@ -206,7 +211,10 @@
       "benchmark": [
         "https://learn.chatgpt.com/docs/cloud",
         "https://support.apple.com/guide/iphone/share-content-iphb66cfeaad/ios"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "mailbox",
@@ -217,7 +225,24 @@
       "benchmark": [
         "https://techcrunch.com/2026/09/09/viral-ai-assistant-instinct-now-has-its-own-email-address/",
         "https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
+    },
+    {
+      "id": "phone",
+      "group": "kept",
+      "question": "who",
+      "goal": "G15",
+      "why": "这是 Himawari 自己的号码和它打过、接过的电话，和它的邮箱一样是它办事留下的东西，所以放在一起；通话画面从这里、从聊天都能进（ADR 0402 决定 13）",
+      "benchmark": [
+        "https://support.google.com/gemini/answer/18336420?hl=en",
+        "https://techcrunch.com/2026/11/12/muse-can-now-place-calls-to-u-s-businesses-if-you-pay/"
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     },
     {
       "id": "settings",
@@ -225,7 +250,11 @@
       "question": "setup",
       "goal": "G15",
       "why": "不常改的全收进这一行，每样还是只有一个入口；苹果要求设置尽量少、别挤占常用内容",
-      "benchmark": ["https://developer.apple.com/design/human-interface-guidelines/settings"]
+      "benchmark": ["https://developer.apple.com/design/human-interface-guidelines/settings"],
+      "mac": {
+        "place": "none",
+        "why": "Mac 的惯例是设置单独一个窗口，用 ⌘, 或菜单打开，不在侧栏放一行（ADR 0394 决定 1、9）"
+      }
     },
     {
       "id": "personalization",
@@ -235,7 +264,11 @@
       "why": "称呼、模型、外观和气泡颜色都是“按我的喜好来”；记忆挪到总页第一行，它记住了你什么比称呼和颜色要紧（ADR 0385）",
       "benchmark": [
         "https://support.apple.com/guide/iphone/customize-the-home-screen-iph385473442/ios"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "personalization"
+      }
     },
     {
       "id": "notifications",
@@ -243,7 +276,11 @@
       "question": "setup",
       "goal": "G3",
       "why": "勿扰时段和这台 iPhone 的通知开没开都是“它的消息响不响”，用户会去“通知”找；定时提醒挪到“任务”旁边",
-      "benchmark": ["https://support.apple.com/en-us/120681"]
+      "benchmark": ["https://support.apple.com/en-us/120681"],
+      "mac": {
+        "place": "settings",
+        "tab": "notifications"
+      }
     },
     {
       "id": "voice",
@@ -251,7 +288,11 @@
       "question": "setup",
       "goal": "G4",
       "why": "一直听着和声纹是说话的事，ChatGPT 把语音设置单独放一页",
-      "benchmark": ["https://help.openai.com/en/articles/20001274-chatgpt-voice"]
+      "benchmark": ["https://help.openai.com/en/articles/20001274-chatgpt-voice"],
+      "mac": {
+        "place": "none",
+        "why": "Mac 上还没有语音，没接通的不放出来（ADR 0394 决定 10）"
+      }
     },
     {
       "id": "dataAndApps",
@@ -262,7 +303,11 @@
       "benchmark": [
         "https://support.claude.com/en/articles/17631495-get-started-with-claude-duet",
         "https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "dataAndApps"
+      }
     },
     {
       "id": "passwords",
@@ -270,7 +315,11 @@
       "question": "setup",
       "goal": "G6",
       "why": "托管的密码问的是“我怎么保护自己”，名字用 iOS 自己的“密码”",
-      "benchmark": ["https://support.apple.com/en-us/120758"]
+      "benchmark": ["https://support.apple.com/en-us/120758"],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "noMoreAsking",
@@ -280,17 +329,26 @@
       "why": "点过的“以后都行”是给出去的授权，收回它属于管住 Himawari；授权记录不属于任何一个数据来源，拆不进各自的详情页",
       "benchmark": [
         "https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities"
-      ]
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "yourData",
       "group": "guarding",
       "question": "setup",
       "goal": "G7",
-      "why": "把全部数据带走、导入、删掉记录都是“我的数据归我”，ChatGPT 的导出也放在“数据控制”；页里先是带走，再是删",
+      "why": "把全部数据带走、导入、删掉记录、放回删掉的聊天都是“我的数据归我”，ChatGPT 的导出也放在“数据控制”；页里先是带走，再是删和回收站，最下面单独一组是删账号（苹果要求能建账号的 App 也能在 App 里删）",
       "benchmark": [
-        "https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data"
-      ]
+        "https://help.openai.com/en/articles/7260999-exporting-your-chatgpt-history-and-data",
+        "https://developer.apple.com/support/offering-account-deletion-in-your-app/"
+      ],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "devices",
@@ -298,7 +356,11 @@
       "question": "setup",
       "goal": "G8",
       "why": "看登录了哪些设备、断开它们是账户安全的事；连着哪台服务器在“关于”里已有，这页不再重复",
-      "benchmark": ["https://support.apple.com/en-us/102649"]
+      "benchmark": ["https://support.apple.com/en-us/102649"],
+      "mac": {
+        "place": "settings",
+        "tab": "safety"
+      }
     },
     {
       "id": "about",
@@ -306,7 +368,11 @@
       "question": "setup",
       "goal": "G9",
       "why": "版本号和服务有没有问题没人天天看，照 iOS“通用 > 关于”放最后；“服务”写出哪里不对，点开就是服务器状态，每个主人都看得到",
-      "benchmark": ["https://support.apple.com/HT201685"]
+      "benchmark": ["https://support.apple.com/HT201685"],
+      "mac": {
+        "place": "settings",
+        "tab": "about"
+      }
     },
     {
       "id": "developer",
@@ -317,7 +383,10 @@
       "benchmark": [
         "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
         "https://docs.smith.langchain.com/observability/how_to_guides/dashboards"
-      ]
+      ],
+      "mac": {
+        "place": "sidebar"
+      }
     }
   ]
 }

@@ -309,6 +309,15 @@ describe("commit messages say which incident they are about", () => {
     expect(checkCommitMessage("fix: x\n\nIncident-follow-up: I-02\n", known)).toEqual([]);
   });
 
+  it("refuses a run claim that does not say which incident the run belongs to (50c597343917)", () => {
+    const claim = (value) =>
+      checkCommitMessage(`fix: x\n\nIncident: none\nIncident-run: ${value}\n`, known);
+    expect(claim("52699486302")).toEqual([
+      "INCIDENT_RUN_CLAIM_INVALID commit-msg 52699486302; write Incident-run: <run> <incident>",
+    ]);
+    expect(claim("52699486302 I-01")).toEqual([]);
+  });
+
   it("the repository's commit-msg hook runs this check", () => {
     expect(readFileSync("scripts/git-hooks/commit-msg", "utf8")).toContain(
       'node "$root/scripts/check-incident-gates.mjs" --commit-msg "$1" || exit 1',

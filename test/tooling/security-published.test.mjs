@@ -39,6 +39,7 @@ import { createContext } from "../../scripts/ci/context.mjs";
 import { createPublishedFixtureReview } from "../../scripts/ci/security-published-fixtures.mjs";
 import { assertPublicArtifacts } from "../../scripts/ci/security-redaction.mjs";
 import { findBuildSecrets } from "../../scripts/ci/security-source.mjs";
+import { isLoadedWhileRunning } from "../../scripts/package-node-runtime.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const now = new Date("2026-09-03T14:00:00Z");
@@ -583,6 +584,12 @@ describe("真实台账和当前扫描规则一致", () => {
     ].sort();
   it("台账里有published-synthetic-fixture登记", () => {
     expect(syntheticFixtureEntries.length).toBeGreaterThan(0);
+  });
+  it("上线包不带的文件不留在台账里，留着会让打包作业最后一步才红", () => {
+    expect(isLoadedWhileRunning("dist/index.cjs.map")).toBe(false);
+    expect(isLoadedWhileRunning("dist/index.cjs")).toBe(true);
+    const notShipped = syntheticFixtureEntries.filter((entry) => !isLoadedWhileRunning(entry.path));
+    expect(notShipped.map((entry) => entry.path)).toEqual([]);
   });
   it.each(syntheticFixtureEntries.map((entry) => [entry.path, entry]))(
     "published-synthetic-fixture登记%s的命中等于用当前扫描规则扫已安装文件的结果",

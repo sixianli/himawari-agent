@@ -1,11 +1,20 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type {
-  ThreadRepositoryPort,
-  VoiceBrainNews,
-  VoiceBrainPort,
+import {
+  type CallPicture,
+  type CallView,
+  type ClockPort,
+  type ExecutionLiveFeed,
+  isTerminalRunStatus,
+  type RunLifecyclePort,
+  type ThreadRepositoryPort,
+  type VoiceBrainNews,
+  type VoiceBrainPort,
+  type VoiceSentence,
 } from "@himawari-agent/application";
+import type { RuntimeProjectionImage } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
-import type { ProductionVoiceThread } from "./production-voice-thread.js";
+import { type LiveCalls, pictureForModel } from "./live-calls.js";
+import type { CallSentenceIds, ProductionVoiceThread } from "./production-voice-thread.js";
 
 const MESSAGE_PAGE = 100;
 const WATCH_AGAIN_MS = 1_000;
@@ -13,19 +22,40 @@ const LOOK_FOR_ANSWERS_MS = 1_000;
 
 type ThreadPlace = Parameters<ThreadRepositoryPort["read"]>;
 type Records = Extract<ThreadExecutionStreamEvent, { type: "thread.execution_records" }>["payload"];
+type Approvals = Extract<VoiceBrainNews, { type: "asks" }>["approvals"];
+
+export interface CallSentenceAhead {
+  readonly threadId: ThreadPlace[2];
+  readonly runId: CallSentenceIds["runId"];
+  readonly messageId: string;
+  readonly text: string;
+  readonly occurredAt: string;
+  readonly livePicture?: RuntimeProjectionImage | undefined;
+}
+
+export interface AskAheadPort {
+  begin(sentence: CallSentenceAhead): void;
+  drop(): void;
+}
 
 export interface ProductionVoiceBrainOptions {
+  readonly callId: string;
   readonly ownerId: ThreadPlace[0];
   readonly agentId: ThreadPlace[1];
   readonly threadId: ThreadPlace[2];
-  readonly thread: Pick<ProductionVoiceThread, "ask">;
-  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages" | "listRuns">;
+  readonly thread: Pick<ProductionVoiceThread, "idsOf" | "admit">;
+  readonly threads: Pick<ThreadRepositoryPort, "read" | "listMessages">;
+  readonly runs: Pick<RunLifecyclePort, "readRun">;
+  readonly calls: LiveCalls;
+  readonly view: CallView | null;
+  readonly ahead: AskAheadPort | null;
+  readonly clock: ClockPort;
   readonly wake: () => void;
+  readonly readAloud?: (runId: string) => void;
+  readonly live: Pick<ExecutionLiveFeed, "subscribe">;
   readonly watch: (signal: AbortSignal) => AsyncIterable<ThreadExecutionStreamEvent>;
   readonly readText: (contentRef: string) => Promise<string>;
-  readonly waitingApprovals: () => Promise<
-    readonly { readonly approvalId: string; readonly title: string }[]
-  >;
+  readonly waitingApprovals: () => Promise<Approvals>;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -36,68 +66,120 @@ function doing({ records }: Records): string | null {
   return said?.activity.trim() ?? null;
 }
 
-function mayWaitForOwner({ runStatus, records }: Records): boolean {
-  return (
-    runStatus === "awaiting_approval" ||
-    runStatus === "completed" ||
-    records.some(({ phase }) => phase === "waiting")
-  );
-}
-
-function tellUnanswered(
-  runId: string,
-  status: string,
-  over: Set<string>,
-  tell: (news: VoiceBrainNews) => void,
-): void {
-  if (over.has(runId)) return;
-  over.add(runId);
-  tell({
-    type: "answered",
-    runId,
-    messageId: null,
-    answer: { outcome: status === "failed" ? "failed" : "stopped", text: "" },
-  });
-}
-
 export class ProductionVoiceBrain implements VoiceBrainPort {
   readonly #options: ProductionVoiceBrainOptions;
-  readonly #waitingFor = new Set<string>();
+  readonly #waitingFor = new Map<string, CallSentenceAhead["runId"]>();
+  readonly #started = new Set<string>();
+  readonly #over = new Set<string>();
+  #ahead:
+    | (VoiceSentence & { readonly occurredAt: string; readonly picture: CallPicture | undefined })
+    | null = null;
+  #admitting: Promise<unknown> = Promise.resolve();
   #heardSoFar: Promise<void> = Promise.resolve();
 
   constructor(options: ProductionVoiceBrainOptions) {
     this.#options = options;
   }
 
-  async ask(input: Parameters<VoiceBrainPort["ask"]>[0]): ReturnType<VoiceBrainPort["ask"]> {
-    await this.#heardSoFar;
-    const { messageId, runId } = await this.#options.thread.ask(input);
-    this.#waitingFor.add(runId);
-    this.#options.wake();
-    return { messageId, runId };
+  askAhead(sentence: VoiceSentence): void {
+    const { thread, threadId, ahead, clock } = this.#options;
+    const occurredAt = clock.now();
+    const picture = this.#shown();
+    this.#ahead = { ...sentence, occurredAt, picture };
+    const { runId, messageId } = thread.idsOf(sentence.turnId);
+    ahead?.begin({
+      threadId,
+      runId,
+      messageId,
+      text: sentence.text,
+      occurredAt,
+      livePicture: picture && pictureForModel(picture),
+    });
+  }
+
+  dropAhead(): void {
+    if (!this.#ahead) return;
+    this.#ahead = null;
+    this.#options.ahead?.drop();
+  }
+
+  ask({ turnId, text }: VoiceSentence): ReturnType<VoiceBrainPort["ask"]> {
+    const { thread, clock, wake, readAloud } = this.#options;
+    const ahead = this.#ahead;
+    const shown = this.#shown();
+    const same =
+      ahead?.turnId === turnId && ahead.text === text && !(ahead.picture && shown === undefined);
+    if (ahead && !same) this.dropAhead();
+    this.#ahead = null;
+    const occurredAt = same && ahead ? ahead.occurredAt : clock.now();
+    const { runId, messageId } = thread.idsOf(turnId);
+    const picture = same && ahead ? ahead.picture : shown;
+    if (picture) this.#options.view?.goesWith(messageId, picture);
+    this.#waitingFor.set(runId, runId);
+    readAloud?.(runId);
+    const kept = this.#admitting
+      .then(() => this.#heardSoFar)
+      .then(() => thread.admit({ sentenceId: turnId, text, occurredAt }));
+    this.#admitting = kept.then(
+      () => wake(),
+      () => this.#waitingFor.delete(runId),
+    );
+    return { runId, kept };
+  }
+
+  #shown(): CallPicture | undefined {
+    return this.#options.view?.latest(1)[0];
   }
 
   listen(listener: (news: VoiceBrainNews) => void): () => void {
     const stopped = new AbortController();
-    void this.#listen(listener, stopped.signal);
-    return () => stopped.abort();
-  }
-
-  async #listen(listener: (news: VoiceBrainNews) => void, signal: AbortSignal): Promise<void> {
-    const { watch, onFailure } = this.#options;
-    const over = new Set<string>();
+    const { signal } = stopped;
     const tell = (news: VoiceBrainNews) => {
       if (!signal.aborted) listener(news);
     };
+    const closed = this.#options.calls.open({
+      callId: this.#options.callId,
+      view: this.#options.view,
+      stopLooking: () => tell({ type: "stops_looking" }),
+      hangUp: (runId) => tell({ type: "hangs_up", runId }),
+      tryingAgain: (runId) => tell({ type: "trying_again", runId }),
+    });
+    const quiet = this.#readWhatIsWritten(tell);
+    void this.#listen(tell, signal);
+    return () => {
+      closed();
+      quiet();
+      stopped.abort();
+    };
+  }
+
+  #readWhatIsWritten(tell: (news: VoiceBrainNews) => void): () => void {
+    const { live, threadId } = this.#options;
+    const texts = new Map<string, { readonly partId: string; readonly soFar: string }>();
+    return live.subscribe((event) => {
+      if (event.kind !== "text" || event.threadId !== threadId) return;
+      const { runId, itemId: partId, offset, text } = event;
+      if (!this.#waitingFor.has(runId) || this.#over.has(runId)) return;
+      const before = texts.get(runId);
+      if (text === "" && before && before.partId !== partId) return;
+      const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
+      if (read.length < offset) return;
+      const soFar = `${read}${text}`;
+      texts.set(runId, { partId, soFar });
+      tell({ type: "writing", runId, partId, soFar });
+    });
+  }
+
+  async #listen(tell: (news: VoiceBrainNews) => void, signal: AbortSignal): Promise<void> {
     const report = (error: unknown) => {
-      if (!signal.aborted) onFailure(error);
+      if (!signal.aborted) this.#options.onFailure(error);
     };
     let heardThrough: number | null = null;
     let looking: Promise<void> = Promise.resolve();
     const look = () => {
       looking = looking
         .then(async () => {
-          heardThrough = await this.#tellSettled(heardThrough, over, tell);
+          heardThrough = await this.#tellSettled(heardThrough, tell);
         })
         .catch(report);
       return looking;
@@ -109,70 +191,74 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       }
     };
     this.#heardSoFar = look();
-    const texts = new Map<string, { readonly partId: string; readonly soFar: string }>();
     await Promise.all([
       again(LOOK_FOR_ANSWERS_MS, async () => {
         if (this.#waitingFor.size > 0) await look();
       }),
       again(WATCH_AGAIN_MS, async () => {
         await look();
-        for await (const event of watch(signal)) {
-          if (event.type === "thread.execution_text") {
-            const { runId, itemId: partId, offset, text } = event.payload;
-            const before = texts.get(runId);
-            if (text === "" && before && before.partId !== partId) continue;
-            const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
-            if (read.length < offset || over.has(runId)) continue;
-            const soFar = `${read}${text}`;
-            texts.set(runId, { partId, soFar });
-            if (this.#waitingFor.has(runId)) tell({ type: "writing", runId, partId, soFar });
-            continue;
-          }
-          if (event.type !== "thread.execution_records") continue;
-          const { runId, runStatus } = event.payload;
-          await look();
-          if (mayWaitForOwner(event.payload)) await this.#tellApprovals(tell);
-          if (over.has(runId)) continue;
-          if (runStatus === "failed" || runStatus === "cancelled") {
-            tellUnanswered(runId, runStatus, over, tell);
-            continue;
-          }
-          const said = doing(event.payload);
-          if (said) tell({ type: "doing", text: said });
-        }
+        await this.#watch(tell, look, signal);
       }),
     ]);
   }
 
-  async #tellSettled(
-    after: number | null,
-    over: Set<string>,
+  async #watch(
     tell: (news: VoiceBrainNews) => void,
-  ): Promise<number> {
-    const { ownerId, agentId, threadId, threads } = this.#options;
+    look: () => Promise<void>,
+    signal: AbortSignal,
+  ): Promise<void> {
+    let asked = "[]";
+    for await (const event of this.#options.watch(signal)) {
+      if (event.type !== "thread.execution_records") continue;
+      const { runId } = event.payload;
+      const said = doing(event.payload);
+      if (said && this.#waitingFor.has(runId)) tell({ type: "doing", runId, what: said });
+      await look();
+      const approvals = await this.#options.waitingApprovals();
+      const waiting = JSON.stringify(approvals);
+      if (waiting === asked) continue;
+      asked = waiting;
+      tell({ type: "asks", approvals });
+    }
+  }
+
+  async #tellSettled(after: number | null, tell: (news: VoiceBrainNews) => void): Promise<number> {
+    const { ownerId, agentId, threadId, threads, runs } = this.#options;
     if (after === null)
       return (await threads.read(ownerId, agentId, threadId))?.messageWatermark ?? 0;
-    const asked = new Set(this.#waitingFor);
-    const settled =
-      asked.size === 0
-        ? []
-        : (await threads.listRuns(ownerId, agentId, threadId)).filter(
-            ({ runId, status }) =>
-              asked.has(runId) &&
-              (status === "completed" || status === "failed" || status === "cancelled"),
-          );
-    const through = await this.#tellAnswers(after, over, tell);
-    for (const { runId, status } of settled) {
+    const stored = await Promise.all([...this.#waitingFor.values()].map((id) => runs.readRun(id)));
+    const waitedFor = stored.flatMap((found) => (found ? [found.run] : []));
+    const settled = waitedFor.filter(({ status }) => isTerminalRunStatus(status));
+    const cancelled = new Set<string>(
+      settled.filter(({ status }) => status === "cancelled").map(({ id }) => id),
+    );
+    const through = await this.#tellAnswers(after, cancelled, tell);
+    for (const { id: runId, status } of waitedFor)
+      if (status !== "accepted" && !this.#started.has(runId)) {
+        this.#started.add(runId);
+        tell({ type: "started", runId });
+      }
+    for (const { id: runId, status } of settled) {
       this.#waitingFor.delete(runId);
-      if (status === "completed") tell({ type: "over", runId });
-      else tellUnanswered(runId, status, over, tell);
+      if (status !== "failed" || this.#over.has(runId)) {
+        this.#over.add(runId);
+        tell({ type: "over", runId });
+        continue;
+      }
+      this.#over.add(runId);
+      tell({
+        type: "answered",
+        runId,
+        messageId: null,
+        answer: { outcome: "failed", text: "" },
+      });
     }
     return through;
   }
 
   async #tellAnswers(
     after: number,
-    over: Set<string>,
+    cancelled: ReadonlySet<string>,
     tell: (news: VoiceBrainNews) => void,
   ): Promise<number> {
     const { ownerId, agentId, threadId, threads, readText, onFailure } = this.#options;
@@ -191,22 +277,19 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
             onFailure(error);
             return null;
           });
-          over.add(message.runId);
+          this.#over.add(message.runId);
           tell({
             type: "answered",
             runId: message.runId,
             messageId: message.id,
-            answer: { outcome: text === null ? "failed" : "done", text: text ?? "" },
+            answer: cancelled.has(message.runId)
+              ? { outcome: "stopped", text: "" }
+              : { outcome: text === null ? "failed" : "done", text: text ?? "" },
           });
         }
         through = message.sequence;
       }
       if (messages.length < MESSAGE_PAGE) return through;
     }
-  }
-
-  async #tellApprovals(tell: (news: VoiceBrainNews) => void): Promise<void> {
-    for (const approval of await this.#options.waitingApprovals())
-      tell({ type: "asks", ...approval });
   }
 }

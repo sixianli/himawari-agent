@@ -10,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0303-what-the-model-is-sent.md"
 date: "2026-12-18"
-covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/request-parts.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/developer-screens/run.ts, scripts/operations/production-ops.sh"
+covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/request-parts.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/production-model-connections.ts, apps/agent-service/src/developer-screens/run.ts, scripts/operations/production-ops.sh"
 verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 implementation: implemented
 ---

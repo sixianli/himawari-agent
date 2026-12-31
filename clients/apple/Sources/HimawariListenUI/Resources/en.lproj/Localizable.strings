@@ -91,6 +91,7 @@
 "live.call.opening" = "Opening mic";
 "live.call.connecting" = "Connecting";
 "live.call.listening" = "Listening";
+"live.call.thinking" = "Thinking";
 "live.call.speaking" = "Speaking";
 "live.call.working" = "Working";
 "live.call.askingOwner" = "Needs your OK";
@@ -100,3 +101,12 @@
 "live.call.unmute" = "Unmute";
 "live.call.end" = "End call";
 "live.call.ended" = "Call ended";
+"live.phone.dialing" = "Calling";
+"live.phone.talking" = "Talking";
+"live.phone.asking" = "Asking you";
+"live.phone.yours" = "You're talking";
+"live.phone.over" = "Call ended";
+"live.phone.hangUp" = "Hang up";
+"live.errand.working" = "Using your phone";
+"live.errand.stop" = "Stop";
+"live.errand.over" = "Done with your phone";

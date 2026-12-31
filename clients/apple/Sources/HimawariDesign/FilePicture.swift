@@ -5,45 +5,51 @@ public struct FilePicture: View {
     private let name: String
     private let mediaType: String?
     private let playsInWebView: Bool
+    private let size: CGSize
     private let copy: @MainActor () async -> URL?
-    #if os(iOS)
     @Environment(\.displayScale) private var scale
+    #if os(iOS)
     @State private var image: UIImage?
+    #else
+    @State private var image: NSImage?
     #endif
 
-    public init(id: String, name: String, mediaType: String?, playsInWebView: Bool, copy: @escaping @MainActor () async -> URL?) {
+    public init(id: String, name: String, mediaType: String?, playsInWebView: Bool, size: CGSize = CGSize(width: PageLayout.pictureSide, height: PageLayout.pictureSide), copy: @escaping @MainActor () async -> URL?) {
         self.id = id
         self.name = name
         self.mediaType = mediaType
         self.playsInWebView = playsInWebView
+        self.size = size
         self.copy = copy
     }
 
     public var body: some View {
         Color.hmFill
-            .overlay(alignment: isPhoto ? .center : .top) {
-                #if os(iOS)
+            .overlay(alignment: isPhoto ? .center : .topLeading) {
                 if let image {
-                    Image(uiImage: image)
+                    shown(image)
                         .resizable()
                         .scaledToFill()
-                } else {
-                    kind
                 }
-                #else
-                kind
-                #endif
             }
+            .overlay { if image == nil { kind } }
             .clipped()
             .accessibilityHidden(true)
-            #if os(iOS)
             .task(id: id) {
                 guard let url = await copy() else { return }
-                let side = PageLayout.pictureSide
-                image = await FileThumbnails.image(of: url, playsInWebView: playsInWebView, size: CGSize(width: side, height: side), scale: scale)
+                #if os(iOS)
+                image = await FileThumbnails.image(of: url, playsInWebView: playsInWebView, size: size, scale: scale)
+                #else
+                image = await FileThumbnails.image(of: url, size: size, scale: scale)
+                #endif
             }
-            #endif
     }
+
+    #if os(iOS)
+    private func shown(_ image: UIImage) -> Image { Image(uiImage: image) }
+    #else
+    private func shown(_ image: NSImage) -> Image { Image(nsImage: image) }
+    #endif
 
     private var isPhoto: Bool {
         mediaType?.hasPrefix("image/") ?? false

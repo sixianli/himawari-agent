@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { dateTimeFormat } from "@himawari-agent/application";
 
 export interface MainCommit {
   readonly sha: string;
@@ -28,8 +29,6 @@ export interface ReleaseHistory {
   readonly attempts: readonly DeployAttempt[];
 }
 
-export const EMPTY_RELEASE_HISTORY: ReleaseHistory = { commits: [], releases: {}, attempts: [] };
-
 const SHA = /^[0-9a-f]{40}$/u;
 const RELEASE_COMMIT = /-c([0-9a-f]{12,40})$/u;
 
@@ -40,7 +39,7 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 function day(at: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

@@ -421,6 +421,7 @@ export async function judgeCoreChanges({
   changedCases = () => [],
   isNew = () => false,
   slow = isSlow,
+  tell = () => {},
 }) {
   const verdicts = changes.map(() => ({ errors: [], notices: [] }));
   const report = () => ({
@@ -521,16 +522,22 @@ export async function judgeCoreChanges({
     const quick = candidates.filter((file) => !slow(file));
     const slower = candidates.filter((file) => slow(file));
     const [likeliest = [], ...otherCases] = casesIn(slower).map((step) => [step]);
-    const steps = [
+    const quickSteps = [
       casesIn(quick),
       wholeIn(quick.filter((file) => isNew(file))),
       wholeIn(quick.filter((file) => !isNew(file))),
+    ].flat();
+    const slowSteps = [
       likeliest,
       wholeIn(slower.filter((file) => isNew(file))),
       otherCases.flat(),
       wholeIn(slower.filter((file) => !isNew(file))),
     ].flat();
-    for (const { group, casesOnly } of steps) {
+    for (const [index, { group, casesOnly }] of [...quickSteps, ...slowSteps].entries()) {
+      if (index === quickSteps.length)
+        tell(
+          `CORE_CHANGE_NOT_CAUGHT_YET ${change.file} no quick test notices it is undone, trying the slow ones`,
+        );
       const { outcomes, caught } = await undoneRun(change, group, lane, { casesOnly });
       if (caught.length > 0) return { caught, useful: true };
       if (!casesOnly) for (const [key, status] of outcomes) reverted.set(key, status);
@@ -783,6 +790,7 @@ export async function checkCoreChangeTests({
       runTests: vitestRunner(workersPerLane),
       reaches: (test, file) => closure(test).has(file),
       swap: swapInCopy,
+      tell: (line) => process.stdout.write(`${line}\n`),
       changedCases: (test) => cases.get(test) ?? [],
       isNew: (test) => !cases.has(test),
       groups: (files, change, caughtBefore, { casesOnly = false } = {}) =>

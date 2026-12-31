@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "Himawari";
+"NSContactsUsageDescription" = "你问到和谁的短信时，用通讯录把号码认成名字；你让 Himawari 改联系人时也用它";

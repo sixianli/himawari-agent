@@ -22,7 +22,7 @@
     "tools.result.offer-options.rejected",
     "tools.reply-skip",
     "run-ending.go-on",
-    "chat.owner-call-turn",
+    "chat.call-rules",
     "inbox.device-late-read.joined",
     "inbox.events.preface.device-late-reads"
   ],

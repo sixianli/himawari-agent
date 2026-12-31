@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixedTimeZone, type ModelCostDescriptor, VoiceCredit } from "@himawari-agent/application";
+import { fixedTimeZone, type ModelCostDescriptor } from "@himawari-agent/application";
 import {
   type DeveloperBlock,
   type DeveloperRow,
@@ -21,7 +21,6 @@ import {
   ProductionDeveloperControl,
   type ProductionDeveloperControlOptions,
 } from "../../src/production-developer-control.js";
-import { voiceUsageOf } from "../../src/production-voice-calls.js";
 
 const MINUTE = 60_000;
 const SECOND = 1_000;
@@ -81,10 +80,8 @@ export async function developerWorld(now: string) {
     settings: {
       readonly endingsGoOn?: boolean;
       readonly models?: ProductionDeveloperControlOptions["models"];
-      readonly voiceCreditMicros?: number;
     } = {},
   ) => {
-    const { voiceCreditMicros, ...options } = settings;
     scenes += 1;
     const owner = `o${scenes}`;
     const agent = `a${scenes}`;
@@ -575,40 +572,6 @@ export async function developerWorld(now: string) {
       });
     };
 
-    const voiceScope = { ownerId: owner as never, agentId: agent as never };
-    const voiceCalls = repository.voiceCalls();
-    const talk = async (seed: {
-      readonly at: string;
-      readonly seconds: number;
-      readonly hourlyMicros: number;
-    }) => {
-      const callId = `${owner}-call-${seed.at}`;
-      const call = { ...voiceScope, callId };
-      await voiceCalls.asked({ ...call, threadId: main as never, askedAt: seed.at });
-      await voiceCalls.ready({
-        ...call,
-        readyAt: seed.at,
-        hourlyMicros: seed.hourlyMicros,
-        idleSeconds: 0,
-      });
-      await voiceCalls.ended({
-        ...call,
-        endedAt: new Date(Date.parse(seed.at) + seed.seconds * SECOND).toISOString(),
-        reason: "owner",
-      });
-    };
-    const credit = new VoiceCredit({
-      scope: voiceScope,
-      store: voiceCalls,
-      host: { spending: async () => ({ meteredMicros: 0, billedMicros: 0 }) },
-      creditMicros: voiceCreditMicros ?? 1,
-      copies: 1,
-      clock: { now: () => now },
-      onMeterFailed: (error) => {
-        throw error;
-      },
-    });
-
     const control = new ProductionDeveloperControl({
       ownerId: owner,
       agentId: agent,
@@ -620,10 +583,7 @@ export async function developerWorld(now: string) {
       question: async (ref) => texts.get(ref) ?? null,
       contextLimits: contextLimitsOf([]),
       models: [],
-      ...options,
-      ...(voiceCreditMicros === undefined
-        ? {}
-        : { voiceUsage: async () => voiceUsageOf(await credit.state(await credit.spending())) }),
+      ...settings,
     });
 
     const read = async (
@@ -684,7 +644,6 @@ export async function developerWorld(now: string) {
       setAside,
       price,
       keepWarm,
-      talk,
       wake,
       nextReview,
       action,

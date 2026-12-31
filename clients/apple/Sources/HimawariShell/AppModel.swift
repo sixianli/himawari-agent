@@ -3,6 +3,11 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
+#if os(iOS)
+import HimawariFiles
+import HimawariListen
+#endif
+import HimawariListenUI
 import HimawariManage
 import HimawariSenses
 import HimawariShare
@@ -35,9 +40,14 @@ public final class AppModel {
     public private(set) var phase: AppPhase = .signedOut(nil)
     public private(set) var serverOrigin: URL?
     public private(set) var signInInfo: SignInInfo?
+    public private(set) var account: AccountState?
+    public private(set) var accountErased = false
     public private(set) var setupProblem: SignInProblem?
     public private(set) var chat: ChatStore?
     public private(set) var actions: DeviceActionsModel?
+    public private(set) var phoneFolders: PhoneFoldersStore?
+    @ObservationIgnored public private(set) var macSources: MacSourcesReporter?
+    @ObservationIgnored private let findsMessages: @Sendable () -> Bool
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
     #if os(iOS)
@@ -73,9 +83,9 @@ public final class AppModel {
 
     public static let launched = AppModel()
 
-    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil) {
+    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }) {
         Self.logUnknownServerValues(subsystem: bundle.bundleIdentifier ?? "himawari")
-        self.init(bundle: bundle, kind: kind, passkeys: passkeys, restoring: true)
+        self.init(bundle: bundle, kind: kind, passkeys: passkeys, findsMessages: findsMessages, restoring: true)
     }
 
     private static func logUnknownServerValues(subsystem: String) {
@@ -100,8 +110,9 @@ public final class AppModel {
         #endif
     }
 
-    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, restoring: Bool) {
+    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }, restoring: Bool) {
         self.kind = kind
+        self.findsMessages = findsMessages
         #if DEBUG
         let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
@@ -138,7 +149,9 @@ public final class AppModel {
         )
         #if os(iOS)
         PushBridge.sync = pushSync
-        BackgroundWorkActivityTokens.watch(pushSync)
+        LiveActivityTokens.watch(pushSync)
+        let phone = PhoneLiveActions.through(api, confirmKey: keys.signer(.confirm))
+        PhoneCallCommandCenter.shared.hangUp = { callId in try? await phone.hangUp(callId) }
         NotificationRouter.shared.transport = api
         NotificationRouter.shared.waitingCountChanged = { [weak self] in
             Task { await self?.actions?.refresh() }
@@ -186,6 +199,8 @@ public final class AppModel {
 
     static let serverOverrideKey = "himawari.serverOrigin"
 
+    static func signedInAtKey(_ origin: URL) -> String { "himawari.signedInAt.\(origin.absoluteString)" }
+
     public var serverIsDefault: Bool { serverOrigin == bundledOrigin }
 
     public var signedOutProblem: SignInProblem? {
@@ -196,12 +211,41 @@ public final class AppModel {
     public func loadSignInInfo() async {
         guard let origin = serverOrigin else { return }
         if let info = try? await api.signInInfo(origin: origin), origin == serverOrigin {
-            signInInfo = info
+            learned(info, from: origin)
         }
     }
 
+    private func learned(_ info: SignInInfo, from origin: URL) {
+        signInInfo = info
+        account = info.account
+        let signedInAt = settings.object(forKey: Self.signedInAtKey(origin)) as? Date
+        let erased = phase == .active ? nil : info.account?.erased(afterSignInAt: signedInAt)
+        accountErased = erased != nil
+        guard let erased else { return }
+        try? VaultKeychainMasterKeyStore(accessGroup: vault.keychainGroup).removeKeys(createdBefore: erased)
+        try? vault.handoverStore().removeAll()
+        KeptOnDevice.empty(KeptOnDevice.folders())
+        #if os(iOS)
+        KeptOnDevice.empty([ListenEvalRecorder.defaultFolder()])
+        #endif
+        URLCache.shared.removeAllCachedResponses()
+        Task { await PhoneWebsites.forget() }
+    }
+
+    public func accountClosed(eraseAt: String) {
+        account = AccountState(closing: AccountState.Closing(eraseAt: eraseAt, erasing: false), erasedAt: account?.erasedAt)
+        forget(problem: nil)
+        clearDeliveredNotifications()
+    }
+
+    private func clearDeliveredNotifications() {
+        #if canImport(UserNotifications)
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        #endif
+    }
+
     public func signInQuietly() async {
-        guard !triedQuietly, phase == .signedOut(nil), serverOrigin != nil else { return }
+        guard !triedQuietly, phase == .signedOut(nil), serverOrigin != nil, signInInfo != nil, account?.closing == nil, !accountErased else { return }
         triedQuietly = true
         await signIn(quietly: true) { flow, origin, device in
             try await flow.signIn(origin: origin, device: device, info: self.signInInfo, immediatelyAvailableOnly: true)
@@ -230,7 +274,7 @@ public final class AppModel {
     public func useServer(_ text: String) async -> Bool {
         guard let origin = ServerOrigin.parse(text), let info = try? await api.signInInfo(origin: origin) else { return false }
         serverOrigin = origin
-        signInInfo = info
+        learned(info, from: origin)
         if origin == bundledOrigin {
             settings.removeObject(forKey: Self.serverOverrideKey)
         } else {
@@ -243,6 +287,8 @@ public final class AppModel {
         settings.removeObject(forKey: Self.serverOverrideKey)
         serverOrigin = bundledOrigin
         signInInfo = nil
+        account = nil
+        accountErased = false
         Task { await loadSignInInfo() }
     }
 
@@ -268,6 +314,9 @@ public final class AppModel {
             guard signedIn.status == .active else { throw DeviceAPIError.invalidResponse }
             let record = PairingRecord(origin: origin, deviceId: signedIn.id, status: .active)
             try save(record)
+            settings.set(Date(), forKey: Self.signedInAtKey(origin))
+            account = nil
+            accountErased = false
             use(record)
             Haptics.shared.report(.pairingSucceeded)
             activate()
@@ -275,7 +324,10 @@ public final class AppModel {
             try? keys.delete(.device)
             try? keys.delete(.confirm)
             let problem = SignInProblem.from(error)
-            if setup {
+            if (error as? DeviceAPIError)?.code == DeviceAPIError.accountErasingCode {
+                phase = .signedOut(nil)
+                await loadSignInInfo()
+            } else if setup {
                 setupProblem = problem
                 phase = .signedOut(nil)
             } else if quietly || error as? PasskeyCeremonyError == .canceled {
@@ -305,11 +357,13 @@ public final class AppModel {
     }
 
     #if DEBUG
-    public static func demo(_ phase: AppPhase, host: String? = nil, kind: DeviceKind = .iphone, setupProblem: SignInProblem? = nil) -> AppModel {
+    public static func demo(_ phase: AppPhase, host: String? = nil, kind: DeviceKind = .iphone, setupProblem: SignInProblem? = nil, account: AccountState? = nil, accountErased: Bool = false) -> AppModel {
         let model = AppModel(kind: kind, restoring: false)
         model.phase = phase
         model.demoHost = host
         model.setupProblem = setupProblem
+        model.account = account
+        model.accountErased = accountErased
         if let host {
             model.serverOrigin = ServerOrigin.parse(host)
             model.signInInfo = SignInInfo(rpId: host, setupCode: SetupCodeRule(length: 8, groupSize: 4, alphabet: "ABCDEFGHJKMNPQRSTUVWXYZ23456789"))
@@ -322,6 +376,12 @@ public final class AppModel {
     {"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":4,
      "attachments":{"imageCharacters":4000000,"perMessage":4,"messageCharacters":4000000,"fileBytes":209715200,"chunkBytes":786048}}
     """.utf8))
+
+    public func useDemoMain(chat: ChatStore, store: FileLocalStore?) {
+        self.chat = chat
+        self.store = store
+        actions = .demo()
+    }
 
     public func useDemoDeviceStore(_ store: FileLocalStore?) {
         self.store = store
@@ -381,6 +441,8 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        phoneFolders = nil
+        macSources = nil
         #if os(iOS)
         voiceCalls?.close()
         voiceCalls = nil
@@ -392,6 +454,16 @@ public final class AppModel {
         } catch {
             return false
         }
+    }
+
+    private func lookingInApps(api: DeviceAPI, store: FileLocalStore) -> DeviceActionHandler? {
+        #if os(iOS) && canImport(ScreenCaptureKit)
+        guard #available(iOS 27.0, *) else { return nil }
+        let host = PhoneErrandHost(server: api, store: store) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
+        return PhoneAppActions(errands: host)
+        #else
+        return nil
+        #endif
     }
 
     public func retryReadingKeys() {
@@ -407,16 +479,23 @@ public final class AppModel {
             let store = try FileLocalStore.applicationSupport(named: FileLocalStore.deviceName)
             try store.claim(for: record.deviceId)
             self.store = store
+            let signedInAt = Self.signedInAtKey(record.origin)
+            if settings.object(forKey: signedInAt) == nil { settings.set(Date.distantPast, forKey: signedInAt) }
             let heartbeat = heartbeat
             let switches = SenseSwitches(store: store)
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, files: api),
+                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, findsMessages: findsMessages, files: api, lookingInApps: lookingInApps(api: api, store: store)),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
             self.actions = actions
+            #if os(iOS)
+            phoneFolders = DeviceFiles.shared.map { PhoneFoldersStore(keeper: FolderKeeper(files: $0)) }
+            #else
+            macSources = MacSourcesReporter(transport: api)
+            #endif
             let chat = ChatStore(
                 api: api,
                 store: store,
@@ -440,7 +519,7 @@ public final class AppModel {
             self.timeZones = timeZones
             self.chat = chat
             #if os(iOS)
-            voiceCalls = VoiceCallHost(api: api, chat: chat, actions: actions)
+            voiceCalls = VoiceCallHost(api: api, chat: chat)
             #endif
             let service = LiveSensesService(
                 api: api,
@@ -480,7 +559,7 @@ public final class AppModel {
             heartbeat.seconds = TimeInterval(configuration.heartbeatSeconds)
             chat?.limitStreams(to: configuration.streamConnections)
         } catch let error as DeviceAPIError where error.isRevoked {
-            forget(problem: .removed)
+            signedOutByServer(error)
         } catch {
             retryConfiguration(failures: 1)
         }
@@ -498,7 +577,7 @@ public final class AppModel {
                 chat?.limitStreams(to: configuration.streamConnections)
                 configurationRetry = nil
             } catch let error as DeviceAPIError where error.isRevoked {
-                forget(problem: .removed)
+                signedOutByServer(error)
             } catch {
                 retryConfiguration(failures: failures + 1)
             }
@@ -516,6 +595,11 @@ public final class AppModel {
     private func rememberHandoverLimits(_ configuration: DeviceConfiguration) {
         guard let limits = configuration.attachments, let store = try? vault.handoverStore() else { return }
         HandoverLimits(store: store).remember(limits)
+    }
+
+    private func signedOutByServer(_ error: DeviceAPIError) {
+        forget(problem: error.isAccountClosed ? nil : .removed)
+        if error.isAccountClosed { clearDeliveredNotifications() }
     }
 
     private func checkRevoked() {
@@ -558,7 +642,10 @@ public final class AppModel {
             restore()
             return
         }
-        guard phase == .active else { return }
+        guard phase == .active else {
+            if account?.closing != nil { Task { await loadSignInInfo() } }
+            return
+        }
         timeZones?.ownerUsedNow()
         chat?.reconnect()
         reports?.screenChanged(onScreen: onScreen)
@@ -643,3 +730,12 @@ extension AppModel {
         })
     }
 }
+
+#if DEBUG
+extension AccountState {
+    static func demoClosing(erasing: Bool) -> AccountState {
+        let days = Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
+        return AccountState(closing: Closing(eraseAt: days.formatted(.iso8601), erasing: erasing), erasedAt: nil)
+    }
+}
+#endif

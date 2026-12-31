@@ -2,7 +2,9 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import HimawariActions
 import HimawariCore
+import HimawariFiles
 import Observation
 
 enum MessagesProblem: Equatable {
@@ -12,27 +14,66 @@ enum MessagesProblem: Equatable {
     case cannotSend
 }
 
+struct MacFolder: Sendable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let path: String?
+    let canChange: Bool
+}
+
+private struct FoldersKeptInSettings: Decodable {
+    struct Folder: Decodable {
+        let path: String
+        let access: String
+        let bookmark: Data?
+
+        var url: URL {
+            var stale = false
+            let marked = bookmark.flatMap { try? URL(resolvingBookmarkData: $0, options: .withoutUI, bookmarkDataIsStale: &stale) }
+            return marked ?? URL(fileURLWithPath: path)
+        }
+    }
+
+    let folders: [Folder]
+}
+
 @MainActor
 @Observable
 final class MacSettingsStore {
     private(set) var settings: MacAccessSettings
+    private(set) var folders: [MacFolder] = []
+    private(set) var foldersLoaded = false
+    private(set) var foldersFailed = false
     private(set) var accessibilityAllowed: Bool
+    @ObservationIgnored let messagesSwitch: MessagesSwitch
+    @ObservationIgnored var sourcesChanged: (() -> Void)?
     @ObservationIgnored private let file: URL?
+    @ObservationIgnored private let keeper: (any FolderKeeping)?
     @ObservationIgnored private var isDemo = false
     @ObservationIgnored var onShortcutChange: ((KeyShortcut) -> Void)?
 
-    init(file: URL? = MacSettingsStore.defaultFile) {
+    init(file: URL? = MacSettingsStore.defaultFile, keeper: (any FolderKeeping)? = DeviceFiles.shared.map(FolderKeeper.init)) {
         self.file = file
-        let saved = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(MacAccessSettings.self, from: $0) }
-        settings = saved ?? MacAccessSettings()
+        self.keeper = keeper
+        let kept = file.flatMap { try? Data(contentsOf: $0) }
+        let saved = kept.flatMap { try? JSONDecoder().decode(MacAccessSettings.self, from: $0) } ?? MacAccessSettings()
+        settings = saved
+        let chosenBefore = kept.flatMap { try? JSONDecoder().decode(FoldersKeptInSettings.self, from: $0) }?.folders ?? []
+        messagesSwitch = MessagesSwitch(saved.seesMessages)
         accessibilityAllowed = AXIsProcessTrusted()
-        settings.folders = settings.folders.map(Self.refreshed)
+        Task {
+            if chosenBefore.isEmpty { await loadFolders() } else { await bringOver(chosenBefore) }
+        }
     }
 
-    init(demo: MacAccessSettings, messagesReadable: Bool = true, messagesProblem: MessagesProblem? = nil) {
+    init(demo: MacAccessSettings, folders: [MacFolder] = [], messagesReadable: Bool = true, messagesProblem: MessagesProblem? = nil) {
         file = nil
+        keeper = nil
         isDemo = true
         settings = demo
+        self.folders = folders
+        foldersLoaded = true
+        messagesSwitch = MessagesSwitch(demo.seesMessages)
         accessibilityAllowed = true
         self.messagesReadable = messagesReadable
         self.messagesProblem = messagesProblem
@@ -45,41 +86,76 @@ final class MacSettingsStore {
             .appendingPathComponent("settings.json")
     }
 
-    private static func refreshed(_ grant: FolderGrant) -> FolderGrant {
-        guard let bookmark = grant.bookmark else { return grant }
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &stale) else { return grant }
-        guard url.path != grant.path || stale else { return grant }
-        return FolderGrant(id: grant.id, path: url.path, access: grant.access, bookmark: (try? url.bookmarkData()) ?? bookmark)
-    }
-
     private func save() {
         guard let file else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(settings).write(to: file, options: .atomic)
     }
 
-    func folderExists(_ grant: FolderGrant) -> Bool {
-        var directory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: grant.path, isDirectory: &directory) && directory.boolValue
+    var sources: MacSources? {
+        guard foldersLoaded else { return nil }
+        return MacSources(
+            messages: settings.seesMessages ? (messagesReadable ? .on : .notAllowed) : .off,
+            folders: folders.map { MacSources.Folder(name: $0.name, canChange: $0.canChange) }
+        )
     }
 
-    func addFolders(_ urls: [URL]) {
-        for url in urls {
-            settings.add(FolderGrant(path: url.path, access: .read, bookmark: try? url.bookmarkData()))
+    func loadFolders() async {
+        guard let keeper, let chosen = try? await keeper.chosen(), let found = try? await DeviceFiles.aside({ chosen.on ? chosen.folders.map(Self.found) : [] }) else { return }
+        folders = found
+        foldersLoaded = true
+        sourcesChanged?()
+    }
+
+    private nonisolated static func found(_ folder: ChosenFolder) -> MacFolder {
+        let opened = try? FolderDoor.chosen.open(folder.bookmark)
+        defer { opened?.close() }
+        let path = opened.map(\.root.path).flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+        return MacFolder(id: folder.id, name: folder.name, path: path, canChange: folder.canChange)
+    }
+
+    private func bringOver(_ before: [FoldersKeptInSettings.Folder]) async {
+        await keepFolders { keeper in
+            for folder in before where FileManager.default.fileExists(atPath: folder.url.path) {
+                let known = Set(try await keeper.chosen().folders.map(\.id))
+                try await Self.choose(folder.url, with: keeper)
+                guard folder.access == "readWrite", let added = try await keeper.chosen().folders.first(where: { !known.contains($0.id) }) else { continue }
+                try await keeper.setCanChange(true, of: added.id)
+            }
         }
-        save()
+        if !foldersFailed { save() }
     }
 
-    func setAccess(_ access: FolderAccess, for grantId: String) {
-        guard let index = settings.folders.firstIndex(where: { $0.id == grantId }) else { return }
-        settings.folders[index].access = access
-        save()
+    func addFolders(_ urls: [URL]) async {
+        await keepFolders { keeper in
+            for url in urls { try await Self.choose(url, with: keeper) }
+        }
     }
 
-    func removeFolder(_ grantId: String) {
-        settings.folders.removeAll { $0.id == grantId }
-        save()
+    private nonisolated static func choose(_ folder: URL, with keeper: any FolderKeeping) async throws {
+        let shown = FileManager.default.displayName(atPath: folder.path)
+        try await keeper.choose(folder) { place in
+            if case let .named(name) = place { name } else { shown }
+        }
+    }
+
+    func setCanChange(_ canChange: Bool, of folderId: String) async {
+        await keepFolders { try await $0.setCanChange(canChange, of: folderId) }
+    }
+
+    func removeFolder(_ folderId: String) async {
+        await keepFolders { try await $0.drop(folderId) }
+    }
+
+    private func keepFolders(_ change: (any FolderKeeping) async throws -> Void) async {
+        guard let keeper else { return }
+        do {
+            try await change(keeper)
+            foldersFailed = false
+        } catch {
+            foldersFailed = true
+        }
+        await loadFolders()
     }
 
     func addApps(_ urls: [URL]) {
@@ -107,8 +183,11 @@ final class MacSettingsStore {
     func setSeesMessages(_ on: Bool) {
         messagesEpoch += 1
         settings.setSeesMessages(on)
+        messagesSwitch.turn(on: on)
         if !on { messagesProblem = nil }
         save()
+        sourcesChanged?()
+        if on, !isDemo { Task { await ContactsPermission().request() } }
     }
 
     @discardableResult
@@ -127,10 +206,13 @@ final class MacSettingsStore {
     func refreshPermissions() {
         guard !isDemo else { return }
         accessibilityAllowed = AXIsProcessTrusted()
-        messagesReadable = MessagesDatabase.readable()
+        let readable = MessagesFile.isReadable()
+        guard readable != messagesReadable else { return }
+        messagesReadable = readable
+        sourcesChanged?()
     }
 
-    private(set) var messagesReadable: Bool = MessagesDatabase.readable()
+    private(set) var messagesReadable: Bool = MessagesFile.isReadable()
     private(set) var messagesProblem: MessagesProblem? = nil
 
     func reportMessages(_ problem: MessagesProblem?) {

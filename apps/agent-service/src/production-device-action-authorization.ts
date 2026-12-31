@@ -4,6 +4,7 @@ import {
   approvalBodyPreview,
   type DeviceActionAuthorization,
   type DeviceActionAuthorizationPort,
+  type DeviceActionFirstUseAsk,
   type DeviceActionIntent,
   type DeviceActionResolution,
   type JsonObject,
@@ -38,6 +39,74 @@ function approvalDisplay(
       APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
     ),
     origin: null,
+  });
+}
+
+interface FirstUseWording {
+  readonly lead: (minutes: number | null) => string;
+  readonly goal: string;
+  readonly uses: string;
+  readonly usesWhat: string;
+  readonly once: string;
+  readonly always: string;
+  readonly no: string;
+}
+
+const FIRST_USE: Readonly<Record<DeviceActionApprovalLocale, FirstUseWording>> = Object.freeze({
+  "zh-CN": {
+    lead: (minutes) =>
+      `这个只能在你手机的 App 里看。我来点${minutes === null ? "" : `，约 ${minutes} 分钟`}，这期间手机先别用。`,
+    goal: "要查",
+    uses: "会看到",
+    usesWhat: "整个屏幕，看完就丢，不存画面",
+    once: "只这一次",
+    always: "以后都行",
+    no: "不用",
+  },
+  en: {
+    lead: (minutes) =>
+      `This is only in an app on your phone. I’ll do the tapping${minutes === null ? "" : `, about ${minutes} min`}. Please leave the phone alone until I’m done.`,
+    goal: "To find",
+    uses: "Sees",
+    usesWhat: "Your whole screen, never kept",
+    once: "Just This Once",
+    always: "Always Allow",
+    no: "Not Now",
+  },
+  ja: {
+    lead: (minutes) =>
+      `これは iPhone のアプリでしか見られません。代わりに操作します${minutes === null ? "" : `（約${minutes}分）`}。その間は iPhone を触らないでください。`,
+    goal: "調べること",
+    uses: "見えるもの",
+    usesWhat: "画面全体。見たらすぐ捨て、保存しません",
+    once: "今回だけ",
+    always: "今後も許可",
+    no: "使わない",
+  },
+});
+
+function firstUseDisplay(
+  intent: DeviceActionIntent,
+  firstUse: DeviceActionFirstUseAsk,
+  locale: DeviceActionApprovalLocale,
+): () => Promise<ApprovalDisplayInput> {
+  const { lead, goal, uses, usesWhat, once, always, no } = FIRST_USE[locale];
+  const wanted = intent.arguments["goal"];
+  return async () => ({
+    displayTitle: firstUse.permission[locale] ?? firstUse.name,
+    bodyPreview: lead(firstUse.minutes),
+    origin: null,
+    card: {
+      rows: [
+        ...(typeof wanted === "string" ? [{ label: goal, value: wanted }] : []),
+        { label: uses, value: usesWhat },
+      ],
+      warnings: [],
+      fields: [],
+      confirm: once,
+      always,
+      decline: no,
+    },
   });
 }
 
@@ -95,9 +164,13 @@ export function productionDeviceActionAuthorization(
             { type: "device", ref: intent.deviceId },
             { type: "device-action", ref: intent.action },
             ...(intent.target ? [intent.target] : []),
+            ...(intent.firstUse ? [{ type: intent.firstUse.type, ref: intent.firstUse.ref }] : []),
           ],
-          display: approvalDisplay(intent, locale),
+          display: intent.firstUse
+            ? firstUseDisplay(intent, intent.firstUse, locale)
+            : approvalDisplay(intent, locale),
           onceOnly: !mayActDirectly(intent.actionKind),
+          ...(intent.alwaysAsk ? { alwaysAsk: true as const } : {}),
           ...(intent.ownerChoice
             ? {
                 ownerChoice: {

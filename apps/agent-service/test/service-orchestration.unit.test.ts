@@ -16,6 +16,8 @@ const boundary = vi.hoisted(() => ({
   load: vi.fn(),
   initialize: vi.fn(),
   authorityFile: vi.fn(),
+  accountDeletion: vi.fn(),
+  closedAccount: vi.fn(),
   persistedAuthority: vi.fn(),
   database: vi.fn(),
   status: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock("@himawari-agent/platform-node", async (original) => ({
   },
   initializeStateRoot: boundary.initialize,
   readAuthorityFile: boundary.authorityFile,
+  readAccountDeletion: boundary.accountDeletion,
 }));
 vi.mock("@himawari-agent/persistence-sqlite", async (original) => ({
   ...(await original<object>()),
@@ -91,6 +94,9 @@ vi.mock("../src/production-model-composition.js", () => ({
 vi.mock("../src/production-memory-composition.js", () => ({
   createProductionLocalEmbeddingRuntime: boundary.localEmbedding,
   createProductionMemoryCompositionFromConfiguration: boundary.memoryComposition,
+}));
+vi.mock("../src/closed-account-runtime.js", () => ({
+  startClosedAccountRuntime: boundary.closedAccount,
 }));
 vi.mock("../src/production-http-composition.js", () => ({
   createProductionHttpComposition: boundary.http,
@@ -237,6 +243,7 @@ beforeEach(() => {
     runtime: "/fixture-state/runtime",
   });
   boundary.authorityFile.mockResolvedValue(authority);
+  boundary.accountDeletion.mockResolvedValue({ closing: null, erasedAt: null });
   boundary.persistedAuthority.mockReturnValue(authority);
   boundary.database.mockReturnValue({ close: vi.fn() });
   boundary.status.mockReturnValue({ quickCheck: "ok", sqliteVersion: "fixture" });
@@ -284,6 +291,7 @@ beforeEach(() => {
       unregisteredArtifacts: 0,
       more: false,
     })),
+    expireThreadEvents: vi.fn(async () => ({ events: 0, more: false })),
     purgeLegacy: vi.fn(async () => ({
       runs: 0,
       artifacts: 0,
@@ -346,6 +354,62 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+describe("a deleted account that can still be restored", () => {
+  const closing = {
+    requestedAt: "2026-12-22T00:00:00.000Z",
+    eraseAt: "2026-12-29T00:00:00.000Z",
+    erasingSince: null,
+    appsDisconnectedAt: null,
+  };
+  const stopClosed = vi.fn(async () => undefined);
+  beforeEach(() => {
+    boundary.accountDeletion.mockResolvedValue({ closing, erasedAt: null });
+    boundary.closedAccount.mockResolvedValue({ listenAddress: "", stop: stopClosed });
+  });
+
+  it("starts only the sign-in door: no repository, worker, model or run", async () => {
+    web();
+    const ended = start();
+    await settle();
+    expect(boundary.accountDeletion).toHaveBeenCalledWith(configuration.stateRoot);
+    expect(boundary.closedAccount).toHaveBeenCalledOnce();
+    for (const started of [boundary.open, boundary.connect, boundary.modelComposition])
+      expect(started).not.toHaveBeenCalled();
+    signal?.();
+    await settle();
+    expect(await ended).toBe(0);
+    expect(stopClosed).toHaveBeenCalledOnce();
+  });
+
+  it("leaves with an error code after a restore so the supervisor starts the normal service", async () => {
+    const ended = start();
+    await settle();
+    boundary.closedAccount.mock.calls[0]?.[0].onRestored();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await ended).toBe(1);
+    expect(stopClosed).toHaveBeenCalledOnce();
+    expect(stdout).toContain('"signal":"ACCOUNT_RESTORED"');
+  });
+
+  it("leaves with an error code after the owner deletes the account so it comes back closed", async () => {
+    boundary.accountDeletion.mockResolvedValue({ closing: null, erasedAt: null });
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "account-close-"));
+    configuration = { ...configuration, stateRoot };
+    try {
+      web();
+      const ended = start();
+      await settle();
+      expect(boundary.closedAccount).not.toHaveBeenCalled();
+      await boundary.http.mock.calls[0]?.[0].account.close();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await ended).toBe(1);
+      expect(stdout).toContain('"signal":"ACCOUNT_CLOSED"');
+    } finally {
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("agent service startup ownership", () => {
@@ -752,6 +816,7 @@ function web() {
     "vault",
     "subthreads",
     "threadArtifacts",
+    "chatDeletions",
     "appConnections",
     "actionLedger",
     "owed",
@@ -884,10 +949,16 @@ describe("web service composition and readiness", () => {
         readFacts: vi.fn(async () => ({ spend: [], calls: [] })),
         recordReleaseStart: vi.fn(async () => {}),
       }));
+      const read = vi.fn(async () => ({ modelRef: null, thinkingLevel: "low" }));
+      repository["ownerPreferences"] = vi.fn(() => ({ read }));
       web();
       start();
       const candidates = path.join(stateRoot, "evals", "candidates.json");
       await until(() => existsSync(candidates));
+      expect(read).toHaveBeenCalledWith({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+      });
       expect(JSON.parse(await readFile(candidates, "utf8"))).toMatchObject({
         schema: "himawari-exam-candidates.v1",
         answering: null,
@@ -1362,7 +1433,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
     return {
       tenantId: "tenant-a",
       configuration: configuration as never,
-      magpieModels: {
+      connectedModels: {
         configuration,
         prices: new Map(),
         automaticRefs: new Set(),

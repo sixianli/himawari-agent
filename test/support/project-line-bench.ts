@@ -45,6 +45,10 @@ import {
   type GithubApp,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
+import {
+  PROJECT_REQUIREMENT_AFTER_REFUSAL,
+  PROJECT_REQUIREMENT_USER_WORDS,
+} from "@himawari-agent/prompt-catalog";
 import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
 import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
@@ -275,6 +279,8 @@ const toolTexts = ({ messages }: AskedModel) =>
     role === "tool" ? [typeof content === "string" ? content : JSON.stringify(content)] : [],
   );
 
+export const ALWAYS_ASKED = [PROJECT_REQUIREMENT_USER_WORDS, PROJECT_REQUIREMENT_AFTER_REFUSAL];
+
 export function checker(input: {
   readonly look: string;
   readonly judge?: (seen: string, requirement: string) => { outcome: string; reason: string };
@@ -286,7 +292,11 @@ export function checker(input: {
     if (seen === undefined) return { run: input.look };
     const requirement = requirements[reports.length];
     if (requirement === undefined) return { text: "验完了" };
-    const judged = input.judge?.(seen, requirement) ?? { outcome: "met", reason: "真的试过" };
+    const always = ALWAYS_ASKED.some(({ text }) => text === requirement);
+    const judged = (always ? undefined : input.judge?.(seen, requirement)) ?? {
+      outcome: "met",
+      reason: "真的试过",
+    };
     return {
       tool: "acceptance_report",
       arguments: {
@@ -329,15 +339,8 @@ export async function projectLineBench(
        VALUES (?, ?, ?, ?, 'holder-projects', 1, 1, ?, ?)`,
     )
     .run(leaseId, ownerId, agentId, deploymentId, now(), "2099-01-01T00:00:00.000Z");
-  database.close();
-  const query = <Row>(sql: string, ...parameters: unknown[]) => {
-    const handle = openQualifiedDatabase(file);
-    try {
-      return handle.prepare(sql).all(...parameters) as Row[];
-    } finally {
-      handle.close();
-    }
-  };
+  const query = <Row>(sql: string, ...parameters: unknown[]) =>
+    database.prepare(sql).all(...parameters) as Row[];
 
   const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
@@ -854,6 +857,7 @@ export async function projectLineBench(
       protector,
       clock,
       delivery: new ProductionInboxDelivery({
+        changes: repository.storedChanges(),
         ...common,
         mainThread,
         runs: repository.runLifecycle(ownerId, agentId, fence),
@@ -862,7 +866,7 @@ export async function projectLineBench(
         registry: new InboxRunRegistry(),
         searchTexts: new Map(),
         wakeRuns: () => undefined,
-        pollMs: 20,
+        lookAnywayMs: 20,
         subthreads,
         ownerMessages: new ProductionOwnerMessages({
           ...scope,
@@ -1457,6 +1461,7 @@ export async function projectLineBench(
       upstream.closeAllConnections();
       await new Promise((resolve) => upstream.close(resolve));
       await fileComputer.close();
+      database.close();
       await rm(root, { recursive: true, force: true, maxRetries: 5 });
     },
   };

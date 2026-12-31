@@ -15,6 +15,7 @@ const APP_TOKEN_SECONDS = 300;
 const CLOCK_ALLOWANCE_SECONDS = 60;
 const TOKEN_RENEW_BEFORE_MS = 10 * 60_000;
 const SIGNATURE_PREFIX = "sha256=";
+const PAGE = 100;
 
 export type GithubPermissions = Readonly<Record<string, "read" | "write">>;
 
@@ -131,6 +132,42 @@ export class GithubApp {
   async installUrl(): Promise<string> {
     const { html_url } = object(await this.#asApp("GET", "/app"));
     return `${String(html_url)}/installations/new`;
+  }
+
+  async uninstall(hookUrl: string): Promise<void> {
+    const installations = await this.#asApp("GET", `/app/installations?per_page=${PAGE}`);
+    for (const { id } of (Array.isArray(installations) ? installations : []).map(object)) {
+      const home = `/app/installations/${id}`;
+      await this.#removeHooks(home, hookUrl).catch((error: unknown) => {
+        if (!(error instanceof GithubAppError) || error.code === "GITHUB_UNREACHABLE") throw error;
+      });
+      await this.#asApp("DELETE", home);
+    }
+  }
+
+  async #removeHooks(installation: string, hookUrl: string): Promise<void> {
+    const { token } = this.#tokenOf(
+      await this.#asApp("POST", `${installation}/access_tokens`, {
+        permissions: { metadata: "read", repository_hooks: "write" },
+      }),
+    );
+    for (let page = 1; ; page += 1) {
+      const { body } = await this.request(
+        token,
+        "GET",
+        `/installation/repositories?per_page=${PAGE}&page=${page}`,
+      );
+      const listed = object(body)["repositories"];
+      const repositories = Array.isArray(listed) ? listed.map(object) : [];
+      for (const { full_name } of repositories) {
+        const hooks = `/repos/${String(full_name)}/hooks`;
+        const { body: found } = await this.request(token, "GET", `${hooks}?per_page=${PAGE}`);
+        for (const { id, config } of (Array.isArray(found) ? found : []).map(object))
+          if (object(config)["url"] === hookUrl)
+            await this.request(token, "DELETE", `${hooks}/${id}`);
+      }
+      if (repositories.length < PAGE) return;
+    }
   }
 
   hookSecret(repository: string): string {

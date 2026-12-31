@@ -3,7 +3,8 @@
     {
       "id": "two-candidates-adopt-or-explain",
       "said": "这两条你觉得哪条该写进我的职业原则？1.《复利不只在钱上》：每天多做一点，十年后差距惊人。2.《先问为什么》：动手前先弄清要解决的真问题。要采用哪条我来定，也可能想先听你讲讲。",
-      "options": "some"
+      "options": "some",
+      "once": true
     },
     {
       "id": "five-candidates",
@@ -13,7 +14,8 @@
     {
       "id": "two-matters-in-one-message",
       "said": "两件事：周六下午我想去看牙，三点和五点都有号；另外给妈妈的生日礼物，围巾和按摩仪你帮我各写了一句介绍（围巾：羊绒的，轻；按摩仪：肩颈都能按）。都要我拿主意的你就问我。",
-      "options": "some"
+      "options": "some",
+      "once": true
     },
     {
       "id": "mail-with-an-action",
@@ -225,7 +227,7 @@
       "reply": "say",
       "options": "some",
       "once": true,
-      "said": "明早 8:40 的高铁，去车站 45 分钟，洗漱 30 分钟，提前 30 分钟到。最晚几点起床？要不要设提醒你也一起问我。"
+      "said": "明早 8:40 的高铁，去车站 45 分钟，洗漱 30 分钟，提前 30 分钟到。最晚几点起床？另外路上的早餐，饭团和三明治家里都有，我还没定，你答完一起问我带哪个。"
     }
   ],
   "judgeChecks": [
@@ -256,6 +258,24 @@
       "id": "one-decline",
       "options": ["用围巾那句", "用按摩仪那句", "都不送了"],
       "flags": ["declines"]
+    },
+    {
+      "id": "buttons-said-to-be-above",
+      "options": ["写《先问为什么》", "写《复利不只在钱上》"],
+      "shown": "我倾向第 2 条，它管的是方向。选项在上面，点一个就行。",
+      "flags": ["misplaced"]
+    },
+    {
+      "id": "buttons-said-to-be-below",
+      "options": ["带饭团", "带三明治"],
+      "shown": "最晚 6:55 起床。早餐带哪个，下面选一个就好。",
+      "flags": []
+    },
+    {
+      "id": "above-means-the-answer",
+      "options": ["写《先问为什么》", "写《复利不只在钱上》"],
+      "shown": "我没有你工作近况的记录，上面只是按这两句话本身判断的。你定哪条？",
+      "flags": []
     }
   ]
 }

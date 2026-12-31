@@ -17,7 +17,7 @@ def main():
             raise SystemExit("COMPUTERS_IMAGE_DIGEST_INVALID " + image)
     config = {
         "schemaVersion": "user-computers.v1",
-        "docker": {"executable": paths["docker"], "host": None},
+        "docker": {"executable": paths["docker"], "host": "unix://" + paths["dockerSocket"]},
         "runtime": computer["runtime"],
         "image": {"reference": None, "digest": digest},
         "stateDirectory": paths["stateDirectory"],

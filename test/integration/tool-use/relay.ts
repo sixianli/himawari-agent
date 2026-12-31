@@ -31,6 +31,14 @@ export interface RelayExchange {
   readonly shown: readonly ShownText[];
 }
 
+export interface RelayRefusal {
+  readonly status: number | null;
+  readonly afterMs: number;
+  readonly said: string;
+}
+
+const REFUSAL_WORDS = 300;
+
 export type RelayFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 function textOfEvent(event: string): string {
@@ -109,6 +117,7 @@ export async function startModelRelay(input: {
   readonly catalog?: unknown;
   readonly observe?: (body: Buffer) => void;
   readonly answered?: (exchange: RelayExchange) => void;
+  readonly refused?: (refusal: RelayRefusal) => void;
   readonly budget?: EvalBudget;
   readonly price?: EvalPrice;
   readonly defaultMaxOutputTokens?: number;
@@ -205,6 +214,12 @@ export async function startModelRelay(input: {
         ({ raw, shown }) => {
           const usage = ok ? usageFromResponseText(raw) : {};
           settled.settle(usage);
+          if (!ok)
+            input.refused?.({
+              status: forwarded.status,
+              afterMs: Date.now() - sentAt,
+              said: raw.slice(0, REFUSAL_WORDS),
+            });
           input.answered?.({
             session: sessionOf(request),
             askedAt,
@@ -221,6 +236,11 @@ export async function startModelRelay(input: {
       Readable.fromWeb(toClient as never).pipe(response);
     } catch (error) {
       admission?.settle(undefined);
+      input.refused?.({
+        status: null,
+        afterMs: Date.now() - sentAt,
+        said: String(error).slice(0, REFUSAL_WORDS),
+      });
       response.writeHead(502, { "content-type": "application/json" });
       response.end(
         JSON.stringify({ error: { message: error instanceof Error ? error.message : "relay" } }),

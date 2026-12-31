@@ -35,14 +35,14 @@ private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
     private let lock = NSLock()
     private var log: [Sent] = []
     private var shut = false
-    private let arrivals: AsyncThrowingStream<VoiceCallArrival, Error>
-    private let arrive: AsyncThrowingStream<VoiceCallArrival, Error>.Continuation
+    private let arrivals: AsyncThrowingStream<VoiceCallNews, Error>
+    private let arrive: AsyncThrowingStream<VoiceCallNews, Error>.Continuation
     private let blocksSending: Bool
 
     init(callId: String, blocksSending: Bool = false) {
         self.callId = callId
         self.blocksSending = blocksSending
-        (arrivals, arrive) = AsyncThrowingStream.makeStream(of: VoiceCallArrival.self)
+        (arrivals, arrive) = AsyncThrowingStream.makeStream(of: VoiceCallNews.self)
     }
 
     var sent: [Sent] { lock.withLock { log } }
@@ -50,10 +50,9 @@ private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
     var closed: Bool { lock.withLock { shut } }
 
     func tell(_ json: String) {
-        if let news = VoiceCallNews.decode(Data(json.utf8)) { arrive.yield(.news(news)) }
+        if let news = VoiceCallNews.decode(Data(json.utf8)) { arrive.yield(news) }
     }
 
-    func play(_ bytes: Int) { arrive.yield(.sound(Data(count: bytes))) }
     func drop() { arrive.finish(throwing: Hung()) }
 
     func send(_ frame: VoiceCallFrame) async throws {
@@ -73,7 +72,7 @@ private final class TapeChannel: VoiceCallChannel, @unchecked Sendable {
         if closed { throw Hung() }
     }
 
-    func receive() async throws -> VoiceCallArrival? {
+    func receive() async throws -> VoiceCallNews? {
         for try await arrival in arrivals { return arrival }
         return nil
     }
@@ -218,25 +217,10 @@ private struct Rig {
         #expect(channel.sent == [.frame(.mic(atMs: 0)), .sound(32_000), .frame(.heard(words)), .frame(.settled(throughMs: 1000))])
     }
 
-    @Test func whenToldToStopItReportsHowMuchWasPlayedAndPlaysNothingUntilTheNextReply() async throws {
+    @Test func aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard() async throws {
         let rig = Rig()
         let channel = try await rig.exchange.channel(0)
         channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
-        channel.play(96 * 700)
-        channel.tell(#"{"type":"stop","reply":1}"#)
-        channel.play(96 * 400)
-        try await until { channel.frames.contains(.stopped(reply: 1, playedMs: 700)) }
-        channel.tell(#"{"type":"speaking","reply":2,"readsMessageId":"m9"}"#)
-        channel.play(96 * 80)
-        try await until { rig.speaker.playedMs == 80 }
-        try await until { await rig.updates.all.contains(.speaking(reply: 2, readsMessageId: "m9", atMs: 0)) }
-        #expect(rig.speaker.stopped == 1)
-    }
-
-    @Test func aReplyInThePhonesVoiceIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard() async throws {
-        let rig = Rig()
-        let channel = try await rig.exchange.channel(0)
-        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null,"voice":"phone"}"#)
         channel.tell(#"{"type":"saying","reply":1,"text":"好，我查一下。你是从"}"#)
         try await until { rig.voice.sentences == ["好，我查一下。"] }
         channel.tell(#"{"type":"saying","reply":1,"text":"家走吗"}"#)
@@ -245,30 +229,29 @@ private struct Rig {
         try await until { channel.frames.contains(.played(reply: 1, playedMs: 200)) }
         #expect(rig.voice.sentences == ["好，我查一下。", "你是从家走吗"])
         #expect(await rig.updates.all.contains(.saying(reply: 1, text: "家走吗")))
-        #expect(await rig.updates.all.last == .said(reply: 1))
     }
 
-    @Test func aMessageReadAloudInThePhonesVoiceIsNotWrittenUnderTheMessageAgain() async throws {
+    @Test func anAnswerReadAloudIsNotWrittenUnderTheMessageAgain() async throws {
         let rig = Rig()
         let channel = try await rig.exchange.channel(0)
-        channel.tell(#"{"type":"speaking","reply":3,"readsMessageId":"m9","voice":"phone"}"#)
+        channel.tell(#"{"type":"speaking","reply":3,"readsMessageId":"m9"}"#)
         channel.tell(#"{"type":"saying","reply":3,"text":"提醒设好了。"}"#)
         channel.tell(#"{"type":"said","reply":3}"#)
         try await until { channel.frames.contains(.played(reply: 3, playedMs: 100)) }
         #expect(await rig.updates.all.allSatisfy { if case .saying = $0 { false } else { true } })
     }
 
-    @Test func cuttingInOnThePhonesVoiceStopsItAndNothingMoreOfThatReplyIsSaid() async throws {
+    @Test func cuttingInStopsItAndNothingMoreOfThatReplyIsSaid() async throws {
         let rig = Rig(voice: WrittenVoice(holds: true))
         let channel = try await rig.exchange.channel(0)
-        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null,"voice":"phone"}"#)
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
         channel.tell(#"{"type":"saying","reply":1,"text":"坐九点半的新干线。八点五十出门。"}"#)
         try await until { rig.speaker.playedMs == 100 }
         channel.tell(#"{"type":"stop","reply":1}"#)
         try await until { channel.frames.contains(.stopped(reply: 1, playedMs: 100)) }
         channel.tell(#"{"type":"saying","reply":1,"text":"路上小心。"}"#)
         channel.tell(#"{"type":"said","reply":1}"#)
-        channel.tell(#"{"type":"speaking","reply":2,"readsMessageId":null,"voice":"phone"}"#)
+        channel.tell(#"{"type":"speaking","reply":2,"readsMessageId":null}"#)
         channel.tell(#"{"type":"saying","reply":2,"text":"好，你说。"}"#)
         try await until { rig.voice.sentences.contains("好，你说。") }
         #expect(rig.voice.sentences == ["坐九点半的新干线。", "好，你说。"])
@@ -276,13 +259,13 @@ private struct Rig {
     }
 
     @Test func speechStopsForAVoiceNotYetKnownAndGoesOnWhenItIsNotTheOwners() async throws {
-        let rig = Rig(pause: { _ in try? await Task.sleep(for: .seconds(600)) })
+        let rig = Rig(voice: WrittenVoice(holds: true), pause: { _ in try? await Task.sleep(for: .seconds(600)) })
         let channel = try await rig.exchange.channel(0)
         await rig.line.take(.holdOn)
         #expect(!rig.speaker.isPaused)
         channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
-        channel.play(96 * 700)
-        try await until { rig.speaker.playedMs == 700 }
+        channel.tell(#"{"type":"saying","reply":1,"text":"大阪周六多云。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
         await rig.line.take(.holdOn)
         #expect(rig.speaker.isPaused)
         await rig.line.take(.goOn)
@@ -296,11 +279,11 @@ private struct Rig {
 
     @Test func speechGoesOnByItselfWhenTheServerDoesNotStopIt() async throws {
         let (waits, wait) = AsyncStream.makeStream(of: TimeInterval.self)
-        let rig = Rig(pause: { seconds in wait.yield(seconds) })
+        let rig = Rig(voice: WrittenVoice(holds: true), pause: { seconds in wait.yield(seconds) })
         let channel = try await rig.exchange.channel(0)
         channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
-        channel.play(96 * 700)
-        try await until { rig.speaker.playedMs == 700 }
+        channel.tell(#"{"type":"saying","reply":1,"text":"大阪周六多云。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
         await rig.line.take(.holdOn)
         for await seconds in waits {
             #expect(seconds == VoiceCallPatience().holdSeconds)
@@ -344,12 +327,16 @@ private struct Rig {
         try await until { second.frames.contains(.condition(condition)) }
     }
 
-    @Test func theServerSaysWhichVoiceIsInUseAndWhy() {
+    @Test func theServersOneStateIsReadWithWhatIsBeingDone() {
         let read = { (json: String) in VoiceCallNews.decode(Data(json.utf8)) }
-        #expect(read(#"{"type":"state","state":"live","voice":"phone","why":null}"#) == .state(live: true, voice: .phone(why: nil)))
-        #expect(read(#"{"type":"state","state":"live","voice":"phone","why":"credit"}"#) == .state(live: true, voice: .phone(why: .credit)))
-        #expect(read(#"{"type":"state","state":"live","voice":"machine","why":null}"#) == .state(live: true, voice: .machine))
-        #expect(read(#"{"type":"state","state":"live"}"#) == .state(live: true, voice: .machine))
+        #expect(read(#"{"type":"state","state":"live","now":"thinking"}"#) == .state(live: true, now: .thinking))
+        #expect(read(#"{"type":"state","state":"live","now":"working","about":"看你明天的日程"}"#) == .state(live: true, now: .working("看你明天的日程")))
+        #expect(read(#"{"type":"state","state":"live","now":"asking","about":"发一封邮件"}"#) == .state(live: true, now: .asking))
+        #expect(read(#"{"type":"state","state":"connecting","now":"listening"}"#) == .state(live: false, now: .listening))
+        #expect(read(#"{"type":"state","state":"live","sees":true,"now":"listening"}"#) == .state(live: true, now: .listening, sees: true))
+        #expect(read(#"{"type":"view","state":"close"}"#) == .stopShowing)
+        #expect(read(#"{"type":"view","state":"other"}"#) == nil)
+        #expect(read(#"{"type":"state","state":"live"}"#) == .state(live: true, now: .listening))
     }
 
     @Test func afterALostConnectionItComesBackToTheSameCallAndSaysWhatWasHeardMeanwhile() async throws {

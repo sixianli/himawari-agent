@@ -19,7 +19,7 @@ import {
   localDay,
   RECALL_CANDIDATES,
 } from "@himawari-agent/memory-engine";
-import type { RunEmbeddingContext } from "./production-run-memory.js";
+import type { MailEmbeddingContext, RunEmbeddingContext } from "./production-run-memory.js";
 
 export const CONVERSATION_RECALL_EMBEDDING_SLOT = "context-conversation-recall:v1";
 
@@ -29,6 +29,10 @@ export interface ProductionConversationRecallOptions {
   readonly protector: PayloadProtectorPort;
   readonly embedWithin: <T>(
     context: RunEmbeddingContext,
+    operation: () => Promise<T>,
+  ) => Promise<T>;
+  readonly embedOutsideRun?: <T>(
+    context: MailEmbeddingContext,
     operation: () => Promise<T>,
   ) => Promise<T>;
   readonly maximumTokens: number;
@@ -50,8 +54,8 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
   }
 
   async find(request: ContextConversationRecallRequest): Promise<FoundConversations | undefined> {
-    const executionLease = request.executionLease;
-    if (!executionLease) return undefined;
+    const within = this.#embedding(request);
+    if (!within) return undefined;
     const reachable = {
       ownerId: request.ownerId,
       agentId: request.agentId,
@@ -66,7 +70,7 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
         ...reachable,
         query,
         limit: RECALL_CANDIDATES,
-        within: this.#embedding(request, executionLease),
+        within,
       });
     });
     const hits = found?.hits ?? [];
@@ -104,13 +108,17 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
     }
   }
 
-  #embedding(
-    request: ContextConversationRecallRequest,
-    executionLease: RunEmbeddingContext["executionLease"],
-  ): EmbedWithin {
+  #embedding(request: ContextConversationRecallRequest): EmbedWithin | undefined {
+    const { executionLease, signal, dataClassification } = request;
+    const { embedOutsideRun } = this.#options;
     const deadlineAt =
       request.deadlineAt ??
       new Date(Date.parse(this.#options.now()) + this.#options.providerRequestMs).toISOString();
+    if (!executionLease)
+      return signal && embedOutsideRun
+        ? (_classification, operation) =>
+            embedOutsideRun({ deadlineAt, signal, dataClassification, costMicros: 0 }, operation)
+        : undefined;
     return (_classification, operation) =>
       this.#options.embedWithin(
         {

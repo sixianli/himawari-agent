@@ -6,7 +6,6 @@ import {
   forkThreadV3CommandSchema,
   messageOptionsV3Schema,
   resolveThreadTaskV3CommandSchema,
-  searchThreadsV3QuerySchema,
   setThreadAnswerLocaleV3CommandSchema,
   submitThreadMessageV3CommandSchema,
   THREAD_GATEWAY_SCHEMA_VERSION,
@@ -44,6 +43,8 @@ const roundProgress = {
   inBackground: true,
   line: { kind: "done" },
   receipt: null,
+  foldedInto: null,
+  answer: null,
 };
 
 describe("Thread Gateway v3 contracts", () => {
@@ -106,6 +107,17 @@ describe("Thread Gateway v3 contracts", () => {
       null,
     ])
       expect(() => threadRoundProgressSchema.parse({ ...roundProgress, line })).toThrow();
+  });
+
+  it("[ADR-0430] says where an answer being written stands, and which message took a folded one in", () => {
+    const parse = (patch: object) =>
+      threadRoundProgressSchema.parse({ ...roundProgress, ...patch });
+    const answer = { below: true, startedAt: "2026-12-30T00:21:00.000Z" };
+    expect(parse({ answer, foldedInto: "message-1" })).toMatchObject({
+      answer,
+      foldedInto: "message-1",
+    });
+    expect(() => parse({ answer: { below: "below", startedAt: answer.startedAt } })).toThrow();
   });
 
   it("[ADR-0418] knows five receipts for a sentence, each naming the job it was about", () => {
@@ -189,6 +201,8 @@ describe("Thread Gateway v3 contracts", () => {
         inBackground: true,
         line: { kind: "waiting" },
         receipt: null,
+        foldedInto: null,
+        answer: null,
       },
     };
     const snapshot = {
@@ -445,7 +459,7 @@ describe("Thread Gateway v3 contracts", () => {
     ).toMatchObject({ type: "thread.message.submit", payload: { expectedRevision: 1 } });
   });
 
-  it("freezes lifecycle, locale, Fork and opaque search contracts", () => {
+  it("freezes lifecycle, locale, and Fork contracts", () => {
     expect(
       archiveThreadV3CommandSchema.parse({
         ...envelope,
@@ -491,24 +505,6 @@ describe("Thread Gateway v3 contracts", () => {
         },
       }),
     ).toMatchObject({ payload: { sourceWatermark: 2 } });
-    expect(
-      searchThreadsV3QuerySchema.parse({
-        ...envelope,
-        kind: "query",
-        type: "thread.search",
-        payload: {
-          queryRef: "payload:query-s2",
-          tokenRefs: ["search-token:001"],
-          projectionVersion: "projection-v1",
-          statuses: ["active", "archived"],
-          jobStatuses: ["active"],
-          updatedAfter: null,
-          updatedBefore: null,
-          afterCursor: null,
-          limit: 20,
-        },
-      }),
-    ).toMatchObject({ payload: { tokenRefs: ["search-token:001"] } });
   });
 
   it("[OPTIONS-CONTRACT] carries options under a message and the owner's choice of one", () => {
@@ -536,6 +532,7 @@ describe("Thread Gateway v3 contracts", () => {
           action: { tool: "mail_reply", summary: "给田中回邮件：周四可以" },
           ownerPresence: false,
           launch: null,
+          chatDeletion: null,
           state: "open",
         },
         {
@@ -545,6 +542,7 @@ describe("Thread Gateway v3 contracts", () => {
           action: null,
           ownerPresence: false,
           launch: null,
+          chatDeletion: null,
           state: "open",
         },
       ],
@@ -622,6 +620,7 @@ describe("Thread Gateway v3 contracts", () => {
       pinOrder: 0,
       answerLocale: "ja",
       messageWatermark: 2,
+      removalRevision: 3,
       sourceThreadId: null,
       sourceWatermark: null,
       createdAt: "2026-08-28T00:00:00.000Z",
@@ -694,6 +693,7 @@ describe("Thread Gateway v3 contracts", () => {
               ],
               fromChatApp: "LINE",
               sentToChatApp: null,
+              answersBelow: false,
               owedNotices: [{ itemId: "o-0123456789", missing: "打电话" }],
               waitNotices: [{ itemId: "r-0123456789", tool: "联网搜索" }],
             },

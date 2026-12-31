@@ -1,7 +1,7 @@
 <a id="apple-clients"></a>
 # Himawari 苹果客户端
 
-这里是 Himawari 的 iPhone App 和 Mac 菜单栏 App。设计和建造顺序见[详细设计](../../docs/execution/specs/2026-11-11-apple-device-body-design.md)；界面照 2026-11-25 定下的原型第 4 版 `docs/assets/apple-clients/2026-11-25-v4/` 做（颜色、尺寸、字号由其中的 `tokens.json` 生成；Mac 的数值在这份文件里照抄第 2 版）。现在做到第 2 批（登录、主对话）、第 6 批（分享面板、Safari 扩展）和第 10B 批（Mac 菜单栏 App）。
+这里是 Himawari 的 iPhone App 和 Mac App。设计和建造顺序见[详细设计](../../docs/execution/specs/2026-11-11-apple-device-body-design.md)；界面照 2026-11-25 定下的原型第 4 版 `docs/assets/apple-clients/2026-11-25-v4/` 做（颜色、尺寸、字号由其中的 `tokens.json` 生成；Mac 自己的尺寸在它的 `mac` 一组，手机和 Mac 共用的名字在 Mac 上取多大写在 `onMac`，照 [ADR 0394](../../docs/adr/0394-the-mac-app-is-laid-out-for-a-mac-and-not-a-phone-page-in-a-window.md) 的原型）。现在做到第 2 批（登录、主对话）、第 6 批（分享面板、Safari 扩展）和第 10B 批（Mac App）。
 
 - [代码怎么分](#layout)
 - [在 Mac 上构建、测试、装到 iPhone](#on-the-mac)
@@ -12,7 +12,7 @@
 - [himawari 字样](#wordmark)
 - [截图对照原型](#ui-review)
 - [分享面板和 Safari 扩展](#handover)
-- [Mac 菜单栏 App](#mac-app)
+- [Mac App](#mac-app)
 
 <a id="layout"></a>
 ## 代码怎么分
@@ -28,7 +28,7 @@
 | `HimawariSenses` | 让 Himawari 感知：位置、日程、健康和运动、通讯录、相册、剪贴板六项的采集（只在 iPhone 上编译），以及总览、介绍、系统没允许、开着的一项这几屏。示例场景 `19-senses-1-overview` 到 `19-senses-5-denied`；场景名带 `system-prompt` 的会弹出真的系统询问框，`scripts/ui-review.sh` 拍之前清掉 App 的权限、拍完重启模拟器，免得询问框留在系统上盖住后面的场景；脚本也把模拟器的系统语言设成简体中文并强制 12 小时制，系统询问框才和原型一样是中文，状态栏时间才是原型里的“9:41”而不是“09:41” | 第 6 批 |
 | `HimawariShare` | 把东西“交给 Himawari”：分享面板、Safari 扩展的原生部分、两个入口的设置页 | 第 6 批 |
 | `HimawariShell` | App 外壳：登录页（欢迎页、设置码页、换服务器；`SystemPasskeys` 调系统通行密钥面板，iPhone 和 Mac 共用）、主对话（用 `thread.main` 查到服务器上唯一的主对话，没有底栏和对话列表）、从头像进入的“她的页面”、整个 App 的状态 | 第 2 批 |
-| `HimawariMacUI` | Mac 菜单栏 App 的界面和逻辑（App 目标叫 `HimawariMac`）：菜单栏的向日葵和面板、⌥ 空格输入条、拖文件、动文件前的清单、唯一的设置页、登录窗口（放的是 `HimawariShell` 的登录页）。只在 macOS 上编译 | 第 10B 批 |
+| `HimawariMacUI` | Mac App 的窗口和逻辑（App 目标叫 `HimawariMac`）：主窗口、设置窗口、装 Chrome 扩展的小窗口、菜单栏的向日葵、⌥ 空格快捷输入、拖文件、动文件前的清单、登录窗口（放的是 `HimawariShell` 的登录页）。只在 macOS 上编译 | 第 10B 批 |
 
 `App/Himawari.xcodeproj` 是 App 本身的 Xcode 工程，有三个目标：App（入口文件 `App/iOS/HimawariApp.swift`）、分享扩展 `App/ShareExtension`、Safari 扩展 `App/SafariExtension`（扩展，extension，是 iOS 允许 App 嵌在别的 App 里出现的小部件）。其余代码都从上面的包里来。
 
@@ -169,12 +169,17 @@ Safari 面板的截图不用模拟器：`node clients/apple/scripts/safari-panel
 [返回目录](#apple-clients)
 
 <a id="mac-app"></a>
-## Mac 菜单栏 App
+## Mac App
 
-Mac 上只做原型 Version 46 画板“每一端做什么”里的六样，没有主窗口、聊天窗口和管理页。Xcode 工程里的 `HimawariMac` 目标就是它，入口文件 `App/macOS/HimawariMacApp.swift`，其余代码在 `Sources/HimawariMacUI/`。
+Mac App 有主窗口、设置窗口和常驻菜单栏的向日葵，照 [ADR 0394](../../docs/adr/0394-the-mac-app-is-laid-out-for-a-mac-and-not-a-phone-page-in-a-window.md) 排版。Xcode 工程里的 `HimawariMac` 目标就是它，入口文件 `App/macOS/HimawariMacApp.swift`，其余代码在 `Sources/HimawariMacUI/`；聊天、记忆这些页面只给 Mac 用的部分在各自目标的 `Mac/` 文件夹里。
 
+- 主窗口：左边是侧栏，中间是聊天或“清单和详情并排”的一页，右边栏显示步骤、文件和后台在办的事。侧栏有哪些行只在 `Sources/HimawariManage/Mac/HerSections.swift` 里定一次，“前往”菜单和 ⌘1、⌘2 这些快捷键照它生成。窗口变窄时先收右边栏、再收侧栏，规则在 `Sources/HimawariMacUI/MacColumns.swift`。
+- 聊天：和 iPhone 共用 `MainChat`，Mac 只换外面的门（步骤和文件在右边栏打开，不弹手机的弹页）。鼠标指着一条消息出现“复制、回复、步骤”，右键是完整菜单；附件可以点加号、拖进来或粘贴。
+- 设置窗口：七页，清单在 `Sources/HimawariMacUI/MacSettingsWindow.swift` 的 `MacSettingsTab.all`，除“通用”和“这台 Mac”外都是和 iPhone 共用的页面。
+- 装 Chrome 扩展：点“安装”会把扩展文件夹放好、打开 Chrome 的扩展页，再开一个小窗口写两步：打开“开发者模式”，把小窗口里的图标拖进 Chrome。连上以后小窗口变成“装好了”。
+- 只给 Mac 用的代码里不许用手机的弹页和只给手指定的尺寸，`npm run check:apple-design` 的 `phone-sheet-on-mac`、`phone-size-on-mac` 会拦。
 - 登录：Mac 和 iPhone 一样用通行密钥登录（iCloud 钥匙串同步，Mac 上用触控 ID），第一次用设置码。Mac 要用通行密钥，Mac 目标还得加关联域名权限，由原生 Mac App 那块工作补上。
-- 输入条：默认按 ⌥ 空格叫出，快捷键在设置页可改；被别的 App 占用时设置页写明。叫出的那一刻读一次前台 App、正在看的文件和选中的文字（读文件和选中文字要在“系统设置 › 隐私与安全性 › 辅助功能”里允许 Himawari），显示成可以点 × 拿掉的小条，发出前不再刷新。带着的东西（文件原件、选中的文字存成一个 .txt）先按服务端给的块大小分块传到服务器，放进你的电脑，换成引用，再写成 `<file name ref bytes kind original/>` 标签接在正文后面发出；超过服务端单个文件上限（`device.upload.file_bytes`）的，发出前就说清大小和上限。标签格式以服务端 `apps/agent-service/src/production-uploaded-files.ts` 的 `uploadedFiles` 为准，`Tests/HimawariCoreTests/Fixtures/attachment-vectors.json` 两边各测一遍。
+- 输入条：默认按 ⌥ 空格叫出，快捷键在设置窗口的“通用”里可改；被别的 App 占用时那里写明。发出的话进主对话，回答就在输入条下面出来。叫出的那一刻读一次前台 App、正在看的文件和选中的文字（读文件和选中文字要在“系统设置 › 隐私与安全性 › 辅助功能”里允许 Himawari），显示成可以点 × 拿掉的小条，发出前不再刷新。带着的东西（文件原件、选中的文字存成一个 .txt）先按服务端给的块大小分块传到服务器，放进你的电脑，换成引用，再写成 `<file name ref bytes kind original/>` 标签接在正文后面发出；超过服务端单个文件上限（`device.upload.file_bytes`）的，发出前就说清大小和上限。标签格式以服务端 `apps/agent-service/src/production-uploaded-files.ts` 的 `uploadedFiles` 为准，`Tests/HimawariCoreTests/Fixtures/attachment-vectors.json` 两边各测一遍。
 - 文件夹和网址规则在 `Sources/HimawariCore/MacAccess.swift`：路径先解开符号链接和 `..` 再按路径分段和允许的文件夹比，只读文件夹不许改；网址只许 `https` 加主机名单。
 - Mac 上的短信：设置页这个开关打开、并在“系统设置 › 隐私与安全性 › 完全磁盘访问权限”里允许 Himawari 后，按心跳间隔从 `~/Library/Messages/chat.db`（信息 App 的数据库）只读地取打开之后的新消息，每条传成一条 `message.text` 感知记录（`POST perception`，每批条数取服务器配置 `device.perception.batch_records`）。打开时从最新一条开始，不补读以前的；关掉就停，并忘掉读到哪里，再打开也不补关着那段。不发消息，也不标已读。正文为空时从 `attributedBody` 列（信息 App 用 NSArchiver 存的富文本）里取：不用系统的反序列化，而是 `Sources/HimawariCore/TypedStreamText.swift` 只按长度取出其中的文字，数据不对就跳过这一条，不会让 App 崩溃。读数据库在后台进行，不卡界面。一批里每条都被服务器拒收时不往后挪，等下次再试；只有个别被拒才跳过那几条。发出去的消息不带对方号码当发件人。表结构不事先假定：每次先用 `PRAGMA table_info` 读出 `message`、`handle` 两张表有哪些列，可有可无的列缺了就退一步（例如没有 `handle` 就不带发件人），`guid`、`date`、`service` 缺了就不读，并在设置页写明缺哪几列。没有完全磁盘访问权限、打不开数据库、传不上去、服务器还不收，设置页那一行都写明，不静默失败。读表的代码在 `Sources/HimawariMacUI/MessagesDatabase.swift`，转成记录的规则在 `Sources/HimawariCore/MessageSensing.swift`。
 
@@ -184,7 +189,7 @@ Mac 上只做原型 Version 46 画板“每一端做什么”里的六样，没�
 clients/apple/scripts/mac-ui-review.sh
 ```
 
-它编译调试版，用启动参数 `-HimawariMacDemo <文件夹>` 让 App 按 `Sources/HimawariMacUI/MacDemoScenes.swift` 里的示例数据把每一屏画成 PNG（浅色、深色各一张），放到仓库外的 `~/Library/Caches/himawari/ui-review/mac-latest/`，少一张就报错。没有 Mac 时，手动触发 GitHub 上的“Apple screens”工作流并勾上 `mac`，截图在运行的产物里。
+它编译调试版，用启动参数 `-HimawariMacDemo <文件夹>` 让 App 按 `Sources/HimawariMacUI/MacDemoScenes.swift` 里的示例数据把输入条、小窗口这些画成 PNG，再用 `-HimawariMacWindows <文件夹>` 开出真的主窗口和设置窗口，把每一页截下来（浅色、深色各一张；有哪些页由侧栏和设置窗口的清单生成，见 `MacWindowDemo.swift`），放到仓库外的 `~/Library/Caches/himawari/ui-review/mac-latest/`，少一张就报错。改了 Mac 界面的 PR 在 CI 的 `apple/iphone` 里自动截一遍，截图在产物 `mac-windows` 里。没有 Mac 时，手动触发 GitHub 上的“Apple screens”工作流并勾上 `mac`，截图在运行的产物里。
 
 操作 Mac 软件的引擎（[ADR 0399](../../docs/adr/0399-himawari-works-in-the-owners-mac-apps-from-behind.md) 第 1 步）：用开源的 cua-driver（一个能在后台读别的 App 的按钮、点按、填字的程序）。版本、下载地址和校验和锁在 `mac-driver/pin.json`，正式版编译时由 `scripts/embed-mac-driver.sh` 下载、核对、用我们的签名放进 `HimawariMac.app/Contents/Helpers/`；调试版默认不带。控制它的代码在 `Sources/HimawariCore/MacSoftware/`：只走标准输入输出，不开端口，关掉使用统计，清单外的软件和工具它自己就拒。现在还没有任何功能用到它。让它按菜单（包括 Command-S 这类快捷键）之前，先用 `MacTypingPause` 等人停手 3 秒：菜单一打开，macOS 会把键盘交给它约 0.1 秒，这时打的字会丢，或者跑进那个软件。等停手也没有全拦住：引擎收到命令后约 1 秒才真打开菜单，人刚好在这 1 秒里又开始打字，还会丢一个字（运行 51523793536 里 317 个丢 1 个）。存盘以后要核对文件内容：离上一次存盘不到半秒又存，TextEdit 会不理，再按一次就写进去。换引擎版本前，对自己的分支手动触发“Apple screens”并勾上 `mac_driver`：它让引擎在文本编辑里写字、存盘，在计算器里按按钮，同时往前台窗口打字，数有没有丢字、抢前台、动鼠标，并记下占多少内存。没给和给了录屏权限各跑一遍，结果在产物的 `without-pictures/report.json` 和 `with-pictures/report.json`。没给录屏权限时，macOS 不把别的软件的窗口标题交给引擎的 `list_windows`，所以认窗口要用 `get_window_state` 读到的窗口标题（`MacDriverAnswer.windowTitle`），`MacWindow` 特意不带标题。在自己 Mac 上试同一套：`open -n /Applications/HimawariMac.app --args -HimawariMacTrial ~/Downloads/himawari-trial`，按窗口里的字做。
 

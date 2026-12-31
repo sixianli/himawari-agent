@@ -101,19 +101,31 @@ def configuration_text(plan):
 def database_references(plan):
     roots = [plan['releasesRoot'], plan['operationsRoot']]
     pattern = re.compile('(' + '|'.join(map(re.escape, roots)) + r')/([A-Za-z0-9._-]+)')
-    needles = [root + '/' for root in roots] + list(plan.get('targetPaths', []))
+    needles = [needle.encode() for needle in [root + '/' for root in roots] + list(plan.get('targetPaths', []))]
+    shortest = min(map(len, needles))
     found = {}
+
+    def names_a_path(*values):
+        for value in values:
+            if value and len(value) >= shortest:
+                for needle in needles:
+                    if needle in value:
+                        return 1
+        return 0
+
     database = sqlite3.connect('file:' + plan['database'] + '?mode=ro', uri=True)
+    database.text_factory = lambda value: value.decode(errors='replace')
+    database.create_function('names_a_path', -1, names_a_path, deterministic=True)
     try:
         tables = [row[0] for row in database.execute("select name from sqlite_master where type = 'table'")]
         for table in tables:
             columns = [row[0] for row in database.execute('select name from pragma_table_info(?)', (table,))]
             if not columns:
                 continue
-            values = ['cast("' + column.replace('"', '""') + '" as text)' for column in columns]
-            query = 'select ' + ', '.join(values) + ' from "' + table.replace('"', '""') + '" where ' + ' or '.join('instr(' + value + ', ?) > 0' for value in values for needle in needles)
+            quoted = ['"' + column.replace('"', '""') + '"' for column in columns]
+            query = 'select ' + ', '.join('cast(' + name + ' as text)' for name in quoted) + ' from "' + table.replace('"', '""') + '" where names_a_path(' + ', '.join('cast(' + name + ' as blob)' for name in quoted) + ')'
             try:
-                rows = database.execute(query, [needle for value in values for needle in needles]).fetchall()
+                rows = database.execute(query).fetchall()
             except sqlite3.OperationalError:
                 found.setdefault('unreadableTables', []).append(table)
                 continue
@@ -185,7 +197,9 @@ def cleanup(plan, apply, references, stamp):
     archive = str(Path(plan['archiveRoot']) / stamp)
     result = {'serving': current, 'deleted': [], 'trimmed': [], 'renamed': [], 'kept': [], 'archived': []}
 
+    began = time.monotonic()
     named_by_database = database_references(plan)
+    result['databaseSeconds'] = round(time.monotonic() - began, 1)
     result['unreadableTables'] = named_by_database.pop('unreadableTables', [])
 
     def in_use(path):
@@ -457,11 +471,13 @@ def main():
         except BlockingIOError:
             fail('CLEANUP_ALREADY_RUNNING')
         before = shutil.disk_usage('/').free
+        began = time.monotonic()
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
         plan['scratchOwnerUids'] = [0, pwd.getpwnam(SCRATCH_OWNER).pw_uid]
         stale = terminate(stale_transports(plan['freezeSha256'], os.getpid()), sys.argv[1] == 'apply') if plan.get('freezeSha256') else []
         result = cleanup(plan, sys.argv[1] == 'apply', process_references(os.getpid()), stamp)
         result['staleTransports'] = stale
+        result['seconds'] = round(time.monotonic() - began, 1)
         result.update({'mode': sys.argv[1], 'rootFreeBeforeBytes': before, 'rootFreeAfterBytes': shutil.disk_usage('/').free})
         if sys.argv[1] == 'apply':
             report = Path(plan['archiveRoot']) / stamp / 'cleanup-report.json'

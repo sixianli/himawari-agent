@@ -1,4 +1,5 @@
 import {
+  RUN_DO_WHAT_WAS_SAID,
   RUN_GAP_COULD_START,
   RUN_GAP_PROMISED,
   RUN_GAP_UNPROVEN,
@@ -30,7 +31,8 @@ const answer = (
   choice: RunEndingChoice,
   confidence = 900,
   proof: RunEndingAnswer["proof"] = { choice: "fine", confidence: 950 },
-): RunEndingAnswer => ({ ending: { choice, confidence }, proof });
+  claim: RunEndingAnswer["claim"] = { choice: "fine", confidence: 950 },
+): RunEndingAnswer => ({ ending: { choice, confidence }, proof, claim });
 
 const review = (input: Partial<RunEndingReview> = {}): RunEndingReview => ({
   request,
@@ -49,11 +51,13 @@ function reviewer(
     earlierSteps = [],
     reviewed = true,
     goOn = true,
+    spokenInCall = false,
   }: {
     waiting?: readonly RunEndingWait[];
     earlierSteps?: readonly RunStep[];
     reviewed?: boolean;
     goOn?: boolean;
+    spokenInCall?: boolean;
   } = {},
 ) {
   const asked: RunEndingCheckRequest[] = [];
@@ -77,6 +81,7 @@ function reviewer(
             ask: ["今天有什么新闻"],
             waiting,
             earlierSteps,
+            ...(spokenInCall ? { spokenInCall: true as const } : {}),
           }
         : undefined,
     store: { recordEnding: async (record) => void records.push(record) },
@@ -115,6 +120,40 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     const verdict = await service.review(review({ reply: "小游戏写好了，你试试看。" }));
     expect(verdict.goOn).toContain(RUN_GAP_UNPROVEN.text);
     expect(records).toMatchObject([{ ending: "unproven", confidence: 950, wentOn: true }]);
+  });
+
+  const saidOnly = (choice: RunEndingChoice, confidence: number, ending = 900) =>
+    answer(choice, ending, undefined, { choice: "only_said", confidence });
+
+  it("[I-261231-7b1y] has it do what it said it did, even when nothing else was left to do", async () => {
+    const { service, records } = reviewer([saidOnly("delivered", 950)]);
+    const verdict = await service.review(review({ reply: "记下了，花生不能吃。", steps: [] }));
+    expect(verdict.goOn).toBe(RUN_DO_WHAT_WAS_SAID.text);
+    expect(records).toMatchObject([{ ending: "only_said", confidence: 950, wentOn: true }]);
+  });
+
+  it("[ADR-0428-D2] lets a short question stand in a call, where the owner answers at once", async () => {
+    const inCall = reviewer([answer("asked_back")], { spokenInCall: true });
+    expect(await inCall.service.review(review({ reply: "你是说海鲜吗？", steps: [] }))).toEqual({
+      goOn: null,
+      showReply: true,
+    });
+    expect(inCall.records).toMatchObject([{ ending: "needs_owner", wentOn: false }]);
+    const claimed = reviewer([saidOnly("asked_back", 950)], { spokenInCall: true });
+    expect((await claimed.service.review(review())).goOn).toBe(RUN_DO_WHAT_WAS_SAID.text);
+  });
+
+  it("[I-261231-7b1y] goes by the surer of the two when the answer also stopped short", async () => {
+    const claimed = reviewer([saidOnly("asked_back", 900, 600)]);
+    expect((await claimed.service.review(review())).goOn).toBe(RUN_DO_WHAT_WAS_SAID.text);
+    const short = reviewer([saidOnly("stopped_short", 800, 950)]);
+    expect((await short.service.review(review())).goOn).toContain(RUN_GAP_UNTRIED.text);
+  });
+
+  it("[I-261231-7b1y] REVERSE: leaves it alone when the claim is not sure enough", async () => {
+    const { service, records } = reviewer([saidOnly("delivered", 799)]);
+    expect((await service.review(review({ steps: [] }))).goOn).toBeNull();
+    expect(records).toMatchObject([{ ending: "only_said", confidence: 799, wentOn: false }]);
   });
 
   it.each([

@@ -1,4 +1,7 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
 
 const TYPESCRIPT_MODULE = "module-typescript";
 const SQLITE_WORKER = new URL(
@@ -8,27 +11,27 @@ const SQLITE_WORKER = new URL(
 const bundledSqliteWorker = process.env.HIMAWARI_TEST_SQLITE_WORKER;
 const RELATIVE_JAVASCRIPT = /^\.{1,2}\/.*\.js$/u;
 
-export async function resolve(specifier, context, nextResolve) {
+export function resolve(specifier, context, nextResolve) {
   if (!RELATIVE_JAVASCRIPT.test(specifier) || !context.parentURL?.endsWith(".ts"))
     return nextResolve(specifier, context);
   try {
-    return await nextResolve(specifier, context);
+    return nextResolve(specifier, context);
   } catch (error) {
     if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
     return nextResolve(`${specifier.slice(0, -".js".length)}.ts`, context);
   }
 }
 
-export async function load(url, context, nextLoad) {
+export function load(url, context, nextLoad) {
   if (bundledSqliteWorker && url === SQLITE_WORKER)
     return {
       format: "module",
       shortCircuit: true,
       source: readFileSync(bundledSqliteWorker, "utf8"),
     };
-  const loaded = await nextLoad(url, context);
+  const loaded = nextLoad(url, context);
   if (loaded.format !== TYPESCRIPT_MODULE || loaded.source == null) return loaded;
-  const { transformSync } = await import("rolldown/experimental");
+  const { transformSync } = require("rolldown/experimental");
   const result = transformSync(new URL(url).pathname, String(loaded.source), {
     lang: "ts",
     sourcemap: true,

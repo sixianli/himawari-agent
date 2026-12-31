@@ -97,6 +97,7 @@ export async function walkOnTheHost(options: {
         },
       },
     );
+    child.stdin.on("error", () => {});
     child.stdin.end(examKey === undefined ? "" : `${examKey}\n`);
     let output = "";
     for (const stream of [child.stdout, child.stderr])

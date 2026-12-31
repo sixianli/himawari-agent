@@ -22,7 +22,7 @@ struct SendKeepsRowsTests {
     @Test func aSentMessageAppearsWithItsOwnTimeSoNoTimeLineJumpsInWhenTheServerConfirms() {
         let created = Date()
         let outgoing = OutgoingMessage(messageId: "m-9", threadId: "t", expectedRevision: 1, text: "明天提醒我", createdAt: created)
-        #expect(ChatRow.sent(outgoing).entry.at == created)
+        #expect(ChatRow.sent(outgoing).entry(in: .empty).at == created)
     }
 
     @Test func newRowsAtTheEndRiseWhileEarlierRowsStayPut() {

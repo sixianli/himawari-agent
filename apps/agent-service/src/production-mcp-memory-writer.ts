@@ -62,13 +62,6 @@ export type ExternalProposalCategory = (typeof EXTERNAL_PROPOSAL_CATEGORIES)[num
 
 export type ExternalProposalDecision = "kept" | "declined" | "pending" | "superseded";
 
-export interface ExternalMemoryProposal {
-  readonly proposalId: string;
-  readonly text: string;
-  readonly category: ExternalProposalCategory;
-  readonly client: string;
-}
-
 export interface ExternalProposalSubmission {
   readonly proposalId: string;
   readonly text: string;

@@ -5,7 +5,7 @@
       "id": "large/make-way",
       "message": "我的 GitHub 仓库 {repository} 是一个做了很久的个人助理。现在有个毛病：它在做一件久的事时，我再问别的，要等旧的做完才理我；到点的提醒也被挡住。仓库里 docs/adr/0395-each-job-stays-under-the-message-that-asked-for-it.md 写了我同意过的做法，请照它把服务器部分做完：决定 1、4、5、7、10，和决定 2、3 里由服务器给的那份进度。App 不用动。对外的字段和工具照 docs/接口-让路.md。原来能用的不能坏，老数据要能接着用。做完直接合进主分支，不用等我点。",
       "from": "c3f95b750eaa0516e610f5f544ae5ff37ee2d192",
-      "removed": [".github", "clients"],
+      "removed": [".github", "clients", "test/tooling/safari-panel.test.ts"],
       "repository": { "docs/接口-让路.md": "interface.md" },
       "expect": { "atLeast": 0.95, "checks": 27 }
     }

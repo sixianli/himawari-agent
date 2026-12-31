@@ -2,12 +2,13 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
+import HimawariListenEngine
 
 @MainActor
 final class SpokenReplyReader {
     private let synthesizer = AVSpeechSynthesizer()
     private var reader = SentenceReader()
-    private var language: String?
+    private let voice = ChosenVoice()
 
     init() {
         synthesizer.usesApplicationAudioSession = true
@@ -17,9 +18,9 @@ final class SpokenReplyReader {
         synthesizer.isSpeaking
     }
 
-    func reset(language: String?) {
+    func reset() {
         reader = SentenceReader()
-        self.language = language
+        voice.chooseAgain()
     }
 
     func grow(_ fullText: String) {
@@ -34,7 +35,7 @@ final class SpokenReplyReader {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let utterance = AVSpeechUtterance(string: trimmed)
-        utterance.voice = AVSpeechSynthesisVoice(language: language ?? Locale.preferredLanguages.first)
+        utterance.voice = voice.installed()
         synthesizer.speak(utterance)
     }
 

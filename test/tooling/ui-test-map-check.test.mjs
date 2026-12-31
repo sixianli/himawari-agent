@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  checkBeforeMerge,
   checkMap,
   checkRepository,
   ciTestRuns,
@@ -214,6 +215,21 @@ describe("iPhone feature to UI test map", () => {
     expect(checkMap({ map, scenes: ["a"], tests: uiTests, runs, baseMap: map })).toEqual([
       "UI_MAP_SCENE_TWICE a: one and two",
       "UI_MAP_SCENE_GONE gone: it is no longer a demo scene",
+    ]);
+  });
+
+  it("keeps the tests that must run before a merge pointing at real files and real tests", () => {
+    const guard = { why: "came back", changed: ["A.swift"], tests: [scrollTest] };
+    const check = (beforeMerge, files = ["A.swift"]) =>
+      checkBeforeMerge({ map: { beforeMerge }, tests: uiTests, files });
+    expect(check([guard])).toEqual([]);
+    expect(check([guard], ["Moved.swift"])).toEqual(["UI_MAP_BEFORE_MERGE_FILE_GONE A.swift"]);
+    expect(check([{ ...guard, tests: ["HimawariUITests/A/testGone"] }])).toEqual([
+      "UI_MAP_BEFORE_MERGE_TEST_MISSING HimawariUITests/A/testGone",
+    ]);
+    expect(check([{ why: "", changed: ["A.swift"], tests: [] }])).toEqual([
+      "UI_MAP_BEFORE_MERGE_WITHOUT_REASON",
+      "UI_MAP_BEFORE_MERGE_EMPTY tests: ",
     ]);
   });
 });

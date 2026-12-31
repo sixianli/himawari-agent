@@ -94,7 +94,7 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 整套界面测试不在合并前跑、改到的页面在同一台 Mac 上顺手截图、单元测试压到约 5 到 7 分钟都已经做了（`test/tooling/apple-ui-tests.test.mjs`、`test/tooling/apple-screens.test.mjs`、`test/tooling/run-all-checks.test.mjs`）。差：每个作业 10 分钟内还没做到，12-24 量到集成测试最慢的一份 12.7 分钟、静态检查偶尔 11.3 分钟；接着压由做 ADR 0373 的线程做；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 1 | 没做 | 反复出过事的界面例外：改到 `clients/apple/ui-test-map.json` 的 `beforeMerge` 登记的文件，合并前也跑看着它的那几条（[I-261130-t6s2](../incidents-and-gates.md) 第 6 次）。整套界面测试不在合并前跑、改到的页面在同一台 Mac 上顺手截图、单元测试压到约 5 到 7 分钟都已经做了（`test/tooling/apple-ui-tests.test.mjs`、`test/tooling/apple-screens.test.mjs`、`test/tooling/run-all-checks.test.mjs`）。差：每个作业 10 分钟内还没做到，12-24 量到集成测试最慢的一份 12.7 分钟、静态检查偶尔 11.3 分钟；接着压由做 ADR 0373 的线程做；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
 | 2 | 已做 | `test/tooling/main-iphone-turns.test.mjs`「白天：PR 检查在等，下一份不开跑；它拿到以后接着跑剩下的，不从头来」；`test/tooling/main-iphone-turns.test.mjs`「先编译一次，再一份一份领，最多同时两台 Mac；全过就下结论」；`test/tooling/main-iphone-turns.test.mjs`「夜里那轮不让 PR 检查，只让出包；过了出包的点就和白天一样」；`test/tooling/main-iphone-turns.test.mjs`「上次有结论以来只改了文档，就不开；没有要跑的测试时直接记全绿，不占 Mac」 | |
 | 3 | 已做 | `test/tooling/main-iphone.test.mjs`「只改了 App 的自动撤回并留言；连着服务器改的不撤，只留言让它马上修」；`test/tooling/main-iphone.test.mjs`「重跑就过的算时好时坏，整轮仍算绿」；`test/tooling/main-iphone.test.mjs`「同一条一周内第二次时好时坏才开事故，开过的不重复开」；`test/tooling/main-iphone.test.mjs`「两条测试被两次不同的合并弄坏，各找各的」 | |
 | 4 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「出包只归档和上传：不跑测试、不装依赖，只占一台 Mac，30 分钟内必须结束（ADR 0373）」；`test/tooling/package-commit.test.mjs`「每天的包：最新的 main 没全绿时，取 24 小时内最近一次全绿的，不带上弄坏的那次」；`test/tooling/package-commit.test.mjs`「Andy 随时要的包总是最新的 main」；`test/tooling/package-commit.test.mjs`「正在跑改成已通过或哪几条没过，下面的改动原样留着」 | |

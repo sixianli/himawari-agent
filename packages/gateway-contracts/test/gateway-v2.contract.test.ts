@@ -217,9 +217,11 @@ describe("Gateway v2 approval display limits", () => {
       warnings: ["提交后会顺带注册成这个网站的会员。"],
       fields: [{ label: "Phone", value: "090-0000-0000" }],
       confirm: "发布",
+      always: null,
       decline: "先不发",
       newLogin: null,
     },
+    phoneCallId: null,
     handOver: null,
     passwordAsk: null,
     purchase: null,
@@ -257,6 +259,16 @@ describe("Gateway v2 approval display limits", () => {
     expect(answerTo({}).payload).not.toHaveProperty("purchase");
     const { total: _, ...withoutTotal } = PURCHASE;
     expect(() => answerTo({ purchase: withoutTotal })).toThrow("$.payload.purchase.total");
+  });
+
+  it("[ADR-0432] lets a card offer a third answer that lasts, in as few words as the other two", () => {
+    const offering = (always: string | null) =>
+      withDisplay(display({ card: { ...display({}).card, always } }));
+    expect(() => gatewayV2MessageSchema.parse(offering("以后都行"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(offering(null))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(offering("行".repeat(21)))).toThrow(
+      ContractValidationError,
+    );
   });
 
   it("names which browser a hand-over card opens and refuses any other browser", () => {

@@ -91,6 +91,7 @@
 "live.call.opening" = "正在打开麦克风";
 "live.call.connecting" = "正在接通";
 "live.call.listening" = "在听";
+"live.call.thinking" = "在想";
 "live.call.speaking" = "在说";
 "live.call.working" = "在办事";
 "live.call.askingOwner" = "等你同意";
@@ -100,3 +101,12 @@
 "live.call.unmute" = "取消静音";
 "live.call.end" = "结束通话";
 "live.call.ended" = "通话已结束";
+"live.phone.dialing" = "正在拨号";
+"live.phone.talking" = "在说";
+"live.phone.asking" = "在问你";
+"live.phone.yours" = "你在说";
+"live.phone.over" = "打完了";
+"live.phone.hangUp" = "挂断";
+"live.errand.working" = "在用手机";
+"live.errand.stop" = "停";
+"live.errand.over" = "用完了";

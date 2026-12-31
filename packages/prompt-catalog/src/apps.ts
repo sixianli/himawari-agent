@@ -102,6 +102,15 @@ export const TOOL_RESULT_APP_ACTION_INVALID = fixedPrompt({
   text: "参数不对：action 只能是 describe、call 或 run；call 要填 app 和 tool，arguments 要是一个对象；run 只填 code，code 不能是空的。",
 });
 
+export const TOOL_RESULT_APP_ACTION_UNSUPPORTED = fixedPrompt({
+  id: "tools.result.app-action.unsupported",
+  purpose: "应用要用户填的不是一句同意或不同意时的说明",
+  usedBy: [TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这件事没有做：应用要用户当面填东西或到它自己的网页上确认，Himawari 只能替它转问“同意还是不同意”。不要换别的工具绕过去，照实告诉用户要到应用里自己做。",
+});
+
 export const TOOL_RESULT_APP_ACTION_FAILED = fixedPrompt({
   id: "tools.result.app-action.failed",
   purpose: "app_action 调用应用失败时的说明",

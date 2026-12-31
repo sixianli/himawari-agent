@@ -75,7 +75,9 @@ export class ProductionWordsPlacement {
     const apart = receipt?.meant === "something_else" || receipt?.meant === "not_sure";
     if (jobRunId === null ? apart : receipt?.jobRunId === jobRunId && !apart)
       return { changed: false };
-    const runs = await threads.listRuns(ownerId, agentId, threadId);
+    const runs = await threads.listRuns(ownerId, agentId, threadId, {
+      runIds: [about as RunId, own],
+    });
     const job = runs.find((run) => run.runId === about);
     if (!job) throw notFound("WORDS_JOB_NOT_FOUND");
     const ownGoing = !FINISHED.has(runs.find((run) => run.runId === own)?.status ?? "completed");

@@ -29,12 +29,11 @@ on:
           - scripts/evals/reply-options-live.eval.ts
           - scripts/evals/phone-call-live.eval.ts
           - scripts/evals/phone-judge-live.eval.ts
-          - scripts/evals/voice-hearing-live.eval.ts
           - scripts/evals/owed-live.eval.ts
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts
-          - scripts/evals/voice-turn-live.eval.ts
-          - scripts/evals/voice-stand-in-live.eval.ts
+          - scripts/evals/call-round-live.eval.ts
+          - scripts/evals/call-replay-live.eval.ts
           - scripts/evals/signed-in-site-live.eval.ts
           - scripts/evals/browser-step-live.eval.ts
           - scripts/evals/browser-submission-live.eval.ts
@@ -47,7 +46,6 @@ on:
           - scripts/evals/step-results-live.eval.ts
           - scripts/evals/run-ending-live.eval.ts
           - scripts/evals/standing-request-live.eval.ts
-          - scripts/evals/voice-sight-live.eval.ts
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
           - scripts/evals/message-effort-live.eval.ts
@@ -85,7 +83,7 @@ on:
           - long-task-eval
           - hard-task-eval
       effort:
-        description: 答题的模型想多深（low、medium、high 等，照模型支持的填；留空：主对话不设，看画面的 eye 不想、think 用 low）
+        description: 答题的模型想多深（low、medium、high 等，照模型支持的填；留空：主对话不设）；看画面的题集照生产的默认，不看这一项
         required: false
         type: string
         default: ""
@@ -106,14 +104,6 @@ on:
         description: 这一次最多花多少美元（超了就停）
         required: true
         type: string
-      role:
-        description: 只给看画面的题集用：eye 考一眼能答的，think 考要想一想的
-        required: false
-        type: choice
-        default: eye
-        options:
-          - eye
-          - think
       judge_model:
         description: 看画面的题集：判分的模型名（OpenCode Go 套餐里的，判分只看文字，不看图）；打电话的题集：做判断的模型名（OpenCode Go 套餐里的）
         required: false
@@ -176,7 +166,7 @@ jobs:
           retention-days: 30
   judgments:
     name: eval/judgments
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts","scripts/evals/call-round-live.eval.ts","scripts/evals/call-replay-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -225,11 +215,16 @@ jobs:
           SUITE: ${{ inputs.suite }}
         run: |
           case "$SUITE" in
-            */phone-call-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
+            */phone-call-live.eval.ts | */call-round-live.eval.ts | */call-replay-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
           esac
           [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts "$SUITE"
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 成绩（只有题集自己的题，没有用户数据）
         if: ${{ always() }}
         run: |
@@ -308,6 +303,11 @@ jobs:
           EVAL_EMBEDDING_ARTIFACT=$(ls .ci-output/embedding-state/models/jina-embeddings-v5-text-small-retrieval-int8 | head -1)
           export EVAL_EMBEDDING_ARTIFACT
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts scripts/evals/recall-openings-live.eval.ts
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下每道题的回答（公开题和自己编的对话，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -358,8 +358,6 @@ jobs:
         run: node scripts/evals/leave-quota-for-production.mjs
       - name: 看画面的考试（ADR 0401），答题和判分都用 OpenCode Go 套餐里的模型
         env:
-          EVAL_ROLE: ${{ inputs.role }}
-          EVAL_EFFORT: ${{ inputs.effort }}
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
           EVAL_MODEL_API: anthropic-messages
@@ -367,7 +365,6 @@ jobs:
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_JUDGE_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
-          EVAL_JUDGE_MODEL_API: anthropic-messages
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           EVAL_JUDGE_MODEL_COST: ${{ inputs.judge_cost }}
           EVAL_RUNS: ${{ inputs.runs }}
@@ -378,11 +375,16 @@ jobs:
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下逐题回答和判分（只有题集自己的题，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: live-view-${{ inputs.role }}-${{ github.run_id }}
+          name: live-view-${{ github.run_id }}
           path: .ci-output/live-view
           include-hidden-files: true
           if-no-files-found: warn
@@ -421,6 +423,11 @@ jobs:
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/after-compaction-live.eval.ts
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 留下摘要、每一步和回答（只有题集自己编的对话，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -432,7 +439,7 @@ jobs:
           retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts","scripts/evals/call-round-live.eval.ts","scripts/evals/call-replay-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -499,6 +506,11 @@ jobs:
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
           echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}（${EVAL_QUESTIONS}），模型 ${EVAL_MODEL}（想多深：${EVAL_EFFORT:-不设}），每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 电脑服务日志
         if: ${{ always() }}
         run: sudo tail -n 200 "$RUNNER_TEMP/computers/host.log" 2>/dev/null || true

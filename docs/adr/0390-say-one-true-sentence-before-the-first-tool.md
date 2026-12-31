@@ -86,7 +86,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 | 3 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」：这句话只靠提示词，由回答的模型自己写，程序没有加固定文字 |  |
 | 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of rounds that need no sentence」；`apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of a subthread, which does not talk to the user」 |  |
 | 5 | 没做 | 两个时刻已经分开记；差：给“真正的答案开始”定上限。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
-| 6 | 已做 | `packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] takes the expired opening back as the answer starts, and keeps it out of the finished message」；`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] REVERSE: keeps the opening when it still matters, when nobody could judge it, and when there is no judge」；`packages/application/test/thread-execution-watch.unit.test.ts`「[ADR-0390] an opening taken back does not return when the conversation is opened again while the answer is being written」 |  |
+| 6 | 已做 | `packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] takes the expired opening back as the answer starts, and keeps it out of the finished message」；后面每一步动手前又说的话也这样收：`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] takes back every expired sentence said between steps, and only those」；`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] REVERSE: keeps the opening when it still matters, when nobody could judge it, and when there is no judge」；`packages/application/test/thread-execution-watch.unit.test.ts`「[ADR-0390] an opening taken back does not return when the conversation is opened again while the answer is being written」 |  |
 
 <a id="target"></a>
 
@@ -110,6 +110,7 @@ Andy 发出消息后，一半的回答在 5 秒内、九成在 8 秒内见到第
 
 ## 后果
 
+- 语音通话里先说的那句会被念出来，所以通话里只在真的去办事时说，写法照 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 的通话规矩。
 - 每个要用工具的回答多一句话，多写约二三十个字。
 - 真正的答案不会更早到。
 - 系统提示词变一次，上线后的第一轮要重新读一遍整段内容，会慢一次。

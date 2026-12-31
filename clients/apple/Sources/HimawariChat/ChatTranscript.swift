@@ -15,6 +15,7 @@ struct ChatTranscript: View, Equatable {
     nonisolated let threadId: String
     nonisolated let state: TranscriptState
     nonisolated let call: VoiceConversation?
+    nonisolated let reconnecting: Bool
     nonisolated let approvals: ApprovalCards
     nonisolated let offers: ChatRowActions.Offers
     let actions: ChatRowActions
@@ -22,11 +23,12 @@ struct ChatTranscript: View, Equatable {
     @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
+    init(store: ChatStore, threadId: String, state: TranscriptState, call: VoiceConversation?, reconnecting: Bool, approvals: ApprovalCards, actions: ChatRowActions, doors: TranscriptDoors) {
         self.store = store
         self.threadId = threadId
         self.state = state
         self.call = call
+        self.reconnecting = reconnecting
         self.approvals = approvals
         self.actions = actions
         self.doors = doors
@@ -35,7 +37,7 @@ struct ChatTranscript: View, Equatable {
 
     nonisolated static func == (lhs: ChatTranscript, rhs: ChatTranscript) -> Bool {
         lhs.store === rhs.store && lhs.threadId == rhs.threadId && lhs.state === rhs.state && lhs.call === rhs.call
-            && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
+            && lhs.reconnecting == rhs.reconnecting && lhs.approvals == rhs.approvals && lhs.offers == rhs.offers
     }
 
     var body: some View {
@@ -46,7 +48,7 @@ struct ChatTranscript: View, Equatable {
         let window = state.window(minRowHeight: minRowHeight)
         let (page, models) = MainWork.shared.measure("chat-rows") {
             let page = store.rowPage(in: threadId, approvals: approvals, captions: call?.captionSpots(in: threadId) ?? [], closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
-            return (page, store.rowModels(of: page.rows, in: threadId, look: look))
+            return (page, store.rowModels(of: store.rows(on: page, marking: state.deleted, in: threadId), in: threadId, look: look))
         }
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
         #if DEBUG
@@ -56,7 +58,7 @@ struct ChatTranscript: View, Equatable {
             store: store,
             threadId: threadId,
             state: state,
-            reconnecting: store.offlineShown || call?.connection == .reconnecting,
+            reconnecting: reconnecting,
             models: models,
             actions: actions,
             showMore: page.hidesOlder ? { state.showMore(than: window) } : nil
@@ -84,14 +86,24 @@ struct ChatTranscript: View, Equatable {
     }
 
     private var look: ChatRowLook {
-        let width = state.width
+        let width = state.picking == nil || state.width == 0 ? state.width : state.width - RoundMarkedRow<EmptyView>.column
         return ChatRowLook(
-            herWidth: width > 0 ? width - 2 * DesignTokens.Chat.bubbleEdge : .infinity,
+            herWidth: width > 0 ? Self.herWidth(width) : .infinity,
             ownerWidth: width > 0 ? width * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth,
             flashing: state.flashing,
             pointed: state.pointed,
-            selecting: state.selecting
+            selecting: state.selecting,
+            picking: state.picking,
+            puttingBack: state.puttingBack
         )
+    }
+
+    private static func herWidth(_ width: CGFloat) -> CGFloat {
+        #if os(iOS)
+        width - 2 * DesignTokens.Chat.bubbleEdge
+        #else
+        width * DesignTokens.Mac.chatHerShare
+        #endif
     }
 
     private func reveal(_ request: MessageReveal) {
@@ -119,11 +131,11 @@ struct TranscriptStage: View {
     let models: [ChatRowModel]
     let actions: ChatRowActions
     let showMore: (() -> Void)?
-    @PuckSide private var puckSide: CGFloat
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatInsidePage) private var insidePage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
+    @PuckSide private var puckSide: CGFloat
     @State private var timeReveal = TimeReveal()
     @ScaledMetric(relativeTo: .caption) private var timeRevealWidth: CGFloat = 64
     @Environment(\.chatShowsSentTimes) private var showsSentTimes
@@ -132,19 +144,27 @@ struct TranscriptStage: View {
     @State private var atLatest = false
     @State private var landedOnLatest = false
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var onScreen: Set<String> = []
+    private static let shownShare = 0.05
     private static let end = "transcript.end"
     static let landingSettle = Duration.milliseconds(600)
     static let widenedSettle = Duration.milliseconds(80)
     #endif
 
+    #if os(iOS)
     private var topInset: CGFloat {
+        max(headerInset, state.sightBottom > 0 ? state.sightBottom + DesignTokens.Chat.edgeHaloRing : 0)
+    }
+
+    private var headerInset: CGFloat {
         guard !insidePage else {
             return DesignTokens.Chat.puckTop + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
         }
         return DesignTokens.Chat.puckTop + puckSide
-            + (reconnecting || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
+            + (reconnecting ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.edgeHaloRing
     }
+    #endif
 
     private func farFromLatest(_ far: Bool) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { state.farFromLatest = far }
@@ -165,6 +185,8 @@ struct TranscriptStage: View {
             farFromLatest: farFromLatest,
             nearLatest: { state.nearLatest = $0 },
             nearTop: { showMore?() },
+            watched: state.watched,
+            found: { state.found($0, $1) },
             scrollsToTopAfter: scrollToTopAfter
         )
         .environment(\.timeRevealWidth, timeRevealWidth)
@@ -199,31 +221,53 @@ struct TranscriptStage: View {
                     }
                 }
         }
+        .task(id: WatchedAnswer(rowId: state.watched, onScreen: state.watched == nil ? [] : onScreen)) {
+            guard let watched = state.watched else { return }
+            try? await Task.sleep(for: Self.widenedSettle)
+            if !Task.isCancelled { state.found(watched, spot(of: watched)) }
+        }
         .onChange(of: threadId) { _, _ in
             userHasScrolled = false
             landedOnLatest = false
         }
     }
 
+    private struct WatchedAnswer: Equatable {
+        let rowId: String?
+        let onScreen: Set<String>
+    }
+
+    private func spot(of rowId: String) -> AnswerSpot {
+        if onScreen.contains(rowId) { return .onScreen }
+        let order = models.map(\.row.id)
+        guard let place = order.firstIndex(of: rowId), let first = order.firstIndex(where: onScreen.contains) else { return .above }
+        return place < first ? .above : .below
+    }
+
     private var scroll: some View {
         ScrollView {
             VStack(spacing: 0) {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(models, id: \.row.id) { model in
                         ChatRowView(model: model, actions: actions)
                             .equatable()
+                            .modifier(RaisedWhileHovered())
+                            .onScrollVisibilityChange(threshold: Self.shownShare) { shows in
+                                if shows { onScreen.insert(model.row.id) } else { onScreen.remove(model.row.id) }
+                            }
                     }
                 }
-                .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                .padding(.top, topInset)
-                .padding(.bottom, state.bottomInset)
+                .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
+                .padding(.horizontal, DesignTokens.Mac.chatPaddingX)
+                .frame(minWidth: .zero, maxWidth: .infinity)
+                .padding(.top, DesignTokens.Mac.detailPaddingTop)
+                .padding(.bottom, state.bottomInset + DesignTokens.Mac.hoverRoom)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.end)
             }
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit($0) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit(Self.column($0)) }
         .onScrollGeometryChange(for: NearTop.self) { geometry in
             NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
         } action: { _, top in
@@ -258,6 +302,10 @@ struct TranscriptStage: View {
         .scrollIndicators(.never)
     }
 
+    static func column(_ size: CGSize) -> CGSize {
+        CGSize(width: max(0, min(size.width - 2 * DesignTokens.Mac.chatPaddingX, DesignTokens.Mac.chatColumnMaxWidth)), height: size.height)
+    }
+
     private struct NearTop: Equatable {
         let isNear: Bool
         let contentHeight: CGFloat
@@ -267,15 +315,29 @@ struct TranscriptStage: View {
 
 struct JumpToLatestSpot: View {
     let state: TranscriptState
+    let words: (_ messageId: String) -> String
+    let jump: (_ messageId: String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        JumpToLatestButton { state.goToLatest() }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, DesignTokens.Chat.edgeJumpGap)
-            .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
-            .opacity(state.farFromLatest ? 1 : 0)
-            .disabled(!state.farFromLatest)
-            .allowsHitTesting(state.farFromLatest)
-            .accessibilityHidden(!state.farFromLatest)
+        let offScreen = state.answerOffScreen
+        HStack(spacing: DesignTokens.Chat.edgeJumpGap) {
+            if let offScreen {
+                AnswerReadyButton(question: words(offScreen.answer.question), above: offScreen.spot == .above) { jump(offScreen.answer.messageId) }
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+            if offScreen == nil || state.farFromLatest {
+                JumpToLatestButton { state.goToLatest() }
+                    .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
+                    .opacity(state.farFromLatest ? 1 : 0)
+                    .disabled(!state.farFromLatest)
+                    .allowsHitTesting(state.farFromLatest)
+                    .accessibilityHidden(!state.farFromLatest)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: offScreen?.answer)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+        .padding(.bottom, DesignTokens.Chat.edgeJumpGap)
     }
 }

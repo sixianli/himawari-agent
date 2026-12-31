@@ -2,8 +2,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  ApplicationPortError,
-  PORT_ERROR_CODES,
   ThreadCommandService,
   ThreadForkService,
   ThreadQueryService,
@@ -21,9 +19,8 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
-import { ScopedThreadSearchTokenizer, ThreadSearchProjector } from "@himawari-agent/platform-node";
 import { ManualClock } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (execution) => {
@@ -192,7 +189,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
       }
     });
 
-    it("persists atomic message, search, lifecycle, Fork, and restart semantics", async () => {
+    it("persists atomic message, lifecycle, Fork, and restart semantics", async () => {
       const paths = await seedState();
       const clock = new ManualClock("2026-08-28T00:00:00.000Z");
       let repository = await SqliteProductStateRepository.open({
@@ -278,48 +275,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         message: { sequence: 2, role: "agent", status: "committed" },
       });
 
-      await threadRepository.projectSearch({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        messageId: committed.message.id,
-        sequence: 2,
-        dataClassification: "private",
-        tokenRefs: ["search-token:himawari", "search-token:thread"],
-        projectionVersion: "projection-v1",
-      });
-      await expect(
-        threadRepository.projectSearch({
-          ownerId,
-          agentId,
-          threadId: created.thread.id,
-          messageId: committed.message.id,
-          sequence: 2,
-          dataClassification: "restricted",
-          tokenRefs: ["search-token:downgrade"],
-          projectionVersion: "projection-v1",
-        }),
-      ).rejects.toThrow(/classification/);
       const query = new ThreadQueryService(threadRepository);
-      await expect(
-        query.search({
-          ownerId,
-          agentId,
-          tokenRefs: ["search-token:himawari", "search-token:thread"],
-          projectionVersion: "projection-v1",
-          limit: 10,
-        }),
-      ).resolves.toEqual([expect.objectContaining({ id: created.thread.id })]);
-      await threadRepository.projectSearch({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        messageId: committed.message.id,
-        sequence: 2,
-        dataClassification: "private",
-        tokenRefs: ["search-token:himawari", "search-token:thread"],
-        projectionVersion: "projection-v1",
-      });
 
       clock.advance(1000);
       const renamed = await command.rename({
@@ -332,35 +288,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         idempotencyKey: "thread-rename-01",
         resultRef: "payload-result-rename",
       });
-      await threadRepository.projectTitleSearch({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        titleRevision: renamed.thread.titleRevision,
-        dataClassification: "private",
-        tokenRefs: ["search-token:owner-title"],
-        projectionVersion: "projection-v1",
-      });
-      await threadRepository.projectTitleSearch({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        titleRevision: renamed.thread.titleRevision,
-        dataClassification: "private",
-        tokenRefs: ["search-token:owner-title"],
-        projectionVersion: "projection-v1",
-      });
-      await expect(
-        query.search({
-          ownerId,
-          agentId,
-          tokenRefs: ["search-token:owner-title"],
-          projectionVersion: "projection-v1",
-          updatedAfter: "2026-08-27T23:59:59.000Z",
-          updatedBefore: "2026-08-29T00:00:00.000Z",
-          limit: 10,
-        }),
-      ).resolves.toEqual([expect.objectContaining({ titleSource: "owner" })]);
       clock.advance(1000);
       await expect(
         command.rename({
@@ -535,15 +462,12 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         now: () => clock.now(),
       });
       await expect(
-        new ThreadQueryService(repository.threadRepository()).search({
+        new ThreadQueryService(repository.threadRepository()).detail(
           ownerId,
           agentId,
-          tokenRefs: ["search-token:owner-title"],
-          projectionVersion: "projection-v1",
-          jobStatuses: ["active"],
-          limit: 10,
-        }),
-      ).resolves.toEqual([expect.objectContaining({ id: created.thread.id })]);
+          created.thread.id,
+        ),
+      ).resolves.toMatchObject({ thread: { id: created.thread.id, titleSource: "owner" } });
       await repository.close();
 
       const deletionDatabase = openQualifiedDatabase(paths.databasePath);
@@ -584,7 +508,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
       await repository.close();
     });
 
-    it("paginates equal-timestamp lifecycle and search results without omission", async () => {
+    it("paginates equal-timestamp lifecycle results without omission", async () => {
       const paths = await seedState();
       const clock = new ManualClock("2026-08-28T00:00:00.000Z");
       const repository = await SqliteProductStateRepository.open({
@@ -625,7 +549,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
           if (!admitted.message.turnId || !admitted.message.runId) {
             throw new Error("Thread pagination fixture requires Turn and Run identities");
           }
-          const committed = await commands.commitAssistantMessage({
+          await commands.commitAssistantMessage({
             ownerId,
             agentId,
             threadId,
@@ -636,16 +560,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
             contentRef: "payload-agent-message",
             dataClassification: "private",
             resultRef: "payload-result-commit",
-          });
-          await threads.projectSearch({
-            ownerId,
-            agentId,
-            threadId,
-            messageId: committed.message.id,
-            sequence: committed.message.sequence,
-            dataClassification: "private",
-            tokenRefs: ["search-token:pagination"],
-            projectionVersion: "projection-pagination-v1",
           });
         }
         for (const [pinOrder, threadId] of [threadIds[4], threadIds[1]].entries()) {
@@ -695,22 +609,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
           threadIds[5],
         ]);
 
-        const searchedIds = [];
-        let searchCursor = null;
-        do {
-          const page = await query.search({
-            ownerId,
-            agentId,
-            tokenRefs: ["search-token:pagination"],
-            projectionVersion: "projection-pagination-v1",
-            statuses: ["active", "archived"],
-            afterThreadId: searchCursor,
-            limit: 2,
-          });
-          searchedIds.push(...page.map(({ id }) => id));
-          searchCursor = page.length === 2 ? (page.at(-1)?.id ?? null) : null;
-        } while (searchCursor !== null);
-        expect(searchedIds).toEqual(threadIds);
         await expect(
           query.list({
             ownerId,
@@ -723,273 +621,5 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         await repository.close();
       }
     });
-  });
-
-  it("rebuilds scoped search from canonical titles and messages and reuses durable projections", async () => {
-    const paths = await seedState();
-    const db = openQualifiedDatabase(paths.databasePath);
-    db.prepare("UPDATE payloads SET content_type='text/plain'").run();
-    db.close();
-    const clock = new ManualClock("2026-08-28T00:00:00.000Z");
-    let repository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => clock.now(),
-    });
-    const command = new ThreadCommandService({
-      repository: repository.threadRepository(),
-      clock,
-      authority: () => authority,
-    });
-    const created = await command.create({
-      ownerId,
-      agentId,
-      idempotencyKey: "search-create",
-      resultRef: "payload-result-create",
-    });
-    const admitted = await command.admitOwnerMessage({
-      ownerId,
-      agentId,
-      threadId: created.thread.id,
-      expectedThreadRevision: 1,
-      sessionId,
-      idempotencyKey: "search-admit",
-      contentRef: "payload-owner-message",
-      sourceProofRef: "test",
-      dataClassification: "private",
-      resultRef: "payload-result-admit",
-    });
-    await command.rename({
-      ownerId,
-      agentId,
-      threadId: created.thread.id,
-      expectedRevision: 2,
-      titleRef: "payload-owner-title",
-      source: "owner",
-      idempotencyKey: "search-title",
-      resultRef: "payload-result-rename",
-    });
-    const tokenizer = new ScopedThreadSearchTokenizer({
-      keys: { resolve: async () => new Uint8Array(32).fill(17) },
-      projectionVersion: "search-live-v2",
-    });
-    const read = vi.fn(async ({ payloadRef }: { payloadRef: string }) => ({
-      content:
-        payloadRef === "payload-owner-title" ? "海风计划" : "项目是海风花园，计划明天整理资料。",
-      dataClassification: "private" as const,
-      contentType: "text/plain" as const,
-    }));
-    const input = {
-      authentication: {
-        subjectId: ownerId,
-        ownerId,
-        deviceId: "test",
-        authenticatedAt: clock.now(),
-        authenticationRef: "test",
-      },
-      agentId,
-    };
-    const projector = () =>
-      new ThreadSearchProjector({
-        sources: repository.threadSearchProjectionSource(),
-        threads: repository.threadRepository(),
-        tokenizer,
-        reader: { read },
-      });
-    try {
-      expect(
-        await repository.threadSearchProjectionSource().pending({
-          ownerId: createOwnerId("other-owner"),
-          agentId,
-          projectionVersion: tokenizer.projectionVersion,
-          limit: 64,
-        }),
-      ).toEqual([]);
-      await projector().synchronize(input);
-      expect(read).toHaveBeenCalledTimes(2);
-      const query = async (text: string) =>
-        new ThreadQueryService(repository.threadRepository()).search({
-          ownerId,
-          agentId,
-          tokenRefs: await tokenizer.tokenize({ ownerId, agentId, text }),
-          projectionVersion: tokenizer.projectionVersion,
-          limit: 10,
-        });
-      expect((await query("海风计划")).map((t) => t.id)).toEqual([created.thread.id]);
-      expect((await query("海风花园")).map((t) => t.id)).toEqual([created.thread.id]);
-      await repository.close();
-      repository = await SqliteProductStateRepository.open({
-        ...paths,
-        minimumFreeBytes: 0,
-        now: () => clock.now(),
-      });
-      await projector().synchronize(input);
-      expect(read).toHaveBeenCalledTimes(2);
-      const currentThread = await repository
-        .threadRepository()
-        .read(ownerId, agentId, created.thread.id);
-      if (!currentThread) throw new Error("TEST_THREAD_MISSING");
-      const revision = currentThread.revision;
-      await new ThreadCommandService({
-        repository: repository.threadRepository(),
-        clock,
-        authority: () => authority,
-      }).rename({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        expectedRevision: revision,
-        titleRef: "payload-auto-title",
-        source: "owner",
-        idempotencyKey: "search-title-new",
-        resultRef: "payload-result-auto-title",
-      });
-      expect(await query("海风计划")).toEqual([]);
-      await projector().synchronize(input);
-      expect(read).toHaveBeenCalledTimes(3);
-      expect(
-        await repository
-          .threadSearchProjectionSource()
-          .pending({ ownerId, agentId, projectionVersion: tokenizer.projectionVersion, limit: 64 }),
-      ).toEqual([]);
-      expect(admitted.message.status).toBe("committed");
-    } finally {
-      await repository.close();
-    }
-  });
-
-  it("[I-43] keeps search answering while the index is catching up, and indexes around an unreadable message", async () => {
-    const paths = await seedState();
-    const db = openQualifiedDatabase(paths.databasePath);
-    db.prepare("UPDATE payloads SET content_type='text/plain'").run();
-    db.close();
-    const clock = new ManualClock("2026-08-28T00:00:00.000Z");
-    const repository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => clock.now(),
-    });
-    try {
-      const command = new ThreadCommandService({
-        repository: repository.threadRepository(),
-        clock,
-        authority: () => authority,
-      });
-      const created = await command.create({
-        ownerId,
-        agentId,
-        idempotencyKey: "i38-create",
-        resultRef: "payload-result-create",
-      });
-      await command.admitOwnerMessage({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        expectedThreadRevision: 1,
-        sessionId,
-        idempotencyKey: "i38-admit",
-        contentRef: "payload-owner-message",
-        sourceProofRef: "test",
-        dataClassification: "private",
-        resultRef: "payload-result-admit",
-      });
-      await command.rename({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        expectedRevision: 2,
-        titleRef: "payload-owner-title",
-        source: "owner",
-        idempotencyKey: "i38-title",
-        resultRef: "payload-result-rename",
-      });
-      const tokenizer = new ScopedThreadSearchTokenizer({
-        keys: { resolve: async () => new Uint8Array(32).fill(17) },
-        projectionVersion: "search-i38-v2",
-      });
-      const input = {
-        authentication: {
-          subjectId: ownerId,
-          ownerId,
-          deviceId: "test",
-          authenticatedAt: clock.now(),
-          authenticationRef: "test",
-        },
-        agentId,
-      };
-      const sourcesPending = () =>
-        repository
-          .threadSearchProjectionSource()
-          .pending({ ownerId, agentId, projectionVersion: tokenizer.projectionVersion, limit: 64 });
-
-      const slowRead = async ({ payloadRef }: { payloadRef: string }) => {
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        return {
-          content: payloadRef === "payload-owner-title" ? "海风计划" : "项目是海风花园",
-          dataClassification: "private" as const,
-          contentType: "text/plain" as const,
-        };
-      };
-      const slowProjector = new ThreadSearchProjector({
-        sources: repository.threadSearchProjectionSource(),
-        threads: repository.threadRepository(),
-        tokenizer,
-        reader: { read: slowRead },
-      });
-      await slowProjector.synchronize(input);
-      expect(await sourcesPending()).toEqual([]);
-
-      const skipped: string[] = [];
-      const unreadable = new ThreadSearchProjector({
-        sources: repository.threadSearchProjectionSource(),
-        threads: repository.threadRepository(),
-        tokenizer: new ScopedThreadSearchTokenizer({
-          keys: { resolve: async () => new Uint8Array(32).fill(17) },
-          projectionVersion: "search-i38-v3",
-        }),
-        reader: {
-          read: async ({ payloadRef }) => {
-            if (payloadRef === "payload-owner-message")
-              throw new ApplicationPortError(
-                PORT_ERROR_CODES.INVALID_OPERATION,
-                "Text Payload exceeds browser disclosure limit",
-              );
-            return {
-              content: "海风计划",
-              dataClassification: "private" as const,
-              contentType: "text/plain" as const,
-            };
-          },
-        },
-        onSourceSkipped: (source) => skipped.push(source.kind),
-      });
-      await unreadable.synchronize(input);
-      expect(skipped).toEqual(["message"]);
-      expect(
-        await repository.threadSearchProjectionSource().pending({
-          ownerId,
-          agentId,
-          projectionVersion: "search-i38-v3",
-          limit: 64,
-        }),
-      ).toEqual([]);
-
-      const transient = new ThreadSearchProjector({
-        sources: repository.threadSearchProjectionSource(),
-        threads: repository.threadRepository(),
-        tokenizer: new ScopedThreadSearchTokenizer({
-          keys: { resolve: async () => new Uint8Array(32).fill(17) },
-          projectionVersion: "search-i38-v4",
-        }),
-        reader: {
-          read: async () => {
-            throw new Error("SQLITE_BUSY");
-          },
-        },
-      });
-      await expect(transient.synchronize(input)).rejects.toThrow("SQLITE_BUSY");
-    } finally {
-      await repository.close();
-    }
   });
 });

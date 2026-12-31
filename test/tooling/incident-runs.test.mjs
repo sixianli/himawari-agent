@@ -296,6 +296,44 @@ describe("failed runs on the default branch are counted without anyone rememberi
     );
   });
 
+  it("[I-261230-w2mo] 照额度线没考的不算失败；REVERSE: 同一场里别的作业也红了、或者是考场坏了，照算", async () => {
+    const kept = {
+      id: 1,
+      name: "eval/project-github-exam",
+      conclusion: "failure",
+      annotations: [
+        {
+          message:
+            "EVAL_QUOTA_KEPT_FOR_PRODUCTION 套餐的每周额度（上限 84%）用到头了，剩下的留给生产，这次不考。",
+        },
+        { message: "Process completed with exit code 1." },
+      ],
+    };
+    const broken = { ...kept, annotations: [{ message: "Process completed with exit code 1." }] };
+    const root = repository();
+    const { api } = await github([run(11), run(12), run(13)], {
+      11: [kept],
+      12: [{ ...kept, id: 2 }],
+      13: [{ ...kept, id: 3 }],
+    });
+    const refused = await check(root, api);
+    expect(refused.stderr).not.toContain("INCIDENT_RUNS_UNCLAIMED");
+    expect(refused.status).toBe(0);
+    expect(refused.stdout).toContain("INCIDENT_RUNS_EXAM_NOT_TAKEN runs=11,12,13");
+
+    const real = await github([run(11), run(12), run(13)], {
+      11: [kept],
+      12: [
+        { ...kept, id: 2 },
+        { ...broken, id: 4 },
+      ],
+      13: [{ ...broken, id: 3 }],
+    });
+    const counted = await check(repository(), real.api);
+    expect(counted.status).toBe(1);
+    expect(counted.stderr).toContain("failures=2 runs=12,13");
+  });
+
   it("still counts a run where a test really failed, and one cancelled for another reason", async () => {
     const recorded = JSON.parse(
       readFileSync("test/tooling/fixtures/capacity-runs/runs.json", "utf8"),

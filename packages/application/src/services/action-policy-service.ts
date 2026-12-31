@@ -1,6 +1,7 @@
 import type {
   ActionKind,
   ActionRiskLevel,
+  ApprovalAnswerGoesTo,
   ApprovalAskedBecause,
   ApprovalDisplay,
   ApprovalDisplayInput,
@@ -267,6 +268,7 @@ export class ActionPolicyService {
       readonly uiAvailable: boolean;
       readonly mayAsk?: boolean;
       readonly approvalExpiresAt: string;
+      readonly answerGoesTo?: ApprovalAnswerGoesTo;
       readonly display?: () => Promise<ApprovalDisplayInput>;
       readonly askedBecause?: ApprovalAskedBecause;
       readonly tellFirst?: () => boolean;
@@ -290,6 +292,7 @@ export class ActionPolicyService {
       readonly uiAvailable: boolean;
       readonly mayAsk?: boolean;
       readonly approvalExpiresAt: string;
+      readonly answerGoesTo?: ApprovalAnswerGoesTo;
       readonly display?: () => Promise<ApprovalDisplayInput>;
       readonly askedBecause?: ApprovalAskedBecause;
       readonly tellFirst?: () => boolean;
@@ -514,6 +517,7 @@ export class ActionPolicyService {
         expiresAt: options.approvalExpiresAt,
         decidedAt: null,
         grantId: null,
+        ...(options.answerGoesTo === "program" ? { answerGoesTo: "program" as const } : {}),
       });
       const stored = await this.dependencies.store.createApproval(request);
       if (stored.status !== "pending") return this.evaluateCurrent(intent, options, false);
@@ -573,6 +577,7 @@ export class ActionPolicyService {
                 input.card.fields.map(({ label, value }) => Object.freeze({ label, value })),
               ),
               confirm: input.card.confirm,
+              ...(input.card.always === undefined ? {} : { always: input.card.always }),
               decline: input.card.decline,
               ...(input.card.newLogin
                 ? {
@@ -587,6 +592,7 @@ export class ActionPolicyService {
         : {}),
       ...(input.passwordAsk ? { passwordAsk: Object.freeze({ ...input.passwordAsk }) } : {}),
       ...(input.macChrome ? { macChrome: Object.freeze({ ...input.macChrome }) } : {}),
+      ...(input.phoneCallId ? { phoneCallId: input.phoneCallId } : {}),
       ...(input.handOver
         ? {
             handOver: Object.freeze({

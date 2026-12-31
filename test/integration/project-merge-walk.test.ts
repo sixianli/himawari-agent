@@ -19,6 +19,7 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
   let github: FakeGithub;
   let gateway: ReturnType<typeof createServer>;
   let origin: string;
+  let said: Record<string, string> = {};
   let accept: (body: Uint8Array, signature: string | undefined) => Promise<boolean>;
 
   beforeEach(async () => {
@@ -56,6 +57,7 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
     Github: unknown = ProjectGithub,
   ) => {
     const verdicts: Record<string, boolean> = {};
+    said = {};
     await walkProjectMerge({
       app: github.app,
       ProjectGithub: Github,
@@ -64,8 +66,9 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
       repository: REPOSITORY,
       defaultBranch: "main",
       publicOrigin: origin,
-      verdict: (name: string, pass: boolean) => {
+      verdict: (name: string, pass: boolean, seen?: { readonly said?: string }) => {
         verdicts[name] = pass;
+        said[name] = seen?.said ?? "";
       },
       readFailedLog: async () => ({ exitCode: 0, said: log }),
       checksWithinMs: 200,
@@ -118,6 +121,20 @@ describe("[ADR-0366] 上线后在测试仓库的临时分支上把合并整条�
       { name: "himawari-probe-bad", status: "queued" },
     ];
     expect(await walk()).toHaveProperty("sees_its_checks_waiting_for_a_machine", true);
+    await nothingLeft();
+  });
+
+  it("[I-261230-l2s7] 仓库里还有别的检查没跑完，读回说得出是哪一个，不算没认出红的那个；反向：红的没认出来照样判没过", async () => {
+    github.checks = () => [
+      { name: "himawari-probe-good" },
+      { name: "himawari-probe-bad", conclusion: "failure" },
+      { name: "slow-one", status: "in_progress" },
+    ];
+    expect(await walk()).toHaveProperty("knows_which_check_failed", true);
+    expect(said["knows_which_check_failed"]).toContain("slow-one running");
+    await nothingLeft();
+    github.checks = () => [{ name: "himawari-probe-good" }, { name: "himawari-probe-bad" }];
+    expect(await walk()).toHaveProperty("knows_which_check_failed", false);
     await nothingLeft();
   });
 

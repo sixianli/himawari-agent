@@ -67,4 +67,27 @@ final class SignInTests: XCTestCase {
             app.terminate()
         }
     }
+
+    func testAClosedAccountOnlyOffersToRestoreItAndNothingOnceErasingBegan() {
+        let closed = DemoApp.launch("next-22-account-closing")
+        XCTAssertTrue(closed.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "账号会在", "彻底删完")).firstMatch.waitForExistence(timeout: 10), "the page does not say when the account is gone")
+        XCTAssertTrue(closed.buttons["用通行密钥登录，恢复账号"].firstMatch.isHittable, "a closed account cannot be restored")
+        XCTAssertFalse(closed.buttons["第一次用？输入设置码"].exists, "a closed account offers a new setup")
+        closed.terminate()
+        let erasing = DemoApp.launch("next-22-account-erasing")
+        XCTAssertTrue(erasing.staticTexts["正在彻底删除账号"].firstMatch.waitForExistence(timeout: 10), "the page does not say the account is being deleted")
+        XCTAssertEqual(erasing.buttons.count, 0, "an account being erased still offers something to tap")
+    }
+
+    func testAnErasedAccountSaysSoAndAnOrdinarySignInPageDoesNot() {
+        let message = NSPredicate(format: "label CONTAINS %@", "都删完了")
+        let erased = DemoApp.launch("next-22-account-erased")
+        XCTAssertTrue(erased.staticTexts.matching(message).firstMatch.waitForExistence(timeout: 10), "the page does not say the account is gone")
+        XCTAssertTrue(erased.buttons["第一次用？输入设置码"].firstMatch.isHittable, "there is no way to start over")
+        erased.terminate()
+        let ordinary = DemoApp.launch("11-sign-in")
+        XCTAssertTrue(ordinary.buttons["用通行密钥登录"].firstMatch.waitForExistence(timeout: 10), "the sign-in page did not open")
+        XCTAssertFalse(ordinary.staticTexts.matching(message).firstMatch.exists, "an ordinary sign-in page says the account was deleted")
+        XCTAssertFalse(ordinary.buttons["用通行密钥登录，恢复账号"].exists, "an ordinary sign-in page offers to restore an account")
+    }
 }

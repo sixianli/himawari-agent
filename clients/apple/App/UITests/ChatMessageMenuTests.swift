@@ -128,35 +128,59 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testTheWordsStayWhereTheyAreWhenSelectingStarts() throws {
-        for (scene, tapped, watched, awayFromTheSelection) in [("next-17-chat-fruits", "这周的水果：", "桃子", false), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适", true)] {
+        for (scene, tapped, watched, awayFromTheSelection) in [("next-17-chat-fruits", "这周的水果：", "桃子", false), ("next-22-chat-mixed-words", "大涌谷看火山口", "汤池是公用的。", false), ("04-chat", "帮我看下几点出门合适", "帮我看下几点出门合适", true)] {
             let app = DemoApp.launch(scene)
             let line = answerLine(endingWith: tapped, in: app)
             let whole = answerLine(endingWith: watched, in: app).frame
             let area = awayFromTheSelection ? CGRect(x: whole.midX, y: whole.minY, width: whole.width / 2, height: whole.height / 2) : whole
-            let before = try inkRows(in: area, of: app)
+            let before = try ink(in: area, of: app)
             let spot = line.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2))
             let pressed = spot.screenPoint
             spot.doubleTap()
             XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping \(tapped) did not start selecting")
             Thread.sleep(forTimeInterval: 0.6)
-            let after = try inkRows(in: area, of: app)
+            let after = try ink(in: area, of: app)
             attachScreenshot("selecting-\(scene)", app: app)
             let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
             XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting near the top of the chat did not show the edit menu")
             XCTAssertFalse(copy.frame.minY < pressed.y && pressed.y < copy.frame.maxY, "the edit menu covers the selected word in \(scene): menu \(copy.frame), word at \(pressed)")
-            XCTAssertGreaterThan(before.count, 5, "no words were found where \(watched) is")
-            XCTAssertEqual(Double(before.last ?? 0), Double(after.last ?? 0), accuracy: 1, "\(watched) moved up or down in \(scene) when selecting started: \(before) then \(after)")
+            XCTAssertGreaterThan(before.count, 200, "no words were found where \(watched) is")
+            let moved = before.symmetricDifference(after).count
+            XCTAssertLessThan(moved, before.count / 100, "\(moved) of the \(before.count) dark pixels of \(watched) changed in \(scene) when selecting started, so its characters moved")
             app.terminate()
         }
     }
 
-    private func inkRows(in area: CGRect, of app: XCUIApplication) throws -> [Int] {
+    func testLinesWithDivisionSignsAndMixedQuotesDoNotBreakElsewhereWhenSelectingStarts() throws {
+        for textSize in ["UICTContentSizeCategoryM", nil, "UICTContentSizeCategoryXL"] {
+            let size = textSize ?? "default"
+            let app = DemoApp.launch("next-31-chat-mixed-quotes", appearance: "light", textSize: textSize)
+            let tapped = answerLine(endingWith: "手冲咖啡的换算。", in: app)
+            let watched = ["要重新试。", "会发涩。", "不再鼓泡。"].map { answerLine(endingWith: $0, in: app).frame }
+            let before = try watched.map { try ink(in: $0, of: app) }
+            attachScreenshot("mixed-quotes-reading-\(size)", app: app)
+            tapped.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).doubleTap()
+            XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping did not start selecting at \(size)")
+            Thread.sleep(forTimeInterval: 0.6)
+            let menu = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 5), "selecting did not show the edit menu at \(size)")
+            attachScreenshot("mixed-quotes-selecting-\(size)", app: app)
+            var compared = 0
+            for (area, drawn) in zip(watched, before) where menu.frame.insetBy(dx: 0, dy: -24).intersects(area) == false {
+                let moved = try drawn.symmetricDifference(ink(in: area, of: app)).count
+                XCTAssertGreaterThan(drawn.count, 2000, "no words were found at \(area)")
+                XCTAssertLessThan(moved, drawn.count / 100, "\(moved) of \(drawn.count) dark pixels at \(area) changed at \(size) when selecting started, so the lines broke elsewhere")
+                compared += 1
+            }
+            XCTAssertGreaterThanOrEqual(compared, 2, "the edit menu covers most of the paragraphs at \(size), so this checks too little")
+            app.terminate()
+        }
+    }
+
+    private func ink(in area: CGRect, of app: XCUIApplication) throws -> Set<Int> {
         let window = app.windows.firstMatch
         let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
-        let onePoint: CGFloat = 1
-        return (0..<Int(area.height)).filter { row in
-            PixelSample.count(in: CGRect(x: area.minX, y: area.minY + CGFloat(row), width: area.width, height: onePoint), of: image, in: window.frame) { $0.red < 90 && $0.green < 90 && $0.blue < 90 } > 0
-        }
+        return PixelSample.dark(in: area, of: image, in: window.frame)
     }
 
     func testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph() {
@@ -186,6 +210,35 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(paragraph.label.contains("这周的水果"), "tapping three times did not select the whole paragraph: \(paragraph.label)")
         XCTAssertFalse(paragraph.label.contains("苹果"), "tapping three times selected more than one paragraph: \(paragraph.label)")
         fruits.terminate()
+    }
+
+    func testDoubleTappingAWordBehindEmojiInYourOwnMessageSelectsThatWord() {
+        let app = DemoApp.launch("next-17-chat-live-slow")
+        let field = app.descendants(matching: .any)["chat.input"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the chat has no input")
+        field.tap()
+        field.typeText("🍑🍑👨‍👩‍👧 明天下午看樱花")
+        let send = app.buttons["chat.send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        send.tap()
+        let own = answerLine(endingWith: "明天下午看樱花", in: app)
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.keyboards.firstMatch.exists }, "tapping a message did not put the keyboard away")
+        var place = own.frame
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            defer { place = own.frame }
+            return own.frame == place
+        }, "your own message kept moving after the keyboard went away")
+        own.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -32, dy: 0)).doubleTap()
+        XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping your own message did not start selecting")
+        attachScreenshot("word-behind-emoji", app: app)
+        ask(in: app)
+        let word = replyBar(in: app, to: "chat.reply.toOwner")
+        XCTAssertTrue(word.waitForExistence(timeout: 5), "asking about a word of your own message did not show it above the input")
+        XCTAssertTrue(word.label.contains("樱花"), "the word under the finger is not the one selected: \(word.label)")
+        XCTAssertFalse(word.label.contains("明天"), "more than the word under the finger was selected: \(word.label)")
+        app.terminate()
     }
 
     func testPullingAMessageToTheRightRepliesToItOnlyOnceItIsPulledFarEnough() {
@@ -228,7 +281,7 @@ final class ChatMessageMenuTests: XCTestCase {
         let below = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第6步")).firstMatch
         XCTAssertTrue(below.waitForExistence(timeout: 20), "the answer did not get to its sixth line")
         let middle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第4步")).firstMatch
-        XCTAssertTrue(middle.isHittable, "the fourth line is not on screen: \(middle.frame)")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { middle.isHittable }, "the fourth line is not on screen: \(middle.frame)")
         let inPlace = app.textViews["chat.selectInPlace"].firstMatch
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is already down, so this does not check a double tap with the keyboard up")
         middle.doubleTap()
@@ -643,6 +696,28 @@ enum PixelSample {
         func close(to other: RGB) -> Bool {
             abs(red - other.red) <= 2 && abs(green - other.green) <= 2 && abs(blue - other.blue) <= 2
         }
+    }
+
+    static func dark(in area: CGRect, of image: CGImage, in frame: CGRect) -> Set<Int> {
+        let scale = CGFloat(image.width) / frame.width
+        let place = CGRect(x: (area.minX - frame.minX) * scale, y: (area.minY - frame.minY) * scale, width: area.width * scale, height: area.height * scale).integral
+        guard let part = image.cropping(to: place) else { return [] }
+        var pixels = [UInt8](repeating: 0, count: part.width * part.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: part.width,
+                height: part.height,
+                bitsPerComponent: 8,
+                bytesPerRow: part.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            return true
+        }
+        guard drawn else { return [] }
+        return Set((0..<part.width * part.height).filter { pixels[$0 * 4] < 90 && pixels[$0 * 4 + 1] < 90 && pixels[$0 * 4 + 2] < 90 })
     }
 
     static func color(of image: CGImage, in frame: CGRect, at point: CGPoint) -> RGB {

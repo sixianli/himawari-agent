@@ -3,6 +3,7 @@ import { isDataClassification, storedClassification } from "@himawari-agent/doma
 import {
   BACKGROUND_JOB_FAILED,
   BACKGROUND_JOB_RESULT,
+  BACKGROUND_JOB_STEP_RESULT,
   BACKGROUND_JOB_WAITING,
   BACKGROUND_JOB_WITHOUT_QUESTION,
   BACKGROUND_JOB_WORKING,
@@ -17,10 +18,12 @@ import {
   isLateMark,
   isProductContextRunState,
   isProductContextSetAsides,
+  type ProductContextBlock,
   type ProductContextEnvelopeV1,
   type ProductContextQuestion,
   type ProductContextRunState,
   type ProductContextSetAside,
+  type StepLeftOpen,
 } from "../ports/context-projection.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
@@ -56,10 +59,16 @@ import {
   quotedWords,
   readQuotableMessage,
 } from "./owner-message-tags.js";
+import type { RecallOnItsWay } from "./recall-on-its-way.js";
 import type { RunEnding } from "./run-ending-words.js";
 import { ownerMessageIdsIn } from "./run-execution-input-service.js";
-import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
+import {
+  isConversationHead,
+  isRuntimeHistoryReference,
+  RuntimeHistoryService,
+} from "./runtime-history-service.js";
 import { splitSoul } from "./soul-section.js";
+import { resultsOf, stepsWithoutResult } from "./steps-without-result.js";
 
 const CURRENT_TASK_POLICY = CHAT_TASK_BOUNDARY.text;
 
@@ -97,7 +106,11 @@ export interface ContextProjectionServiceDependencies {
   readonly ids: IdGeneratorPort;
   readonly history?: RuntimeHistoryService;
   readonly skills?: NamedSkillPort;
+  readonly recallOnItsWay?: RecallOnItsWay;
 }
+
+const GAVE_UP: ReadonlySet<ProductContextRunState["status"]> = new Set(["cancelled", "failed"]);
+const STEP_RESULT_LIMIT = 8_000;
 
 export class ContextProjectionService implements RuntimeProjectionPort {
   readonly #dependencies: ContextProjectionServiceDependencies;
@@ -116,6 +129,9 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const attachmentClassifications: DataClassification[] = [];
     const attachments = { count: 0 };
     const images: AttachmentImage[] = [];
+    const recall = this.#dependencies.recallOnItsWay?.of(input.runId);
+    const recalled = recall?.blocks.then((blocks) => this.readBlocks(input, blocks));
+    recalled?.catch(() => undefined);
     const [history, prompt, policyTexts, { rest, soul }, given, waiting] = await Promise.all([
       this.readHistory(
         input,
@@ -147,7 +163,13 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
       .filter((text) => text.length > 0)
       .join("\n\n");
-    const contextBlocks = [...history.systemBlocks, ...given, ...waiting];
+    const recallArrived = recall?.arrived === true && input.askedAhead !== true;
+    const contextBlocks = [
+      ...history.systemBlocks,
+      ...given,
+      ...((recallArrived && (await recalled)) || []),
+      ...waiting,
+    ];
     const answerLocale = envelope.systemPolicyRefs.find(({ kind }) => kind === "answer-locale");
     const contentClassification = highestClassification(input.dataClassification, [
       ...(chosen.from ? [chosen.from.reference.dataClassification] : []),
@@ -171,6 +193,9 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       ...(chosen.from?.runState.status === "cancelled"
         ? { interruptedRunId: chosen.from.runState.runId }
         : {}),
+      ...(chosen.from && !GAVE_UP.has(chosen.from.runState.status)
+        ? { stepsGoOnAside: true as const }
+        : {}),
       ...(chosen.recovery ? { historyRecovery: chosen.recovery } : {}),
       history: Object.freeze(history.messages),
       prompt: Object.freeze({
@@ -181,6 +206,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         ...(envelope.prompt.sourceType === "external_event" ? { from: "outside" as const } : {}),
       }),
       contextBlocks: contextBlocks,
+      ...(recalled && !recallArrived ? { recallOnItsWay: recalled } : {}),
     });
   }
 
@@ -440,6 +466,15 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       );
     }
     const byId = new Map(messages.map((message) => [message.id, message]));
+    const covered = new Set(coveredRunIds);
+    const lastCoveredAsk = Math.max(
+      0,
+      ...messages
+        .filter(({ role, runId }) => role !== "agent" && runId !== null && covered.has(runId))
+        .map(({ sequence }) => sequence),
+    );
+    const alreadyCarried = ({ runId, sequence }: (typeof messages)[number]) =>
+      runId === null ? sequence < lastCoveredAsk : covered.has(runId);
     const projected: RuntimeProjectionMessage[] = [];
     const systemBlocks: RuntimeProjectionContextBlock[] = [];
     let previousSequence = 0;
@@ -471,7 +506,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         );
       }
       previousSequence = message.sequence;
-      if (!item.late && message.runId && coveredRunIds.includes(message.runId)) continue;
+      if (!item.late && alreadyCarried(message)) continue;
       const stored = await this.readText(
         input,
         item.contentRef,
@@ -498,7 +533,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
               type: "text",
               text: renderPrompt(BACKGROUND_JOB_RESULT, {
                 question: await this.askedBefore(input, item.late.question),
-                result: content,
+                result: `${content}${await this.stepResult(item.late.step)}`,
               }),
             },
           ]),
@@ -534,6 +569,27 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return { messages: projected, systemBlocks };
   }
 
+  private async stepResult(step: StepLeftOpen | undefined): Promise<string> {
+    if (!step || !isConversationHead(step.leftAt) || !isConversationHead(step.doneAt)) return "";
+    const ceiling = modelVisibleCeiling();
+    if (
+      [step.leftAt, step.doneAt].some(
+        ({ dataClassification }) =>
+          classificationRank(dataClassification) > classificationRank(ceiling),
+      )
+    )
+      return "";
+    const [left, done] = await Promise.all([
+      this.#history.load(step.leftAt, ceiling),
+      this.#history.load(step.doneAt, ceiling),
+    ]);
+    const found = resultsOf(stepsWithoutResult(left.messages), done.messages).join("\n");
+    if (found === "") return "";
+    return renderPrompt(BACKGROUND_JOB_STEP_RESULT, {
+      result: JSON.stringify(found.slice(0, STEP_RESULT_LIMIT)),
+    });
+  }
+
   private async readContextBlocks(
     input: RuntimeProjectionRequest,
     envelope: ProductContextEnvelopeV1,
@@ -549,8 +605,15 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       }
       refs.add(ref);
     }
+    return this.readBlocks(input, envelope.contextBlocks);
+  }
+
+  private async readBlocks(
+    input: RuntimeProjectionRequest,
+    blocks: readonly ProductContextBlock[],
+  ): Promise<readonly RuntimeProjectionContextBlock[]> {
     return Promise.all(
-      envelope.contextBlocks.map(async (block) => ({
+      blocks.map(async (block) => ({
         authority: "non-authoritative" as const,
         kind: block.kind,
         ref: block.ref,

@@ -581,9 +581,3 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
     });
   }
 }
-
-export function createModelInvocationAdmissionService(
-  dependencies: ModelInvocationAdmissionServiceDependencies,
-): ModelInvocationAdmissionService {
-  return new ModelInvocationAdmissionService(dependencies);
-}

@@ -10,13 +10,15 @@ import SwiftUI
 enum DemoVoiceMoment {
     case entry
     case connecting
-    case phoneOnly
+    case thinking
+    case toldToLeave
     case cut
     case someoneElse
     case working
     case asking
     case reconnecting
-    case usedUp
+    case longCall
+    case camera
 }
 
 struct DemoVoiceChat: View {
@@ -31,7 +33,7 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .phoneOnly, .cut, .someoneElse, .reconnecting, .usedUp: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())
@@ -40,6 +42,7 @@ struct DemoVoiceChat: View {
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatCall, call)
+            .environment(\.chatSightPicture) { _ in AnyView(DemoSight()) }
             .environment(\.chatAttachLimits, .demo)
             .environment(\.chatStopRun, { _, _ in })
             .environment(\.chatAwaitingOwner, moment == .asking ? 1 : 0)
@@ -80,6 +83,15 @@ struct DemoVoiceLockScreen: View {
 }
 
 private final class DemoCallStage: Sendable {
+    private static let longCall: [(asked: String, answered: String?)] = [
+        ("周日早上去箱根，几点走比较好", "八点二十从新宿坐特急，九点四十五到箱根汤本，人还不多。"),
+        ("再早一点呢", "再早是七点，八点半左右到，不过缆车九点才开，到了要等。"),
+        ("那就八点二十吧", "好，那就八点二十这班。要我看看还有没有座吗？"),
+        ("要", "我去查一下，查到告诉你。"),
+        ("对了 山上冷不冷", "周日大涌谷大约两度，风大，穿厚一点，带副手套。"),
+        ("嗯 那家温泉几点能泡", "你收藏的那家十点开门，不过夜的客人下午三点以前都能泡。"),
+        ("行", nil),
+    ]
     private let moment: DemoVoiceMoment
     private let gear = DemoCallGear()
     private let dials = DemoDials()
@@ -90,8 +102,8 @@ private final class DemoCallStage: Sendable {
     func conversation() -> VoiceConversation {
         VoiceConversation(
             connect: { [self] _, _ in try await dial() },
-            usage: { VoiceUsage(spokenSeconds: 23_040, leftSeconds: 0, usedMicros: 30_000_000, creditMicros: 30_000_000, usedUp: true, resetsAt: "") },
-            gear: { [gear] in gear }
+            gear: { [gear] in gear },
+            sight: CallSight(server: DemoEyes(), camera: { DemoCamera() }, takeFirstTime: { false })
         )
     }
 
@@ -101,8 +113,6 @@ private final class DemoCallStage: Sendable {
         switch moment {
         case .connecting:
             channel.say(.state(live: false))
-        case .usedUp:
-            channel.say(.ended(.credit))
         case .reconnecting:
             guard number == 1 else { throw URLError(.notConnectedToInternet) }
             channel.say(.state(live: true))
@@ -111,13 +121,21 @@ private final class DemoCallStage: Sendable {
                 channel.close()
             }
         case .entry:
-            Task {
-                channel.say(.state(live: true, voice: .phone(why: nil)))
-                try? await Task.sleep(for: .seconds(4))
-                channel.say(.state(live: true))
+            channel.say(.state(live: true))
+        case .thinking:
+            channel.say(.state(live: true))
+            Task { [self] in
+                await heard("周日呢，要不要带伞")
+                channel.say(.state(live: true, now: .thinking))
             }
-        case .phoneOnly:
-            channel.say(.state(live: true, voice: .phone(why: .unreachable)))
+        case .toldToLeave:
+            channel.say(.state(live: true))
+            Task { [self] in
+                await heard("没事了，你退下吧")
+                channel.say(.state(live: true, now: .thinking))
+                try? await Task.sleep(for: .seconds(3))
+                channel.say(.ended(.owner))
+            }
         case .cut:
             channel.say(.state(live: true))
             Task { [self] in
@@ -137,8 +155,26 @@ private final class DemoCallStage: Sendable {
                 try? await Task.sleep(for: .milliseconds(300))
                 gear.heardSomeoneElse("改成周日吧", lasting: 2_000)
             }
-        case .working, .asking:
+        case .longCall:
             channel.say(.state(live: true))
+            Task { [self] in
+                for (reply, turn) in Self.longCall.enumerated() {
+                    await heard(turn.asked)
+                    guard let answered = turn.answered else { continue }
+                    channel.say(.speaking(reply: reply + 1, readsMessageId: nil))
+                    channel.say(.saying(reply: reply + 1, text: answered))
+                    channel.say(.said(reply: reply + 1))
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                channel.say(.state(live: true, now: .working("在查周日早上的特急还有没有座")))
+            }
+        case .camera:
+            channel.say(.state(live: true, sees: true))
+            Task { [self] in await heard("我家水龙头漏水，你帮我看看") }
+        case .working:
+            channel.say(.state(live: true, now: .working("写大阪两天的行程")))
+        case .asking:
+            channel.say(.state(live: true, now: .asking))
         }
         return channel
     }
@@ -148,6 +184,41 @@ private final class DemoCallStage: Sendable {
         gear.heard(words, lasting: 2_000)
         try? await Task.sleep(for: .milliseconds(200))
     }
+}
+
+private struct DemoSight: View {
+    var body: some View {
+        LinearGradient(colors: [.brown, .gray, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+private struct DemoEyes: LivePictureServer {
+    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] { [] }
+    func show(_ jpeg: Data, label: LivePictureLabel) async throws {}
+}
+
+private final class DemoCamera: CallCamera, @unchecked Sendable {
+    let pictures: AsyncStream<LivePicture>
+    let hasLight = true
+    private let lens: AsyncStream<LivePicture>.Continuation
+
+    init() { (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self) }
+
+    func mayLook() async -> Bool { true }
+    func open() async throws { lens.yield(DemoPicture()) }
+    func light(_ on: Bool) {}
+    func close() { lens.finish() }
+}
+
+private struct DemoPicture: LivePicture {
+    let takenAt = Date()
+    let width = 1080
+    let height = 966
+    let scale = 1.0
+    let up = PictureSide.up
+    let glimpse = PictureGlimpse(shades: [UInt8](repeating: 120, count: PictureGlimpse.side * PictureGlimpse.side))!
+    func readWords() async throws -> [PictureLine] { [] }
+    func jpeg(covering areas: [PictureArea]) throws -> Data { Data() }
 }
 
 private actor DemoDials {
@@ -198,6 +269,7 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, 
     func settle(throughMs: Int) {}
     func mute(_ muted: Bool) {}
     func levels() -> [Double] { [0.3, 0.55, 0.8, 0.45, 1] }
+    func ring(_ sound: Data) async {}
     func close() async {}
     func finishWords() async {}
 
@@ -211,12 +283,12 @@ private final class DemoCallGear: VoiceCallGear, VoiceCallSpeaker, VoiceSpeech, 
 }
 
 private final class DemoCallChannel: VoiceCallChannel, @unchecked Sendable {
-    private let arrivals: AsyncStream<VoiceCallArrival>
-    private let server: AsyncStream<VoiceCallArrival>.Continuation
+    private let arrivals: AsyncStream<VoiceCallNews>
+    private let server: AsyncStream<VoiceCallNews>.Continuation
 
-    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallArrival.self) }
+    init() { (arrivals, server) = AsyncStream.makeStream(of: VoiceCallNews.self) }
 
-    func say(_ news: VoiceCallNews) { server.yield(.news(news)) }
+    func say(_ news: VoiceCallNews) { server.yield(news) }
 
     func send(_ frame: VoiceCallFrame) async throws {
         if frame == .end { say(.ended(.owner)) }
@@ -224,7 +296,7 @@ private final class DemoCallChannel: VoiceCallChannel, @unchecked Sendable {
 
     func send(sound: Data) async throws {}
 
-    func receive() async throws -> VoiceCallArrival? {
+    func receive() async throws -> VoiceCallNews? {
         for await arrival in arrivals { return arrival }
         return nil
     }

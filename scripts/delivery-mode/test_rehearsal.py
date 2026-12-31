@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -119,6 +120,18 @@ class ExpectTest(unittest.TestCase):
                 if reference.get('purpose') == 'apple-push':
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
+
+    def test_I261228_9cto_the_seed_is_made_from_only_what_the_rehearsal_unpacks_of_the_old_release(self):
+        unpacked = re.search(r'archive "\$old" (.+?) \|', (REHEARSAL / 'rehearse.sh').read_text()).group(1).split()
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / 'old'
+            for part in unpacked:
+                shutil.copytree(REPO / part, old / part, ignore=shutil.ignore_patterns('node_modules', 'dist', '__pycache__'))
+            delivery = old / 'scripts/delivery-mode'
+            seed = Path(directory) / 'seed'
+            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(delivery / 'packet-template/maintenance/production-shape-config-template.json'), str(delivery / 'instances/andy-production.json'), str(seed), str(delivery / 'make-packet.py')], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            self.assertIn('recallPick', json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['judgments'])
 
     def test_the_seed_leaves_out_the_fields_earlier_deploys_already_removed_from_production(self):
         with tempfile.TemporaryDirectory() as directory:

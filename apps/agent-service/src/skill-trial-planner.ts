@@ -53,6 +53,7 @@ export interface SkillTrialPlannerOptions extends TrialAnswersOptions {
 }
 
 const VERSION = "1";
+export const skillPlanningKey = (trialId: string) => `${trialId}:planning`;
 const squeezed = (text: string) => text.replace(/\s+/gu, " ").trim();
 
 const descriptor: RuntimeToolDescriptor = {
@@ -106,7 +107,7 @@ export class SkillTrialPlanner {
     if (!asked) {
       await input.withinBudget();
       await this.#options.trials.start({
-        key: `${input.trialId}:planning`,
+        key: skillPlanningKey(input.trialId),
         kind: SKILL_PLANNING_KIND,
         subject: { ref: input.trialId, version: VERSION },
         title: input.title,

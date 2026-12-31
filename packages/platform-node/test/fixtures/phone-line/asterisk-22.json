@@ -370,5 +370,113 @@
       "channel_id": "{app}-sound",
       "correlation_id": "1"
     }
+  ],
+  "incoming": [
+    {
+      "type": "StasisStart",
+      "application": "{app}",
+      "channel": {
+        "id": "{caller}",
+        "name": "PJSIP/line-0000001b",
+        "state": "Ring",
+        "caller": {
+          "name": "",
+          "number": "0335411151"
+        }
+      }
+    },
+    {
+      "type": "ChannelStateChange",
+      "application": "{app}",
+      "channel": {
+        "id": "himawari-{caller}-sound",
+        "name": "WebSocket/INCOMING/0x7f99ac014590",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": ""
+        }
+      }
+    },
+    {
+      "type": "StasisStart",
+      "application": "{app}",
+      "channel": {
+        "id": "himawari-{caller}-sound",
+        "name": "WebSocket/INCOMING/0x7f99ac014590",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": ""
+        }
+      }
+    },
+    {
+      "type": "ChannelStateChange",
+      "application": "{app}",
+      "channel": {
+        "id": "{caller}",
+        "name": "PJSIP/line-0000001b",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": "0335411151"
+        }
+      }
+    },
+    {
+      "type": "ChannelTalkingStarted",
+      "application": "{app}",
+      "channel": {
+        "id": "{caller}",
+        "name": "PJSIP/line-0000001b",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": "0335411151"
+        }
+      }
+    },
+    {
+      "type": "ChannelTalkingFinished",
+      "application": "{app}",
+      "duration": 499,
+      "channel": {
+        "id": "{caller}",
+        "name": "PJSIP/line-0000001b",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": "0335411151"
+        }
+      }
+    },
+    {
+      "type": "ChannelHangupRequest",
+      "application": "{app}",
+      "cause": 16,
+      "channel": {
+        "id": "{caller}",
+        "name": "PJSIP/line-0000001b",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": "0335411151"
+        }
+      }
+    },
+    {
+      "type": "StasisEnd",
+      "application": "{app}",
+      "channel": {
+        "id": "{caller}",
+        "name": "PJSIP/line-0000001b",
+        "state": "Up",
+        "caller": {
+          "name": "",
+          "number": "0335411151"
+        }
+      }
+    }
   ]
 }

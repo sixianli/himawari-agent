@@ -601,6 +601,14 @@ describe("[PROMPT-TOOL-NAMES] identity prompts name only tools that every such r
 describe("[PROMPT-WORDING] [ADR-0390] a reply that has to look something up starts with one sentence", () => {
   const preamble = "就在第一次调工具的那次回复里，先用一句短话告诉用户你去做什么";
 
+  it("[ADR-0429] asks for every read-only step that needs no other result to go out together, not only web searches", () => {
+    const [line = ""] = HIMAWARI_IDENTITY.split("\n").filter((text) => text.includes("只看不改"));
+    for (const step of ["上网查", "读文件", "读邮件", "看日程", "找以前的对话"])
+      expect(line).toContain(step);
+    expect(line).toContain("不靠对方结果");
+    expect(line).toContain("同一次回复里一起发出");
+  });
+
   it("asks the main thread to say what it is about to do before its first tool call", () => {
     expect(HIMAWARI_IDENTITY).toContain(preamble);
   });

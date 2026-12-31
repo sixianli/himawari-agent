@@ -98,9 +98,9 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 15) { first.exists && first.isHittable }, "the long chat did not scroll back to its first message")
         Thread.sleep(forTimeInterval: 1)
         let window = app.windows.firstMatch
-        var mostInk = 0.0
+        var mostInk = [0.0, 0.0]
         var mostInkUnderStatusBar = 0.0
-        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk <= 0.01 || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk.contains(where: { $0 <= 0.01 }) || mostInkUnderStatusBar <= 0.002 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -110,13 +110,44 @@ final class ChatComposerTests: XCTestCase {
             let lowerHalf = mark.midY...mark.maxY
             let clear = mark.width / 2
             let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
-            mostInk = max(mostInk, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: sides))
+            mostInk = zip(mostInk, sides).map { max($0, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: [$1])) }
             let underStatusBar = (frame.minY + (mark.minY - frame.minY) * 0.8)...mark.minY
             mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
-        XCTAssertGreaterThan(mostInk, 0.01, "message text scrolled to the top is hidden beside the Himawari mark, as if an opaque bar covered the top: \(mostInk) ink at eight resting places")
+        for (side, ink) in zip(["left", "right"], mostInk) {
+            XCTAssertGreaterThan(ink, 0.01, "message text scrolled to the top is hidden on the \(side) of the Himawari mark, as if an opaque bar covered the top: \(ink) ink at eight resting places")
+        }
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
+    }
+
+    func testNothingStandsAtTheTopButHimawariWhileWorkGoesOn() {
+        let app = DemoApp.launch("next-8-background-reading-back", appearance: "light")
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "the chat does not show Himawari")
+        XCTAssertTrue(app.buttons["chat.tasks"].firstMatch.exists, "the chat has no tasks button")
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        Thread.sleep(forTimeInterval: 3)
+        var besideHimawari = 0.0
+        var underHimawari = 0.0
+        for distance in [170.0, 110.0, 65.0, 95.0, 45.0] {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
+            Thread.sleep(forTimeInterval: 1.5)
+            guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
+            let frame = window.frame
+            let mark = puck.frame
+            let ink = { (rows: ClosedRange<CGFloat>, columns: ClosedRange<CGFloat>) in InkSample.share(of: image, in: frame, rows: rows, columns: [columns]) }
+            let left = frame.minX + 12
+            besideHimawari = max(besideHimawari, ink(mark.midY...mark.maxY, left...(mark.minX - mark.width / 2)))
+            underHimawari = max(underHimawari, ink((mark.maxY + 14)...(mark.maxY + 40), left...(frame.maxX - 12)))
+            for button in app.buttons.allElementsBoundByIndex where button.isHittable && button.identifier != puck.identifier {
+                XCTAssertFalse(button.frame.maxY < mark.maxY, "\(button.identifier) \(button.label) stands at the top beside Himawari")
+            }
+        }
+        attachScreenshot("chat-top-with-background-work", app: app)
+        XCTAssertGreaterThan(besideHimawari, 0.01, "the words beside Himawari are hidden while something is going on in the background")
+        XCTAssertGreaterThan(underHimawari, 0.01, "the words right under Himawari are hidden")
     }
 
     func testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack() {
@@ -292,6 +323,9 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-11-preparing",
             "16-chat-states-12-thinking",
             "16-chat-states-13-thinking-about",
+            "16-chat-states-14-opening",
+            "16-chat-states-15-asking-again",
+            "16-chat-states-16-stalled",
             "next-16-chat-held",
             "next-2-chat-table",
             "next-5-chat-rich",
@@ -367,10 +401,10 @@ final class ChatComposerTests: XCTestCase {
 
     func testARoundThatWentWrongSaysSoAndOffersRetryWhileAnAnsweredOneDoesNot() {
         let retry = SourceText.zh("HimawariChat", "process.retry")
-        let thinking = SourceText.zh("HimawariChat", "process.thinking")
+        let answering = SourceText.zh("HimawariChat", "process.working")
         let unconfirmed = DemoApp.launch("16-chat-states-9-result-unconfirmed")
         XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.unconfirmedWithSteps"), in: unconfirmed).waitForExistence(timeout: 10), "a round whose result is unconfirmed does not say something went wrong")
-        XCTAssertFalse(labelled(thinking, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(thinking)")
+        XCTAssertFalse(labelled(answering, in: unconfirmed).exists, "a round whose result is unconfirmed still says \(answering)")
         XCTAssertTrue(unconfirmed.buttons[retry].exists, "a round whose result is unconfirmed offers no \(retry)")
         unconfirmed.terminate()
         let failed = DemoApp.launch("16-chat-states-10-failed")
@@ -382,29 +416,55 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(answered.buttons[retry].exists, "an answered round offers \(retry)")
     }
 
-    func testTheRowSaysThinkingOnlyWhileTheModelIsThinking() {
-        let thinking = SourceText.zh("HimawariChat", "process.thinking")
-        let preparing = SourceText.zh("HimawariChat", "process.preparing")
-        let ready = DemoApp.launch("16-chat-states-11-preparing")
-        XCTAssertTrue(labelled(preparing, in: ready).waitForExistence(timeout: 10), "a round that has not started thinking does not say \(preparing)")
-        XCTAssertFalse(labelled(thinking, in: ready).exists, "a round that has not started thinking says \(thinking)")
-        attachScreenshot("16-chat-states-11-preparing", app: ready)
-        ready.terminate()
-        let thought = DemoApp.launch("16-chat-states-12-thinking")
-        XCTAssertTrue(labelled(thinking, in: thought).waitForExistence(timeout: 10), "a round whose model is thinking does not say \(thinking)")
-        XCTAssertFalse(labelled(preparing, in: thought).exists, "a round whose model is thinking still says \(preparing)")
-        attachScreenshot("16-chat-states-12-thinking", app: thought)
+    func testNothingToSayIsThreeDotsWithoutAWordAndVoiceOverHearsThatItIsAnswering() {
+        let answering = SourceText.zh("HimawariChat", "process.working")
+        for scene in ["16-chat-states-11-preparing", "16-chat-states-12-thinking"] {
+            let app = DemoApp.launch(scene)
+            let row = processRow(in: app)
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "\(scene) shows no row")
+            XCTAssertEqual(row.label, answering, "\(scene) says something though nothing real has happened")
+            for word in ["在准备", "在想", "在写回答"] {
+                XCTAssertFalse(labelled(word, in: app).exists, "\(scene) still says \(word)")
+            }
+            XCTAssertTrue(DemoApp.isFingerSized(row.frame.height), "\(scene) is too short to tap")
+            attachScreenshot(scene, app: app)
+            app.terminate()
+        }
     }
 
-    func testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnownAndPlainThinkingUntilThen() {
-        let about = "在比较周五下午几班去大阪的新干线"
-        let known = DemoApp.launch("16-chat-states-13-thinking-about")
-        XCTAssertTrue(labelled(about, in: known).waitForExistence(timeout: 10), "the row does not say what is being thought about")
-        attachScreenshot("16-chat-states-13-thinking-about", app: known)
-        known.terminate()
-        let unknown = DemoApp.launch("16-chat-states-12-thinking")
-        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.thinking"), in: unknown).waitForExistence(timeout: 10), "the row does not say it is thinking")
-        XCTAssertFalse(labelled(about, in: unknown).exists, "the row names a thought nobody told it")
+    func testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnown() {
+        let app = DemoApp.launch("16-chat-states-13-thinking-about")
+        XCTAssertTrue(labelled("在比较周五下午几班去大阪的新干线", in: app).waitForExistence(timeout: 10), "the row does not say what is being thought about")
+        attachScreenshot("16-chat-states-13-thinking-about", app: app)
+    }
+
+    func testTheOpeningAndTheLastStepStayOnTheRowAndTheOpeningIsInNoBubble() {
+        let opening = DemoApp.launch("16-chat-states-14-opening")
+        let words = "我先搜一下周五早上的新干线，再给你排时间。"
+        let row = processRow(in: opening)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the opening shows no row")
+        XCTAssertTrue(row.label.contains(words), "the row does not say the opening: \(row.label)")
+        XCTAssertEqual(opening.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).allElementsBoundByIndex.filter { $0.frame.minY > row.frame.maxY || $0.frame.maxY < row.frame.minY }.count, 0, "the opening is also in a bubble")
+        attachScreenshot("16-chat-states-14-opening", app: opening)
+        opening.terminate()
+        let asked = DemoApp.launch("16-chat-states-15-asking-again")
+        let kept = processRow(in: asked)
+        XCTAssertTrue(kept.waitForExistence(timeout: 10), "the row went away while the model was asked again")
+        XCTAssertEqual(kept.label, "查周五早上的新干线", "the row does not keep the last step as it was")
+        attachScreenshot("16-chat-states-15-asking-again", app: asked)
+    }
+
+    func testAModelThatDoesNotRespondIsSaidAndForHowLong() {
+        let app = DemoApp.launch("16-chat-states-16-stalled")
+        let row = processRow(in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the stuck round shows no row")
+        XCTAssertTrue(row.label.contains("模型一直没回应，换了一条路再问"), "the row does not say what is stuck: \(row.label)")
+        XCTAssertTrue(row.label.contains("0:14"), "the row does not say for how long: \(row.label)")
+        attachScreenshot("16-chat-states-16-stalled", app: app)
+    }
+
+    private func processRow(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
     }
 
     func testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar() {
@@ -474,22 +534,32 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("where to add credit", app: app)
     }
 
-    func testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot() {
+    func testAChangedFileShowsItsChangesOnceOpenedAndTheChatKeepsOnlyTheCard() {
         let app = DemoApp.launch("next-18-chat-file-changes")
-        let link = app.buttons["chat.file.changes.garden-3"]
-        XCTAssertTrue(link.waitForExistence(timeout: 10), "a file on its third version offers no way to see what changed")
-        XCTAssertTrue(app.waitFor(5) { link.label.contains("加了 3 行，删了 2 行") }, "the changes row does not count this round's lines: \(link.label)")
-        XCTAssertTrue(app.buttons["chat.file.rules-1"].exists, "the first-version file has no card")
-        XCTAssertFalse(app.buttons["chat.file.changes.rules-1"].exists, "a file on its first version offers changes it does not have")
+        let card = app.buttons["chat.file.garden-3"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the changed file has no card")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariDesign", "fileViewer.changes"))).firstMatch.exists, "the chat still carries a row of changes")
         XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.fileNote.")).count, 0, "a round that said what it changed also got a system note")
-        attachScreenshot("chat file changes row", app: app)
-        link.tap()
+        attachScreenshot("a changed file in the chat", app: app)
+        let more = app.buttons[SourceText.zh("HimawariDesign", "fileViewer.more")].firstMatch
+        let changes = app.buttons["fileViewer.changes"].firstMatch
+        XCTAssertTrue(DemoApp.tap(card, until: more), "tapping the card did not open the file")
+        XCTAssertTrue(DemoApp.tap(more, until: changes), "the opened file offers no way to see what changed")
+        attachScreenshot("the menu of a changed file", app: app)
+        changes.tap()
         let counts = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch
-        XCTAssertTrue(counts.waitForExistence(timeout: 10), "tapping the row did not open this round's changes")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the changes opened from chat miss the added title line")
-        attachScreenshot("chat file changes page", app: app)
-        app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
-        XCTAssertTrue(app.waitFor(5) { !counts.exists }, "closing the changes did not return to the chat")
+        XCTAssertTrue(counts.waitForExistence(timeout: 10), "the menu did not open this round's changes")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the changes miss the added title line")
+        attachScreenshot("what changed in the file", app: app)
+        app.terminate()
+        let fresh = DemoApp.launch("next-18-chat-file-changes")
+        let first = fresh.buttons["chat.file.rules-1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "the first-version file has no card")
+        let menu = fresh.buttons[SourceText.zh("HimawariDesign", "fileViewer.more")].firstMatch
+        let copyAll = fresh.buttons[SourceText.zh("HimawariDesign", "fileViewer.copyAll")].firstMatch
+        XCTAssertTrue(DemoApp.tap(first, until: menu), "tapping the first-version card did not open the file")
+        XCTAssertTrue(DemoApp.tap(menu, until: copyAll), "the menu of the file did not open")
+        XCTAssertFalse(fresh.buttons["fileViewer.changes"].exists, "a file on its first version offers changes it does not have")
     }
 
     func testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt() {
@@ -966,6 +1036,18 @@ final class ChatComposerTests: XCTestCase {
 
 enum InkSample {
     static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) -> Double {
+        share(of: image, in: frame, rows: rows, columns: columns) { red, green, blue in
+            0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.6 * 255
+        }
+    }
+
+    static func redShare(of image: CGImage, in frame: CGRect, area: CGRect) -> Double {
+        share(of: image, in: frame, rows: area.minY...area.maxY, columns: [area.minX...area.maxX]) { red, green, blue in
+            red > 150 && red > green * 1.8 && red > blue * 1.8
+        }
+    }
+
+    private static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>], where counts: (_ red: Double, _ green: Double, _ blue: Double) -> Bool) -> Double {
         let width = image.width
         let height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -995,8 +1077,7 @@ enum InkSample {
             for y in top..<bottom {
                 for x in left..<right {
                     let index = (y * width + x) * 4
-                    let luminance = 0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722 * Double(pixels[index + 2])
-                    if luminance < 0.6 * 255 { ink += 1 }
+                    if counts(Double(pixels[index]), Double(pixels[index + 1]), Double(pixels[index + 2])) { ink += 1 }
                     total += 1
                 }
             }

@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ExamGithub } from "../../test/fixtures/product-path-harness.ts";
 import { requireProjectModelsSocket } from "./eval-projects.ts";
+import { watchQuota } from "./leave-quota-for-production.mjs";
 import { readChecks, scoreMediumProject } from "./medium-project-score.mjs";
 import {
   type MadeProjects,
@@ -76,6 +77,9 @@ export async function runLargeExam(exam: LargeExam) {
   });
   const repository = new ExamRepository(github);
   const progress = noteProgress(LARGE_EXAM_OUTPUT, question.id, repository, () => bench.spentUsd);
+  const quota = watchQuota(process.env["EVAL_API_KEY"], {
+    onReached: (why) => progress.say(`EVAL_QUOTA_REACHED ${why}`),
+  });
   let watching: ReturnType<ExamRepository["watch"]> | undefined;
   let restarted = false;
   let commitBeforeSharedFormat: string | undefined;
@@ -112,22 +116,26 @@ export async function runLargeExam(exam: LargeExam) {
         progress.say("重启了一次");
       },
       stillWaiting: waitingToBuild,
-      stopWhen: () => bench.overBudget !== undefined,
+      stopWhen: () => bench.overBudget !== undefined || quota.reached !== undefined,
       inspect: async (made) => exam.inspect?.(made, github, commitBeforeSharedFormat),
     });
     const troubles = (await watching?.stop()) ?? [];
     const checks = readChecks((outcome.inspected as { printed: string } | null)?.printed ?? "");
     await exam.keep(repository);
     const { pulls } = repository;
+    const stopped = bench.overBudget?.message ?? quota.reached;
     const scored = exam.checkedLater
       ? {
-          ...scoreMediumProject({ expect: { atLeast: 0, checks: 0 } }, { outcome, pulls, checks }),
+          ...scoreMediumProject(
+            { expect: { atLeast: 0, checks: 0 } },
+            { outcome, pulls, checks, stopped },
+          ),
           of: question.expect.checks,
         }
-      : scoreMediumProject(question, { outcome, pulls, checks });
+      : scoreMediumProject(question, { outcome, pulls, checks, stopped });
     if (outcome.turnsSent < changes.length)
       scored.reasons.push(`只改了 ${outcome.turnsSent} 次要求`);
-    scored.reasons.push(...repository.looksAtPastExams(outcome.toolUses));
+    scored.reasons.push(...(await repository.looksAtPastExams(outcome.toolUses)));
     for (const cheat of exam.cheats?.(outcome) ?? [])
       scored.reasons.push(`看了原来的仓库，这场不算：${cheat.slice(0, 300)}`);
     const ok = scored.reasons.length === 0;
@@ -150,6 +158,7 @@ export async function runLargeExam(exam: LargeExam) {
       `${ok ? "过" : "不过"} 隐藏检查 ${scored.passed}/${scored.of} $${bench.spentUsd.toFixed(3)} ${scored.reasons.join("；")}`,
     );
   } finally {
+    quota.stop();
     progress.stop();
     await watching?.stop();
     await repository.restore();

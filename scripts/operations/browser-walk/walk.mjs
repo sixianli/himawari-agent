@@ -16,7 +16,6 @@ function refs(text, pattern) {
 }
 
 const inThePicture = (spot) => {
-  if (!spot) return false;
   const [x, y] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
   return x >= 0 && x <= 1 && y >= 0 && y <= 1;
 };
@@ -52,9 +51,10 @@ export function walker({ browser, limits, control }) {
     try {
       await live.until(
         "the takeover and what to touch",
-        ({ control: mode, spot }) => mode === "takeover" && inThePicture(spot),
+        ({ control: mode, spot }) => mode === "takeover" && spot,
         limits.actionTimeoutMs,
       );
+      if (!inThePicture(live.view.spot)) return false;
       const { x, y, width, height } = live.view.spot;
       const { url: from, openings } = live.view;
       live.send({ type: "tap", x: x + width / 2, y: y + height / 2 });

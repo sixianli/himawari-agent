@@ -38,6 +38,7 @@ extension M {
             text("聊天", ja: "聊天（チャット）", en: "聊天 (chats)"),
             text("照片和文件", ja: "照片和文件（写真とファイル）", en: "照片和文件 (photos and files)"),
             text("做过的事", ja: "做过的事（やったこと）", en: "做过的事 (things done)"),
+            text("技能", ja: "技能（スキル）", en: "技能 (skills)"),
             text("Himawari 的邮箱", ja: "Himawari 的邮箱（Himawari のメール）", en: "Himawari 的邮箱 (Himawari's mail)"),
             text("记忆和规则", ja: "记忆和规则（記憶とルール）", en: "记忆和规则 (memories and rules)"),
             text("没放进去的", ja: "没放进去的（入れなかったもの）", en: "没放进去的 (left out)"),
@@ -198,12 +199,10 @@ extension M {
         case "taskBrief": text("派任务前的检查", ja: "作業を任せる前の確認", en: "Checks before handing off a task")
         case "webRequest": text("上网请求的检查", ja: "ウェブへのリクエストの確認", en: "Checks on web requests")
         case "importDuplicate": text("导入记忆查重", ja: "取り込む記憶の重複確認", en: "Finding duplicate imported memories")
-        case "voiceTurn": text("通话里补交漏掉的事", ja: "通話で漏れた用件の確認", en: "Catching missed requests in calls")
         case "standingRequest": text("核对你立的规矩", ja: "決まりごとの確認", en: "Confirming your standing rules")
         case "purchase": text("付款前的检查", ja: "支払い前の確認", en: "Checks before paying")
         case "runEnding": text("看事情办完没有", ja: "用件が終わったかの確認", en: "Checking whether a job is done")
         case "runProof": text("看成品检查过没有", ja: "できあがりを確かめたかの確認", en: "Checking whether results were tested")
-        case "voiceSight": text("通话时看画面", ja: "通話中の画面の確認", en: "Looking at your screen in calls")
         case "phoneAgreement": text("打电话时答应的事", ja: "電話での約束の確認", en: "Checking what's agreed to on calls")
         case "phoneFacts": text("打电话时说的信息", ja: "電話で伝える情報の確認", en: "Checking what's said on calls")
         case "phoneConfirmation": text("电话里订好没有", ja: "電話での予約成立の確認", en: "Checking that a booking is confirmed")

@@ -5,6 +5,12 @@
       "reason": "备份脚本写的一条推送事件 JSON，几百字节"
     }
   ],
+  "apps/admin-cli/src/magpie-push-command.ts": [
+    {
+      "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
+      "reason": "Magpie 升级脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB"
+    }
+  ],
   "apps/admin-cli/src/outage-push-command.ts": [
     {
       "call": "readFile(eventFile)",
@@ -133,6 +139,12 @@
     {
       "call": "script_text = Path(__file__).read_bytes()",
       "reason": "这个脚本自己"
+    }
+  ],
+  "scripts/operations/account/himawari-account-erase.py": [
+    {
+      "call": "record = json.loads(handle.read())",
+      "reason": "服务写的删账号记录 account-deletion.json，几百字节，读之前还限制了不超过 RECORD_MAXIMUM_BYTES（4096 字节）"
     }
   ],
   "scripts/operations/project-github-probe.mjs": [

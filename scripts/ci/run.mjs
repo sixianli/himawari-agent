@@ -25,6 +25,7 @@ import {
   parseArguments,
   readJson,
   repositoryRoot,
+  testProjectsRunFor,
   validateRecord,
 } from "./contracts.mjs";
 import { prepareCoverageComparison, retainComparisonEvidence } from "./coverage-comparison.mjs";
@@ -38,7 +39,7 @@ import { observeResources } from "./resources.mjs";
 import { redactText } from "./security-redaction.mjs";
 import { runTests } from "./test.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
-import { readDurations } from "./test-shards.mjs";
+import { packagingShare, readDurations } from "./test-shards.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
@@ -310,6 +311,9 @@ export async function runCheck({
         "--",
         "--except",
         STEP_BESIDE_THE_BUILD,
+        ...(hosted
+          ? ["--tests-elsewhere", ...testProjectsRunFor(source.policy, context.event)]
+          : []),
       ]);
       await command("actionlint", tools.actionlint, [
         "-shellcheck=",
@@ -365,9 +369,9 @@ export async function runCheck({
       const measure =
         coverage === "measure" || (baselineCandidate === "initial-only" && source.initialization);
       const projects = measure ? check.projects : memberProjects(check, member);
-      const archive = projects.includes("integration")
-        ? (artifact ?? (await packageRuntime()).archive)
-        : undefined;
+      const packaged =
+        projects.includes("integration") && packagingShare(measure ? undefined : member.shard);
+      const archive = packaged ? (artifact ?? (await packageRuntime()).archive) : undefined;
       if (archive) {
         await verifyArtifact({ archive, root, context, python: tools.python });
         env.HIMAWARI_TEST_ARTIFACT = archive;

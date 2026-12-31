@@ -2,10 +2,12 @@
 import argparse
 import datetime
 import fcntl
+import filecmp
 import json
 import os
 import pwd
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -20,6 +22,12 @@ from pathlib import Path
 DEFAULT_SETTINGS = "/etc/himawari-backup/settings.json"
 SCHEDULED_TAGS = ("hourly", "daily", "pre-deploy", "manual")
 REPLICA_DATABASE = Path("state") / "data" / "product.sqlite"
+DELETION_LIST = Path("data") / "chat-deletions.json"
+DELETION_LIST_TAG = "chat-deletions"
+LOCK = "backup.lock"
+ERASING = "account-erasing"
+RCLONE_NOT_FOUND = 3
+LOCAL_COPIES = (("data", "pre-migration-*"), ("", ".raw-restore-*-original"), ("", "recovery-points/*"), ("", "data.before-restore-*"), ("..", "*-evidence*/**/*-raw-schema*"))
 PING_URL = re.compile(r"https://hc-ping\.com/[A-Za-z0-9_-]{1,64}(?:/[A-Za-z0-9_-]{1,64})?")
 
 
@@ -200,13 +208,14 @@ def link_or_copy(source, destination):
 def refresh_files(settings, root):
     state = Path(settings["stateRoot"])
     ciphertext = root / "state" / "data" / "payload-ciphertext"
-    for leftover in (ciphertext, root / "state" / "authority.json", root / "state" / "configuration.json", root / "state" / "secrets", root / "config", root / "extra"):
+    for leftover in (ciphertext, root / "state" / DELETION_LIST, root / "state" / "authority.json", root / "state" / "configuration.json", root / "state" / "secrets", root / "config", root / "extra"):
         if leftover.is_dir():
             shutil.rmtree(leftover)
         elif leftover.exists():
             leftover.unlink()
     if (state / "data" / "payload-ciphertext").is_dir():
         shutil.copytree(state / "data" / "payload-ciphertext", ciphertext, symlinks=True, copy_function=link_or_copy)
+    copy_tree(state / DELETION_LIST, root / "state" / DELETION_LIST)
     copy_tree(state / "authority.json", root / "state" / "authority.json")
     copy_tree(state / "configuration.json", root / "state" / "configuration.json")
     copy_tree(Path(secret_directory(settings)), root / "state" / "secrets")
@@ -256,14 +265,73 @@ def upload(settings, bundle, reason, backup_id):
     return summary["snapshot_id"], summary.get("data_added")
 
 
-def apply_retention(settings):
+def save_deletion_list(settings):
+    current = Path(settings["stateRoot"]) / DELETION_LIST
+    if not current.is_file():
+        return False
+    folder = Path(settings["workRoot"]) / DELETION_LIST_TAG
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    copy = folder / DELETION_LIST.name
+    shutil.copyfile(current, copy)
+    uploaded = folder.with_name(DELETION_LIST_TAG + "-uploaded.json")
+    if uploaded.is_file() and filecmp.cmp(uploaded, copy, shallow=False):
+        return False
+    host = settings.get("host", "himawari-production")
+    restic(settings, ["backup", "--json", "--host", host, "--tag", DELETION_LIST_TAG, str(folder)])
+    restic(settings, ["forget", "--tag", DELETION_LIST_TAG, "--group-by", "host", "--keep-last", "1"])
+    shutil.copyfile(copy, uploaded)
+    return True
+
+
+def expired_snapshots(settings, max_days, now):
+    snapshots = json.loads(restic(settings, ["snapshots", "--json"]).stdout or "[]")
+    dated = sorted((datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", item["time"]).replace("Z", "+00:00")), item["id"], item.get("tags") or []) for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or []))
+    return [(moment, identifier, tags) for moment, identifier, tags in dated[:-1] if now - moment > datetime.timedelta(days=max_days)]
+
+
+def expired_local_copies(settings, max_days, now):
+    state = Path(settings["stateRoot"])
+    found = {path for folder, pattern in LOCAL_COPIES for path in (state / folder).resolve().glob(pattern) if path.is_dir() and not path.is_symlink()}
+    outermost = [path for path in found if not found.intersection(path.parents)]
+    dated = sorted((datetime.datetime.fromtimestamp(newest_change(path), datetime.timezone.utc), str(path)) for path in outermost)
+    return [(moment, path) for moment, path in dated if now - moment > datetime.timedelta(days=max_days)]
+
+
+def newest_change(folder):
+    return max((entry.lstat().st_mtime for entry in folder.rglob("*") if entry.is_file()), default=folder.lstat().st_mtime)
+
+
+def expiring(settings, max_days, clock):
+    now = clock().astimezone(datetime.timezone.utc)
+    return {
+        "maxDays": max_days,
+        "snapshots": [{"id": identifier, "time": iso_time(moment.isoformat()), "tags": tags} for moment, identifier, tags in expired_snapshots(settings, max_days, now)],
+        "localCopies": [{"path": path, "time": iso_time(moment.isoformat())} for moment, path in expired_local_copies(settings, max_days, now)],
+    }
+
+
+def apply_max_age(settings, clock):
+    retention = settings["retention"]
+    snapshots = expiring(settings, retention["maxDays"], clock)["snapshots"] if "maxDays" in retention else []
+    if snapshots:
+        restic(settings, ["forget", *(item["id"] for item in snapshots)])
+    now = clock().astimezone(datetime.timezone.utc)
+    copies = expired_local_copies(settings, retention["localMaxDays"], now) if "localMaxDays" in retention else []
+    for _, path in copies:
+        shutil.rmtree(path)
+    return {"snapshots": snapshots, "localCopies": [{"path": path, "time": iso_time(moment.isoformat())} for moment, path in copies]}
+
+
+def apply_retention(settings, clock):
     retention = settings["retention"]
     scheduled = ["--tag", "hourly", "--tag", "daily", "--group-by", "host", "--keep-hourly", str(retention["hourly"]), "--keep-daily", str(retention["daily"]), "--keep-weekly", str(retention["weekly"])]
     restic(settings, ["forget", *scheduled])
     restic(settings, ["forget", "--tag", "pre-deploy", "--group-by", "host", "--keep-last", str(retention["preDeploy"])])
     restic(settings, ["forget", "--tag", "manual", "--group-by", "host", "--keep-last", str(retention["manual"])])
     restic(settings, ["forget", "--tag", "drill", "--group-by", "host", "--keep-last", str(retention["drill"])])
-    restic(settings, ["prune"])
+    expired = apply_max_age(settings, clock)
+    restic(settings, ["prune", *(["--max-unused", "0"] if "maxDays" in retention else [])])
+    return expired
 
 
 def ensure_repository(settings):
@@ -363,14 +431,15 @@ def backup(settings, reason, clock, output):
     started = time.monotonic()
     bundle, info = stage_bundle(settings, reason, clock)
     snapshot, added = upload(settings, bundle, reason, info["backupId"])
+    save_deletion_list(settings)
     summary = {"result": "passed", "reason": reason, "backupId": info["backupId"], "snapshot": snapshot, "release": info["release"], "databaseBytes": info["databaseBytes"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1), "rows": largest_tables(info["rowCounts"])}
     print("BACKUP_PASSED " + json.dumps(summary, sort_keys=True), file=output)
     return summary
 
 
-def maintain(settings, output):
-    apply_retention(settings)
-    print("BACKUP_MAINTAINED " + json.dumps({"retention": settings["retention"]}, sort_keys=True), file=output)
+def maintain(settings, clock, output):
+    expired = apply_retention(settings, clock)
+    print("BACKUP_MAINTAINED " + json.dumps({"retention": settings["retention"], "expired": expired}, sort_keys=True), file=output)
     return 0
 
 
@@ -396,7 +465,8 @@ def drill(settings, clock, output):
             raise BackupError("DRILL_ROW_COUNTS_DIFFER", info["backupId"])
         if sum(restored["rowCounts"].values()) == 0:
             raise BackupError("DRILL_EMPTY_DATABASE")
-        for required in (bundle / "state" / "secrets", bundle / "config" / "config.json"):
+        lists = [bundle / "state" / DELETION_LIST] if (Path(settings["stateRoot"]) / DELETION_LIST).is_file() else []
+        for required in (bundle / "state" / "secrets", bundle / "config" / "config.json", *lists):
             if not required.exists():
                 raise BackupError("DRILL_FILE_MISSING", str(required.relative_to(bundle)))
         json.loads((bundle / "config" / "config.json").read_text(encoding="utf-8"))
@@ -411,9 +481,70 @@ def drill(settings, clock, output):
 def status(settings, output):
     result = restic(settings, ["snapshots", "--json"])
     snapshots = json.loads(result.stdout or "[]")
-    rows = [{"id": item.get("short_id"), "time": item.get("time"), "tags": item.get("tags", [])} for item in snapshots]
-    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:]}, sort_keys=True), file=output)
+    lists = [item.get("time") for item in snapshots if DELETION_LIST_TAG in (item.get("tags") or [])]
+    rows = [{"id": item.get("short_id"), "time": item.get("time"), "tags": item.get("tags", [])} for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or [])]
+    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None)}, sort_keys=True), file=output)
     return rows
+
+
+def replace_password(settings):
+    path = Path(settings["passwordFile"])
+    staged = Path(str(path) + ".new")
+    staged.unlink(missing_ok=True)
+    descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(secrets.token_urlsafe(48))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(staged, path)
+
+
+def rclone(settings, arguments):
+    return run([settings.get("rclonePath", "/usr/local/bin/rclone"), *arguments], {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RCLONE_CONFIG": settings["rcloneConfig"]}, check=False)
+
+
+def repository_files(settings, remote):
+    listing = rclone(settings, ["lsf", "--recursive", "--files-only", remote])
+    if listing.returncode == RCLONE_NOT_FOUND:
+        return []
+    if listing.returncode != 0:
+        raise BackupError("BACKUP_ERASE_UNREADABLE", (listing.stderr or "").strip()[-500:])
+    return listing.stdout.splitlines()
+
+
+def erase_repository(settings):
+    kind, _, remote = settings["repository"].partition(":")
+    if kind != "rclone" or not remote.partition(":")[2].strip("/"):
+        raise BackupError("BACKUP_ERASE_REPOSITORY_UNKNOWN", settings["repository"])
+    files = repository_files(settings, remote)
+    if files:
+        purge = rclone(settings, ["purge", remote])
+        if purge.returncode != 0:
+            raise BackupError("BACKUP_ERASE_FAILED", (purge.stderr or "").strip()[-500:])
+        left = repository_files(settings, remote)
+        if left:
+            raise BackupError("BACKUP_ERASE_INCOMPLETE", str(len(left)) + " files left")
+    return len(files)
+
+
+def erase(settings, output):
+    work = Path(settings["workRoot"])
+    (work / ERASING).touch(mode=0o600)
+    files = erase_repository(settings)
+    for child in work.iterdir():
+        if child.name in (LOCK, ERASING):
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    replace_password(settings)
+    print("BACKUP_ERASED " + json.dumps({"files": files}), file=output)
+
+
+def resume(settings, output):
+    (Path(settings["workRoot"]) / ERASING).unlink(missing_ok=True)
+    print("BACKUP_RESUMED", file=output)
 
 
 def take_lock(lock, wait_seconds, errors):
@@ -443,7 +574,14 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     snapshot_parser = commands.add_parser("snapshot")
     snapshot_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("maintain")
+    erase_parser = commands.add_parser("erase")
+    erase_parser.add_argument("--wait-seconds", type=int, default=0)
+    commands.add_parser("resume")
     commands.add_parser("status")
+    deletions_parser = commands.add_parser("deletions")
+    deletions_parser.add_argument("--wait-seconds", type=int, default=0)
+    expiring_parser = commands.add_parser("expiring")
+    expiring_parser.add_argument("--max-days", type=int, required=True)
     check_parser = commands.add_parser("check")
     check_parser.add_argument("--max-age-hours", type=int, default=26)
     arguments = parser.parse_args(argv)
@@ -452,12 +590,22 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     except BackupError as error:
         print(str(error), file=errors)
         return 2
-    lock_path = Path(settings["workRoot"]) / "backup.lock"
+    lock_path = Path(settings["workRoot"]) / LOCK
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(lock_path, "w") as lock:
         if not take_lock(lock, getattr(arguments, "wait_seconds", 0), errors):
             print("BACKUP_ALREADY_RUNNING", file=errors)
             return 75
+        if arguments.command in ("erase", "resume"):
+            try:
+                (erase if arguments.command == "erase" else resume)(settings, output)
+                return 0
+            except (BackupError, OSError) as error:
+                print("BACKUP_ERASE_FAILED " + str(error), file=errors)
+                return 1
+        if arguments.command != "status" and (lock_path.parent / ERASING).exists():
+            print("BACKUP_ACCOUNT_ERASING nothing is backed up until the deleted account is gone", file=errors)
+            return 0 if arguments.command == "check" else 75
         if arguments.command == "status":
             try:
                 status(settings, output)
@@ -474,10 +622,24 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
             except (BackupError, OSError) as error:
                 print("BACKUP_SNAPSHOT_FAILED " + str(error), file=errors)
                 return 1
+        if arguments.command == "deletions":
+            try:
+                print("BACKUP_DELETIONS " + ("SAVED" if save_deletion_list(settings) else "UNCHANGED"), file=output)
+                return 0
+            except (BackupError, OSError) as error:
+                print("BACKUP_DELETIONS_FAILED " + str(error), file=errors)
+                return 1
+        if arguments.command == "expiring":
+            try:
+                print("BACKUP_EXPIRING " + json.dumps(expiring(settings, arguments.max_days, clock), sort_keys=True), file=output)
+                return 0
+            except (BackupError, OSError, ValueError, KeyError) as error:
+                print("BACKUP_EXPIRING_FAILED " + str(error), file=errors)
+                return 1
         if arguments.command == "maintain":
             try:
-                return maintain(settings, output)
-            except BackupError as error:
+                return maintain(settings, clock, output)
+            except (BackupError, OSError, ValueError, KeyError) as error:
                 print("BACKUP_MAINTAIN_FAILED " + str(error), file=errors)
                 return 1
         ping(settings, "/start", opener=opener)

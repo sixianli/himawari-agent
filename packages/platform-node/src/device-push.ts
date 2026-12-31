@@ -45,7 +45,7 @@ export class DevicePushError extends Error {
 export const NOTIFICATION_ACTION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const DEVICE_ID_PATTERN = /^dev_[A-Za-z0-9_-]{22}$/u;
 
-export const DEVICE_PUSH_ACTIVITY_KINDS = ["run", "background_work"] as const;
+export const DEVICE_PUSH_ACTIVITY_KINDS = ["run", "background_work", "phone_call"] as const;
 export type DevicePushActivityKind = (typeof DEVICE_PUSH_ACTIVITY_KINDS)[number];
 
 export interface DevicePushRegistrationView {
@@ -85,6 +85,7 @@ export interface DevicePushServiceOptions {
   readonly now: () => Date;
   readonly onPresence?: (deviceId: string, visible: boolean, now: string) => void;
   readonly onRegistered?: (deviceId: string, pushType: ApplePushType) => void;
+  readonly onPhoneActivity?: (deviceId: string, callId: string) => void;
   readonly randomBytes?: (size: number) => Buffer;
 }
 
@@ -146,6 +147,12 @@ export class DevicePushService implements DevicePushPort {
       activityRef: activityRef as string,
     };
     const background = activityKind === "background_work";
+    const phone = {
+      ownerId: key.ownerId,
+      agentId: key.agentId,
+      deviceId: key.deviceId,
+      callId: key.activityRef,
+    };
     if (body["token"] === null) {
       onlyKeys(body, ["pushType", "activityKind", "activityRef", "token"]);
       if (background)
@@ -155,6 +162,7 @@ export class DevicePushService implements DevicePushPort {
           deviceId: key.deviceId,
           subthreadId: key.activityRef,
         });
+      else if (activityKind === "phone_call") await this.#options.store.removePhoneActivity(phone);
       else await this.#options.store.removeRegistration(key);
       return { registration: null };
     }
@@ -177,6 +185,29 @@ export class DevicePushService implements DevicePushPort {
       !configuration.environments.includes(environment as ApplePushEnvironment)
     )
       throw new DevicePushError(DEVICE_PUSH_ERROR_CODES.TOPIC_NOT_ALLOWED, 403);
+    if (activityKind === "phone_call") {
+      await this.#options.store.savePhoneActivity({
+        ...phone,
+        token: token as string,
+        environment: environment as ApplePushEnvironment,
+        topic: topic as string,
+        locale: locale as WebPushLocale,
+        updatedAt: this.#options.now().toISOString(),
+      });
+      this.#options.onRegistered?.(device.id, "liveactivity");
+      if (phone.callId !== "") this.#options.onPhoneActivity?.(device.id, phone.callId);
+      return {
+        registration: {
+          id: `${device.id}:${phone.callId}`,
+          pushType: "liveactivity",
+          activityKind: "phone_call",
+          activityRef: phone.callId,
+          environment: environment as ApplePushEnvironment,
+          topic: topic as string,
+          status: "active",
+        },
+      };
+    }
     if (background) {
       const savedActivity = await this.#options.store.saveBackgroundActivity({
         ownerId: key.ownerId,

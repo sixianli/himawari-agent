@@ -4,6 +4,7 @@ import * as appsEntries from "./apps.js";
 import * as authorizationEntries from "./authorization.js";
 import * as backgroundEntries from "./background.js";
 import * as chatEntries from "./chat.js";
+import * as chatDeletionEntries from "./chat-deletion.js";
 import type { PromptEntry } from "./entry.js";
 import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
@@ -16,6 +17,7 @@ import * as owedEntries from "./owed.js";
 import * as passwordAskEntries from "./password-asks.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
+import * as phoneAppsEntries from "./phone-apps.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectCoordinatorEntries from "./project-coordinator.js";
 import * as projectsEntries from "./projects.js";
@@ -32,7 +34,6 @@ import * as toolRecoveryEntries from "./tool-recovery.js";
 import * as toolsEntries from "./tools.js";
 import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
-import * as voiceEntries from "./voice.js";
 
 function isPromptEntry(value: unknown): value is PromptEntry {
   return (
@@ -51,9 +52,9 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(activityEntries),
         ...Object.values(appsEntries),
         ...Object.values(authorizationEntries),
-        ...Object.values(voiceEntries),
         ...Object.values(backgroundEntries),
         ...Object.values(chatEntries),
+        ...Object.values(chatDeletionEntries),
         ...Object.values(evalEntries),
         ...Object.values(filesEntries),
         ...Object.values(inboxEntries),
@@ -65,6 +66,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(perceptionEntries),
         ...Object.values(passwordAskEntries),
         ...Object.values(phoneEntries),
+        ...Object.values(phoneAppsEntries),
         ...Object.values(proactiveEntries),
         ...Object.values(projectCoordinatorEntries),
         ...Object.values(projectsEntries),

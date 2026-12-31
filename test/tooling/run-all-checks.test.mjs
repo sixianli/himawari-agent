@@ -3,8 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  checkArguments,
   checkConcurrency,
   FAILED_OUTPUT_BUDGET,
+  GATHERED_TESTS,
+  gatherTests,
   prefixedLines,
   RUNS_AFTER_THE_REST,
   runAllChecks,
@@ -13,7 +16,6 @@ import {
   slowestSteps,
   stepEnvironment,
   stepNames,
-  withoutSteps,
 } from "../../scripts/run-all-checks.mjs";
 
 const numbered = (count) => Array.from({ length: count }, (_, index) => `line ${index + 1}`);
@@ -168,8 +170,8 @@ describe("npm run check", () => {
     expect(events.at(-1)).toEqual(["check:core-change-tests", true, 1]);
     expect(events.slice(0, -1).every(([, alone]) => !alone)).toBe(true);
     expect(lines.slice(0, 4)).toEqual(names.map((name) => `CHECK_FAILED ${name} exit=1`));
-    for (const name of RUNS_AFTER_THE_REST)
-      expect(stepNames(manifest.scripts["check:steps"])).toContain(name);
+    expect([...RUNS_AFTER_THE_REST]).toEqual(["check:core-change-tests", GATHERED_TESTS]);
+    expect(stepNames(manifest.scripts["check:steps"])).toContain("check:core-change-tests");
   });
 
   it.each([
@@ -312,27 +314,110 @@ describe("npm run check", () => {
   });
 
   it("leaves out a step that another job runs, and keeps every other one", () => {
-    const names = stepNames(manifest.scripts["check:steps"]);
-    const kept = withoutSteps(names, ["--except", "check:core-change-tests"]);
-    expect(names.filter((name) => !kept.includes(name))).toEqual(["check:core-change-tests"]);
-    expect(withoutSteps(names, [])).toEqual(names);
+    expect(
+      checkArguments(
+        ["lint", "check:core-change-tests", "typecheck"],
+        ["--except", "check:core-change-tests", "--tests-elsewhere", "unit", "tooling"],
+      ),
+    ).toEqual({ names: ["lint", "typecheck"], testsElsewhere: ["unit", "tooling"] });
+    expect(checkArguments(["lint"], [])).toEqual({ names: ["lint"], testsElsewhere: [] });
   });
 
   it("REVERSE: refuses to leave out a step that does not exist, or to guess an unknown option", () => {
     for (const args of [["--except"], ["--except", "check:typo"], ["check:core-change-tests"]])
-      expect(() => withoutSteps(["lint"], args)).toThrow("CHECK_ARGUMENT_UNKNOWN");
+      expect(() => checkArguments(["lint"], args)).toThrow("CHECK_ARGUMENT_UNKNOWN");
+  });
+
+  describe("tests named by several steps run once, together", () => {
+    const VITEST = "vitest run --config vitest.workspace.ts";
+    const projects = [
+      { id: "unit", include: ["packages/**/*.unit.test.ts"], exclude: [] },
+      { id: "integration", include: ["test/integration/**/*.test.ts"], exclude: [] },
+      {
+        id: "tooling",
+        include: ["test/tooling/**/*.test.mjs"],
+        exclude: ["test/tooling/by-hand.test.mjs"],
+      },
+    ];
+    const scripts = {
+      lint: "biome lint .",
+      "check:links": `node links.mjs && ${VITEST} --project tooling test/tooling/links.test.mjs`,
+      "check:rules": `${VITEST} --project unit packages/a/rules.unit.test.ts && node rules.mjs && ${VITEST} --project tooling test/tooling/links.test.mjs test/tooling/rules.test.mjs`,
+      "check:vault": `${VITEST} --project integration test/integration/vault.test.ts -t vault`,
+      "check:only-tests": `${VITEST} --project tooling test/tooling/by-hand.test.mjs`,
+    };
+    const names = Object.keys(scripts);
+
+    it("keeps every other command where it was and runs each test file once", () => {
+      expect(gatherTests(names, scripts, projects)).toEqual({
+        steps: [
+          { name: "lint", command: "biome lint ." },
+          { name: "check:links", command: "node links.mjs" },
+          { name: "check:rules", command: "node rules.mjs" },
+          { name: "check:vault", command: scripts["check:vault"] },
+          {
+            name: GATHERED_TESTS,
+            command: `${VITEST} --project tooling --project unit packages/a/rules.unit.test.ts test/tooling/by-hand.test.mjs test/tooling/links.test.mjs test/tooling/rules.test.mjs`,
+          },
+        ],
+        gathered: [
+          "packages/a/rules.unit.test.ts",
+          "test/tooling/by-hand.test.mjs",
+          "test/tooling/links.test.mjs",
+          "test/tooling/rules.test.mjs",
+        ],
+        left: [],
+      });
+    });
+
+    it("leaves out only the files that a project running in another job really takes", () => {
+      const { steps, gathered, left } = gatherTests(names, scripts, projects, [
+        "tooling",
+        "integration",
+      ]);
+      expect(gathered).toEqual(["packages/a/rules.unit.test.ts", "test/tooling/by-hand.test.mjs"]);
+      expect(left).toEqual([
+        "test/integration/vault.test.ts",
+        "test/tooling/links.test.mjs",
+        "test/tooling/rules.test.mjs",
+      ]);
+      expect(steps.map(({ name }) => name)).toEqual([
+        "lint",
+        "check:links",
+        "check:rules",
+        GATHERED_TESTS,
+      ]);
+    });
+
+    it("REVERSE: refuses a project nobody has, and leaves a test run it cannot read in its own step", () => {
+      expect(() => gatherTests(names, scripts, projects, ["toolng"])).toThrow(
+        "CHECK_TEST_PROJECT_UNKNOWN toolng",
+      );
+      const odd = { a: `${VITEST} --project unit --bail 1 packages/a/rules.unit.test.ts` };
+      expect(gatherTests(["a"], odd, projects).steps).toEqual([{ name: "a", command: odd.a }]);
+    });
+  });
+
+  it("runs a gathered command through the shell and reports how it ended", async () => {
+    const result = await runStep("echo one && exit 4", [], { shell: true, write: () => {} });
+    expect(result).toEqual({ status: 4, output: "one\n" });
   });
 
   it("refuses a step that is not a plain npm script", () => {
     expect(() => stepNames("npm run a && node b.mjs")).toThrow("CHECK_STEP_NOT_AN_NPM_SCRIPT");
   });
 
-  it("gives every tsc run in the typecheck step a fixed heap limit above the 2.5 GB it needs", () => {
-    const runs = manifest.scripts.typecheck.split(" && ");
-    expect(runs).toHaveLength(1);
-    for (const run of runs)
-      expect(run).toMatch(
-        /^node --max-old-space-size=4096 node_modules\/typescript\/bin\/tsc -p \S+$/,
-      );
+  it("compiles with the native compiler in every step that runs one", () => {
+    const compiler = "node node_modules/@typescript/native/bin/tsc -p ";
+    expect(manifest.scripts.typecheck).toBe(
+      `${compiler}tsconfig.json && ${compiler}tsconfig.evals.json`,
+    );
+    expect(manifest.scripts["build:node"].split(" && ")[0]).toBe(
+      `${compiler}tsconfig.node-build.json`,
+    );
+    const others = Object.values(manifest.scripts)
+      .flatMap((script) => script.split(" && "))
+      .filter((command) => /\btsc\b/u.test(command) && !command.startsWith(compiler));
+    expect(others).toEqual([]);
   });
 });

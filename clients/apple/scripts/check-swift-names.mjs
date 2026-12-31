@@ -23,6 +23,7 @@ const GIVEN_BY_SWIFT = new Set([
 const PHONE_ONLY = new Set(["UIKit", "ActivityKit", "HealthKit", "WatchConnectivity"]);
 const MAC_ONLY = new Set(["AppKit", "Cocoa", "Sparkle"]);
 const REGEX_LITERAL = /^\/(?![\s/*])(?:\\.|[^\\/\n])+\//u;
+const FENCED_REGEX_LITERAL = /^(#+)\/[\s\S]*?\/\1/u;
 const PLATFORMS = ["iOS", "macOS"];
 const FILLED_IN_BY_SWIFTUI =
   /@(?:Environment|EnvironmentObject|FocusState|GestureState|AppStorage|SceneStorage|Namespace|ScaledMetric|AccessibilityFocusState|PhysicalMetric)\b/u;
@@ -80,6 +81,12 @@ export function codeOnly(source) {
         const stop = end < 0 ? source.length : end + 2;
         blank(source.slice(index, stop));
         index = stop;
+        continue;
+      }
+      const fenced = FENCED_REGEX_LITERAL.exec(source.slice(index, index + 2000));
+      if (fenced) {
+        blank(fenced[0]);
+        index += fenced[0].length;
         continue;
       }
       const pattern = REGEX_LITERAL.exec(source.slice(index, index + 2000));
@@ -198,11 +205,11 @@ function parameters(text) {
     const named = /^(?:@\w+(?:\([^)]*\))?\s+)*(`?\w+`?)(?:\s+`?\w+`?)?\s*:/u.exec(part);
     const label = named?.[1].replaceAll("`", "") ?? "_";
     const afterColon = part.slice(named?.[0].length ?? 0);
+    const variadic = /\.\.\.\s*$/u.test(part);
     return {
       label,
-      optional:
-        /(?<![=!<>])=(?!=)/u.test(afterColon.replace(/\([^()]*\)/gu, "")) ||
-        /\.\.\.\s*$/u.test(part),
+      variadic,
+      optional: variadic || /(?<![=!<>])=(?!=)/u.test(afterColon.replace(/\([^()]*\)/gu, "")),
     };
   });
 }
@@ -251,6 +258,19 @@ const DECLARES_IT =
   /\b(?:struct|class|enum|actor|extension|protocol|func|case|typealias|macro)\s+$/u;
 const BARE_NAME =
   /(?<![.\w$@#`\\])(?<!@convention\()\$?([a-z]\w*)\b(?!`)(?!\s*:(?!:))(?!\s+`?\w+`?\s*:)/gu;
+
+const SHOWN_TO_OTHER_MODULES = /\b(?:public|open|package)\b(?!\()/u;
+const STATIC_OR_NESTED =
+  /^[ \t]*((?:@\w+(?:\([^)\n]*\))?\s+|\w+(?:\(\w+\))?[ \t]+)*?)(?:(?:static|class)[ \t]+((?:\w+(?:\(\w+\))?[ \t]+)*?)(?:var|let|func)|struct|class|actor|enum|typealias)[ \t]+`?(\w+)/gmu;
+
+function hiddenFromOtherModules(shallow) {
+  const hidden = new Set();
+  const shown = new Set();
+  for (const [, before, after = "", name] of shallow.matchAll(STATIC_OR_NESTED))
+    (SHOWN_TO_OTHER_MODULES.test(`${before} ${after}`) ? shown : hidden).add(name);
+  for (const name of shown) hidden.delete(name);
+  return hidden;
+}
 
 function enumCases(shallow) {
   return [...shallow.matchAll(/^[ \t]*(?:indirect\s+)?case\s+(.*)$/gmu)].flatMap(([, list]) =>
@@ -348,6 +368,11 @@ function describe(files) {
         owner: bodies.findLast((outer) => outer.open < start && end < outer.end)?.name,
         inits,
         members,
+        hidden:
+          kind === "extension" &&
+          SHOWN_TO_OTHER_MODULES.test(code.slice(code.lastIndexOf("\n", start) + 1, start))
+            ? new Set()
+            : hiddenFromOtherModules(shallow),
         payloads: kind === "enum" ? casePayloads(body, shallow) : new Map(),
         names: namesDeclaredIn(shallow),
         parents: conformances.match(/[A-Z]\w*/gu) ?? [],
@@ -401,7 +426,9 @@ function fits(call, init) {
   if (call.labels.some((label) => !accepted.has(label))) return false;
   const missing = init.filter(({ label, optional }) => !optional && !call.labels.includes(label));
   const unlabelled = init.filter(({ label }) => label === "_").length;
-  if (call.labels.filter((label) => label === "_").length > unlabelled) return false;
+  const takesAnyNumber = init.some(({ variadic }) => variadic);
+  if (!takesAnyNumber && call.labels.filter((label) => label === "_").length > unlabelled)
+    return false;
   return missing.length <= call.trailing;
 }
 
@@ -615,6 +642,30 @@ function methodsDeclared(files) {
 
 const LABELS_THAT_MAKE_IT_OURS = 2;
 
+function wrongOwnCalls({ code }, methods) {
+  const here = methodsDeclared([{ code }]);
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w.@`$#\\])([a-z]\w*)\(/gu)) {
+    if (!here.has(match[1])) continue;
+    if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
+    const open = match.index + match[0].length - 1;
+    const close = matching(code, open);
+    const labels = topLevelParts(code.slice(open + 1, close)).map(
+      (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
+    );
+    const ours = new Set(here.get(match[1]).flatMap((list) => list.map(({ label }) => label)));
+    if (!labels.some((label) => label !== "_" && ours.has(label))) continue;
+    const call = { labels, trailing: trailingClosures(code, close + 1) };
+    if ((methods.get(match[1]) ?? here.get(match[1])).some((list) => fits(call, list))) continue;
+    problems.push({
+      index: match.index,
+      kind: "call",
+      text: `${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
+    });
+  }
+  return problems;
+}
+
 function wrongMethodCalls({ code }, methods) {
   const problems = [];
   for (const match of code.matchAll(/\.\s*`?([a-z]\w*)`?\(/gu)) {
@@ -743,19 +794,28 @@ function isTuple(text) {
   );
 }
 
+const LAST_MAPPING = /\.(?:map|compactMap)\s*\{(?:[^{}()]*\bin\b)?([^{}]*)\}$/u;
+
+function listsTuples(value) {
+  if (value.startsWith("["))
+    return (
+      matching(value, 0) === value.length - 1 && topLevelParts(value.slice(1, -1)).some(isTuple)
+    );
+  const mapped = LAST_MAPPING.exec(value);
+  return mapped !== null && isTuple(mapped[1].trim());
+}
+
 function wrongElements({ file, code }, types, lists) {
   const problems = [];
   for (const match of code.matchAll(/(?<![\w@])`?(\w+)`?\(/gu)) {
     if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
     const open = match.index + match[0].length - 1;
     for (const part of topLevelParts(code.slice(open + 1, matching(code, open)))) {
-      const written = /^`?(\w+)`?\s*:\s*(?=\[)/u.exec(part);
+      const written = /^`?(\w+)`?\s*:\s*/u.exec(part);
       if (!written) continue;
       const wanted = lists.get(`${match[1]} ${written[1]}`);
       if (!wanted?.every((name) => name && resolve(types, name, file))) continue;
-      const list = part.slice(written[0].length);
-      if (matching(list, 0) !== list.length - 1) continue;
-      if (!topLevelParts(list.slice(1, -1)).some(isTuple)) continue;
+      if (!listsTuples(part.slice(written[0].length).trim())) continue;
       problems.push({
         index: match.index,
         kind: "element",
@@ -798,6 +858,25 @@ function missingMembers({ file, code }, types) {
     problems.push({ index: match.index, kind: "member", text: `${name}.${member}` });
   }
   return problems;
+}
+
+function hiddenMembers({ file, code }, types) {
+  const renamed = renamedIn(code);
+  const module = moduleOf(file);
+  const opened = new Set(
+    [...code.matchAll(/@testable\s+import\s+(\w+)/gu)].map(([, name]) => name),
+  );
+  return [...code.matchAll(/(?<![\w@.])([A-Z]\w*)\.`?(\w+)`?/gu)].flatMap((match) => {
+    const [, name, member] = match;
+    if (renamed.has(name) || !resolve(types, name, file)) return [];
+    const holders = types.get(name).filter(({ members }) => members.has(member));
+    const outOfSight = (part) =>
+      part.hidden.has(member) &&
+      moduleOf(part.file) !== module &&
+      !opened.has(path.basename(moduleOf(part.file)));
+    if (holders.length === 0 || !holders.every(outOfSight)) return [];
+    return [{ index: match.index, kind: "hidden", text: `${name}.${member}` }];
+  });
 }
 
 function missingNestedMembers({ file, code }, types) {
@@ -978,6 +1057,7 @@ function problemsIn(files, onceNamed, looked = () => true) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongOwnCalls(read, methods),
       ...wrongMethodCalls(read, methods),
       ...wrongClosures(read, entries),
       ...wrongStoredClosures(read, entries),
@@ -985,6 +1065,7 @@ function problemsIn(files, onceNamed, looked = () => true) {
       ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
+      ...hiddenMembers(read, types),
       ...missingColours(read, colours),
     ].map(({ index, kind, text }) => ({
       file: read.file,
@@ -1100,6 +1181,8 @@ const WHAT_IT_MEANS = {
     "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
   macro:
     "#require 里又套了一个 #require（#expect 同理），编译器报 recursive expansion；先把里面那个存成常量",
+  hidden:
+    "这个名字在另一个模块里，没有写 public，这里看不见（编译器报 inaccessible due to 'internal' protection level）；在声明的地方加 public",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",

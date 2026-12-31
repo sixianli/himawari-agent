@@ -1,15 +1,20 @@
+#if os(macOS)
+import AppKit
+#endif
 import HimawariCore
 import HimawariDesign
 import Observation
 import SwiftUI
 import WebKit
 
-struct ProjectRunning: Identifiable, Hashable {
+public struct ProjectRunning: Codable, Identifiable, Hashable, Sendable {
+    public static let window = "project-program"
+
     let threadId: String
     var version: Int? = nil
     let name: String
 
-    var id: String { "\(threadId)#\(version ?? 0)" }
+    public var id: String { "\(threadId)#\(version ?? 0)" }
 }
 
 extension View {
@@ -17,10 +22,47 @@ extension View {
         #if os(iOS)
         fullScreenCover(item: running) { ProjectRunningPage(running: $0, access: access) }
         #else
-        sheet(item: running) { ProjectRunningPage(running: $0, access: access).frame(minWidth: DesignTokens.Mac.windowMinWidth, minHeight: DesignTokens.Mac.windowMinHeight) }
+        modifier(OpensProgramWindow(running: running))
         #endif
     }
 }
+
+#if os(macOS)
+private struct OpensProgramWindow: ViewModifier {
+    @Binding var running: ProjectRunning?
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onChange(of: running) { _, asked in
+            guard let asked else { return }
+            openWindow(id: ProjectRunning.window, value: asked)
+            running = nil
+        }
+    }
+}
+
+public struct ProjectProgramWindow: View {
+    private let running: ProjectRunning?
+    private let projects: ProjectsStore?
+    @Environment(\.dismiss) private var dismiss
+
+    public init(running: ProjectRunning?, projects: ProjectsStore?) {
+        self.running = running
+        self.projects = projects
+    }
+
+    public var body: some View {
+        Group {
+            if let running, let projects {
+                ProjectRunningPage(running: running, access: projects.program)
+            } else {
+                Color.clear.onAppear { dismiss() }
+            }
+        }
+        .frame(minWidth: DesignTokens.Mac.windowMinWidth, minHeight: DesignTokens.Mac.windowMinHeight)
+    }
+}
+#endif
 
 @MainActor
 @Observable
@@ -158,7 +200,9 @@ struct ProjectProgramPorts: Equatable {
 struct ProjectRunningPage: View {
     let running: ProjectRunning
     @State private var model: ProjectRunningModel
+    #if os(iOS)
     @Environment(\.dismiss) private var dismiss
+    #endif
 
     init(running: ProjectRunning, access: ProjectProgramAccess) {
         self.running = running
@@ -166,13 +210,24 @@ struct ProjectRunningPage: View {
     }
 
     var body: some View {
+        framed
+            .task { await model.open() }
+            .rereadsOnReturn { await model.returned() }
+            .onDisappear { Task { await model.close() } }
+    }
+
+    private var framed: some View {
+        #if os(macOS)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.hmBackground)
+            .navigationTitle(running.name)
+        #else
         NavigationStack {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(running.name)
-                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(role: .close) { dismiss() }
@@ -180,9 +235,7 @@ struct ProjectRunningPage: View {
                     }
                 }
         }
-        .task { await model.open() }
-        .rereadsOnReturn { await model.returned() }
-        .onDisappear { Task { await model.close() } }
+        #endif
     }
 
     @ViewBuilder
@@ -263,6 +316,43 @@ final class ProjectProgramWebGuide: NSObject, WKUIDelegate {
         guard let top else { return false }
         top.present(alert, animated: true)
         return true
+    }
+    #else
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        ask(message, buttons: [M.done], over: webView) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        ask(message, buttons: [M.done, M.cancel], over: webView, answer: completionHandler)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
+        let field = NSTextField(string: defaultText ?? "")
+        field.frame.size = NSSize(width: DesignTokens.Mac.listMinWidth, height: field.fittingSize.height)
+        ask(prompt, buttons: [M.done, M.cancel], field: field, over: webView) { completionHandler($0 ? field.stringValue : nil) }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        guard let window = webView.window else { return completionHandler(nil) }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        Task {
+            let answer = await panel.beginSheetModal(for: window)
+            completionHandler(answer == .OK ? panel.urls : nil)
+        }
+    }
+
+    private func ask(_ message: String, buttons: [String], field: NSTextField? = nil, over webView: WKWebView, answer: @escaping @MainActor (Bool) -> Void) {
+        guard let window = webView.window else { return answer(false) }
+        let alert = NSAlert()
+        alert.messageText = message
+        buttons.forEach { alert.addButton(withTitle: $0) }
+        alert.accessoryView = field
+        Task {
+            let chosen = await alert.beginSheetModal(for: window)
+            answer(chosen == .alertFirstButtonReturn)
+        }
     }
     #endif
 

@@ -38,7 +38,7 @@ import {
   INBOX_UNTOLD_RESULTS_PREFACE,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActionEntryDescriber } from "../../apps/agent-service/src/action-entry-details.ts";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import {
@@ -50,6 +50,7 @@ import {
   type Ability,
   type AbilityAppConnections,
   appAbilitySource,
+  builtInAbilitySources,
   ProductionAbilities,
 } from "../../apps/agent-service/src/production-abilities.ts";
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
@@ -91,6 +92,10 @@ import {
 import { ProductionOwedControl } from "../../apps/agent-service/src/production-owed-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
+import {
+  phoneCallPlaceDescriptor,
+  phoneCallStopDescriptor,
+} from "../../apps/agent-service/src/production-phone-call-tool.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
@@ -159,6 +164,7 @@ describe("outside events in the main conversation", () => {
 
   async function fixture(
     options: {
+      readonly lookAnywayMs?: number;
       readonly reminderGraceMs?: number;
       readonly approvalWaitMs?: number;
       readonly modelOutage?: boolean;
@@ -192,7 +198,7 @@ describe("outside events in the main conversation", () => {
         VALUES (?, ?, ?, ?, 'holder-inbox-main', 1, 1, ?, '2026-11-26T00:00:00.000Z')`,
       )
       .run(LEASE_ID, OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
-    database.close();
+    closers.push(async () => void database.close());
     const clock = { value: START };
     const now = () => clock.value;
     const repository = await SqliteProductStateRepository.open({
@@ -259,7 +265,10 @@ describe("outside events in the main conversation", () => {
       protector,
       clock: { now },
     });
+    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const runLooks = vi.fn(lifecycle.readRun);
     const delivery = new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       mainThread,
@@ -275,7 +284,7 @@ describe("outside events in the main conversation", () => {
         protector,
         clock: { now },
       }),
-      runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
+      runs: { ...lifecycle, readRun: runLooks },
       ledger,
       externalContent,
       ...(options.handedBack ? { handedBack: options.handedBack } : {}),
@@ -285,7 +294,7 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      pollMs: 5,
+      lookAnywayMs: options.lookAnywayMs ?? 5,
       reminders,
       wakeRuns: () => {
         const run = query<{ id: string; status: string }>(
@@ -519,12 +528,7 @@ describe("outside events in the main conversation", () => {
       await monitor.refresh();
     };
     const setRunStatus = (runId: ReturnType<typeof createRunId>, status: string) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
-      } finally {
-        handle.close();
-      }
+      database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
     };
     const failRun = (runId: ReturnType<typeof createRunId>) => setRunStatus(runId, "failed");
     const unhandledBoard = new ProductionInboxUnhandledBoard({
@@ -554,14 +558,8 @@ describe("outside events in the main conversation", () => {
         }),
       );
     };
-    const query = <T>(sql: string, ...parameters: unknown[]) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        return handle.prepare(sql).all(...parameters) as T[];
-      } finally {
-        handle.close();
-      }
-    };
+    const query = <T>(sql: string, ...parameters: unknown[]) =>
+      database.prepare(sql).all(...parameters) as T[];
     const admitted = async () => {
       for (;;) {
         const runs = query<{ id: string; status: string }>(
@@ -804,6 +802,7 @@ describe("outside events in the main conversation", () => {
       timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     return {
+      runLooks,
       file,
       reviews,
       owed,
@@ -856,6 +855,22 @@ describe("outside events in the main conversation", () => {
       searchTexts,
     };
   }
+
+  it("leaves the database alone while a run in the background is quiet, and moves on as soon as it ends", async () => {
+    const f = await fixture({ lookAnywayMs: 600_000 });
+    await f.mail("quiet", "账单到了");
+    const claimed = await f.worker.claim();
+    if (!claimed) throw new Error("the mail was not offered");
+    const handled = f.worker.handle(claimed);
+    const runId = await f.admitted();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const looks = f.runLooks.mock.calls.length;
+    expect(looks).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(f.runLooks.mock.calls.length).toBe(looks);
+    await f.finish(runId, "看过了");
+    expect(await handled).toMatchObject({ status: "done" });
+  });
 
   it("answers the owner with a device reading that came back after the asking turn ended", async () => {
     const f = await fixture();
@@ -1562,7 +1577,7 @@ describe("outside events in the main conversation", () => {
     const again = await next.claim();
     if (!again) throw new Error("no claim after the restart");
     const resumed = next.handle(again);
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await expect.poll(() => f.registry.get(runId)).toBeDefined();
     await f.tellOwner.run({
       runId,
       toolCallId: "call-after-restart",
@@ -2286,6 +2301,11 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("没查过就推到下一次不算结果，没有新邮件、新消息也不算结果");
     expect(eventText).toContain("说过一次、用户没回，不等于已经办好");
     expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
+    expect(eventText).toContain("再看上次回顾以来用户问过你的话，一句句过");
+    expect(eventText).toContain("每件用 missed_record 记一条，不用为这个开口");
+    expect(eventText).toContain(
+      "用户问之前你已经主动提醒过的（当时回一句“记下了”、问了你才答的，都不是提醒过）",
+    );
     const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
     expect(source?.sourceType).toBe("schedule");
     expect(await f.externalContent.read(runId)).toEqual([]);
@@ -2530,6 +2550,35 @@ describe("outside events in the main conversation", () => {
     expect(await f.missed.board("thread:subthread:x")).toBeUndefined();
   });
 
+  it("[I-261231-v2kz] a review can write down what she should have said before the owner asked, citing his earlier words", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await ownerSays(f, "deadline", "报名表 11 月 25 日截止，要家长签字");
+    await f.reviews.run(
+      call("run:owner-said", "call-review", {
+        at: "2026-11-25T09:30:00+09:00",
+        basis: "每天整体过一遍",
+      }),
+    );
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    await f.reviews.tick();
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.missed.run(
+      call(runId, "call-missed", {
+        what: "报名表 11 月 25 日截止",
+        owner_messages: [said],
+        should_have_said: "11-25 早上",
+      }),
+    );
+    await f.finish(runId, "补记了一条漏说，没有要现在说的");
+    await handled;
+    expect(f.query("SELECT run_id FROM missed_records")).toEqual([{ run_id: runId }]);
+    expect(await f.missed.board(main)).toContain("报名表 11 月 25 日截止");
+  });
+
   it("REVERSE: refuses a missed record that cites nothing, a message that is not the owner's, or a memory that does not exist", async () => {
     const f = await fixture();
     await f.mainThread.ensure();
@@ -2746,6 +2795,41 @@ describe("outside events in the main conversation", () => {
     await f.owed.run(owedCall("update", "call-done", { item, status: "done" }));
     expect(statusOf(f, item)).toBe("done");
     expect(await f.owed.board(main)).toContain("【欠着的事】现在一件也没有");
+  });
+
+  it("[ADR-0402] brings back what a missing phone kept her from doing once the phone tools are there, and only once", async () => {
+    const f = await fixture();
+    const said = await ownerSays(f, "sushi", "帮我订鮨みなと，他们只接电话订位");
+    const recorded = (await f.owed.run(
+      owedCall("record", "call-record", {
+        what: "订鮨みなと的位子",
+        missing: "能打电话",
+        progress: "这家店只接电话订位",
+        owner_messages: [said],
+      }),
+    )) as { value: { recorded: string } };
+    expect(await f.owed.tick()).toBe(0);
+    const [phoneTools] = builtInAbilitySources({
+      tools: async () => [phoneCallPlaceDescriptor(), phoneCallStopDescriptor()],
+    } as unknown as Parameters<typeof builtInAbilitySources>[0]);
+    if (!phoneTools) throw new Error("NO_TOOL_SOURCE");
+    f.abilities.push(...(await phoneTools.read()));
+    expect(await f.owed.tick()).toBe(1);
+    expect(await f.owed.tick()).toBe(0);
+    const woken = await wokenRun(f);
+    expect(woken.text).toContain("- tool:phone_call_place：工具 phone_call_place：");
+    expect(woken.text).toContain(recorded.value.recorded);
+    await offerOwed(f, woken.runId, [
+      {
+        label: "打电话去订",
+        owed: { item: recorded.value.recorded, because: "tool:phone_call_place" },
+      },
+    ]);
+    await tell(f, woken.runId, "鮨みなと只接电话订位，我现在能打电话了，要我打吗？");
+    await f.finish(woken.runId, "问了用户");
+    expect(await woken.handled).toMatchObject({ result: "handled" });
+    expect(statusOf(f, recorded.value.recorded)).toBe("asked");
+    expect(await f.owed.tick()).toBe(0);
   });
 
   it("[ADR-0377] counts each message that asked once, and keeps one thing for the same request", async () => {

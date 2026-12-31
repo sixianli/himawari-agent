@@ -7,6 +7,7 @@ import {
   GrantService,
   ownerLocalTimestamp,
   PhoneCallDesk,
+  PhoneCallPaperStore,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -79,8 +80,12 @@ async function setup() {
   const desk = new PhoneCallDesk({
     scope,
     store: repository.phoneCalls(),
-    payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
-    protector: newProtector(),
+    papers: new PhoneCallPaperStore({
+      scope,
+      payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
+      protector: newProtector(),
+      newId: () => ids.next("paper"),
+    }),
     clock,
     newId: () => ids.next("call"),
     checkNumber: phoneNumberCheck({
@@ -217,6 +222,7 @@ async function setup() {
   };
   return {
     tools,
+    desk,
     offered,
     approvals,
     answer,
@@ -234,6 +240,15 @@ const parsed = (result: { readonly modelContent: string }) =>
   JSON.parse(result.modelContent) as Record<string, unknown>;
 
 describe("[ADR-0402] a phone call goes through the owner's approval", () => {
+  it("puts the phone among what the main conversation can do only where the phone is set up", async () => {
+    const named = async (tools: ProductionRuntimeTools) =>
+      (await tools.mainConversationTools())
+        .map(({ name }) => name)
+        .filter((name) => name.startsWith("phone_call_"));
+    expect(await named((await setup()).tools)).toEqual(["phone_call_place", "phone_call_stop"]);
+    expect(await named(new ProductionRuntimeTools(runtimeToolFixture().options))).toEqual([]);
+  });
+
   it("queues nothing before a yes, queues once after it, and can be stopped without asking", async () => {
     const s = await setup();
     expect(s.offered.map(({ name }) => name)).toEqual(
@@ -244,12 +259,22 @@ describe("[ADR-0402] a phone call goes through the owner's approval", () => {
     const [card] = await s.approvals();
     expect(card?.display?.displayTitle).toBe("打电话给鮨みなと");
     expect(card?.display?.bodyPreview).toContain("お電話しているAIの電話係です");
+    expect(card?.display?.card).toMatchObject({ confirm: "打过去", decline: "不打", warnings: [] });
+    const callId = String(card?.display?.phoneCallId);
+    const drafted = await s.desk.card(callId);
+    if (!drafted) throw new Error("NO_CARD");
+    await s.desk.changeCard(drafted, {
+      ...drafted.draft,
+      plan: { ...drafted.draft.plan, triesAllowed: 1 },
+    });
     expect((card?.intentSnapshot as GovernedActionIntent).targets).toEqual(
       expect.arrayContaining([{ type: "phone-number", ref: "+81335411151" }]),
     );
     await s.answer(true);
     const placed = await s.place("call:1");
     expect(placed.outcome).toBe("succeeded");
+    expect(parsed(placed)).toMatchObject({ call_id: callId, changed_by_owner: { tries: 1 } });
+    expect(await s.desk.file(callId)).toMatchObject({ papers: { plan: { triesAllowed: 1 } } });
     expect(await s.place("call:1")).toEqual(placed);
     expect(await s.nextCallAt()).toBe(CALL_AT);
     expect(await s.ledger.list({ ...scope, limit: 5 })).toMatchObject([

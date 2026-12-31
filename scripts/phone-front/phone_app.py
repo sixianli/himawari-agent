@@ -63,6 +63,19 @@ def folder_of(candidate: dict) -> Path:
     return Path(MODELS, candidate["repository"], candidate["revision"])
 
 
+def machine_with(card: str) -> dict:
+    prices = [price for name, price in FRONT["gpu"].items() if name in card]
+    if len(prices) != 1:
+        raise RuntimeError(f"no price for {card}")
+    return {
+        "gpu": prices[0].removeprefix("gpu_hour_cost_").upper(),
+        "cpu": FRONT["cpu"],
+        "memoryMiB": FRONT["memoryMiB"],
+        "regionMultiplier": 1,
+        "idleSeconds": FRONT["scaledownSeconds"],
+    }
+
+
 async def open_mouth(device: str):
     from front import Mouth
 
@@ -90,9 +103,9 @@ async def fetch_models() -> None:
     cpu=FRONT["cpu"],
     memory=FRONT["memoryMiB"],
     volumes={MODELS: models},
-    timeout=FRONT["rehearseSeconds"],
+    timeout=FRONT["callSeconds"],
     startup_timeout=FRONT["startupSeconds"],
-    scaledown_window=2,
+    scaledown_window=FRONT["scaledownSeconds"],
     max_containers=1,
 )
 class PhoneFront:
@@ -133,6 +146,14 @@ class PhoneFront:
             "loadSeconds": self.load_seconds,
             **result,
         }
+
+    @modal.method()
+    async def serve(self, url: str, ticket: str) -> None:
+        import torch
+        from front import carry_call
+
+        machine = machine_with(torch.cuda.get_device_name(0))
+        await carry_call(url, ticket, machine, self.listeners, self.mouth)
 
     @modal.exit()
     async def leave(self) -> None:

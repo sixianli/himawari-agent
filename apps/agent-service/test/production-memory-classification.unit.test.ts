@@ -64,9 +64,7 @@ describe("[T5] memory classifier", () => {
       failed: true,
     });
     expect(prompts).toHaveLength(1);
-    expect(failures.map(memoryClassificationFailureCode)).toEqual([
-      "MEMORY_CLASSIFICATION_DAILY_LIMIT",
-    ]);
+    expect(failures.map(memoryClassificationFailureCode)).toEqual(["BACKGROUND_MODEL_DAILY_LIMIT"]);
     expect((await classifier.classify(["我喜欢爬山"]))[0]?.failed).toBe(false);
     expect(prompts).toHaveLength(2);
   });

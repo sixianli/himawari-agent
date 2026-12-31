@@ -23,6 +23,7 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
+import { answererHeaders } from "./model-gateway.js";
 import { leastThinkingLevel } from "./model-presentation.js";
 import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
 import {
@@ -337,7 +338,7 @@ export class PiModelTransport {
       invocationId: request.invocationId,
       occurredAt: now(),
     });
-    if (descriptor.provider !== "magpie" || request.modelRef !== descriptor.ref) {
+    if (request.modelRef !== descriptor.ref) {
       yield failed(
         request,
         "AI_GATEWAY_PROVIDER_MISMATCH",
@@ -437,10 +438,8 @@ export class PiModelTransport {
       answeredBy = response.ok ? servedModelFromHeaders(response.headers) : undefined;
       const observed = await readProviderResponse(fetchInput, response);
       rejectionDetail = observed.detail;
-      for (const name of ["x-magpie-model", "x-magpie-provider"]) {
-        const value = response.headers.get(name);
-        if (value) upstreamHeaders[name] = value.slice(0, 128);
-      }
+      for (const [name, value] of Object.entries(answererHeaders(response.headers)))
+        upstreamHeaders[name] = value.slice(0, 128);
       try {
         this.#onResponse?.({ ...observed, modelRef: request.modelRef });
       } catch {}

@@ -114,18 +114,18 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 照片做好了（第 1 步）。还差：iPhone 文件夹和 Google Drive（第 2 步）、Mac（第 3 步）。交给编码线程 | 2027-01-12 |
+| 1 | 已做 | `test/integration/device-photos.test.ts`「挑中的那张：看得到大图，原图一字节不差地交给电脑」；`test/integration/device-files.test.ts`「找到以后看原件：一字节不差地放进电脑，结果标成外来内容」；`test/integration/device-messages.test.ts`「Mac 找到的几句原样带回，并记成外人写的内容」 | |
 | 2 | 已做 | `test/integration/device-photos.test.ts`「手机给出的小图由 Himawari 单独看一次就丢：对话、运行记录、步骤页和临时文件里都没有图，只留编号和看到了什么」；`test/integration/device-photos.test.ts`「挑中的那张：看得到大图，原图一字节不差地交给电脑」；`clients/apple/Tests/HimawariCoreTests/PhotoActionTests.swift`「question」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhotoSearchTests.swift`「plan」；`clients/apple/Tests/HimawariCoreTests/PhotoSearchTests.swift`「languages」；`clients/apple/Tests/HimawariCoreTests/PhotoSearchTests.swift`「reopening」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff」 | |
 | 4 | 已做 | `test/integration/device-photos.test.ts`「照片的时间和地点不再往服务器记：旧版 App 送来的被拒收，别的记录照收」；`packages/persistence-sqlite/test/drop-photo-perception-migration.contract.test.ts`「removes only the stored photo times and places, and leaves every other record alone」 | |
-| 5 | 没做 | 还差：iPhone 在第 2 步，Mac 在第 3 步。交给编码线程 | 2027-01-12 |
-| 6 | 没做 | 还差：第 2 步，要 Andy 在谷歌那边点一次。交给编码线程 | 2027-01-12 |
-| 7 | 没做 | 还差：第 3 步，等 PR 1901。交给编码线程 | 2027-01-12 |
-| 8 | 没做 | 还差：第 3 步。交给编码线程 | 2027-01-12 |
-| 9 | 没做 | 截屏按图里的字找，做好了（第 1 步）。还差：LINE 导出后分享，在第 2 步试。交给编码线程 | 2027-01-12 |
-| 10 | 没做 | 照片的四种说清了（第 1 步）。还差：文件和信息的，在第 2、3 步。交给编码线程 | 2027-01-12 |
-| 11 | 没做 | 照片里的字当外人写的（第 1 步）。还差：文件和信息的，在第 2、3 步。交给编码线程 | 2027-01-12 |
-| 12 | 没做 | 照片、家庭列好了（第 1 步）。还差：文件在第 2 步，“你的 Mac 上的”在第 3 步。交给编码线程 | 2027-01-12 |
+| 5 | 已做 | `test/integration/device-files.test.ts`「能改的文件夹：存新文件和改原来的都不问，手机拿到的就是电脑里那份；改完能撤回」；`test/integration/device-files.test.ts`「删文件、盖掉同名的、把只能看的改成能看能改，每次都先问；同意后手机才收到，拿到的是出卡那一刻的内容」；`clients/apple/Tests/HimawariMacUITests/MacFoldersTests.swift`「aChosenFolderIsReallyKeptAndToldToTheServer」 | |
+| 6 | 没做 | 代码写好了（第 2 步）。还差：要 Andy 在谷歌那边点一次，再真登录、真找一份文件。交给编码线程 | 2027-01-12 |
+| 7 | 已做 | `clients/apple/Tests/HimawariCoreTests/MessageFinderTests.swift`「aWordFindsTheMessageWithTheLinesAroundIt」；`clients/apple/Tests/HimawariCoreTests/MessageFinderTests.swift`「aGroupIsFoundByItsName」；`clients/apple/Tests/HimawariCoreTests/MessageFinderTests.swift`「lookingNeverChangesTheLibrary」；`clients/apple/Tests/HimawariMacUITests/MacFoldersTests.swift`「messagesWithoutFullDiskAccessAreToldApartFromSwitchedOff」 | |
+| 8 | 已做 | `test/integration/device-messages.test.ts`「服务器上的信息满 30 天连正文一起删掉，没到的和说过的话都留着」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheMacMessagesPageSaysItsStateAndDeletingTheServerCopyRemovesIt」 | |
+| 9 | 没做 | 截屏按图里的字找（第 1 步）、LINE 导出后整份分享过来（第 2 步）写好了：`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「anExportedChatGoesOutToTheLastByteUnderItsOwnName」。还差：真机上从 LINE 导出试一次。交给编码线程 | 2027-01-12 |
+| 10 | 已做 | `test/integration/device-files.test.ts`「没找到分开说清：找过了没有、只找了一部分、锁着、打不开、没选过文件夹、开关关着」；`test/integration/device-messages.test.ts`「Mac 睡着时改查服务器上最近 30 天的，按字和号码筛，并说清只找了这些」 | |
+| 11 | 已做 | `test/integration/device-files.test.ts`「找到以后看原件：一字节不差地放进电脑，结果标成外来内容」；`test/integration/device-messages.test.ts`「Mac 找到的几句原样带回，并记成外人写的内容」 | |
+| 12 | 已做 | `test/integration/device-messages.test.ts`「Mac 报上来的信息开关和文件夹，手机上看得到；这台 Mac 移除后就没有了」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheMacFoldersPageListsEachFolderWithWhatMayBeDoneThere」 | |
 
 <a id="uses"></a>
 

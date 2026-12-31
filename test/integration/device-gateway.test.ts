@@ -172,6 +172,30 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     await h.repository.close();
   });
 
+  it("用时记录写明手机这次读的是哪一种内容；不认识的种类不写进记录", async () => {
+    const finished: string[] = [];
+    const h = await harness({
+      onRequestFinished: ({ path, operation }) => finished.push(`${path} ${operation ?? "-"}`),
+    });
+    const client = await pairAndConfirm(h);
+    await createThread(h, "thread-gateway-02");
+    finished.length = 0;
+    await threadDetail(h, client, "thread-gateway-02");
+    const unknown = await gateway(
+      h,
+      client,
+      gatewayBody({
+        gateway: "thread-v3",
+        type: "thread.made-up",
+        command: false,
+        payload: {},
+      }),
+    );
+    expect(unknown.statusCode).toBe(404);
+    expect(finished).toEqual(["/api/device/v1/gateway thread.detail", "/api/device/v1/gateway -"]);
+    await h.repository.close();
+  });
+
   it("“改”没有确认签名时被拒，用一次性挑战值加确认签名才执行，并记审计", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);

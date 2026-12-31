@@ -24,7 +24,7 @@ export interface AnsweringTrial {
   readonly version: string;
 }
 
-const answerRef = (trial: string) =>
+export const trialAnswerRef = (trial: string) =>
   `trial-answer:${createHash("sha256").update(trial).digest("hex").slice(0, 32)}`;
 
 export class TrialAnswers {
@@ -51,7 +51,7 @@ export class TrialAnswers {
   }
 
   async said<Value>(trial: string): Promise<Value | undefined> {
-    const payload = await this.#options.payloads.get(answerRef(trial) as never);
+    const payload = await this.#options.payloads.get(trialAnswerRef(trial) as never);
     if (!payload) return undefined;
     const { ownerId, agentId } = this.#options;
     const bytes = await this.#options.protector.unprotect({ ownerId, agentId, payload });
@@ -60,7 +60,7 @@ export class TrialAnswers {
 
   say(trial: string, value: unknown): Promise<void> {
     const { ownerId, agentId, payloads, protector, clock } = this.#options;
-    const ref = answerRef(trial);
+    const ref = trialAnswerRef(trial);
     return putPayloadOnce(payloads, ref, () =>
       protector.protect({
         ownerId,

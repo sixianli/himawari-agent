@@ -87,6 +87,7 @@ function ask(h: Harness, readMaximumCharacters?: number) {
         {
           authorize: async () => undefined,
           holdInTrial: async () => undefined,
+          readFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
           saveFile: async () => "",
           markExternalContent: async () => undefined,
         },

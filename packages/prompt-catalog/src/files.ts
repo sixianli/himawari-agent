@@ -35,7 +35,7 @@ export const ATTACHED_FILE_CARD = templatePrompt({
     text(" 行（约 "),
     slot("tokens"),
     text(
-      " token）。需要哪部分就用 read 按行号分段读（offset 是起始行号，limit 是读几行），或用 grep 搜关键词；下面只有开头和标题目录，其余内容没读到之前不要猜。\n\n文件开头：\n",
+      " token）。需要哪部分就用 read 按行号分段读（offset 是起始行号，limit 是读几行），或用 grep 搜关键词；用户要你看完或总结整份时，一段一段读到最后一行；下面只有开头和标题目录，其余内容没读到之前不要猜。\n\n文件开头：\n",
     ),
     slot("head"),
     text("\n\n标题目录（行号：标题）：\n"),

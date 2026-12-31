@@ -160,16 +160,6 @@ export function assertPolicyFactCodes(facts: readonly Pick<DeterministicPolicyFa
     );
 }
 
-export function sortPolicyFacts(
-  facts: readonly DeterministicPolicyFact[],
-): readonly DeterministicPolicyFact[] {
-  return Object.freeze(
-    [...facts].sort((left, right) =>
-      left.code < right.code ? -1 : left.code > right.code ? 1 : 0,
-    ),
-  );
-}
-
 export function runtimePolicyFacts(
   codes: readonly PolicyFactCode[],
 ): readonly DeterministicPolicyFact[] {

@@ -75,10 +75,6 @@ export interface ProductionRunReconciliationInput {
   readonly executionLease?: RunExecutionLease;
 }
 
-export type ProductionRunExecutionResult =
-  | { readonly kind: "settled"; readonly result: CoordinatedRunResult }
-  | { readonly kind: "unknown"; readonly reasonCode: string };
-
 export type ProductionRunInputFactory = (
   input: ProductionRunDispatchInput,
 ) => Promise<ExecuteCoordinatedRunInput>;
@@ -830,10 +826,4 @@ export class ProductionRunDispatcher {
         throw error;
     }
   }
-}
-
-export function createProductionRunDispatcher(
-  options: ProductionRunDispatcherOptions,
-): ProductionRunDispatcher {
-  return new ProductionRunDispatcher(options);
 }

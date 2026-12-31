@@ -1,4 +1,4 @@
-import { PHOTOS_LOOK } from "@himawari-agent/prompt-catalog";
+import { PHONE_ERRAND_EYE, PHOTOS_LOOK } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { expect, it } from "vitest";
 import { createProductionModelComposition } from "../src/production-model-composition.js";
@@ -58,7 +58,7 @@ function looking() {
       );
     },
   });
-  return { look: composition.lookAtPhotos, sent, used };
+  return { look: composition.lookAtPhotos, lookAtPhone: composition.lookAtPhone, sent, used };
 }
 
 it("小图用这一轮的模型单独发一次请求，带着要找什么，用量记账", async () => {
@@ -78,4 +78,29 @@ it("[reverse] 看不了图的模型、不是 JPEG 的图，一次请求都不发
     await look?.({ modelRef: SEES, asked: "机票", sheet: { ...SHEET, mimeType: "image/png" } }),
   ).toBeNull();
   expect(sent).toEqual([]);
+});
+
+it("[ADR-0432] 手机画面先说要查什么、再给图、最后给认出来的字；跳过看不了图的模型，用量记账", async () => {
+  const { lookAtPhone, sent, used } = looking();
+  const glance = {
+    lead: "用的 App：设置",
+    picture: Buffer.from(SHEET.data, "base64"),
+    tail: "1 [200,263] 通用",
+  };
+  const signal = new AbortController().signal;
+  expect(await lookAtPhone?.([BLIND, SEES], glance, signal)).toBe(SAW);
+  expect(sent).toHaveLength(1);
+  const body = sent[0] ?? "";
+  const order = [
+    JSON.stringify(PHONE_ERRAND_EYE.text.split("\n")[0]).slice(1, -1),
+    glance.lead,
+    SHEET.data,
+    glance.tail,
+  ];
+  const places = order.map((piece) => body.indexOf(piece));
+  expect(places).not.toContain(-1);
+  expect(places).toEqual(places.toSorted((left, right) => left - right));
+  expect(used).toMatchObject([{ inputTokens: 900, outputTokens: 12 }]);
+  expect(await lookAtPhone?.([BLIND], glance, signal)).toBeNull();
+  expect(sent).toHaveLength(1);
 });

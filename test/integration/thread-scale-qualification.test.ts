@@ -15,10 +15,7 @@ import {
   createThreadId,
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
-import {
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
@@ -36,8 +33,6 @@ const AUTHORITY: ProductAuthorityFence = {
 };
 const SESSION_ID = createSessionId("session-thread-scale");
 const CREATED_AT = "2026-08-28T00:00:00.000Z";
-const PROJECTION_VERSION = "thread-search-scale-v1";
-const SEARCH_TOKEN = "search-token:thread-scale-common";
 const TARGET = Object.freeze({
   threads: 10_000,
   messages: 200_000,
@@ -133,28 +128,6 @@ async function collectList(
   return Object.freeze(ids);
 }
 
-async function collectSearch(
-  query: ThreadQueryService,
-  statuses: readonly ("active" | "archived")[],
-): Promise<readonly string[]> {
-  const ids: string[] = [];
-  let afterThreadId = null;
-  do {
-    const page = await query.search({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      tokenRefs: [SEARCH_TOKEN],
-      projectionVersion: PROJECTION_VERSION,
-      statuses,
-      afterThreadId,
-      limit: 100,
-    });
-    ids.push(...page.map(({ id }) => id));
-    afterThreadId = page.length === 100 ? (page.at(-1)?.id ?? null) : null;
-  } while (afterThreadId !== null);
-  return Object.freeze(ids);
-}
-
 async function qualifyThreadScale() {
   const stateRoot = await mkdtemp(path.join(os.tmpdir(), "himawari-thread-scale-"));
   const databasePath = path.join(stateRoot, "product.sqlite");
@@ -198,12 +171,6 @@ async function qualifyThreadScale() {
       ) VALUES (?, ?, ?, ?, 0, ?, ?, 'payload-thread-scale-content',
         'private', ?, 'committed')`,
     );
-    const insertProjection = database.prepare(
-      `INSERT INTO thread_search_projection (
-        owner_id, agent_id, thread_id, message_id, sequence, classification,
-        token_ref, projection_version
-      ) VALUES (?, ?, ?, ?, 1, 'private', ?, ?)`,
-    );
     const seed = database.transaction(() => {
       for (let index = 0; index < TARGET.threads; index += 1) {
         const id = threadId(index);
@@ -233,26 +200,6 @@ async function qualifyThreadScale() {
             sequence % 2 === 0 ? "agent" : "owner",
             CREATED_AT,
           );
-          if (sequence === 1) {
-            insertProjection.run(
-              OWNER_ID,
-              AGENT_ID,
-              id,
-              messageId,
-              SEARCH_TOKEN,
-              PROJECTION_VERSION,
-            );
-            if (index < 100) {
-              insertProjection.run(
-                OWNER_ID,
-                AGENT_ID,
-                id,
-                messageId,
-                "search-token:stale-version",
-                "thread-search-scale-v0",
-              );
-            }
-          }
         }
       }
     });
@@ -275,14 +222,10 @@ async function qualifyThreadScale() {
     const archivedIds = await collectList(query, ["archived"]);
     const trashedIds = await collectList(query, ["trashed"]);
     const pinnedIds = await collectList(query, ["active"], true);
-    const searchedActiveIds = await collectSearch(query, ["active"]);
-    const searchedArchivedIds = await collectSearch(query, ["archived"]);
     expect(new Set(activeIds).size).toBe(TARGET.active);
     expect(new Set(archivedIds).size).toBe(TARGET.archived);
     expect(new Set(trashedIds).size).toBe(TARGET.trashed);
     expect(new Set(pinnedIds).size).toBe(TARGET.initiallyPinned);
-    expect(new Set(searchedActiveIds).size).toBe(TARGET.active);
-    expect(new Set(searchedArchivedIds).size).toBe(TARGET.archived);
 
     const queryTimings = {
       activeList: await measure(40, () =>
@@ -297,16 +240,6 @@ async function qualifyThreadScale() {
           agentId: AGENT_ID,
           statuses: ["active"],
           pinnedOnly: true,
-          limit: 100,
-        }),
-      ),
-      search: await measure(40, () =>
-        query.search({
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          tokenRefs: [SEARCH_TOKEN],
-          projectionVersion: PROJECTION_VERSION,
-          statuses: ["active", "archived"],
           limit: 100,
         }),
       ),
@@ -382,20 +315,6 @@ async function qualifyThreadScale() {
     expect(events).toHaveLength(42);
 
     await repository.close();
-    const projectionDatabase = openQualifiedDatabase(databasePath);
-    const projectionCounts = projectionDatabase
-      .prepare(
-        `SELECT
-          SUM(CASE WHEN projection_version = ? THEN 1 ELSE 0 END) AS currentRows,
-          SUM(CASE WHEN projection_version != ? THEN 1 ELSE 0 END) AS staleRows
-        FROM thread_search_projection WHERE owner_id = ? AND agent_id = ?`,
-      )
-      .get(PROJECTION_VERSION, PROJECTION_VERSION, OWNER_ID, AGENT_ID) as {
-      currentRows: number;
-      staleRows: number;
-    };
-    projectionDatabase.close();
-    expect(projectionCounts).toEqual({ currentRows: TARGET.threads, staleRows: 0 });
     const recoveryStarted = performance.now();
     repository = await SqliteProductStateRepository.open({
       stateRoot,
@@ -422,16 +341,6 @@ async function qualifyThreadScale() {
       1000,
     );
     expect(resumedEvents.length).toBe(events.length - Math.floor(events.length / 2) - 1);
-    await expect(
-      query.search({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        tokenRefs: [SEARCH_TOKEN],
-        projectionVersion: PROJECTION_VERSION,
-        statuses: ["active"],
-        limit: 100,
-      }),
-    ).resolves.toHaveLength(100);
 
     for (const timing of [...Object.values(queryTimings), pinTiming, forkTiming]) {
       expect(timing.p95Ms).toBeLessThan(2_000);
@@ -454,12 +363,8 @@ async function qualifyThreadScale() {
         active: new Set(activeIds).size,
         archived: new Set(archivedIds).size,
         trashed: new Set(trashedIds).size,
-        searchedActive: new Set(searchedActiveIds).size,
-        searchedArchived: new Set(searchedArchivedIds).size,
         committedGatewayEvents: events.length,
         recoveredGatewayEvents: resumedEvents.length,
-        currentSearchProjectionRows: projectionCounts.currentRows,
-        staleSearchProjectionRows: projectionCounts.staleRows,
       },
       timings: {
         ...queryTimings,
@@ -476,15 +381,13 @@ async function qualifyThreadScale() {
           command: "npm run qualify:thread-scale",
           exitStatus: 0,
           result:
-            "10000 mixed-lifecycle Threads and 200000 committed Messages passed tie-safe list/search pagination, pin, Fork, projection rebuild and restart recovery",
+            "10000 mixed-lifecycle Threads and 200000 committed Messages passed tie-safe list pagination, pin, Fork and restart recovery",
         },
       ],
       verified: [
         "All 10000 same-timestamp Thread rows were enumerated without duplicate or omission through tie-safe Thread-ID cursors",
-        "Opaque projection search enumerated all 8000 active and 1000 archived Threads without returning trashed Threads",
         "Pin and Fork mutations remained below the 2-second p95 admission boundary and committed durable cursor events",
-        "Normal SQLite repository restart recovered the source Thread, 22 committed Messages, stable Turn/Run identities, search projection and the remaining event cursor stream",
-        "Projection rebuild removed stale versions while preserving the current version and never scanned plaintext content",
+        "Normal SQLite repository restart recovered the source Thread, 22 committed Messages, stable Turn/Run identities and the remaining event cursor stream",
       ],
       remaining: [
         "Physical host reboot and cross-device identity-provider qualification are represented by deterministic process/browser profiles, not a destructive reboot of the development Mac",
@@ -506,14 +409,12 @@ async function qualifyThreadScale() {
 }
 
 scaleDescribe("Thread scale qualification", () => {
-  it("qualifies mixed lifecycle, opaque search, mutations and recovery at S2 scale", async () => {
+  it("qualifies mixed lifecycle, mutations and recovery at S2 scale", async () => {
     const evidence = await qualifyThreadScale();
     expect(evidence.verifiedCounts).toMatchObject({
       active: TARGET.active,
       archived: TARGET.archived,
       trashed: TARGET.trashed,
-      searchedActive: TARGET.active,
-      searchedArchived: TARGET.archived,
     });
   }, 300_000);
 });

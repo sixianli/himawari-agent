@@ -14,7 +14,7 @@ from recordings import fetch
 def stop_if_it_would_cost() -> None:
     billing = modal.Workspace.from_context().billing
     month = billing.summary()
-    seconds = FRONT["startupSeconds"] + FRONT["rehearseSeconds"]
+    seconds = FRONT["startupSeconds"] + FRONT["callSeconds"]
     machine = {"cpu": FRONT["cpu"], "gib": FRONT["memoryMiB"] // 1024}
     rates = dict(billing.rates())
     planned = most_it_can_cost(rates, list(FRONT["gpu"].values()), seconds, **machine)
@@ -47,7 +47,7 @@ def main() -> None:
         print("模型都放好了，开始等显卡", flush=True)
         work = PhoneFront().rehearse.spawn([as_pcm(sound) for _, sound in clips], sentences)
         try:
-            result = work.get(timeout=longest + FRONT["rehearseSeconds"])
+            result = work.get(timeout=longest + FRONT["callSeconds"])
         except TimeoutError:
             raise SystemExit("等不到显卡，这次不排练了") from None
     result["expected"] = [clip["expected"] for clip, _ in clips]

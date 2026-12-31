@@ -112,6 +112,7 @@ public protocol LivePictureServer: Sendable {
 }
 
 public enum PictureViewState: String, Sendable, Equatable {
+    case firstTime = "first_time"
     case unchanged
     case closed
 }
@@ -178,6 +179,11 @@ public actor LivePictureSender {
         guard working != nil else { return }
         await settled()
         await tell(.closed)
+    }
+
+    func abandon() {
+        guard !stopped else { return }
+        end()
     }
 
     func settled() async {

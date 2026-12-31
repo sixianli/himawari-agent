@@ -20,13 +20,13 @@ import {
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { isReferenceOrigin } from "@himawari-agent/gateway-contracts";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
+import { DAILY_LIMIT_REACHED } from "./budgeted-model.js";
 import { normalizeImportText } from "./memory-import-preview.js";
 import type { ProductionComputerFileReader } from "./production-computer-tools.js";
-import {
-  DAILY_LIMIT_REACHED,
-  type ImportSplitCache,
-  type ImportSplitItem,
-  type ProductionMemoryClassifier,
+import type {
+  ImportSplitCache,
+  ImportSplitItem,
+  ProductionMemoryClassifier,
 } from "./production-memory-classification.js";
 import type {
   ImportDuplicateExisting,

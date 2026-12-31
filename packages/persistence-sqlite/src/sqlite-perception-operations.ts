@@ -1643,26 +1643,29 @@ export class SqlitePerceptionOperations {
             WHERE owner_id = ? AND agent_id = ? AND occurred_at_ms < ?`,
         )
         .run(input.ownerId, input.agentId, input.trackBeforeMs).changes;
-      const parameters = {
-        ownerId: input.ownerId,
-        agentId: input.agentId,
-        before: input.surroundingsBeforeMs,
-        types: JSON.stringify(input.surroundingsTypes),
-      };
-      const expired = `owner_id = @ownerId AND agent_id = @agentId AND occurred_at_ms < @before
-        AND type IN (SELECT value FROM json_each(@types))`;
-      const episodes = (
-        this.database
-          .prepare(
-            `SELECT DISTINCT episode_id AS id FROM perception_records
-              WHERE ${expired} AND episode_id IS NOT NULL`,
-          )
-          .all(parameters) as { id: string }[]
-      ).map((row) => row.id);
+      const expired = input.expiring.flatMap(
+        ({ types, beforeMs }) =>
+          this.database
+            .prepare(
+              `SELECT id, episode_id AS episode, content_ref AS content FROM perception_records
+                WHERE owner_id = ? AND agent_id = ? AND occurred_at_ms < ?
+                  AND type IN (SELECT value FROM json_each(?))`,
+            )
+            .all(input.ownerId, input.agentId, beforeMs, JSON.stringify(types)) as {
+            id: string;
+            episode: string | null;
+            content: string | null;
+          }[],
+      );
+      const filled = (values: readonly (string | null)[]) => [
+        ...new Set(values.filter((value) => value !== null)),
+      ];
+      const expiredIds = JSON.stringify(expired.map(({ id }) => id));
       const records = this.database
-        .prepare(`DELETE FROM perception_records WHERE ${expired}`)
-        .run(parameters).changes;
-      this.recount(episodes);
+        .prepare("DELETE FROM perception_records WHERE id IN (SELECT value FROM json_each(?))")
+        .run(expiredIds).changes;
+      this.recount(filled(expired.map(({ episode }) => episode)));
+      const contents = filled(expired.map(({ content }) => content));
       const grants = this.database
         .prepare(
           `DELETE FROM device_upload_grants
@@ -1681,8 +1684,54 @@ export class SqlitePerceptionOperations {
             WHERE owner_id = ? AND agent_id = ? AND status = 'planned' AND expires_at <= ?`,
         )
         .run(input.ownerId, input.agentId, now);
+      this.database
+        .prepare(
+          `DELETE FROM perception_deletions
+            WHERE owner_id = ? AND agent_id = ? AND status = 'verified'
+              AND NOT EXISTS (
+                SELECT 1 FROM perception_deletion_scopes WHERE deletion_id = perception_deletions.id)`,
+        )
+        .run(input.ownerId, input.agentId);
+      if (contents.length > 0) {
+        const target: PerceptionDeletionTarget = {
+          kind: "records",
+          ids: expired.map(({ id }) => id),
+          episodeId: null,
+          day: null,
+          deviceId: null,
+          types: [],
+        };
+        const counts = JSON.stringify({ records, trackPoints: 0, media: 0 });
+        this.database
+          .prepare(
+            `INSERT INTO perception_deletions
+               (id, owner_id, agent_id, status, target, bound_ms, plan, created_at, expires_at,
+                started_at, receipt, pending_refs)
+             VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            input.deletionId,
+            input.ownerId,
+            input.agentId,
+            JSON.stringify(target),
+            Date.parse(now),
+            counts,
+            now,
+            now,
+            now,
+            counts,
+            JSON.stringify(contents),
+          );
+      }
       const healthDays = this.pruneHealthFallback(input, input.healthFromDay);
-      return Object.freeze({ trackPoints, records, grants, media, healthDays });
+      return Object.freeze({
+        trackPoints,
+        records,
+        grants,
+        media,
+        healthDays,
+        removingContent: contents.length > 0,
+      });
     })();
   }
 

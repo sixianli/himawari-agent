@@ -23,22 +23,42 @@ public struct ConnectionCapsule: View {
         .headerPill(.regular)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.connection")
+        .headerPillHalo()
     }
 }
 
 extension View {
     func headerPill(_ glass: Glass) -> some View { modifier(HeaderPill(glass: glass)) }
+    func headerPillHalo() -> some View { background { HeaderPillHalo() } }
+}
+
+extension DynamicTypeSize {
+    fileprivate var headerPillShape: AnyShape {
+        isAccessibilitySize
+            ? AnyShape(RoundedRectangle(cornerRadius: DesignTokens.Avatar.backgroundPillRadius, style: .continuous))
+            : AnyShape(Capsule())
+    }
+}
+
+private struct HeaderPillHalo: View {
+    private static let ring = DesignTokens.Chat.puckBannerGap
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        dynamicTypeSize.headerPillShape
+            .fill(Color.hmBackground)
+            .padding(-Self.ring / 2)
+            .blur(radius: Self.ring / 4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 private struct HeaderPill: ViewModifier {
     let glass: Glass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var shape: AnyShape {
-        dynamicTypeSize.isAccessibilitySize
-            ? AnyShape(RoundedRectangle(cornerRadius: DesignTokens.Avatar.backgroundPillRadius, style: .continuous))
-            : AnyShape(Capsule())
-    }
+    private var shape: AnyShape { dynamicTypeSize.headerPillShape }
 
     func body(content: Content) -> some View {
         content

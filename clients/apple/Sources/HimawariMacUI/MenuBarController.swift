@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import HimawariChat
 import HimawariCore
 import HimawariDesign
 import HimawariShell
@@ -23,13 +24,19 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
     var openSettingsWindow: () -> Void = {}
     var openAwaiting: () -> Void = {}
 
-    init(model: MenuBarModel) {
+    init(model: MenuBarModel, mainThread: @escaping @MainActor () async throws -> String) {
         self.model = model
-        inputBar = InputBarWindow(model: InputBarModel(api: model.app.api, chat: { [weak app = model.app] in app?.chat }, limits: { [weak app = model.app] in app?.configuration?.attachments }), menu: model)
+        inputBar = InputBarWindow(model: InputBarModel(
+            api: model.app.api,
+            chat: { [weak app = model.app] in app?.chat },
+            mainThread: mainThread,
+            limits: { [weak app = model.app] in app?.configuration?.attachments }
+        ), keepsSecret: SecretKeeping.form(api: model.app.api, confirmKey: model.app.confirmKey))
         messages = MessagesSensor(settings: model.settings, app: model.app)
         presence = PresenceSensor(app: model.app)
         super.init()
         configureStatusItem()
+        inputBar.openMain = { [weak self] in self?.openMain() }
         shortcut = GlobalShortcut { [weak self] in self?.summonInputBar() }
         applyShortcut(model.settings.settings.shortcut)
         model.settings.onShortcutChange = { [weak self] in self?.applyShortcut($0) }
@@ -214,12 +221,13 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
 @MainActor
 final class InputBarWindow {
     private let model: InputBarModel
-    private weak var menu: MenuBarModel?
+    private let keepsSecret: KeepsSecret
     private var panel: InputPanel?
+    var openMain: () -> Void = {}
 
-    init(model: InputBarModel, menu: MenuBarModel) {
+    init(model: InputBarModel, keepsSecret: @escaping KeepsSecret) {
         self.model = model
-        self.menu = menu
+        self.keepsSecret = keepsSecret
     }
 
     func show(snapshot: ContextSnapshot, seesFrontmost: Bool, files: [URL]) {
@@ -237,25 +245,26 @@ final class InputBarWindow {
 
     private func makePanel() -> InputPanel {
         let panel = InputPanel()
-        let host = NSHostingView(rootView: InputBarHost(model: model, menu: menu))
+        panel.onClose = { [weak self] in self?.close() }
+        let host = NSHostingView(rootView: InputBarView(
+            model: model,
+            submit: { [model] in model.send() },
+            openMain: { [weak self] in
+                self?.close()
+                self?.openMain()
+            },
+            close: { [weak self] in self?.close() }
+        )
+        .environment(\.chatKeepsSecret, keepsSecret))
         host.sizingOptions = [.preferredContentSize]
         panel.contentView = host
         panel.staysOpen = { [weak model] in model?.keeping != nil }
-        panel.onClose = { [weak self] in
-            self?.model.close()
-            self?.panel?.orderOut(nil)
-        }
         return panel
     }
-}
 
-struct InputBarHost: View {
-    let model: InputBarModel
-    let menu: MenuBarModel?
-
-    var body: some View {
-        InputBarView(model: model, shortcutLabel: menu?.activeShortcutLabel) { model.send() }
-            .environment(\.chatKeepsSecret, menu.map { SecretKeeping.sheet(api: $0.app.api, confirmKey: $0.app.confirmKey) })
+    private func close() {
+        model.close()
+        panel?.orderOut(nil)
     }
 }
 

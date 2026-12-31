@@ -18,6 +18,8 @@ struct ListenEval {
             case "prepare": try Prepare(options: options).run()
             case "run": try await Run(options: options).run()
             case "owner-gate": try await OwnerGateRun(options: options).run()
+            case "call-words": try await CallWordsRun(options: options).run()
+            case "first-sound": try await FirstSoundRun().run()
             default: fail(usage)
             }
         } catch {
@@ -30,6 +32,8 @@ struct ListenEval {
     himawari-listen-eval prepare --phone DIR --corpora DIR --synthetic DIR --out DIR [--seed 8] [--noise-snr 5] [--far-db 20]
     himawari-listen-eval run --clips DIR [--engines transcriber,dictation] [--out FILE]
     himawari-listen-eval owner-gate --speakers DIR [--noise DIR] [--count 20] [--sentences 80] [--snr 10] [--seed 7]
+    himawari-listen-eval call-words --speakers DIR --noise DIR --sounds DIR [--count 60] [--sounds-count 120] [--seed 7]
+    himawari-listen-eval first-sound
     """
 
     static func fail(_ message: String) -> Never {
@@ -143,15 +147,20 @@ enum Audio {
         try monoSamples(chunks(url))
     }
 
-    static func write(_ samples: [Float], to url: URL) throws {
+    static func buffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
         guard
             let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
             let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(max(1, samples.count))),
             let channel = buffer.floatChannelData?[0]
-        else { throw EvalFailure.missingFile(url.path) }
+        else { return nil }
         for (index, value) in samples.enumerated() { channel[index] = value }
         buffer.frameLength = AVAudioFrameCount(samples.count)
-        let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        return buffer
+    }
+
+    static func write(_ samples: [Float], to url: URL) throws {
+        guard let buffer = buffer(samples) else { throw EvalFailure.missingFile(url.path) }
+        let file = try AVAudioFile(forWriting: url, settings: buffer.format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
         try file.write(from: buffer)
     }
 

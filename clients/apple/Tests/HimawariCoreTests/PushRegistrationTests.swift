@@ -26,14 +26,13 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
     var callCount: Int { lock.withLock { calls } }
 
     func registerPush(_ request: PushRegistrationRequest) async throws -> Bool {
-        let first = lock.withLock { () -> Bool in
-            calls += 1
-            return calls == 1
-        }
-        if first {
-            await withCheckedContinuation { continuation in
-                lock.withLock { held = continuation }
+        await withCheckedContinuation { continuation in
+            let waits = lock.withLock { () -> Bool in
+                calls += 1
+                if calls == 1 { held = continuation }
+                return calls == 1
             }
+            if !waits { continuation.resume() }
         }
         return true
     }
@@ -204,6 +203,13 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
         #expect(body == ["pushType": "liveactivity", "activityKind": "background_work", "activityRef": "sub_1", "token": "03", "environment": "development", "topic": "win.siyi.himawari", "locale": "ja"])
         let start = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(transport.sent[1])) as? [String: String])
         #expect(start["activityRef"] == "")
+    }
+
+    @Test func phoneCallTokensRegisterUnderTheirOwnKind() throws {
+        let start = PushRegistrationRequest(slot: .phoneCallStart, token: "04", environment: "production", topic: "win.siyi.himawari", locale: "ja")
+        let card = PushRegistrationRequest(slot: .phoneCall("call-1"), token: "05", environment: "production", topic: "win.siyi.himawari", locale: "ja")
+        #expect([start.pushType, start.activityKind, start.activityRef] == ["liveactivity", "phone_call", ""])
+        #expect([card.pushType, card.activityKind, card.activityRef] == ["liveactivity", "phone_call", "call-1"])
     }
 
     @Test func anEndedActivityIsNotRegisteredAgainWhenTheDeviceReconnects() async {

@@ -4,15 +4,12 @@ import type {
   AgentId,
   BackupId,
   DeploymentId,
-  DeviceId,
   HealthSnapshotId,
   JobId,
-  MemoryId,
   MessageId,
   OccurrenceId,
   OwnerId,
   RunId,
-  SessionId,
   ThreadId,
   TransferId,
   TurnId,
@@ -96,29 +93,6 @@ export function retireDeployment(
   return Object.freeze({ ...deployment, revision: deployment.revision + 1, status: next });
 }
 
-export function assertAuthorityFence(
-  deployment: DeploymentAuthorityState,
-  fence: ProductAuthorityFence,
-): void {
-  if (
-    deployment.status !== "active" ||
-    deployment.id !== fence.deploymentId ||
-    deployment.authorityEpoch !== fence.authorityEpoch ||
-    deployment.fencingToken !== fence.fencingToken
-  ) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.STALE_AUTHORITY_FENCE,
-      "The operation does not carry the active deployment authority fence",
-      {
-        deploymentId: deployment.id,
-        status: deployment.status,
-        authorityEpoch: String(deployment.authorityEpoch),
-        fencingToken: String(deployment.fencingToken),
-      },
-    );
-  }
-}
-
 export interface ProductThreadMessage {
   readonly id: MessageId;
   readonly ownerId: OwnerId;
@@ -135,49 +109,7 @@ export interface ProductThreadMessage {
   readonly internal?: true;
   readonly fromChatApp?: string;
   readonly sentToChatApp?: string;
-}
-
-export function createProductThreadMessage(input: ProductThreadMessage): ProductThreadMessage {
-  assertPositiveInteger(input.sequence, "message.sequence");
-  if (input.contentRef.length === 0) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.INVALID_STATE_VALUE,
-      "A committed message requires a Payload reference",
-      { field: "contentRef", value: "" },
-    );
-  }
-  return Object.freeze({ ...input });
-}
-
-export interface BrowserSessionState {
-  readonly id: SessionId;
-  readonly ownerId: OwnerId;
-  readonly deviceId: DeviceId;
-  readonly status: "active" | "revoked";
-  readonly authenticationRef: string;
-  readonly firstAuthenticatedAt: string;
-  readonly lastActiveAt: string;
-  readonly recentAuthenticatedAt: string;
-  readonly revokedAt: string | null;
-}
-
-export interface DeviceState {
-  readonly id: DeviceId;
-  readonly ownerId: OwnerId;
-  readonly label: string;
-  readonly status: "active" | "revoked";
-  readonly firstSeenAt: string;
-  readonly lastSeenAt: string;
-}
-
-export function revokeBrowserSession(
-  session: BrowserSessionState,
-  revokedAt: string,
-): BrowserSessionState {
-  if (session.status !== "active") {
-    return invalidTransition("browser_session", session.status, "revoked");
-  }
-  return Object.freeze({ ...session, status: "revoked" as const, revokedAt });
+  readonly answersBelow?: boolean;
 }
 
 export type BackgroundJobStatus = "active" | "paused" | "revoked";
@@ -191,24 +123,6 @@ export interface BackgroundJobState {
   readonly status: BackgroundJobStatus;
   readonly authorizationRef: string;
   readonly nextOccurrenceAt: string | null;
-}
-
-const BACKGROUND_JOB_TRANSITIONS: Readonly<
-  Record<BackgroundJobStatus, ReadonlySet<BackgroundJobStatus>>
-> = {
-  active: new Set(["paused", "revoked"]),
-  paused: new Set(["active", "revoked"]),
-  revoked: new Set(),
-};
-
-export function transitionBackgroundJob(
-  job: BackgroundJobState,
-  next: BackgroundJobStatus,
-): BackgroundJobState {
-  if (!BACKGROUND_JOB_TRANSITIONS[job.status].has(next)) {
-    return invalidTransition("background_job", job.status, next);
-  }
-  return Object.freeze({ ...job, revision: job.revision + 1, status: next });
 }
 
 export type BackgroundOccurrenceStatus =
@@ -253,106 +167,12 @@ export interface BackgroundOccurrence {
   readonly lastErrorCode: string | null;
 }
 
-const OCCURRENCE_TRANSITIONS: Readonly<
-  Record<BackgroundOccurrenceStatus, ReadonlySet<BackgroundOccurrenceStatus>>
-> = {
-  queued: new Set([
-    "admitted",
-    "retry_wait",
-    "blocked_credentials",
-    "blocked_approval",
-    "budget_blocked",
-    "capacity_blocked",
-    "failed_terminal",
-    "missed",
-  ]),
-  admitted: new Set(["running", "failed_terminal"]),
-  running: new Set(["completed", "retry_wait", "failed_terminal"]),
-  retry_wait: new Set(["queued", "failed_terminal"]),
-  blocked_credentials: new Set(["queued", "failed_terminal"]),
-  blocked_approval: new Set(["queued", "failed_terminal"]),
-  budget_blocked: new Set(["queued", "failed_terminal"]),
-  capacity_blocked: new Set(["queued", "failed_terminal"]),
-  completed: new Set(),
-  failed_terminal: new Set(),
-  missed: new Set(),
-};
-
-export function transitionOccurrence(
-  occurrence: BackgroundOccurrence,
-  next: BackgroundOccurrenceStatus,
-): BackgroundOccurrence {
-  if (!OCCURRENCE_TRANSITIONS[occurrence.status].has(next)) {
-    return invalidTransition("occurrence", occurrence.status, next);
-  }
-  return Object.freeze({
-    ...occurrence,
-    revision: occurrence.revision + 1,
-    status: next,
-    attemptCount: next === "running" ? occurrence.attemptCount + 1 : occurrence.attemptCount,
-  });
-}
-
-export type MemoryLifecycleStatus =
-  | "active"
-  | "archived"
-  | "trashed"
-  | "deletion_pending"
-  | "deleted_verified";
-
-export interface ProductMemoryLifecycle {
-  readonly id: MemoryId;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly revision: number;
-  readonly status: MemoryLifecycleStatus;
-  readonly providerRecordId: string | null;
-}
-
-const MEMORY_TRANSITIONS: Readonly<
-  Record<MemoryLifecycleStatus, ReadonlySet<MemoryLifecycleStatus>>
-> = {
-  active: new Set(["archived", "trashed", "deletion_pending"]),
-  archived: new Set(["active", "trashed", "deletion_pending"]),
-  trashed: new Set(["active", "deletion_pending"]),
-  deletion_pending: new Set(["deleted_verified"]),
-  deleted_verified: new Set(),
-};
-
-export function transitionMemoryLifecycle(
-  memory: ProductMemoryLifecycle,
-  next: MemoryLifecycleStatus,
-): ProductMemoryLifecycle {
-  if (!MEMORY_TRANSITIONS[memory.status].has(next)) {
-    return invalidTransition("memory", memory.status, next);
-  }
-  return Object.freeze({ ...memory, revision: memory.revision + 1, status: next });
-}
-
 export interface RecoveryPointState {
   readonly id: BackupId;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly status: "creating" | "verified" | "failed";
   readonly manifestRef: string | null;
-}
-
-export function transitionRecoveryPoint(
-  recoveryPoint: RecoveryPointState,
-  next: "verified" | "failed",
-  manifestRef: string | null,
-): RecoveryPointState {
-  if (recoveryPoint.status !== "creating") {
-    return invalidTransition("recovery_point", recoveryPoint.status, next);
-  }
-  if ((next === "verified") !== (manifestRef !== null)) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.INVALID_STATE_VALUE,
-      "Only a verified recovery point may carry a manifest reference",
-      { next, manifestRef: manifestRef ?? "" },
-    );
-  }
-  return Object.freeze({ ...recoveryPoint, status: next, manifestRef });
 }
 
 export type TransferStatus =
@@ -373,23 +193,6 @@ export interface TransferState {
   readonly status: TransferStatus;
   readonly authorityEpoch: number;
   readonly packageRef: string | null;
-}
-
-const TRANSFER_TRANSITIONS: Readonly<Record<TransferStatus, ReadonlySet<TransferStatus>>> = {
-  proposed: new Set(["exporting", "abandoned"]),
-  exporting: new Set(["exported_verified", "abandoned"]),
-  exported_verified: new Set(["importing", "abandoned"]),
-  importing: new Set(["inactive_ready", "abandoned"]),
-  inactive_ready: new Set(["activated", "abandoned"]),
-  activated: new Set(),
-  abandoned: new Set(),
-};
-
-export function transitionTransfer(transfer: TransferState, next: TransferStatus): TransferState {
-  if (!TRANSFER_TRANSITIONS[transfer.status].has(next)) {
-    return invalidTransition("transfer", transfer.status, next);
-  }
-  return Object.freeze({ ...transfer, status: next });
 }
 
 export type DependencyHealthStatus = "healthy" | "degraded" | "unavailable";

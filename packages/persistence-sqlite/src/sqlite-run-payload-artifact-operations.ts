@@ -5,17 +5,10 @@ import type {
   PayloadRecord,
   RunArtifactKey,
   RunPayloadArtifact,
-  RunPayloadArtifactAuthority,
   RunPayloadArtifactCommitResult,
   RunPayloadArtifactPurpose,
 } from "@himawari-agent/application";
-import type {
-  AgentId,
-  OwnerId,
-  ProductAuthorityFence,
-  RecordedClassification,
-  RunId,
-} from "@himawari-agent/domain";
+import type { ProductAuthorityFence, RecordedClassification, RunId } from "@himawari-agent/domain";
 import {
   createAuthorityLeaseId,
   createDeploymentId,
@@ -58,20 +51,6 @@ interface OperationInput {
 
 interface CommitInput extends OperationInput {
   readonly payload: PayloadRecord;
-}
-
-export interface SqliteCapabilityInvocationObservationInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly runId: RunId;
-  readonly invocationId: string;
-  readonly authority: RunPayloadArtifactAuthority;
-  readonly now: string;
-  readonly payload: PayloadRecord;
-}
-
-export function capabilityInvocationOutputOperationKey(invocationId: string): RunArtifactKey {
-  return `capability-output:${invocationId}` as RunArtifactKey;
 }
 
 const RUN_PAYLOAD_ARTIFACT_PURPOSES: readonly RunPayloadArtifactPurpose[] = [
@@ -601,50 +580,6 @@ export class SqliteRunPayloadArtifactOperations {
         return this.insertArtifact(input, protectedPayload);
       })
       .immediate();
-  }
-
-  commitInvocationObservationWithinTransaction(
-    input: SqliteCapabilityInvocationObservationInput,
-  ): RunPayloadArtifactCommitResult {
-    if (!this.database.inTransaction) {
-      return this.fail(
-        "PORT_INVALID_OPERATION",
-        "Capability invocation observations require an active SQLite transaction",
-      );
-    }
-    const operationInput: OperationInput = {
-      ownerId: input.ownerId,
-      agentId: input.agentId,
-      runId: input.runId,
-      purpose: "worker_result",
-      operationKey: capabilityInvocationOutputOperationKey(input.invocationId),
-      authority: {
-        product: input.authority.product,
-        leaseId: input.authority.lease.leaseId,
-        leaseFencingToken: input.authority.lease.fencingToken,
-      },
-      now: input.now,
-    };
-    this.assertAuthority(operationInput);
-    this.assertRun(operationInput, false);
-    const existing = this.readArtifact(operationInput);
-    if (existing) {
-      this.assertArtifactPayload(operationInput, existing);
-      if (!this.sameIdentity(existing, input.payload)) {
-        return this.fail(
-          "PORT_CONFLICT",
-          "Capability invocation output identity conflicts with its existing observation",
-          { runId: input.runId, invocationId: input.invocationId },
-        );
-      }
-      return {
-        ref: existing.payloadRef,
-        replayed: true,
-        artifact: artifactFromRow(existing),
-      };
-    }
-    this.insertOrValidatePayload(operationInput, input.payload);
-    return this.insertArtifact(operationInput, input.payload);
   }
 
   private insertArtifact(

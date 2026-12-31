@@ -1,4 +1,5 @@
 import AuthenticationServices
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 
@@ -71,24 +72,7 @@ struct AppConnectionPage: View {
         } message: {
             Text(M.connectionRemoveDetail)
         }
-        .alert(
-            alertTitle(title),
-            isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
-        ) {} message: {
-            if case .clientRequired(let redirectUri) = problem {
-                Text(M.connectionClientRequiredDetail(title, redirectUri))
-            } else if let problem, let detail = M.connectionProblemDetail(problem, title) {
-                Text(detail)
-            }
-        }
-    }
-
-    private func alertTitle(_ title: String) -> String {
-        switch problem {
-        case .denied: M.connectionDenied(title)
-        case .clientRequired: M.connectionClientRequired(title)
-        default: M.connectionFailed(title)
-        }
+        .connectionProblem($problem, title: title)
     }
 
     private func about(_ connection: AppConnection?, title: String) -> some View {
@@ -122,13 +106,7 @@ struct AppConnectionPage: View {
     private func connect() {
         let session = webAuthenticationSession
         Task {
-            let outcome = await store.connect(name) { page, scheme in
-                do {
-                    return try await session.authenticate(using: page, callback: .customScheme(scheme), additionalHeaderFields: [:])
-                } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-                    return nil
-                }
-            }
+            let outcome = await store.connect(name) { try await session.returnFromSignIn($0, $1) }
             switch outcome {
             case .connected, .cancelled: break
             default: problem = outcome
@@ -155,5 +133,37 @@ struct AppConnectionPage: View {
                 problem = .failed
             }
         }
+    }
+}
+
+private struct ConnectionProblemAlert: ViewModifier {
+    @Binding var problem: ConnectionOutcome?
+    let title: String
+
+    func body(content: Content) -> some View {
+        content.alert(
+            heading,
+            isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+        ) {} message: {
+            if case .clientRequired(let redirectUri, _) = problem {
+                Text(M.connectionClientRequiredDetail(title, redirectUri))
+            } else if let problem, let detail = M.connectionProblemDetail(problem, title) {
+                Text(detail)
+            }
+        }
+    }
+
+    private var heading: String {
+        switch problem {
+        case .denied: M.connectionDenied(title)
+        case .clientRequired: M.connectionClientRequired(title)
+        default: M.connectionFailed(title)
+        }
+    }
+}
+
+extension View {
+    func connectionProblem(_ problem: Binding<ConnectionOutcome?>, title: String) -> some View {
+        modifier(ConnectionProblemAlert(problem: problem, title: title))
     }
 }

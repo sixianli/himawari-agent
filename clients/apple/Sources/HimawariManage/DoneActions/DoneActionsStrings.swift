@@ -157,6 +157,7 @@ extension M {
         text(detail.zh, ja: detail.ja, en: detail.en)
     }
 
+    static var doneActionGrantLabel: String { text("凭什么做", ja: "根拠", en: "Allowed by") }
     static var doneActionWhyGroup: String { text("为什么", ja: "なぜ", en: "Why") }
 
     static func doneActionName(_ entry: DoneAction) -> String {
@@ -184,6 +185,8 @@ extension M {
     static func doneActionFactValue(_ fact: DoneAction.Fact) -> String {
         fact.value.map { doneActionDetail($0) } ?? fact.at.map { doneActionFactTime($0) } ?? ""
     }
+
+    static func doneActionListTitle(_ entry: DoneAction) -> String { entry.title ?? doneActionDetail(entry.detail) }
 
     static func doneActionListStatus(_ entry: DoneAction) -> String? {
         let settled: [DoneAction.Undo] = [.available, .attempt, .none]

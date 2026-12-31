@@ -18,6 +18,7 @@ public struct FileViewer: View {
     @State private var chosen: [String: FileViewerItem] = [:]
     @State private var lineages: [String: [FileViewerVersion]] = [:]
     @State private var showingInfo = false
+    @State private var showingChanges = false
     @State private var makingPDF = false
     @State private var pdfFailedOriginal: URL?
 
@@ -57,6 +58,18 @@ public struct FileViewer: View {
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button(FileViewerText.text("close")) { showingInfo = false }
+                            }
+                        }
+                }
+            }
+        }
+        .sheet(isPresented: $showingChanges) {
+            if let changes = slot.changes {
+                NavigationStack {
+                    changes()
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(FileViewerText.text("close")) { showingChanges = false }
                             }
                         }
                 }
@@ -144,6 +157,14 @@ public struct FileViewer: View {
                 .disabled(true)
             }
             Menu {
+                if slot.changes != nil {
+                    Button {
+                        showingChanges = true
+                    } label: {
+                        Label(FileViewerText.text("changes"), systemImage: "plus.forwardslash.minus")
+                    }
+                    .accessibilityIdentifier("fileViewer.changes")
+                }
                 if slot.info != nil {
                     Button {
                         showingInfo = true

@@ -246,11 +246,11 @@ describe("PR 的 Mac 检查里顺手截图（ADR 0373）", () => {
   );
   const { steps } = workflow.jobs.iphone;
   const at = (text) => steps.findIndex((step) => String(step.run).includes(text));
-  const shoot = steps[at("ui-review.sh")];
+  const shoot = steps[at("/ui-review.sh")];
   const upload = steps.find((step) => step.with?.name === "apple-screens");
 
   it("排在编译和界面测试之后，用同一次编译的 App 和同一台模拟器", () => {
-    expect(at("ui-review.sh")).toBeGreaterThan(at("iphone-suite.mjs"));
+    expect(at("/ui-review.sh")).toBeGreaterThan(at("iphone-suite.mjs"));
     expect(shoot.run).toContain('--app "$RUNNER_TEMP/dd/Build/Products/');
     expect(shoot.run).toContain('--simulator "$UDID"');
     expect(steps[at("suite-build.sh")].run).toContain('"$RUNNER_TEMP/dd"');

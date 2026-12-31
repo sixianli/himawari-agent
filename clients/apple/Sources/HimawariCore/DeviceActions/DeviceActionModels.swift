@@ -109,151 +109,9 @@ public struct DeviceActionReport: Codable, Sendable, Equatable {
     }
 }
 
-public enum DeviceActionState: String, Codable, Sendable, CaseIterable {
-    case waitingOwner = "waiting_owner"
-    case queued
-    case delivered
-    case succeeded
-    case failed
-    case resultUnknown = "result_unknown"
-    case expired
-    case rejected
-
-    public var isOpen: Bool {
-        switch self {
-        case .waitingOwner, .queued, .delivered, .resultUnknown: true
-        default: false
-        }
-    }
-}
-
-public enum DeviceActionUndoState: String, Codable, Sendable, Equatable {
-    case none
-    case available
-    case pending
-    case done
-    case failed
-}
-
-public struct DeviceActionView: Codable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public let deviceId: String
-    public let state: DeviceActionState?
-    public let rawState: String
-    public let detail: LocalizedLine
-    public let risk: String
-    public let ownerPresence: Bool
-    public let reversible: Bool
-    public let reasonCode: String?
-    public let reason: String?
-    public let createdAt: String
-    public let updatedAt: String
-    public let confirmLabel: LocalizedLine?
-    public let declineLabel: LocalizedLine?
-    public let action: String?
-    public let runId: String?
-    public let threadId: String?
-    public let undo: DeviceActionUndoState
-
-    enum CodingKeys: String, CodingKey {
-        case id, deviceId, state, detail, risk, ownerPresence, reversible, reasonCode, reason, createdAt, updatedAt, confirmLabel, declineLabel, action, runId, threadId, undo
-    }
-
-    public init(
-        id: String,
-        deviceId: String,
-        rawState: String,
-        detail: LocalizedLine,
-        risk: String,
-        ownerPresence: Bool,
-        reversible: Bool,
-        reasonCode: String?,
-        reason: String?,
-        createdAt: String,
-        updatedAt: String,
-        confirmLabel: LocalizedLine? = nil,
-        declineLabel: LocalizedLine? = nil,
-        action: String? = nil,
-        runId: String? = nil,
-        threadId: String? = nil,
-        undo: DeviceActionUndoState = .none
-    ) {
-        self.id = id
-        self.deviceId = deviceId
-        self.rawState = rawState
-        state = DeviceActionState(rawValue: rawState)
-        self.detail = detail
-        self.risk = risk
-        self.ownerPresence = ownerPresence
-        self.reversible = reversible
-        self.reasonCode = reasonCode
-        self.reason = reason
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-        self.confirmLabel = confirmLabel
-        self.declineLabel = declineLabel
-        self.action = action
-        self.runId = runId
-        self.threadId = threadId
-        self.undo = undo
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            id: try container.decode(String.self, forKey: .id),
-            deviceId: try container.decode(String.self, forKey: .deviceId),
-            rawState: try container.decode(String.self, forKey: .state),
-            detail: try container.decode(LocalizedLine.self, forKey: .detail),
-            risk: try container.decode(String.self, forKey: .risk),
-            ownerPresence: try container.decode(Bool.self, forKey: .ownerPresence),
-            reversible: try container.decode(Bool.self, forKey: .reversible),
-            reasonCode: try container.decodeIfPresent(String.self, forKey: .reasonCode),
-            reason: try container.decodeIfPresent(String.self, forKey: .reason),
-            createdAt: try container.decode(String.self, forKey: .createdAt),
-            updatedAt: try container.decode(String.self, forKey: .updatedAt),
-            confirmLabel: try container.decodeIfPresent(LocalizedLine.self, forKey: .confirmLabel),
-            declineLabel: try container.decodeIfPresent(LocalizedLine.self, forKey: .declineLabel),
-            action: try container.decodeIfPresent(String.self, forKey: .action),
-            runId: try container.decodeIfPresent(String.self, forKey: .runId),
-            threadId: try container.decodeIfPresent(String.self, forKey: .threadId),
-            undo: (try container.decodeIfPresent(String.self, forKey: .undo)).flatMap(DeviceActionUndoState.init(rawValue:)) ?? .none
-        )
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(deviceId, forKey: .deviceId)
-        try container.encode(rawState, forKey: .state)
-        try container.encode(detail, forKey: .detail)
-        try container.encode(risk, forKey: .risk)
-        try container.encode(ownerPresence, forKey: .ownerPresence)
-        try container.encode(reversible, forKey: .reversible)
-        try container.encodeIfPresent(reasonCode, forKey: .reasonCode)
-        try container.encodeIfPresent(reason, forKey: .reason)
-        try container.encode(createdAt, forKey: .createdAt)
-        try container.encode(updatedAt, forKey: .updatedAt)
-        try container.encodeIfPresent(confirmLabel, forKey: .confirmLabel)
-        try container.encodeIfPresent(declineLabel, forKey: .declineLabel)
-        try container.encodeIfPresent(action, forKey: .action)
-        try container.encodeIfPresent(runId, forKey: .runId)
-        try container.encodeIfPresent(threadId, forKey: .threadId)
-        try container.encode(undo, forKey: .undo)
-    }
-
-    public var updated: Date? { DeviceActionTime.parse(updatedAt) }
-}
-
 public enum DeviceActionReportReply: Sendable, Equatable {
     case recorded(state: String, replayed: Bool)
     case refused(status: Int, code: String?)
-}
-
-public enum DeviceActionUndoReply: Sendable, Equatable {
-    case recorded(state: String)
-    case notFound
-    case notUndoable
 }
 
 public enum DeviceActionTime {
@@ -265,9 +123,7 @@ public enum DeviceActionTime {
     }
 
     public static func parse(_ text: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        Timestamp.parse(text)
     }
 
     public static func localDate(_ text: String, in timeZone: TimeZone = .current) -> Date? {
@@ -304,24 +160,5 @@ public enum DeviceActionTime {
         calendar.timeZone = timeZone
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         return String(format: "%04d-%02d-%02dT%02d:%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
-    }
-}
-
-public enum DeviceActionResultKind: Equatable, Sendable {
-    case done
-    case undone
-    case notDone
-    case checking
-    case waiting
-    case other
-
-    public init(_ view: DeviceActionView) {
-        switch view.state {
-        case .succeeded: self = view.undo == .done ? .undone : .done
-        case .failed, .expired, .rejected: self = .notDone
-        case .resultUnknown, .delivered, .queued: self = .checking
-        case .waitingOwner: self = .waiting
-        case nil: self = .other
-        }
     }
 }

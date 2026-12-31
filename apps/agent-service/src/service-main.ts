@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import type {
   ApprovalRequest,
   ModelInvocationAdmissionResolver,
@@ -29,9 +30,11 @@ import {
   memoryEvidenceConfirmer,
   modelUsagePurpose,
   modelVisibleClassifications,
+  OpeningLine,
   OwnerProfileService,
   OwnerScreenBook,
   OwnerTimeZoneBook,
+  ownerMessagesPrompt,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -58,13 +61,12 @@ import {
 } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
-  SQLITE_PERSISTENCE_ERROR_CODES,
   type SqliteExtraReadThreadBudget,
   SqliteProductStateRepository,
   sqliteLibraryVersion,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  APP_CONNECTION_CLIENT_SECRET_PURPOSE,
+  AccountDeletion,
   APPLE_PUSH_SECRET_PURPOSE,
   AppConnectionProfiles,
   agentServiceHandoverStopMarker,
@@ -86,19 +88,19 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
-  LineChatApp,
   type LocalOnnxEmbeddingRuntime,
   LocalSpeech,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
   type OracleMail,
-  ProductionAppConnections,
+  type ProductionAppConnections,
   parseServiceArguments,
   portErrorSite,
   publicAppIconFetch,
   REQUIRED_HEALTH_DEPENDENCIES,
   RuntimeHealthModel,
+  readAccountDeletion,
   readAuthorityFile,
   readGmailAccount,
   readMigrationRehearsal,
@@ -108,6 +110,7 @@ import {
   SystemdProviderSecretSource,
   stableErrorCode,
   ThreadSignalHub,
+  VoiceFrontLines,
   writeAuthorityFile,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
@@ -127,12 +130,19 @@ import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { BrowserWarmth } from "./browser-warmth.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
+import { type ClosedAccountRuntime, startClosedAccountRuntime } from "./closed-account-runtime.js";
 import { createComputerCommands } from "./computer-commands.js";
-import { ContextExternalContent, originsOf } from "./context-external-content.js";
+import { createConfiguredAppConnections } from "./configured-app-connections.js";
+import {
+  CALL_PICTURE_ORIGIN,
+  ContextExternalContent,
+  originsOf,
+} from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
-import { examCandidates, readFirstListed, writeExamCandidates } from "./exam-candidates.js";
+import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
+import { heardInCalls, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -147,7 +157,13 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
-import { magpiePlanUsage, PlanUsageBrake, pickWhilePlanLasts } from "./plan-usage-brake.js";
+import {
+  connectedPlanUsage,
+  type PlanLimit,
+  PlanUsageBrake,
+  pickWhilePlanLasts,
+  usedByWindow,
+} from "./plan-usage-brake.js";
 import {
   appAbilitySource,
   builtInAbilitySources,
@@ -166,10 +182,13 @@ import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
-import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { BROWSER_DOWNLOADS_DIRECTORY, ProductionBrowserFiles } from "./production-browser-files.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { BrowserToolError, createConfiguredBrowserTools } from "./production-browser-tools.js";
+import { productionChatAppAdapters } from "./production-chat-app-connections.js";
+import { ProductionChatDays } from "./production-chat-days.js";
+import { ProductionChatDeletionOffer } from "./production-chat-deletion-offer.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
@@ -210,13 +229,6 @@ import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { MacChromeCards, macChromeWaits } from "./production-mac-chrome-cards.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
-import {
-  expandConfigurationWithMagpieModels,
-  type MagpieModelExpansion,
-  type ModelListPrice,
-  priceTiers,
-  readMagpieQuotas,
-} from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
 import { ProductionMailRead } from "./production-mail-read.js";
 import { ProductionMailSend } from "./production-mail-send.js";
@@ -275,6 +287,13 @@ import {
   resolveConfiguredModelDescriptorSet,
 } from "./production-model-composition.js";
 import {
+  type ConnectedModelExpansion,
+  expandConfigurationWithConnectedModels,
+  type ModelListPrice,
+  priceTiers,
+  readPlanUsage,
+} from "./production-model-connections.js";
+import {
   createProductionModelEgress,
   flushSensitiveInterceptions,
   productionEgressThreadOf,
@@ -301,6 +320,9 @@ import { ProductionPasswordAsks } from "./production-password-asks.js";
 import { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
+import { createProductionPhone } from "./production-phone.js";
+import { ProductionPhoneErrands } from "./production-phone-errand.js";
+import { toolsThatCount } from "./production-phone-practice.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -370,13 +392,14 @@ import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
+import { ProductionViewLook } from "./production-view-look.js";
 import {
   type CancelRun,
   type ReplacedCard,
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
-import { otherRouteOf, quickestRouteOf } from "./quick-routes.js";
+import { firstRouteInCalls, quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
@@ -384,6 +407,12 @@ import {
   ServiceSpeedBook,
   SLOW_REQUEST_MILLISECONDS,
 } from "./service-speed.js";
+import {
+  STARTUP_RETRY_DELAY_MS,
+  takeOverStateRoot,
+  writeStartupStep,
+} from "./state-root-takeover.js";
+import { sampleStuckWrite } from "./stuck-write-sample.js";
 import { thoughtTeller } from "./thought-teller.js";
 import {
   OFFLINE_CODING_NETWORK,
@@ -432,7 +461,6 @@ const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const SLOW_CHECKPOINT_MILLISECONDS = 100;
-const STARTUP_RETRY_DELAY_MS = 50;
 const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
 
 export interface AgentServiceModelCompositionContext {
@@ -658,26 +686,6 @@ async function warmUpLocalEmbedding(
   }
 }
 
-async function takeOverStateRoot(input: {
-  readonly repository: SqliteProductStateRepository;
-  readonly output: NodeJS.WritableStream;
-}): Promise<void> {
-  let standing = false;
-  for (;;) {
-    try {
-      await input.repository.promote();
-      return;
-    } catch (error) {
-      if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED) throw error;
-    }
-    if (!standing) {
-      standing = true;
-      writeStartupStep(input.output, "standby");
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
-  }
-}
-
 async function claimAuthorityWhenFree(
   lifecycle: ReturnType<typeof createProductionAuthorityLifecycle>,
 ): Promise<void> {
@@ -703,29 +711,24 @@ function failureReasonField(error: unknown): { reason?: string } {
   return reason === undefined ? {} : { reason };
 }
 
-function writeStartupStep(output: NodeJS.WritableStream, step: string): void {
-  writeServiceDiagnostic(output, {
-    component: "agent-service",
-    event: "startup.step",
-    step,
-    elapsedMs: Math.round(performance.now()),
-  });
-}
-
-function waitForTerminationOrAuthorityLoss(
-  authorityLoss: Promise<void>,
-): Promise<
+type Termination =
   | { readonly kind: "signal"; readonly signal: "SIGINT" | "SIGTERM" }
   | { readonly kind: "authority-loss" }
-> {
+  | { readonly kind: "account-closed" | "account-restored" };
+
+const ACCOUNT_SWITCH_DELAY_MS = 1000;
+
+const TERMINATION_SIGNALS = {
+  "authority-loss": "AUTHORITY_LOST",
+  "account-closed": "ACCOUNT_CLOSED",
+  "account-restored": "ACCOUNT_RESTORED",
+} as const;
+
+function waitForTermination(ending: Promise<Termination>): Promise<Termination> {
   return new Promise((resolve) => {
     const keepAlive = setInterval(() => undefined, 60_000);
     let settled = false;
-    const settle = (
-      result:
-        | { readonly kind: "signal"; readonly signal: "SIGINT" | "SIGTERM" }
-        | { readonly kind: "authority-loss" },
-    ) => {
+    const settle = (result: Termination) => {
       if (settled) return;
       settled = true;
       clearInterval(keepAlive);
@@ -737,7 +740,7 @@ function waitForTerminationOrAuthorityLoss(
     const onTerminate = () => settle({ kind: "signal", signal: "SIGTERM" });
     process.once("SIGINT", onInterrupt);
     process.once("SIGTERM", onTerminate);
-    void authorityLoss.then(() => settle({ kind: "authority-loss" }));
+    void ending.then(settle);
   });
 }
 
@@ -752,7 +755,7 @@ export type TenantListenTarget =
 export interface StartTenantRuntimeInput {
   readonly tenantId: string;
   readonly configuration: ProductConfiguration;
-  readonly magpieModels: Awaited<ReturnType<typeof expandConfigurationWithMagpieModels>>;
+  readonly connectedModels: Awaited<ReturnType<typeof expandConfigurationWithConnectedModels>>;
   readonly sources: ReturnType<typeof hostModelSources>;
   readonly output: NodeJS.WritableStream;
   readonly errorOutput: NodeJS.WritableStream;
@@ -760,6 +763,7 @@ export interface StartTenantRuntimeInput {
   readonly listen?: TenantListenTarget;
   readonly shared?: TenantRuntimeShared;
   readonly standby?: boolean;
+  readonly onAccountClosed?: () => void;
 }
 
 export interface TenantRuntimeHandle {
@@ -782,11 +786,45 @@ export async function runAgentService(
   dependencies: AgentServiceDependencies = {},
 ): Promise<number> {
   let handle: TenantRuntimeHandle | undefined;
+  let closed: ClosedAccountRuntime | undefined;
   try {
     const args = parseServiceArguments(arguments_);
     const loadedConfiguration = await new JsonFileConfigurationPort(args.configurationPath).load();
     const sources = dependencies.secretSources ?? hostModelSources(loadedConfiguration);
-    const magpieModels = await expandConfigurationWithMagpieModels(loadedConfiguration, {
+    const account = await readAccountDeletion(loadedConfiguration.stateRoot);
+    let end: (termination: Termination) => void = () => undefined;
+    const ending = new Promise<Termination>((resolve) => {
+      end = resolve;
+    });
+    const switchAccount = (kind: "account-closed" | "account-restored") => () => {
+      setTimeout(() => end({ kind }), ACCOUNT_SWITCH_DELAY_MS);
+    };
+    if (account.closing) {
+      closed = await startClosedAccountRuntime({
+        configuration: loadedConfiguration,
+        protector: configuredPayloadProtector(loadedConfiguration, sources),
+        resolveSecret: (ref, version) => sources.provider.resolve(ref, version),
+        clock: productionClock(),
+        ids: productionIds(),
+        output,
+        errorOutput,
+        standby: process.env[AGENT_SERVICE_STANDBY_VARIABLE] === "1",
+        onRestored: switchAccount("account-restored"),
+      });
+      const termination = await waitForTermination(ending);
+      writeServiceDiagnostic(output, {
+        component: "agent-service",
+        event: "service.draining",
+        signal:
+          termination.kind === "signal"
+            ? termination.signal
+            : TERMINATION_SIGNALS[termination.kind],
+      });
+      await closed.stop();
+      writeServiceDiagnostic(output, { component: "agent-service", event: "service.stopped" });
+      return termination.kind === "signal" ? 0 : 1;
+    }
+    const connectedModels = await expandConfigurationWithConnectedModels(loadedConfiguration, {
       resolveSecret: (secretRef, secretVersion) =>
         sources.provider.resolve(secretRef, secretVersion),
       onDiagnostic: (event) =>
@@ -796,30 +834,30 @@ export async function runAgentService(
         }),
     });
     const started = await startTenantRuntime({
-      tenantId: magpieModels.configuration.ownerId,
-      configuration: magpieModels.configuration,
-      magpieModels,
+      tenantId: connectedModels.configuration.ownerId,
+      configuration: connectedModels.configuration,
+      connectedModels,
       sources,
       output,
       errorOutput,
       dependencies,
       standby: process.env[AGENT_SERVICE_STANDBY_VARIABLE] === "1",
+      onAccountClosed: switchAccount("account-closed"),
     });
     handle = started;
     let lossError: unknown;
-    const authorityLoss = new Promise<void>((resolve) =>
-      started.onAuthorityLost((error) => {
-        lossError = error;
-        resolve();
-      }),
-    );
-    const termination = await waitForTerminationOrAuthorityLoss(authorityLoss);
-    const signal = termination.kind === "signal" ? termination.signal : "AUTHORITY_LOST";
+    started.onAuthorityLost((error) => {
+      lossError = error;
+      end({ kind: "authority-loss" });
+    });
+    const termination = await waitForTermination(ending);
+    const signal =
+      termination.kind === "signal" ? termination.signal : TERMINATION_SIGNALS[termination.kind];
     writeServiceDiagnostic(output, {
       component: "agent-service",
       event: "service.draining",
       signal,
-      ...(termination.kind === "signal" ? {} : { code: lossCode(lossError) }),
+      ...(termination.kind === "authority-loss" ? { code: lossCode(lossError) } : {}),
     });
     await started.stop();
     writeServiceDiagnostic(output, {
@@ -829,6 +867,7 @@ export async function runAgentService(
     return termination.kind === "signal" ? 0 : 1;
   } catch (error) {
     await handle?.stop().catch(() => undefined);
+    await closed?.stop().catch(() => undefined);
     writeServiceDiagnostic(errorOutput, {
       component: "agent-service",
       event: "service.failed",
@@ -848,7 +887,7 @@ type ModelCatalogEntry = ReturnType<typeof getPiModelPresentation> & {
 async function modelCatalogFor(
   models: PiModelBindingPort,
   generation: readonly ProductionGenerationDescriptor[],
-  expansion: MagpieModelExpansion,
+  expansion: ConnectedModelExpansion,
 ): Promise<ModelCatalogEntry[]> {
   const tiers = priceTiers(expansion.prices);
   return Promise.all(
@@ -874,7 +913,7 @@ export async function startTenantRuntime(
   let generationDescriptors: readonly ProductionGenerationDescriptor[] = [];
   let modelComposition: ProductionConfiguredModelComposition | undefined;
   const modelCatalog = new ProductionModelCatalog({
-    initial: { ...input.magpieModels, configuration: input.configuration },
+    initial: { ...input.connectedModels, configuration: input.configuration },
     apply: async (next) => {
       const composition = modelComposition;
       if (composition === undefined) return;
@@ -935,6 +974,13 @@ export async function startTenantRuntime(
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
+  const liveCalls = new LiveCalls((runId) =>
+    heardInCalls(
+      requireValue(repository).threadRepository(),
+      { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      runId,
+    ),
+  );
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
@@ -963,6 +1009,7 @@ export async function startTenantRuntime(
   let realJobs: ProductionRealJobs | undefined;
   let recallUse: ProductionRecallUse | undefined;
   let planBrake: PlanUsageBrake | undefined;
+  let callBrake: PlanUsageBrake | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -973,6 +1020,7 @@ export async function startTenantRuntime(
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
+  let mentionedTurns: ConversationTurnService | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
   let mcpAuthorization: ProductionMcpAuthorization | undefined;
@@ -1004,7 +1052,9 @@ export async function startTenantRuntime(
     resolveAuthorityLoss?.();
   };
   const runtimeTimers = new Set<NodeJS.Timeout>();
-  const speed = new ServiceSpeedBook();
+  const mainThreadDelay = monitorEventLoopDelay();
+  mainThreadDelay.enable();
+  const speed = new ServiceSpeedBook(undefined, mainThreadDelay);
   const speedTimer = setInterval(
     () =>
       writeServiceDiagnostic(output, {
@@ -1071,7 +1121,10 @@ export async function startTenantRuntime(
   });
   lifecycle.register({
     name: "plan-usage-brake",
-    stopAccepting: () => planBrake?.stop(),
+    stopAccepting: () => {
+      planBrake?.stop();
+      callBrake?.stop();
+    },
     close: () => undefined,
   });
   lifecycle.register({
@@ -1245,6 +1298,15 @@ export async function startTenantRuntime(
           event: "sqlite.slow_operation",
           ...operation,
         }),
+      onStuckWrite: (write) =>
+        void sampleStuckWrite().then((machine) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "sqlite.write_stuck",
+            ...write,
+            ...machine,
+          }),
+        ),
       onOperation: (timed) => {
         const { operation, queueWaitMs, runMs } = timed;
         speed.database(timed);
@@ -1500,6 +1562,8 @@ export async function startTenantRuntime(
       return claimFromRunExecutionLease(lease);
     };
     const availability = new ModelAvailability({
+      connection:
+        configuration.modelDescriptors.find(({ role }) => role === "primary")?.provider ?? "",
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
       store: activeRepository.modelAvailability(),
       catalog: () =>
@@ -1581,6 +1645,11 @@ export async function startTenantRuntime(
           examCandidates({
             now: clock.now(),
             main: await mainModel.state(),
+            picked: await activeRepository
+              .ownerPreferences()
+              .read({ ownerId: configuration.ownerId, agentId: configuration.agentId }),
+            automaticRef: automaticModelRef,
+            earlier: await readEarlierCandidates(evals),
             models: conversationModels().map((descriptor) => ({
               ...examinable(descriptor),
               cost: descriptor.cost,
@@ -1590,7 +1659,6 @@ export async function startTenantRuntime(
               messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
             })),
             spend: await monthEndSpend(),
-            firstListed: await readFirstListed(evals),
           }),
         );
       } catch (error) {
@@ -1604,7 +1672,7 @@ export async function startTenantRuntime(
     };
     const modelAllowance = new ModelAllowance({
       quotas: () =>
-        readMagpieQuotas(configuration, {
+        readPlanUsage(configuration, {
           kept: true,
           resolveSecret: (secretRef, secretVersion) =>
             sources.provider.resolve(secretRef, secretVersion),
@@ -1881,32 +1949,32 @@ export async function startTenantRuntime(
               });
           })
         : undefined;
-      const pickPlan = judge?.settings("recallPick")?.plan;
-      if (pickPlan) {
-        planBrake = new PlanUsageBrake({
-          limit: pickPlan,
-          read: magpiePlanUsage({
+      const brakeFor = (event: string, limit: PlanLimit) => {
+        const brake = new PlanUsageBrake({
+          limit,
+          read: connectedPlanUsage({
             configuration,
-            provider: pickPlan.provider,
+            provider: limit.provider,
             resolveSecret: (secretRef, secretVersion) =>
               sources.provider.resolve(secretRef, secretVersion),
           }),
           onChange: (state) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "recall-pick.plan_brake",
+              event,
               state: state.on ? state.reason : "off",
-              stopAtPercent: pickPlan.stopAtPercent,
-              ...Object.fromEntries(
-                state.windows.map(({ name, used }) => [
-                  `used_${name.toLowerCase().replace(/[^a-z0-9]+/gu, "_")}`,
-                  used,
-                ]),
-              ),
+              stopAtPercent: limit.stopAtPercent,
+              accounts: state.accounts.length,
+              ...usedByWindow(state.accounts),
             }),
         });
-        planBrake.start();
-      }
+        brake.start();
+        return brake;
+      };
+      const pickPlan = judge?.settings("recallPick")?.plan;
+      if (pickPlan) planBrake = brakeFor("recall-pick.plan_brake", pickPlan);
+      const fastCalls = configuration.voiceCall?.fastWhilePlanLasts;
+      if (fastCalls) callBrake = brakeFor("voice-call.plan_brake", fastCalls);
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
@@ -1947,6 +2015,7 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           })
         : undefined;
+      mentionedTurns = conversationTurns;
       const recallEmbedWithin = <T>(
         invocation: RuntimeToolInvocation,
         slot: string,
@@ -2212,7 +2281,15 @@ export async function startTenantRuntime(
         protector,
         clock: { now: () => clock.now() },
       });
+      const chatDeletions = repository.chatDeletions();
+      const chatDays = new ProductionChatDays({
+        configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: chatDeletions,
+        timeZone: ownerTimeZone,
+        clock,
+      });
       const messageOptions = new ProductionMessageOptions({
+        chats: chatDays,
         timeZone: ownerTimeZone,
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2311,25 +2388,31 @@ export async function startTenantRuntime(
       deviceActionFiles = new ProductionDeviceActionFiles({
         directory: path.join(configuration.stateRoot, "data", "device-action-files"),
         action: (id) => deviceActionStore.read({ ...perceptionScope, id }),
+        handedOver: async (deviceId, actionId) =>
+          deviceActions?.service.sentFile(deviceId, actionId),
         keptMilliseconds: () => perceptionConfiguration().actionExpirySeconds * 1000,
         now: () => Date.parse(clock.now()),
       });
       const lateFiles = deviceActionFiles;
       lateFiles.clearAbandoned();
-      const placeLatePhotos = ownMailFilePlacer({
-        ownerId: configuration.ownerId,
-        computer,
-        grant: configuredWorkspaceGrant(configuration, repository, clock),
-        inlineTokens: 0,
-        directory: DEVICE_PHOTOS_DIRECTORY,
-        now: () => new Date(clock.now()),
-        onFailure: (error) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "device_action.late_file_failed",
-            error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
-          }),
-      });
+      const lateFilesGrant = configuredWorkspaceGrant(configuration, repository, clock);
+      const placeLateFiles = (directory: string) =>
+        ownMailFilePlacer({
+          ownerId: configuration.ownerId,
+          computer,
+          grant: lateFilesGrant,
+          inlineTokens: 0,
+          directory,
+          now: () => new Date(clock.now()),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "device_action.late_file_failed",
+              error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+            }),
+        });
+      const placeLatePhotos = placeLateFiles(DEVICE_PHOTOS_DIRECTORY);
+      const placeLateDownloads = placeLateFiles(BROWSER_DOWNLOADS_DIRECTORY);
       deviceLateReads = new ProductionDeviceLateReads({
         bringFiles: async (record) => {
           const { originals } = await lateFiles.take({
@@ -2337,7 +2420,8 @@ export async function startTenantRuntime(
             deviceId: record.deviceId,
             actionId: record.id,
           });
-          return placeLatePhotos(originals.map((file) => ({ key: record.id, ...file })));
+          const place = record.action.startsWith("photos.") ? placeLatePhotos : placeLateDownloads;
+          return place(originals.map((file) => ({ key: record.id, ...file })));
         },
         runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
         timeZone: ownerTimeZone,
@@ -2522,7 +2606,11 @@ export async function startTenantRuntime(
           store: repository.owed(),
           sources: [
             ...builtInAbilitySources({
-              tools: () => tools.mainConversationTools(),
+              tools: async () =>
+                toolsThatCount(
+                  await tools.mainConversationTools(),
+                  configuration.runPolicy?.phone?.line.endpoint,
+                ),
               skills: () => skills.book.usable(),
               devices: () => pairedDevices.listDevices(perceptionScope),
               deviceActions: () => deviceActionTools.actions(),
@@ -2773,6 +2861,11 @@ export async function startTenantRuntime(
               },
             }),
         skills: skills.tools,
+        pictureSaidWith: async (runId, messageIds) => {
+          const picture = liveCalls.pictureOf(messageIds);
+          if (picture) await externalContent.mark(runId as never, CALL_PICTURE_ORIGIN);
+          return picture;
+        },
       });
       const subthreadCommands = new ThreadCommandService({
         repository: repository.threadRepository(),
@@ -3155,8 +3248,36 @@ export async function startTenantRuntime(
           : undefined;
       online = onlineWork;
       if (onlineWork) subthreads.attachProjects(onlineWork);
+      const voiceFrontLines = new VoiceFrontLines();
+      const phone =
+        protector && configuration.runPolicy?.phone
+          ? createProductionPhone({
+              configuration,
+              resolveSecret: (ref, version) => sources.provider.resolve(ref, version),
+              store: repository.phoneCalls(),
+              payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+              protector,
+              judge,
+              models: modelComposition.composition,
+              hostWeb,
+              frontLines: voiceFrontLines,
+              ownerTimeZone: () => ownerTimeZone.current(),
+              clock,
+              onFailure: (step, error) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: "phone.failed",
+                  step,
+                  code: stableErrorCode(error),
+                }),
+            })
+          : null;
+      const viewLook = configuration.voiceCall?.view
+        ? new ProductionViewLook({ calls: liveCalls, acceptsImages: modelAcceptsImages })
+        : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
+        ...(phone ? { phoneCalls: phone.tool } : {}),
         ...(browser ? { browser } : {}),
         outboundContent: productionOutboundContentGate({
           configuration,
@@ -3178,6 +3299,8 @@ export async function startTenantRuntime(
           inboxRuns.get(runId)
             ? inboxRuns.mayStaySilent(runId)
             : (await runSources.read(runId as never))?.viaCall === true,
+        spokenInCall: (runId) => liveCalls.spokenInCall(runId),
+        ...(viewLook ? { viewLook } : {}),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
         recovery,
@@ -3216,6 +3339,15 @@ export async function startTenantRuntime(
           ownerAddresses,
         ),
         messageOptions,
+        chatDeletionOffer: new ProductionChatDeletionOffer({
+          configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+          threads: repository.threadRepository(),
+          store: chatDeletions,
+          days: chatDays,
+          buttons: messageOptions,
+          timeZone: ownerTimeZone,
+          clock,
+        }),
         ...(conversationTools ? { conversations: conversationTools } : {}),
         memoryOpen,
         reminders: reminderTools,
@@ -3230,7 +3362,7 @@ export async function startTenantRuntime(
             list: async () => (await appConnections?.list()) ?? [],
             definition: async (name) => appConnections?.definition(name),
             tools: async (name) => appConnections?.tools(name),
-            call: async (name, tool, input) => appConnections?.call(name, tool, input),
+            call: async (...input) => appConnections?.call(...input),
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
@@ -3545,48 +3677,16 @@ export async function startTenantRuntime(
           mailboxFailed("prepare", error);
         }
       }
-      const appConnectionConfigurations = configuration.runPolicy?.appConnections ?? [];
       if (protector) {
-        const definitions = [];
-        for (const entry of appConnectionConfigurations) {
-          const secret =
-            entry.clientSecretRef === undefined
-              ? undefined
-              : configuration.secretReferences.find(
-                  ({ ref, purpose }) =>
-                    ref === entry.clientSecretRef &&
-                    purpose === APP_CONNECTION_CLIENT_SECRET_PURPOSE,
-                );
-          if (entry.clientSecretRef !== undefined && !secret) continue;
-          definitions.push({
-            name: entry.name,
-            title: entry.title,
-            serverUrl: entry.serverUrl,
-            ...(entry.clientId === undefined ? {} : { clientId: entry.clientId }),
-            ...(secret === undefined
-              ? {}
-              : {
-                  clientSecret: await hostModelSources(configuration).provider.resolve(
-                    secret.ref,
-                    secret.version,
-                  ),
-                }),
-            trustsReadOnlyLabels: entry.trustsReadOnlyLabels,
-          });
-        }
-        appConnections = new ProductionAppConnections({
-          scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
-          store: repository.appConnections(),
-          pending: repository.pendingAuthorizations(),
-          seal: createProactiveSeal({
-            payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
-            protector,
-            ids,
-          }),
-          definitions,
-          profiles: appProfiles,
-          publicOrigin: configuration.publicOrigin,
-          now: () => clock.now(),
+        appConnections = await createConfiguredAppConnections({
+          configuration,
+          repository,
+          protector,
+          ids,
+          clock,
+          ...(appProfiles ? { profiles: appProfiles } : {}),
+          resolveSecret: (ref, version) =>
+            hostModelSources(configuration).provider.resolve(ref, version),
           onFailure: (failure) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -3624,10 +3724,10 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           }),
           dailyLimitMicros: proactiveConfiguration.dailyCostMicros,
-          batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
-          outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           timeZone: ownerTimeZone,
           now: () => clock.now(),
+          batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
+          outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           newId: () => ids.next("memory-classify"),
           onFailure: (error) =>
             writeServiceDiagnostic(errorOutput, {
@@ -4159,6 +4259,18 @@ export async function startTenantRuntime(
                   ),
             requestTimeoutSeconds: applePushConfiguration.requestTimeoutSeconds,
           });
+          const pushDelivered = (outcome: {
+            readonly pushType: string;
+            readonly kind: string;
+            readonly code?: string;
+          }) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "apple-push.delivery",
+              pushType: outcome.pushType,
+              outcome: outcome.kind,
+              ...(outcome.code ? { code: outcome.code } : {}),
+            });
           applePush = new ProductionApplePush({
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
@@ -4173,20 +4285,19 @@ export async function startTenantRuntime(
             },
             publicOrigin: configuration.publicOrigin,
             now: () => clock.now(),
-            onDelivery: (outcome) =>
-              writeServiceDiagnostic(errorOutput, {
-                component: "agent-service",
-                event: "apple-push.delivery",
-                pushType: outcome.pushType,
-                outcome: outcome.kind,
-                ...(outcome.code ? { code: outcome.code } : {}),
-              }),
+            onDelivery: pushDelivered,
             onFailure: (error) =>
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
                 event: "apple-push.failed",
                 code: stableErrorCode(error),
               }),
+          });
+          phone?.showOnLockScreens({
+            store: pushRepository.applePush(),
+            sender: applePushSender,
+            configuration: () => applePushConfiguration,
+            onDelivery: (outcome) => pushDelivered({ pushType: "liveactivity", ...outcome }),
           });
         }
         webPush = new ProductionWebPush({
@@ -4300,6 +4411,7 @@ export async function startTenantRuntime(
         ledger: repository.decisionLedger(),
       });
       const live = new ExecutionLiveFeed();
+      const openingLine = new OpeningLine(live);
       const requestTexts =
         configuration.runPolicy?.operator === true
           ? new ProductionModelRequestTexts({
@@ -4401,7 +4513,7 @@ export async function startTenantRuntime(
             if (reclaim.remaining === 0 || reclaim.reclaimed === 0) break;
             await new Promise((resolve) => setImmediate(resolve));
           }
-          if (swept.runs === 0 && reclaimedPages === 0) return;
+          if (swept.runs === 0 && swept.threadEvents === 0 && reclaimedPages === 0) return;
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "run-log-retention.swept",
@@ -4486,7 +4598,10 @@ export async function startTenantRuntime(
                   code,
                 }),
               onModelResponse: (request, response) => {
-                modelAllowance.answered(response);
+                modelAllowance.answered({
+                  provider:
+                    response.provider ?? modelCatalog.current.owners.get(response.modelRef) ?? null,
+                });
                 reportModelResponse(request, response);
               },
               now: () => clock.now(),
@@ -4558,6 +4673,7 @@ export async function startTenantRuntime(
           modelRefFor: (modelRef) => quickestRouteOf(modelRef, conversationModels()),
         });
       runs = createProductionRunComposition({
+        calls: liveCalls,
         ...(openingExpired ? { openingExpired } : {}),
         endings: owedThings.endings(
           reviewEndings({
@@ -4598,6 +4714,7 @@ export async function startTenantRuntime(
           : {}),
         egress: modelEgress,
         live,
+        openingLine,
         ...(tools.background
           ? {
               backgroundCommands: tools.background,
@@ -4664,15 +4781,28 @@ export async function startTenantRuntime(
           recheck: (modelRef) => availability.recheck([modelRef]),
         },
         answersInTime: {
-          otherRoute: (modelRef) => otherRouteOf(modelRef, conversationModels()),
+          otherRoute: (modelRef) =>
+            routeWhenStuck(modelRef, conversationModels(), planBrake?.state().on ?? false),
+          inCalls: {
+            firstRoute: (modelRef) => firstRouteInCalls(modelRef, conversationModels(), callBrake),
+            onAskedAgain: (request, modelRef) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "model.asked_again",
+                runId: request.runId,
+                modelRef,
+              }),
+          },
           ...(tellThought ? { tellThought } : {}),
-          onOtherRouteAsked: (request, modelRef) =>
+          onOtherRouteAsked: (request, modelRef) => {
+            live.routeSwitched(request.runId);
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
               event: "model.other_route_asked",
               runId: request.runId,
               modelRef,
-            }),
+            });
+          },
           onThinkingStopped: (request) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -4704,6 +4834,19 @@ export async function startTenantRuntime(
             runId: request.runId,
             sharedHead: summary.sharedHead,
           }),
+        onAskedAgainWithRecall: (request) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.asked_again_with_recall",
+            runId: request.runId,
+          }),
+        onAskedAhead: (runId, outcome) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice-call.asked_ahead",
+            runId,
+            ...outcome,
+          }),
         onCallWrittenInThought: (request) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4727,6 +4870,12 @@ export async function startTenantRuntime(
             message: failure.message,
           }),
         onRunFailed: (runId) => void untoldResults.failed(runId),
+        onAnswerPlaceFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run.answer_place_failed",
+            code: stableErrorCode(error),
+          }),
         onEndingWordsFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5025,7 +5174,10 @@ export async function startTenantRuntime(
         protector,
         memory,
         ...(judge && planBrake
-          ? { recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake) }
+          ? {
+              recallPick: pickWhilePlanLasts(new RecallPickJudgment(judge), planBrake),
+              searchMemoriesAhead: memory.searchOutsideRun,
+            }
           : {}),
         ...(recallUse ? { answeredWithRecall: (round) => recallUse?.answered(round) } : {}),
         ...(conversationTurns
@@ -5035,6 +5187,8 @@ export async function startTenantRuntime(
                 payloads,
                 protector,
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
+                embedOutsideRun: (context, operation) =>
+                  memory.embedForExternalRead(context, operation),
                 maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
                 timeZone: ownerTimeZone,
@@ -5227,8 +5381,17 @@ export async function startTenantRuntime(
         ownerScreens,
         ownerTimeZone,
         judge,
-        voiceTalk: modelComposition.composition.voiceTalk,
-        voicePictures: modelComposition.composition.voicePictures,
+        liveCalls,
+        askAhead: {
+          begin: (sentence) =>
+            runs?.askAhead({
+              ...sentence,
+              words: ownerMessagesPrompt([
+                { id: sentence.messageId, text: sentence.text, viaCall: true },
+              ]),
+            }),
+          drop: () => runs?.dropAhead(),
+        },
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
@@ -5252,6 +5415,7 @@ export async function startTenantRuntime(
         actionTryUndo,
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        openingLine,
         appFieldTitles: (app, tool) => appConnections?.fieldTitles(app, tool) ?? {},
         ...(runs?.writeStepResults
           ? {
@@ -5279,6 +5443,23 @@ export async function startTenantRuntime(
                 service: deviceActions.service,
                 hub: deviceActionHub,
                 ...(deviceActionFiles ? { files: deviceActionFiles } : {}),
+                phoneErrands: new ProductionPhoneErrands({
+                  actions: deviceActions.service,
+                  eye: async (...look) =>
+                    (await modelComposition?.composition.lookAtPhone?.(...look)) ?? null,
+                  runs: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+                  configuration,
+                  usable: (ref) => availability.unavailable(ref) === undefined,
+                  state: repository,
+                  authority: () => invocationAuthority().lease,
+                  clock,
+                  onFailure: (error) =>
+                    writeServiceDiagnostic(errorOutput, {
+                      component: "agent-service",
+                      event: "phone_errand.look_failed",
+                      error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+                    }),
+                }),
                 ...(deviceLateReads ? { lateReads: deviceLateReads } : {}),
               },
             }
@@ -5300,6 +5481,7 @@ export async function startTenantRuntime(
             }
           : {}),
         ...(vault ? { vault } : {}),
+        ...(phone ? { phone, voiceFrontLines } : {}),
         ...(browser ? { browserTools: browser } : {}),
         ...(browser && macChrome ? { macChrome, macChromeCards } : {}),
         passwordAsks,
@@ -5332,7 +5514,7 @@ export async function startTenantRuntime(
         ...(protector
           ? {
               chatApps: {
-                adapters: [new LineChatApp()],
+                adapters: productionChatAppAdapters(),
                 transcribe: (recording) => speech.transcribe(recording),
                 seal: createProactiveSeal({
                   payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
@@ -5447,6 +5629,9 @@ export async function startTenantRuntime(
               approvalThreadTitle ? approvalThreadTitle(threadId) : null,
           }),
           ...(memoryClassifier ? { classifier: memoryClassifier } : {}),
+          ...(mentionedTurns && memoryClassifier
+            ? { mentions: { turns: mentionedTurns, model: memoryClassifier.model } }
+            : {}),
           ...(memoryImportDuplicates ? { importDuplicates: memoryImportDuplicates } : {}),
         },
         modelAvailability: availability,
@@ -5481,8 +5666,7 @@ export async function startTenantRuntime(
             ...report,
             loudestDecibels: report.loudestDecibels ?? "none",
             firstWordsMs: report.firstWordsMs ?? "none",
-            firstReplyMs: report.firstReplyMs ?? "none",
-            machineMs: report.machineMs ?? "none",
+            answerWaitsMs: report.answerWaitsMs.map(String),
           }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {
@@ -5494,6 +5678,12 @@ export async function startTenantRuntime(
           }),
         onRequestFinished: (request) => {
           speed.request(request);
+          if (request.refusal !== undefined && request.operation !== undefined)
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "http.refused",
+              ...request,
+            });
           if (request.totalMs >= SLOW_REQUEST_MILLISECONDS)
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
@@ -5516,11 +5706,6 @@ export async function startTenantRuntime(
             outcome,
             code: stableErrorCode(error),
           }),
-        onSearchIndexDiagnostic: (diagnostic) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            ...diagnostic,
-          }),
         onDevicePushFailed: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5542,9 +5727,18 @@ export async function startTenantRuntime(
             component: "agent-service",
             ...warning,
           }),
+        pauseCompaction: () =>
+          runs?.cacheKeepalive.pauseCompaction() ?? {
+            stillWriting: () => false,
+            end: () => undefined,
+          },
         cancelRun: stopRun,
         configuration,
         repository,
+        account: new AccountDeletion({
+          stateRoot: configuration.stateRoot,
+          ...(input.onAccountClosed ? { onClosed: input.onAccountClosed } : {}),
+        }),
         authority: () => activeAuthority.authorityFence(),
         executionAuthority: () => activeAuthority.authorityLease(),
         secretSources: sources,

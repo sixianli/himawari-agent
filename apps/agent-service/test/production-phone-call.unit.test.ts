@@ -1,6 +1,7 @@
 import type {
-  PhoneCallFile,
+  PhoneCallDraftFile,
   PhoneCallPlan,
+  PhonePlacedFile,
   PhonePlanCheck,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -54,6 +55,7 @@ function phone(
   const happened: string[] = [];
   const cards: PhoneCallAccess[] = [];
   const placed: PhoneCallPlan[] = [];
+  const drafts = new Map<string, PhoneCallDraftFile>();
   const tool = new ProductionPhoneCallTool({
     desk: {
       check: async (plan) =>
@@ -65,6 +67,12 @@ function phone(
           overMonth: false,
           ...options.check,
         }) as PhonePlanCheck,
+      card: async (id) => drafts.get(id),
+      keepCard: async (id, draft) => {
+        const file = { id, revision: 1, draft };
+        drafts.set(id, file);
+        return file;
+      },
       place: async (plan, threadId) => {
         happened.push(`placed in ${threadId}`);
         placed.push(plan);
@@ -91,7 +99,7 @@ function phone(
         cards.push(access);
       },
     });
-  return { tool, place, happened, cards, placed };
+  return { tool, place, happened, cards, placed, drafts };
 }
 
 describe("[ADR-0402] the card that comes before a phone call", () => {
@@ -121,6 +129,53 @@ describe("[ADR-0402] the card that comes before a phone call", () => {
       callAt: "2027-01-10T06:00:00.000Z",
       card: { callbackNumber: "050-0000-0000", mayAgreeTo: { fewestPeople: 2 } },
     });
+  });
+
+  it("dials what the owner changed on the card, and says so to the conversation", async () => {
+    const { tool, drafts, placed } = phone();
+    const result = await tool.place(call(asked), {
+      authorize: async ({ callId }) => {
+        const kept = drafts.get(callId);
+        if (!kept) throw new Error("NO_CARD_TO_CHANGE");
+        const { plan } = kept.draft;
+        const windows = [{ date: "2027-01-16", earliest: "18:00", latest: "21:00" }];
+        const mayAgreeTo = plan.card.mayAgreeTo && { ...plan.card.mayAgreeTo, windows };
+        drafts.set(callId, {
+          ...kept,
+          revision: 2,
+          draft: { ...kept.draft, plan: { ...plan, card: { ...plan.card, mayAgreeTo } } },
+        });
+      },
+    });
+    expect(placed[0]?.card.mayAgreeTo?.windows[0]?.latest).toBe("21:00");
+    expect(result).toMatchObject({
+      status: "placed",
+      changed_by_owner: { may_agree_to: { windows: [{ latest: "21:00" }] } },
+    });
+  });
+
+  it("keeps to the card already on the table when the run comes back for the answer", async () => {
+    const waiting = new Error("WAITING");
+    const { tool, drafts, placed, cards } = phone();
+    await expect(
+      tool.place(call(asked), {
+        authorize: async (access) => {
+          cards.push(access);
+          throw waiting;
+        },
+      }),
+    ).rejects.toBe(waiting);
+    const [[callId, kept] = []] = drafts;
+    if (!callId || !kept) throw new Error("NO_CARD");
+    const { plan } = kept.draft;
+    drafts.set(callId, {
+      ...kept,
+      revision: 2,
+      draft: { ...kept.draft, plan: { ...plan, triesAllowed: 1 } },
+    });
+    await tool.place(call(asked), { authorize: async (access) => void cards.push(access) });
+    expect(cards.map((access) => access.callId)).toEqual([callId, callId]);
+    expect(placed.map(({ triesAllowed }) => triesAllowed)).toEqual([1]);
   });
 
   it("queues nothing when the owner says no", async () => {
@@ -200,7 +255,7 @@ describe("[ADR-0402] what the main conversation hears about a call", () => {
     otherTerms: null,
   };
 
-  function file(outcome: string, endedBy = "himawari"): PhoneCallFile {
+  function file(outcome: string, endedBy = "himawari"): PhonePlacedFile {
     return {
       record: { id: "phone-1", threadId: "thread-main" },
       papers: {
@@ -226,7 +281,7 @@ describe("[ADR-0402] what the main conversation hears about a call", () => {
           },
         ],
       },
-    } as unknown as PhoneCallFile;
+    } as unknown as PhonePlacedFile;
   }
 
   it("says booked only when the shop confirmed", () => {

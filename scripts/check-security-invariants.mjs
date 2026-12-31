@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { installedDependency } from "./boundary-policy.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const manifestPath = path.join(repositoryRoot, "test/fixtures/security-invariants.json");
@@ -89,7 +90,8 @@ export async function checkV02Invariants() {
   for (const packageFile of packageFiles) {
     const packageJson = JSON.parse(await readFile(packageFile, "utf8"));
     for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
-      for (const [dependency, version] of Object.entries(packageJson[section] ?? {})) {
+      for (const [declared, range] of Object.entries(packageJson[section] ?? {})) {
+        const { name: dependency, version } = installedDependency(declared, range);
         if (manifest.forbiddenDependencies.includes(dependency)) {
           errors.push(`${relative(packageFile)} includes excluded dependency ${dependency}`);
         }

@@ -730,6 +730,11 @@ describe("[P1-1] device client routes", () => {
     const later = await get(h, client, `threads/${threadId}`, "after=1");
     expect(later.json().payload.messages).toEqual([]);
     expect((await get(h, client, `threads/${threadId}`, "after=-1")).statusCode).toBe(400);
+    const all = detail.json().payload.runs.map((run: { runId: string }) => run.runId);
+    expect(all).toHaveLength(1);
+    const own = await get(h, client, `threads/${threadId}`, "after=0&runs=page");
+    expect(own.json().payload.runs.map((run: { runId: string }) => run.runId)).toEqual(all);
+    expect((await get(h, client, `threads/${threadId}`, "after=0&runs=some")).statusCode).toBe(400);
 
     const missing = "payload:http:0000000000000000000000000000000000000000000000000000000000000000";
     const texts = await post(h, client, "payloads/text", {

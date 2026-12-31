@@ -1,4 +1,5 @@
 export * from "./chat-attachments.js";
+export { type ChatDeletionRounds, chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 export * from "./chat-settings.js";
 export * from "./client-capabilities.js";
 export * from "./contracts.js";

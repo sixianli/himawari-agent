@@ -680,54 +680,6 @@
     {
       "kind": "published-synthetic-fixture",
       "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@aws-sdk/nested-clients/dist-types/submodules/sts/commands/AssumeRoleCommand.d.ts",
-      "package": "@aws-sdk/nested-clients",
-      "version": "3.998.1",
-      "packageLockPath": "node_modules/@aws-sdk/nested-clients",
-      "integrity": "sha512-KPw5W6LN3waUskfDCRXRcyBEHAev5PVlMOjMq74OIivFYbgPvq39QeFege7IOFPncO425/AQK0qxdfaoeGejYQ==",
-      "sourceUrl": "https://registry.npmjs.org/@aws-sdk/nested-clients/-/nested-clients-3.998.1.tgz",
-      "archiveMember": "package/dist-types/submodules/sts/commands/AssumeRoleCommand.d.ts",
-      "fileSha256": "d6b5f96e31cdfcf6955ca63778db40cbf392b87934b6c0db399b5b71206ff609",
-      "findings": [
-        {
-          "rule": "aws-key",
-          "digest": "1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3",
-          "count": 1
-        }
-      ],
-      "reason": "AWS 官方文档里公开的示例访问密钥（AKIA 开头），出现在类型声明的用法注释中。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "sourceProofSha256": "d7278308eb95a76f393e98ec151107069fcb5b5024bc8c12cc634bddaeaabaf3",
-      "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@aws-sdk/nested-clients/dist-types/submodules/sts/commands/AssumeRoleWithWebIdentityCommand.d.ts",
-      "package": "@aws-sdk/nested-clients",
-      "version": "3.998.1",
-      "packageLockPath": "node_modules/@aws-sdk/nested-clients",
-      "integrity": "sha512-KPw5W6LN3waUskfDCRXRcyBEHAev5PVlMOjMq74OIivFYbgPvq39QeFege7IOFPncO425/AQK0qxdfaoeGejYQ==",
-      "sourceUrl": "https://registry.npmjs.org/@aws-sdk/nested-clients/-/nested-clients-3.998.1.tgz",
-      "archiveMember": "package/dist-types/submodules/sts/commands/AssumeRoleWithWebIdentityCommand.d.ts",
-      "fileSha256": "93271217ff1125ad4250d78a14941f3cc59aa477eb10207bc72c709e82790bbe",
-      "findings": [
-        {
-          "rule": "aws-key",
-          "digest": "1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3",
-          "count": 1
-        }
-      ],
-      "reason": "AWS 官方文档里公开的示例访问密钥（AKIA 开头），出现在类型声明的用法注释中。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/338",
-      "sourceProofSha256": "d7278308eb95a76f393e98ec151107069fcb5b5024bc8c12cc634bddaeaabaf3",
-      "sourceReview": "2026-11-10 主代理核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；此为提案，仍待 Owner 合入审阅，reviewReference 仅标识引入该依赖版本的 PR。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
       "path": "runtime/node_modules/@modelcontextprotocol/server/dist/index.cjs",
       "package": "@modelcontextprotocol/server",
       "version": "2.0.0",
@@ -736,78 +688,6 @@
       "sourceUrl": "https://registry.npmjs.org/@modelcontextprotocol/server/-/server-2.0.0.tgz",
       "archiveMember": "package/dist/index.cjs",
       "fileSha256": "c76c1228e92286e0a0d844ce8d5aaeef2185e50df62beb495a8f34139cc47248",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "fd5870803904313175576b9669f2f129a03143af27d87a830b1fc7848fb651da",
-          "count": 2
-        }
-      ],
-      "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
-      "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@modelcontextprotocol/server/dist/index.cjs.map",
-      "package": "@modelcontextprotocol/server",
-      "version": "2.0.0",
-      "packageLockPath": "node_modules/@modelcontextprotocol/server",
-      "integrity": "sha512-YhHWdHfpFMQfd0prsEnxKeS3Qz3ytIGmsS0sth4KDjnacIT7hxk6hXHkJ9KysxlkvTM+WZAtQbbcUhdoP4Hvtw==",
-      "sourceUrl": "https://registry.npmjs.org/@modelcontextprotocol/server/-/server-2.0.0.tgz",
-      "archiveMember": "package/dist/index.cjs.map",
-      "fileSha256": "fd2b49163ab84dee43ef05e0b6ea5a2f9bada86f486d55d5120a19eb7dfe6878",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "fd5870803904313175576b9669f2f129a03143af27d87a830b1fc7848fb651da",
-          "count": 1
-        }
-      ],
-      "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
-      "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@modelcontextprotocol/server/dist/index.d.cts",
-      "package": "@modelcontextprotocol/server",
-      "version": "2.0.0",
-      "packageLockPath": "node_modules/@modelcontextprotocol/server",
-      "integrity": "sha512-YhHWdHfpFMQfd0prsEnxKeS3Qz3ytIGmsS0sth4KDjnacIT7hxk6hXHkJ9KysxlkvTM+WZAtQbbcUhdoP4Hvtw==",
-      "sourceUrl": "https://registry.npmjs.org/@modelcontextprotocol/server/-/server-2.0.0.tgz",
-      "archiveMember": "package/dist/index.d.cts",
-      "fileSha256": "370cbd173f477e28091c1d2372b2e77f3b1f2783aa7af03f34c3a20f59274cff",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "fd5870803904313175576b9669f2f129a03143af27d87a830b1fc7848fb651da",
-          "count": 2
-        }
-      ],
-      "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
-      "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@modelcontextprotocol/server/dist/index.d.mts",
-      "package": "@modelcontextprotocol/server",
-      "version": "2.0.0",
-      "packageLockPath": "node_modules/@modelcontextprotocol/server",
-      "integrity": "sha512-YhHWdHfpFMQfd0prsEnxKeS3Qz3ytIGmsS0sth4KDjnacIT7hxk6hXHkJ9KysxlkvTM+WZAtQbbcUhdoP4Hvtw==",
-      "sourceUrl": "https://registry.npmjs.org/@modelcontextprotocol/server/-/server-2.0.0.tgz",
-      "archiveMember": "package/dist/index.d.mts",
-      "fileSha256": "bd567330d48a7054d8f9752c4ac43025d1db463c7a02e4529f5fb5872c65f37d",
       "findings": [
         {
           "rule": "bearer-token",
@@ -837,30 +717,6 @@
           "rule": "bearer-token",
           "digest": "fd5870803904313175576b9669f2f129a03143af27d87a830b1fc7848fb651da",
           "count": 2
-        }
-      ],
-      "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/372",
-      "sourceProofSha256": "b4f0dfda3b73b322f1091b86fabe568994eb2fedef873b12db2c54adc3cfe198",
-      "sourceReview": "2026-11-12 线程逐条读了命中行（解析 Authorization 头、构造认证失败回复的函数说明），都是说明文字。官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员字节等于构建出的成员；Owner sixianli 在项目线程里同意加入。reviewReference 指向引入 @modelcontextprotocol/server 的 PR 372。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@modelcontextprotocol/server/dist/index.mjs.map",
-      "package": "@modelcontextprotocol/server",
-      "version": "2.0.0",
-      "packageLockPath": "node_modules/@modelcontextprotocol/server",
-      "integrity": "sha512-YhHWdHfpFMQfd0prsEnxKeS3Qz3ytIGmsS0sth4KDjnacIT7hxk6hXHkJ9KysxlkvTM+WZAtQbbcUhdoP4Hvtw==",
-      "sourceUrl": "https://registry.npmjs.org/@modelcontextprotocol/server/-/server-2.0.0.tgz",
-      "archiveMember": "package/dist/index.mjs.map",
-      "fileSha256": "1706c5bca4728c3d63a685a86890d2e5e29fa918c4371d7a3dadcc6e23eef0df",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "fd5870803904313175576b9669f2f129a03143af27d87a830b1fc7848fb651da",
-          "count": 1
         }
       ],
       "reason": "MCP 服务端库的说明文字：命中的是函数说明里描述 HTTP 授权头认证方式的英文句子，不是令牌。",
@@ -1113,30 +969,6 @@
     {
       "kind": "published-synthetic-fixture",
       "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@earendil-works/pi-coding-agent/dist/cli/auth-command.js.map",
-      "package": "@earendil-works/pi-coding-agent",
-      "version": "1.11.0",
-      "packageLockPath": "node_modules/@earendil-works/pi-coding-agent",
-      "integrity": "sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA==",
-      "sourceUrl": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.11.0.tgz",
-      "archiveMember": "package/dist/cli/auth-command.js.map",
-      "fileSha256": "38d0f57035071cde13448634249d83ed54be47389222a2ffb2dce9055dec78a8",
-      "findings": [
-        {
-          "rule": "credential-literal",
-          "digest": "055cf748ebe5831e3998787123e763b7a5e1a829ad2a9c154aa6dd5938165d3f",
-          "count": 1
-        }
-      ],
-      "reason": "命令行帮助文本：auth print-api-key 的用法说明，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "a8d6a684af4c6744dafc12a72a58e85aa188534f54dee4db03a277e3a9e2638e",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
       "path": "runtime/node_modules/@earendil-works/pi-coding-agent/dist/core/client-identity.js",
       "package": "@earendil-works/pi-coding-agent",
       "version": "1.11.0",
@@ -1145,30 +977,6 @@
       "sourceUrl": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.11.0.tgz",
       "archiveMember": "package/dist/core/client-identity.js",
       "fileSha256": "c79595759a6fcaa552f180bee628abfd5feff70f2f1a31e5b9ea974b64868f7c",
-      "findings": [
-        {
-          "rule": "credential-literal",
-          "digest": "4cfcbab0e26cc1dad201d9b482e2aa3cf674e2ad48f4e49ec8b88777ece03ad5",
-          "count": 1
-        }
-      ],
-      "reason": "Pi 官方在自己安装包里公开的 Google 桌面应用登录标识，安装版应用的这类值按 RFC 8252 第 8.5 节不算机密；不是本项目或 Owner 的凭据，Himawari 不用它登录。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "a8d6a684af4c6744dafc12a72a58e85aa188534f54dee4db03a277e3a9e2638e",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@earendil-works/pi-coding-agent/dist/core/client-identity.js.map",
-      "package": "@earendil-works/pi-coding-agent",
-      "version": "1.11.0",
-      "packageLockPath": "node_modules/@earendil-works/pi-coding-agent",
-      "integrity": "sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA==",
-      "sourceUrl": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.11.0.tgz",
-      "archiveMember": "package/dist/core/client-identity.js.map",
-      "fileSha256": "c30d738251a0a9516adced115f6ae938fdaea093f8cd3d168b274e59603dc67d",
       "findings": [
         {
           "rule": "credential-literal",
@@ -1233,126 +1041,6 @@
     {
       "kind": "published-synthetic-fixture",
       "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@google/genai/dist/genai.d.ts",
-      "package": "@google/genai",
-      "version": "3.6.1",
-      "packageLockPath": "node_modules/@google/genai",
-      "integrity": "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==",
-      "sourceUrl": "https://registry.npmjs.org/@google/genai/-/genai-3.6.1.tgz",
-      "archiveMember": "package/dist/genai.d.ts",
-      "fileSha256": "41e8ac1eeef7418f92568aba49aa45f6e3af0cac2722d320e68484590915447f",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "ae6bc76fd2432195fbc736252b0aa3b992f7249f80dc60cfb4457b503b6dea11",
-          "count": 1
-        }
-      ],
-      "reason": "类型声明注释里说明 OAuth 访问令牌以 bearer-Authorization 头发送的文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "eb9ceeb55a32365b596e3c0aa6ed0c91704a107cd907ee499e35c48ec536e9b9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@google/genai/dist/node/node.d.ts",
-      "package": "@google/genai",
-      "version": "3.6.1",
-      "packageLockPath": "node_modules/@google/genai",
-      "integrity": "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==",
-      "sourceUrl": "https://registry.npmjs.org/@google/genai/-/genai-3.6.1.tgz",
-      "archiveMember": "package/dist/node/node.d.ts",
-      "fileSha256": "b8442eaaf31809c12306c027634b187a68b3b7b19cb92c9f2e3cd6c59d1876df",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "ae6bc76fd2432195fbc736252b0aa3b992f7249f80dc60cfb4457b503b6dea11",
-          "count": 1
-        }
-      ],
-      "reason": "类型声明注释里说明 OAuth 访问令牌以 bearer-Authorization 头发送的文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "eb9ceeb55a32365b596e3c0aa6ed0c91704a107cd907ee499e35c48ec536e9b9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/@google/genai/dist/web/web.d.ts",
-      "package": "@google/genai",
-      "version": "3.6.1",
-      "packageLockPath": "node_modules/@google/genai",
-      "integrity": "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==",
-      "sourceUrl": "https://registry.npmjs.org/@google/genai/-/genai-3.6.1.tgz",
-      "archiveMember": "package/dist/web/web.d.ts",
-      "fileSha256": "78572fd1a85f7ea90060f0aefce8aacd9937dc4eab605aab58b3a13f99aa8b86",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "ae6bc76fd2432195fbc736252b0aa3b992f7249f80dc60cfb4457b503b6dea11",
-          "count": 1
-        }
-      ],
-      "reason": "类型声明注释里说明 OAuth 访问令牌以 bearer-Authorization 头发送的文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "eb9ceeb55a32365b596e3c0aa6ed0c91704a107cd907ee499e35c48ec536e9b9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/beta/realtime/ws.d.mts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/beta/realtime/ws.d.mts",
-      "fileSha256": "9f6d3ea073605cab561656cbda85b2bd547fc8702cf80bfeb5561265842bc21b",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "5a26bd2b4e3ecdbc8fc4807ac05ac6d922f865bd244a5eb096041bc3ac288a07",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/beta/realtime/ws.d.ts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/beta/realtime/ws.d.ts",
-      "fileSha256": "a903d20e5d56bd1c364d2841a9266474856fb6fa3c8afa051cedae15be7b0d76",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "5a26bd2b4e3ecdbc8fc4807ac05ac6d922f865bd244a5eb096041bc3ac288a07",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
       "path": "runtime/node_modules/openai/beta/realtime/ws.js",
       "package": "openai",
       "version": "7.59.0",
@@ -1401,54 +1089,6 @@
     {
       "kind": "published-synthetic-fixture",
       "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/client.d.mts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/client.d.mts",
-      "fileSha256": "434f900f01079a8094744c90a97662ddddc5199f0fe6c3a6d5bc2e0cdbaed2c1",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "da22585a28c7cc4a393b513ab356707737dc1daefbceed4c188b2301fb965a66",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/client.d.ts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/client.d.ts",
-      "fileSha256": "09fc342d1a41d8027ae5a14ae6200278005692c1317cf34e57a910d3022c8f19",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "da22585a28c7cc4a393b513ab356707737dc1daefbceed4c188b2301fb965a66",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
       "path": "runtime/node_modules/openai/internal/bedrock.js",
       "package": "openai",
       "version": "7.59.0",
@@ -1485,54 +1125,6 @@
         {
           "rule": "bearer-token",
           "digest": "5a26bd2b4e3ecdbc8fc4807ac05ac6d922f865bd244a5eb096041bc3ac288a07",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/providers/bedrock.d.mts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/providers/bedrock.d.mts",
-      "fileSha256": "caa99e944e3f843a5e3cbe448ee5ca21767e2db0bbebca94a5e6c08f724609bd",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "52477424de5444aee8b33d00bc58491877ab0f42f4c587a5149bd069ca1d3df3",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/providers/bedrock.d.ts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/providers/bedrock.d.ts",
-      "fileSha256": "531f811b0ccb0123e4ce7546ad5c13255b2686b3b789e5bf6551012523c03097",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "52477424de5444aee8b33d00bc58491877ab0f42f4c587a5149bd069ca1d3df3",
           "count": 1
         }
       ],
@@ -1649,54 +1241,6 @@
         {
           "rule": "bearer-token",
           "digest": "da22585a28c7cc4a393b513ab356707737dc1daefbceed4c188b2301fb965a66",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/realtime/ws.d.mts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/realtime/ws.d.mts",
-      "fileSha256": "a20f51c4c9cf3b75f4a72bf728dbcea7640c15d7b57128a36b3688c177b5feb6",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "5a26bd2b4e3ecdbc8fc4807ac05ac6d922f865bd244a5eb096041bc3ac288a07",
-          "count": 1
-        }
-      ],
-      "reason": "注释或错误提示里的 bearer-authentication（bearer 认证）说明文字，不含具体凭据。",
-      "owner": "sixianli",
-      "reviewReference": "https://github.com/sixianli/himawari-agent/pull/1660",
-      "sourceProofSha256": "7f1deacae8d17efc9c02622b032851c7e28e148b62b1da7747eb8b426ea4dba9",
-      "sourceReview": "2026-12-23 编码线程核对：官方 npm tarball 的 sha512 等于锁文件 integrity，tarball 成员 SHA256 等于构建出的成员摘要；sourceProofSha256 是该 tarball 的 SHA256；逐处读过命中内容。"
-    },
-    {
-      "kind": "published-synthetic-fixture",
-      "id": "published-synthetic-fixture",
-      "path": "runtime/node_modules/openai/realtime/ws.d.ts",
-      "package": "openai",
-      "version": "7.59.0",
-      "packageLockPath": "node_modules/openai",
-      "integrity": "sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==",
-      "sourceUrl": "https://registry.npmjs.org/openai/-/openai-7.59.0.tgz",
-      "archiveMember": "package/realtime/ws.d.ts",
-      "fileSha256": "d2b245ee3d7d83d20402bf2a3377302d89e26dac7a4eee93a2105de9f97ed95b",
-      "findings": [
-        {
-          "rule": "bearer-token",
-          "digest": "5a26bd2b4e3ecdbc8fc4807ac05ac6d922f865bd244a5eb096041bc3ac288a07",
           "count": 1
         }
       ],

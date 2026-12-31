@@ -2,10 +2,11 @@ import {
   type PhoneCallCard,
   PhoneCallDesk,
   type PhoneCallDeskOptions,
-  type PhoneCallFile,
+  PhoneCallPaperStore,
   type PhoneCallPlan,
   type PhoneCallReport,
   type PhoneCallResult,
+  type PhonePlacedFile,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { phoneNumberCheck } from "@himawari-agent/platform-node";
@@ -65,18 +66,18 @@ describe("the desk that places Himawari's phone calls", () => {
     const now = () => new Date().toISOString();
     const { file, store, payloads, protector } = await phoneCallStore(now);
     const rung: string[] = [];
-    const told: PhoneCallFile[] = [];
+    const told: PhonePlacedFile[] = [];
     const failures: unknown[] = [];
     const calls: PhoneCallDeskOptions["call"][] = [];
     let ids = 0;
-    const desk = () => {
+    const newId = () => `id-${++ids}`;
+    const desk = (remembersRefusals = true) => {
       const made = new PhoneCallDesk({
         scope,
         store,
-        payloads,
-        protector,
+        papers: new PhoneCallPaperStore({ scope, payloads, protector, newId }),
         clock: { now },
-        newId: () => `id-${++ids}`,
+        newId,
         checkNumber: phoneNumberCheck({
           country: "JP",
           rates: { FIXED_LINE: { yenHundredths: 1_056, everySeconds: 180 } },
@@ -89,8 +90,9 @@ describe("the desk that places Himawari's phone calls", () => {
           if (!next) throw new Error("NOT_EXPECTED_TO_RING");
           return next(request);
         },
+        remembersRefusals,
         tell: async (file_) => {
-          told.push(file_);
+          if ("papers" in file_) told.push(file_);
           return true;
         },
         onFailure: (error) => failures.push(error),
@@ -176,6 +178,17 @@ describe("the desk that places Himawari's phone calls", () => {
       kind: "takes_no_ai",
       refusedAt: NOON,
     });
+  });
+
+  it("[ADR-0402] a practice call never bars the real shop", async () => {
+    const { desk: open, calls, pass, told } = await fixture();
+    const desk = open(false);
+    await desk.open();
+    calls.push(async () => talked("takes_no_ai"));
+    await desk.place(plan, null);
+    await pass(0);
+    expect(told).toHaveLength(1);
+    expect(await desk.check(plan)).toMatchObject({ kind: "ready" });
   });
 
   it("[ADR-0402] says beforehand when the calls could cost more than the month allows", async () => {

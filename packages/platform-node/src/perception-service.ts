@@ -61,6 +61,7 @@ import {
   type PerceptionRecord,
   type PerceptionRecordInput,
   type PerceptionRecordType,
+  type PerceptionRetention,
   type PerceptionRetentionKey,
   type PerceptionScope,
   type PerceptionSense,
@@ -277,6 +278,20 @@ export class PerceptionService {
         limit: configuration.healthShownUses,
       }),
     });
+  }
+
+  async keptMessages(
+    scope: PerceptionScope,
+  ): Promise<{ readonly days: number; readonly any: boolean }> {
+    const { total } = await this.#options.store.listRecordsBetween({
+      ...this.#scope(scope),
+      fromMs: 0,
+      toMs: this.#now().getTime(),
+      types: ["message.text"],
+      after: null,
+      limit: 1,
+    });
+    return { days: this.#options.configuration().messagesRetentionDays, any: total > 0 };
   }
 
   async saveHealthFallback(input: {
@@ -1170,20 +1185,30 @@ export class PerceptionService {
     const settings = await this.settings(scope);
     const retention = this.retentionDays(settings);
     const day = 86_400_000;
-    const pruned = await this.#options.store.prune({
-      ...this.#scope(scope),
+    const checked = this.#scope(scope);
+    const deletionId = randomBytes(16).toString("hex");
+    const expiring = (kept: PerceptionRetention, days: number) => ({
+      types: PERCEPTION_RECORD_TYPE_NAMES.filter(
+        (type) => PERCEPTION_RECORD_TYPES[type].retention === kept,
+      ),
+      beforeMs: now.getTime() - days * day,
+    });
+    const { removingContent, ...pruned } = await this.#options.store.prune({
+      ...checked,
       now: now.toISOString(),
       trackBeforeMs: now.getTime() - retention.track * day,
-      surroundingsBeforeMs: now.getTime() - retention.surroundings * day,
-      surroundingsTypes: PERCEPTION_RECORD_TYPE_NAMES.filter(
-        (type) => PERCEPTION_RECORD_TYPES[type].retention === "surroundings",
-      ),
+      expiring: [
+        expiring("surroundings", retention.surroundings),
+        expiring("messages", this.#options.configuration().messagesRetentionDays),
+      ],
+      deletionId,
       mediaBefore: new Date(
         now.getTime() - this.#options.configuration().mediaRetentionDays * day,
       ).toISOString(),
       healthFromDay: this.#healthFromDay(now),
     });
-    await this.#sweepMedia();
+    if (removingContent) await this.#finishDeletion(checked, deletionId);
+    else await this.#sweepMedia();
     return pruned;
   }
 

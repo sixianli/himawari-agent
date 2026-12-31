@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FakeGithub, fakeGithub } from "../support/fake-github.ts";
 import { alsoDo, githubWork } from "../support/github-work.ts";
 import {
+  ALWAYS_ASKED,
   type AskedModel,
   checker,
   heard,
@@ -121,6 +122,41 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect((await board()).status).toBe("done");
   });
 
+  it("最后一件合好、主分支检查还没跑完时开不了总验，跑完由程序再叫一次；反向：没跑完不叫，不重复叫", async () => {
+    let held = true;
+    github.checks = async (commit) => {
+      const main = await github.git(REPOSITORY, "rev-parse", "refs/heads/main");
+      return [
+        held && commit === main && work.pulls().every(({ state }) => state === "merged")
+          ? { name: "test", status: "in_progress" }
+          : { name: "test" },
+      ];
+    };
+    makes();
+    await bench.manage({
+      ...START,
+      lines: [alsoDo("地基", { covers: [1] }), alsoDo("首页", { covers: [2], after: ["地基"] })],
+    });
+    await autoMerge();
+    await bench.until(() => work.merged().length === 2);
+    await expect(as({ action: "final_check" })).rejects.toMatchObject({
+      code: "NOT_DONE",
+      lines: [expect.stringContaining("主分支的检查还在跑，跑完会再叫你")],
+    });
+    const calls = async () =>
+      (await bench.coordinatorMessages()).split("现在就用 final_check 开始总验").length - 1;
+    await work.stays(calls);
+    expect(await calls()).toBe(0);
+    held = false;
+    await github.notify?.(REPOSITORY);
+    await bench.until(async () => (await calls()) === 1);
+    await github.notify?.(REPOSITORY);
+    await as({ action: "final_check" });
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
+    await github.notify?.(REPOSITORY);
+    expect(await calls()).toBe(1);
+  });
+
   it("总验条数多就分给几个同时试同一版，凑齐一起报一次；验过一件以后，从上限里留出总验的钱，只有总验能用", async () => {
     makes();
     const numbers = (from: number) => Array.from({ length: 7 }, (_, index) => from + index);
@@ -164,7 +200,7 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
        FROM acceptance_checks final JOIN project_lines line ON final.id = 'acceptance:' || line.thread_id
        WHERE final.subject_id = line.project_id`,
     );
-    expect(finals.map(({ needed }) => needed)).toEqual([7, 7]);
+    expect(finals.map(({ needed }) => needed)).toEqual([8, 8]);
     expect(new Set(finals.map(({ version }) => version)).size).toBe(1);
     expect(bench.checks.length).toBeGreaterThan(before);
     expect((await board()).final_check?.lacking).toMatchObject([{ requirement: "第 14 样能用" }]);
@@ -592,6 +628,8 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     );
     expect(told).toContain(`已经发布在 ${url}`);
     expect([...new Set(seen)].toSorted()).toEqual(["能看每月合计", "能记一笔"].toSorted());
+    for (const { text } of ALWAYS_ASKED) expect(told).toContain(text);
+    expect(told).toContain("【用户的原话】由程序照抄，每句前面是说的时间，后说的算：");
     expect((await board()) as object).toMatchObject({
       status: "unfinished",
       live_check: { url, state: "not_passed" },

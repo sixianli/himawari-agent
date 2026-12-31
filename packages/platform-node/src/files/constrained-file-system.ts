@@ -151,18 +151,6 @@ export class ConstrainedHostFileSystem implements HostFilePlatformPort {
     return this.#stage(structuredClone(grant), new Uint8Array(bytes), mode);
   }
 
-  async readPublication(grant: HostDirectoryGrant, publication: HostFilePublication) {
-    grant = structuredClone(grant);
-    publication = structuredClone(publication);
-    await this.#assertStaged(grant, publication);
-    return this.read(
-      grant,
-      publication.stagedRelativePath,
-      Math.max(1, publication.identity.sizeBytes),
-      publication.identity,
-    );
-  }
-
   async publishPrepared(
     grant: HostDirectoryGrant,
     relativePath: string,

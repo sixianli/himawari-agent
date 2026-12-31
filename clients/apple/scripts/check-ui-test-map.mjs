@@ -157,6 +157,22 @@ function sceneStatus(map) {
   return status;
 }
 
+export function checkBeforeMerge({ map, tests, files }) {
+  const errors = [];
+  for (const guard of map.beforeMerge ?? []) {
+    if (typeof guard.why !== "string" || guard.why.trim() === "")
+      errors.push("UI_MAP_BEFORE_MERGE_WITHOUT_REASON");
+    for (const list of ["changed", "tests"])
+      if (!Array.isArray(guard[list]) || guard[list].length === 0)
+        errors.push(`UI_MAP_BEFORE_MERGE_EMPTY ${list}: ${guard.why}`);
+    for (const file of guard.changed ?? [])
+      if (!files.includes(file)) errors.push(`UI_MAP_BEFORE_MERGE_FILE_GONE ${file}`);
+    for (const test of guard.tests ?? [])
+      if (!tests.has(test)) errors.push(`UI_MAP_BEFORE_MERGE_TEST_MISSING ${test}`);
+  }
+  return errors;
+}
+
 export function checkMap({ map, scenes, tests, runs, baseMap }) {
   const errors = [];
   const excluded = new Map((map.notFunctionalTests ?? []).map((entry) => [entry.test, entry]));
@@ -246,10 +262,12 @@ export function checkRepository({ base } = {}) {
   } catch (error) {
     return [`UI_MAP_BASE_UNAVAILABLE ${String(error.message).split("\n")[0]}`];
   }
-  return checkMap({
+  const tests = uiTestMethods(listFiles(UI_TESTS_DIRECTORY, /\.swift$/u));
+  const guards = checkBeforeMerge({ map, tests, files: trackedAppleFiles(repositoryRoot) });
+  const mapped = checkMap({
     map,
     scenes: demoScenes(readRepository(SCENES_PATH)),
-    tests: uiTestMethods(listFiles(UI_TESTS_DIRECTORY, /\.swift$/u)),
+    tests,
     runs: ciTestRuns({
       workflows: listFiles(WORKFLOWS_DIRECTORY, /\.ya?ml$/u),
       readScript: readRepository,
@@ -260,6 +278,7 @@ export function checkRepository({ base } = {}) {
     }),
     baseMap: baseSource === undefined ? map : JSON.parse(baseSource),
   });
+  return [...guards, ...mapped];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

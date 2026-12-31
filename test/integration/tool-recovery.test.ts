@@ -246,6 +246,7 @@ async function open(input: {
     protector,
     clock,
     delivery: new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ...scope,
       mainThread: ready.mainThread,
       threads: repository.threadRepository(),
@@ -257,7 +258,7 @@ async function open(input: {
       payloads,
       protector,
       clock,
-      pollMs: 5,
+      lookAnywayMs: 5,
       subthreads: ready.subthreads,
       searchTexts: new Map(),
       wakeRuns: () => undefined,
@@ -327,11 +328,13 @@ async function open(input: {
   };
   return {
     ...ready,
+    ready: ready.service,
     service,
     world,
     failures,
     changed,
     main,
+    message,
     waits,
     waitLines,
     later,
@@ -383,6 +386,35 @@ describe("[ADR-0400] 工具坏了，等它好了自己回来", () => {
       await f.later(60 * MINUTE_MS);
       expect(f.world.calls).toHaveLength(3);
       expect(f.failures).toEqual([]);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "删掉那句话时，替它再试的那几次和带着原话回来的那一轮一起删，别的话不动",
+    async () => {
+      const f = await open({ look: lookUp, wait: waitFor("app_action") });
+      await f.later(MINUTE_MS);
+      await f.deliver();
+      f.world.appWorks = true;
+      await f.later(2 * MINUTE_MS);
+      await f.deliver();
+      await f.deliver();
+      const other = await f.say("other", "今天天气怎么样");
+      await f.service.pump();
+      const { ownerId, agentId, repository } = f.ready;
+      const scopeOf = async (messageId: string) =>
+        (await repository.chatDeletions().evidence({ ownerId, agentId, messageIds: [messageId] }))
+          .scope;
+      const taken = await scopeOf(f.message.id);
+      const working = taken.dispatchedThreadIds.filter((id) => id.startsWith("thread:trial:"));
+      expect(working).toHaveLength(2);
+      for (const id of working) expect((await f.trials.read(id))?.kind).toBe("tool-recovery");
+      expect(taken.dispatchedThreadIds).toHaveLength(4);
+      expect(taken.sequences).toHaveLength(4);
+      const left = await scopeOf(other.id);
+      expect(left.dispatchedThreadIds).toEqual([]);
+      expect(taken.messageIds).not.toContain(other.id);
     },
     TEST_MS,
   );

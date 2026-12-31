@@ -49,7 +49,7 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
-import { recentSteps, roundNeedsRecords, roundProgress } from "./round-progress.js";
+import { NO_LIVE_WORDS, recentSteps, roundNeedsRecords, roundProgress } from "./round-progress.js";
 import {
   isUnlistedCall,
   OWNER_TELL_TOOL_NAME,
@@ -326,7 +326,10 @@ export class ThreadExecutionProjection {
     readonly protector: PayloadProtectorPort;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
-    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf" | "thoughtOf" | "revisionOf">;
+    readonly live?: Pick<
+      ExecutionLiveFeed,
+      "toolProgressOf" | "thoughtOf" | "openingOf" | "routeSwitchedAt" | "revisionOf"
+    >;
     readonly appFieldTitles?: AppFieldTitles;
   };
   constructor(dependencies: {
@@ -336,7 +339,10 @@ export class ThreadExecutionProjection {
     readonly protector: PayloadProtectorPort;
     readonly checkpoints?: Pick<RunCheckpointStore, "read">;
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
-    readonly live?: Pick<ExecutionLiveFeed, "toolProgressOf" | "thoughtOf" | "revisionOf">;
+    readonly live?: Pick<
+      ExecutionLiveFeed,
+      "toolProgressOf" | "thoughtOf" | "openingOf" | "routeSwitchedAt" | "revisionOf"
+    >;
     readonly appFieldTitles?: AppFieldTitles;
   }) {
     this.dependencies = dependencies;
@@ -355,7 +361,9 @@ export class ThreadExecutionProjection {
       threadId = createThreadId(input.threadId),
       runId = createRunId(input.runId);
     const thread = await this.dependencies.threads.read(ownerId, agentId, threadId);
-    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId);
+    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId, {
+      runIds: [runId],
+    });
     if (
       !thread ||
       !["active", "archived"].includes(thread.status) ||
@@ -930,6 +938,7 @@ export class ThreadExecutionProjection {
     agentId: string;
     threadId: string;
     answerLocale: string;
+    now: string;
     runs: readonly RoundRun[];
   }): Promise<ReadonlyMap<string, ThreadRoundProgress>> {
     const found = new Map<string, ThreadRoundProgress>();
@@ -940,6 +949,7 @@ export class ThreadExecutionProjection {
       else moving.push(run);
     }
     if (moving.length === 0) return found;
+    const { live } = this.dependencies;
     const ownerId = createOwnerId(input.ownerId),
       agentId = createAgentId(input.agentId);
     const facts = new Map(
@@ -960,7 +970,14 @@ export class ThreadExecutionProjection {
         fact,
         records,
         input.answerLocale,
-        this.dependencies.live?.thoughtOf(run.runId) ?? null,
+        input.now,
+        live
+          ? {
+              thought: live.thoughtOf(run.runId),
+              opening: live.openingOf(run.runId),
+              routeSwitchedAt: live.routeSwitchedAt(run.runId),
+            }
+          : NO_LIVE_WORDS,
       );
       found.set(run.runId, progress);
       if (TERMINAL_RUN_STATUSES.has(run.status))
@@ -1108,9 +1125,9 @@ export class ThreadExecutionProjection {
       agentId = createAgentId(input.agentId),
       threadId = createThreadId(input.threadId),
       runId = createRunId(input.runId);
-    const before = (await this.dependencies.threads.listRuns(ownerId, agentId, threadId)).find(
-      (run) => run.runId === runId,
-    );
+    const before = (
+      await this.dependencies.threads.listRuns(ownerId, agentId, threadId, { runIds: [runId] })
+    ).find((run) => run.runId === runId);
     if (!before)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
     const cacheKey = JSON.stringify([ownerId, agentId, threadId, runId]);
@@ -1122,9 +1139,9 @@ export class ThreadExecutionProjection {
       records.push(...page.records);
       if (page.nextSequence === null) {
         const checkpoint = await this.dependencies.checkpoints?.read(runId);
-        const after = (await this.dependencies.threads.listRuns(ownerId, agentId, threadId)).find(
-          (run) => run.runId === runId,
-        );
+        const after = (
+          await this.dependencies.threads.listRuns(ownerId, agentId, threadId, { runIds: [runId] })
+        ).find((run) => run.runId === runId);
         if (!after || after.revision !== before.revision)
           throw new ApplicationPortError(
             PORT_ERROR_CODES.NOT_AUTHORITATIVE,
@@ -1256,7 +1273,9 @@ export class ThreadExecutionProjection {
       new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_IMAGE_NOT_FOUND");
     if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) throw missing();
     const thread = await this.dependencies.threads.read(ownerId, agentId, threadId);
-    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId);
+    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId, {
+      runIds: [runId],
+    });
     if (
       !thread ||
       !["active", "archived"].includes(thread.status) ||

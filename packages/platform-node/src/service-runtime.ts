@@ -137,19 +137,3 @@ export function writeServiceDiagnostic(
     `${priority === undefined ? "" : `<${priority}>`}${redactMachineSecrets(serialized)}\n`,
   );
 }
-
-export async function waitForTerminationSignal(): Promise<"SIGINT" | "SIGTERM"> {
-  return new Promise((resolve) => {
-    const keepAlive = setInterval(() => undefined, 60_000);
-    const settle = (signal: "SIGINT" | "SIGTERM") => {
-      clearInterval(keepAlive);
-      process.off("SIGINT", onInterrupt);
-      process.off("SIGTERM", onTerminate);
-      resolve(signal);
-    };
-    const onInterrupt = () => settle("SIGINT");
-    const onTerminate = () => settle("SIGTERM");
-    process.once("SIGINT", onInterrupt);
-    process.once("SIGTERM", onTerminate);
-  });
-}

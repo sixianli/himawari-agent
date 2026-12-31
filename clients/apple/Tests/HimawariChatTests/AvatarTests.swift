@@ -121,6 +121,42 @@ struct AvatarTests {
         #expect(furthest >= -0.123, "the head tilt went past its target and came back")
     }
 
+    private func strayed(from calm: ClosedRange<Double>, _ values: [Double]) -> Double {
+        values.map { max(calm.lowerBound - $0, $0 - calm.upperBound, 0) }.max() ?? 0
+    }
+
+    private func outline(_ pose: AvatarPose) -> [Double] {
+        [
+            pose.headRotation.x, pose.headRotation.y, pose.headRotation.z, pose.headZ, pose.look.x, pose.look.y,
+            pose.bodyRotation.x, pose.bodyRotation.y, pose.bodyRotation.z, pose.bodyPosition.x, pose.bodyPosition.y, pose.bodyScale.x, pose.bodyScale.y,
+            pose.rootY, pose.cheer, pose.purse, pose.eyeSize,
+        ] + pose.eyes.flatMap { [$0.upper, $0.lower] } + pose.arms.flatMap { [$0.out, $0.forward, $0.length, $0.leaf] }
+    }
+
+    @Test(arguments: AvatarMood.allCases) func aSlowScreenNeverMakesTheFlowerFlingItsHeadOrFlickerItsEyes(mood: AvatarMood) throws {
+        func film(_ framesPerSecond: Double) -> [AvatarPose] {
+            let motion = AvatarMotion(mood: .idle, seed: 7)
+            motion.set(mood)
+            return (0 ..< Int(20 * framesPerSecond)).map { _ in motion.step(1 / framesPerSecond) }
+        }
+        func blinks(_ poses: [AvatarPose]) -> Int {
+            zip(poses, poses.dropFirst()).count { $0.eyes[0].isHidden != $1.eyes[0].isHidden }
+        }
+        let calm = film(120)
+        let ranges = try outline(calm[0]).indices.map { part in
+            let values = calm.map { outline($0)[part] }
+            return try #require(values.min()) ... #require(values.max())
+        }
+        for framesPerSecond in [30.0, 24, 22, 20, 15, 8] {
+            let poses = film(framesPerSecond)
+            for (part, range) in ranges.enumerated() {
+                let out = strayed(from: range, poses.map { outline($0)[part] })
+                #expect(out < 0.5, "at \(framesPerSecond) frames a second part \(part) went \(out) beyond \(range) while \(mood)")
+            }
+            #expect(blinks(poses) <= blinks(calm) + 6, "at \(framesPerSecond) frames a second the eyes went away and came back \(blinks(poses)) times while \(mood)")
+        }
+    }
+
     @Test func everyBusyStateLightsUpBehindTheFlower() {
         for mood in AvatarMood.allCases where mood != .idle && mood != .finished {
             let last = run(mood, seconds: 2).last
@@ -388,6 +424,7 @@ struct AvatarTests {
         #expect(AvatarMood.chat(line: working(.thinking), offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .thinking)
         #expect(AvatarMood.chat(line: working(.answering), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .answering)
         #expect(AvatarMood.chat(line: working(.step), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .working)
+        #expect(AvatarMood.chat(line: working(.stalled), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .preparing)
         #expect(AvatarMood.chat(line: .queued, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .preparing)
         #expect(AvatarMood.chat(line: .waiting, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .waiting)
         #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: false, ownerAwaited: true) == .waiting)

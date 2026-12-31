@@ -99,6 +99,7 @@ public struct VaultPrompt: ViewModifier {
     @State private var approval: VaultApprovalLink?
     @State private var code: VaultCodeRequest?
     @State private var closed: Set<String> = []
+    @State private var readingAgain = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(api: DeviceAPI, confirmKey: DeviceKeySigner, actions: DeviceActionsModel?, requested: Bool, handled: @escaping () -> Void) {
@@ -128,7 +129,7 @@ public struct VaultPrompt: ViewModifier {
                     approval = nil
                     Task { await refresh() }
                 }
-                .presentationDetents([.large])
+                .sheetHeights([.large])
             }
             .sheet(item: $code) { request in
                 VaultCodeSheet(request: request, transport: api) {
@@ -136,7 +137,7 @@ public struct VaultPrompt: ViewModifier {
                     code = nil
                     Task { await refresh() }
                 }
-                .presentationDetents([.medium, .large])
+                .sheetHeights([.medium, .large])
             }
     }
 
@@ -146,7 +147,7 @@ public struct VaultPrompt: ViewModifier {
 
     private func awaitAgreedLogin() async {
         while !Task.isCancelled, actions?.agreedLogins.waits(now: Date()) == true {
-            await refresh()
+            _ = await look()
             try? await Task.sleep(for: .seconds(1))
         }
     }
@@ -170,20 +171,32 @@ public struct VaultPrompt: ViewModifier {
     }
 
     private func refresh() async {
-        guard approval == nil, code == nil, !answering else { return }
-        let waiting = ((try? await api.vaultSnapshot().pending) ?? []).filter { live($0.id, $0.expiresAt) }
-        guard approval == nil, code == nil, !answering else { return }
+        guard !readingAgain else {
+            _ = await look()
+            return
+        }
+        readingAgain = true
+        defer { readingAgain = false }
+        await ReadAgain.untilRead { await look() }
+    }
+
+    private func look() async -> Bool {
+        guard approval == nil, code == nil, !answering else { return true }
+        let snapshot = try? await api.vaultSnapshot()
+        let waiting = (snapshot?.pending ?? []).filter { live($0.id, $0.expiresAt) }
+        guard approval == nil, code == nil, !answering else { return true }
         if let agreed = actions?.takeAgreedLogin(waiting) {
             answer(agreed)
-            return
+            return true
         }
         if let pending = waiting.first {
             approval = VaultApprovalLink(id: pending.id)
-            return
+            return true
         }
-        if let request = try? await api.vaultCodeRequests().first(where: { live($0.id, $0.expiresAt) }) {
-            code = request
-        }
+        guard let requests = try? await api.vaultCodeRequests() else { return false }
+        guard approval == nil, code == nil, !answering else { return true }
+        code = requests.first { live($0.id, $0.expiresAt) }
+        return snapshot != nil
     }
 }
 

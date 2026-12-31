@@ -11,12 +11,6 @@ public protocol HerListening: AnyObject, Sendable {
     func stop()
 }
 
-public enum HerVaultCount: Equatable, Sendable {
-    case unsupported
-    case unknown
-    case items(Int)
-}
-
 public struct HerNow: Sendable {
     let mood: @MainActor @Sendable () -> AvatarMood
 
@@ -25,6 +19,11 @@ public struct HerNow: Sendable {
     }
 
     static let quiet = HerNow(mood: { .idle })
+}
+
+enum HerPast: Hashable {
+    case matters
+    case changes
 }
 
 public struct HerPage: View {
@@ -72,15 +71,19 @@ public struct HerPage: View {
         case gmail
         case app(String)
         case addApp
+        case addAppByUrl
+        case appClient(AppClientRequest)
         case chatApp(String)
         case devices
         case device(String)
         case approvals
+        case handledApprovals
         case waitingAgent(WaitingAgent)
         case handledBatch(HandledAgentBatch)
         case allowances
         case allowance(String)
-        case timers
+        case ahead
+        case past(HerPast)
         case timer(String)
         case mailbox
         case mailboxReceived
@@ -90,11 +93,15 @@ public struct HerPage: View {
         case mailboxOwners
         case mailboxAccounts
         case mailboxAccount(String)
-        case doneActions
+        case phone
+        case phoneCalls
+        case phoneCall(String)
+        case phoneShops
+        case phoneLimit
+        case finishedMatter(String)
         case doneAction(String)
         case doneActionBatch(String)
         case doneActionFile(String)
-        case owed
         case owedThing(String)
         case owedPast
         case about
@@ -115,6 +122,10 @@ public struct HerPage: View {
         case developerScreen(DeveloperRoute)
         case yourData
         case exportData
+        case chatDays
+        case chatTrash
+        case trashedChat(TrashedChat)
+        case deleteAccount
         case importData
         case importPaste
         case importPreview
@@ -122,9 +133,12 @@ public struct HerPage: View {
         case projects
         case project(String)
         case projectLine(ProjectLinePlace)
-        case tasks
         case vault(VaultRoute)
         case permission(String)
+        case phoneFolders
+        case phoneFolder(String)
+        case macMessages
+        case macFolders
 
         var readsOpening: Bool {
             switch self {
@@ -166,15 +180,20 @@ public struct HerPage: View {
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
+            case .addAppByUrl: "add-app-by-url"
+            case .appClient: "app-client"
             case .chatApp: "chat-app"
             case .devices: "devices"
             case .device: "device"
             case .approvals: "approvals"
+            case .handledApprovals: "handled-approvals"
             case .waitingAgent: "waiting-agent"
             case .handledBatch: "handled-batch"
             case .allowances: "allowances"
             case .allowance: "allowance"
-            case .timers: "timers"
+            case .ahead: "ahead"
+            case .past(.matters): "past-matters"
+            case .past(.changes): "past-changes"
             case .timer: "timer"
             case .mailbox: "mailbox"
             case .mailboxReceived: "mailbox-received"
@@ -184,11 +203,15 @@ public struct HerPage: View {
             case .mailboxOwners: "mailbox-owners"
             case .mailboxAccounts: "mailbox-accounts"
             case .mailboxAccount: "mailbox-account"
-            case .doneActions: "done-actions"
+            case .phone: "phone"
+            case .phoneCalls: "phone-calls"
+            case .phoneCall: "phone-call"
+            case .phoneShops: "phone-shops"
+            case .phoneLimit: "phone-limit"
+            case .finishedMatter: "finished-matter"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
             case .doneActionFile: "done-action-file"
-            case .owed: "owed"
             case .owedThing: "owed-thing"
             case .owedPast: "owed-past"
             case .about: "about"
@@ -209,6 +232,10 @@ public struct HerPage: View {
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
             case .exportData: "export-data"
+            case .chatDays: "chat-days"
+            case .chatTrash: "chat-trash"
+            case .trashedChat: "trashed-chat"
+            case .deleteAccount: "delete-account"
             case .importData: "import-data"
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"
@@ -216,62 +243,31 @@ public struct HerPage: View {
             case .projects: "projects"
             case .project: "project"
             case .projectLine: "project-line"
-            case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
+            case .phoneFolders: "phone-folders"
+            case .phoneFolder: "phone-folder"
+            case .macMessages: "mac-messages"
+            case .macFolders: "mac-folders"
             }
         }
     }
 
-    @State private var settings: SettingsStore
-    @State private var memory: MemoryStore
-    @State private var soul: SoulStore
-    @State private var skills: SkillsStore
-    @State private var quietHours: QuietHoursStore
-    @State private var timers: TimersStore
-    @State private var mailbox: MailboxStore
-    @State private var doneActions: DoneActionsStore
-    @State private var owed: OwedStore
-    @State private var personal: PersonalStore
-    @State private var files: OwnerFilesStore
-    @State private var projects: ProjectsStore
-    @State private var connections: ConnectionsStore
-    @State private var chatApps: ChatAppsStore
-    @State private var agents: AgentsStore
-    @State private var gmail: GmailStore
-    @State private var dataExport: DataExportStore
-    @State private var memoryImport: MemoryImportStore
-    @State private var serverStatus: ServerStatusStore
-    @State private var developer: DeveloperStore
-    @State private var passkeys: PasskeyStore?
+    @State private var workspace: HerWorkspace
     @State private var path: [Page]
     @State private var root: Root
-    @State private var vaultCount: HerVaultCount = .unknown
     @State private var deletionOpen = false
-    private let listening: (any HerListening)?
-    private let actions: DeviceActionsModel?
-    private let openListening: () -> Void
-    private let openVoiceprint: () -> Void
-    private let senses: HerSenses?
+    private let doors: HerDoors
     private let perceptionDeletion: ((@escaping () -> Void) -> AnyView)?
-    private let talk: (String) -> Void
-    private let close: () -> Void
-    private let removedThisDevice: () -> Void
-    private let unsentMessages: () -> Int?
-    private let opening: HerOpening?
-    private let countVault: () async -> HerVaultCount
-    private let vault: ((VaultRoute, VaultNav) -> AnyView)?
-    private let work: HerWork?
-    private let projectLinks: ProjectLinks
     private let doing: HerNow
-    private let messageOpener: DeveloperMessageOpener?
-    private let server: String?
+    private let close: () -> Void
 
     public init(
         api: DeviceAPI,
         confirmKey: DeviceKeySigner,
         listening: (any HerListening)? = nil,
         actions: DeviceActionsModel? = nil,
+        phoneFolders: PhoneFoldersStore? = nil,
         openListening: @escaping () -> Void = {},
         openVoiceprint: @escaping () -> Void = {},
         senses: HerSenses?,
@@ -279,6 +275,7 @@ public struct HerPage: View {
         talk: @escaping (String) -> Void,
         close: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
+        accountClosed: @escaping (String) -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opening: HerOpening? = nil,
@@ -287,121 +284,47 @@ public struct HerPage: View {
         doing: HerNow? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        self.doing = doing ?? .quiet
-        _path = State(initialValue: opening?.pages ?? [])
-        _root = State(initialValue: opening?.root ?? .himawari)
-        self.opening = opening
-        let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
-        server = api.http.currentCredentials?.origin.absoluteString
-        _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
-        _memory = State(initialValue: MemoryStore(gateway: gateway))
-        _soul = State(initialValue: SoulStore(gateway: gateway))
-        _skills = State(initialValue: SkillsStore(gateway: gateway))
-        _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
-        _timers = State(initialValue: TimersStore(gateway: gateway))
-        _mailbox = State(initialValue: MailboxStore(gateway: gateway))
-        _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
-        _owed = State(initialValue: OwedStore(gateway: gateway))
-        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() }))
-        _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
-        _projects = State(initialValue: ProjectsStore(gateway: gateway, api: api))
-        _connections = State(initialValue: ConnectionsStore(gateway: gateway))
-        _chatApps = State(initialValue: ChatAppsStore(gateway: gateway))
-        _agents = State(initialValue: AgentsStore(gateway: gateway))
-        _gmail = State(initialValue: GmailStore(gateway: gateway))
-        _dataExport = State(initialValue: DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) }))
-        _memoryImport = State(initialValue: MemoryImportStore(gateway: gateway))
-        _serverStatus = State(initialValue: ServerStatusStore(gateway: gateway))
-        _developer = State(initialValue: DeveloperStore(gateway: gateway))
-        _passkeys = State(initialValue: passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) })
-        self.listening = listening
-        self.actions = actions
-        self.openListening = openListening
-        self.openVoiceprint = openVoiceprint
-        self.senses = senses
+        self.init(
+            workspace: HerWorkspace(api: api, confirmKey: confirmKey, passkeyCeremony: passkeyCeremony),
+            doors: HerDoors(
+                actions: actions,
+                phoneFolders: phoneFolders,
+                listening: listening,
+                openListening: openListening,
+                openVoiceprint: openVoiceprint,
+                senses: senses,
+                talk: talk,
+                openChat: close,
+                removedThisDevice: removedThisDevice,
+                accountClosed: accountClosed,
+                unsentMessages: unsentMessages,
+                opening: opening,
+                work: work,
+                projectLinks: projectLinks,
+                messageOpener: messageOpener
+            ),
+            perceptionDeletion: perceptionDeletion,
+            doing: doing ?? .quiet,
+            close: close
+        )
+    }
+
+    init(
+        workspace: HerWorkspace,
+        doors: HerDoors,
+        perceptionDeletion: ((@escaping () -> Void) -> AnyView)? = nil,
+        doing: HerNow = .quiet,
+        root: Root = .himawari,
+        path: [Page] = [],
+        close: @escaping () -> Void = {}
+    ) {
+        _workspace = State(initialValue: workspace)
+        _path = State(initialValue: doors.opening?.pages ?? path)
+        _root = State(initialValue: doors.opening?.root ?? root)
+        self.doors = doors
         self.perceptionDeletion = perceptionDeletion
-        self.talk = talk
-        self.close = close
-        self.removedThisDevice = removedThisDevice
-        self.unsentMessages = unsentMessages
-        self.work = work
-        self.projectLinks = projectLinks ?? ProjectLinks(say: talk)
-        self.messageOpener = messageOpener
-        countVault = {
-            do {
-                return .items(try await api.vaultSnapshot().items.count)
-            } catch DeviceAPIError.server(let status, _, _) where status == 404 {
-                return .unsupported
-            } catch {
-                return .unknown
-            }
-        }
-        #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-        let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
-        let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
-        let browserSites = BrowserSitesModel(api: api)
-        let payments = VaultAssembly.payments(api: api, confirmKey: confirmKey)
-        vault = { route, nav in
-            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, payments: payments, nav: nav, close: nil).task {
-                if route == .list {
-                    await vaultModel.load()
-                    await browserSites.load()
-                    await payments.load()
-                }
-            })
-        }
-        #else
-        vault = nil
-        #endif
-    }
-
-    init(settings: SettingsStore, memory: MemoryStore, soul: SoulStore? = nil, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, projects: ProjectsStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses?, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), work: HerWork? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, root: Root = .himawari, path: [Page] = [], opening: HerOpening? = nil, close: @escaping () -> Void = {}) {
-        _settings = State(initialValue: settings)
-        _memory = State(initialValue: memory)
-        _soul = State(initialValue: soul ?? SoulStore(shelf: nil))
-        _skills = State(initialValue: skills ?? SkillsStore(shelf: nil))
-        _quietHours = State(initialValue: quietHours)
-        _timers = State(initialValue: timers ?? TimersStore(timers: nil))
-        _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
-        _owed = State(initialValue: owed ?? OwedStore(items: nil))
-        let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
-        _mailbox = State(initialValue: mailbox ?? MailboxStore(gateway: demoGateway))
-        _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
-        _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
-        _projects = State(initialValue: projects ?? ProjectsStore(projects: nil))
-        _connections = State(initialValue: connections ?? ConnectionsStore(connections: nil))
-        _chatApps = State(initialValue: chatApps ?? ChatAppsStore(apps: []))
-        _agents = State(initialValue: agents ?? AgentsStore(agents: nil))
-        _gmail = State(initialValue: gmail ?? GmailStore(overview: nil))
-        _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, downloader: DataExportDownloader { _, _, length in Data(count: length) }))
-        _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
-        _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
-        _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
-        _path = State(initialValue: opening?.pages ?? path)
-        _root = State(initialValue: opening?.root ?? root)
-        self.opening = opening
-        self.listening = listening
-        self.actions = actions
-        openListening = {}
-        openVoiceprint = {}
-        self.senses = senses
-        self.perceptionDeletion = perceptionDeletion.map { shown in { _ in shown } }
-        talk = { _ in }
-        self.close = close
-        removedThisDevice = {}
-        unsentMessages = { 0 }
-        self.work = work
         self.doing = doing
-        projectLinks = ProjectLinks(say: { _ in })
-        self.messageOpener = messageOpener
-        let shown = vaultItems
-        countVault = { shown }
-        server = "https://himawari.example"
-        self.vault = vault.map { shown in { _, _ in shown } }
-    }
-
-    static func owedDetailPath(_ itemIds: [String]) -> [Page] {
-        itemIds.count == 1 ? [.owedThing(itemIds[0])] : []
+        self.close = close
     }
 
     public var body: some View {
@@ -417,22 +340,23 @@ public struct HerPage: View {
             .measuresScrollHitches(root.screen)
             .pausesAvatarWhileScrolling()
             .navigationDestination(for: Page.self) { page in
-                StableContent(key: pageKey(page)) { destination(page) }
-                    .measuresScrollHitches(page.screen)
+                StableContent(key: pageKey(page)) {
+                    HerDestination(page: page, workspace: workspace, doors: pageDoors, path: $path)
+                }
             }
         }
         .task(id: root) { await load() }
-        .rereadsOnReturn { await rereadSettings() }
+        .rereadsOnReturn { await workspace.rereadSettings() }
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
         }
-        .onChange(of: opening) { _, asked in
+        .onChange(of: doors.opening) { _, asked in
             guard let asked else { return }
             root = asked.root
             path = asked.pages
         }
         .onChange(of: path.isEmpty) { _, atRoot in
-            if atRoot, root == .himawari { Task { vaultCount = await countVault() } }
+            if atRoot, root == .himawari { Task { await workspace.recountVault() } }
         }
     }
 
@@ -444,7 +368,6 @@ public struct HerPage: View {
         let hasSteps: Bool
         let opensMessages: Bool
         let deletesPerception: Bool
-        let vaultSupported: Bool
         let opening: HerOpening?
     }
 
@@ -453,34 +376,32 @@ public struct HerPage: View {
         let surroundings: Surroundings
     }
 
-    private func surroundings(vaultSupported: Bool, opening: HerOpening?) -> Surroundings {
+    private func surroundings(opening: HerOpening?) -> Surroundings {
         Surroundings(
-            listening: listening.map { ObjectIdentifier($0) },
-            actions: actions.map { ObjectIdentifier($0) },
-            senses: senses?.owner,
-            hasWork: work != nil,
-            hasSteps: projectLinks.steps != nil,
-            opensMessages: messageOpener != nil,
+            listening: doors.listening.map { ObjectIdentifier($0) },
+            actions: doors.actions.map { ObjectIdentifier($0) },
+            senses: doors.senses?.owner,
+            hasWork: doors.work != nil,
+            hasSteps: doors.projectLinks.steps != nil,
+            opensMessages: doors.messageOpener != nil,
             deletesPerception: perceptionDeletion != nil,
-            vaultSupported: vaultSupported,
             opening: opening
         )
     }
 
     private var rootKey: Kept<Root> {
-        Kept(shown: root, surroundings: surroundings(vaultSupported: vaultCount != .unsupported, opening: nil))
+        Kept(shown: root, surroundings: surroundings(opening: nil))
     }
 
     private func pageKey(_ page: Page) -> Kept<Page> {
-        let listsVault = page == .settings && vaultCount != .unsupported
-        return Kept(shown: page, surroundings: surroundings(vaultSupported: listsVault, opening: page.readsOpening ? opening : nil))
+        Kept(shown: page, surroundings: surroundings(opening: page.readsOpening ? doors.opening : nil))
     }
 
     @ViewBuilder
     private var rootPage: some View {
         switch root {
         case .himawari: himawari
-        case .tasks: HerTasksPage(actions: actions, timers: timers, owed: owed, work: work, shown: HerEntry.entries(on: HerEntryGroup.onTasksPage).filter { isAvailable($0) }) { path.append(.approvals) }
+        case .tasks: HerTasksPage(workspace: workspace, doors: doors) { path.append(.approvals) }
         }
     }
 
@@ -489,7 +410,7 @@ public struct HerPage: View {
             Section {
                 HerPortrait(mood: doing.mood)
             }
-            sections(HerEntryGroup.onHerPage)
+            HerEntryRows(groups: HerEntryGroup.onHerPage, workspace: workspace, doors: doors)
         }
         .navigationTitle(M.herPage)
         #if os(iOS)
@@ -504,320 +425,30 @@ public struct HerPage: View {
         #endif
     }
 
-    private func sections(_ groups: [HerEntryGroup]) -> some View {
-        ForEach(groups, id: \.self) { group in
-            let shown = HerEntry.entries(in: group).filter { isAvailable($0) }
-            if !shown.isEmpty {
-                Section {
-                    ForEach(shown, id: \.self) { entry in
-                        row(entry)
-                    }
-                } header: {
-                    if let title = group.title {
-                        Text(title).foregroundStyle(Color.hmMuted)
-                    }
-                }
-            }
-        }
-    }
-
-    private func row(_ entry: HerEntry) -> some View {
-        let page = page(entry)
-        return NavigationLink(value: page) {
-            HerEntryLabel(entry: entry) { value(entry) }
-        }
-    }
-
-    private func value(_ entry: HerEntry) -> String? {
-        switch entry {
-        case .mailbox: mailbox.mailbox?.paused == true ? M.mailboxPaused : nil
-        default: nil
-        }
-    }
-
-    private func page(_ entry: HerEntry) -> Page {
-        switch entry {
-        case .soul: .soul
-        case .memory: .memory
-        case .skills: .skills
-        case .settings: .settings
-        case .files: .files
-        case .projects: .projects
-        case .tasks: .tasks
-        case .doneActions: .doneActions
-        case .owed: .owed
-        case .timers: .timers
-        case .mailbox: .mailbox
-        case .personalization: .personalization
-        case .notifications: .notifications
-        case .voice: .voice
-        case .dataAndApps: .dataAndApps
-        case .passwords: .vault(.list)
-        case .noMoreAsking: .allowances
-        case .yourData: .yourData
-        case .devices: .devices
-        case .about: .about
-        case .developer: .developer
-        }
-    }
-
-    private func isAvailable(_ entry: HerEntry) -> Bool {
-        switch entry {
-        case .files: files.available
-        case .soul: soul.phase != .unsupported
-        case .skills: !skills.skills.isEmpty
-        case .projects: !projects.projects.isEmpty
-        case .tasks: work != nil
-        case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
-        case .timers: timers.phase != .unsupported
-        case .mailbox: mailbox.mailbox != nil
-        case .doneActions: doneActions.phase != .unsupported
-        case .owed: owed.everOwed
-        case .voice: listening != nil
-        case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || actions != nil || senses != nil
-        case .passwords: vault != nil && vaultCount != .unsupported
-        case .developer: developer.confirmed
-        }
-    }
-
-    private func addApp(on page: Page, _ starting: NewAppConnection = NewAppConnection()) -> some View {
-        AddAppConnectionPage(store: connections, starting: starting, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
-    }
-
-    @ViewBuilder
-    private func destination(_ page: Page) -> some View {
-        switch page {
-        case .settings:
-            GroupedPage(M.settingsTitle) {
-                sections(HerEntryGroup.inSettings)
-            }
-        case .personalization:
-            PersonalizationPage(personal: personal)
-        case .voice:
-            if let listening {
-                VoicePage(listening: listening, openListening: openListening, openVoiceprint: openVoiceprint)
-            }
-        case .dataAndApps:
-            DataAndAppsPage(connections: connections, chatApps: chatApps, agents: agents, actions: actions, senses: senses)
-        case .sense(let item):
-            if let senses {
-                senses.screen(item, abilities(of: item)) { path.leave(page) }
-            }
-        case .yourData:
-            YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
-        case .soul, .soulVersions, .soulVersion:
-            SoulPages(store: soul, page: page) { path.leave(page) }
-        case .memory:
-            MemoryRootView(store: memory, opening: opening?.memoryOpening)
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
-            SkillPages(store: skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
-        case .notifications:
-            NotificationsPage(store: quietHours) { path.leave(page) }
-        case .agent(let id):
-            AgentPage(store: agents, agentId: id) { path.leave(page) }
-        case .connectAgent:
-            if let address = agents.address {
-                ConnectAgentPage(address: address)
-            }
-        case .licenses:
-            LicensesPage()
-        case .agentMemories(let id):
-            AgentMemoriesPage(store: agents, agentId: id)
-        case .memoryItem(let id):
-            MemoryItemPage(store: memory, memoryId: id) { path.leave(page) }
-        case .gmail:
-            GmailPage(store: gmail, access: connections.connection(named: GmailStore.source)?.access) { await connections.load() }
-                .onDisappear { Task { await connections.load() } }
-        case .app(let name):
-            AppConnectionPage(store: connections, name: name) { path.leave(page) }
-        case .addApp:
-            addApp(on: page)
-        case .addSkillApp(let name, let url):
-            addApp(on: page, NewAppConnection(serverUrl: url, title: name))
-        case .chatApp(let name):
-            ChatAppPage(store: chatApps, name: name)
-        case .devices:
-            HerDevicesPage(store: settings, passkeys: passkeys, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice, highlighted: opening?.highlightedDevice)
-        case .device(let id):
-            DevicePage(store: settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
-        case .allowances:
-            HerAllowancesPage(memory: memory, waiting: doneActions)
-        case .allowance(let id):
-            AllowancePage(memory: memory, allowanceId: id) { path.leave(page) }
-        case .timers:
-            TimersPage(store: timers)
-        case .timer(let id):
-            TimerDetailPage(store: timers, timerId: id) { path.leave(page) }
-        case .mailbox:
-            MailboxPage(store: mailbox)
-        case .mailboxReceived:
-            MailboxListPage(store: mailbox, direction: .received)
-        case .mailboxSent:
-            MailboxListPage(store: mailbox, direction: .sent)
-        case .mailboxSignature:
-            MailboxSignaturePage(store: mailbox)
-        case .mailboxLetter(let id):
-            MailboxLetterPage(store: mailbox, mailId: id)
-        case .mailboxOwners:
-            MailboxOwnersPage(store: mailbox)
-        case .mailboxAccounts:
-            MailboxAccountsPage(store: mailbox)
-        case .mailboxAccount(let address):
-            MailboxAccountPage(store: mailbox, address: address)
-        case .doneActions:
-            DoneActionsPage(store: doneActions, files: files)
-        case .doneAction(let id):
-            DoneActionPage(store: doneActions, entryId: id)
-        case .doneActionBatch(let runId):
-            DoneActionBatchPage(store: doneActions, runId: runId)
-        case .doneActionFile(let id):
-            DoneActionFilePage(store: doneActions, files: files, entryId: id)
-        case .owed:
-            OwedPage(store: owed)
-        case .owedThing(let id):
-            OwedThingPage(store: owed, itemId: id, messageOpener: messageOpener)
-        case .owedPast:
-            OwedPastPage(store: owed)
-        case .about:
-            AboutPage(server: server, status: serverStatus, handover: senses?.handover)
-        case .changelog:
-            ChangelogPage()
-        case .developer:
-            DeveloperPage(
-                store: developer,
-                showsStatus: true,
-                messageOpener: messageOpener,
-                push: { path.append(.developerScreen($0)) })
-        case .developerScreen(let route):
-            DeveloperPage(store: developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
-        case .serverStatus:
-            ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.leave(page) }
-        case .memoryBackground:
-            MemoryBackgroundPage(store: serverStatus) { path.leave(page) }
-        case .memoryTidyUps:
-            MemoryTidyUpsPage(store: memory)
-        case .exportData:
-            DataExportPage(store: dataExport)
-        case .importData:
-            MemoryImportSourcePage(
-                importer: memoryImport,
-                openPaste: { path.append(.importPaste) },
-                openPreview: { path.append(.importPreview) }
-            )
-        case .importPaste:
-            MemoryImportPastePage(store: memoryImport, openPreview: { path.append(.importPreview) }) { path.leave(page) }
-        case .importPreview:
-            MemoryImportPreviewPage(store: memoryImport, finish: finishImport) { path.leave(page) }
-        case .files:
-            FilesPage(store: files)
-        case .projects:
-            ProjectsPage(store: projects)
-        case .project(let projectId):
-            ProjectHomePage(store: projects, projectId: projectId, links: projectLinks)
-        case .projectLine(let place):
-            ProjectMentionedLinePage(store: projects, place: place, links: projectLinks)
-        case .tasks:
-            work?.rounds()
-        case .name:
-            NamePage(store: personal) { path.leave(page) }
-        case .model:
-            ModelPage(store: personal)
-        case .refusedModels:
-            RefusedModelsPage(store: personal)
-        case .refusedModel(let ref):
-            RefusedModelPage(store: personal, modelRef: ref)
-        case .modelJobs:
-            ModelJobsPage(store: personal)
-        case .modelJob(let job):
-            ModelJobPage(store: personal, job: job)
-        case .appearance:
-            AppearancePage()
-        case .bubbleColor:
-            BubbleColorPage()
-        case .chatText:
-            ChatTextPage()
-        case .approvals:
-            if let actions {
-                ApprovalsView(model: actions, opening: opening, openThread: { _ in close() }) { path.leave(page) }
-                    .environment(\.heldFileStore, files)
-            }
-        case .waitingAgent(let agent):
-            if let actions {
-                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.leave(page) }
-            }
-        case .handledBatch(let batch):
-            if let actions {
-                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.leave(page) }
-            }
-        case .permission(let id):
-            if let actions {
-                PermissionAbilitiesPage(model: actions, permissionId: id)
-            }
-        case .vault(let route):
-            vault?(route, VaultNav(
-                push: { path.append(.vault($0)) },
-                pop: { path.leave(page) },
-                backToList: { if path.last == page { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } } }))
-        }
-    }
-
-    private func abilities(of item: SenseItem) -> AnyView? {
-        guard let actions, let permissionId = item.permissionId else { return nil }
-        if item == .photos { return AnyView(ReadingAbilities(model: actions, permissionId: permissionId)) }
-        return AnyView(SenseAbilities(model: actions, permissionId: permissionId))
-    }
-
-    private func finishImport() {
-        memoryImport.reset()
-        path.removeAll { $0 == .importPreview || $0 == .importPaste }
-        Task { await memory.load() }
-    }
-
-    private func rereadSettings() async {
-        async let personalRead: Void = personal.load()
-        async let quietRead: Void = quietHours.load()
-        async let devicesRead: Void = settings.reread()
-        async let connectionsRead: Void = connections.load()
-        async let agentsRead: Void = agents.load()
-        _ = await (personalRead, quietRead, devicesRead, connectionsRead, agentsRead)
+    private var pageDoors: HerDoors {
+        guard perceptionDeletion != nil else { return doors }
+        var doors = doors
+        doors.openDeletion = { deletionOpen = true }
+        return doors
     }
 
     private func load() async {
         switch root {
-        case .himawari: await loadHimawari()
-        case .tasks: await loadTasks()
+        case .himawari:
+            await workspace.loadHimawari { await refreshActions() }
+        case .tasks:
+            async let work: Void = refreshWork()
+            async let actions: Void = refreshActions()
+            await workspace.loadTasks()
+            _ = await (work, actions)
         }
     }
 
-    private func loadTasks() async {
-        async let timersLoaded: Void = read("timers") { await timers.load() }
-        async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
-        async let owedLoaded: Void = read("owed") { await owed.load() }
-        async let workLoaded: Void = read("work") { await work?.refresh() }
-        await actions?.refresh()
-        _ = await (timersLoaded, doneActionsLoaded, owedLoaded, workLoaded)
+    private func refreshActions() async {
+        await doors.actions?.refresh()
     }
 
-    private func loadHimawari() async {
-        async let settingsLoaded: Void = read("settings") { await settings.load() }
-        async let memoryLoaded: Void = read("memory") { await memory.load() }
-        async let soulLoaded: Void = read("soul") { await soul.load() }
-        async let skillsLoaded: Void = read("skills") { await skills.load() }
-        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
-        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
-        async let filesLoaded: Void = read("files") { await files.load() }
-        async let projectsLoaded: Void = read("projects") { await projects.load() }
-        async let personalLoaded: Void = read("personal") { await personal.load() }
-        async let connectionsLoaded: Void = read("connections") { await connections.load() }
-        async let agentsLoaded: Void = read("agents") { await agents.load() }
-        async let developerLoaded: Void = read("developer") { await developer.load() }
-        await actions?.refresh()
-        vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, soulLoaded, skillsLoaded, quietLoaded, mailboxLoaded, personalLoaded, filesLoaded, projectsLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
-    }
-
-    private func read(_ name: String, _ load: @MainActor () async -> Void) async {
-        await load()
-        MainWork.shared.note("read-\(name)")
+    private func refreshWork() async {
+        await doors.work?.refresh()
     }
 }

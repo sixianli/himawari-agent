@@ -123,6 +123,7 @@ async function setup(
         authorize: async () => undefined,
         holdInTrial: async () => undefined,
         markExternalContent: () => h.externalContent.mark(createRunId("run-1"), "perception_read"),
+        readFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
         saveFile: async (file) => {
           if (options.keepsFiles === false) throw new Error("COMPUTER_NOT_CONFIGURED");
           saved.push(file);

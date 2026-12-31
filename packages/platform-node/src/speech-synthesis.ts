@@ -1,4 +1,4 @@
-import type { SpeechConfiguration } from "@himawari-agent/application";
+import type { SpeechVoice } from "@himawari-agent/application";
 import { redactForExternalText } from "@himawari-agent/sensitive-capture";
 
 export const SPEECH_ERROR_CODES = Object.freeze({
@@ -41,18 +41,12 @@ export const DASHSCOPE_QWEN_TTS_SAMPLE_RATE = 24_000;
 export const SPEECH_PCM_MEDIA_TYPE = `audio/pcm;rate=${DASHSCOPE_QWEN_TTS_SAMPLE_RATE};bits=16;channels=1;endian=little`;
 const SSE_LINE_LIMIT = 4 * 1024 * 1024;
 
-export interface MagpieSpeechOptions {
-  readonly configuration: SpeechConfiguration;
-  readonly magpieBaseUrl: string;
-  readonly gatewayKey: () => Promise<string>;
+export interface DashScopeSpeechOptions {
+  readonly configuration: SpeechVoice;
+  readonly url: string;
+  readonly key: () => Promise<string>;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
-}
-
-export function magpieNativeSpeechUrl(baseUrl: string, provider: string): string {
-  const root = new URL(baseUrl);
-  root.pathname = `/v1/magpie/native/${provider}${DASHSCOPE_QWEN_TTS_PATH}`;
-  return root.href;
 }
 
 function audioFromEvent(payload: string): Uint8Array | null {
@@ -105,15 +99,13 @@ async function* sseAudio(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8
   yield* flush();
 }
 
-export class MagpieDashScopeSpeech implements SpeechSynthesisPort {
-  readonly #options: MagpieSpeechOptions;
-  readonly #url: string;
+export class DashScopeSpeech implements SpeechSynthesisPort {
+  readonly #options: DashScopeSpeechOptions;
 
-  constructor(options: MagpieSpeechOptions) {
+  constructor(options: DashScopeSpeechOptions) {
     if (options.configuration.adapter !== "dashscope-qwen-tts")
       throw new Error("SPEECH_ADAPTER_UNSUPPORTED");
     this.#options = options;
-    this.#url = magpieNativeSpeechUrl(options.magpieBaseUrl, options.configuration.provider);
   }
 
   async synthesize(input: {
@@ -149,10 +141,10 @@ export class MagpieDashScopeSpeech implements SpeechSynthesisPort {
     let iterator: AsyncGenerator<Uint8Array>;
     let first: IteratorResult<Uint8Array>;
     try {
-      const response = await (this.#options.fetch ?? fetch)(this.#url, {
+      const response = await (this.#options.fetch ?? fetch)(this.#options.url, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${await this.#options.gatewayKey()}`,
+          authorization: `Bearer ${await this.#options.key()}`,
           "content-type": "application/json",
           accept: "text/event-stream",
           "x-dashscope-sse": "enable",

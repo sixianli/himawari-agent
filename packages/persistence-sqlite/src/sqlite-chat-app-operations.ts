@@ -432,11 +432,6 @@ export class SqliteChatAppOperations {
         for (const pointer of pointers) pointer.run(to, from, ...scope);
         artifact.run(to, contentDigest, from, ...scope);
       }
-      this.database
-        .prepare(
-          "DELETE FROM thread_search_projection WHERE message_id = ? AND owner_id = ? AND agent_id = ?",
-        )
-        .run(input.messageId, ...scope);
     })();
   }
 

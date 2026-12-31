@@ -36,6 +36,7 @@ public enum MessageSensing {
     public static let batchLimitKey = "device.perception.batch_records"
     public static let textLimit = 32 * 1024
     public static let senderLimit = 128
+    static let nanosecondsFrom: Int64 = 1_000_000_000_000
 
     public static func service(_ raw: String?) -> String? {
         switch raw?.lowercased() {
@@ -46,7 +47,7 @@ public enum MessageSensing {
     }
 
     public static func date(_ appleDate: Int64) -> Date {
-        let seconds = appleDate.magnitude >= 1_000_000_000_000 ? Double(appleDate) / 1_000_000_000 : Double(appleDate)
+        let seconds = appleDate.magnitude >= nanosecondsFrom.magnitude ? Double(appleDate) / 1_000_000_000 : Double(appleDate)
         return Date(timeIntervalSinceReferenceDate: seconds)
     }
 

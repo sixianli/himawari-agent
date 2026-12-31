@@ -30,12 +30,13 @@ describe("the record of Himawari's phone calls", () => {
       );
       return ref;
     };
-    const planned = async (id: string, callAt = NOON, triesAllowed = 2) =>
+    const planned = async (id: string, callAt = NOON, triesAllowed = 2, number = "+81335411151") =>
       calls.add({
         ...scope,
         id,
         threadId: null,
         direction: "placed",
+        number,
         contentRef: await written(`card ${id}`),
         progress: { kind: "waiting", callAt },
         triesAllowed,
@@ -53,11 +54,32 @@ describe("the record of Himawari's phone calls", () => {
       .all()
       .map((row) => (row as { readonly name: string }).name);
     database.close();
-    const described = schemaCatalog.filter(
-      ({ productPort }) => productPort === "PhoneCallStorePort",
-    );
+    const described = schemaCatalog.filter(({ table }) => table.startsWith("phone_"));
     expect(tables.length).toBeGreaterThan(0);
     expect(described.map(({ table }) => table).sort()).toEqual(tables.sort());
+  });
+
+  it("[ADR-0402] knows a shop that calls back by the number it dialled last, and nobody else's", async () => {
+    const { calls, planned, written } = await fixture();
+    await planned("sushi 1");
+    await planned("sushi 2");
+    await planned("hair", NOON, 2, "+81300000000");
+    await calls.add({
+      ...scope,
+      id: "sushi calls back",
+      threadId: null,
+      direction: "received",
+      number: "+81335411151",
+      contentRef: await written("message"),
+      progress: { kind: "calling", since: NOON },
+      triesAllowed: 1,
+      heldYenHundredths: 0,
+      now: LATER,
+    });
+    const placedTo = (number: string, whose = scope) => calls.lastPlacedTo({ ...whose, number });
+    expect(await placedTo("+81335411151")).toMatchObject({ id: "sushi 2" });
+    expect(await placedTo("+81312345678")).toBeUndefined();
+    expect(await placedTo("+81335411151", neighbour)).toBeUndefined();
   });
 
   it("[ADR-0402] dials only what is due, tries again when nobody answers, and never beyond the card", async () => {
@@ -110,7 +132,10 @@ describe("the record of Himawari's phone calls", () => {
     await planned("hair", LATER);
     await planned("new year", NEXT_MONTH);
     const month = { ...scope, from: "2026-12-01T00:00:00.000Z", to: NEXT_MONTH };
-    expect(await calls.yenHundredthsBetween(month)).toBe(4_224);
+    expect(await calls.yenHundredthsBetween(month)).toEqual({
+      spentHundredths: 0,
+      heldHundredths: 4_224,
+    });
     await calls.start({ ...scope, id: "sushi", now: NOON });
     await calls.finish({
       ...scope,
@@ -119,8 +144,14 @@ describe("the record of Himawari's phone calls", () => {
       yenHundredths: 1_056,
       now: LATER,
     });
-    expect(await calls.yenHundredthsBetween(month)).toBe(3_168);
-    expect(await calls.yenHundredthsBetween({ ...month, ...neighbour })).toBe(0);
+    expect(await calls.yenHundredthsBetween(month)).toEqual({
+      spentHundredths: 1_056,
+      heldHundredths: 2_112,
+    });
+    expect(await calls.yenHundredthsBetween({ ...month, ...neighbour })).toEqual({
+      spentHundredths: 0,
+      heldHundredths: 0,
+    });
   });
 
   it("[ADR-0402] shows one owner's calls only to that owner, newest first, page by page", async () => {

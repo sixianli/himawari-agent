@@ -4,19 +4,23 @@ import {
   RUN_LOG_RETENTION_DAYS,
   type RunArtifactKindEntry,
 } from "../ports/run-artifact-registry.js";
-import type {
-  ExpireRunLogsResult,
-  PurgeLegacyRunArtifactsResult,
-  RunLogArtifactRule,
-  RunLogPurgeRule,
-  RunLogRetentionPort,
+import {
+  type ExpireRunLogsResult,
+  type PurgeLegacyRunArtifactsResult,
+  type RunLogArtifactRule,
+  type RunLogPurgeRule,
+  type RunLogRetentionPort,
+  THREAD_EVENT_RETENTION_DAYS,
 } from "../ports/run-log-retention.js";
 import type { ClockPort } from "../ports/system.js";
 
 const DAY_MS = 86_400_000;
 const RUNS_PER_TRANSACTION = 20;
+const THREAD_EVENTS_PER_TRANSACTION = 500;
 
-export type RunLogSweepTotals = Omit<ExpireRunLogsResult, "more">;
+export type RunLogSweepTotals = Omit<ExpireRunLogsResult, "more"> & {
+  readonly threadEvents: number;
+};
 
 export function runLogArtifactRules(): readonly RunLogArtifactRule[] {
   return Object.values(RUN_ARTIFACT_KINDS).map((entry: RunArtifactKindEntry) => ({
@@ -127,7 +131,24 @@ export class RunLogRetentionService {
       totals.payloads += result.payloads;
       totals.payloadsStillReferenced += result.payloadsStillReferenced;
       totals.unregisteredArtifacts += result.unregisteredArtifacts;
-      if (!result.more) return totals;
+      if (!result.more) break;
+      await this.#pause();
+    }
+    return { ...totals, threadEvents: await this.#sweepThreadEvents(now) };
+  }
+
+  async #sweepThreadEvents(now: number): Promise<number> {
+    let events = 0;
+    for (;;) {
+      const result = await this.#port.expireThreadEvents({
+        ownerId: this.#ownerId,
+        agentId: this.#agentId,
+        authority: this.#authority(),
+        occurredBefore: new Date(now - THREAD_EVENT_RETENTION_DAYS * DAY_MS).toISOString(),
+        eventLimit: THREAD_EVENTS_PER_TRANSACTION,
+      });
+      events += result.events;
+      if (!result.more) return events;
       await this.#pause();
     }
   }

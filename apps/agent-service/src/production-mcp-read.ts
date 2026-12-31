@@ -11,6 +11,7 @@ import type {
   OwnerProfileOutline,
   OwnerTimeZoneReader,
 } from "@himawari-agent/application";
+import { dateTimeFormat } from "@himawari-agent/application";
 import {
   MCP_FIND_PROJECT_NOTES_LABEL,
   MCP_PROPOSE_MEMORIES_RESULT,
@@ -412,7 +413,7 @@ function compareText(a: string, b: string): number {
 }
 
 function localDay(instant: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

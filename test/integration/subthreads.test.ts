@@ -172,7 +172,7 @@ describe("subthreads opened by the main conversation", () => {
         VALUES (?, ?, ?, ?, 'holder-subthreads', 1, 1, ?, '2026-11-26T00:00:00.000Z')`,
       )
       .run(LEASE_ID, OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
-    database.close();
+    closers.push(async () => void database.close());
     let current = START;
     const now = () => current;
     const setNow = (value: string) => {
@@ -269,26 +269,16 @@ describe("subthreads opened by the main conversation", () => {
       },
     });
     orphanGates.push(() => store.listOrphans(scope));
-    const query = <T>(sql: string, ...parameters: unknown[]) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        return handle.prepare(sql).all(...parameters) as T[];
-      } finally {
-        handle.close();
-      }
-    };
+    const query = <T>(sql: string, ...parameters: unknown[]) =>
+      database.prepare(sql).all(...parameters) as T[];
     const searchTexts = new Map<string, string>();
     const stopped: string[] = [];
     const setRunStatus = (runId: string, status: string) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
-      } finally {
-        handle.close();
-      }
+      database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
     };
     const registry = new InboxRunRegistry();
     const delivery = new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       mainThread,
@@ -302,7 +292,7 @@ describe("subthreads opened by the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      pollMs: 5,
+      lookAnywayMs: 5,
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       subthreads,
       steerRun: (runId, ref, modelContent) => steering.steer(runId, { ref, modelContent }),
@@ -928,6 +918,10 @@ describe("subthreads opened by the main conversation", () => {
     expect(views.find((view) => view.timer.id === brief.value.timer)?.schedule).toBe(
       "每天 08:00（Europe/London）",
     );
+    expect(views.find((view) => view.timer.id === brief.value.timer)?.repeats).toEqual({
+      every: "day",
+      minutes: null,
+    });
     expect(views.find((view) => view.timer.id === market.value.timer)?.schedule).toBe(
       "每天 08:00（Asia/Tokyo）",
     );
@@ -952,6 +946,12 @@ describe("subthreads opened by the main conversation", () => {
       title: "跟进回信",
     })) as { value: { timer: string; next_at: string } };
     expect(once.value.next_at).toBe("2026-11-25T00:10:00.000Z");
+    const listed = await f.subthreads.listTimers();
+    expect(listed.find((view) => view.timer.id === every.value.timer)?.repeats).toEqual({
+      every: "minutes",
+      minutes: 5,
+    });
+    expect(listed.find((view) => view.timer.id === once.value.timer)?.repeats).toBeNull();
     f.setNow("2026-11-25T00:21:30.000Z");
     await f.subthreads.tickTimers();
     await f.subthreads.tickTimers();
@@ -1066,7 +1066,8 @@ describe("subthreads opened by the main conversation", () => {
               .map((row) => ({
                 reminderId: row.id,
                 memoryId: row.memoryId,
-                text: "交房租",
+                title: "交房租",
+                text: "这个月的房租还没交，月底前转给房东",
                 dueAt: row.dueAt,
                 remindAt: row.remindAt,
                 repeat: row.repeat,
@@ -1112,6 +1113,7 @@ describe("subthreads opened by the main conversation", () => {
         task: "查东京明天会不会下雨",
         ownerWords: "- 每晚九点查一下明天要不要带伞",
         schedule: "每天 21:00（Asia/Tokyo）",
+        repeats: { every: "day", minutes: null },
         createdBy: "owner",
         status: "active",
         nextAt: "2026-11-25T12:00:00.000Z",
@@ -1127,10 +1129,11 @@ describe("subthreads opened by the main conversation", () => {
       {
         timerId: rent.id,
         kind: "reminder",
-        title: null,
-        task: "交房租",
+        title: "交房租",
+        task: "这个月的房租还没交，月底前转给房东",
         ownerWords: null,
         schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
+        repeats: null,
         createdBy: "self",
         status: "active",
         nextAt: rent.remindAt,
@@ -1293,6 +1296,7 @@ describe("subthreads opened by the main conversation", () => {
         task: "火车票开售，提醒用户去抢",
         ownerWords: "用户说“12 月的票 11 月 28 日开售”",
         schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
+        repeats: null,
         createdBy: "self",
         status: "active",
         nextAt: "2026-11-27T23:00:00.000Z",
@@ -4207,7 +4211,7 @@ describe("subthreads opened by the main conversation", () => {
         authority: () => authority,
       }),
       clock,
-      waitForEvents: async () => Promise.resolve(),
+      changes: f.repository.storedChanges(),
       backgroundWork: {
         read: () => f.subthreads.backgroundWork(),
         roundsInBackground: () => f.subthreads.roundsInBackground(),
@@ -4322,7 +4326,7 @@ describe("subthreads opened by the main conversation", () => {
         authority: () => authority,
       }),
       clock,
-      waitForEvents: async () => Promise.resolve(),
+      changes: f.repository.storedChanges(),
       backgroundWork: {
         read: () => f.subthreads.backgroundWork(),
         roundsInBackground: () => f.subthreads.roundsInBackground(),

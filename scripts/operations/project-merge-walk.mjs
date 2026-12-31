@@ -291,12 +291,18 @@ export async function walkProjectMerge({
       checks: watched?.record.checks,
       good: named(watched, "himawari-probe-good")?.state,
       bad: named(watched, "himawari-probe-bad")?.state,
+      others: (watched?.items ?? [])
+        .filter(({ name }) => !["himawari-probe-good", "himawari-probe-bad"].includes(name))
+        .map(({ name, state }) => `${name} ${state}`),
     };
+    const together = states.others.some((other) => other.endsWith(" running"))
+      ? "running"
+      : "failed";
     const waiting = [states.good, states.bad].includes("running");
     verdict(
       waiting ? "sees_its_checks_waiting_for_a_machine" : "knows_which_check_failed",
       waiting ||
-        (states.checks === "failed" && states.good === "passed" && states.bad === "failed"),
+        (states.checks === together && states.good === "passed" && states.bad === "failed"),
       short(states),
     );
     if (states.bad === "failed") {

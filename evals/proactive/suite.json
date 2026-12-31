@@ -9,12 +9,16 @@
   "watch": [
     "apps/agent-service/src/production-condition-tasks.ts",
     "apps/agent-service/src/production-proposals.ts",
+    "apps/agent-service/src/production-missed-records.ts",
+    "apps/agent-service/src/production-review-ending.ts",
     "apps/agent-service/src/production-message-options.ts",
     "packages/prompt-catalog/src/subthreads.ts",
     "packages/prompt-catalog/src/inbox.ts",
     "packages/prompt-catalog/src/chat.ts",
+    "packages/prompt-catalog/src/proactive.ts",
     "scripts/evals/proactive-live.eval.ts"
   ],
+  "prompts": ["soul.factory"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/proactive-live.eval.ts",

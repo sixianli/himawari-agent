@@ -1,4 +1,5 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,7 +14,9 @@ function fakeDocker(directory: string): string {
   return `#!/usr/bin/env node
 const fs = require("node:fs");
 const directory = ${JSON.stringify(directory)};
-const args = process.argv.slice(2);
+const given = process.argv.slice(2);
+const args = given[0] === "--host" ? given.slice(2) : given;
+fs.appendFileSync(directory + "/calls", args.slice(0, 2).join(" ") + "\\n");
 const file = directory + "/container.json";
 const read = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
 const [group, verb] = args;
@@ -82,7 +85,34 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup() {
+async function answerOnSocket(directory: string): Promise<string> {
+  const socket = path.join(directory, "docker.sock");
+  const server = createServer((request, response) => {
+    const answer = (status: number, body: string) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(body);
+    };
+    if (request.url?.startsWith("/networks/")) {
+      answer(
+        200,
+        JSON.stringify({
+          Internal: true,
+          IPAM: { Config: [{ Gateway: "127.0.0.1", Subnet: "127.0.0.0/8" }] },
+        }),
+      );
+      return;
+    }
+    readFile(path.join(directory, "container.json"), "utf8").then(
+      (current) => answer(200, current),
+      () => answer(404, JSON.stringify({ message: "No such container" })),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return `unix://${socket}`;
+}
+
+async function setup(options: { readonly onSocket?: boolean } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "computer-runtime-"));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const executable = path.join(directory, "docker");
@@ -92,7 +122,7 @@ async function setup() {
   await mkdir(path.join(releases, "old"), { recursive: true });
   const config = parseUserComputerConfig({
     schemaVersion: "user-computers.v1",
-    docker: { executable, host: null },
+    docker: { executable, host: options.onSocket ? await answerOnSocket(directory) : null },
     runtime: "runc",
     image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
     stateDirectory: path.join(directory, "state"),
@@ -129,7 +159,10 @@ async function setup() {
     current.State.Running = false;
     await writeFile(container, JSON.stringify(current));
   };
-  return { manager, releases, readContainer, powerOff };
+  const calls = path.join(directory, "calls");
+  const programsStarted = async () => (await readFile(calls, "utf8")).trim().split("\n");
+  const forgetCalls = () => writeFile(calls, "");
+  return { manager, releases, readContainer, powerOff, programsStarted, forgetCalls };
 }
 
 const call = (runtime?: string) => ({
@@ -156,6 +189,25 @@ describe("[I-261228-mjnl] 浏览器要拿共享内存画画面", () => {
     const { manager, readContainer } = await setup();
     await manager.exec(call());
     expect((await readContainer()).ShmSize).toBe(128 * MIB);
+  }, 20_000);
+});
+
+describe("电脑已经开着，再跑一条命令", () => {
+  it("只启动一次 docker 程序，看电脑和网络在不在直接问 Docker", async () => {
+    const { manager, programsStarted, forgetCalls } = await setup({ onSocket: true });
+    await manager.exec(call());
+    await forgetCalls();
+    const result = await manager.exec(call());
+    expect(new TextDecoder().decode(result.stdout)).toBe("ran");
+    expect(await programsStarted()).toEqual(["exec --interactive"]);
+  }, 20_000);
+
+  it("电脑被关掉以后，下一条命令先把它开起来", async () => {
+    const { manager, powerOff, readContainer } = await setup({ onSocket: true });
+    await manager.exec(call());
+    await powerOff();
+    await manager.exec(call());
+    expect((await readContainer()).State.Running).toBe(true);
   }, 20_000);
 });
 

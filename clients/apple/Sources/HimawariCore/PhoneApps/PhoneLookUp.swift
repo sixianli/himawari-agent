@@ -1,0 +1,193 @@
+import Foundation
+
+public struct PhoneStepDone: Codable, Sendable, Equatable {
+    public enum Outcome: String, Codable, Sendable {
+        case changed
+        case nothingChanged = "nothing_changed"
+        case noReply = "no_reply"
+        case refused
+    }
+
+    public let note: String
+    public let outcome: Outcome
+    public let detail: String?
+
+    private enum Key: String, CodingKey {
+        case note, outcome, detail
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: Key.self)
+        try values.encode(note, forKey: .note)
+        try values.encode(outcome, forKey: .outcome)
+        try values.encode(detail, forKey: .detail)
+    }
+}
+
+public enum PhoneDecision: Sendable, Equatable {
+    case steps([HandOrder], risky: [ScreenBox], note: String, last: LastStepResult?)
+    case answer(String, last: LastStepResult?)
+    case stuck(why: String, words: String, last: LastStepResult?)
+}
+
+public protocol PhoneEyes: Sendable {
+    func next(on frame: any ScreenFrame, done: [PhoneStepDone]) async throws -> PhoneDecision
+}
+
+public enum PhoneEyesFailure: Error, Sendable, Equatable {
+    case mayHoldSecrets
+    case notUnderWay
+    case unanswered
+}
+
+public struct PhoneLookUpReport: Sendable, Equatable {
+    public enum Result: Sendable, Equatable {
+        case answer(String)
+        case stuck(why: String, words: String)
+        case ended(PhoneErrandEnd)
+    }
+
+    public let result: Result
+    public let steps: [String]
+    public let end: PhoneErrandEnd
+    public let looks: Int
+    public let slowestLook: TimeInterval
+    public let tally: PhoneErrandTally
+}
+
+extension PhoneLookUpReport {
+    public init(ended end: PhoneErrandEnd) {
+        self.init(result: .ended(end), steps: [], end: end, looks: 0, slowestLook: 0, tally: PhoneErrandTally())
+    }
+}
+
+public struct PhoneLookUp: Sendable {
+    static let triesInARow = 3
+    static let betweenTries: TimeInterval = 1.5
+    static let stepsTold = 200
+    static let stepsReported = 60
+
+    private let errand: PhoneErrand
+    private let eyes: any PhoneEyes
+    private let time: any PhoneTime
+
+    public init(errand: PhoneErrand, eyes: any PhoneEyes, time: any PhoneTime) {
+        self.errand = errand
+        self.eyes = eyes
+        self.time = time
+    }
+
+    public func run(until deadline: TimeInterval) async -> PhoneLookUpReport {
+        var done: [PhoneStepDone] = []
+        var looks = 0
+        var slowest: TimeInterval = 0
+        let result: PhoneLookUpReport.Result
+        do {
+            var picture = try await errand.begin()
+            var found: PhoneLookUpReport.Result?
+            while found == nil {
+                guard time.now < deadline else { throw await over(.outOfTime) }
+                let began = time.now
+                let decision = try await decide(on: picture.frame, done: done)
+                looks += 1
+                slowest = max(slowest, time.now - began)
+                switch decision {
+                case let .answer(words, last):
+                    try await errand.judge(last)
+                    found = .answer(words)
+                case let .stuck(why, words, last):
+                    try await errand.judge(last)
+                    found = .stuck(why: why, words: words)
+                case let .steps(steps, risky, note, last):
+                    let outcome = try await errand.act(on: picture.id, steps: steps, riskyButtons: risky, after: last)
+                    picture = outcome.picture
+                    done.append(PhoneStepDone(note: note, outcome: Self.said(outcome), detail: outcome.refusal?.rawValue))
+                    if done.count > Self.stepsTold { done.removeFirst() }
+                }
+            }
+            await errand.stop(.finished)
+            result = found ?? .ended(.noAnswer)
+        } catch let stopped as PhoneErrandOver {
+            result = .ended(stopped.end)
+        } catch {
+            await errand.stop(.noAnswer)
+            result = .ended(await errand.end ?? .noAnswer)
+        }
+        return PhoneLookUpReport(
+            result: result,
+            steps: done.filter { $0.outcome != .refused }.suffix(Self.stepsReported).map(\.note),
+            end: await errand.end ?? .finished,
+            looks: looks,
+            slowestLook: slowest,
+            tally: await errand.tally
+        )
+    }
+
+    private func decide(on frame: any ScreenFrame, done: [PhoneStepDone]) async throws -> PhoneDecision {
+        let decision = await withTaskGroup(of: PhoneDecision?.self) { group in
+            group.addTask { await ask(about: frame, done: done) }
+            group.addTask {
+                await errand.untilOver()
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        if let end = await errand.end { throw PhoneErrandOver(end: end) }
+        guard let decision else { throw await over(.noAnswer) }
+        return decision
+    }
+
+    private func ask(about frame: any ScreenFrame, done: [PhoneStepDone]) async -> PhoneDecision? {
+        for turn in 1 ... Self.triesInARow {
+            do {
+                return try await eyes.next(on: frame, done: done)
+            } catch PhoneEyesFailure.mayHoldSecrets where turn == Self.triesInARow {
+                await errand.stop(.notCovered)
+            } catch PhoneEyesFailure.notUnderWay {
+                await errand.stop(.outOfTime)
+            } catch {
+                if turn < Self.triesInARow { await time.pause(Self.betweenTries) }
+            }
+            if await errand.end != nil || Task.isCancelled { return nil }
+        }
+        return nil
+    }
+
+    private func over(_ end: PhoneErrandEnd) async -> PhoneErrandOver {
+        await errand.stop(end)
+        return PhoneErrandOver(end: await errand.end ?? end)
+    }
+
+    private static func said(_ outcome: PhoneStepsOutcome) -> PhoneStepDone.Outcome {
+        if outcome.refusal != nil { return .refused }
+        if outcome.unheard { return .noReply }
+        return outcome.changed ? .changed : .nothingChanged
+    }
+}
+
+public struct PhoneRouteHealth: Codable, Sendable, Equatable {
+    public private(set) var end: String?
+    public private(set) var inARow = 0
+    public private(set) var appVersion = ""
+
+    static let pausedAfter = 2
+    private static let pathFaults: Set<PhoneErrandEnd> = [.boardGone, .noEffect, .typedWrong, .noPictures, .noAnswer, .notCovered]
+
+    public init() {}
+
+    public func isPaused(appVersion: String) -> Bool {
+        inARow >= Self.pausedAfter && self.appVersion == appVersion
+    }
+
+    public mutating func note(_ end: PhoneErrandEnd, appVersion: String) {
+        if end == .finished {
+            self = PhoneRouteHealth()
+        } else if Self.pathFaults.contains(end) {
+            inARow = self.end == end.rawValue && self.appVersion == appVersion ? inARow + 1 : 1
+            self.end = end.rawValue
+            self.appVersion = appVersion
+        }
+    }
+}

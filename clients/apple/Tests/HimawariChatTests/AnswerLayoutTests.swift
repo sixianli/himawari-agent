@@ -210,24 +210,37 @@ struct AnswerLayoutTests {
         line.origin.x + line.width
     }
 
-    @Test func everyFullLineOfAParagraphEndsAtTheSameRightEdgeAndTheLastOneIsLeftAlone() throws {
-        let text = "因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：先是 GitHub，再是 Catbox，花了 15 分钟。"
-        let farthest = size * DesignTokens.Chat.answerStretchMost
-        for width in [288, 320, 333] as [CGFloat] {
-            let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
-            #expect(box.lines.count > 3)
-            let left = box.lines.dropLast().map { width - rightEdge($0) }
-            let short = left.filter { abs($0) >= 0.2 }
-            #expect(short.allSatisfy { $0 > farthest }, "at \(width) lines fall short by \(left)")
-            #expect(short.count <= 1, "at \(width) lines fall short by \(left)")
-            #expect(box.lines.allSatisfy { rightEdge($0) <= width + 0.02 })
+    @Test(arguments: [288, 320, 333] as [CGFloat])
+    func everyLineStartsAtTheLeftAndNoBlankIsAddedBetweenCharacters(width: CGFloat) throws {
+        let text = "因为微信里「打开文件」那一步不会运行网页脚本，所以想让它能玩，只能给它一个网址。放网址就要找地方托管，我按手头能用的挨个试过：先是 GitHub，再是 Catbox，运营账号 aozora_travel_and_food_diary 花了 15 分钟。"
+        let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, displayScale: 3))).first)
+        let whole = box.string.string as NSString
+        #expect(box.lines.count > 3)
+        #expect(box.lines.allSatisfy { $0.origin.x == 0 && rightEdge($0) <= width + 0.02 })
+        for index in 0..<(whole.length - 1) {
+            let pair = whole.substring(with: NSRange(location: index, length: 2))
+            guard pair.unicodeScalars.allSatisfy({ (0x4E00...0x9FFF).contains($0.value) }) else { continue }
+            #expect(box.string.kern(at: index) == 0, "\(pair) is pulled apart by \(box.string.kern(at: index)) at \(width)")
         }
     }
 
-    @Test func aLineThatFallsFarShortBecauseOfALongWordIsNotPulledApart() throws {
-        let box = try #require(boxes(AnswerLayoutEngine.make("订单页在这里 https://www.odakyu-travel.co.jp/hakone", streaming: false, style: AnswerStyle(width: 200, displayScale: 3))).first)
-        let first = try #require(box.lines.first)
-        #expect(rightEdge(first) < 200 - size * DesignTokens.Chat.answerStretchMost)
+    @Test func aFinishedParagraphNeverEndsWithOneCharacterAlone() throws {
+        let sentence = "周末去海边走一圈，路上买两杯无糖的苏打水，回来以前把照片整理好再发给大家看"
+        var moved = 0
+        for count in 12...sentence.count {
+            for width in [120, 200, 333] as [CGFloat] {
+                let text = String(sentence.prefix(count))
+                let style = AnswerStyle(width: width, displayScale: 3)
+                let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: style)).first)
+                let writing = try #require(boxes(AnswerLayoutEngine.make(text, streaming: true, style: style)).first)
+                #expect(box.lines.count == writing.lines.count)
+                #expect(box.lines.allSatisfy { rightEdge($0) <= width + 0.02 })
+                if let last = writing.lines.last, writing.lines.count > 1, last.width < 1.4 * size { moved += 1 }
+                guard box.lines.count > 1, let last = box.lines.last else { continue }
+                #expect(last.width >= 1.85 * size, "\(text) at \(width) ends with \(last.width)")
+            }
+        }
+        #expect(moved > 0)
     }
 
     @Test func twoMarksInARowTakeOneAndAHalfCharactersAndEnglishStandsAQuarterFromChinese() throws {
@@ -252,7 +265,12 @@ struct AnswerLayoutTests {
         let layout = AnswerLayoutEngine.make("开头\n# 一级\n文\n## 二级\n文\n### 三级\n文", streaming: false, style: style)
         let all = boxes(layout)
         let headings = all.filter(\.header)
-        #expect(headings.map(\.lineHeight).map { ($0 * 10).rounded() / 10 } == [28, 25.2, 22.4])
+        let sizes = [size + DesignTokens.Chat.answerTitleStep, size + DesignTokens.Chat.answerSectionStep, size]
+        #expect(sizes == sizes.sorted(by: >) && Set(sizes).count == sizes.count)
+        #expect(headings.count == sizes.count)
+        for (heading, size) in zip(headings, sizes) {
+            #expect(abs(heading.lineHeight - size * DesignTokens.Chat.answerHeadingLine) < 0.05)
+        }
         for (index, box) in all.enumerated().dropFirst() {
             let gap = box.frame.minY - all[index - 1].frame.maxY
             #expect(abs(gap - (box.header ? DesignTokens.Chat.answerHeadingTop : DesignTokens.Chat.answerHeadingBottom)) < 0.01)
@@ -295,5 +313,66 @@ struct AnswerLayoutTests {
         let code = (box.string.string as NSString).range(of: "odakyu")
         let font = box.string.attribute(NSAttributedString.Key(kCTFontAttributeName as String), at: code.location, effectiveRange: nil) as! CTFont
         #expect(CTFontGetSize(font) == size * DesignTokens.Chat.answerCodeShare)
+    }
+
+    private func font(_ string: NSAttributedString, at index: Int) -> CTFont {
+        string.attribute(NSAttributedString.Key(kCTFontAttributeName as String), at: index, effectiveRange: nil) as! CTFont
+    }
+
+    private static let mixed = [
+        "- 面包店在青葉ベーカリー南口店隔壁，烤箱坏了一个，师傅还没来修；店主打算 2031 年 6 月底换个新炉子，往后每天多烤一炉吐司。\n- 面包店在青葉ベーカリー南口店，店里很忙",
+        "- 揉面的步骤很“老派”：Recipe 按面粉和发酵时间拆 batch，从不 `mix --all`；小号搅拌缸 5kg，架子上还有 rye-starter，Levain 优先放冷藏室醒。青葉ベーカリー",
+        "- 店里目标很明确：做好吃的 原味吐司/Bagel 或 Sourdough 欧包，订单很多；3 月 28 日会收到青葉ベーカリー南口店的模具，正收拾货架。",
+        "1. 黑麦面包，第一次发酵（35 分）做完，傍晚刚出炉，外皮“偏硬”，切和存都行，ベーカリー\n   - 缩进的一条：从那覇空港出发，边走边拍，**界面、对话框**和“拆开看”都要写进笔记 `边界.md` 里",
+        "雨を避けるなら、14時半に出発します。途中の駅で乗り換えて、夕方までに宿へ着く予定です。\n\n> 引用里也有カレッジ，长长的一句话说到规矩、边界、拆开、对齐，还有验证来源。",
+    ]
+
+    @Test(arguments: [ChatFontChoice.system, .serif, .family("Georgia")], [0.8, 1, 1.5] as [CGFloat])
+    func noLineOfAMixedAnswerIsDrawnPastTheSpaceItHas(face: ChatFontChoice, scale: CGFloat) {
+        for (index, text) in Self.mixed.enumerated() {
+            for width in stride(from: 260, through: 348, by: scale == 1 ? 1 : 4) as StrideThrough<CGFloat> {
+                let layout = AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: width, bodyScale: scale, displayScale: 3, face: face))
+                for box in boxes(layout) where !box.spoken.isEmpty {
+                    let room = width - box.frame.minX
+                    let whole = box.string.string as NSString
+                    for line in box.lines {
+                        let drawn = CTLineGetBoundsWithOptions(line.line, .useGlyphPathBounds).maxX
+                        #expect(line.width <= room + 0.02 && drawn <= room + 0.5, "\(face.stored) text \(index) at \(width): \(line.width), drawn to \(drawn), has \(room): \(whole.substring(with: line.range))")
+                    }
+                    #expect(box.marks.allSatisfy { $0.rect.maxX <= room + 0.5 }, "\(face.stored) text \(index) at \(width) code reaches \(box.marks.map(\.rect.maxX)), has \(room)")
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [ChatFontChoice.system, .serif, .family("Georgia")])
+    func everyCharacterIsDrawnWithTheFontItWasMeasuredWith(face: ChatFontChoice) {
+        for text in Self.mixed {
+            for box in boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: 300, displayScale: 3, face: face))) {
+                let whole = box.string.string as NSString
+                for run in box.lines.flatMap({ CTLineGetGlyphRuns($0.line) as! [CTRun] }) {
+                    let range = CTRunGetStringRange(run)
+                    let words = whole.substring(with: NSRange(location: range.location, length: range.length))
+                    guard words.contains(where: { !$0.isWhitespace && $0 != "\u{200B}" }) else { continue }
+                    let drawn = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as! CTFont
+                    let given = font(box.string, at: range.location)
+                    #expect(CTFontCopyPostScriptName(drawn) == CTFontCopyPostScriptName(given), "\(words) was given \(given) and drawn with \(drawn)")
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [ChatFontChoice.system, .serif])
+    func aChineseSentenceWithAJapaneseNameKeepsOneFontForItsChineseCharacters(face: ChatFontChoice) throws {
+        let text = "面包店在青叶ベーカリー南口店隔壁，烤箱坏了一个，按面粉和发酵时间分开"
+        let box = try #require(boxes(AnswerLayoutEngine.make(text, streaming: false, style: AnswerStyle(width: 300, displayScale: 3, face: face))).first)
+        let whole = box.string.string as NSString
+        var names: Set<String> = []
+        for run in box.lines.flatMap({ CTLineGetGlyphRuns($0.line) as! [CTRun] }) {
+            let range = CTRunGetStringRange(run)
+            guard (range.location..<range.location + range.length).contains(where: { (0x4E00...0x9FFF).contains(whole.character(at: $0)) }) else { continue }
+            names.insert(CTFontCopyPostScriptName((CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as! CTFont) as String)
+        }
+        #expect(names.count == 1, "\(names)")
     }
 }

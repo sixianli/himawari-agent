@@ -1,0 +1,151 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HimawariCore
+import Testing
+
+private struct Frame: ScreenFrame {
+    let takenAt: TimeInterval = 0
+    let shades = [UInt8](repeating: 90, count: 98 * 200).withUnsafeBufferPointer {
+        ScreenShades(luma: $0, width: 98, height: 200, bytesPerRow: 98)!
+    }
+}
+
+private struct Screen: LivePicture {
+    let takenAt = Date(timeIntervalSince1970: 0)
+    let width = 400
+    let height = 800
+    let scale = 1.0
+    let up = PictureSide.up
+    let glimpse = PictureGlimpse(shades: [UInt8](repeating: 0, count: PictureGlimpse.side * PictureGlimpse.side))!
+    let words: [PictureLine]
+
+    func readWords() async throws -> [PictureLine] { words }
+    func jpeg(covering areas: [PictureArea]) throws -> Data { Data("covered \(areas.count)".utf8) }
+}
+
+private struct OneAnswer: HTTPExchange {
+    let status: Int
+    let body: String
+
+    func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
+        HTTPExchangeResponse(status: status, body: Data(body.utf8))
+    }
+
+    func stream(_ request: URLRequest) async throws -> (status: Int, chunks: AsyncThrowingStream<String, Error>) {
+        throw HTTPExchangeError.streamingUnsupported
+    }
+}
+
+private actor Server: PhoneErrandServer {
+    struct Broken: Error {}
+
+    private let covered: [PictureArea]?
+    private(set) var pictures: [Data] = []
+    private(set) var words: [PictureLine] = []
+
+    init(covered: [PictureArea]?) {
+        self.covered = covered
+    }
+
+    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] {
+        guard let covered else { throw Broken() }
+        return covered
+    }
+
+    func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone]) async throws -> PhoneDecision {
+        pictures.append(picture)
+        self.words = words
+        return .answer("好", last: nil)
+    }
+
+    func keepPhoneErrandNumbers(_ actionId: String, _ numbers: PhoneErrandNumbers) async throws {}
+}
+
+@Suite struct PhoneErrandServerTests {
+    private static let secret = PictureLine(text: "验证码 482913", x: 20, y: 100, width: 200, height: 20)
+    private static let plain = PictureLine(text: "通用", x: 20, y: 300, width: 80, height: 20)
+
+    private static func answer(_ status: Int, _ body: String) throws -> DeviceAPI {
+        let http = DeviceHTTPClient(exchange: OneAnswer(status: status, body: body))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
+        return DeviceAPI(http: http)
+    }
+
+    @Test func coveredWordsNeverTravelWithThePicture() async throws {
+        let server = Server(covered: [PictureArea(x: 90, y: 98, width: 130, height: 24)])
+        let eyes = PhoneErrandEyes(actionId: "a", server: server) { _ in Screen(words: [Self.secret, Self.plain]) }
+        #expect(try await eyes.next(on: Frame(), done: []) == .answer("好", last: nil))
+        #expect(await server.pictures == [Data("covered 1".utf8)])
+        #expect(await server.words == [Self.plain])
+    }
+
+    @Test func whenNobodyCanSayWhatToCoverThePictureStaysOnThePhone() async throws {
+        let server = Server(covered: nil)
+        let eyes = PhoneErrandEyes(actionId: "a", server: server) { _ in Screen(words: [Self.secret]) }
+        await #expect(throws: PhoneEyesFailure.mayHoldSecrets) { try await eyes.next(on: Frame(), done: []) }
+        #expect(await server.pictures.isEmpty)
+        let blind = PhoneErrandEyes(actionId: "a", server: server) { _ in nil }
+        await #expect(throws: PhoneEyesFailure.mayHoldSecrets) { try await blind.next(on: Frame(), done: []) }
+    }
+
+    @Test func theServersStepsBecomeOrdersForTheHand() async throws {
+        let long = String(repeating: "长", count: 100)
+        let api = try Self.answer(200, """
+        {"kind":"steps","last":"worked","risky":[[0.1,0.2,0.3,0.4]],"note":"打开","steps":[
+        {"do":"tap","at":[0.5,0.25]},{"do":"hold","at":[0.5,0.5],"seconds":1.5},
+        {"do":"swipe","from":[0.5,0.72],"to":[0.5,0.3]},{"do":"type","text":"\(long)"},{"do":"enter"},{"do":"home"}]}
+        """)
+        let decision = try await api.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+        let parts = String(repeating: "长", count: 53)
+        #expect(decision == .steps([
+            .tap(ScreenSpot(x: 0.5, y: 0.25)), .hold(ScreenSpot(x: 0.5, y: 0.5), seconds: 1.5),
+            .swipe(from: ScreenSpot(x: 0.5, y: 0.72), to: ScreenSpot(x: 0.5, y: 0.3), seconds: 0.3),
+            .type(parts), .type(String(repeating: "长", count: 47)), .enter, .home,
+        ], risky: [ScreenBox(left: 0.1, top: 0.2, right: 0.3, bottom: 0.4)], note: "打开", last: .worked))
+    }
+
+    @Test func aStepTheAppDoesNotKnowIsNeverGuessed() async throws {
+        let api = try Self.answer(200, #"{"kind":"steps","last":"none","risky":[],"note":"n","steps":[{"do":"pay","at":[0.5,0.5]}]}"#)
+        await #expect(throws: DeviceAPIError.invalidResponse) {
+            try await api.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+        }
+    }
+
+    @Test func aRefusalSaysWhetherTheErrandIsOver() async throws {
+        await #expect(throws: PhoneEyesFailure.notUnderWay) {
+            try await Self.answer(409, #"{"code":"PHONE_ERRAND_NOT_UNDER_WAY"}"#).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+        }
+        await #expect(throws: PhoneEyesFailure.unanswered) {
+            try await Self.answer(503, #"{"code":"PHONE_ERRAND_NO_ANSWER"}"#).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+        }
+    }
+
+    @Test func anErrandNeverOutlivesTheTimeTheServerWaits() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func task(_ minutes: Double, expiresIn: TimeInterval) throws -> PhoneErrandTask {
+            try PhoneErrandTask(phoneDelivery(minutes: minutes, expires: now.addingTimeInterval(expiresIn)))
+        }
+        #expect(try task(1, expiresIn: 900).seconds(from: now) == 180)
+        #expect(try task(5, expiresIn: 3600).seconds(from: now) == 600)
+        #expect(try task(5, expiresIn: 400).seconds(from: now) == 340)
+    }
+}
+
+func phoneDelivery(id: String = "dact_00000000000000000000000000000077", mode: DeviceActionMode = .perform, minutes: Double = 1, expires: Date) -> DeviceActionDelivery {
+    DeviceActionDelivery(
+        id: id,
+        mode: mode,
+        action: "phone_apps.look_up",
+        schemaVersion: 1,
+        arguments: ["app": .string("练习 App"), "goal": .string("看页码"), "minutes": .number(minutes)],
+        ownerPresence: false,
+        readBack: .none,
+        snapshotBefore: false,
+        reversible: true,
+        risk: "LOW",
+        expiresAt: DeviceActionTime.stamp(expires),
+        detail: [:]
+    )
+}

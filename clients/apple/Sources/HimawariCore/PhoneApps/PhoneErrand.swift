@@ -1,0 +1,398 @@
+import Foundation
+
+public enum HandReply: Sendable, Equatable {
+    case done
+    case failed
+    case refused
+    case silent
+}
+
+public enum HandOrder: Sendable, Equatable {
+    case tap(ScreenSpot)
+    case hold(ScreenSpot, seconds: Double)
+    case swipe(from: ScreenSpot, to: ScreenSpot, seconds: Double)
+    case type(String)
+    case enter
+    case home
+
+    public var words: String {
+        switch self {
+        case let .tap(spot): "tap \(Self.place(spot))"
+        case let .hold(spot, seconds): "hold \(Self.place(spot)) \(Self.milliseconds(seconds))"
+        case let .swipe(from, to, seconds): "swipe \(Self.place(from)) \(Self.place(to)) \(Self.milliseconds(seconds))"
+        case let .type(text): "type \(text)"
+        case .enter: "enter"
+        case .home: "home"
+        }
+    }
+
+    private static func place(_ spot: ScreenSpot) -> String {
+        "\(Int((spot.x * 10000).rounded())) \(Int((spot.y * 10000).rounded()))"
+    }
+
+    private static func milliseconds(_ seconds: Double) -> Int {
+        Int((min(3, max(0.05, seconds)) * 1000).rounded())
+    }
+}
+
+public protocol PhoneHand: Sendable {
+    func carryOut(_ order: HandOrder) async -> HandReply
+    func letGo() async
+}
+
+public protocol PhoneTime: Sendable {
+    var now: TimeInterval { get }
+    func pause(_ seconds: TimeInterval) async
+}
+
+public enum PhoneErrandEnd: String, Sendable, Equatable {
+    case finished
+    case ownerStopped
+    case ownerTouched
+    case phoneCall
+    case locked
+    case recordingStopped
+    case notShared
+    case boardGone
+    case handNotFelt
+    case noEffect
+    case typedWrong
+    case noPictures
+    case noAnswer
+    case notCovered
+    case outOfTime
+}
+
+public enum PhoneRefusal: String, Sendable, Equatable {
+    case oldPicture
+    case screenChanged
+    case targetChanged
+    case sideways
+    case outOfReach
+    case nearRiskyButton
+    case sameSpotAgain
+    case unclearRequest
+}
+
+public enum LastStepResult: String, Sendable, Equatable {
+    case worked
+    case noEffect = "no_effect"
+    case wrong
+}
+
+public struct PhonePicture: Sendable {
+    public let id: Int
+    public let frame: any ScreenFrame
+}
+
+public struct PhoneStepsOutcome: Sendable {
+    public let done: Int
+    public let refusal: PhoneRefusal?
+    public let unheard: Bool
+    public let changed: Bool
+    public let picture: PhonePicture
+}
+
+public struct PhoneErrandTally: Sendable, Equatable {
+    public fileprivate(set) var taps = 0
+    public fileprivate(set) var hits = 0
+    public fileprivate(set) var refusals: [PhoneRefusal: Int] = [:]
+    public fileprivate(set) var unheard = 0
+    public fileprivate(set) var slowest: TimeInterval = 0
+    public fileprivate(set) var longestPictureGap: TimeInterval = 0
+}
+
+public struct PhoneErrandOver: Error, Sendable, Equatable {
+    public let end: PhoneErrandEnd
+}
+
+public struct PhoneErrandBusy: Error, Sendable, Equatable {}
+
+public actor PhoneErrand {
+    public static let mostSteps = 6
+    static let picturesStayGood: TimeInterval = 3
+    static let settledFor: TimeInterval = 0.35
+    static let nothingHappensFor: TimeInterval = 0.8
+    static let settlesWithin: TimeInterval = 3
+    static let newerPictureWithin: TimeInterval = 0.6
+    static let ineffectiveInARow = 3
+    static let glance: TimeInterval = 0.05
+    static let longestTypedBytes = 160
+    static let mostTypedParts = 5
+
+    private let hand: any PhoneHand
+    private let time: any PhoneTime
+    private let face: ScreenFace
+    private var watch: ScreenWatch
+    private var picture: PhonePicture?
+    private var pictureNumber = 0
+    private var moving = false
+    private var watchingOwner = false
+    private var over: PhoneErrandEnd?
+    private var waitingForEnd: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var ready = false
+    private var awaitingResult: HandOrder?
+    private var spotWithoutEffect: ScreenSpot?
+    private var ineffective = 0
+    public private(set) var tally = PhoneErrandTally()
+
+    public init(hand: any PhoneHand, face: ScreenFace, time: any PhoneTime) {
+        self.hand = hand
+        self.face = face
+        self.time = time
+        watch = ScreenWatch(face: face)
+    }
+
+    public var end: PhoneErrandEnd? { over }
+
+    public func see(_ frame: any ScreenFrame) async {
+        guard over == nil else { return }
+        let before = watch.confirmedAt
+        watch.see(frame)
+        noteGap(since: before)
+        if watchingOwner, watch.someoneDragged { await stop(.ownerTouched) }
+    }
+
+    public func seeNothingNew(at moment: TimeInterval) {
+        let before = watch.confirmedAt
+        watch.confirm(at: moment)
+        noteGap(since: before)
+    }
+
+    public func stop(_ end: PhoneErrandEnd) async {
+        guard over == nil else { return }
+        over = end
+        picture = nil
+        for waiting in waitingForEnd.values { waiting.resume() }
+        waitingForEnd = [:]
+        await hand.letGo()
+    }
+
+    public func untilOver() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting in
+                if over != nil || Task.isCancelled { waiting.resume() } else { waitingForEnd[id] = waiting }
+            }
+        } onCancel: {
+            Task { await self.stopWaiting(id) }
+        }
+    }
+
+    private func stopWaiting(_ id: UUID) {
+        waitingForEnd.removeValue(forKey: id)?.resume()
+    }
+
+    public func judge(_ result: LastStepResult?) async throws {
+        try stillReady()
+        guard !moving else { throw PhoneErrandBusy() }
+        try await learn(result)
+    }
+
+    public func begin() async throws -> PhonePicture {
+        try stillOn()
+        guard !ready, !moving else { throw PhoneErrandBusy() }
+        moving = true
+        defer { moving = false }
+        guard try await send(.home) != .refused else { throw await ended(.boardGone) }
+        try await settle(afterMoving: true)
+        for _ in 0 ..< 2 {
+            guard let home = watch.newest?.shades else { throw await ended(.noPictures) }
+            guard home.isUpright else { throw await ended(.handNotFelt) }
+            let turned = try await turnPage(from: 0.85, to: 0.15, awayFrom: home)
+            guard turned, let next = watch.newest?.shades else { continue }
+            guard try await turnPage(from: 0.15, to: 0.85, awayFrom: next) else { continue }
+            ready = true
+            return try show()
+        }
+        throw await ended(.handNotFelt)
+    }
+
+    public func look(after result: LastStepResult? = nil) async throws -> PhonePicture {
+        try stillReady()
+        guard !moving else { throw PhoneErrandBusy() }
+        moving = true
+        defer { moving = false }
+        try await learn(result)
+        try await settle(afterMoving: false)
+        return try show()
+    }
+
+    public func act(
+        on pictureId: Int,
+        steps: [HandOrder],
+        riskyButtons: [ScreenBox],
+        after result: LastStepResult? = nil
+    ) async throws -> PhoneStepsOutcome {
+        try stillReady()
+        guard !moving else { throw PhoneErrandBusy() }
+        moving = true
+        defer { moving = false }
+        try await learn(result)
+        guard let seen = picture, seen.id == pictureId else { return try await refuse(.oldPicture, done: 0, changed: false) }
+        picture = nil
+        watchingOwner = true
+        guard !steps.isEmpty, Self.moves(in: steps) <= Self.mostSteps, riskyButtons.allSatisfy(\.isReal) else {
+            return try await refuse(.unclearRequest, done: 0, changed: false)
+        }
+        var changed = false
+        for (index, step) in steps.enumerated() {
+            await waitForNewer()
+            try stillReady()
+            if let refusal = refusal(for: step, first: index == 0, seen: seen, riskyButtons: riskyButtons, changed: changed) {
+                return try await refuse(refusal, done: index, changed: changed)
+            }
+            guard let before = watch.newest?.shades else { throw await ended(.noPictures) }
+            watchingOwner = false
+            let began = time.now
+            let reply = try await send(step)
+            awaitingResult = step
+            if case .tap = step { tally.taps += 1 }
+            if reply == .refused {
+                awaitingResult = nil
+                if case .tap = step { tally.taps -= 1 }
+                return try await refuse(.unclearRequest, done: index, changed: changed)
+            }
+            try await settle(afterMoving: true)
+            tally.slowest = max(tally.slowest, time.now - began)
+            changed = watch.somethingChanged(since: before)
+            if case let .tap(spot) = step { spotWithoutEffect = changed ? nil : spot }
+            if reply != .done || !changed {
+                if reply != .done { tally.unheard += 1 }
+                return PhoneStepsOutcome(done: index + 1, refusal: nil, unheard: reply != .done, changed: changed, picture: try show())
+            }
+        }
+        return PhoneStepsOutcome(done: steps.count, refusal: nil, unheard: false, changed: changed, picture: try show())
+    }
+
+    private static func moves(in steps: [HandOrder]) -> Int {
+        var count = 0
+        var typing = false
+        for step in steps {
+            guard case .type = step else {
+                count += 1
+                typing = false
+                continue
+            }
+            if !typing { count += 1 }
+            typing = true
+        }
+        return count
+    }
+
+    public static func typing(_ text: String) -> [HandOrder]? {
+        guard !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }) else { return nil }
+        var parts: [String] = [""]
+        for letter in text {
+            guard letter.utf8.count <= longestTypedBytes else { return nil }
+            if parts[parts.count - 1].utf8.count + letter.utf8.count > longestTypedBytes { parts.append("") }
+            parts[parts.count - 1].append(letter)
+        }
+        return parts.count <= mostTypedParts ? parts.map(HandOrder.type) : nil
+    }
+
+    private func refusal(for step: HandOrder, first: Bool, seen: PhonePicture, riskyButtons: [ScreenBox], changed: Bool) -> PhoneRefusal? {
+        let shades = seen.frame.shades
+        guard let now = watch.newest?.shades, time.now - watch.confirmedAt <= Self.picturesStayGood else { return .oldPicture }
+        guard now.isUpright, now.rows == shades.rows else { return .sideways }
+        if first, watch.looksDifferent(from: shades) { return .screenChanged }
+        let spots: [ScreenSpot]
+        switch step {
+        case let .tap(spot), let .hold(spot, _): spots = [spot]
+        case let .swipe(from, to, _): spots = [from, to]
+        case .type, .enter, .home: return nil
+        }
+        guard spots.allSatisfy(face.allows), let spot = spots.first else { return .outOfReach }
+        if riskyButtons.contains(where: { face.distance(from: spot, to: $0) < ScreenFace.finger }) { return .nearRiskyButton }
+        if watch.targetChanged(at: spot, since: shades, takenAt: seen.frame.takenAt) { return .targetChanged }
+        if case .tap = step, let old = spotWithoutEffect, face.distance(from: spot, to: old) < ScreenFace.finger / 2 { return .sameSpotAgain }
+        return nil
+    }
+
+    private func learn(_ result: LastStepResult?) async throws {
+        guard let step = awaitingResult, let result else { return }
+        awaitingResult = nil
+        if result == .worked {
+            if case .tap = step { tally.hits += 1 }
+            ineffective = 0
+            return
+        }
+        if case .type = step, result == .wrong { throw await ended(.typedWrong) }
+        ineffective += 1
+        if ineffective >= Self.ineffectiveInARow { throw await ended(.noEffect) }
+    }
+
+    private func refuse(_ refusal: PhoneRefusal, done: Int, changed: Bool) async throws -> PhoneStepsOutcome {
+        tally.refusals[refusal, default: 0] += 1
+        try await settle(afterMoving: false)
+        return PhoneStepsOutcome(done: done, refusal: refusal, unheard: false, changed: changed, picture: try show())
+    }
+
+    private func turnPage(from: Double, to: Double, awayFrom before: ScreenShades) async throws -> Bool {
+        guard try await send(.swipe(from: ScreenSpot(x: from, y: 0.5), to: ScreenSpot(x: to, y: 0.5), seconds: 0.25)) != .refused else {
+            throw await ended(.boardGone)
+        }
+        try await settle(afterMoving: true)
+        return watch.looksDifferent(from: before)
+    }
+
+    private func send(_ order: HandOrder) async throws -> HandReply {
+        let reply = await hand.carryOut(order)
+        try stillOn()
+        return reply
+    }
+
+    private func waitForNewer() async {
+        let asked = time.now
+        while over == nil, watch.confirmedAt <= asked, time.now - asked < Self.newerPictureWithin { await time.pause(Self.glance) }
+    }
+
+    private func settle(afterMoving: Bool) async throws {
+        watchingOwner = false
+        let began = time.now
+        let since = afterMoving ? began : began - Self.settledFor
+        if afterMoving { watch.startOver() }
+        while true {
+            try stillOn()
+            let seen = watch.confirmedAt
+            let stirred = watch.stirredAt
+            let quiet = seen - max(stirred, since) >= Self.settledFor
+            let sure = !afterMoving || stirred > since || seen - since >= Self.nothingHappensFor
+            if quiet, sure { return }
+            let waited = time.now - began
+            if waited >= Self.settlesWithin, seen > since { return }
+            if waited >= Self.settlesWithin * 2 { throw await ended(.noPictures) }
+            await time.pause(Self.glance)
+        }
+    }
+
+    private func show() throws -> PhonePicture {
+        try stillOn()
+        guard let frame = watch.newest else { throw PhoneErrandOver(end: .noPictures) }
+        pictureNumber += 1
+        let next = PhonePicture(id: pictureNumber, frame: frame)
+        picture = next
+        watch.forgetDrag()
+        watchingOwner = true
+        return next
+    }
+
+    private func noteGap(since earlier: TimeInterval) {
+        guard earlier.isFinite else { return }
+        tally.longestPictureGap = max(tally.longestPictureGap, watch.confirmedAt - earlier)
+    }
+
+    private func ended(_ end: PhoneErrandEnd) async -> PhoneErrandOver {
+        await stop(end)
+        return PhoneErrandOver(end: over ?? end)
+    }
+
+    private func stillOn() throws {
+        if let over { throw PhoneErrandOver(end: over) }
+    }
+
+    private func stillReady() throws {
+        try stillOn()
+        guard ready else { throw PhoneErrandOver(end: .handNotFelt) }
+    }
+}

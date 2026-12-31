@@ -4,7 +4,7 @@ final class SocketPulse: Sendable {
     static let pingEvery: TimeInterval = 4
     static let silentTooLong: TimeInterval = 9
 
-    private let liveness: LivenessDeadline
+    private let questions: Questions
     private let watching: Task<Void, Never>
 
     init(
@@ -14,17 +14,19 @@ final class SocketPulse: Sendable {
         ping: @escaping @Sendable (_ answered: @escaping @Sendable () -> Void) -> Void,
         silent: @escaping @Sendable () -> Void
     ) {
-        let liveness = LivenessDeadline { silentTooLong }
-        self.liveness = liveness
+        let questions = Questions()
+        self.questions = questions
+        let unansweredTooMany = max(1, Int(silentTooLong / every))
         watching = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(every))
                 guard !Task.isCancelled else { return }
-                if liveness.expired(), countsBeforeHearing || liveness.heard {
+                if questions.unanswered >= unansweredTooMany, countsBeforeHearing || questions.everAnswered {
                     silent()
                     return
                 }
-                ping { liveness.touch() }
+                questions.ask()
+                ping { questions.answer() }
             }
         }
     }
@@ -46,10 +48,30 @@ final class SocketPulse: Sendable {
     }
 
     func heard() {
-        liveness.touch()
+        questions.answer()
     }
 
     func stop() {
         watching.cancel()
+    }
+}
+
+private final class Questions: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = 0
+    private var answered = false
+
+    var unanswered: Int { lock.withLock { open } }
+    var everAnswered: Bool { lock.withLock { answered } }
+
+    func ask() {
+        lock.withLock { open += 1 }
+    }
+
+    func answer() {
+        lock.withLock {
+            open = 0
+            answered = true
+        }
     }
 }

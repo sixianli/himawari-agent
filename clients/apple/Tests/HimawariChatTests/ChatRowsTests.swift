@@ -6,6 +6,10 @@ import FoundationNetworking
 import Testing
 @testable import HimawariChat
 
+private enum BubbleDateText {
+    static func text(_ date: Date) -> String { date.formatted(.iso8601) }
+}
+
 @MainActor
 struct ChatRowsTests {
     private let threadId = "t"
@@ -228,9 +232,9 @@ struct ChatRowsTests {
         #expect(ids(try asking(working)) == ["message:q", "job:q"])
     }
 
-    @Test func theCardSitsAsFarUnderTheWaitingLineAsWhenBothSharedOneRow() throws {
+    @Test("ADR 0430") func theCardOfAWaitingJobIsPartOfThatMatter() throws {
         let rows = draw(try asking(.waiting), limit: screenful)
-        #expect(rows.first { $0.row.id == "approvals:r" }?.placement.gapAbove == .underItsStep)
+        #expect(rows.first { $0.row.id == "approvals:r" }?.placement.gapAbove == .sameMatter)
     }
 
     @Test func aWaitingRunGetsNoCardRowWhereTheChatCannotShowCards() throws {
@@ -270,14 +274,71 @@ struct ChatRowsTests {
         let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
         try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(.joined, status: "cancelled", line: .done)])
         #expect(ids(store) == ["message:game", "message:pink", "receipt:pink", "job:game"])
+        #expect(note(store) == .heard(job: nil))
         for kind in [RoundProgress.Receipt.Kind.sending, .waitingForStep] {
             try fill(store, messages: talk, runs: [round("r1", of: "game", working), said(kind, status: "accepted", line: .queued)])
             #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink"], "words on their way also say they are in line")
         }
         try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), said(.separate, status: "running", line: working)])
-        #expect(ids(store) == ["message:game", "job:game", "message:pink", "receipt:pink", "job:pink"])
+        #expect(ids(store) == ["message:game", "job:game", "message:pink", "job:pink"], "a separate matter says so although its own line is right there")
         try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r2", of: "pink", working)])
         #expect(!ids(store).contains { $0.hasPrefix("receipt:") }, "words nobody judged carry a receipt")
+    }
+
+    private func note(_ store: ChatStore) -> ReceiptRow.Note? {
+        store.receiptRows(in: threadId)["pink"]?.note
+    }
+
+    private func answered(_ id: String, _ sequence: Int, run: String, at: String) -> ThreadMessage {
+        ThreadMessage(messageId: id, sequence: sequence, role: .agent, contentRef: "ref-\(id)", status: .committed, turnId: nil, runId: run, committedAt: at)
+    }
+
+    @Test("ADR 0430") func heardStaysUntilTheJobWritesNewWordsAndForeverIfItFailed() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
+        let before = BubbleDateText.text(start.addingTimeInterval(-60)), after = BubbleDateText.text(start.addingTimeInterval(60))
+        let heard = said(.joined, status: "cancelled", line: .done)
+        try fill(store, messages: talk + [answered("first", 3, run: "r1", at: before)], runs: [round("r1", of: "game", working), heard])
+        #expect(note(store) == .heard(job: nil), "words written before the owner spoke count as following them")
+        try fill(store, messages: talk + [answered("next", 3, run: "r1", at: after)], runs: [round("r1", of: "game", working), heard])
+        #expect(note(store) == nil)
+        for wrong in [ProcessLine.failed(RunFailure(reasonCode: "X", triedAgain: false)), .stopped] {
+            try fill(store, messages: talk, runs: [round("r1", of: "game", wrong), heard])
+            #expect(note(store) == .heard(job: nil), "a job that stopped takes away that it heard the words")
+        }
+        try fill(store, messages: talk + [answered("again", 3, run: "r1b", at: after)], runs: [round("r1", of: "game", .stopped), round("r1b", of: "game", .done), heard])
+        #expect(note(store) == nil, "the job tried again followed the words and they still say heard")
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), heard])
+        #expect(note(store) == nil)
+    }
+
+    @Test("ADR 0430") func heardNamesTheJobOnlyWhenMoreThanOneIsGoingOn() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("letter", 2, .owner, run: "r3"), message("pink", 3, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r3", of: "letter", working), said(.joined, status: "cancelled", line: .done)])
+        #expect(note(store) == .heard(job: "说的话 game"))
+        #expect(ids(store) == ["message:game", "message:letter", "job:letter", "message:pink", "receipt:pink", "job:game"])
+    }
+
+    @Test("ADR 0430") func whatJustGotDoneSaysSoOnlyWhileItIsBeingChanged() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("pink", 2, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), said(.jobDone, status: "running", line: working)])
+        #expect(note(store) == .jobDone)
+        try fill(store, messages: talk, runs: [round("r1", of: "game", .done), said(.jobDone, status: "completed", line: .done)])
+        #expect(note(store) == nil)
+    }
+
+    @Test("ADR 0430") func theMenuOffersEveryJobItCouldHaveBeenAndSettingItApart() throws {
+        let store = try store()
+        let talk = [message("game", 1, .owner, run: "r1"), message("letter", 2, .owner, run: "r3"), message("pink", 3, .owner, run: "r2")]
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working), round("r3", of: "letter", working), said(.joined, status: "cancelled", line: .done)])
+        let game = ReceiptJob(id: "r1", name: "说的话 game"), letter = ReceiptJob(id: "r3", name: "说的话 letter")
+        func choices(_ id: String) -> WordsChoices? { draw(store, limit: screenful).first { $0.row.id == "message:\(id)" }?.choices }
+        #expect(choices("pink") == WordsChoices(mayStandApart: true, jobs: [letter]))
+        #expect(choices("game") == nil && choices("letter") == nil, "words nobody judged can be corrected")
+        try fill(store, messages: talk, runs: [round("r1", of: "game", working, inBackground: true), round("r3", of: "letter", working, inBackground: true), said(.separate, status: "running", line: working)])
+        #expect(choices("pink") == WordsChoices(mayStandApart: false, jobs: [game, letter]))
     }
 
     @Test("ADR 0418") func correctingAReceiptOffersEveryJobGoingOnAndTellsTheServerWhichOne() async throws {
@@ -298,6 +359,9 @@ struct ChatRowsTests {
         await #expect(throws: CancellationError.self) {
             try await store.placeWords("pink", changing: nil, in: threadId) { _, _, _ in throw CancellationError() }
         }
+        #expect(note(store) == .notMoved, "a correction that did not go through says nothing under the words")
+        try await store.placeWords("pink", changing: nil, in: threadId) { _, _, _ in }
+        #expect(note(store) == nil)
     }
 
     private func browsing(_ runId: String) -> [ExecutionRecord] { page(runId, on: .ownComputer) }
@@ -319,6 +383,7 @@ struct ChatRowsTests {
         try fill(store, messages: [message("old", 1, .owner, run: "r1"), message("new", 2, .owner, run: "r2"), message("a2", 3, .agent, run: "r2"), message("a1", 4, .agent, run: "r1")], runs: [round("r1", of: "old", .done), round("r2", of: "new", .done)])
         store.executions["r1"] = browsing("r1")
         #expect(ids(store) == ["message:old", "job:old", "message:new", "message:a2", "browser:r1", "message:a1"])
+        #expect(gaps(store) == ["message:old": .none, "job:old": .sameMatter, "message:new": .newMatter, "message:a2": .answer, "browser:r1": .newMatter, "message:a1": .sameMatter])
     }
 
     @Test func onlyTheLatestPageIsInTheChatAndAClosedOneIsGone() throws {
@@ -427,18 +492,73 @@ struct ChatRowsTests {
         func add() { count += 1 }
     }
 
-    @Test func anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot() throws {
+    @Test func anAnswerStandsUnderItsQuestionUnlessALaterOneWasAnsweredFirstAndThenItQuotesTheOldOne() throws {
         let store = try store()
         let asked = [message("old", 1, .owner, run: "r1"), message("new", 2, .owner, run: "r2")]
         try fill(store, messages: asked, runs: [round("r1", of: "old", working), round("r2", of: "new", working)])
         store.streaming[threadId] = [try writing("r1", "旧的好了"), try writing("r2", "新的好了")]
-        #expect(ids(store).suffix(2) == ["streaming:r1", "streaming:r2"])
+        #expect(ids(store) == ["message:old", "streaming:r1", "job:old", "message:new", "streaming:r2", "job:new"])
+        #expect(quoted(store).isEmpty)
+
+        let answering = ProcessLine.working(ProcessLine.Doing(activity: .answering, startedAt: start))
+        try fill(store, messages: asked + [message("a2", 3, .agent, run: "r2")], runs: [round("r1", of: "old", answering), round("r2", of: "new", .done)])
+        store.streaming[threadId] = [try writing("r1", "旧的好了")]
+        #expect(ids(store) == ["message:old", "job:old", "message:new", "message:a2", "streaming:r1"])
         #expect(quoted(store) == ["streaming:r1": "old"])
+        #expect(pointer(store) == .writing(runId: "r1"))
 
         try fill(store, messages: asked + [message("a2", 3, .agent, run: "r2"), message("a1", 4, .agent, run: "r1")], runs: [round("r1", of: "old", .done), round("r2", of: "new", .done)])
         store.streaming = [:]
         #expect(ids(store) == ["message:old", "job:old", "message:new", "message:a2", "message:a1"])
         #expect(quoted(store) == ["message:a1": "old"])
+        #expect(pointer(store) == .said(messageId: "a1"))
+        #expect(gaps(store) == ["message:old": .none, "job:old": .sameMatter, "message:new": .newMatter, "message:a2": .answer, "message:a1": .newMatter])
+    }
+
+    private func pointer(_ store: ChatStore) -> TranscriptLayout.AnsweredBelow? {
+        for case let .job(job) in draw(store, limit: screenful).map(\.row) { return job.answeredBelow }
+        return nil
+    }
+
+    private func gaps(_ store: ChatStore) -> [String: BubbleGap] {
+        Dictionary(uniqueKeysWithValues: draw(store, limit: screenful).map { ($0.row.id, $0.placement.gapAbove) })
+    }
+
+    @Test("ADR 0430") func anAnswerIsReportedOnceItsWordsAreInTheChatAndOnlyForAQuestion() throws {
+        let store = try store()
+        let asked = [message("old", 1, .owner, run: "r1"), message("new", 2, .owner, run: "r2")]
+        try fill(store, messages: asked, runs: [round("r1", of: "old", working), round("r2", of: "new", working), round("mail", of: nil, working)])
+        let before = store.roundsUnderWay(in: threadId)
+        try fill(store, messages: asked, runs: [round("r1", of: "old", .done), round("r2", of: "new", .stopped), round("mail", of: nil, .done)])
+        let state = TranscriptState()
+        state.expect(store.roundsFinished(since: before, in: threadId))
+        #expect(store.answers(ofRounds: state.expected, in: threadId).isEmpty, "an answer whose words are not here yet is said to be ready")
+        try fill(store, messages: asked + [message("a1", 3, .agent, run: "r1"), message("tip", 4, .agent, run: "mail")], runs: [round("r1", of: "old", .done), round("r2", of: "new", .stopped), round("mail", of: nil, .done)])
+        let ready = FinishedAnswer(messageId: "a1", runId: "r1", question: "old")
+        #expect(store.answers(ofRounds: state.expected, in: threadId) == [ready])
+
+        state.finished([ready])
+        #expect(!state.expected.contains("r1"))
+        #expect(state.answerOffScreen == nil, "the button shows before anyone looked where the answer is")
+        state.found("message:a1", .above)
+        #expect(state.answerOffScreen?.answer == ready)
+        state.found("message:other", .onScreen)
+        #expect(state.answerOffScreen != nil)
+        state.found("message:a1", .onScreen)
+        #expect(state.answerOffScreen == nil && state.watched == nil)
+
+        state.finished([ready])
+        state.found("message:a1", .onScreen)
+        #expect(state.answerOffScreen == nil, "an answer already on the screen brings the button")
+    }
+
+    @Test("ADR 0430") func anAnswerCountsAsSeenOnceAFingerWidthOfItShows() {
+        #expect(AnswerSpot.of(top: 100, height: 60, shownFrom: 90, to: 700) == .onScreen)
+        #expect(AnswerSpot.of(top: 20, height: 60, shownFrom: 90, to: 700) == .above)
+        #expect(AnswerSpot.of(top: 690, height: 300, shownFrom: 90, to: 700) == .below)
+        #expect(AnswerSpot.of(top: -900, height: 2_000, shownFrom: 90, to: 700) == .onScreen)
+        #expect(AnswerSpot.of(top: 640, height: 300, shownFrom: 90, to: 700) == .onScreen)
+        #expect(AnswerSpot.of(top: 660, height: 20, shownFrom: 90, to: 700) == .onScreen)
     }
 
     @Test func theLineGivesWayToTheAnswerBeingWrittenAndComesBackWhenItStops() throws {
@@ -448,10 +568,10 @@ struct ChatRowsTests {
         store.streaming[threadId] = [try writing("r", "好的")]
         #expect(ids(store) == ["message:q", "streaming:r"])
         store.offlineShown = true
-        #expect(ids(store) == ["message:q", "job:q", "streaming:r"], "an answer cut off by the connection has nowhere to say so")
+        #expect(ids(store) == ["message:q", "streaming:r", "job:q"], "an answer cut off by the connection has nowhere to say so")
         store.offlineShown = false
         try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [round("r", of: "q", working)])
-        #expect(ids(store) == ["message:q", "job:q", "streaming:r"])
+        #expect(ids(store) == ["message:q", "streaming:r", "job:q"])
     }
 
     @Test func aMessageSavedOnTheServerIsNotShownAgainFromWhatIsStillBeingSent() throws {

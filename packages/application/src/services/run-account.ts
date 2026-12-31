@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import { storedClassification } from "@himawari-agent/domain";
 import { redactObservation } from "@himawari-agent/sensitive-capture";
 import type {
+  RuntimeEndCallDescriptor,
   RuntimeOwnerTellDescriptor,
   RuntimeReplySkipDescriptor,
   RuntimeToolSearchDescriptor,
@@ -16,6 +17,8 @@ import { isModelVisible } from "./model-visibility.js";
 
 export const OWNER_TELL_TOOL_NAME: RuntimeOwnerTellDescriptor["name"] = "user_tell";
 export const REPLY_SKIP_TOOL_NAME: RuntimeReplySkipDescriptor["name"] = "reply_skip";
+export const END_CALL_TOOL_NAME: RuntimeEndCallDescriptor["name"] = "end_call";
+const QUIET_ENDINGS: ReadonlySet<unknown> = new Set([REPLY_SKIP_TOOL_NAME, END_CALL_TOOL_NAME]);
 const TOOL_SEARCH_TOOL_NAME: RuntimeToolSearchDescriptor["name"] = "tool_search";
 export const RESULTS_NOT_TOLD = "results_not_told";
 
@@ -29,6 +32,7 @@ const MAIN_THREAD_TELL_TOOL_NAME = "main_thread_notify";
 const SILENT_TOOLS: ReadonlySet<string> = new Set([
   OWNER_TELL_TOOL_NAME,
   REPLY_SKIP_TOOL_NAME,
+  END_CALL_TOOL_NAME,
   MAIN_THREAD_TELL_TOOL_NAME,
   TOOL_SEARCH_TOOL_NAME,
 ]);
@@ -89,14 +93,14 @@ export function isOwnerTellCall(part: unknown): boolean {
   return call["type"] === "toolCall" && call["name"] === OWNER_TELL_TOOL_NAME;
 }
 
-export function isReplySkipCall(part: unknown): boolean {
+export function isQuietEndingCall(part: unknown): boolean {
   const call = record(part);
-  return call["type"] === "toolCall" && call["name"] === REPLY_SKIP_TOOL_NAME;
+  return call["type"] === "toolCall" && QUIET_ENDINGS.has(call["name"]);
 }
 
 export const UNLISTED_TOOLS: ReadonlySet<unknown> = new Set([
   OWNER_TELL_TOOL_NAME,
-  REPLY_SKIP_TOOL_NAME,
+  ...QUIET_ENDINGS,
 ]);
 
 export function isUnlistedCall(part: unknown): boolean {
@@ -106,7 +110,7 @@ export function isUnlistedCall(part: unknown): boolean {
 
 export function saidInMessage(content: unknown): string {
   if (!Array.isArray(content)) return "";
-  const skipped = content.some(isReplySkipCall);
+  const skipped = content.some(isQuietEndingCall);
   const parts: string[] = [];
   let previousWasText = false;
   for (const item of content) {
@@ -146,13 +150,16 @@ function passedOnInMessage(content: readonly unknown[]): string {
     .join("\n\n");
 }
 
+export function toolsStartWork(names: readonly string[]): boolean {
+  return !names.includes(OWNER_TELL_TOOL_NAME) && names.some((name) => !SILENT_TOOLS.has(name));
+}
+
 function startsWork(content: readonly unknown[]): boolean {
-  return (
-    !content.some(isOwnerTellCall) &&
-    content.some((part) => {
+  return toolsStartWork(
+    content.flatMap((part) => {
       const { type, name } = record(part);
-      return type === "toolCall" && typeof name === "string" && !SILENT_TOOLS.has(name);
-    })
+      return type === "toolCall" && typeof name === "string" ? [name] : [];
+    }),
   );
 }
 
@@ -176,8 +183,8 @@ export class RunAccount {
     string,
     { name: string; arguments: unknown; reply: number; outcome?: RunStep["outcome"] | "held" }
   >();
-  #opening: { readonly key: string; readonly words: SaidWords } | undefined;
-  #withdrawn = false;
+  readonly #beforeSteps = new Map<string, SaidWords>();
+  readonly #withdrawn = new Set<string>();
   readonly #results = new Map<string, string>();
   #reply = 0;
   #untold = false;
@@ -197,12 +204,12 @@ export class RunAccount {
     return this.#untold;
   }
 
-  get opening(): SaidWords | undefined {
-    return this.#opening?.words;
+  get saidBeforeSteps(): readonly SaidWords[] {
+    return [...this.#beforeSteps.values()];
   }
 
-  withdrawOpening(): void {
-    this.#withdrawn = true;
+  withdraw(words: SaidWords): void {
+    for (const [key, said] of this.#beforeSteps) if (said === words) this.#withdrawn.add(key);
   }
 
   get answered(): readonly SaidWords[] {
@@ -250,7 +257,7 @@ export class RunAccount {
     const kept = [...this.#replies.entries()].filter(
       ([key, reply]) => reply.text && keep(reply, key),
     );
-    const lasting = this.#withdrawn ? kept.filter(([key]) => key !== this.#opening?.key) : kept;
+    const lasting = kept.filter(([key]) => !this.#withdrawn.has(key));
     return (lasting.length > 0 ? lasting : kept).map(([, { timestamp, text }]) => ({
       timestamp,
       text,
@@ -266,8 +273,7 @@ export class RunAccount {
     const text = saidInMessage(content);
     if (!finished && !text) return;
     this.#replies.set(key, { timestamp, text, passedOn: passedOnInMessage(content), finished });
-    if (this.#reply === 0 && this.#calls.size === 0 && finished && text && startsWork(content))
-      this.#opening = { key, words: { timestamp, text } };
+    if (finished && text && startsWork(content)) this.#beforeSteps.set(key, { timestamp, text });
     this.#reply += 1;
     if (!finished) return;
     if (text || content.some(isMainThreadTellCall)) {

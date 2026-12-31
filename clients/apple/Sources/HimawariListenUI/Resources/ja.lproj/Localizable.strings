@@ -91,6 +91,7 @@
 "live.call.opening" = "マイクを準備中";
 "live.call.connecting" = "接続中";
 "live.call.listening" = "聞いています";
+"live.call.thinking" = "考え中";
 "live.call.speaking" = "話しています";
 "live.call.working" = "作業中";
 "live.call.askingOwner" = "確認待ち";
@@ -100,3 +101,12 @@
 "live.call.unmute" = "消音を解除";
 "live.call.end" = "通話を終了";
 "live.call.ended" = "通話が終わりました";
+"live.phone.dialing" = "発信中";
+"live.phone.talking" = "話しています";
+"live.phone.asking" = "あなたに確認中";
+"live.phone.yours" = "あなたが話しています";
+"live.phone.over" = "通話が終わりました";
+"live.phone.hangUp" = "電話を切る";
+"live.errand.working" = "iPhone を操作中";
+"live.errand.stop" = "停止";
+"live.errand.over" = "操作が終わりました";

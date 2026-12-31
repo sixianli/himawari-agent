@@ -2,11 +2,9 @@ import type {
   AgentId,
   OccurrenceId,
   OwnerId,
-  ProductAuthorityFence,
   ProductDataClassification,
   RunId,
 } from "@himawari-agent/domain";
-import type { AuthorityFence } from "./persistence.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 
 export type ModelBudgetAccountParent =
@@ -48,13 +46,6 @@ export interface ModelBudgetRunLeaseParent<Kind extends "run" | "thread-title"> 
   readonly kind: Kind;
   readonly runId: RunId;
   readonly executionLease: RunExecutionLeaseClaim;
-}
-
-export interface ModelBudgetScope {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
 }
 
 export interface ModelBudgetAllocationIdentity {

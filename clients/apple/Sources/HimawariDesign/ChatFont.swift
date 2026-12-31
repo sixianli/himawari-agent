@@ -23,7 +23,20 @@ public enum ChatScript: String, Hashable, Sendable {
     }
 
     public static func of(_ text: String) -> ChatScript {
-        text.unicodeScalars.contains(where: isKana) ? .japanese : .chinese
+        guard text.unicodeScalars.contains(where: isKana) else { return .chinese }
+        return japaneseFontDraws(String.UnicodeScalarView(text.unicodeScalars.filter(isHan))) ? .japanese : .chinese
+    }
+
+    private static func japaneseFontDraws(_ scalars: String.UnicodeScalarView) -> Bool {
+        let japanese = ChatFont.make(size: 16, semibold: false, script: .japanese)
+        return scalars.isEmpty || ChatFont.draws(String(scalars), with: ChatFont.eastAsian(beside: japanese))
+    }
+
+    static func isHan(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x3FFFF: true
+        default: false
+        }
     }
 
     static func isKana(_ scalar: Unicode.Scalar) -> Bool {
@@ -125,6 +138,50 @@ public enum ChatFont {
         cached("\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)|\(style.style)|\(style.textSize)|\(style.boldText)") {
             build(size: size, semibold: semibold, choice: choice, script: script, styled: style.descriptor(semibold: semibold))
         }
+    }
+
+    static func eastAsian(beside font: CTFont) -> CTFont {
+        drawing("\u{4E00}", beside: font)
+    }
+
+    static func draws(_ text: String, with font: CTFont) -> Bool {
+        let units = Array(text.utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: units.count)
+        return CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count)
+    }
+
+    private static func drawing(_ text: String, beside font: CTFont) -> CTFont {
+        CTFontCreateForString(font, text as CFString, CFRange(location: 0, length: text.utf16.count))
+    }
+
+    public static func settled(_ text: String, font: CTFont) -> [(range: NSRange, font: CTFont)] {
+        guard !text.utf8.allSatisfy({ $0 < 0x80 }) else { return [] }
+        let eastAsian = eastAsian(beside: font)
+        var chosen: [Character: CTFont] = [:]
+        var pieces: [(range: NSRange, font: CTFont)] = []
+        var offset = 0
+        for character in text {
+            let range = NSRange(location: offset, length: character.utf16.count)
+            offset += range.length
+            guard !character.isASCII else { continue }
+            let drawn = chosen[character] ?? {
+                let own = String(character)
+                return [font, eastAsian].first { draws(own, with: $0) } ?? drawing(own, beside: font)
+            }()
+            chosen[character] = drawn
+            if let last = pieces.last, NSMaxRange(last.range) == range.location, CFEqual(last.font, drawn) {
+                pieces[pieces.count - 1].range.length += range.length
+            } else {
+                pieces.append((range, drawn))
+            }
+        }
+        return pieces
+    }
+
+    public static func sharing(_ font: CTFont, fallbacksOf other: CTFont) -> CTFont {
+        guard let cascade = CTFontCopyAttribute(other, kCTFontCascadeListAttribute) else { return font }
+        let wanted = CTFontDescriptorCreateWithAttributes([kCTFontCascadeListAttribute: cascade] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(font, 0, nil, wanted)
     }
 
     private static func cached(_ key: String, _ build: () -> PlatformFont) -> PlatformFont {

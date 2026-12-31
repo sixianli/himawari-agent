@@ -373,7 +373,7 @@ export class ProductionSoulProposals {
       undefined,
       {
         step: proposal.id,
-        askUntil: proposal.expiresAt,
+        ask: { until: proposal.expiresAt, answerGoesTo: "program" },
         targets: [{ type: SOUL_PROPOSAL_TARGET, ref: proposal.id }],
         display: async () => ({
           displayTitle: "改 Himawari 的 Soul",

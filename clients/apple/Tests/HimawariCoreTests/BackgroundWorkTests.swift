@@ -135,7 +135,15 @@ import Testing
         let nextDay = try #require(ISO8601DateFormatter().date(from: "2026-11-26T01:00:00Z"))
         #expect(work.finishedToday(now: sameDay, calendar: calendar).map(\.matter) == ["整理发票"])
         #expect(work.finishedToday(now: nextDay, calendar: calendar).isEmpty)
-        #expect(work.overBudgetCount == 1)
+    }
+
+    @Test func aMatterSaysWhatItBroughtBackAndBeforeThatWhatItLastReported() throws {
+        #expect(try decoded().matters[0].result == "在比价")
+        #expect(try decoded().matters[1].result == nil)
+        #expect(try decoded().matters[0].runIds == ["run-1", "run-2"])
+        let finished = Self.snapshot.replacingOccurrences(of: "\"kind\":\"result_board\",\"text\":\"三班可选\"", with: "\"kind\":\"result\",\"text\":\"订好了，9:40 起飞\"")
+        let work = try decoded(finished)
+        #expect(work.matters[0].result == "订好了，9:40 起飞")
     }
 
     @Test func subthreadRowShowsTheActiveTaskAndStepOnlyWhenThereAreTasks() throws {
@@ -235,10 +243,10 @@ import Testing
         #expect(MicroDollars.dollars(0) == nil)
     }
 
-    private func decoded() throws -> BackgroundWork {
+    private func decoded(_ snapshot: String = Self.snapshot) throws -> BackgroundWork {
         struct Snapshot: Decodable { let work: BackgroundWork }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
-        return try decoder.decode(GatewayEnvelope<Snapshot>.self, from: Data(Self.snapshot.utf8)).payload.work
+        return try decoder.decode(GatewayEnvelope<Snapshot>.self, from: Data(snapshot.utf8)).payload.work
     }
 }

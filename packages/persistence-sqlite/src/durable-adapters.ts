@@ -10,6 +10,7 @@ import type {
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
   ChatAppStorePort,
+  ChatDeletionStorePort,
   ConversationTurnStorePort,
   DecisionLedgerPort,
   DeviceActionStorePort,
@@ -49,6 +50,8 @@ import type {
   OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadBatchPort,
+  PayloadRecord,
+  PayloadRef,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
@@ -97,6 +100,7 @@ import type {
   StreamEvent,
   ThreadSnapshot,
 } from "@himawari-agent/gateway-contracts";
+import { batchedReads } from "./batched-reads.js";
 import type {
   GatewayProjectionMetadata,
   ReliableEventClaim,
@@ -148,6 +152,8 @@ export interface SqliteGatewayReadModel extends GatewayReadModelPort {
   setRetentionWatermark(sequence: number, updatedAt: string): Promise<GatewayProjectionMetadata>;
   metadata(): Promise<GatewayProjectionMetadata>;
 }
+
+const PAYLOADS_READ_TOGETHER = 200;
 
 export class SqliteDurableAdapters {
   private readonly context: SqliteDurableAdapterContext;
@@ -340,7 +346,17 @@ export class SqliteDurableAdapters {
   payloadStore(ownerId: OwnerId, agentId: AgentId): PayloadStorePort {
     return Object.freeze<PayloadStorePort>({
       put: (payload) => this.context.write("payload.put", { ownerId, agentId, payload }),
-      get: (ref) => this.context.read("payload.get", { ownerId, agentId, ref }),
+      get: batchedReads({
+        maximum: PAYLOADS_READ_TOGETHER,
+        readOne: (ref: PayloadRef) =>
+          this.context.read<PayloadRecord | undefined>("payload.get", { ownerId, agentId, ref }),
+        readMany: (refs) =>
+          this.context.read<readonly (PayloadRecord | undefined)[]>("payload.getMany", {
+            ownerId,
+            agentId,
+            refs,
+          }),
+      }),
       delete: (ref) => this.context.write("payload.delete", { ownerId, agentId, ref }),
     });
   }
@@ -937,6 +953,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<PhoneCallStorePort>({
       add: (input) => this.context.write("phoneCalls.add", input),
       read: (input) => this.context.read("phoneCalls.read", input),
+      lastPlacedTo: (input) => this.context.read("phoneCalls.lastPlacedTo", input),
       list: (input) => this.context.read("phoneCalls.list", input),
       listDue: (input) => this.context.read("phoneCalls.listDue", input),
       nextCallAt: (input) => this.context.read("phoneCalls.nextCallAt", input),
@@ -947,6 +964,11 @@ export class SqliteDurableAdapters {
       listUntold: (input) => this.context.read("phoneCalls.listUntold", input),
       markTold: (input) => this.context.write("phoneCalls.markTold", input),
       yenHundredthsBetween: (input) => this.context.read("phoneCalls.yenHundredthsBetween", input),
+      keepCard: (input) => this.context.write("phoneCalls.keepCard", input),
+      card: (input) => this.context.read("phoneCalls.card", input),
+      changeCard: (input) => this.context.write("phoneCalls.changeCard", input),
+      dropCard: (input) => this.context.write("phoneCalls.dropCard", input),
+      listCardsAskedUntil: (input) => this.context.read("phoneCalls.listCardsAskedUntil", input),
       shopRefusedAi: (input) => this.context.write("phoneCalls.shopRefusedAi", input),
       forgetRefusal: (input) => this.context.write("phoneCalls.forgetRefusal", input),
       refusal: (input) => this.context.read("phoneCalls.refusal", input),
@@ -1241,11 +1263,8 @@ export class SqliteDurableAdapters {
   voiceCalls(): VoiceCallStorePort {
     return Object.freeze<VoiceCallStorePort>({
       asked: (input) => this.context.write("voiceCalls.asked", input),
-      metered: (input) => this.context.write("voiceCalls.metered", input),
-      ready: (input) => this.context.write("voiceCalls.ready", input),
       ended: (input) => this.context.write("voiceCalls.ended", input),
       endLeftOver: (input) => this.context.write("voiceCalls.endLeftOver", input),
-      since: (input) => this.context.read("voiceCalls.since", input),
     });
   }
 
@@ -1330,6 +1349,8 @@ export class SqliteDurableAdapters {
   runLogRetention(): RunLogRetentionPort {
     return Object.freeze<RunLogRetentionPort>({
       expire: (input) => this.context.write("runLogRetention.expire", input),
+      expireThreadEvents: (input) =>
+        this.context.write("runLogRetention.expireThreadEvents", input),
       purgeLegacy: (input) => this.context.write("runLogRetention.purgeLegacy", input),
     });
   }
@@ -1381,6 +1402,8 @@ export class SqliteDurableAdapters {
       readDevice: (deviceId) => this.context.read("pairedDevices.readDevice", deviceId),
       listDevices: (input) => this.context.read("pairedDevices.listDevices", input),
       renameDevice: (input) => this.context.write("pairedDevices.renameDevice", input),
+      recordSources: (input) => this.context.write("pairedDevices.recordSources", input),
+      listSources: (input) => this.context.read("pairedDevices.listSources", input),
       revokeDevice: (input) => this.context.write("pairedDevices.revokeDevice", input),
       readRequester: (deviceId) => this.context.read("pairedDevices.readRequester", deviceId),
       listNonces: (deviceId) => this.context.read("pairedDevices.listNonces", deviceId),
@@ -1416,6 +1439,9 @@ export class SqliteDurableAdapters {
         this.context.read("applePush.listBackgroundActivities", input),
       markBackgroundActivity: (input) =>
         this.context.write("applePush.markBackgroundActivity", input),
+      savePhoneActivity: (input) => this.context.write("applePush.savePhoneActivity", input),
+      removePhoneActivity: (input) => this.context.write("applePush.removePhoneActivity", input),
+      listPhoneActivities: (input) => this.context.read("applePush.listPhoneActivities", input),
       prune: (input) => this.context.write("applePush.prune", input),
     });
   }
@@ -1541,6 +1567,28 @@ export class SqliteDurableAdapters {
     });
   }
 
+  chatDeletions(): ChatDeletionStorePort {
+    return Object.freeze<ChatDeletionStorePort>({
+      rounds: (input) => this.context.read("chatDeletion.rounds", input),
+      evidence: (input) => this.context.read("chatDeletion.evidence", input),
+      quoteHolders: (input) => this.context.read("chatDeletion.quoteHolders", input),
+      possibleCopies: (input) => this.context.read("chatDeletion.possibleCopies", input),
+      collect: (input) => this.context.read("chatDeletion.collect", input),
+      trash: (input) => this.context.write("chatDeletion.trash", input),
+      restore: (input) => this.context.write("chatDeletion.restore", input),
+      purge: (input) => this.context.write("chatDeletion.purge", input),
+      read: (input) => this.context.read("chatDeletion.read", input),
+      trashed: (input) => this.context.read("chatDeletion.trashed", input),
+      present: (input) => this.context.read("chatDeletion.present", input),
+      list: (input) => this.context.read("chatDeletion.list", input),
+      due: (input) => this.context.read("chatDeletion.due", input),
+      memoryChanges: (input) => this.context.read("chatDeletion.memoryChanges", input),
+      memoryChanged: (input) => this.context.write("chatDeletion.memoryChanged", input),
+      fileMoves: (input) => this.context.read("chatDeletion.fileMoves", input),
+      filesMoved: (input) => this.context.write("chatDeletion.filesMoved", input),
+    });
+  }
+
   conversationTurns(): ConversationTurnStorePort {
     return Object.freeze<ConversationTurnStorePort>({
       upsert: (document) => this.context.write("conversationTurn.upsert", { document }),
@@ -1597,6 +1645,7 @@ export class SqliteDurableAdapters {
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
       readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
+      noteAnswerStarted: (input) => this.context.write("thread.noteAnswerStarted", { input }),
       decideOwnerWords: (input) => this.context.write("thread.decideOwnerWords", { input }),
       markOwnerWords: (input) => this.context.write("thread.markOwnerWords", { input }),
       moveOwnerWords: (input) => this.context.write("thread.moveOwnerWords", { input }),
@@ -1627,8 +1676,8 @@ export class SqliteDurableAdapters {
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
       listRoundsInBackground: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
-      listRuns: (ownerId, agentId, threadId) =>
-        this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
+      listRuns: (ownerId, agentId, threadId, only) =>
+        this.context.read("thread.listRuns", { ownerId, agentId, threadId, only }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>
         this.context.read("thread.listGatewayEvents", {
           ownerId,
@@ -1644,9 +1693,6 @@ export class SqliteDurableAdapters {
           turnId,
           atOrBeforeWatermark,
         }),
-      projectSearch: (input) => this.context.write("thread.projectSearch", { input }),
-      projectTitleSearch: (input) => this.context.write("thread.projectTitleSearch", { input }),
-      search: (query) => this.context.read("thread.search", { query }),
       inspectDeletionImpact: (ownerId, agentId, threadId) =>
         this.context.read("thread.inspectDeletionImpact", { ownerId, agentId, threadId }),
       resolveDeletionTask: (input) => this.context.write("thread.resolveDeletionTask", { input }),
@@ -1654,10 +1700,8 @@ export class SqliteDurableAdapters {
       readMain: (ownerId, agentId) => this.context.read("thread.readMain", { ownerId, agentId }),
       claimMain: (input) => this.context.write("thread.claimMain", { input }),
       postAgentMessage: (input) => this.context.write("thread.postAgentMessage", { input }),
-      keepCallLines: (input) => this.context.write("thread.keepCallLines", { input }),
       stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
       readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
-      readCallTalkBefore: (input) => this.context.read("thread.readCallTalkBefore", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
     });
   }

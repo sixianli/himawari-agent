@@ -74,6 +74,16 @@ import Testing
         #expect(entry("alone", "x", 1, .changed).laterChange(in: list) == nil)
     }
 
+    @Test func theRowOfAChangeIsFoundWhetherItStandsAloneOrAmongMemories() {
+        func entry(_ id: String) -> DoneAction {
+            DoneAction(entryId: id, threadId: "t", tool: "memory_update", detail: DoneAction.Detail(zh: "改一条记忆", en: "Update a memory", ja: "記憶を更新"), state: .done, undo: .available, createdAt: Date(timeIntervalSince1970: 0))
+        }
+        let rows: [DoneActionRow] = [.single(entry("alone")), .memories(DoneActionBatch(runId: "run", entries: [entry("m1"), entry("m2")]))]
+        #expect(rows.first { $0.holds("m2") }?.id == "memories:run")
+        #expect(rows.first { $0.holds("alone") }?.id == "alone")
+        #expect(!rows.contains { $0.holds("gone") })
+    }
+
     @Test func groupsByLocalDayNewestFirst() throws {
         let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
         let now = ISO8601DateFormatter().date(from: "2026-12-12T09:00:00Z")!
@@ -125,5 +135,24 @@ import Testing
         #expect(entries[1].name == nil)
         #expect(entries[1].undoAction == nil)
         #expect(entries[1].thing?.open?.timerId == nil)
+    }
+
+    @Test func whatOneRunChangedTodayIsOneThingDoneAndMemoriesAndUndoneOnesAreNot() throws {
+        let day = Date(timeIntervalSince1970: 1_797_217_200)
+        func entry(_ id: String, tool: String = "device_action", run: String? = nil, state: DoneAction.State = .done, undo: DoneAction.Undo = .none, hoursAgo: Double = 0) -> DoneAction {
+            DoneAction(entryId: id, threadId: "t", tool: tool, detail: DoneAction.Detail(zh: id, en: id, ja: id), state: state, undo: undo, createdAt: day.addingTimeInterval(-hoursAgo * 3_600), runId: run, thing: DoneAction.Thing(text: DoneAction.Detail(zh: id, en: id, ja: id)))
+        }
+        let rounds = DoneActionList.rounds([
+            entry("move", run: "r1", undo: .available, hoursAgo: 2),
+            entry("tell", run: "r1", hoursAgo: 1),
+            entry("alone"),
+            entry("memory", tool: "memory_update", run: "r2"),
+            entry("taken back", undo: .undone),
+            entry("not yet", state: .waiting),
+            entry("yesterday", hoursAgo: 24),
+        ], on: day, calendar: tokyo)
+        #expect(rounds.map(\.id) == ["alone", "r1"])
+        #expect(rounds[1].entries.map(\.entryId) == ["tell", "move"])
+        #expect(rounds.map(\.canUndo) == [false, true])
     }
 }

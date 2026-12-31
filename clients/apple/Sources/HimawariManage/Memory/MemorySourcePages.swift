@@ -4,6 +4,7 @@ import SwiftUI
 struct MemoryFilePage: View {
     let store: MemoryStore
     let batchId: String
+    var openMemory: ((String) -> Void)? = nil
     @State private var opened: MemoryItem?
     @State private var confirming = false
     @State private var working = false
@@ -37,7 +38,7 @@ struct MemoryFilePage: View {
     @ViewBuilder private func memories(_ batch: MemoryImport) -> some View {
         Section {
             ForEach(store.memories(in: batch)) { item in
-                MemoryRow(text: item.text) { opened = item }
+                MemoryRow(text: item.text) { open(item) }
             }
         } header: {
             Text(M.fileHeader(batch)).foregroundStyle(Color.hmMuted)
@@ -45,6 +46,10 @@ struct MemoryFilePage: View {
         DestructiveRow(title: M.undoFile, consequence: M.undoFileDetail) { confirming = true }
             .disabled(working)
             .accessibilityIdentifier("memory-file-undo")
+    }
+
+    private func open(_ item: MemoryItem) {
+        if let openMemory { openMemory(item.memoryId) } else { opened = item }
     }
 
     private func undo() {
@@ -64,6 +69,7 @@ struct MemoryFilePage: View {
 struct MemoryRecheckPage: View {
     let store: MemoryStore
     let batchId: String
+    var openMemory: ((String) -> Void)? = nil
     @State private var opened: MemoryItem?
     @State private var confirming = false
     @State private var working = false
@@ -108,10 +114,14 @@ struct MemoryRecheckPage: View {
         let text = item.text ?? M.batchHidden
         let source = M.origin(MemoryOrigin(named: item.origin))
         if let memory = store.memory(item.memoryId) {
-            MemoryRow(text: text, detail: source) { opened = memory }
+            MemoryRow(text: text, detail: source) { open(memory) }
         } else {
             MemoryRowLabel(text: text, detail: source)
         }
+    }
+
+    private func open(_ item: MemoryItem) {
+        if let openMemory { openMemory(item.memoryId) } else { opened = item }
     }
 
     private func undo() {

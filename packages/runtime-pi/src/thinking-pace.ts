@@ -1,4 +1,5 @@
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
+import { SILENT_AFTER_MS } from "@himawari-agent/application/runtime-port";
 
 export interface ThinkingLimits {
   readonly otherRouteAfterMs: number;
@@ -8,10 +9,21 @@ export interface ThinkingLimits {
 }
 
 export const THINKING_LIMITS: ThinkingLimits = Object.freeze({
-  otherRouteAfterMs: 5_000,
+  otherRouteAfterMs: SILENT_AFTER_MS,
   tellThoughtAfterMs: 6_000,
   tellThoughtAgainAfterMs: 10_000,
   stopThinkingAfterMs: 20_000,
+});
+
+export interface CallLimits extends ThinkingLimits {
+  readonly noAnswerAfterMs: number;
+}
+
+export const CALL_LIMITS: CallLimits = Object.freeze({
+  ...THINKING_LIMITS,
+  otherRouteAfterMs: 2_500,
+  stopThinkingAfterMs: 8_000,
+  noAnswerAfterMs: 8_000,
 });
 
 const thoughtIn = ({ content }: AssistantMessage): string =>

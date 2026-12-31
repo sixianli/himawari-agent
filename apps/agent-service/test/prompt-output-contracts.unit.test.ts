@@ -2,6 +2,7 @@ import * as application from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import * as mentions from "../src/production-chat-mentions.js";
 import { parseFileLabels } from "../src/production-file-labels.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
@@ -17,6 +18,7 @@ const isEntry = (value: unknown): value is PromptEntry =>
 const PARSERS: Readonly<Record<string, unknown>> = {
   parseMemoryClassifications: classification.parseMemoryClassifications,
   parseImportSplit: classification.parseImportSplit,
+  parseChatMentions: mentions.parseChatMentions,
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
   parseJudgment: application.parseJudgment,
@@ -28,6 +30,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseFileLabels,
   parseStepResults,
   parsePhoneDraft: application.parsePhoneDraft,
+  readPhoneErrandDecision: application.readPhoneErrandDecision,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -73,6 +76,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.submission-unsaid-question",
         "authorization.task-brief-question",
         "authorization.web-request-question",
+        "chat.mentions",
         "chat.message-effort-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
@@ -97,13 +101,11 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.confirmation-question",
         "phone.facts-question",
         "phone.talk-rules",
+        "phone-errand.eye",
+        "run-ending.claim-question",
         "run-ending.proof-question",
         "run-ending.question",
         "chat.said-while-working.question",
-        "voice.sight-question",
-        "voice.addressee-question",
-        "voice.claims-question",
-        "voice.turn-question",
       ].sort(),
     );
   });
@@ -116,6 +118,27 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     ]);
     expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
     expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+  });
+
+  it("phone errand: accepts the example JSON the prompt shows and rejects plain text", () => {
+    const example = catalog.PHONE_ERRAND_EYE.text.split("\n")[2] ?? "";
+    const word = { text: "通用", x: 10, y: 20, width: 40, height: 20 };
+    const view = {
+      width: 100,
+      height: 200,
+      words: Array.from({ length: 12 }, () => word),
+      done: [],
+    };
+    expect(application.readPhoneErrandDecision(`\`\`\`json\n${example}\n\`\`\``, view)).toEqual({
+      kind: "steps",
+      last: "worked",
+      risky: [[0.1, 0.1, 0.5, 0.2]],
+      steps: [{ do: "tap", at: [0.3, 0.15] }],
+      note: "点了“通用”",
+    });
+    expect(() => application.readPhoneErrandDecision("点一下通用。", view)).toThrow(
+      "PHONE_ERRAND_UNREADABLE",
+    );
   });
 
   it("step results: accepts the example JSON the prompt shows, keeps only steps it was asked about, and rejects plain text", () => {
@@ -338,6 +361,31 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ?.candidates,
     ).toEqual([]);
     expect(application.parsePerceptionExtraction("没有值得记的。", 12)).toBeNull();
+  });
+
+  it("later mentions: keeps only rounds it was shown and quotes that were really said", () => {
+    const later = [
+      { id: "1", text: "围巾到货了，颜色比照片深" },
+      { id: "2", text: "今天东京几度" },
+    ];
+    const answer = (found: unknown) => JSON.stringify({ mentions: found });
+    const read = (output: string) => [...mentions.parseChatMentions(output, later)];
+    expect(read(`\`\`\`json\n${answer([{ id: "1", quote: "围巾到货了" }])}\n\`\`\``)).toEqual([
+      ["1", "围巾到货了"],
+    ]);
+    expect(
+      read(
+        answer([
+          { id: "1", quote: "围巾是红的" },
+          { id: "1", quote: "围巾到货了" },
+          { id: "3", quote: "没有这一轮" },
+          "不成形",
+        ]),
+      ),
+    ).toEqual([["1", "围巾到货了，颜色比照片深"]]);
+    expect(read(answer([]))).toEqual([]);
+    expect(() => read("一轮都没有")).toThrow("CHAT_MENTIONS_RESPONSE_INVALID");
+    expect(() => read('{"found":[]}')).toThrow("CHAT_MENTIONS_RESPONSE_INVALID");
   });
 
   it("[ADR-0396] lists and trusts every prompt the catalog exports", () => {

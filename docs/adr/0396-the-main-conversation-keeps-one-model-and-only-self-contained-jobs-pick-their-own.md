@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-23"
-covers: "apps/agent-service/src/production-run-composition.ts, apps/agent-service/src/production-model-composition.ts, apps/agent-service/src/production-magpie-models.ts, packages/runtime-pi/src/configured-model-binding.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift"
+covers: "apps/agent-service/src/production-run-composition.ts, apps/agent-service/src/production-model-composition.ts, apps/agent-service/src/production-model-connections.ts, packages/runtime-pi/src/configured-model-binding.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift"
 verified_at: "776cecbc"
 ---
 
@@ -80,7 +80,7 @@ flowchart TD
 7. 生产用量（只读查询，[2026-12-23 的运行](https://github.com/sixianli/himawari-agent/actions/runs/51228741906)）：近 7 天主对话 300 次调用，每次输入的中位数约 11.5 万 token；起标题 338 次、写情景摘要 25 次、合并记忆 13 次，单次最多 1.4 万 token。
 8. 官方测过“一个模型干活、难了去问更强的”：唯一常去问的那一组（Opus 5.5 问更强的 Fable 5.1）只多 1.7 分，在误差边上，花费约 2.1 倍；另一套 198 题里，Sonnet 5.5 一次都没去问 Opus 5.5（同选模型指南）。
 9. 现有的长任务题分不出高下：DeepSeek Flash 这种低价模型也拿了满分（`test/fixtures/long-task-eval/questions.json`，12 次全过）。
-10. 模型页现在已有一行“自动”，但它只是网关里固定的一组（`apps/agent-service/src/production-magpie-models.ts` 第 274 行，凡是名字以 `group/` 开头的默认模型都这么标），不比较谁好，也不告诉你实际用的是谁。
+10. 模型页现在已有一行“自动”，但它只是网关里固定的一组（`apps/agent-service/src/production-model-connections.ts` 第 274 行，凡是名字以 `group/` 开头的默认模型都这么标），不比较谁好，也不告诉你实际用的是谁。
 11. 用不了的模型自动换默认模型并照实说，已由 [ADR 0363](0363-models-the-provider-refuses-are-greyed-out-with-the-reason-and-checked-again.md) 定下。决定 1 里的“分身”（带着整段聊天另开的 sub agent）不做了：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 12-23 比过以后，改成长活由主对话自己做，有别的事来时让到后台的还是原来那一轮，照决定 1 用同一个模型。
 
 <a id="root-cause"></a>

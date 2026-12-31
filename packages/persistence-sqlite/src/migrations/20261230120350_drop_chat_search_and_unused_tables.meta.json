@@ -1,0 +1,45 @@
+{
+  "alters": [
+    "memory_conversation_review_changes",
+    "memory_conversation_review_changes_memory_deleted",
+    "memory_conversation_review_changes_memory_index",
+    "memory_conversation_reviews",
+    "memory_conversation_reviews_day_index",
+    "memory_conversation_reviews_position_index",
+    "memory_conversation_reviews_thread_index",
+    "run_checkpoints",
+    "run_checkpoints_fk_checkpoint_ref",
+    "storage_health_samples",
+    "thread_search_projection",
+    "thread_search_projection_fk_message_id",
+    "thread_search_token_index",
+    "thread_title_search_projection",
+    "thread_title_search_token_index"
+  ],
+  "removes": [
+    "????-??-??T??:??:??.???Z",
+    "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]",
+    "completed",
+    "confirmed",
+    "created",
+    "failed",
+    "gave_up",
+    "normal",
+    "private",
+    "public",
+    "restricted",
+    "running",
+    "sensitive",
+    "superseded",
+    "warning",
+    "write_restricted"
+  ],
+  "retires": [
+    "memory_conversation_review_changes",
+    "memory_conversation_reviews",
+    "run_checkpoints",
+    "storage_health_samples",
+    "thread_search_projection",
+    "thread_title_search_projection"
+  ]
+}

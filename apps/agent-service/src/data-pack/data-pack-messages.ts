@@ -4,6 +4,7 @@ import type { DataPackPorts, DataPackProgress, DataPackSummary } from "./build-d
 export interface DataPackCalls {
   readonly unprotect: DataPackPorts["protector"]["unprotect"];
   readonly readPayload: DataPackPorts["readPayload"];
+  readonly openSkill: DataPackPorts["openSkill"];
   readonly documentText: DataPackPorts["documentText"];
   readonly copyFromComputer: DataPackPorts["copyFromComputer"];
 }

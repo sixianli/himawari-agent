@@ -1,0 +1,37 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "语音通话：每句话该直接答、去办、不出声还是挂断，分得清；没做的事不说做了；第一句话来得快",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    { "file": "test/fixtures/call-round-eval/dataset.json", "list": "cases", "id": "id" },
+    { "file": "test/fixtures/call-round-eval/claims.json", "list": "cases", "id": "id" }
+  ],
+  "watch": [
+    "packages/runtime-pi/src/call-rules.ts",
+    "packages/application/src/services/run-ending-judgment.ts",
+    "packages/application/src/services/run-ending-review.ts",
+    "packages/application/src/services/run-execution-input-service.ts",
+    "scripts/evals/main-thread-system.ts",
+    "scripts/evals/call-tools.ts",
+    "scripts/evals/judge-under-test.ts",
+    "scripts/evals/call-round-live.eval.ts"
+  ],
+  "prompts": [
+    "chat.identity",
+    "chat.call-rules",
+    "tools.reply-skip",
+    "tools.end-call",
+    "run-ending.claim-question",
+    "run-ending.do-what-was-said"
+  ],
+  "judges": ["scripts/evals/call-round-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/call-round-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.2
+  }
+}

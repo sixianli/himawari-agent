@@ -1,9 +1,9 @@
 #if os(iOS)
+import Foundation
 import HimawariChat
 import HimawariCore
 import HimawariListen
 import HimawariListenUI
-import HimawariManage
 
 @MainActor
 final class VoiceCallHost {
@@ -19,30 +19,25 @@ final class VoiceCallHost {
         }
     }
 
-    init(api: DeviceAPI, chat: ChatStore, actions: DeviceActionsModel) {
+    init(api: DeviceAPI, chat: ChatStore) {
         let room = VoiceCallRoom()
         self.room = room
         let conversation = VoiceConversation(
             connect: { threadId, callId in try await api.voiceCall(threadId: threadId, callId: callId) },
-            usage: { try await api.voiceUsage() },
             gear: {
                 VoiceCallAudio(
                     likeness: room.listening?.ownerLikeness(),
                     makeRoom: { [weak room] in room?.listening?.stepAsideForCall() },
                     giveRoomBack: { [weak room] in await room?.listening?.comeBackAfterCall() }
                 )
-            }
+            },
+            sight: CallSight(server: api, camera: { SightCamera() }, takeFirstTime: Self.takeFirstTime)
         )
         conversation.say = { [weak chat] words, threadId in await chat?.send(words, in: threadId, spoken: true) }
         self.conversation = conversation
         card = VoiceCallLiveCard(
             call: conversation,
-            status: { [weak chat, weak actions] in
-                conversation.status(
-                    working: conversation.threadId.flatMap { chat?.isAnswering(in: $0) } ?? false,
-                    ownerAwaited: (actions?.waitingCount ?? 0) > 0
-                )
-            },
+            status: { conversation.status },
             surface: VoiceCallLockScreen()
         )
         VoiceCallCommandCenter.shared.handler = { [weak conversation] command in
@@ -53,6 +48,14 @@ final class VoiceCallHost {
             case .end: conversation.hangUp()
             }
         }
+    }
+
+    private static let shownBefore = "sight.shownBefore"
+
+    private static func takeFirstTime() -> Bool {
+        guard !UserDefaults.standard.bool(forKey: shownBefore) else { return false }
+        UserDefaults.standard.set(true, forKey: shownBefore)
+        return true
     }
 
     func close() {

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   joinedWords,
   OWNER_TELL_TOOL_NAME,
-  RETAINED_RESULT_CHARACTERS,
   RESULTS_NOT_TOLD,
+  RETAINED_RESULT_CHARACTERS,
   RunAccount,
   RunAccountReader,
   saidInMessage,
@@ -313,30 +313,38 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
   });
 });
 
-describe("[ADR-0390] the words said before the first step", () => {
+describe("[ADR-0390] the words said before a step", () => {
   const looking = reply(1, [text("我先查一下日程"), call("a")]);
-  const answer = reply(2, [text("下午三点有牙医")], "stop");
+  const lookingOn = reply(2, [text("再看下路况"), call("b")]);
+  const answer = reply(3, [text("下午三点有牙医")], "stop");
+  const withdrawAll = (account: RunAccount) => {
+    for (const words of account.saidBeforeSteps) account.withdraw(words);
+  };
 
-  it("are the opening, and once withdrawn leave the answer standing alone", () => {
-    const account = accountOf(looking, result("a"), answer);
-    expect(account.opening).toEqual({ timestamp: 1, text: "我先查一下日程" });
-    expect(joinedWords(account.answered)).toBe("我先查一下日程\n\n下午三点有牙医");
-    account.withdrawOpening();
+  it("are kept apart from the answer, and once withdrawn leave it standing alone", () => {
+    const account = accountOf(looking, result("a"), lookingOn, result("b"), answer);
+    expect(account.saidBeforeSteps).toEqual([
+      { timestamp: 1, text: "我先查一下日程" },
+      { timestamp: 2, text: "再看下路况" },
+    ]);
+    const [first] = account.saidBeforeSteps;
+    if (first) account.withdraw(first);
+    expect(joinedWords(account.answered)).toBe("再看下路况\n\n下午三点有牙医");
+    withdrawAll(account);
     expect(joinedWords(account.answered)).toBe("下午三点有牙医");
     expect(joinedWords(account.said)).toBe("下午三点有牙医");
-    expect(joinedWords(account.reported)).toBe("我先查一下日程\n\n下午三点有牙医");
+    expect(joinedWords(account.reported)).toBe("我先查一下日程\n\n再看下路况\n\n下午三点有牙医");
   });
 
   it("[reverse] are never withdrawn when nothing else was said", () => {
     const account = accountOf(looking, result("a"));
-    account.withdrawOpening();
+    withdrawAll(account);
     expect(joinedWords(account.answered)).toBe("我先查一下日程");
   });
 
-  it("[reverse] are no opening when a step came first, when told on purpose, or when no step follows", () => {
-    expect(accountOf(reply(1, [call("z")]), result("z"), looking).opening).toBeUndefined();
-    expect(accountOf(reply(1, [tell("t", "没货"), call("a")])).opening).toBeUndefined();
-    expect(accountOf(reply(1, [text("好"), call("a", "tool_search")])).opening).toBeUndefined();
-    expect(accountOf(answer).opening).toBeUndefined();
+  it("[reverse] do not count when told on purpose, or when no step follows", () => {
+    expect(accountOf(reply(1, [tell("t", "没货"), call("a")])).saidBeforeSteps).toEqual([]);
+    expect(accountOf(reply(1, [text("好"), call("a", "tool_search")])).saidBeforeSteps).toEqual([]);
+    expect(accountOf(answer).saidBeforeSteps).toEqual([]);
   });
 });

@@ -1,0 +1,277 @@
+import { readFileSync } from "node:fs";
+import {
+  CHAT_CALL_SIGHT_RULES,
+  CHAT_LIVE_PICTURE,
+  TOOL_RESULT_VIEW_CLOSED,
+  TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
+  TOOL_RESULT_VIEW_NOT_SHOWN,
+  TOOL_RESULT_VIEW_SHOWN,
+} from "@himawari-agent/prompt-catalog";
+import { afterEach, describe, expect, it } from "vitest";
+import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
+import { createScriptedModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import { answeredCall } from "../fixtures/answered-call.ts";
+import { answerWhileShown, callThatShows } from "../fixtures/shown-call.ts";
+import { closeVoiceCallServers, until } from "../fixtures/voice-call-server.ts";
+
+afterEach(closeVoiceCallServers);
+
+type Block = { readonly type: string; readonly text?: string; readonly data?: string };
+type Sent = { readonly role: string; readonly content: string | readonly Block[] };
+
+const look = (id: string) => ({ name: "view_look", id, arguments: {} });
+const photo = (name: string) =>
+  readFileSync(new URL(`../fixtures/live-view-eval/photos/${name}.jpg`, import.meta.url));
+const OLDER = photo("command-06");
+const NEWEST = photo("command-01");
+const LATER = photo("command-05");
+const base64 = (picture: Buffer) => picture.toString("base64");
+
+const conversationOf = (request: unknown) => (request as { messages: readonly Sent[] }).messages;
+const blocksOf = ({ content }: Sent): readonly Block[] =>
+  typeof content === "string" ? [{ type: "text", text: content }] : content;
+const picturesIn = (request: unknown) =>
+  conversationOf(request).flatMap((message) =>
+    blocksOf(message).flatMap(({ type, data }) => (type === "image" ? [data] : [])),
+  );
+const withoutPictures = (messages: readonly Sent[]) =>
+  messages.map((message) => ({
+    role: message.role,
+    content: blocksOf(message).filter(({ type }) => type !== "image"),
+  }));
+
+describe("the main conversation sees what the owner shows it during a call", () => {
+  it("[ADR-0401-D5] [ADR-0401-D12] [ADR-0401-D13] his words carry the newest picture, last in the message and after the rules, and nothing of it is written down or sent again", async () => {
+    const { call, shows, answers, written, marked } = await callThatShows([
+      { text: "先拧左边红色的那个。" },
+      { text: "不客气。" },
+    ]);
+    await shows(OLDER, 1_000);
+    await shows(NEWEST, 2_000);
+    call.phone.says("先拧哪个");
+    const first = await answers("先拧左边");
+
+    expect(picturesIn(first)).toEqual([base64(NEWEST)]);
+    const said = blocksOf(conversationOf(first).at(-1) as Sent);
+    expect(said.map(({ type }) => type)).toEqual(["text", "image"]);
+    const words = said[0]?.text ?? "";
+    expect(words.endsWith(CHAT_LIVE_PICTURE.text)).toBe(true);
+    expect(words.indexOf(CHAT_CALL_SIGHT_RULES.text)).toBeGreaterThan(-1);
+    expect(words.indexOf(CHAT_CALL_SIGHT_RULES.text)).toBeLessThan(words.indexOf("先拧哪个"));
+    expect(CHAT_CALL_SIGHT_RULES.text).toContain("和眼前的东西无关时，照常答，一个字都不提画面");
+    expect(CHAT_CALL_SIGHT_RULES.text).toContain("第一句就直说看不清或没拍到");
+    expect(marked).toEqual(["view_look"]);
+
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("谢谢");
+    const second = await answers("不客气");
+    await call.hangUp();
+
+    expect(picturesIn(second)).toEqual([]);
+    const before = conversationOf(first);
+    expect(withoutPictures(conversationOf(second).slice(0, before.length))).toEqual(
+      withoutPictures(before),
+    );
+    expect(marked).toEqual(["view_look"]);
+    expect(written()).toContain("先拧左边红色的那个");
+    for (const picture of [OLDER, NEWEST])
+      expect(written()).not.toContain(base64(picture).slice(0, 60));
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D5] what it asks quietly at a pause carries the same picture, so the real round takes that answer, and the rules are not sent twice", async () => {
+    const { call, shows, answers } = await callThatShows([
+      { text: "是牛奶。" },
+      { text: "明天到期。" },
+    ]);
+    await shows(NEWEST, 1_000);
+    call.phone.says("这是什么");
+    await answers("是牛奶");
+    await until("the first answer to be over", () => call.phone.states().at(-1) === "listening");
+    await shows(LATER, 3_000);
+    call.phone.says("什么时候到期");
+    const second = await answers("明天到期");
+    await call.hangUp();
+
+    expect(call.ahead).toMatchObject([{ outcome: "adopted" }]);
+    expect(call.requests).toHaveLength(2);
+    expect(picturesIn(second)).toEqual([base64(LATER)]);
+    expect(JSON.stringify(conversationOf(second)).split("<call-sight>")).toHaveLength(2);
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D5] [ADR-0401-D12] looking again brings a new picture instead of words about it, and that one is not written down either", async () => {
+    const { call, shows, answers, written } = await callThatShows([
+      { text: "我再看一眼。", tools: [look("again")] },
+      { text: "现在拧对了。" },
+      { text: "好。" },
+    ]);
+    await shows(NEWEST, 1_000);
+    call.phone.says("你看着我拧");
+    await call.phone.hears("saying", ({ text }) => text.includes("再看一眼"));
+    const looked = await answers("现在拧对了");
+    expect(picturesIn(looked)).toEqual([base64(NEWEST), base64(NEWEST)]);
+    expect(JSON.stringify(looked)).toContain(TOOL_RESULT_VIEW_SHOWN.text);
+
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("行");
+    const next = await answers("好。");
+    await call.hangUp();
+    expect(picturesIn(next)).toEqual([]);
+    expect(JSON.stringify(next)).toContain(TOOL_RESULT_VIEW_SHOWN.text);
+    expect(written()).not.toContain(base64(NEWEST).slice(0, 60));
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D3] REVERSE: once the camera is closed his words carry no picture, and looking says it cannot see", async () => {
+    const { call, shows, answers, marked } = await callThatShows([
+      { tools: [look("closed")] },
+      { text: "我现在看不见。" },
+    ]);
+    await shows(NEWEST, 1_000);
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("这是什么");
+    const answered = await answers("看不见");
+    await call.hangUp();
+
+    expect(call.requests.flatMap(picturesIn)).toEqual([]);
+    expect(JSON.stringify(answered)).toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    expect(JSON.stringify(answered)).not.toContain("<call-sight>");
+    expect(marked).toEqual([]);
+  }, 60_000);
+
+  it("REVERSE: a round that was not spoken in this call sees nothing, even while a picture is shown", async () => {
+    const { call, viewLook, shows } = await callThatShows([{ text: "晴。" }]);
+    await shows(NEWEST, 1_000);
+    const elsewhere = "run:elsewhere" as never;
+    expect(await viewLook.look({ runId: elsewhere })).toEqual({
+      value: { shown: false, note: TOOL_RESULT_VIEW_NOT_SHOWN.text },
+    });
+    expect(await call.liveCalls.pictureSaidWith(elsewhere)).toBeUndefined();
+    await call.hangUp();
+  }, 60_000);
+
+  it("[ADR-0401-D3] told to stop looking, it closes the view on the phone and keeps the call, REVERSE: a picture still on its way is not seen", async () => {
+    const { call, viewLook, shows, answers } = await callThatShows([
+      { tools: [{ name: "view_close", id: "close", arguments: {} }] },
+      { text: "好，不看了。" },
+      { text: "我现在看不见。" },
+    ]);
+    await shows(OLDER, 1_000);
+    call.phone.says("别看了");
+    await call.phone.hears("view", ({ state }) => state === "close");
+    await shows(NEWEST, 2_000);
+    expect(JSON.stringify(await answers("不看了"))).toContain(TOOL_RESULT_VIEW_CLOSED.text);
+    call.phone.says("这是什么");
+    expect(picturesIn(await answers("看不见"))).toEqual([]);
+
+    expect((await viewLook.close({ runId: "run:elsewhere" as never })).value.note).toBe(
+      TOOL_RESULT_VIEW_NOT_SHOWN.text,
+    );
+    expect(call.phone.told.filter(({ type }) => type === "view")).toHaveLength(1);
+    await call.hangUp();
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D5] words said while it is still busy bring their own newest picture into the round", async () => {
+    const { call, shows, answers, written } = await callThatShows(
+      [
+        {
+          text: "我去查一下。",
+          tools: [{ name: "weather", id: "slow", arguments: { city: "东京" } }],
+        },
+        { text: "这个是退烧药。" },
+      ],
+      {
+        seesAgain: async () => {
+          await shows(LATER, 5_000);
+          call.phone.says("顺便看看这个是什么");
+          await new Promise((resolve) => setTimeout(resolve, 2_500));
+          return { modelContent: "晴" };
+        },
+      },
+    );
+    call.phone.says("东京天气怎么样");
+    const answered = await answers("退烧药");
+    await call.hangUp();
+
+    expect(picturesIn(answered)).toEqual([base64(LATER)]);
+    expect(JSON.stringify(answered)).toContain("<call-sight>");
+    expect(written()).not.toContain(base64(LATER).slice(0, 60));
+  }, 60_000);
+
+  it("[ADR-0401-D15] REVERSE: a model that takes no pictures gets no button on the phone; changed to one mid-call, it gets no picture and says why", async () => {
+    const blind = await answeredCall([{ text: "晴。" }], {
+      sees: true,
+      modelTakesPictures: false,
+    });
+    expect(blind.phone.told[0]).not.toHaveProperty("sees");
+    await blind.hangUp();
+
+    const replies = [{ tools: [look("blind")] }, { text: "换了模型，我看不见了。" }];
+    const { call, shows, answers } = await callThatShows(replies, {
+      acceptsImages: false,
+      model: await createScriptedModelFixture(replies, undefined, { input: ["text"] }),
+    });
+    await shows(NEWEST, 1_000);
+    call.phone.says("这是什么");
+    const answered = await answers("看不见了");
+    await call.hangUp();
+    expect(call.requests.flatMap(picturesIn)).toEqual([]);
+    expect(JSON.stringify(answered)).not.toContain(CHAT_LIVE_PICTURE.text);
+    expect(JSON.stringify(answered)).toContain(TOOL_RESULT_VIEW_MODEL_CANNOT_SEE.text);
+  }, 60_000);
+
+  it("[ADR-0401-D10] asks for written passwords to be put away the first time the view is opened, REVERSE: not on a call that cannot see", async () => {
+    const said = ({ told }: Pick<Awaited<ReturnType<typeof answeredCall>>["phone"], "told">) =>
+      told.flatMap((message) => (message.type === "saying" ? [message.text] : []));
+    const { call } = await callThatShows([]);
+    expect(call.phone.told[0]).toMatchObject({ type: "state", sees: true });
+    call.phone.tell({ type: "view", state: "first_time" });
+    await call.phone.hears("said");
+    expect(said(call.phone)).toEqual([CALL_WORDS.firstLook]);
+    await call.hangUp();
+
+    const blind = await answeredCall([{ text: "晴。" }]);
+    expect(blind.phone.told[0]).not.toHaveProperty("sees");
+    blind.phone.tell({ type: "view", state: "first_time" });
+    blind.phone.says("天气怎么样");
+    await blind.phone.hears("said");
+    expect(said(blind.phone)).toEqual(["晴。"]);
+    await blind.hangUp();
+  }, 60_000);
+
+  it("answers a question from the exam the way the phone hears it, and says what it wrote down for a job", async () => {
+    const replies = [
+      { text: "我记下。", tools: [look("again")] },
+      { tools: [{ name: "note_down", id: "note", arguments: { text: "牛奶 25.10.05" } }] },
+      { text: "记好了，十月五号到期。" },
+    ];
+    const answer = await answerWhileShown(
+      {
+        asked: "帮我记一下什么时候到期",
+        picture: NEWEST,
+        tools: [
+          {
+            name: "note_down",
+            capabilityRef: "test.note_down",
+            description: "记一条",
+            parameters: { type: "object", properties: { text: { type: "string" } } },
+          },
+        ],
+        elsewhere: "这里用不了",
+      },
+      {
+        replies,
+        model: await createScriptedModelFixture(replies, undefined, { input: ["text", "image"] }),
+      },
+    );
+    expect(answer).toMatchObject({
+      said: "我记下。记好了，十月五号到期。",
+      did: ['note_down {"text":"牛奶 25.10.05"}'],
+      looks: 1,
+      firstSaidMs: expect.any(Number),
+      failures: [],
+    });
+  }, 60_000);
+});

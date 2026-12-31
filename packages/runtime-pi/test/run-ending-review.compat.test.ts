@@ -10,7 +10,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
-import { fixedTimeZone, NOTHING_SAID } from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone, PASSED_OVER } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_TOOL_LOOP_STOPPED,
   CHAT_TOOL_PATH_CLOSED,
@@ -29,6 +29,11 @@ const GO_ON: RunEndingVerdict = { goOn: NOTE };
 const STOP: RunEndingVerdict = { goOn: null, showReply: false };
 const SHOW: RunEndingVerdict = { goOn: null, showReply: true };
 
+const ONE_PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const ANOTHER_PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
 const open = (id: string, site: string) => ({
   name: "open_site",
   id,
@@ -38,12 +43,18 @@ const open = (id: string, site: string) => ({
 class Projection implements RuntimeProjectionPort {
   readonly answers: string[] = [];
   readonly histories: (readonly { readonly role: string }[])[] = [];
+  livePicture: RuntimeProjection["prompt"]["livePicture"];
 
   async resolveProjection(): Promise<RuntimeProjection> {
     return {
       systemInstruction: "你是 Himawari。",
       history: [],
-      prompt: { id: "prompt", content: "帮我查今天的演出", occurredAt: NOW },
+      prompt: {
+        id: "prompt",
+        content: "帮我查今天的演出",
+        occurredAt: NOW,
+        ...(this.livePicture ? { livePicture: this.livePicture } : {}),
+      },
       contextBlocks: [],
     };
   }
@@ -174,7 +185,9 @@ async function running(
   verdicts: readonly (RunEndingVerdict | (() => RunEndingVerdict))[],
   answering = false,
 ) {
-  const model = await createScriptedModelFixture(replies);
+  const model = await createScriptedModelFixture(replies, undefined, {
+    input: ["text", "image"],
+  });
   const projection = new Projection();
   const tools = new Tools();
   tools.answering = answering;
@@ -233,7 +246,7 @@ async function running(
     return events;
   };
   const stop = () => void current?.cancel(request.runId, "run_cancelled");
-  return { model, projection, tools, reviews, shown, run, stop };
+  return { model, projection, tools, reviews, shown, saved, run, stop };
 }
 
 const saidEvents = (events: readonly RuntimeEvent[]) =>
@@ -335,7 +348,7 @@ it("[I-261229-zavg] 一句话都没说就跳过：存下的是程序自己的记
   round.tools.maySkip = true;
   const events = await round.run();
   expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
-  expect(round.projection.answers).toEqual([NOTHING_SAID]);
+  expect(round.projection.answers).toEqual([PASSED_OVER]);
 });
 
 it("[I-261229-zavg] 反向：用户问的还没答，reply_skip 不管用，要接着把回答写出来", async () => {
@@ -487,6 +500,39 @@ it("[ADR-0400] does not review a run that waits for the owner, and reviews it af
     "登上去了，没找到账单。\n\n换到邮箱找。\n\n账单是 3000 日元。",
   ]);
   expect(round.reviews.map(({ stepsAtNote }) => stepsAtNote)).toEqual([null, 1]);
+});
+
+it("[ADR-0401-D11] a round that waits for the owner is stored without the pictures that went with the words", async () => {
+  const picture = (data: string) => ({ mimeType: "image/png", data });
+  const [shownFirst, shownLater] = [ONE_PIXEL, ANOTHER_PIXEL];
+  const round = await running(
+    [
+      {
+        tools: [open("first", "bank")],
+        before: () =>
+          round.tools.listener?.({
+            ref: "message-2",
+            modelContent: "还有这张",
+            livePicture: picture(shownLater),
+          }),
+      },
+      { text: "登上去了。" },
+    ],
+    [STOP],
+  );
+  round.projection.livePicture = picture(shownFirst);
+  round.tools.approvalFor = "bank";
+  const waiting = (await round.run()).at(-1);
+  if (waiting?.type !== "runtime.suspended") throw new Error("Expected a wait for the owner");
+  expect(JSON.stringify(round.model.observed[0])).toContain(shownFirst);
+  const stored = JSON.stringify([...round.saved.values(), ...round.projection.histories]);
+  expect(stored).toContain("帮我查今天的演出");
+  expect(stored).toContain("还有这张");
+  expect(stored).not.toContain(shownFirst);
+  expect(stored).not.toContain(shownLater);
+  const events = await round.run({ continuationRef: waiting.continuationRef });
+  expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
+  expect(JSON.stringify(round.projection.histories)).not.toContain(shownFirst);
 });
 
 it("[ADR-0400] follows the owner's new words instead of the reminder to go on", async () => {

@@ -54,6 +54,20 @@ final class ShareToHimawariTests: XCTestCase {
         XCTAssertTrue(send.isHittable, "the keyboard covers the send button while typing")
     }
 
+    func testAnExportedChatShowsItsNameAndSizeAndCanBeSentWithoutWords() {
+        let app = DemoApp.launch("19-senses-6j-share-exported-chat")
+        let card = app.descendants(matching: .any)["handover.card"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the share sheet does not show the file")
+        XCTAssertTrue(card.label.contains("[LINE] 和小林的聊天.txt"), "the sheet does not name the file: \(card.label)")
+        XCTAssertTrue(card.label.contains("471"), "the sheet does not say how big the file is: \(card.label)")
+        XCTAssertFalse(app.images["handover.picture"].exists, "a text file is shown as a picture")
+        XCTAssertTrue(app.buttons["handover.send"].firstMatch.isEnabled, "the file can't be sent without writing something")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "share-exported-chat"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent() {
         let app = DemoApp.launch("19-senses-6b-share-too-many")
         let line = app.staticTexts["handover.line"].firstMatch

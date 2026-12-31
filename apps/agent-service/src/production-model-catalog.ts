@@ -1,13 +1,13 @@
 import type { ProductConfiguration } from "@himawari-agent/application";
-import type { MagpieModelExpansion } from "./production-magpie-models.js";
+import type { ConnectedModelExpansion } from "./production-model-connections.js";
 
 export interface ProductionModelCatalogOptions {
-  readonly initial: MagpieModelExpansion;
-  readonly apply: (next: MagpieModelExpansion) => Promise<void>;
+  readonly initial: ConnectedModelExpansion;
+  readonly apply: (next: ConnectedModelExpansion) => Promise<void>;
   readonly onFailure: (error: unknown) => void;
 }
 
-const fingerprint = (expansion: MagpieModelExpansion): string =>
+const fingerprint = (expansion: ConnectedModelExpansion): string =>
   JSON.stringify([
     expansion.configuration.modelDescriptors,
     [...expansion.prices],
@@ -18,7 +18,7 @@ const fingerprint = (expansion: MagpieModelExpansion): string =>
 export class ProductionModelCatalog {
   readonly configuration: ProductConfiguration;
   readonly #options: ProductionModelCatalogOptions;
-  #current: MagpieModelExpansion;
+  #current: ConnectedModelExpansion;
   #refresh: Promise<void> | undefined;
 
   constructor(options: ProductionModelCatalogOptions) {
@@ -32,7 +32,7 @@ export class ProductionModelCatalog {
     this.configuration = Object.freeze(live);
   }
 
-  get current(): MagpieModelExpansion {
+  get current(): ConnectedModelExpansion {
     return this.#current;
   }
 

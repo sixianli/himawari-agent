@@ -130,7 +130,7 @@ public struct JSONRow: Sendable, Equatable, Identifiable {
 
     private static func moment(_ text: String) -> Date? {
         guard text.contains("T"), text.first?.isNumber == true else { return nil }
-        return (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))
+        return Timestamp.parse(text)
     }
 
     private static func plain(_ node: JSONNode) -> String? {

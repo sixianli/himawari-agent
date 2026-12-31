@@ -38,6 +38,25 @@ export interface PairedDevice extends PairedDeviceScope {
   readonly lastSeenAt: string | null;
 }
 
+export const DEVICE_MESSAGES_STATES = ["on", "off", "not_allowed"] as const;
+export type DeviceMessagesState = (typeof DEVICE_MESSAGES_STATES)[number];
+
+export interface DeviceFolder {
+  readonly name: string;
+  readonly canChange: boolean;
+}
+
+export interface DeviceSources {
+  readonly messages: DeviceMessagesState;
+  readonly folders: readonly DeviceFolder[];
+}
+
+export interface SharingDevice {
+  readonly deviceId: string;
+  readonly name: string;
+  readonly sources: DeviceSources;
+}
+
 export interface OwnerPasskey extends PairedDeviceScope {
   readonly credentialId: string;
   readonly publicKey: string;
@@ -148,6 +167,10 @@ export interface PairedDeviceStorePort {
       readonly now: string;
     },
   ): Promise<PairedDevice>;
+  recordSources(
+    input: PairedDeviceScope & { readonly deviceId: string; readonly sources: DeviceSources },
+  ): Promise<void>;
+  listSources(input: PairedDeviceScope): Promise<readonly SharingDevice[]>;
   readRequester(deviceId: string): Promise<PairedDeviceRequester | undefined>;
   listNonces(deviceId: string): Promise<readonly DeviceRequestNonce[]>;
   recordRequests(devices: readonly DeviceRequestRecord[]): Promise<void>;

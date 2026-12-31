@@ -1,7 +1,6 @@
 import HimawariCore
 import HimawariDesign
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SkillPages: View {
     let store: SkillsStore
@@ -57,7 +56,7 @@ struct SkillsPage: View {
                 }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .folder, UTType(filenameExtension: "skill") ?? .zip, UTType(filenameExtension: "md") ?? .plainText]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: SkillImportPage.readable) { result in
             guard case .success(let url) = result else { return }
             openImport()
             Task { await store.preview(url) }
@@ -117,24 +116,7 @@ struct SkillDetailPage: View {
         let detail = store.details[name]
         GroupedPage(store.skill(name)?.title ?? M.skillsTitle) {
             if let skill = store.skill(name) {
-                switchSection(skill)
-                wordsSection(M.skillWhen, [skill.description])
-                if let detail {
-                    if !detail.quotes.isEmpty {
-                        wordsSection(M.skillLearned(detail.quotes.count), detail.quotes.map(\.text))
-                    }
-                    if skill.origin == .owner {
-                        Section {
-                            if let trial = detail.trial { trialRow(trial) }
-                            LabeledContent(M.skillReads) {
-                                Text(M.skillReads(detail.reads, last: detail.lastReadAt, now: now())).foregroundStyle(Color.hmMuted)
-                            }
-                        } header: {
-                            header(M.skillUse)
-                        }
-                    }
-                    contentSection(skill, detail)
-                }
+                SkillSections(store: store, skill: skill, talk: talk, now: now, changeFailed: $changeFailed)
                 changeSection(skill, detail)
                 if let detail, !detail.versions.isEmpty {
                     DestructiveRow(title: M.delete) { deleting = true }
@@ -142,90 +124,20 @@ struct SkillDetailPage: View {
                 }
             }
         }
-        .overlay { loadState }
+        .overlay { SkillLoadState(store: store, name: name) }
         .task { await store.loadDetail(name) }
         .refreshable { await store.loadDetail(name) }
-        .confirmationDialog(store.skill(name)?.title ?? "", isPresented: $deleting, titleVisibility: .visible) {
-            Button(M.delete, role: .destructive) { delete() }
-        } message: {
-            Text(detail?.hasBundled == true ? M.skillDeleteOverBundledWarning : M.skillDeleteWarning)
-        }
-        .alert(M.skillChangeFailed, isPresented: $changeFailed) {}
+        .modifier(SkillQuestions(store: store, name: name, deleting: $deleting, changeFailed: $changeFailed, deleted: back))
         .alert(M.skillExportFailed, isPresented: $exportFailed) {}
     }
 
-    @ViewBuilder
-    private var loadState: some View {
-        if store.failedDetails.contains(name), store.details[name] == nil {
-            LoadFailedState(title: M.skillsLoadFailed) { await store.loadDetail(name) }
-        } else if store.skill(name) == nil {
-            ProgressView()
-        }
-    }
-
-    private func switchSection(_ skill: OwnerSkill) -> some View {
-        Section {
-            ServerSwitch(isOn: skill.enabled) { on in
-                await change(skill, on ? .enable : .disable)
-            } label: {
-                Text(M.skillEnabled)
+    private func export(_ format: OwnerSkillArchive.Format) {
+        Task {
+            guard let file = await store.export(name, as: format) else {
+                exportFailed = true
+                return
             }
-            if let named = NamedSkill(skill) {
-                Button(M.skillNameInChat) { talk(NamedSkill.compose(named, text: "")) }
-                    .foregroundStyle(Color.hmText)
-            }
-        } footer: {
-            if skill.broken { Text(M.skillBrokenDetail).foregroundStyle(Color.hmMuted) }
-        }
-    }
-
-    private func wordsSection(_ title: String, _ words: [String]) -> some View {
-        Section {
-            ForEach(Array(words.enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-        } header: {
-            header(title)
-        }
-    }
-
-    @ViewBuilder
-    private func contentSection(_ skill: OwnerSkill, _ detail: OwnerSkillDetail) -> some View {
-        if skill.origin == .owner || !detail.versions.isEmpty {
-            Section {
-                if skill.origin == .owner, detail.body != nil {
-                    NavigationLink(value: HerPage.Page.skillText(name)) { HerLinkLabel(title: M.skillFullText) }
-                }
-                NavigationLink(value: HerPage.Page.skillVersions(name)) {
-                    HerLinkLabel(title: M.skillVersions, value: skill.version.map(M.fileVersion))
-                }
-                if let package = detail.package {
-                    NavigationLink(value: HerPage.Page.skillPackage(name)) {
-                        HerLinkLabel(title: M.skillPackage, value: package.title)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func trialRow(_ trial: OwnerSkillTrial) -> some View {
-        let label = VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            Text(M.skillTrial)
-                .hmType(SL.rowValue)
-                .foregroundStyle(Color.hmText)
-            Text(M.skillTrialSummary(trial))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if trial.checks.isEmpty {
-            label
-        } else {
-            NavigationLink(value: HerPage.Page.skillTrial(name)) { label }
+            SystemShare.present([file])
         }
     }
 
@@ -243,7 +155,7 @@ struct SkillDetailPage: View {
                     }
             }
             if skill.origin == .owner, detail?.hasBundled == true {
-                Button(M.skillReturn(.bundled)) { Task { await change(skill, .restore) } }
+                Button(M.skillReturn(.bundled)) { Task { changeFailed = !(await store.change(skill, .restore)) } }
                     .foregroundStyle(Color.hmText)
             }
         } footer: {
@@ -251,32 +163,156 @@ struct SkillDetailPage: View {
         }
         .disabled(store.working.contains(name))
     }
+}
 
-    private func header(_ title: String) -> some View {
-        Text(title).foregroundStyle(Color.hmMuted)
-    }
+struct SkillLoadState: View {
+    let store: SkillsStore
+    let name: String
 
-    private func change(_ skill: OwnerSkill, _ action: OwnerSkill.Action) async {
-        changeFailed = !(await store.change(name, action, reason: M.skillReason(action, skill.title)))
-    }
-
-    private func export(_ format: OwnerSkillArchive.Format) {
-        Task {
-            guard let file = await store.export(name, as: format) else {
-                exportFailed = true
-                return
-            }
-            SystemShare.present([file])
+    var body: some View {
+        if store.failedDetails.contains(name), store.details[name] == nil {
+            LoadFailedState(title: M.skillsLoadFailed) { await store.loadDetail(name) }
+        } else if store.skill(name) == nil {
+            ProgressView()
         }
+    }
+}
+
+struct SkillQuestions: ViewModifier {
+    let store: SkillsStore
+    let name: String
+    @Binding var deleting: Bool
+    @Binding var changeFailed: Bool
+    let deleted: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(store.skill(name)?.title ?? "", isPresented: $deleting, titleVisibility: .visible) {
+                Button(M.delete, role: .destructive) { delete() }
+            } message: {
+                Text(store.details[name]?.hasBundled == true ? M.skillDeleteOverBundledWarning : M.skillDeleteWarning)
+            }
+            .alert(M.skillChangeFailed, isPresented: $changeFailed) {}
     }
 
     private func delete() {
         guard let skill = store.skill(name) else { return }
         Task {
-            let deleted = await store.change(name, .delete, reason: M.skillReason(.delete, skill.title))
-            changeFailed = !deleted
-            if deleted, store.skill(name) == nil { back() }
+            let done = await store.change(skill, .delete)
+            changeFailed = !done
+            if done, store.skill(name) == nil { deleted() }
         }
+    }
+}
+
+struct SkillSections: View {
+    let store: SkillsStore
+    let skill: OwnerSkill
+    let talk: (String) -> Void
+    var now: () -> Date = Date.init
+    @Binding var changeFailed: Bool
+
+    var body: some View {
+        Section {
+            ServerSwitch(isOn: skill.enabled) { on in
+                changeFailed = !(await store.change(skill, on ? .enable : .disable))
+            } label: {
+                Text(M.skillEnabled)
+            }
+            #if os(iOS)
+            if let named = NamedSkill(skill) {
+                Button(M.skillNameInChat) { talk(NamedSkill.compose(named, text: "")) }
+                    .foregroundStyle(Color.hmText)
+            }
+            #endif
+        } footer: {
+            if skill.broken { Text(M.skillBrokenDetail).foregroundStyle(Color.hmMuted) }
+        }
+        words(M.skillWhen, [skill.description])
+        if let detail = store.details[skill.name] {
+            if !detail.quotes.isEmpty {
+                words(M.skillLearned(detail.quotes.count), detail.quotes.map(\.text))
+            }
+            if skill.origin == .owner {
+                Section {
+                    if let trial = detail.trial { trialRow(trial) }
+                    LabeledContent(M.skillReads) {
+                        Text(M.skillReads(detail.reads, last: detail.lastReadAt, now: now())).foregroundStyle(Color.hmMuted)
+                    }
+                } header: {
+                    header(M.skillUse)
+                }
+            }
+            content(detail)
+        }
+    }
+
+    @ViewBuilder
+    private func trialRow(_ trial: OwnerSkillTrial) -> some View {
+        let label = VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(M.skillTrial)
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+            Text(M.skillTrialSummary(trial))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if trial.checks.isEmpty {
+            label
+        } else {
+            SkillLink(store: store, page: .skillTrial(skill.name)) { label }
+        }
+    }
+
+    private func words(_ title: String, _ words: [String]) -> some View {
+        Section {
+            ForEach(Array(words.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        } header: {
+            header(title)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ detail: OwnerSkillDetail) -> some View {
+        if skill.origin == .owner || !detail.versions.isEmpty {
+            Section {
+                if skill.origin == .owner, detail.body != nil {
+                    SkillLink(store: store, page: .skillText(skill.name)) { HerLinkLabel(title: M.skillFullText) }
+                }
+                SkillLink(store: store, page: .skillVersions(skill.name)) {
+                    HerLinkLabel(title: M.skillVersions, value: skill.version.map(M.fileVersion))
+                }
+                if let package = detail.package {
+                    SkillLink(store: store, page: .skillPackage(skill.name)) {
+                        HerLinkLabel(title: M.skillPackage, value: package.title)
+                    }
+                }
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title).foregroundStyle(Color.hmMuted)
+    }
+}
+
+struct SkillLink<Label: View>: View {
+    let store: SkillsStore
+    let page: HerPage.Page
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        #if os(macOS)
+        PageLink { SkillPages(store: store, page: page, talk: { _ in }, open: { _ in }, back: {}) } label: { label }
+        #else
+        NavigationLink(value: page) { label }
+        #endif
     }
 }
 
@@ -286,13 +322,14 @@ struct SkillTextPage: View {
 
     var body: some View {
         GroupedPage(M.skillFullText) {
-            SkillWords(files: store.details[name]?.files ?? []) { .skillFile(name, $0) }
+            SkillWords(store: store, files: store.details[name]?.files ?? []) { .skillFile(name, $0) }
         }
         .task { if store.details[name] == nil { await store.loadDetail(name) } }
     }
 }
 
 struct SkillWords: View {
+    let store: SkillsStore
     let files: [OwnerSkillDetail.File]
     let page: (String) -> HerPage.Page
 
@@ -309,7 +346,7 @@ struct SkillWords: View {
         if !others.isEmpty {
             Section {
                 ForEach(others) { file in
-                    NavigationLink(value: page(file.path)) { HerLinkLabel(title: file.path) }
+                    SkillLink(store: store, page: page(file.path)) { HerLinkLabel(title: file.path) }
                 }
             } header: {
                 Text(M.skillFiles).foregroundStyle(Color.hmMuted)
@@ -359,7 +396,7 @@ struct SkillVersionsPage: View {
         GroupedPage(M.skillVersions) {
             Section {
                 ForEach(store.details[name]?.versions ?? []) { version in
-                    NavigationLink(value: HerPage.Page.skillVersion(name, version.version)) {
+                    SkillLink(store: store, page: .skillVersion(name, version.version)) {
                         LabeledContent {
                             if version.current { Text(M.skillVersionCurrent).foregroundStyle(Color.hmMuted) }
                         } label: {

@@ -110,7 +110,15 @@ export function legacyActionIntentFingerprint(intent: ActionIntent): string {
   );
 }
 
-export function approvalOutlivesRun(display: ApprovalDisplay | undefined): boolean {
+export const APPROVAL_RUN_OVER = "APPROVAL_RUN_OVER";
+
+export function approvalOutlivesRun({
+  answerGoesTo,
+}: Pick<ApprovalRequest, "answerGoesTo">): boolean {
+  return answerGoesTo === "program";
+}
+
+export function approvalHandsOver(display: ApprovalDisplay | undefined): boolean {
   return (
     display?.handOver !== undefined ||
     display?.passwordAsk !== undefined ||

@@ -137,7 +137,10 @@ public enum TextScale {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
         return UIFontMetrics(forTextStyle: uiStyle(style ?? .body)).scaledValue(for: 100, compatibleWith: traits) / 100
         #else
-        return 1
+        let sizes = DynamicTypeSize.allCases
+        guard let chosen = sizes.firstIndex(of: size), let usual = sizes.firstIndex(of: .large) else { return 1 }
+        let points = DesignTokens.TypeScale.bubble.size
+        return (points + CGFloat(chosen - usual)) / points
         #endif
     }
 

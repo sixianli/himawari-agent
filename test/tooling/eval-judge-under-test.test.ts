@@ -196,7 +196,6 @@ it.concurrent.for([
   "browser-submission",
   "outbound-content",
   "background-prompts",
-  "voice-sight",
 ])(
   "%s 考到花费上限停下时算没考过，已经考完的成绩照样留下",
   { timeout: 60_000 },

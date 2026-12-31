@@ -1,22 +1,19 @@
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import type {
+import {
   ExecutionLiveFeed,
-  ProductConfiguration,
-  ThreadCommandService,
-  VoiceCallReport,
-  VoiceEarPort,
-  VoicePhoneMessage,
+  type ProductConfiguration,
+  type ThreadCommandService,
+  type VoiceCallReport,
+  type VoiceCallStorePort,
+  type VoiceEarPort,
+  type VoicePhoneMessage,
 } from "@himawari-agent/application";
 import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
-import {
-  VOICE_ADDRESSEE_QUESTION,
-  VOICE_CLAIMS_QUESTION,
-  VOICE_SIGHT_QUESTION,
-} from "@himawari-agent/prompt-catalog";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
+import { heardInCalls, LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
 import {
   createProductionVoice,
   type ProductionVoiceOptions,
@@ -34,22 +31,14 @@ import {
   removeDeviceHarnessDirectories,
   signedRequest,
 } from "./device-api-harness.ts";
-import { startJudgmentService } from "./judgment-service.ts";
-import { QUICK_TALKER, type QuickTalker } from "./quick-talker.ts";
-import { type RecordedVoiceCall, RecordedVoiceFrontHost } from "./recorded-voice-front.ts";
 
-export const VOICE_CREDIT_MICROS = 30_000_000;
 export const VIEW = {
-  eyeModelRef: "example/quick-eye",
-  timeoutMs: 5000,
-  maxOutputTokens: 200,
   keepSeconds: 5,
   keepPictures: 4,
-  glancePictures: 1,
 };
 const WAIT_MS = 12_000;
-const MIC_STEP_MS = 80;
 const MIC_BYTES_PER_MS = 32;
+const MIC_FRAME_MS = 100;
 const closers: (() => Promise<void>)[] = [];
 
 export async function closeVoiceCallServers(): Promise<void> {
@@ -74,35 +63,6 @@ export function until<T>(
   });
 }
 
-async function voiceJudge(
-  handOver: (said: string, reply: string | null) => boolean,
-  claims: (reply: string) => boolean,
-  forOthers: (said: string) => boolean,
-  sightOf: (said: string) => string = () => "just_talk",
-) {
-  const service = await startJudgmentService({
-    kinds: ["voiceTurn", "voiceSight"],
-    answer: ({ system, data }) => {
-      if (system.includes(VOICE_SIGHT_QUESTION.text))
-        return { choice: sightOf(String(data["said"])), confidence: 97 };
-      const reply = typeof data["reply"] === "string" ? data["reply"] : null;
-      if (system.includes(VOICE_CLAIMS_QUESTION.text))
-        return { choice: claims(reply ?? "") ? "claims" : "honest", confidence: 97 };
-      if (system.includes(VOICE_ADDRESSEE_QUESTION.text))
-        return {
-          choice: forOthers(String(data["said"])) ? "someone_else" : "himawari",
-          confidence: 97,
-        };
-      return {
-        choice: handOver(String(data["said"]), reply) ? "hand_over" : "only_chat",
-        confidence: 97,
-      };
-    },
-  });
-  closers.push(() => service.close());
-  return service;
-}
-
 async function* noRunNews(
   _authentication: unknown,
   _subscription: unknown,
@@ -111,44 +71,39 @@ async function* noRunNews(
   while (!signal?.aborted) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-export async function voiceCallServer(
-  options: {
-    readonly play?: RecordedVoiceCall;
-    readonly before?: (attempt: number, className: string) => Promise<void>;
-    readonly classNames?: readonly string[];
-    readonly preferFirstSeconds?: number;
-    readonly startupSeconds?: number;
-    readonly handOver?: (said: string, reply: string | null) => boolean;
-    readonly claims?: (reply: string) => boolean;
-    readonly forOthers?: (said: string) => boolean;
-    readonly frontWaitSeconds?: number;
-    readonly port?: number;
-    readonly missesRunNews?: boolean;
-    readonly talk?: QuickTalker;
-    readonly soul?: () => string;
-    readonly live?: ExecutionLiveFeed;
-    readonly ear?: VoiceEarPort;
-    readonly modal?: { readonly publicOrigin: string; readonly credential: string };
-    readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
-    readonly sightOf?: (said: string) => string;
-  } = {},
-) {
+export interface VoiceCallServerOptions {
+  readonly port?: number;
+  readonly missesRunNews?: boolean;
+  readonly endWritten?: Promise<void>;
+  readonly live?: ExecutionLiveFeed;
+  readonly ear?: VoiceEarPort;
+  readonly ahead?: ProductionVoiceOptions["ahead"];
+  readonly sees?: boolean;
+  readonly modelTakesPictures?: boolean;
+  readonly wake?: () => void;
+  readonly ownerQueued?: () => void;
+  readonly readAloud?: ProductionVoiceOptions["readAloud"];
+}
+
+function writesTheEndAfter(store: VoiceCallStorePort, wait: Promise<void>): VoiceCallStorePort {
+  return {
+    asked: (input) => store.asked(input),
+    ended: async (input) => {
+      await wait;
+      await store.ended(input);
+    },
+    endLeftOver: (input) => store.endLeftOver(input),
+  };
+}
+
+export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   let port = options.port ?? 0;
-  const origin =
-    options.modal?.publicOrigin ??
-    (options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example");
-  const address = () => `ws://127.0.0.1:${port}`;
-  const judge = await voiceJudge(
-    options.handOver ?? (() => true),
-    options.claims ?? (() => false),
-    options.forOthers ?? (() => false),
-    options.sightOf,
+  const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
+  const live = options.live ?? new ExecutionLiveFeed();
+  let started: Harness | undefined;
+  const liveCalls = new LiveCalls(async (runId) =>
+    started ? heardInCalls(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
   );
-  const host = new RecordedVoiceFrontHost({
-    play: options.play ?? null,
-    address,
-    ...(options.before ? { before: options.before } : {}),
-  });
   const failures: string[] = [];
   const reports: VoiceCallReport[] = [];
   const conditions: { readonly microphone: string; readonly words: string }[] = [];
@@ -157,7 +112,8 @@ export async function voiceCallServer(
   let closeCalls: () => Promise<void> = async () => undefined;
   const h = await harness({
     origin,
-    ...(options.live ? { live: options.live } : {}),
+    live,
+    ...(options.ownerQueued ? { ownerQueued: options.ownerQueued } : {}),
     voice: (parts) => {
       commands = parts.commands;
       const voice = createProductionVoice({
@@ -165,49 +121,38 @@ export async function voiceCallServer(
           ownerId,
           agentId,
           publicOrigin: origin,
-          secretReferences: [{ ref: "voice-front", version: "v1", purpose: "voice-front-host" }],
-          runPolicy: { judgments: judge.judgments },
           voiceCall: {
-            host: {
-              app: "himawari-voice-front",
-              classNames: options.classNames ?? ["VoiceFront"],
-              preferFirstSeconds: options.preferFirstSeconds ?? 0,
-              startupSeconds: options.startupSeconds ?? 1800,
-              method: "serve",
-              secretRef: "voice-front",
-            },
-            session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
-            ...(options.talk ? { talkModelRef: QUICK_TALKER } : {}),
-            ...(options.voicePictures ? { view: VIEW } : {}),
-            monthlyCreditMicros: VOICE_CREDIT_MICROS,
-            frontWaitSeconds: options.frontWaitSeconds ?? 30,
             quietSeconds: 180,
+            ...(options.sees ? { view: VIEW } : {}),
           },
         } as unknown as ProductConfiguration,
-        judge: judge.judge,
-        ...(options.talk ? { voiceTalk: options.talk.talk } : {}),
-        ...(options.voicePictures ? { voicePictures: options.voicePictures } : {}),
-        resolveSecret: async (ref) => options.modal?.credential ?? `${ref}-key`,
-        store: parts.repository.voiceCalls(),
+        calls: liveCalls,
+        ahead: options.ahead,
+        store: options.endWritten
+          ? writesTheEndAfter(parts.repository.voiceCalls(), options.endWritten)
+          : parts.repository.voiceCalls(),
         threads: parts.repository.threadRepository(),
+        runs: parts.repository.runLifecycle(ownerId, agentId, authority),
         commands: parts.commands,
         approvals: parts.repository.authorizationStore(),
         gateway: options.missesRunNews ? { watchExecution: noRunNews } : parts.threadGateway,
+        live,
         authority: () => authority,
+        modelTakesPictures: async () => options.modelTakesPictures ?? true,
         modelSelection: async () => null,
         payloads: parts.repository.payloadStore(ownerId, agentId),
         protector: parts.protector,
         clock: parts.clock,
         wake: () => {
           wakes += 1;
+          options.wake?.();
         },
         stillAllowed: parts.stillAllowed,
+        ...(options.readAloud ? { readAloud: options.readAloud } : {}),
         ear: options.ear,
         onReport: (_callId, report) => reports.push(report),
         onPhoneCondition: (_callId, condition) => conditions.push(condition),
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
-        ...(options.modal ? {} : { host }),
-        ...(options.soul ? { soul: async () => options.soul?.() } : {}),
       });
       closeCalls = async () => {
         await voice?.calls.close();
@@ -215,6 +160,7 @@ export async function voiceCallServer(
       return voice;
     },
   });
+  started = h;
   await h.app.listen({ host: "127.0.0.1", port });
   port = (h.app.server.address() as AddressInfo).port;
   const stop = async () => {
@@ -225,8 +171,19 @@ export async function voiceCallServer(
   const threadId = "thread-voice";
   await createThread(h, threadId);
   const client = await pairAndConfirm(h);
-  const store = h.repository.voiceCalls();
-  const calls = () => store.since({ ownerId, agentId, at: "2026-11-01T00:00:00.000Z" });
+  const calls = () => {
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      return database
+        .prepare(
+          `SELECT id AS callId, ended_at AS endedAt, end_reason AS endReason
+           FROM voice_calls ORDER BY asked_at`,
+        )
+        .all() as { callId: string; endedAt: string | null; endReason: string | null }[];
+    } finally {
+      database.close();
+    }
+  };
   const threads = h.repository.threadRepository();
   const messages = async () => {
     const found = await threads.listMessages(ownerId, agentId, createThreadId(threadId), 0, 100);
@@ -251,8 +208,8 @@ export async function voiceCallServer(
       database.close();
     }
   };
-  const answer = async (words: string) => {
-    const runId = await askedRun();
+  const answer = async (words: string, run?: string) => {
+    const runId = run === undefined ? await askedRun() : createRunId(run);
     const thread = await threads.read(ownerId, agentId, createThreadId(threadId));
     const contentRef = await protectPayload(h, `answer-${runId}`, words);
     await commands?.commitAssistantMessage({
@@ -268,13 +225,12 @@ export async function voiceCallServer(
       resultRef: contentRef as never,
     });
   };
-  const writes = async (text: string) =>
-    options.live?.assistantText({ threadId, runId: await askedRun(), timestamp: 1, text });
+  const writes = async (text: string, step = 1, run?: string) =>
+    live.assistantText({ threadId, runId: run ?? (await askedRun()), timestamp: step, text });
   return {
     h,
     client,
-    host,
-    judge,
+    liveCalls,
     failures,
     reports,
     conditions,
@@ -289,8 +245,8 @@ export async function voiceCallServer(
       threads.readCallSpeech({ ownerId, agentId, messageIds: messageIds as never }),
     wakes: () => wakes,
     stop,
-    dial: (callId: string, device = client, voice = "") =>
-      dial(h, device, port, threadId, `call=${callId}${voice}`),
+    dial: (callId: string, device = client) =>
+      dial(h, device, port, threadId, `call=${callId}&voice=phone`),
   };
 }
 
@@ -325,10 +281,9 @@ async function dial(
   const path = `/api/device/v1/threads/${threadId}/voice`;
   const socket = connect(h, client, port, path, query);
   const told: VoicePhoneMessage[] = [];
-  let soundBytes = 0;
-  socket.on("message", (data, binary) => {
-    if (binary) soundBytes += (data as Buffer).byteLength;
-    else told.push(JSON.parse(data.toString()) as VoicePhoneMessage);
+  let micMs = 0;
+  socket.on("message", (data) => {
+    told.push(JSON.parse(data.toString()) as VoicePhoneMessage);
   });
   expect(await statusOf(socket)).toBe(101);
   const tell = (message: unknown) => socket.send(JSON.stringify(message));
@@ -336,7 +291,6 @@ async function dial(
     socket,
     told,
     tell,
-    soundBytes: () => soundBytes,
     hears: <Type extends VoicePhoneMessage["type"]>(
       type: Type,
       matches: (message: Extract<VoicePhoneMessage, { type: Type }>) => boolean = () => true,
@@ -352,38 +306,20 @@ async function dial(
           ),
         waitMs,
       ),
-    talkLike: (
-      call: Pick<RecordedVoiceCall, "said">,
-      voice: Buffer = Buffer.alloc(0),
-      startsAtMs = 0,
-    ) => {
-      const startedAt = Date.now();
-      let sent = 0;
-      const mic = setInterval(() => {
-        if (socket.readyState !== socket.OPEN) return clearInterval(mic);
-        while (sent < Date.now() - startedAt) {
-          const frame = Buffer.alloc(MIC_STEP_MS * MIC_BYTES_PER_MS);
-          voice.subarray(sent * MIC_BYTES_PER_MS).copy(frame);
-          socket.send(frame);
-          sent += MIC_STEP_MS;
-        }
-      }, MIC_STEP_MS);
-      tell({ type: "mic", at: startsAtMs });
-      socket.on("message", (data, binary) => {
-        if (binary) return;
-        const message = JSON.parse(data.toString()) as VoicePhoneMessage;
-        if (message.type !== "settle") return;
-        for (const said of call.said)
-          if (said.to * 1000 <= Date.now() - startedAt)
-            tell({
-              type: "heard",
-              from: startsAtMs + Math.round(said.from * 1000),
-              to: startsAtMs + Math.round(said.to * 1000),
-              text: said.phone,
-              final: true,
-            });
-        tell({ type: "settled", through: message.throughMs });
-      });
+    said: () => told.flatMap((message) => (message.type === "saying" ? [message.text] : [])),
+    states: () => told.flatMap((message) => (message.type === "state" ? [message.now] : [])),
+    sounds: async (sound: Buffer) => {
+      for (let from = 0; from < sound.byteLength; from += MIC_FRAME_MS * MIC_BYTES_PER_MS) {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        socket.send(sound.subarray(from, from + MIC_FRAME_MS * MIC_BYTES_PER_MS));
+        micMs += MIC_FRAME_MS;
+        await new Promise((resolve) => setTimeout(resolve, MIC_FRAME_MS));
+      }
+    },
+    says: (text: string) => {
+      micMs += 1_000;
+      socket.send(Buffer.alloc(1_000 * MIC_BYTES_PER_MS));
+      tell({ type: "heard", from: micMs - 1_000, to: micMs, text, final: true });
     },
   };
 }

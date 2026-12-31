@@ -3,24 +3,28 @@ import {
   ApplicationPortError,
   CALL_PROOF_PREFIX,
   type ClockPort,
-  encodeCallOwnerNotes,
   type PayloadProtectorPort,
   type PayloadStorePort,
   PORT_ERROR_CODES,
   type RunModelSelection,
   type ThreadCommandService,
   type ThreadRepositoryPort,
-  type VoiceExchange,
-  type VoiceOwnerWords,
-  type VoiceTranscriptPort,
+  type VoiceReadingPort,
 } from "@himawari-agent/application";
 import { isConflict } from "./context-external-content.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
-type CallLine = Parameters<ThreadCommandService["keepCallLines"]>[0]["lines"][number];
+type Reading = Parameters<ThreadCommandService["stopCallReading"]>[0];
 type Ref = Admission["contentRef"];
 
 const ADMIT_ATTEMPTS = 5;
+
+export interface CallSentenceIds {
+  readonly key: string;
+  readonly messageId: NonNullable<Admission["messageId"]>;
+  readonly turnId: NonNullable<Admission["turnId"]>;
+  readonly runId: NonNullable<Admission["runId"]>;
+}
 
 export interface ProductionVoiceThreadOptions {
   readonly ownerId: Admission["ownerId"];
@@ -30,36 +34,42 @@ export interface ProductionVoiceThreadOptions {
   readonly deviceId: string;
   readonly callId: string;
   readonly threads: Pick<ThreadRepositoryPort, "read">;
-  readonly commands: Pick<
-    ThreadCommandService,
-    "admitOwnerMessage" | "keepCallLines" | "stopCallReading"
-  >;
+  readonly commands: Pick<ThreadCommandService, "admitOwnerMessage" | "stopCallReading">;
   readonly modelSelection: () => Promise<RunModelSelection | null>;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
 }
 
-export class ProductionVoiceThread implements VoiceTranscriptPort {
+export class ProductionVoiceThread implements VoiceReadingPort {
   readonly #options: ProductionVoiceThreadOptions;
 
   constructor(options: ProductionVoiceThreadOptions) {
     this.#options = options;
   }
 
-  async ask(input: {
-    readonly turnId: string;
-    readonly owner: VoiceOwnerWords;
-    readonly frontClaimed: string | null;
-    readonly seen: string | null;
-  }): Promise<{ readonly messageId: string; readonly runId: string }> {
-    const { ownerId, agentId, threadId, sessionId, deviceId, callId, clock } = this.#options;
-    const key = this.#key("ask", input.turnId);
-    const contentRef = await this.#write(`call-words:${key}`, input.owner.text);
-    const notesRef = await this.#notes(key, input.owner, input.frontClaimed, input.seen);
-    const resultRef = await this.#write(`call-result:${key}`, "thread-action:submit");
-    const modelSelection = await this.#options.modelSelection();
-    const occurredAt = clock.now();
+  idsOf(sentenceId: string): CallSentenceIds {
+    const key = this.#key("ask", sentenceId);
+    return {
+      key,
+      messageId: `message:call:${key}` as CallSentenceIds["messageId"],
+      turnId: `turn:call:${key}` as CallSentenceIds["turnId"],
+      runId: `run:call:${key}` as CallSentenceIds["runId"],
+    };
+  }
+
+  async admit(input: {
+    readonly sentenceId: string;
+    readonly text: string;
+    readonly occurredAt: string;
+  }): Promise<{ readonly messageId: string }> {
+    const { ownerId, agentId, threadId, sessionId, deviceId, callId } = this.#options;
+    const { key, messageId, turnId, runId } = this.idsOf(input.sentenceId);
+    const [contentRef, resultRef, modelSelection] = await Promise.all([
+      this.#write(`call-words:${key}`, input.text),
+      this.#write(`call-result:${key}`, "thread-action:submit"),
+      this.#options.modelSelection(),
+    ]);
     for (let attempt = 1; ; attempt += 1) {
       const thread = await this.#options.threads.read(ownerId, agentId, threadId);
       if (!thread) throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_NOT_FOUND");
@@ -75,48 +85,18 @@ export class ProductionVoiceThread implements VoiceTranscriptPort {
           sourceProofRef: `${CALL_PROOF_PREFIX}${deviceId}`,
           dataClassification: "private",
           resultRef,
-          messageId: `message:call:${key}` as NonNullable<Admission["messageId"]>,
-          turnId: `turn:call:${key}` as NonNullable<Admission["turnId"]>,
-          runId: `run:call:${key}` as NonNullable<Admission["runId"]>,
-          occurredAt,
-          call: { callId, notesRef },
+          messageId,
+          turnId,
+          runId,
+          occurredAt: input.occurredAt,
+          call: { callId },
           ...(modelSelection ? { modelSelection } : {}),
         });
-        return { messageId: admitted.message.id, runId: `run:call:${key}` };
+        return { messageId: admitted.message.id };
       } catch (error) {
         if (!isConflict(error) || attempt >= ADMIT_ATTEMPTS) throw error;
       }
     }
-  }
-
-  async keepExchange(
-    exchange: VoiceExchange,
-  ): Promise<{ readonly ownerMessageId: string; readonly replyMessageId: string | null }> {
-    const owner = await this.#line("owner", exchange.turnId, exchange.owner.text, {
-      notesRef: await this.#notes(this.#key("owner", exchange.turnId), exchange.owner, null, null),
-      cut: false,
-    });
-    const reply = exchange.reply
-      ? await this.#line("agent", exchange.turnId, exchange.reply.text, {
-          notesRef: null,
-          cut: exchange.reply.cut,
-        })
-      : null;
-    await this.#keep(this.#key("exchange", exchange.turnId), reply ? [owner, reply] : [owner]);
-    return { ownerMessageId: owner.messageId, replyMessageId: reply?.messageId ?? null };
-  }
-
-  async keepReply(input: {
-    readonly turnId: string;
-    readonly text: string;
-    readonly cut: boolean;
-  }): Promise<{ readonly messageId: string }> {
-    const line = await this.#line("agent", input.turnId, input.text, {
-      notesRef: null,
-      cut: input.cut,
-    });
-    await this.#keep(this.#key("reply", input.turnId), [line]);
-    return { messageId: line.messageId };
   }
 
   async stoppedReading(input: {
@@ -130,48 +110,10 @@ export class ProductionVoiceThread implements VoiceTranscriptPort {
       agentId,
       threadId,
       callId,
-      messageId: input.messageId as CallLine["messageId"],
+      messageId: input.messageId as Reading["messageId"],
       lastWordsRef: await this.#write(`call-stopped:${key}`, input.lastWords),
       idempotencyKey: `call-stopped:${key}`,
     });
-  }
-
-  async #keep(key: string, lines: readonly CallLine[]): Promise<void> {
-    const { ownerId, agentId, threadId, callId } = this.#options;
-    await this.#options.commands.keepCallLines({
-      ownerId,
-      agentId,
-      threadId,
-      callId,
-      lines,
-      idempotencyKey: `call-lines:${key}`,
-    });
-  }
-
-  async #line(
-    role: CallLine["role"],
-    turnId: string,
-    text: string,
-    speech: Pick<CallLine, "notesRef" | "cut">,
-  ): Promise<CallLine> {
-    const key = this.#key(role, turnId);
-    return {
-      messageId: `message:call:${key}` as CallLine["messageId"],
-      role,
-      contentRef: await this.#write(`call-words:${key}`, text),
-      dataClassification: "private",
-      ...speech,
-    };
-  }
-
-  async #notes(
-    key: string,
-    owner: VoiceOwnerWords,
-    frontClaimed: string | null,
-    seen: string | null,
-  ): Promise<Ref | null> {
-    const notes = encodeCallOwnerNotes({ alsoHeard: owner.alsoHeard, frontClaimed, seen });
-    return notes === null ? null : this.#write(`call-notes:${key}`, notes);
   }
 
   #key(kind: string, detail: string): string {

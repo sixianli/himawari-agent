@@ -20,6 +20,7 @@ import type {
   RunBackgroundHold,
   RunCheckpoint,
   RunCheckpointStore,
+  RunCompletionInput,
   RunExecutionLeaseClaim,
   RunLifecyclePort,
   RuntimeCancelReason,
@@ -37,11 +38,12 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
-import { NOTHING_SAID } from "./nothing-said.js";
+import { quietAnswer } from "./nothing-said.js";
 import type { RunEndingWords } from "./run-ending-words.js";
 import { type RunRetry, retryAfterFailure } from "./run-retry.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
+import { TraceLine } from "./trace-line.js";
 
 export interface RunTransitionCommand {
   readonly idempotencyKey: IdempotencyKey;
@@ -712,20 +714,19 @@ export class RunCoordinator {
         executionLease: input.executionLease,
         ...(recoveryCheckpointRevision === undefined ? {} : { recoveryCheckpointRevision }),
         ...(holds.length > 0 ? { background: { holds } } : {}),
-        ...((await this.keepsQuiet(output)) ? { unshown: true as const } : {}),
+        ...(await this.keptQuiet(output)),
       });
     }
     this.assertExecutionActive(attempt);
     return this.requireRun(input.runId);
   }
 
-  private async keepsQuiet(output: RuntimeSuccessfulOutput): Promise<boolean> {
+  private async keptQuiet(
+    output: RuntimeSuccessfulOutput,
+  ): Promise<Pick<RunCompletionInput, "unshown" | "passedOver">> {
     const read = this.dependencies.answerText;
-    if (!read || output.kind !== "assistant-answer") return false;
-    return read(output.contentRef).then(
-      (words) => words === NOTHING_SAID,
-      () => false,
-    );
+    if (!read || output.kind !== "assistant-answer") return {};
+    return read(output.contentRef).then(quietAnswer, () => ({}));
   }
 
   async recoverCompleted(input: ExecuteCoordinatedRunInput): Promise<CoordinatedRunResult> {
@@ -908,7 +909,15 @@ export class RunCoordinator {
     let toolsStarted = false;
     let retry: RunRetry | null = null;
     let modelCalls: number | undefined;
-    let lastTraceEventId = initialCheckpoint.checkpoint.lastTraceEventId;
+    const traceLine = new TraceLine(
+      this.dependencies.trace,
+      initialCheckpoint.checkpoint.lastTraceEventId,
+    );
+    const saveAfterTrace = async (checkpoint: RunCheckpoint): Promise<StoredRunCheckpoint> => {
+      await traceLine.stored();
+      this.assertExecutionActive(attempt);
+      return this.saveCheckpoint(input, storedCheckpoint, checkpoint);
+    };
     const runtimeRequest: RuntimeRequest = {
       ...input.runtime,
       ...(!input.runtime.continuationRef && storedCheckpoint.checkpoint.suspension
@@ -937,30 +946,26 @@ export class RunCoordinator {
         }
         observed += 1;
         if (event.type === "runtime.tool_intent") toolsStarted = true;
-        const recorded = await this.dependencies.trace.record({
+        const traceEventId = traceLine.add({
           ...this.traceScope(input),
-          parentEventId: lastTraceEventId,
-          causationId: lastTraceEventId,
           eventType: event.type,
           occurredAt: event.occurredAt,
           payload: event,
         });
-        lastTraceEventId = recorded.event.id;
-        this.assertExecutionActive(attempt);
         if (event.type === "runtime.handover_paused") {
-          storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
+          storedCheckpoint = await saveAfterTrace({
             ...storedCheckpoint.checkpoint,
             phase: "runtime_running",
             terminalStatus: null,
             output: null,
             runtimeEventCount: observed,
-            lastTraceEventId: recorded.event.id,
+            lastTraceEventId: traceEventId,
             diagnosticCode: null,
             handoverPause: {
               version: "handover-pause.v1",
               continuationRef: event.continuationRef,
               toolCallId: event.toolCallId,
-              traceEventId: recorded.event.id,
+              traceEventId,
               pausedAt: event.occurredAt,
               authority: executionAuthority(input.executionLease),
             },
@@ -968,13 +973,13 @@ export class RunCoordinator {
           break;
         }
         if (event.type === "runtime.suspended") {
-          storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
+          storedCheckpoint = await saveAfterTrace({
             ...withoutHandoverPause(storedCheckpoint.checkpoint),
             phase: "awaiting_approval",
             terminalStatus: null,
             output: null,
             runtimeEventCount: observed,
-            lastTraceEventId: recorded.event.id,
+            lastTraceEventId: traceEventId,
             diagnosticCode: null,
             suspension: {
               version: "runtime-suspension.v1",
@@ -991,11 +996,11 @@ export class RunCoordinator {
           break;
         }
         if (event.type === "runtime.result_unknown") {
-          storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
+          storedCheckpoint = await saveAfterTrace({
             ...withoutHandoverPause(storedCheckpoint.checkpoint),
             phase: "reconciling_external_result",
             runtimeEventCount: observed,
-            lastTraceEventId: recorded.event.id,
+            lastTraceEventId: traceEventId,
             terminalStatus: null,
             output: null,
             diagnosticCode: "RUNTIME_TOOL_RESULT_UNKNOWN",
@@ -1025,11 +1030,11 @@ export class RunCoordinator {
           storedCheckpoint.checkpoint.handoverPause === undefined
         )
           continue;
-        storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
+        storedCheckpoint = await saveAfterTrace({
           ...withoutHandoverPause(storedCheckpoint.checkpoint),
           phase: terminalStatus ? "runtime_settled" : "runtime_running",
           runtimeEventCount: observed,
-          lastTraceEventId: recorded.event.id,
+          lastTraceEventId: traceEventId,
           terminalStatus,
           output: event.type === "runtime.completed" && !invalidOutput ? event.output : null,
           diagnosticCode,
@@ -1037,8 +1042,11 @@ export class RunCoordinator {
         this.assertExecutionActive(attempt);
         if (terminalStatus) break;
       }
+      await traceLine.stored();
+      this.assertExecutionActive(attempt);
     } finally {
       attempt.runtimeActive = false;
+      await traceLine.stored().catch(() => undefined);
     }
     return {
       checkpoint: storedCheckpoint,

@@ -17,7 +17,7 @@ struct WritingFileCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: DesignTokens.Chat.listMarkerGap) {
-                    BreathingIcon(icon: .filePencil, tint: .hmText, breathing: true)
+                    BreathingIcon(icon: .filePencil, tint: .hmText, size: DesignTokens.IconSize.taskMark)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name)
                             .font(.body)
@@ -42,7 +42,7 @@ struct WritingFileCard: View {
         .accessibilityIdentifier("chat.file.writing")
         .sheet(isPresented: $viewing) {
             WrittenFileSheet(name: name, step: step, since: since, text: { writtenSoFar?(step.id) ?? "" }) { viewing = false }
-                .presentationDetents([.large])
+                .sheetHeights([.large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
         }

@@ -19,6 +19,7 @@
   ],
   "prompts": [
     "chat.identity",
+    "soul.factory",
     "inbox.",
     "reviews.ending.",
     "tools.offer-options",

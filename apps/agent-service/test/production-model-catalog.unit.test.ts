@@ -6,9 +6,9 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { describe, expect, it } from "vitest";
 import { deviceChatModels } from "../src/production-device-chat-models.js";
-import { expandConfigurationWithMagpieModels } from "../src/production-magpie-models.js";
 import { ProductionModelCatalog } from "../src/production-model-catalog.js";
 import { resolveConfiguredModelDescriptorSet } from "../src/production-model-composition.js";
+import { expandConfigurationWithConnectedModels } from "../src/production-model-connections.js";
 
 const entry = (id: string) => ({
   id,
@@ -78,7 +78,7 @@ async function world() {
     new Response(JSON.stringify({ object: "list", data: listing.ids.map(entry) }), {
       status: listing.status,
     })) as typeof globalThis.fetch;
-  const initial = await expandConfigurationWithMagpieModels(configuration(), {
+  const initial = await expandConfigurationWithConnectedModels(configuration(), {
     resolveSecret: async () => "gateway-key",
     fetch,
   });

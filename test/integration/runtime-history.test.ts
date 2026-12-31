@@ -286,30 +286,28 @@ describe("protected runtime history", () => {
       dataClassification: "private",
       messages,
     });
-    let reads = 0;
+    let lists = 0;
     let broken = false;
-    const service = new RuntimeHistoryService({
-      ...f.dependencies,
-      payloads: {
-        get: async (ref) => {
-          reads += 1;
-          if (broken) throw new Error("PAYLOAD_READ_FAILED");
-          return f.dependencies.payloads.get(ref);
-        },
-      },
-    });
+    const { artifacts } = f.dependencies;
+    const readConversation = artifacts.readConversation.bind(artifacts);
+    artifacts.readConversation = async (head) => {
+      lists += 1;
+      if (broken) throw new Error("CONVERSATION_READ_FAILED");
+      return readConversation(head);
+    };
+    const { service } = f;
     const next = createRunId("history-run-next");
     const other = createRunId("history-run-other");
     expect((await service.prepare(next, reference, "private")).messages).toEqual(messages);
-    expect(reads).toBe(messages.length);
+    expect(lists).toBe(1);
     expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
-    expect(reads).toBe(messages.length);
+    expect(lists).toBe(1);
     expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
     expect((await service.loadPrepared(other, reference, "private")).messages).toEqual(messages);
-    expect(reads).toBe(messages.length * 3);
+    expect(lists).toBe(3);
     broken = true;
     await expect(service.prepare(next, reference, "private")).rejects.toThrow(
-      "PAYLOAD_READ_FAILED",
+      "CONVERSATION_READ_FAILED",
     );
     broken = false;
     expect((await service.loadPrepared(next, reference, "private")).messages).toEqual(messages);
@@ -349,5 +347,63 @@ describe("protected runtime history", () => {
     });
     expect((await service.load(reference, "private")).messages).toEqual(long);
     expect(turns).toBeLessThanOrEqual(3);
+  });
+
+  it("reads and opens only the messages it has not seen when the next round continues a history", async () => {
+    const f = fixture();
+    const first = await f.service.save({
+      runId: createRunId("history-seen-1"),
+      dataClassification: "private",
+      messages,
+    });
+    const next = [...messages, { role: "user", content: "再来一个", timestamp: 9 }];
+    const second = await f.service.save({
+      runId: createRunId("history-seen-2"),
+      dataClassification: "private",
+      messages: next,
+      base: first,
+    });
+    const read: string[] = [];
+    const service = new RuntimeHistoryService({
+      ...f.dependencies,
+      payloads: {
+        get: (ref) => {
+          read.push(ref);
+          return f.dependencies.payloads.get(ref);
+        },
+      },
+    });
+    const before = await service.load(first, "private");
+    expect(read).toHaveLength(3);
+    (before.messages[0] as { content: string }).content = "调用方改了自己那份";
+    expect((await service.load(second, "private")).messages).toEqual(next);
+    expect(read).toHaveLength(4);
+    expect(new Set(read).size).toBe(4);
+  });
+
+  it("stores the new messages of a round side by side, and a repeated message once", async () => {
+    const f = fixture();
+    let storing = 0;
+    let most = 0;
+    const { artifacts } = f.dependencies;
+    const commit = artifacts.commit.bind(artifacts);
+    artifacts.commit = async (input) => {
+      storing += 1;
+      most = Math.max(most, storing);
+      await new Promise((resolve) => setImmediate(resolve));
+      storing -= 1;
+      return commit(input);
+    };
+    const repeated = [...messages, messages[0], messages[0]];
+    const head = await f.service.save({
+      runId: createRunId("history-side-by-side"),
+      dataClassification: "private",
+      messages: repeated,
+    });
+    expect(most).toBe(3);
+    expect(f.written.payloads).toBe(3);
+    expect(
+      (await new RuntimeHistoryService(f.dependencies).load(head, "private")).messages,
+    ).toEqual(repeated);
   });
 });

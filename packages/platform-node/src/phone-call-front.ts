@@ -44,6 +44,7 @@ export class PhoneCallFront implements PhoneFront {
   #queue: Promise<unknown> = Promise.resolve();
   #stopped = new AbortController();
   #gone = false;
+  #finishing: (() => void) | null = null;
 
   constructor(options: {
     readonly link: PhoneFrontLink;
@@ -92,6 +93,22 @@ export class PhoneCallFront implements PhoneFront {
     return spoken.then(({ started }) => started);
   }
 
+  async record(words: string): Promise<Uint8Array> {
+    return this.#ask(words).sound;
+  }
+
+  finish(signal: AbortSignal): Promise<void> {
+    if (this.#gone) return Promise.reject(new Error("PHONE_FRONT_GONE"));
+    return new Promise((resolve, reject) => {
+      this.#finishing = () => {
+        if (this.#gone) reject(new Error("PHONE_FRONT_GONE"));
+        else resolve();
+      };
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      this.#link.send(JSON.stringify({ type: "finish" }));
+    });
+  }
+
   stop(): void {
     this.#stopped.abort();
     this.#stopped = new AbortController();
@@ -133,6 +150,7 @@ export class PhoneCallFront implements PhoneFront {
         words: String(message["words"] ?? ""),
         sure: message["sure"] === true,
       });
+    if (message["type"] === "finished") this.#finishing?.();
     if (message["type"] === "speech") {
       const id = Number(message["id"]);
       this.#arriving = this.#asked.get(id) ?? null;
@@ -151,6 +169,7 @@ export class PhoneCallFront implements PhoneFront {
     for (const speech of this.#asked.values()) speech.lost(new Error("PHONE_FRONT_GONE"));
     this.#asked.clear();
     this.#arriving?.lost(new Error("PHONE_FRONT_GONE"));
+    this.#finishing?.();
   }
 
   #ask(words: string): Speech {

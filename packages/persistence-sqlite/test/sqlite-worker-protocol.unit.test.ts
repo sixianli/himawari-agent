@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -14,6 +14,7 @@ const ipc = vi.hoisted(() => ({
     warningFreeBytes: 0,
   },
   on: vi.fn(),
+  receive: vi.fn<() => { readonly message: unknown } | undefined>(),
   postMessage: vi.fn(),
   close: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("node:worker_threads", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:worker_threads")>()),
   workerData: ipc.configuration,
   parentPort: { on: ipc.on, postMessage: ipc.postMessage, close: ipc.close },
+  receiveMessageOnPort: ipc.receive,
 }));
 let directory: string;
 let listener: ((request: { id: number; operation: string; payload: unknown }) => void) | undefined;
@@ -71,6 +73,35 @@ const recovery = () => ({
   },
   now: "2026-09-14T00:00:00.000Z",
 });
+function requestTogether(...requests: readonly (readonly [operation: string, payload: unknown])[]) {
+  if (!listener) throw new Error("Worker message listener is unavailable");
+  const [first, ...queued] = requests.map(([operation, payload]) => ({
+    id: ++sequence,
+    operation,
+    payload,
+  }));
+  if (!first) throw new Error("Expected a request");
+  ipc.receive.mockImplementation(() => {
+    const message = queued.shift();
+    return message ? { message } : undefined;
+  });
+  ipc.postMessage.mockClear();
+  listener(first);
+  ipc.receive.mockReset();
+  return ipc.postMessage.mock.calls.map(([answer]) => answer);
+}
+async function commitsInLog() {
+  const log = await readFile(`${ipc.configuration.databasePath}-wal`);
+  if (log.length === 0) return 0;
+  const frameBytes = 24 + log.readUInt32BE(8);
+  const salt = log.subarray(16, 24);
+  let commits = 0;
+  for (let at = 32; at + frameBytes <= log.length; at += frameBytes)
+    if (log.subarray(at + 8, at + 16).equals(salt) && log.readUInt32BE(at + 4) !== 0) commits += 1;
+  return commits;
+}
+const LEASE = { id: "lease", ownerId: "owner", agentId: "agent", holderId: "holder" };
+const minutes = (count: number) => `2026-09-14T00:${String(count).padStart(2, "0")}:00.000Z`;
 function change(value: Record<string, unknown>, field: string, replacement: unknown) {
   const copy = structuredClone(value);
   const keys = field.split(".");
@@ -243,5 +274,88 @@ describe("SQLite Worker request and failure protocol", () => {
       ok: true,
       value: { revision: 0 },
     });
+  });
+});
+
+describe("writes that arrive together", () => {
+  it("share one trip to the disk, run in order, and are answered one by one", async () => {
+    const before = await commitsInLog();
+    const answers = requestTogether(
+      ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
+      ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(1) }],
+      ["authority.renew", { leaseId: "another", durationMs: 60_000, now: minutes(2) }],
+      ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(3) }],
+    );
+    expect(answers).toMatchObject([
+      { ok: true, value: { expiresAt: minutes(1) } },
+      { ok: true, value: { expiresAt: minutes(2) } },
+      { ok: false, error: { kind: "application", code: "PORT_NOT_FOUND" } },
+      { ok: true, value: { expiresAt: minutes(4) } },
+    ]);
+    expect((await commitsInLog()) - before).toBe(1);
+    const outside = new Database(ipc.configuration.databasePath, { readonly: true });
+    try {
+      expect(outside.prepare("SELECT expires_at FROM authority_leases").pluck().all()).toEqual([
+        minutes(4),
+      ]);
+    } finally {
+      outside.close();
+    }
+  });
+
+  it("answers only after the shared commit", () => {
+    const seen: unknown[] = [];
+    const outside = new Database(ipc.configuration.databasePath, { readonly: true });
+    ipc.postMessage.mockImplementation(() => {
+      seen.push(outside.prepare("SELECT expires_at FROM authority_leases").pluck().all());
+    });
+    try {
+      requestTogether(
+        ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
+        ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(1) }],
+      );
+    } finally {
+      ipc.postMessage.mockReset();
+      outside.close();
+    }
+    expect(seen).toEqual([[minutes(2)], [minutes(2)]]);
+  });
+
+  it("each report a busy database when nothing could be stored, and store nothing", () => {
+    const holder = new Database(ipc.configuration.databasePath);
+    holder.exec("BEGIN IMMEDIATE");
+    let answers: unknown[];
+    try {
+      answers = requestTogether(
+        ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
+        ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
+      );
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    const busy = {
+      ok: false,
+      error: { code: "PORT_CONFLICT", details: { sqliteCode: "SQLITE_BUSY" } },
+    };
+    expect(answers).toMatchObject([busy, busy]);
+    expect(request("authority.current", { agentId: "agent", now: minutes(0) })).toMatchObject({
+      ok: true,
+      value: undefined,
+    });
+  });
+
+  it("keep an opened transaction scope to its own writes", async () => {
+    const before = await commitsInLog();
+    const answers = requestTogether(
+      ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
+      ["transaction.begin", {}],
+      ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(1) }],
+      ["transaction.rollback", {}],
+      ["authority.current", { agentId: "agent", now: minutes(0) }],
+    );
+    expect(answers.map(({ ok }) => ok)).toEqual([true, true, true, true, true]);
+    expect(answers.at(-1)).toMatchObject({ value: { expiresAt: minutes(1) } });
+    expect((await commitsInLog()) - before).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -183,5 +183,30 @@ describe("考模型的工作流", () => {
     expect(workflow.jobs.exam.environment).toBeUndefined();
     expect(JSON.stringify(workflow.jobs.exam)).not.toContain("PROD_");
     expect(JSON.stringify(workflow.jobs.record)).not.toContain("EVAL_");
+  });
+});
+
+describe("评测要电脑的工作流", () => {
+  const started = readdirSync(path.join(repository, ".github/workflows"))
+    .filter((name) => name.endsWith(".yml"))
+    .flatMap((name) => {
+      const text = readFileSync(path.join(repository, ".github/workflows", name), "utf8");
+      return [...text.matchAll(/bash scripts\/evals\/start-eval-computers\.sh (.+)/gu)].map(
+        ([, line = ""]) => ({ name, text, given: line.match(/"(?:\$\([^)]*\)|[^"])*"/gu) ?? [] }),
+      );
+    });
+
+  it("起电脑服务的那一步，给的参数和脚本要的一样多，用到的镜像前面都写好了", () => {
+    const script = readFileSync(
+      path.join(repository, "scripts/evals/start-eval-computers.sh"),
+      "utf8",
+    );
+    const wanted = Number(script.match(/"\$#" == (\d+)/u)?.[1]);
+    expect(started.map(({ name }) => name)).toContain("model-exam-daily.yml");
+    for (const { name, text, given } of started) {
+      expect(given, name).toHaveLength(wanted);
+      for (const [, variable] of given.join(" ").matchAll(/\$(HIMAWARI_EVAL_\w+)/gu))
+        expect(text, name).toContain(`echo "${variable}=`);
+    }
   });
 });

@@ -18,6 +18,8 @@ struct TranscriptCollection: UIViewRepresentable {
     let farFromLatest: (Bool) -> Void
     let nearLatest: (Bool) -> Void
     let nearTop: () -> Void
+    let watched: String?
+    let found: (String, AnswerSpot) -> Void
     let scrollsToTopAfter: Double?
 
     func makeCoordinator() -> TranscriptCoordinator {
@@ -42,16 +44,35 @@ struct TranscriptCollection: UIViewRepresentable {
 final class TranscriptCollectionView: UICollectionView {
     var sizeChanged: () -> Void = {}
     private var laidOutSize = CGSize.zero
+    private var passes = 0
+    private var contentGrewDuringPass = false
 
     override func layoutSubviews() {
+        passes += 1
         MainWork.shared.measure("list-layout") {
             super.layoutSubviews()
             if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
         }
-        if bounds.size != laidOutSize {
+        passes -= 1
+        guard passes == 0 else {
+            #if DEBUG
+            RowHeightWatch.shared.note("laid out inside its own layout")
+            #endif
+            return
+        }
+        if bounds.size != laidOutSize || contentGrewDuringPass {
             laidOutSize = bounds.size
+            contentGrewDuringPass = false
             sizeChanged()
         }
+    }
+
+    func contentSizeChanged() {
+        guard passes == 0 else {
+            contentGrewDuringPass = true
+            return
+        }
+        sizeChanged()
     }
 
     private func fitRowsToWhatTheyDraw() -> Bool {
@@ -97,6 +118,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var farFromLatest: (Bool) -> Void = { _ in }
     private var nearLatest: (Bool) -> Void = { _ in }
     private var nearTop: () -> Void = {}
+    private var watched: String?
+    private var found: (String, AnswerSpot) -> Void = { _, _ in }
+    private var lastFound: (id: String, spot: AnswerSpot)?
     private var wasFar = false
     private var wasNear = true
     private var sizeWatch: NSKeyValueObservation?
@@ -155,8 +179,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
             self?.restyle()
         }
-        sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.contentSizeChanged() }
+        sizeWatch = view.observe(\.contentSize, options: [.new]) { view, _ in
+            MainActor.assumeIsolated { view.contentSizeChanged() }
         }
         self.view = view
         #if DEBUG
@@ -247,6 +271,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         farFromLatest = transcript.farFromLatest
         nearLatest = transcript.nearLatest
         nearTop = transcript.nearTop
+        watched = transcript.watched
+        found = transcript.found
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         if view.contentInset != insets {
             view.contentInset = insets
@@ -351,7 +377,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 if let words = jump.words, let target = offset(showing: words, at: path, in: view) {
                     view.setContentOffset(CGPoint(x: 0, y: target), animated: !reduceMotion)
                 } else {
-                    view.scrollToItem(at: path, at: .centeredVertically, animated: !reduceMotion)
+                    let room = view.bounds.inset(by: view.adjustedContentInset).height
+                    let tall = (view.layoutAttributesForItem(at: path)?.frame.height ?? 0) > room
+                    view.scrollToItem(at: path, at: tall ? .top : .centeredVertically, animated: !reduceMotion)
                 }
             }
         }
@@ -362,6 +390,24 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 self?.scrollToTop()
             }
         }
+        if watched != nil { Task { [weak self] in self?.lookForWatched() } }
+    }
+
+    private func lookForWatched() {
+        guard let watched, let view, landed else {
+            lastFound = nil
+            return
+        }
+        let spot: AnswerSpot
+        if let index = order.firstIndex(of: watched), let frame = view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame {
+            let room = view.bounds.inset(by: view.adjustedContentInset)
+            spot = .of(top: frame.minY, height: frame.height, shownFrom: room.minY, to: room.maxY)
+        } else {
+            spot = .above
+        }
+        if let lastFound, lastFound.id == watched, lastFound.spot == spot { return }
+        lastFound = (watched, spot)
+        found(watched, spot)
     }
 
     private func offset(showing words: PickedWords, at path: IndexPath, in view: UICollectionView) -> CGFloat? {
@@ -508,6 +554,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let gap = latestOffset(in: view) - view.contentOffset.y
         if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = !holding && gap <= 1 }
         noteWhetherNear(gap)
+        if watched != nil { lookForWatched() }
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far

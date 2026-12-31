@@ -14,6 +14,7 @@ import type {
 import {
   ACCEPTANCE_BRIEF,
   ACCEPTANCE_NOT_REPORTED,
+  ACCEPTANCE_USER_WORDS,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 
@@ -79,11 +80,14 @@ export interface ProductionAcceptanceOptions {
 
 export function acceptanceBrief(input: {
   readonly goal: string;
+  readonly words?: string | undefined;
   readonly requirements: readonly AcceptanceRequirement[];
   readonly made: readonly AcceptanceMade[];
 }): string {
   return renderPrompt(ACCEPTANCE_BRIEF, {
     goal: input.goal,
+    words:
+      input.words === undefined ? "" : renderPrompt(ACCEPTANCE_USER_WORDS, { words: input.words }),
     requirements: input.requirements
       .map((requirement, index) => `${index + 1}. ${requirement.text}`)
       .join("\n"),

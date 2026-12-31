@@ -4,6 +4,8 @@ public enum PushSlot: Hashable, Sendable {
     case alert
     case backgroundWorkStart
     case backgroundWork(String)
+    case phoneCallStart
+    case phoneCall(String)
 }
 
 public struct PushRegistrationRequest: Encodable, Sendable, Equatable {
@@ -33,6 +35,14 @@ public struct PushRegistrationRequest: Encodable, Sendable, Equatable {
             pushType = "liveactivity"
             activityKind = "background_work"
             activityRef = subthreadId
+        case .phoneCallStart:
+            pushType = "liveactivity"
+            activityKind = "phone_call"
+            activityRef = ""
+        case let .phoneCall(callId):
+            pushType = "liveactivity"
+            activityKind = "phone_call"
+            activityRef = callId
         }
         self.token = token
         self.environment = environment

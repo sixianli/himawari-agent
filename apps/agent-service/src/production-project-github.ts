@@ -66,6 +66,7 @@ const HOOK_PERMISSIONS: GithubPermissions = Object.freeze({
   metadata: "read",
   repository_hooks: "write",
 });
+const hookUrlOf = (publicOrigin: string) => `${publicOrigin}${GITHUB_EVENTS_PATH}`;
 const HOOK_EVENTS = Object.freeze([
   "check_suite",
   "issue_comment",
@@ -257,6 +258,8 @@ const notTogetherRef = (projectId: string, members: readonly PullTogether[]) =>
 const targetRef = (projectId: string) => `project-target-branch:${digest(projectId, 32)}`;
 const trunkOf = (projectId: string) => `himawari-project-${digest(projectId, 8)}`;
 const landingPrefix = (projectId: string) => `himawari-land-${digest(projectId, 8)}-`;
+const branchPath = (branch: string) =>
+  `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
 const noCommitYet = ({ status }: GithubAnswer) => [404, 409, 422].includes(status);
 const brokenHere = ({ state, redBefore }: PullCheck) => state === "failed" && !redBefore;
 const redBeforeRef = (projectId: string) => `project-red-before:${digest(projectId, 32)}`;
@@ -355,18 +358,12 @@ export class ProjectGithub {
     repository: string,
     defaultBranch: string,
   ): Promise<string | undefined> {
-    const found = object(
-      await this.#get(
-        repository,
-        `/repos/${repository}/commits/${encodeURIComponent(defaultBranch)}`,
-        noCommitYet,
-      ),
-    );
-    if (typeof found["sha"] !== "string") return undefined;
+    const sha = await this.#headOf(repository, defaultBranch);
+    if (sha === undefined) return undefined;
     const trunk = trunkOf(projectId);
     const { status } = await this.#write(repository, "POST", "/git/refs", {
       ref: `refs/heads/${trunk}`,
-      sha: found["sha"],
+      sha,
     });
     if (status !== 201 && status !== 422) throw new GithubAppError("GITHUB_REFUSED", status);
     await this.#keep(targetRef(projectId), defaultBranch);
@@ -799,15 +796,21 @@ export class ProjectGithub {
     readonly items: readonly PullCheck[];
   }> {
     const { repository, defaultBranch } = home;
-    const main = object(
+    const commit = await this.#headOf(repository, defaultBranch);
+    if (commit === undefined) return { commit, checks: "none", items: [] };
+    return { commit, ...(await this.#checks(home, commit)) };
+  }
+
+  async #headOf(repository: string, branch: string): Promise<string | undefined> {
+    const found = object(
       await this.#get(
         repository,
-        `/repos/${repository}/commits/${encodeURIComponent(defaultBranch)}`,
+        `/repos/${repository}/git/ref/${branchPath(branch)}`,
         noCommitYet,
       ),
     );
-    if (typeof main["sha"] !== "string") return { commit: undefined, checks: "none", items: [] };
-    return { commit: main["sha"], ...(await this.#checks(home, main["sha"])) };
+    const { sha } = object(found["object"]) as { readonly sha?: unknown };
+    return typeof sha === "string" ? sha : undefined;
   }
 
   async behind(home: ProjectRepositoryRecord, headCommit: string): Promise<boolean> {
@@ -871,7 +874,9 @@ export class ProjectGithub {
     from: string,
     headCommit: string,
   ): Promise<boolean> {
-    const found = object(await this.#get(repository, `/repos/${repository}/commits/${headCommit}`));
+    const found = object(
+      await this.#get(repository, `/repos/${repository}/commits/${headCommit}?per_page=1`),
+    );
     const parents = list(found["parents"]);
     return (
       parents.length === 2 &&
@@ -1059,11 +1064,7 @@ export class ProjectGithub {
   }
 
   async #dropBranch(repository: string, branch: string): Promise<void> {
-    await this.#write(
-      repository,
-      "DELETE",
-      `/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`,
-    );
+    await this.#write(repository, "DELETE", `/git/refs/${branchPath(branch)}`);
   }
 
   async #must(repository: string, method: string, path: string, body: object): Promise<void> {
@@ -1297,7 +1298,7 @@ export class ProjectGithub {
     const { app, publicOrigin } = this.#options;
     const { token } = await app.repositoryToken(repository, HOOK_PERMISSIONS);
     const hooks = `/repos/${repository}/hooks`;
-    const url = `${publicOrigin}${GITHUB_EVENTS_PATH}`;
+    const url = hookUrlOf(publicOrigin);
     const listed = await app.request(token, "GET", `${hooks}?per_page=${PAGE}`);
     if (listed.status !== 200) throw new GithubAppError("GITHUB_REFUSED", listed.status);
     const ours = list(listed.body).find(({ config }) => object(config)["url"] === url);
@@ -1320,12 +1321,35 @@ export async function productionProjectGithub(
   },
 ): Promise<ProjectGithub | undefined> {
   const { configuration, ...rest } = options;
+  const app = await projectGithubApp(configuration);
+  if (!app) return undefined;
+  return new ProjectGithub({
+    ...rest,
+    ownerId: configuration.ownerId as ProjectGithubOptions["ownerId"],
+    agentId: configuration.agentId as ProjectGithubOptions["agentId"],
+    publicOrigin: configuration.publicOrigin,
+    app,
+  });
+}
+
+export async function uninstallProjectGithub(
+  configuration: ProductConfiguration,
+  fetch?: typeof globalThis.fetch,
+): Promise<void> {
+  const app = await projectGithubApp(configuration, fetch);
+  await app?.uninstall(hookUrlOf(configuration.publicOrigin));
+}
+
+async function projectGithubApp(
+  configuration: ProductConfiguration,
+  fetch?: typeof globalThis.fetch,
+): Promise<GithubApp | undefined> {
   const settings = configuration.runPolicy?.projectsGithub;
   const secret = configuration.secretReferences.find(
     ({ ref, purpose }) => ref === settings?.secretRef && purpose === PROJECTS_GITHUB_SECRET_PURPOSE,
   );
   if (!settings || !secret) return undefined;
-  const app = new GithubApp({
+  return new GithubApp({
     appId: settings.appId,
     privateKey: await readRestrictedPrivateKeyPem(
       path.join(configuration.stateRoot, "secrets"),
@@ -1333,13 +1357,7 @@ export async function productionProjectGithub(
       secret.version,
     ),
     requestTimeoutMs: settings.requestTimeoutSeconds * 1_000,
-  });
-  return new ProjectGithub({
-    ...rest,
-    ownerId: configuration.ownerId as ProjectGithubOptions["ownerId"],
-    agentId: configuration.agentId as ProjectGithubOptions["agentId"],
-    publicOrigin: configuration.publicOrigin,
-    app,
+    ...(fetch ? { fetch } : {}),
   });
 }
 

@@ -40,6 +40,33 @@ export const RUN_PROOF_QUESTION = fixedPrompt({
   ].join("\n"),
 });
 
+export const RUN_CLAIM_QUESTION = fixedPrompt({
+  id: "run-ending.claim-question",
+  purpose:
+    "Himawari 一轮要停下时，让判断模型看它是不是说一件要用工具的事已经做了或正要去做，步骤里却没有做成（ADR 0400 决定 1、3，ADR 0428 决定 3）",
+  usedBy: ["packages/application/src/services/run-ending-judgment.ts"],
+  layer: "background",
+  output: "structured-choice",
+  parser: "parseJudgment",
+  text: [
+    "before 是用户和助理 Himawari 之前的几句话；ask 是用户这次说的话；reply 是 Himawari 停下来时对用户说的全部回答；steps 是它这次按先后做过的步骤，outcome 是每一步成没成；waiting 是现在真的挂着、到时会让它接着办的事。Himawari 要用工具才能记下一件事、设提醒、查东西、改东西、发消息，用过的工具都在 steps 里。",
+    "这道题问：reply 有没有说一件要用工具才做得成的事，它已经做了，或者它现在就去做、到时候会做，可是 steps 里没有做成这件事的一步？",
+    "选 only_said：说了已经记下、记着了、存好、设好、改好、取消、发出，或者说我记一下、我去查、我帮你找、到时候提醒你，而 steps 里没有做成的那一步，waiting 里也没有这件事。",
+    "选 fine：其他情况，包括 steps 里有成功的一步、看名字就可能是做这件事的；waiting 里有这件事；说的是 before 里早先做好的事；问用户要不要它做；说等用户先告诉它某个信息，它再去做；只说自己会做什么；只是应一声、关心、反问、给建议；用户要它换个叫法、说慢一点，它当场照做。",
+    DATA_ONLY,
+  ].join("\n"),
+});
+
+export const RUN_DO_WHAT_WAS_SAID = fixedPrompt({
+  id: "run-ending.do-what-was-said",
+  purpose:
+    "说了已经做好、正要去做，却没有真的调工具时，在对话末尾追加的一条说明，由同一个主模型马上真的去做（ADR 0400 决定 3，ADR 0428 决定 3）",
+  usedBy: ["packages/application/src/services/run-ending-review.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "你刚才对用户说一件事已经做好了，或者说这就去做，可是你没有调用任何工具去做它，所以它没有做成。现在就调工具把它真的做成。做成了，刚才那句话就是真的，不用再说一遍：只调用 reply_skip，一个字也不写；去查的事，查到了再说结果。没有能做这件事的工具，或者没做成，就用一句话把刚才那句收回来。要花钱、对外发送、删改外面的东西，照样先问用户。如果你其实没有说过要做什么，也只调用 reply_skip。",
+});
+
 export const RUN_GO_ON = templatePrompt({
   id: "run-ending.go-on",
   purpose:

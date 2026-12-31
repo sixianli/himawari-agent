@@ -352,15 +352,6 @@ export class SqliteModelBudgetOperations {
     return { reservedCostMicros: reserved, spentCostMicros: spent };
   }
 
-  hasOpenChildAllocationsWithinTransaction(input: {
-    readonly ownerId: string;
-    readonly agentId: string;
-    readonly accountId: string;
-  }): boolean {
-    this.requireTransaction("Budget child allocation check");
-    return this.childAllocationState(input.accountId, input.ownerId, input.agentId).open;
-  }
-
   occurrenceRequiresReconciliationWithinTransaction(input: {
     readonly ownerId: string;
     readonly agentId: string;

@@ -33,6 +33,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "banner.invalid": `<meta name="viewport" content="width=device-width"><title>b</title><div style="height:560px"></div><input aria-label="Search"><p style="height:1500px">${WORDS}</p><div style="position:fixed;left:0;right:0;bottom:0;height:65%;background:#8888">may we use cookies</div>`,
   "slow.invalid": `<title>h</title><a href="http://late.invalid/">elsewhere</a><p>${WORDS}</p>`,
   "deaf.invalid": `<title>d</title><input aria-label="Search"><p>${WORDS}</p><script>document.querySelector("input").addEventListener("beforeinput", (key) => key.preventDefault())</script>`,
+  "aside.invalid": `<title>a</title><input aria-label="Next slide" style="position:fixed;left:3000px;width:200px"><input aria-label="Search"><p>${WORDS}</p>`,
   "white.invalid": "<title>w</title><body></body>",
 };
 
@@ -57,7 +58,7 @@ function losingTaps(stream: NodeJS.ReadWriteStream): NodeJS.ReadWriteStream {
   );
 }
 
-function newWalk() {
+function newWalk(actionTimeoutMs = ACTION_TIMEOUT_MS) {
   return walker({
     browser: browserAt({
       socketPath: path.join(directory, "computers.sock"),
@@ -65,7 +66,7 @@ function newWalk() {
       browser: LIMITS,
       session: "a".repeat(32),
     }),
-    limits: LIMITS,
+    limits: { ...LIMITS, actionTimeoutMs },
     control: async (url: string) => !down.has(new URL(url).hostname),
   });
 }
@@ -226,6 +227,16 @@ describe("the walk that uses the browser the way the phone does", () => {
     async () => {
       const [banner] = await visits("banner.invalid");
       expect(banner).toMatchObject({ ok: true, phase: "shown", touch: "typed" });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "goes on to the next thing to touch as soon as it hears the first one is outside the picture, however long it may wait",
+    async () => {
+      const walk = newWalk(10 * CALL_MS);
+      const seen = await walk.visit("http://aside.invalid/").finally(() => walk.leave());
+      expect(seen).toMatchObject({ ok: true, phase: "shown", touch: "typed" });
     },
     CALL_MS,
   );

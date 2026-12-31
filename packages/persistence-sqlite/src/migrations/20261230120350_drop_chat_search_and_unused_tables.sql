@@ -1,0 +1,7 @@
+DROP TRIGGER memory_conversation_review_changes_memory_deleted;
+DROP TABLE memory_conversation_review_changes;
+DROP TABLE memory_conversation_reviews;
+DROP TABLE thread_search_projection;
+DROP TABLE thread_title_search_projection;
+DROP TABLE run_checkpoints;
+DROP TABLE storage_health_samples;

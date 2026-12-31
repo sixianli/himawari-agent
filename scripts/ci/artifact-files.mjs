@@ -24,7 +24,7 @@ export async function collectArtifactFiles(root, { normalizeModes = false } = {}
   const collectFile = async (filename, name) => {
     const info = await lstat(filename);
     const mode = normalizeModes ? (info.mode & 0o111 ? 0o755 : 0o644) : info.mode & 0o777;
-    if (normalizeModes) await chmod(filename, mode);
+    if (mode !== (info.mode & 0o777)) await chmod(filename, mode);
     return { path: name, sha256: await digestFile(filename, info.size), bytes: info.size, mode };
   };
   const finishFirst = async () => {
@@ -53,7 +53,7 @@ export async function collectArtifactFiles(root, { normalizeModes = false } = {}
             (error) => ({ ok: false, error }),
           ),
         );
-        if (normalizeModes || pending.length === 16) await finishFirst();
+        if (pending.length === 16) await finishFirst();
       } else throw new Error(`ARTIFACT_SPECIAL_FILE:${name}`);
     }
   };

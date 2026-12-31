@@ -1,6 +1,6 @@
 import type { PhoneTalkModelPort } from "@himawari-agent/application/runtime-port";
 import { describe, expect, it } from "vitest";
-import { otherRouteOf, quickestRouteOf } from "../src/quick-routes.js";
+import { otherRouteOf, quickestRouteOf, routeWhenStuck } from "../src/quick-routes.js";
 import { thoughtTeller } from "../src/thought-teller.js";
 
 const listed = [{ ref: "gate:go/chat" }, { ref: "gate:go/chat-fast" }, { ref: "gate:go/alone" }];
@@ -11,6 +11,14 @@ describe("[ADR-0426] the two routes of one model", () => {
     expect(otherRouteOf("gate:go/chat-fast", listed)).toBe("gate:go/chat");
     expect(quickestRouteOf("gate:go/chat", listed)).toBe("gate:go/chat-fast");
     expect(quickestRouteOf("gate:go/chat-fast", listed)).toBe("gate:go/chat-fast");
+  });
+
+  it("asks the plain version again while the plan is nearly used up, and the quick one otherwise", () => {
+    expect(routeWhenStuck("gate:go/chat", listed, true)).toBe("gate:go/chat");
+    expect(routeWhenStuck("gate:go/chat-fast", listed, true)).toBe("gate:go/chat");
+    expect(routeWhenStuck("gate:go/alone", listed, true)).toBeUndefined();
+    expect(routeWhenStuck("gate:go/chat", listed, false)).toBe("gate:go/chat-fast");
+    expect(routeWhenStuck("gate:go/chat-fast", listed, false)).toBe("gate:go/chat");
   });
 
   it("finds none for a model listed once", () => {

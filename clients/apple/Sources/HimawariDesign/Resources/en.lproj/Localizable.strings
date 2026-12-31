@@ -21,6 +21,7 @@
 "fileViewer.systemTitle" = "This kind of file opens in the system preview";
 "fileViewer.systemOpen" = "Open";
 "fileViewer.versions" = "Versions";
+"fileViewer.changes" = "See Changes";
 "fileViewer.info" = "File Info";
 "fileViewer.versionNumber" = "Version %d";
 "fileViewer.versionEntry" = "Version %1$d · %2$@";
@@ -54,3 +55,5 @@
 "fileViewer.sharePDFFailed" = "Couldn’t Make a PDF";
 "fileViewer.shareOriginalInstead" = "Share Original File";
 "fileViewer.cancel" = "Cancel";
+"page.back" = "Back";
+"page.close" = "Close";

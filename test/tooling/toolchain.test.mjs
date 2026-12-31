@@ -389,6 +389,52 @@ describe("npm 发布包身份与 lifecycle", () => {
     expect(() => auditManifestDependencies(fixture.directory)).toThrow("直接依赖必须是精确版本");
   });
 
+  const aliasFixture = ({ declared = "npm:compiler@7.1.2", locked = {}, installed = {} } = {}) => {
+    const fixture = npmFixture();
+    const manifest = {
+      ...fixture.lock.packages[""],
+      devDependencies: { "@next/compiler": declared },
+    };
+    writeJson(join(fixture.directory, "package.json"), manifest);
+    fixture.lock.packages[""] = manifest;
+    fixture.addPackage("compiler", "7.1.2", "node_modules/@next/compiler");
+    Object.assign(fixture.lock.packages["node_modules/@next/compiler"], {
+      name: "compiler",
+      resolved: "https://registry.npmjs.org/compiler/-/compiler-7.1.2.tgz",
+      ...locked,
+    });
+    writeJson(join(fixture.directory, "node_modules/@next/compiler/package.json"), {
+      name: "compiler",
+      version: "7.1.2",
+      ...installed,
+    });
+    fixture.save();
+    return () => auditInstalledDependencies(fixture.directory, fixture.toolchain);
+  };
+
+  it("仓库现在的依赖声明能过 CI 装依赖前的核对", () => {
+    expect(auditManifestDependencies(root)).toContain("apps/agent-service");
+  });
+
+  it("接受写成别名、版本写死的依赖，按真正装的包核对", () => {
+    expect(aliasFixture()().pi).toHaveLength(3);
+  });
+
+  it.each([
+    ["别名里写版本范围", { declared: "npm:compiler@^7.1.2" }, "直接依赖必须是精确版本"],
+    ["别名里不写版本", { declared: "npm:compiler" }, "直接依赖必须是精确版本"],
+    ["锁文件锁的是另一个包", { locked: { name: "impostor" } }, "别名与锁文件不匹配"],
+    ["锁文件锁的是另一个版本", { locked: { version: "7.1.3" } }, "别名与锁文件不匹配"],
+    [
+      "下载地址是另一个包",
+      { locked: { resolved: "https://registry.npmjs.org/impostor/-/impostor-7.1.2.tgz" } },
+      "别名与锁文件不匹配",
+    ],
+    ["装上的是另一个包", { installed: { name: "impostor" } }, "实际依赖名称不匹配"],
+  ])("拒绝别名：%s", (_, options, message) => {
+    expect(aliasFixture(options)).toThrow(message);
+  });
+
   it("只允许缺席的其他平台 optional 依赖", () => {
     const fixture = npmFixture();
     fixture.lock.packages["node_modules/other-platform"] = {

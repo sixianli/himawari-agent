@@ -7,7 +7,13 @@ import {
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import type { AppTool, ProductionAppConnections } from "@himawari-agent/platform-node";
+import {
+  type AppConfirmation,
+  AppConfirmationUnsupportedError,
+  type AppTool,
+  type AppToolConfirmation,
+  type ProductionAppConnections,
+} from "@himawari-agent/platform-node";
 import {
   TOOL_APP_ACTION,
   TOOL_APP_ACTION_ACTION,
@@ -22,6 +28,7 @@ import {
   TOOL_RESULT_APP_ACTION_NOT_CONNECTED,
   TOOL_RESULT_APP_ACTION_RESULT,
   TOOL_RESULT_APP_ACTION_UNKNOWN,
+  TOOL_RESULT_APP_ACTION_UNSUPPORTED,
   TOOL_RESULT_APP_CODE_ERROR,
   TOOL_RESULT_APP_CODE_NOT_REPEATABLE,
   TOOL_RESULT_APP_CODE_RESULT,
@@ -67,6 +74,12 @@ export interface AppActionHooks {
   readonly authorize: (access: AppCallAccess, step?: string, batch?: string) => Promise<void>;
   readonly coveredByAllowance?: (access: AppCallAccess, step: string) => Promise<boolean>;
   readonly authorizeBatch?: (batch: string, rows: readonly AppCodeBatchRow[]) => Promise<void>;
+  readonly confirm: (
+    access: AppCallAccess,
+    confirmation: AppConfirmation,
+    step: string,
+    declined: () => Promise<void>,
+  ) => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
   readonly recall?: (key: string) => Promise<unknown>;
   readonly record?: (key: string, value: unknown) => Promise<void>;
@@ -105,12 +118,19 @@ export class AppToolError extends Error {
   }
 }
 
-type AppCallResult = NonNullable<Awaited<ReturnType<AppConnectionsForTools["call"]>>>;
+type AppCallResult = Exclude<
+  NonNullable<Awaited<ReturnType<AppConnectionsForTools["call"]>>>,
+  AppToolConfirmation
+>;
+const CONFIRMATION_ROUNDS = 3;
+const confirmationKey = (step: string, round: number) => `app-confirm:${step}:${round}`;
 const invalid = () => new AppToolError("APP_ACTION_INVALID", TOOL_RESULT_APP_ACTION_INVALID.text);
 const unknown = () => new AppToolError("APP_ACTION_UNKNOWN", TOOL_RESULT_APP_ACTION_UNKNOWN.text);
 const notConnected = () =>
   new AppToolError("APP_ACTION_NOT_CONNECTED", TOOL_RESULT_APP_ACTION_NOT_CONNECTED.text);
 const failed = () => new AppToolError("APP_ACTION_FAILED", TOOL_RESULT_APP_ACTION_FAILED.text);
+const unsupported = () =>
+  new AppToolError("APP_ACTION_UNSUPPORTED", TOOL_RESULT_APP_ACTION_UNSUPPORTED.text);
 
 export function appToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
@@ -225,7 +245,7 @@ export class ProductionAppTools {
     const request = parse(call.arguments);
     if (request.action === "describe") return this.#describe(request, hooks);
     if (request.action === "run") return this.#runCode(call, request.code ?? "", hooks);
-    return this.#call(request as Request & { app: string; tool: string }, hooks);
+    return this.#call(call.toolCallId, request as Request & { app: string; tool: string }, hooks);
   }
 
   async onlyReads(input: JsonObject): Promise<boolean> {
@@ -329,11 +349,12 @@ export class ProductionAppTools {
   }
 
   async #call(
+    toolCallId: string,
     request: Request & { readonly app: string; readonly tool: string },
     hooks: AppActionHooks,
   ): Promise<unknown> {
     const { definition, tool } = await this.#find(request.app, request.tool);
-    const result = await this.#invoke(definition, tool, request.arguments, hooks);
+    const result = await this.#invoke(definition, tool, request.arguments, hooks, toolCallId);
     return {
       note: TOOL_RESULT_APP_ACTION_RESULT.text,
       app: definition.name,
@@ -356,26 +377,64 @@ export class ProductionAppTools {
     tool: AppTool,
     values: JsonObject,
     hooks: AppActionHooks,
+    callId: string,
     step?: string,
     batch?: string,
-  ) {
+  ): Promise<AppCallResult> {
+    const { recall, record } = hooks;
+    const access: AppCallAccess = {
+      app: definition.name,
+      title: definition.title,
+      tool: tool.name,
+      arguments: values,
+    };
     const asked = this.#asksOwner(definition, tool);
-    if (asked)
-      await hooks.authorize(
-        { app: definition.name, title: definition.title, tool: tool.name, arguments: values },
-        step,
-        batch,
-      );
+    let round = 0;
+    let confirmation: AppConfirmation | undefined;
+    for (; round < CONFIRMATION_ROUNDS; round += 1) {
+      const earlier = await recall?.(confirmationKey(callId, round));
+      if (earlier === undefined) break;
+      confirmation = earlier as AppConfirmation;
+    }
+    if (asked && !confirmation) await hooks.authorize(access, step, batch);
     const settle = async (state: ActionLedgerSettledState, errorCode: string | null) => {
       if (asked) await hooks.settle?.({ state, errorCode }, step);
     };
     await hooks.markExternalContent();
-    let result: Awaited<ReturnType<AppConnectionsForTools["call"]>>;
-    try {
-      result = await this.#connections.call(definition.name, tool.name, values);
-    } catch {
-      await settle("unknown", "APP_ACTION_FAILED");
-      throw failed();
+    let result: AppCallResult | undefined;
+    for (;;) {
+      if (confirmation) {
+        const card = confirmationKey(callId, round - 1);
+        const sent = `${card}:sent`;
+        if ((await recall?.(sent)) !== undefined) {
+          await settle("unknown", "APP_ACTION_FAILED");
+          throw failed();
+        }
+        await hooks.confirm(access, confirmation, card, () => settle("not_done", "OWNER_DENIED"));
+        await record?.(sent, true);
+      }
+      let answer: Awaited<ReturnType<AppConnectionsForTools["call"]>>;
+      try {
+        answer = await this.#connections.call(definition.name, tool.name, values, confirmation);
+      } catch (error) {
+        const refused = error instanceof AppConfirmationUnsupportedError;
+        await settle(
+          refused ? "not_done" : "unknown",
+          refused ? "APP_ACTION_UNSUPPORTED" : "APP_ACTION_FAILED",
+        );
+        throw refused ? unsupported() : failed();
+      }
+      if (!answer || !("confirmation" in answer)) {
+        result = answer;
+        break;
+      }
+      if (!record || round >= CONFIRMATION_ROUNDS) {
+        await settle("not_done", "APP_ACTION_UNSUPPORTED");
+        throw unsupported();
+      }
+      confirmation = answer.confirmation;
+      await record(confirmationKey(callId, round), confirmation);
+      round += 1;
     }
     if (!result) {
       await settle("not_done", "APP_NOT_CONNECTED");
@@ -446,7 +505,11 @@ export class ProductionAppTools {
         continue;
       }
       const started = `${step}:started`;
-      if ((await recall(started)) !== undefined) throw failed();
+      if (
+        (await recall(started)) !== undefined &&
+        (await recall(confirmationKey(step, 0))) === undefined
+      )
+        throw failed();
       const outcome = await this.#codeCall(answer, hooks, step, () => record(started, true), {
         batch: batches.get(step),
       });
@@ -577,6 +640,7 @@ export class ProductionAppTools {
         found.tool,
         answer.arguments,
         gated,
+        step,
         step,
         mode.batch,
       );

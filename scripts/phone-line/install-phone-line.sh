@@ -4,7 +4,7 @@ umask 077
 usage() {
   cat >&2 <<'TEXT'
 usage: install-phone-line.sh install --secrets <directory> --owner <account>
-         standard input: line 1 "user:password@sip-server" or "-" to keep the account already here,
+         standard input: line 1 "user:password@sip-server" (add "/other-user" for practice calls that ring only that user) or "-" to keep the account already here,
          line 2 the public IPv4 address of this machine, then docker save output, gzipped
        install-phone-line.sh status
 TEXT

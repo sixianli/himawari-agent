@@ -64,7 +64,7 @@ export function productionFileChangeAsker(options: {
       undefined,
       {
         step: request.step,
-        askUntil: request.askUntil,
+        ask: { until: request.askUntil, answerGoesTo: "program" },
         targets: [{ type: "owner-file", ref: request.path }],
         display: async () => fileChangeApprovalDisplay(request),
       },

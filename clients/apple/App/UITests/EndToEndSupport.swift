@@ -375,11 +375,15 @@ extension XCUIApplication {
 
     func openAllTasks() {
         let door = buttons["chat.tasks"].firstMatch
+        if keyboards.firstMatch.exists {
+            let window = windows.firstMatch
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        }
         XCTAssertTrue(door.waitForExistence(timeout: 10), "the chat has no tasks button")
         door.tap()
-        let all = collectionViews.buttons[AppStrings.text("tasks.title")].firstMatch
-        XCTAssertTrue(all.waitForExistence(timeout: 10), "the tasks page has no row for every task")
-        all.tap()
+        let past = collectionViews.buttons["tasks.past"].firstMatch
+        XCTAssertTrue(past.waitForExistence(timeout: 10), "the tasks page has no door to what was done before")
+        past.tap()
     }
 
     var himawariPageList: XCUIElement {

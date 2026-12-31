@@ -138,6 +138,16 @@ public protocol ConfirmationSigner: Sendable {
     func confirmKey() -> DeviceKeySigner
 }
 
+public struct HeldConfirmation: ConfirmationSigner {
+    private let key: DeviceKeySigner
+
+    public init(key: DeviceKeySigner) {
+        self.key = key
+    }
+
+    public func confirmKey() -> DeviceKeySigner { key }
+}
+
 public final class SensesGateway: Sendable {
     public static let gateway = "v2"
 

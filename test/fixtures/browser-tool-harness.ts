@@ -38,21 +38,22 @@ import {
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
+  BrowserToolError,
   type BrowserToolHooks,
   browserSignInAsk,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
-import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.js";
 import {
   declinedByOwner,
   macAwayAsk,
 } from "../../apps/agent-service/src/production-mac-chrome-cards.js";
+import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.js";
 import {
   browserCardRow,
   browserHandOverRow,
-  browserPaymentRow,
   browserMacAwayRow,
+  browserPaymentRow,
   browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -216,6 +217,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
           truncated: false,
         });
       });
+      child.stdin.on("error", () => {});
       child.stdin.end(stdin);
     });
   }
@@ -415,7 +417,7 @@ export async function use(
   signal?: AbortSignal,
 ) {
   if (!row) throw new Error("browser row missing");
-  return browserTools.run(invocation, {
+  const running = browserTools.run(invocation, {
     sendOut: async () => ({ approved: false }),
     refuseSecrets: async (outgoing) => {
       if (outboundContent.carriesSecret(outgoing)) throw new Stopped("OUTBOUND_SECRET_NOT_SENT");
@@ -550,6 +552,11 @@ export async function use(
       return { name: path.basename(file), bytes };
     },
     ...(signal ? { signal } : {}),
+  });
+  return running.catch((error: unknown) => {
+    if (error instanceof BrowserToolError && error.detail)
+      error.stack = `${error.stack}\n    detail: ${error.detail}`;
+    throw error;
   });
 }
 

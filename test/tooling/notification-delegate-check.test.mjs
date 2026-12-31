@@ -73,6 +73,20 @@ struct Row: View, @MainActor Equatable {}
   expect(findMainActorCallbacks(source, "A.swift")).toEqual([]);
 });
 
+it("accepts Bluetooth and call delegates only while they are given the main queue", () => {
+  const board = (queue) =>
+    `final class Board: NSObject, @preconcurrency CBCentralManagerDelegate {
+    func find() { central = CBCentralManager(delegate: self, queue: ${queue}) }
+}
+extension Board: @preconcurrency CBPeripheralDelegate {}
+`;
+  expect(findMainActorCallbacks(board(".main"), "A.swift")).toEqual([]);
+  expect(findMainActorCallbacks(board("radio"), "A.swift")).toHaveLength(2);
+  const calls =
+    "final class Calls: NSObject, @preconcurrency CXCallObserverDelegate {\n    func watch() { observer.setDelegate(self, queue: nil) }\n}";
+  expect(findMainActorCallbacks(calls, "A.swift")).toHaveLength(1);
+});
+
 it("finds no main-actor conformance to an unlisted system callback in the Apple sources", () => {
   expect(checkMainActorCallbacks()).toEqual([]);
 });

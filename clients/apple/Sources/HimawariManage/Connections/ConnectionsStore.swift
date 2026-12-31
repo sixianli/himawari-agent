@@ -27,6 +27,11 @@ public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
+    struct Titles: Decodable {
+        let en: String
+        let ja: String
+    }
+
     public let name: String
     public let title: String
     public let status: String
@@ -52,7 +57,8 @@ public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
-        title = try container.decode(String.self, forKey: .title)
+        let given = try container.decode(String.self, forKey: .title)
+        title = (try container.decodeIfPresent(Titles.self, forKey: .titles)).map { M.text(given, ja: $0.ja, en: $0.en) } ?? given
         status = try container.decode(String.self, forKey: .status)
         account = try container.decodeIfPresent(String.self, forKey: .account)
         connectedAt = try container.decodeIfPresent(String.self, forKey: .connectedAt)
@@ -62,7 +68,7 @@ public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, title, status, account, connectedAt, added, mark, access
+        case name, title, titles, status, account, connectedAt, added, mark, access
     }
 }
 
@@ -142,6 +148,10 @@ public final class ConnectionsStore {
     public func connection(named name: String) -> AppConnection? {
         connections.first { $0.name == name }
     }
+
+    public var joined: [AppConnection] { connections.filter { $0.status != "disconnected" } }
+
+    public var offered: [AppConnection] { connections.filter { $0.status == "disconnected" } }
 
     public var available: Bool { phase == .loaded && !shown.isEmpty }
 

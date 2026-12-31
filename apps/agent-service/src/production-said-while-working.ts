@@ -103,9 +103,9 @@ export class ProductionSaidWhileWorking {
 
   async #jobsInHand({ threadId, runId }: SaidWhileWorkingInput): Promise<readonly Run[]> {
     const { ownerId, agentId, threads } = this.#options;
-    const inHand = (await threads.listRuns(ownerId, agentId, threadId)).filter(
-      (run) => run.runId !== runId && IN_HAND.has(run.status),
-    );
+    const inHand = (
+      await threads.listRuns(ownerId, agentId, threadId, { unfinished: true })
+    ).filter((run) => run.runId !== runId && IN_HAND.has(run.status));
     if (inHand.length === 0) return [];
     const facts = await threads.readRoundFacts({
       ownerId,

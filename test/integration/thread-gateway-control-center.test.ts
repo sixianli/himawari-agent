@@ -142,7 +142,7 @@ function adapter(repository: SqliteProductStateRepository, clock: ManualClock) {
       authority: () => authority,
     }),
     clock,
-    waitForEvents: async () => Promise.resolve(),
+    changes: repository.storedChanges(),
   });
 }
 
@@ -284,6 +284,7 @@ describe("Thread Gateway control-center adapter", () => {
         },
         controlPlane: product,
         reads: product,
+        changes: repository.storedChanges(),
       });
       const deviceA = { ...authentication, deviceId: "device-thread-a" };
       const deviceB = {
@@ -560,19 +561,6 @@ describe("Thread Gateway lifecycle and empty projections", () => {
           forkedAt: null,
         },
       });
-      expect(
-        await read("thread.search", {
-          queryRef: "query-no-match",
-          tokenRefs: ["token-no-match"],
-          projectionVersion: "projection-v1",
-          statuses: ["active"],
-          jobStatuses: [],
-          updatedAfter: null,
-          updatedBefore: null,
-          afterCursor: null,
-          limit: 1,
-        }),
-      ).toMatchObject({ payload: { threads: [], nextCursor: null, degraded: false } });
       await expect(
         read("thread.execution_state", { threadId, runId: "missing-run" }),
       ).rejects.toThrow("THREAD_EXECUTION_STATE_NOT_INSTALLED");

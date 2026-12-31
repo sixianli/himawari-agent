@@ -12,7 +12,9 @@ import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
+import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
+  END_CALL_CAPABILITY_REF,
   OWNER_TELL_CAPABILITY_REF,
   REPLY_SKIP_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
@@ -82,6 +84,7 @@ import {
   TRIAL_WORK_CAPABILITY_REF,
 } from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
+import { VIEW_CLOSE_CAPABILITY_REF, VIEW_LOOK_CAPABILITY_REF } from "./production-view-look.js";
 import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
@@ -471,6 +474,39 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...READ_DEFAULTS,
+    tool: "view_look",
+    family: "builtin",
+    capabilityRef: VIEW_LOOK_CAPABILITY_REF,
+    operation: "read",
+    targetType: "owner-view",
+    resultOrigin: "external",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail(
+      { zh: "看你给它看的画面", en: "Look at what you are showing", ja: "見せている画面を見る" },
+      "question",
+    ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "view_close",
+    family: "builtin",
+    capabilityRef: VIEW_CLOSE_CAPABILITY_REF,
+    operation: "write",
+    targetType: "owner-view",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "不再看你的画面",
+      en: "Stop looking at what you show",
+      ja: "画面を見るのをやめる",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
     tool: "mail_read",
     family: "builtin",
     capabilityRef: MAIL_READ_CAPABILITY_REF,
@@ -765,6 +801,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-options",
     standingRuleChange: false,
     detail: detail({ zh: "给你选项", en: "Offer you choices", ja: "選択肢を出す" }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "chat_deletion_offer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: CHAT_DELETION_OFFER_CAPABILITY_REF,
+    operation: "offer",
+    targetType: "owner-chats",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "找出要删的聊天给你看",
+      en: "Show you the chats to delete",
+      ja: "削除するチャットを見せる",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1209,6 +1260,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "这次没有要补充的",
       en: "Nothing to add this time",
       ja: "今回は付け加えることなし",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "end_call",
+    family: "builtin",
+    capabilityRef: END_CALL_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "挂断通话",
+      en: "End the call",
+      ja: "通話を終える",
     }),
   },
   {

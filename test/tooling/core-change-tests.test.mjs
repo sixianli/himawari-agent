@@ -870,6 +870,51 @@ it("notices", () => expect(x).toBe(2));
     expect(seen).toEqual(["old case ran"]);
   });
 
+  const judgeWithSlowFile = async (quickNotices) => {
+    const quick = "packages/a/test/x.unit.test.ts";
+    const events = [];
+    let undone = false;
+    await judgeCoreChanges({
+      changes: [{ file: "packages/a/src/x.ts", before: "a(1);", after: "a(2);" }],
+      tests: [quick, bigFile],
+      declared: new Map(),
+      groups: (files) => files.map((file) => [file]),
+      runTests: async (files) => {
+        events.push(...files);
+        return new Map(
+          files.map((file) => [
+            `${file}::x`,
+            undone && quickNotices && file === quick ? "failed" : "passed",
+          ]),
+        );
+      },
+      swap: async (_change, runChanged) => {
+        undone = true;
+        try {
+          return await runChanged();
+        } finally {
+          undone = false;
+        }
+      },
+      tell: (line) => events.push(line),
+    });
+    return events;
+  };
+  const notCaughtYet =
+    "CORE_CHANGE_NOT_CAUGHT_YET packages/a/src/x.ts no quick test notices it is undone, trying the slow ones";
+
+  it("names the file nobody noticed before the slow files start, so a run cut off by the time limit still says which one (the PR 2071 case)", async () => {
+    const events = await judgeWithSlowFile(false);
+    expect(events).toContain(notCaughtYet);
+    expect(events.indexOf(notCaughtYet)).toBeLessThan(events.indexOf(bigFile));
+  });
+
+  it("REVERSE: says nothing about a file a quick test already noticed", async () => {
+    const events = await judgeWithSlowFile(true);
+    expect(events).not.toContain(notCaughtYet);
+    expect(events).not.toContain(bigFile);
+  });
+
   it("REVERSE: still reports the change as untested when neither the added cases nor the rest notice", async () => {
     const old = "toBeGreaterThan(0)";
     const { errors } = await scenario(quickTest("toBeGreaterThan(0)"), {

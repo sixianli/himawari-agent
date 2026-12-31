@@ -40,7 +40,8 @@ it("rewrites domain imports to executable JavaScript when compiling production o
     await execute(
       process.execPath,
       [
-        path.join(root, "node_modules/typescript/bin/tsc"),
+        path.join(root, "node_modules/@typescript/native/bin/tsc"),
+        "--ignoreConfig",
         "--module",
         "NodeNext",
         "--target",

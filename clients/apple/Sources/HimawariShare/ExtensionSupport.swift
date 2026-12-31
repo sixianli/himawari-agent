@@ -44,16 +44,18 @@ public enum SharedItemReader {
            let url = await load(URL.self, from: provider, type: .url), !url.isFileURL {
             return SharedItems(contents: [.link(url: url.absoluteString, title: caption)], count: 1)
         }
-        let pictures = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
-        if !pictures.isEmpty {
-            let kept = limit.map { Array(pictures.prefix($0)) } ?? pictures
-            var images: [HandoverContent] = []
+        let things = providers.filter { isPicture($0) || isFile($0) }
+        if !things.isEmpty {
+            let kept = limit.map { Array(things.prefix($0)) } ?? things
+            var contents: [HandoverContent] = []
             for provider in kept {
-                if let image = await imageData(provider) {
-                    images.append(.image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName))
+                if isPicture(provider), let image = await imageData(provider) {
+                    contents.append(.image(data: image.data, mimeType: image.mimeType, name: provider.suggestedName))
+                } else if let file = await file(provider) {
+                    contents.append(file)
                 }
             }
-            return SharedItems(contents: images, count: images.count + pictures.count - kept.count)
+            return SharedItems(contents: contents, count: contents.count + things.count - kept.count)
         }
         if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }),
            let text = await load(String.self, from: provider, type: .plainText), !text.isEmpty {
@@ -87,6 +89,42 @@ public enum SharedItemReader {
                 continuation.resume(returning: nil)
             }
         }
+    }
+
+    static func isPicture(_ provider: NSItemProvider) -> Bool {
+        provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+    }
+
+    static func isFile(_ provider: NSItemProvider) -> Bool {
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { return true }
+        let words: [UTType] = [.plainText, .url, .propertyList]
+        return provider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
+            && !words.contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+    }
+
+    static func file(_ provider: NSItemProvider) async -> HandoverContent? {
+        let type = provider.registeredContentTypes.first { $0.conforms(to: .data) && !$0.conforms(to: .url) } ?? .data
+        let loaded: HandoverContent? = await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                continuation.resume(returning: url.flatMap { try? HandoverContent.file(at: $0) })
+            }
+        }
+        if let loaded { return loaded }
+        guard let url = await load(URL.self, from: provider, type: .fileURL), url.isFileURL else { return nil }
+        return copy(of: url)
+    }
+
+    private static func copy(of url: URL) -> HandoverContent? {
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = folder.appendingPathComponent(url.lastPathComponent)
+        guard
+            (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+            (try? FileManager.default.copyItem(at: url, to: own)) != nil
+        else { return nil }
+        return try? HandoverContent.file(at: own)
     }
 
     static func imageData(_ provider: NSItemProvider) async -> (data: Data, mimeType: String)? {

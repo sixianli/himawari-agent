@@ -90,7 +90,6 @@ struct HerActionLabel: View {
 
 struct PersonalizationPage: View {
     let personal: PersonalStore
-    var skills: SkillsStore? = nil
 
     var body: some View {
         GroupedPage(M.personalizationTitle) {
@@ -103,11 +102,6 @@ struct PersonalizationPage: View {
                 if personal.canChooseModel, let model = personal.chosenModel {
                     NavigationLink(value: HerPage.Page.model) {
                         HerLinkLabel(title: M.modelRow, value: M.modelName(model))
-                    }
-                }
-                if let skills, !skills.skills.isEmpty {
-                    NavigationLink(value: HerPage.Page.skills) {
-                        HerLinkLabel(title: M.skillsTitle)
                     }
                 }
             }
@@ -166,10 +160,13 @@ struct DataAndAppsPage: View {
     let agents: AgentsStore
     let actions: DeviceActionsModel?
     let senses: HerSenses?
+    let phoneFolders: PhoneFoldersStore?
+    let macSources: MacSourcesStore?
 
     private enum Local: Hashable {
         case sense(SenseItem)
         case permission(String)
+        case files
     }
 
     var body: some View {
@@ -183,9 +180,10 @@ struct DataAndAppsPage: View {
                     Text(M.onThisIPhone).foregroundStyle(Color.hmMuted)
                 }
             }
+            if let macSources { MacSourcesSection(store: macSources) }
             if connections.phase == .loaded {
                 Section {
-                    ForEach(connections.shown) { connection in
+                    ForEach(connections.joined) { connection in
                         NavigationLink(value: connection.name == GmailStore.source ? HerPage.Page.gmail : HerPage.Page.app(connection.name)) {
                             ConnectionLabel(connection: connection)
                         }
@@ -238,6 +236,12 @@ struct DataAndAppsPage: View {
     @ViewBuilder
     private func row(_ entry: Local) -> some View {
         switch entry {
+        case .files:
+            if let phoneFolders {
+                NavigationLink(value: HerPage.Page.phoneFolders) {
+                    HerLinkLabel(title: M.phoneFilesTitle, icon: .folder, value: phoneFolders.chosen.map { $0.on ? M.phoneFolderCount($0.folders.count) : M.phoneFilesValueOff })
+                }
+            }
         case .sense(let item):
             if let senses {
                 if senses.opens(item) {
@@ -282,10 +286,11 @@ struct DataAndAppsPage: View {
     private var local: [Local] {
         let order: [Local] = [
             .sense(.calendar), .permission("reminders"), .sense(.contacts), .sense(.health),
-            .sense(.location), .sense(.photos), .permission("home"), .sense(.clipboard),
+            .sense(.location), .sense(.photos), .files, .permission("home"), .sense(.clipboard),
         ]
         return order.compactMap { entry -> Local? in
             switch entry {
+            case .files: return phoneFolders == nil ? nil : entry
             case .sense(let item):
                 if let senses { return senses.items.contains(item) ? entry : nil }
                 guard let fallback = item.permissionId, permissions.contains(where: { $0.id == fallback }) else { return nil }
@@ -300,9 +305,11 @@ struct DataAndAppsPage: View {
         async let listed: Void = connections.load()
         async let chatAppsListed: Void = chatApps.load()
         async let agentsListed: Void = agents.load()
+        async let macListed: Void? = macSources?.load()
+        await phoneFolders?.load()
         await actions?.refresh()
         await senses?.refresh()
-        _ = await (listed, chatAppsListed, agentsListed)
+        _ = await (listed, chatAppsListed, agentsListed, macListed)
     }
 
     private static func icon(_ id: String) -> IconName {
@@ -350,6 +357,7 @@ private struct ConnectionLabel: View {
 }
 
 struct YourDataPage: View {
+    let trash: ChatTrashStore
     let openDeletion: (() -> Void)?
 
     var body: some View {
@@ -362,13 +370,26 @@ struct YourDataPage: View {
                     HerLinkLabel(title: M.importGroup)
                 }
             }
-            if let openDeletion {
-                SettingsGroup(label: M.removeData) {
+            SettingsGroup(label: M.removeData) {
+                NavigationLink(value: HerPage.Page.chatDays) {
+                    HerLinkLabel(title: M.deleteChatsTitle)
+                }
+                if let openDeletion {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }
+                    .rowButton()
+                }
+                NavigationLink(value: HerPage.Page.chatTrash) {
+                    HerLinkLabel(title: M.trashTitle, value: trash.deletions.isEmpty ? nil : "\(trash.deletions.count)")
+                }
+            }
+            Section {
+                NavigationLink(value: HerPage.Page.deleteAccount) {
+                    Text(M.deleteAccount).foregroundStyle(Color.hmDanger)
                 }
             }
         }
+        .task { await trash.load() }
     }
 }

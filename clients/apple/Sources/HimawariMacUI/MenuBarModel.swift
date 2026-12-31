@@ -109,11 +109,6 @@ final class MenuBarModel {
         shortcutState = state
     }
 
-    var activeShortcutLabel: String? {
-        if case let .active(shortcut) = shortcutState { return GlobalShortcut.label(shortcut) }
-        return nil
-    }
-
     func startRefreshing() {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
@@ -133,11 +128,16 @@ final class MenuBarModel {
             return
         }
         let locale = AnswerLocale.matching(preferredLanguages: Locale.preferredLanguages).rawValue
-        if let snapshot = try? await app.api.home(locale: locale) { home = snapshot }
+        async let homeRead: Void = readHome(locale: locale)
         if let actions = try? await app.api.deviceActions() {
             serverActions = actions
             rebuildRunning()
         }
+        await homeRead
+    }
+
+    private func readHome(locale: String) async {
+        if let snapshot = try? await app.api.home(locale: locale) { home = snapshot }
     }
 
     func report(progress: DeviceProgress?, for actionId: String) {

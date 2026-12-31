@@ -1,3 +1,4 @@
+import { calendarDay, chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   developerScreenQueryPayloadSchema,
@@ -150,6 +151,20 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.change",
   "mailbox.signature.change",
   "mailbox.address.change",
+  "phone.read",
+  "phone.snapshot",
+  "phone.calls.read",
+  "phone.calls.snapshot",
+  "phone.call.read",
+  "phone.call.snapshot",
+  "phone.card.read",
+  "phone.card.snapshot",
+  "phone.card.change",
+  "phone.change",
+  "phone.limit.change",
+  "phone.shop.allow",
+  "phone.call.stop",
+  "phone.call.answer",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -192,6 +207,17 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.cancel",
   "data.export.status.read",
   "data.export.status.snapshot",
+  "chat.deletion.days.read",
+  "chat.deletion.days.snapshot",
+  "chat.deletion.preview.read",
+  "chat.deletion.preview.snapshot",
+  "chat.deletion.mentions.read",
+  "chat.deletion.mentions.snapshot",
+  "chat.deletion.trash.read",
+  "chat.deletion.trash.snapshot",
+  "chat.deletion.delete",
+  "chat.deletion.restore",
+  "chat.deletion.purge",
   "files.list.read",
   "files.section.read",
   "files.list.snapshot",
@@ -1059,6 +1085,12 @@ const timersSnapshotSchema = object({
         task: codePointString(4000, { allowLineBreaks: true }),
         ownerWords: nullable(codePointString(4000, { allowLineBreaks: true })),
         schedule: codePointString(200),
+        repeats: nullable(
+          object({
+            every: enumeration(["day", "year", "minutes"]),
+            minutes: nullable(integer(1)),
+          }),
+        ),
         createdBy: enumeration(["owner", "agreed", "self"]),
         status: enumeration(["active", "paused", "cancelled", "finished"]),
         nextAt: nullable(timestamp),
@@ -1165,6 +1197,194 @@ const mailboxAddressChangeCommandSchema = object({
     address: codePointString(320),
     action: enumeration(["close", "open"]),
   }),
+});
+export const PHONE_CALL_LIST_LIMIT = 50;
+export const PHONE_MOST_YEN_A_MONTH = 1_000_000;
+export const PHONE_NAME_LIMIT = 240;
+export const PHONE_WORDS_LIMIT = 2000;
+export const PHONE_CALL_RESULTS = [
+  "booked",
+  "unconfirmed",
+  "ask_owner",
+  "takes_no_ai",
+  "nothing_agreed",
+  "owner_took_over",
+  "hung_up",
+  "busy",
+  "no_answer",
+  "refused",
+  "failed",
+  "not_ready",
+  "voice_used_up",
+  "called_off",
+  "interrupted",
+  "phone_off",
+  "too_late",
+  "left_message",
+  "no_message",
+  "not_written",
+] as const;
+const phoneNumberText = codePointString(40);
+const phoneName = codePointString(PHONE_NAME_LIMIT);
+const phoneWords = codePointString(PHONE_WORDS_LIMIT);
+const phoneQuerySchema = object({
+  ...envelope("query", "phone.read"),
+  payload: object({}),
+});
+const phoneSnapshotSchema = object({
+  ...envelope("snapshot", "phone.snapshot"),
+  payload: object({
+    number: phoneNumberText,
+    paused: booleanValue,
+    spentYen: integer(0),
+    heldYen: integer(0),
+    mostYenAMonth: integer(0),
+    onAir: array(object({ callId: machineString, shop: phoneName })),
+    shopsRefusingAi: array(
+      object({
+        number: phoneNumberText,
+        shownNumber: phoneNumberText,
+        shop: phoneName,
+        refusedAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const phoneCallSummary = {
+  callId: machineString,
+  direction: enumeration(["placed", "received"]),
+  shop: nullable(phoneName),
+  number: nullable(phoneNumberText),
+  state: enumeration(["waiting", "calling", "over"]),
+  at: timestamp,
+  result: nullable(enumeration(PHONE_CALL_RESULTS)),
+  yen: integer(0),
+};
+const phoneCallsQuerySchema = object({
+  ...envelope("query", "phone.calls.read"),
+  payload: object({ before: nullable(machineString) }),
+});
+const phoneCallsSnapshotSchema = object({
+  ...envelope("snapshot", "phone.calls.snapshot"),
+  payload: object({
+    calls: array(object(phoneCallSummary)),
+    more: nullable(machineString),
+  }),
+});
+const phoneCallQuerySchema = object({
+  ...envelope("query", "phone.call.read"),
+  payload: object({ callId: machineString }),
+});
+const phoneCallSnapshotSchema = object({
+  ...envelope("snapshot", "phone.call.snapshot"),
+  payload: object({
+    ...phoneCallSummary,
+    asked: nullable(
+      object({
+        purpose: phoneWords,
+        bookingName: phoneName,
+        callbackNumber: phoneNumberText,
+        alsoTell: array(object({ what: phoneName, value: phoneWords })),
+      }),
+    ),
+    tries: array(
+      object({
+        at: timestamp,
+        talkedForSeconds: integer(0),
+        result: enumeration(PHONE_CALL_RESULTS),
+        agreed: nullable(
+          object({
+            date: codePointString(10),
+            time: codePointString(5),
+            people: integer(1),
+            yenPerPerson: nullable(integer(0)),
+            otherTerms: nullable(phoneWords),
+          }),
+        ),
+        said: array(
+          object({
+            speaker: enumeration(["shop", "himawari", "owner_note"]),
+            words: phoneWords,
+            meaning: nullable(phoneWords),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+const phoneCardTimes = array(
+  object({ date: codePointString(10), earliest: codePointString(5), latest: codePointString(5) }),
+);
+const phoneCardQuerySchema = object({
+  ...envelope("query", "phone.card.read"),
+  payload: object({ callId: machineString }),
+});
+const phoneCardSnapshotSchema = object({
+  ...envelope("snapshot", "phone.card.snapshot"),
+  payload: object({
+    callId: machineString,
+    revision: integer(1),
+    shop: phoneName,
+    number: phoneNumberText,
+    numberFrom: boundedString(2_000),
+    purpose: phoneWords,
+    agreeTo: nullable(
+      object({
+        times: phoneCardTimes,
+        fewestPeople: integer(1),
+        mostPeople: integer(1),
+        mostYenPerPerson: nullable(integer(0)),
+      }),
+    ),
+    onBehalfOf: phoneName,
+    bookingName: phoneName,
+    callbackNumber: phoneNumberText,
+    alsoTell: array(object({ what: phoneName, value: phoneWords })),
+    opening: object({ words: phoneWords, meaning: phoneWords }),
+    timeZone: boundedString(64),
+    callAt: nullable(timestamp),
+    callAtReason: nullable(phoneWords),
+    tries: integer(1),
+    mostTries: integer(1),
+    retryAfterMinutes: integer(1),
+    mostYen: integer(0),
+    monthYen: integer(0),
+    mostYenAMonth: integer(0),
+    overMonth: booleanValue,
+  }),
+});
+const phoneCardChangeCommandSchema = object({
+  ...commandEnvelope("phone.card.change"),
+  payload: object({
+    callId: machineString,
+    revision: integer(1),
+    times: nullable(phoneCardTimes),
+    mostYenPerPerson: nullable(integer(0)),
+    alsoTell: array(phoneName),
+    callAt: nullable(timestamp),
+    tries: integer(1),
+  }),
+});
+const phoneChangeCommandSchema = object({
+  ...commandEnvelope("phone.change"),
+  payload: object({ action: enumeration(["pause", "resume"]) }),
+});
+const phoneLimitChangeCommandSchema = object({
+  ...commandEnvelope("phone.limit.change"),
+  payload: object({ mostYenAMonth: integer(0, PHONE_MOST_YEN_A_MONTH) }),
+});
+const phoneShopAllowCommandSchema = object({
+  ...commandEnvelope("phone.shop.allow"),
+  payload: object({ number: phoneNumberText }),
+});
+const phoneCallStopCommandSchema = object({
+  ...commandEnvelope("phone.call.stop"),
+  payload: object({ callId: machineString }),
+});
+const phoneCallAnswerCommandSchema = object({
+  ...commandEnvelope("phone.call.answer"),
+  payload: object({ callId: machineString, questionId: machineString, yes: booleanValue }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -1751,6 +1971,112 @@ const fileListCursorSchema: Schema<string> = {
     return input;
   },
 };
+export const CHAT_DELETION_ID_PATTERN = /^chat-deletion:[A-Za-z0-9_-]{22}$/u;
+export const CHAT_DELETION_KEPT_KINDS = ["reminder", "rule", "timer", "project"] as const;
+const chatDeletionIdSchema = patternString(CHAT_DELETION_ID_PATTERN, "expected a chat deletion id");
+const chatDeletionMessagesSchema: Schema<readonly string[]> = {
+  describe: () => describeSchema(array(machineString)),
+  parse(input, path = "$") {
+    const messageIds = array(machineString).parse(input, path);
+    if (messageIds.length === 0 || new Set(messageIds).size !== messageIds.length)
+      throw new ContractValidationError(path, "expected at least one message, each named once");
+    return messageIds;
+  },
+};
+const chatDeletionDaysQuerySchema = object({
+  ...envelope("query", "chat.deletion.days.read"),
+  payload: object({}),
+});
+const chatDeletionDaysSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.days.snapshot"),
+  payload: object({
+    days: array(object({ date: calendarDay, rounds: integer(1) })),
+    timeZone: boundedString(64),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionPreviewQuerySchema = object({
+  ...envelope("query", "chat.deletion.preview.read"),
+  payload: object({ rounds: chatDeletionRoundsSchema }),
+});
+const chatDeletionPreviewSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.preview.snapshot"),
+  payload: object({
+    rounds: integer(1),
+    running: booleanValue,
+    memories: array(object({ memoryId: machineString, text: boundedString(65_536) })),
+    files: array(
+      object({
+        name: boundedString(1024),
+        kind: enumeration(FILE_LIST_KINDS),
+        sizeBytes: integer(0),
+      }),
+    ),
+    kept: array(
+      object({ kind: enumeration(CHAT_DELETION_KEPT_KINDS), text: boundedString(65_536) }),
+    ),
+    trashDays: integer(1),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionMentionsQuerySchema = object({
+  ...envelope("query", "chat.deletion.mentions.read"),
+  payload: object({ rounds: chatDeletionRoundsSchema }),
+});
+const chatDeletionMentionsSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.mentions.snapshot"),
+  payload: object({
+    mentions: array(
+      object({
+        threadId: machineString,
+        messageIds: chatDeletionMessagesSchema,
+        saidAt: timestamp,
+        quote: boundedString(1024),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionTrashQuerySchema = object({
+  ...envelope("query", "chat.deletion.trash.read"),
+  payload: object({}),
+});
+const chatDeletionTrashSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.trash.snapshot"),
+  payload: object({
+    deletions: array(
+      object({
+        deletionId: chatDeletionIdSchema,
+        threadId: machineString,
+        rounds: integer(1),
+        memories: integer(0),
+        files: integer(0),
+        saidFrom: timestamp,
+        saidUntil: timestamp,
+        deletedAt: timestamp,
+        purgeAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionDeleteCommandSchema = object({
+  ...commandEnvelope("chat.deletion.delete"),
+  payload: object({
+    deletionId: chatDeletionIdSchema,
+    rounds: chatDeletionRoundsSchema,
+    forgetMemories: booleanValue,
+    deleteFiles: booleanValue,
+  }),
+});
+const chatDeletionRestoreCommandSchema = object({
+  ...commandEnvelope("chat.deletion.restore"),
+  payload: object({ deletionId: chatDeletionIdSchema }),
+});
+const chatDeletionPurgeCommandSchema = object({
+  ...commandEnvelope("chat.deletion.purge"),
+  payload: object({ deletionId: chatDeletionIdSchema }),
+});
 const filesListQuerySchema = object({
   ...envelope("query", "files.list.read"),
   payload: object({
@@ -2523,7 +2849,10 @@ const loginDevicesSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
-export const GATEWAY_ERROR_REASON_CODES = Object.freeze(["LOGIN_DEVICES_STILL_CHANGING"] as const);
+export const GATEWAY_ERROR_REASON_CODES = Object.freeze([
+  "LOGIN_DEVICES_STILL_CHANGING",
+  "CHAT_DELETION_ROUND_RUNNING",
+] as const);
 export type GatewayErrorReasonCode = (typeof GATEWAY_ERROR_REASON_CODES)[number];
 export const isGatewayErrorReasonCode = (value: string): value is GatewayErrorReasonCode =>
   (GATEWAY_ERROR_REASON_CODES as readonly string[]).includes(value);
@@ -3041,7 +3370,6 @@ export const MEMORY_CATEGORY_NAMES = [
   "event",
   "other",
 ] as const;
-export const MEMORY_SENSITIVE_CATEGORY_NAMES = ["health", "finance"] as const;
 export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
   (category): category is Exclude<(typeof MEMORY_CATEGORY_NAMES)[number], "rule"> =>
     category !== "rule",
@@ -3949,10 +4277,12 @@ const approvalDisplaySchema = object({
         }),
       ),
       confirm: boundedString(20),
+      always: nullable(boundedString(20)),
       decline: boundedString(20),
       newLogin: nullable(object({ name: boundedString(253), username: approvalDisplayText(320) })),
     }),
   ),
+  phoneCallId: nullable(machineString),
   handOver: nullable(
     object({
       browser: enumeration(["owner", "public"]),
@@ -4125,6 +4455,20 @@ const schemasByType = {
   "mailbox.change": mailboxChangeCommandSchema,
   "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
   "mailbox.address.change": mailboxAddressChangeCommandSchema,
+  "phone.read": phoneQuerySchema,
+  "phone.snapshot": phoneSnapshotSchema,
+  "phone.calls.read": phoneCallsQuerySchema,
+  "phone.calls.snapshot": phoneCallsSnapshotSchema,
+  "phone.call.read": phoneCallQuerySchema,
+  "phone.call.snapshot": phoneCallSnapshotSchema,
+  "phone.card.read": phoneCardQuerySchema,
+  "phone.card.snapshot": phoneCardSnapshotSchema,
+  "phone.card.change": phoneCardChangeCommandSchema,
+  "phone.change": phoneChangeCommandSchema,
+  "phone.limit.change": phoneLimitChangeCommandSchema,
+  "phone.shop.allow": phoneShopAllowCommandSchema,
+  "phone.call.stop": phoneCallStopCommandSchema,
+  "phone.call.answer": phoneCallAnswerCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,
@@ -4167,6 +4511,17 @@ const schemasByType = {
   "data.export.cancel": dataExportCancelCommandSchema,
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
+  "chat.deletion.days.read": chatDeletionDaysQuerySchema,
+  "chat.deletion.days.snapshot": chatDeletionDaysSnapshotSchema,
+  "chat.deletion.preview.read": chatDeletionPreviewQuerySchema,
+  "chat.deletion.preview.snapshot": chatDeletionPreviewSnapshotSchema,
+  "chat.deletion.mentions.read": chatDeletionMentionsQuerySchema,
+  "chat.deletion.mentions.snapshot": chatDeletionMentionsSnapshotSchema,
+  "chat.deletion.trash.read": chatDeletionTrashQuerySchema,
+  "chat.deletion.trash.snapshot": chatDeletionTrashSnapshotSchema,
+  "chat.deletion.delete": chatDeletionDeleteCommandSchema,
+  "chat.deletion.restore": chatDeletionRestoreCommandSchema,
+  "chat.deletion.purge": chatDeletionPurgeCommandSchema,
   "files.list.read": filesListQuerySchema,
   "files.section.read": filesSectionQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,

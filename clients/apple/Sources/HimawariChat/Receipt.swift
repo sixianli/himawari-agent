@@ -2,38 +2,18 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct ShownReceipt: Identifiable {
+struct ShownReceipt: Identifiable, Equatable {
     let id: String
 }
 
-extension ReceiptRow {
-    private var time: String? {
-        kind == .joined ? heardAt?.formatted(.dateTime.hour().minute()) : nil
-    }
-
-    var icon: IconName {
-        switch kind {
-        case .sending, .waitingForStep: .clock
-        case .joined: .check
-        case .jobDone: .refresh
-        case .separate: .cornerDownRight
-        }
-    }
-
+extension ReceiptRow.Note {
     var text: String {
-        words.lead + words.tail
-    }
-
-    var words: (lead: String, tail: String) {
-        switch kind {
-        case .sending: return (L.text("receipt.sending"), "")
-        case .waitingForStep: return (L.text("receipt.waiting"), "")
-        case .jobDone: return (L.text("receipt.jobDone"), "")
-        case .separate: return (L.text("receipt.separate"), "")
-        case .joined:
-            let around = L.text("receipt.joined").components(separatedBy: "%@")
-            let ending = time.map { " · \($0)" } ?? ""
-            return ((around.first ?? "") + job, (around.last ?? "") + ending)
+        switch self {
+        case .sending: L.text("receipt.sending")
+        case .waitingForStep: L.text("receipt.waiting")
+        case .jobDone: L.text("receipt.jobDone")
+        case .notMoved: L.text("receipt.failed")
+        case let .heard(job): job.map { L.format("receipt.heard.job", $0) } ?? L.text("receipt.heard")
         }
     }
 }
@@ -41,43 +21,18 @@ extension ReceiptRow {
 struct ReceiptLine: View {
     let receipt: ReceiptRow
     let maxWidth: CGFloat
-    let open: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: DesignTokens.Chat.bubbleGroupGap * 2) {
-                Icon(receipt.icon, size: DesignTokens.IconSize.chevron)
-                words
-            }
+        Text(verbatim: receipt.note.text)
             .hmType(DesignTokens.TypeScale.caption)
-            .foregroundStyle(receipt.kind == .joined ? DesignTokens.Colors.success.color : Color.hmMuted)
-            .padding(.top, DesignTokens.Chat.bubbleStepGap)
-            .padding(.trailing, DesignTokens.Chat.bubbleStepGap)
-            .frame(maxWidth: maxWidth, minHeight: DesignTokens.Size.minTapTarget, alignment: .topTrailing)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .accessibilityLabel(Text(verbatim: receipt.text))
-        .accessibilityHint(Text(L.text("receipt.hint")))
-        .accessibilityIdentifier("chat.receipt")
-    }
-
-    @ViewBuilder
-    private var words: some View {
-        if dynamicTypeSize.isAccessibilitySize || receipt.kind != .joined {
-            Text(verbatim: receipt.text)
-                .multilineTextAlignment(.trailing)
-        } else {
-            HStack(spacing: 0) {
-                Text(verbatim: receipt.words.lead)
-                    .lineLimit(1)
-                Text(verbatim: receipt.words.tail)
-                    .monospacedDigit()
-                    .fixedSize()
-            }
-        }
+            .foregroundStyle(receipt.note == .notMoved ? Color.hmDanger : Color.hmMuted)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize || receipt.note == .notMoved ? nil : 1)
+            .truncationMode(.middle)
+            .multilineTextAlignment(.trailing)
+            .frame(maxWidth: maxWidth, alignment: .trailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityIdentifier("chat.receipt")
     }
 }
 
@@ -85,23 +40,30 @@ struct ReceiptSheet: View {
     let store: ChatStore
     let threadId: String
     let messageId: String
-    let place: PlaceWords?
     let close: () -> Void
-    @State private var placing = false
-    @State private var failed = false
 
     var body: some View {
         NavigationStack {
-            GroupedPage(L.text("receipt.title")) {
-                if let receipt = store.receipts(in: threadId)[messageId] {
-                    Section { facts(receipt) }
-                    if let place { choices(receipt, by: place) }
+            ReceiptPage(store: store, threadId: threadId, messageId: messageId, close: close)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        SystemCloseButton(action: close)
+                    }
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    SystemCloseButton(action: close)
-                }
+        }
+    }
+}
+
+struct ReceiptPage: View {
+    let store: ChatStore
+    let threadId: String
+    let messageId: String
+    let close: () -> Void
+
+    var body: some View {
+        GroupedPage(L.text("receipt.title")) {
+            if let receipt = store.receipts(in: threadId)[messageId] {
+                Section { facts(receipt) }
             }
         }
         .task(id: store.receipts(in: threadId)[messageId]?.jobRunId) {
@@ -120,8 +82,8 @@ struct ReceiptSheet: View {
             fact("receipt.into", job)
             if receipt.kind == .joined, let heardAt = receipt.heardAt {
                 fact("receipt.from", store.followedFrom(messageId, job: receipt.jobRunId, heardAt: heardAt, in: threadId))
-            } else {
-                fact("receipt.now", store.receiptRow(receipt, of: messageId, in: threadId).text)
+            } else if let now = store.receiptRows(in: threadId)[messageId] {
+                fact("receipt.now", now.note.text)
             }
             fact("receipt.before", L.text("receipt.kept"))
         }
@@ -138,57 +100,5 @@ struct ReceiptSheet: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(title)
-    }
-
-    @ViewBuilder
-    private func choices(_ receipt: RoundProgress.Receipt, by place: @escaping PlaceWords) -> some View {
-        let jobs = store.jobsTheseWordsMayChange(messageId, receipt: receipt, in: threadId)
-        Section {
-            if receipt.kind != .separate {
-                choice(L.text("receipt.apart"), identifier: "receipt.apart") { move(to: nil, by: place) }
-            } else if jobs.count == 1, let job = jobs.first {
-                choice(L.text("receipt.changes"), identifier: "receipt.changes") { move(to: job.id, by: place) }
-            } else {
-                ForEach(jobs) { job in
-                    choice(job.name, identifier: "receipt.changes") { move(to: job.id, by: place) }
-                }
-            }
-        } header: {
-            if receipt.kind == .separate, jobs.count > 1 {
-                Text(L.text("receipt.changes.which")).foregroundStyle(Color.hmMuted)
-            }
-        } footer: {
-            if failed {
-                Text(L.text("receipt.failed"))
-                    .foregroundStyle(Color.hmDanger)
-                    .accessibilityIdentifier("receipt.failed")
-            }
-        }
-    }
-
-    private func choice(_ title: String, identifier: String, act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            Text(verbatim: title)
-                .foregroundStyle(placing ? Color.hmMuted : Color.hmText)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-        }
-        .disabled(placing)
-        .accessibilityIdentifier(identifier)
-    }
-
-    private func move(to jobRunId: String?, by place: @escaping PlaceWords) {
-        guard !placing else { return }
-        placing = true
-        failed = false
-        Task {
-            defer { placing = false }
-            do {
-                try await store.placeWords(messageId, changing: jobRunId, in: threadId, by: place)
-                close()
-            } catch {
-                failed = true
-            }
-        }
     }
 }

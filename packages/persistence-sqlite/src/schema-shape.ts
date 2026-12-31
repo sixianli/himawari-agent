@@ -164,7 +164,7 @@ export function retiredButStillThere(
 }
 
 const DESCRIBES_THE_SCHEMA =
-  /persistence-sqlite\/(?:src|dist)\/(?:migrations\/|migration-engine\.|schema-catalog\.)/u;
+  /persistence-sqlite\/(?:src|dist)\/(?:migrations\/|migration-engine\.|schema-catalog\.|chat-deletion\/chat-content-registry\.)/u;
 
 function mentions(text: string, name: string): boolean {
   return new RegExp(`\\b${name}\\b`, "u").test(text);

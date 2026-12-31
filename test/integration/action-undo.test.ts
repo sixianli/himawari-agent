@@ -451,11 +451,15 @@ it("[ADR-0322] undo stops when the target was changed after Himawari did it, and
     const reminderId = set.result["reminderId"] as string;
     s.advance(60_000);
     const current = await s.reminders.read(reminderId);
-    const moved = await s.reminderWriter.moveSchedule({
-      reminderId,
+    const movedDueAt = "2026-09-12T06:00:00.000Z";
+    await s.reminders.update({
+      id: reminderId,
       expectedUpdatedAt: current?.updatedAt ?? "",
-      dueAt: "2026-09-12T06:00:00.000Z",
-      remindAt: "2026-09-12T06:00:00.000Z",
+      status: "scheduled",
+      dueAt: movedDueAt,
+      remindAt: movedDueAt,
+      dismissedAt: null,
+      updatedAt: new Date(Date.parse(current?.updatedAt ?? "") + 60_000).toISOString(),
     });
     s.advance(1_000);
 
@@ -464,7 +468,7 @@ it("[ADR-0322] undo stops when the target was changed after Himawari did it, and
     });
     expect(await s.reminders.read(reminderId)).toMatchObject({
       status: "scheduled",
-      dueAt: moved.dueAt,
+      dueAt: movedDueAt,
     });
   } finally {
     await s.close();

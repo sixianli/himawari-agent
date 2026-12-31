@@ -17,6 +17,7 @@ public protocol VoiceCallGear: AnyObject, Sendable {
     func settle(throughMs: Int)
     func mute(_ muted: Bool)
     func levels() -> [Double]
+    func ring(_ sound: Data) async
     func close() async
     func finishWords() async
 }
@@ -34,18 +35,11 @@ public enum MicrophoneTrouble: String, Sendable, Equatable, CaseIterable {
     case lost
 }
 
-public enum VoiceNote: String, Sendable, Equatable, CaseIterable {
-    case betterComing
-    case better
-    case phone
-    case phoneNoTime
-    case deaf
-}
-
 public enum VoiceStatus: String, Codable, Sendable, Hashable, CaseIterable {
     case opening
     case connecting
     case listening
+    case thinking
     case speaking
     case working
     case askingOwner
@@ -57,7 +51,6 @@ public enum VoiceStatus: String, Codable, Sendable, Hashable, CaseIterable {
 @Observable
 public final class VoiceConversation {
     public enum Notice: Sendable, Equatable {
-        case usedUp(spokenSeconds: Int?)
         case microphoneDenied
         case microphoneFailed
         case failed
@@ -75,12 +68,12 @@ public final class VoiceConversation {
 
     public private(set) var threadId: String?
     public private(set) var connection: Connection = .none
-    public private(set) var voice: VoiceInUse = .machine
-    public private(set) var voiceJustChanged = false
+    public private(set) var now: VoiceCallNow = .listening
     public private(set) var muted = false
-    public private(set) var hearing = false
     public private(set) var deaf = false
     public private(set) var startedAt: Date?
+    public private(set) var canShow = false
+    public let sight: CallSight?
     public private(set) var captions = VoiceCaptions() {
         didSet {
             let spots = captions.lines.map(\.spot)
@@ -88,62 +81,42 @@ public final class VoiceConversation {
         }
     }
     public private(set) var captionSpots: [VoiceCaptions.Spot] = []
-    private var speakingReply: Int?
     public var notice: Notice?
 
     @ObservationIgnored private let connect: Connect
-    @ObservationIgnored private let usage: @Sendable () async throws -> VoiceUsage
     @ObservationIgnored private let makeGear: @MainActor () -> VoiceCallGear
     @ObservationIgnored private let patience: VoiceCallPatience
-    @ObservationIgnored private let hearingSeconds: TimeInterval
     @ObservationIgnored private let lingerSeconds: TimeInterval
     @ObservationIgnored private let ignoredSeconds: TimeInterval
     @ObservationIgnored private var gear: VoiceCallGear?
     @ObservationIgnored private var line: VoiceCallLine?
     @ObservationIgnored private var opening: Task<Void, Error>?
     @ObservationIgnored private var closing: Task<Void, Never>?
-    @ObservationIgnored private var hearingEnds: Task<Void, Never>?
     @ObservationIgnored private var call = 0
     private var answered = false
     @ObservationIgnored private var unanswered: Task<Void, Never>?
-    @ObservationIgnored private var voiceSettles: Task<Void, Never>?
     @ObservationIgnored public var isShown: @MainActor (_ messageId: String) -> Bool = { _ in false }
     @ObservationIgnored public var say: @MainActor (_ words: String, _ threadId: String) async -> Void = { _, _ in }
 
     public init(
         connect: @escaping Connect,
-        usage: @escaping @Sendable () async throws -> VoiceUsage,
         gear: @escaping @MainActor () -> VoiceCallGear,
+        sight: CallSight? = nil,
         patience: VoiceCallPatience = VoiceCallPatience(),
-        hearingSeconds: TimeInterval = 1.2,
         lingerSeconds: TimeInterval = 4,
         ignoredSeconds: TimeInterval = 60
     ) {
         self.connect = connect
-        self.usage = usage
         makeGear = gear
+        self.sight = sight
         self.patience = patience
-        self.hearingSeconds = hearingSeconds
         self.lingerSeconds = lingerSeconds
         self.ignoredSeconds = ignoredSeconds
     }
 
-    public var voiceNote: VoiceNote? {
-        guard connection == .live else { return nil }
-        if deaf, !muted { return .deaf }
-        guard answered else { return nil }
-        if voiceJustChanged { return .better }
-        return switch voice {
-        case .machine: nil
-        case .phone(nil): .betterComing
-        case .phone(.credit): .phoneNoTime
-        case .phone: .phone
-        }
-    }
-
     public var active: Bool { connection != .none }
 
-    public var speaking: Bool { speakingReply != nil }
+    public var hearsNothing: Bool { connection == .live && deaf && !muted }
 
     public func captionSpots(in threadId: String) -> [VoiceCaptions.Spot] {
         self.threadId == threadId ? captionSpots : []
@@ -159,15 +132,26 @@ public final class VoiceConversation {
 
     public func levels() -> [Double] { gear?.levels() ?? [] }
 
-    public func status(working: Bool, ownerAwaited: Bool) -> VoiceStatus {
-        if connection == .reconnecting { return .reconnecting }
-        if muted { return .muted }
-        if connection == .opening { return .opening }
-        if connection == .connecting { return .connecting }
-        if speaking { return .speaking }
-        if hearing { return .listening }
-        if ownerAwaited { return .askingOwner }
-        return working ? .working : .listening
+    public var status: VoiceStatus {
+        switch connection {
+        case .reconnecting: return .reconnecting
+        case _ where muted: return .muted
+        case .none, .opening: return .opening
+        case .connecting: return .connecting
+        case .live: break
+        }
+        return switch now {
+        case .listening: .listening
+        case .thinking: .thinking
+        case .speaking: .speaking
+        case .working: .working
+        case .asking: .askingOwner
+        }
+    }
+
+    public var doing: String? {
+        guard status == .working, case let .working(what) = now, !what.isEmpty else { return nil }
+        return what
     }
 
     public func start(in threadId: String) {
@@ -176,12 +160,9 @@ public final class VoiceConversation {
         let started = call
         self.threadId = threadId
         connection = .opening
-        voice = .machine
-        voiceJustChanged = false
+        now = .listening
         answered = false
         muted = false
-        speakingReply = nil
-        hearing = false
         deaf = false
         captions = VoiceCaptions()
         notice = nil
@@ -275,38 +256,11 @@ public final class VoiceConversation {
         }
     }
 
-    private func inUse(_ next: VoiceInUse) {
-        let improved = voice != .machine && next == .machine
-        voice = next
-        voiceSettles?.cancel()
-        voiceJustChanged = improved
-        if next == .phone(why: nil) {
-            stopPromisingBetter(after: patience.betterVoiceSeconds)
-            return
-        }
-        guard improved else { return }
-        let linger = lingerSeconds
-        voiceSettles = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(linger))
-            guard !Task.isCancelled else { return }
-            self?.voiceJustChanged = false
-        }
-    }
-
-    private func stopPromisingBetter(after seconds: TimeInterval) {
-        voiceSettles = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, let self, self.voice == .phone(why: nil) else { return }
-            self.voice = .phone(why: .unreachable)
-        }
-    }
-
     private func apply(_ news: VoiceGearNews, call started: Int) {
         guard started == call, active else { return }
         switch news {
         case let .muted(muted):
             self.muted = muted
-            if muted { hearing = false }
         case let .deaf(deaf):
             self.deaf = deaf
         case .lost:
@@ -320,18 +274,21 @@ public final class VoiceConversation {
         guard active, muted != self.muted else { return }
         self.muted = muted
         gear?.mute(muted)
-        if muted { hearing = false }
     }
 
     public func hangUp() {
-        guard active, let line else { return }
-        leave()
-        Task { await line.hangUp() }
+        hangUp(rings: true)
     }
 
     public func hangUpAndWait() async {
-        hangUp()
+        hangUp(rings: false)
         await closing?.value
+    }
+
+    private func hangUp(rings: Bool) {
+        guard active, let line else { return }
+        leave(rings: rings)
+        Task { await line.hangUp() }
     }
 
     public func messagesChanged() {
@@ -346,19 +303,17 @@ public final class VoiceConversation {
         Task { await line.hangUp(because: trouble) }
     }
 
-    private func leave() {
+    private func leave(rings: Bool = false) {
         connection = .none
         startedAt = nil
         muted = false
-        speakingReply = nil
-        hearing = false
-        hearingEnds?.cancel()
+        canShow = false
+        sight?.hungUp()
         unanswered?.cancel()
-        voiceSettles?.cancel()
-        voiceJustChanged = false
         opening?.cancel()
         let closing = Task { [opening, gear] in
-            _ = try? await opening?.value
+            let opened = (try? await opening?.value) != nil
+            if rings, opened { await gear?.ring(HangUpTone.sound) }
             await gear?.close()
         }
         self.closing = closing
@@ -379,29 +334,29 @@ public final class VoiceConversation {
                 answered = true
                 if connection != .opening { connection = .connecting }
             }
-        case let .live(voice):
+        case let .sees(callId):
+            guard active, let line, let sight else { return }
+            canShow = callId != nil
+            sight.follow(callId: callId) { await line.showing($0) }
+        case .stopShowing:
+            sight?.close()
+        case let .live(now):
             guard active else { return }
             answered = true
             if connection != .opening { connection = .live }
-            inUse(voice)
+            self.now = now
         case .reconnecting:
             guard active, connection != .opening else { return }
             connection = .reconnecting
-            speakingReply = nil
         case let .heard(piece):
             captions.heard(piece)
-            heardSomething(piece)
         case let .ignored(words):
             captions.ignored(words)
         case let .speaking(reply, readsMessageId, atMs):
-            if active { speakingReply = reply }
             if readsMessageId == nil { captions.speaking(reply: reply, atMs: atMs) }
         case let .saying(reply, text):
             captions.saying(reply: reply, text: text)
-        case let .said(reply):
-            if speakingReply == reply { speakingReply = nil }
         case let .stopped(reply):
-            speakingReply = nil
             captions.stopped(reply: reply)
         case let .kept(kept):
             captions.kept(kept)
@@ -411,34 +366,9 @@ public final class VoiceConversation {
         }
     }
 
-    private func heardSomething(_ piece: VoiceHeard) {
-        guard active, !muted, !piece.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        hearing = true
-        hearingEnds?.cancel()
-        let seconds = hearingSeconds
-        hearingEnds = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            self?.hearing = false
-        }
-    }
-
     private func ended(_ reason: VoiceCallEnd) {
         guard active else { return }
-        leave()
-        switch reason {
-        case .credit:
-            notice = .usedUp(spokenSeconds: nil)
-            let ended = call
-            Task { [weak self, usage] in
-                guard let spoken = try? await usage().spokenSeconds else { return }
-                guard let self, self.call == ended, case .usedUp = self.notice else { return }
-                self.notice = .usedUp(spokenSeconds: spoken)
-            }
-        case .failed:
-            notice = .failed
-        case .owner, .quiet, .phoneGone, .elsewhere, .closing, .microphone:
-            break
-        }
+        leave(rings: reason == .owner || reason == .quiet)
+        if reason == .failed { notice = .failed }
     }
 }

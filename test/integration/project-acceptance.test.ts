@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  ALWAYS_ASKED,
   COMMIT,
   checker,
   heard,
@@ -59,6 +60,7 @@ describe(
       bench.query<{ outcome: string }>(
         `SELECT result.outcome FROM acceptance_results result
        JOIN acceptance_checks checked ON checked.id = result.check_id
+       WHERE result.requirement_id NOT IN ('r:user-words', 'r:after-refusal')
        ORDER BY checked.started_at, result.requirement_id`,
       );
     const start = (doneWhen: readonly string[] = ["输入两个数，得到它们的和"]) =>
@@ -81,6 +83,7 @@ describe(
       );
       expect(await bench.git(line, "rev-parse", "himawari-1")).toBe(version?.commit_id);
       const view = await bench.manage({ action: "view", project: PROJECT });
+      const checkedAlways = { outcome: "met", reason: "真的试过" };
       expect(view).toMatchObject({
         status: "done",
         versions: [{ version: 1, title: "做记账网页" }],
@@ -92,6 +95,7 @@ describe(
               outcome: "met",
               reason: "输入 2 和 3，得到 5",
             },
+            ...ALWAYS_ASKED.map(({ text }) => ({ requirement: text, ...checkedAlways })),
           ],
         },
       });
@@ -149,7 +153,7 @@ describe(
       expect(bench.checks.some((asked) => heard(asked).includes("都要附证据编号"))).toBe(true);
       expect(outcomes().every(({ outcome }) => outcome === "unchecked")).toBe(true);
       expect(versions()).toEqual([]);
-      await told("没有做完，还差 1 条");
+      await told("没有做完，还差 3 条");
     });
 
     it("反向：编造的证据编号不收", async () => {

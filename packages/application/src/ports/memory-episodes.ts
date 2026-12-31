@@ -21,6 +21,7 @@ export interface MemoryEpisode {
 }
 
 export interface MemoryEpisodeDocument extends MemoryEpisode {
+  readonly messageCount: number;
   readonly terms: readonly string[];
   readonly embedding: MemoryIndexEmbedding | null;
 }
@@ -38,6 +39,7 @@ export interface MemoryEpisodeSearchResult {
 export interface MemoryEpisodeThreadWatermark {
   readonly threadId: ThreadId;
   readonly summarizedThrough: number;
+  readonly rebuildThrough: number | null;
   readonly lastSequence: number;
   readonly lastCommittedAt: string;
 }

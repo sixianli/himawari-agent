@@ -15,6 +15,7 @@ import type {
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
   ChatAppStorePort,
+  ChatDeletionStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -86,11 +87,11 @@ import type {
   SkillTrialStorePort,
   SoulStorePort,
   StateRecord,
+  StoredChangesPort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
-  ThreadSearchProjectionSourcePort,
   ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
@@ -136,6 +137,7 @@ import {
 import {
   SqliteExecutionContext,
   type SqliteSlowOperation,
+  type SqliteStuckWrite,
   type SqliteTimedOperation,
   type SqliteWorkerConfiguration,
 } from "./sqlite-execution-context.js";
@@ -165,6 +167,7 @@ export interface SqliteProductStateRepositoryOptions {
   readonly qualification?: SqliteWorkerConfiguration["qualification"];
   readonly onSlowOperation?: (operation: SqliteSlowOperation) => void;
   readonly onOperation?: (operation: SqliteTimedOperation) => void;
+  readonly onStuckWrite?: (write: SqliteStuckWrite) => void;
   readonly transactionScopeTimeoutMs?: number;
   readonly extraReadThreadBudget?: SqliteExtraReadThreadBudget;
   readonly proactiveSources?: SqliteWorkerConfiguration["proactiveSources"];
@@ -237,6 +240,12 @@ function validMinimumFreeBytes(value: number): number {
 
 const READ_WORKER_COUNT = 3;
 const SLOW_SCOPE_MILLISECONDS = 500;
+const HOUSEKEEPING_WRITES: ReadonlySet<string> = new Set([
+  "authority.renew",
+  "checkpoint",
+  "reclaimFreePages",
+  "pairedDevices.recordRequests",
+]);
 
 function validCheckpointInterval(value: number): number {
   if (!Number.isInteger(value) || value < 10 || value > 600_000)
@@ -281,6 +290,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private scopeBroken = false;
   private readonly scopeTimeoutMs: number;
   private readonly onSlowScope: ((operation: SqliteSlowOperation) => void) | undefined;
+  private storedVersion = 0;
+  private readonly storedListeners = new Set<() => void>();
   private queuedWriters = 0;
   private maxObservedQueuedWriters = 0;
 
@@ -354,6 +365,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         const handlers = {
           ...(options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {}),
           ...(options.onOperation ? { onOperation: options.onOperation } : {}),
+          ...(options.onStuckWrite ? { onStuckWrite: options.onStuckWrite } : {}),
         };
         const settings = {
           databasePath,
@@ -367,6 +379,9 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
             {
               ...settings,
               readOnly: true,
+              ...(options.qualification?.holdBeforeReadMs === undefined
+                ? {}
+                : { qualification: { holdBeforeReadMs: options.qualification.holdBeforeReadMs } }),
               ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
             },
             handlers,
@@ -654,6 +669,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.memoryIndex();
   }
 
+  chatDeletions(): ChatDeletionStorePort {
+    return this.durable.chatDeletions();
+  }
+
   conversationTurns(): ConversationTurnStorePort {
     return this.durable.conversationTurns();
   }
@@ -902,10 +921,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.threadRepository();
   }
 
-  threadSearchProjectionSource(): ThreadSearchProjectionSourcePort {
-    return { pending: (input) => this.readRequest("thread.pendingSearchProjection", input) };
-  }
-
   runExecutionSource(ownerId: OwnerId, agentId: AgentId): RunExecutionSourcePort {
     return Object.freeze<RunExecutionSourcePort>({
       read: (runId) =>
@@ -1065,6 +1080,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       return await this.connections.context.request<TResult>(operation, payload);
     } finally {
       this.queuedWriters -= 1;
+      if (!HOUSEKEEPING_WRITES.has(operation)) this.noteStoredChange();
     }
   }
 
@@ -1084,6 +1100,23 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         "The transaction scope has ended; this call was refused",
         { reason: "TRANSACTION_SCOPE_ENDED" },
       );
+  }
+
+  storedChanges(): StoredChangesPort {
+    return Object.freeze<StoredChangesPort>({
+      version: () => this.storedVersion,
+      subscribe: (listener) => {
+        this.storedListeners.add(listener);
+        return () => {
+          this.storedListeners.delete(listener);
+        };
+      },
+    });
+  }
+
+  private noteStoredChange(): void {
+    this.storedVersion += 1;
+    for (const listener of [...this.storedListeners]) listener();
   }
 
   unitOfWork(): UnitOfWorkPort {
@@ -1131,6 +1164,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         });
       scope.ended = true;
       await this.connections.context.request("transaction.commit", {});
+      this.noteStoredChange();
       return result;
     } catch (error) {
       scope.ended = true;

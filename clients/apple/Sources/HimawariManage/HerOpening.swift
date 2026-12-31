@@ -40,7 +40,7 @@ public struct HerOpening: Equatable, Sendable {
         case .models: [.model]
         case .soul: [.soul]
         case .skill(let name): [.skills, .skill(name)]
-        case .owed(let itemIds): [.owed] + HerPage.owedDetailPath(itemIds)
+        case .owed(let itemIds): [.ahead] + (itemIds.count == 1 ? [.owedThing(itemIds[0])] : [])
         case .project(let projectId): [.projects, .project(projectId)]
         case .projectLine(let place): [.projects, .project(place.projectId), .projectLine(place)]
         }

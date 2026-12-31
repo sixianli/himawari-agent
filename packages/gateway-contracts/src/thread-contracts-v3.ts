@@ -1,3 +1,4 @@
+import { chatDeletionRoundsSchema } from "./chat-deletion-rounds.js";
 import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import { PROCESS_STEP_LOCALES } from "./process-step.js";
 import { STEP_FIELD_ROLES } from "./step-fields.js";
@@ -15,6 +16,7 @@ import {
   modelRefString,
   nullable,
   object,
+  optional,
   parseJson,
   type Schema,
   timestamp,
@@ -60,13 +62,11 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
-  "thread.search",
   "thread.lineage",
   "thread.snapshot",
   "thread.collection_snapshot",
   "thread.main_snapshot",
   "thread.detail_snapshot",
-  "thread.search_snapshot",
   "thread.lineage_snapshot",
   "thread.deletion_impact_snapshot",
   "thread.command_result",
@@ -369,24 +369,16 @@ export const listThreadsV3QuerySchema = object({
 });
 export const threadDetailV3QuerySchema = object({
   ...envelope("query", "thread.detail"),
-  payload: object({ threadId: machineString, afterSequence: integer(0), limit: integer(1, 1000) }),
+  payload: object({
+    threadId: machineString,
+    afterSequence: integer(0),
+    limit: integer(1, 1000),
+    runs: optional(literal("page")),
+  }),
 });
 export const mainThreadV3QuerySchema = object({
   ...envelope("query", "thread.main"),
   payload: object({}),
-});
-export const searchThreadsV3QuerySchema = object({
-  ...envelope("query", "thread.search"),
-  payload: object({
-    queryRef: machineString,
-    tokenRefs: array(machineString),
-    projectionVersion: machineString,
-    statuses: array(threadStatusSchema),
-    jobStatuses: array(enumeration(["active", "paused", "revoked"])),
-    updatedAfter: nullable(timestamp),
-    updatedBefore: nullable(timestamp),
-    ...page,
-  }),
 });
 export const threadLineageV3QuerySchema = object({
   ...envelope("query", "thread.lineage"),
@@ -433,13 +425,14 @@ export const threadSummaryV3Schema = object({
   pinOrder: nullable(integer(0)),
   answerLocale: answerLocaleSchema,
   messageWatermark: integer(0),
+  removalRevision: integer(0),
   sourceThreadId: nullable(machineString),
   sourceWatermark: nullable(integer(1)),
   createdAt: timestamp,
   updatedAt: timestamp,
 });
 
-export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail"] as const;
+export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail", "delete_chats"] as const;
 
 export const messageOptionsV3Schema = object({
   setId: machineString,
@@ -451,6 +444,7 @@ export const messageOptionsV3Schema = object({
       action: nullable(object({ tool: machineString, summary: boundedString(1000) })),
       ownerPresence: booleanValue,
       launch: nullable(enumeration(MESSAGE_OPTION_LAUNCHES)),
+      chatDeletion: nullable(chatDeletionRoundsSchema),
       state: enumeration(["open", "chosen", "stale"]),
     }),
   ),
@@ -556,6 +550,7 @@ export const threadMessageSummaryV3Schema = object({
   soulNotices: array(messageSoulNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
+  answersBelow: nullable(booleanValue),
   owedNotices: array(messageOwedNoticeV3Schema),
   waitNotices: array(messageWaitNoticeV3Schema),
 });
@@ -573,7 +568,7 @@ const roundLineSchemas = {
   working: object({
     kind: literal("working"),
     doing: object({
-      activity: enumeration(["preparing", "thinking", "answering", "step"]),
+      activity: enumeration(["preparing", "thinking", "answering", "step", "stalled"]),
       text: nullable(displayText),
       icon: displayText,
       startedAt: timestamp,
@@ -625,6 +620,8 @@ export const threadRoundProgressSchema = object({
   inBackground: booleanValue,
   line: roundLineSchema,
   receipt: nullable(ownerWordsReceiptSchema),
+  foldedInto: nullable(machineString),
+  answer: nullable(object({ below: booleanValue, startedAt: timestamp })),
 });
 export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 
@@ -684,20 +681,6 @@ export const threadDetailSnapshotV3Schema = object({
     messages: array(threadMessageSummaryV3Schema),
     runs: array(threadRunSummaryV3Schema),
     nextSequence: nullable(integer(1)),
-    snapshotRef: machineString,
-    generatedAt: timestamp,
-  }),
-});
-
-export const threadSearchSnapshotV3Schema = object({
-  ...envelope("snapshot", "thread.search_snapshot"),
-  payload: object({
-    queryRef: machineString,
-    projectionVersion: machineString,
-    threads: array(threadSummaryV3Schema),
-    nextCursor: nullable(machineString),
-    degraded: booleanValue,
-    reasonCode: nullable(machineString),
     snapshotRef: machineString,
     generatedAt: timestamp,
   }),
@@ -1201,13 +1184,11 @@ const schemasByType = {
   "thread.list": listThreadsV3QuerySchema,
   "thread.detail": threadDetailV3QuerySchema,
   "thread.main": mainThreadV3QuerySchema,
-  "thread.search": searchThreadsV3QuerySchema,
   "thread.lineage": threadLineageV3QuerySchema,
   "thread.snapshot": threadSnapshotV3Schema,
   "thread.collection_snapshot": threadCollectionSnapshotV3Schema,
   "thread.main_snapshot": mainThreadSnapshotV3Schema,
   "thread.detail_snapshot": threadDetailSnapshotV3Schema,
-  "thread.search_snapshot": threadSearchSnapshotV3Schema,
   "thread.lineage_snapshot": threadLineageSnapshotV3Schema,
   "thread.deletion_impact_snapshot": threadDeletionImpactSnapshotV3Schema,
   "thread.command_result": threadCommandResultV3Schema,
@@ -1228,7 +1209,6 @@ export type ThreadExecutionEventsSubscription = Extract<
   ThreadGatewayMessage,
   { type: "thread.execution_events" }
 >;
-export type ThreadGatewaySnapshot = Extract<ThreadGatewayMessage, { kind: "snapshot" }>;
 export type ThreadGatewayEvent = Extract<ThreadGatewayMessage, { type: "thread.event" }>;
 export type ThreadExecutionChangedEvent = Extract<
   ThreadGatewayMessage,

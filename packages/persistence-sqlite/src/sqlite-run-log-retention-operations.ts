@@ -1,6 +1,8 @@
 import type {
   ExpireRunLogsInput,
   ExpireRunLogsResult,
+  ExpireThreadEventsInput,
+  ExpireThreadEventsResult,
   PurgeLegacyRunArtifactsInput,
   PurgeLegacyRunArtifactsResult,
   RunLogArtifactRule,
@@ -12,6 +14,7 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const MAXIMUM_RUNS = 200;
 const MAXIMUM_RULES = 500;
+const MAXIMUM_THREAD_EVENTS = 1_000;
 const PURPOSES = new Set(["trace", "runtime_history", "context", "final_answer", "worker_result"]);
 
 type FenceCheck = (ownerId: string, agentId: string, fence: ProductAuthorityFence) => void;
@@ -107,6 +110,8 @@ export class SqliteRunLogRetentionOperations {
 
   execute(operation: string, payload: unknown): unknown {
     if (operation === "runLogRetention.expire") return this.expire(payload as ExpireRunLogsInput);
+    if (operation === "runLogRetention.expireThreadEvents")
+      return this.expireThreadEvents(payload as ExpireThreadEventsInput);
     if (operation === "runLogRetention.purgeLegacy")
       return this.purgeLegacy(payload as PurgeLegacyRunArtifactsInput);
     return this.fail("PORT_INVALID_OPERATION", `Unknown run log retention operation ${operation}`);
@@ -169,6 +174,42 @@ export class SqliteRunLogRetentionOperations {
         totals.unregisteredArtifacts += removed.unregisteredArtifacts;
       }
       return { ...totals, more: runIds.length > input.runLimit };
+    })();
+  }
+
+  private expireThreadEvents(input: ExpireThreadEventsInput): ExpireThreadEventsResult {
+    if (
+      !filled(input?.ownerId) ||
+      !filled(input.agentId) ||
+      !isoTime(input.occurredBefore) ||
+      !Number.isSafeInteger(input.eventLimit) ||
+      input.eventLimit < 1 ||
+      input.eventLimit > MAXIMUM_THREAD_EVENTS
+    )
+      this.fail("PORT_INVALID_OPERATION", "Thread event expiry input is invalid");
+    return this.database.transaction(() => {
+      this.assertFence(input.ownerId, input.agentId, input.authority);
+      const oldest = this.database
+        .prepare(
+          `SELECT cursor_sequence AS sequence, occurred_at AS occurredAt
+          FROM thread_gateway_events WHERE owner_id = ? AND agent_id = ?
+          ORDER BY cursor_sequence LIMIT ?`,
+        )
+        .all(input.ownerId, input.agentId, input.eventLimit + 1) as {
+        readonly sequence: number;
+        readonly occurredAt: string;
+      }[];
+      const removable = oldest.slice(0, -1);
+      const firstKept = removable.findIndex(({ occurredAt }) => occurredAt >= input.occurredBefore);
+      const last = (firstKept === -1 ? removable : removable.slice(0, firstKept)).at(-1);
+      if (last === undefined) return { events: 0, more: false };
+      const events = this.database
+        .prepare(
+          `DELETE FROM thread_gateway_events
+          WHERE owner_id = ? AND agent_id = ? AND cursor_sequence <= ?`,
+        )
+        .run(input.ownerId, input.agentId, last.sequence).changes;
+      return { events, more: firstKept === -1 && oldest.length > input.eventLimit };
     })();
   }
 

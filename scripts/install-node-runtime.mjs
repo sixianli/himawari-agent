@@ -4,8 +4,8 @@ import {
   lstat,
   mkdir,
   mkdtemp,
-  readFile,
   readdir,
+  readFile,
   rename,
   rm,
   stat,
@@ -19,6 +19,7 @@ import { parseArguments } from "./ci/contracts.mjs";
 import { verifyArtifact } from "./ci/verify-artifact.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const installedLibrary = (prefix) => path.join(prefix, "lib/himawari-agent");
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 
 async function createInstallationDirectory(directory) {
@@ -63,7 +64,7 @@ export async function installNodeRuntime({
   let temporary;
   let archiveDigest;
   let verifiedFiles;
-  const libDirectory = path.join(prefix, "lib/himawari-agent");
+  const libDirectory = installedLibrary(prefix);
   const binDirectory = path.join(prefix, "bin");
   await ensureInstallationDirectory(prefix);
   await ensureInstallationDirectory(path.dirname(libDirectory));

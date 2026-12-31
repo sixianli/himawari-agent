@@ -300,4 +300,46 @@ struct HandoverPhone {
         #expect(HandoverContent.page(from: ["title": "没有地址"]) == nil)
         #expect(HandoverContent.page(from: ["url": 42]) == nil)
     }
+
+    private func exported(_ bytes: Data, named name: String = "[LINE] 和小林的聊天.txt") throws -> HandoverContent {
+        let folder = try TemporaryFolder()
+        let url = folder.url.appendingPathComponent(name)
+        try bytes.write(to: url)
+        let content = try HandoverContent.file(at: url)
+        try FileManager.default.removeItem(at: url)
+        return content
+    }
+
+    @Test func anExportedChatGoesOutToTheLastByteUnderItsOwnName() async throws {
+        let chat = Data("2026/12/28(月)\n10:02\t小林\t土曜は7時に駅で\n10:03\tAndy\t好".utf8)
+        let phone = try HandoverPhone(at: moment).knowing(limits)
+        let outcome = await phone.desk.hand(handover(try exported(chat), request: "周六几点见"))
+        #expect(outcome == .handedOver)
+        let upload = try #require(phone.uploads.uploads.first)
+        #expect(phone.uploads.uploads.count == 1)
+        let request = try read(upload.body)
+        #expect(request.header["text"] as? String == "周六几点见")
+        #expect(request.header["fileName"] as? String == "[LINE] 和小林的聊天.txt")
+        #expect(request.header["picture"] == nil)
+        #expect(request.bytes == chat)
+        #expect(phone.outbox.pending().map(\.name) == [upload.label])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: phone.folder.url.path) == [upload.label])
+    }
+
+    @Test func aFileAndAPictureSharedTogetherBothArrive() async throws {
+        let phone = try HandoverPhone(at: moment).knowing(limits)
+        let picture = HandoverContent.image(data: Data([1, 2, 3]), mimeType: "image/png", name: "shot.png")
+        #expect(await phone.desk.hand(handover([picture, try exported(Data("%PDF".utf8), named: "合同.pdf")])) == .handedOver)
+        let sent = try phone.uploads.uploads.map { try read($0.body) }
+        #expect(sent.map { $0.header["fileName"] as? String } == ["shot.png", "合同.pdf"])
+        #expect(sent.last?.bytes == Data("%PDF".utf8))
+    }
+
+    @Test func aFileTooLargeOrEmptyIsRefusedAndAFolderIsNotTaken() async throws {
+        let phone = try HandoverPhone(at: moment).knowing(limits)
+        #expect(await phone.desk.hand(handover(try exported(Data(count: 201)))) == .failed(.tooLarge))
+        #expect(await phone.desk.hand(handover(try exported(Data()))) == .failed(.rejected))
+        #expect(phone.uploads.uploads.isEmpty && phone.outbox.pending().isEmpty)
+        #expect(throws: HandoverPlanError.self) { try HandoverContent.file(at: phone.folder.url) }
+    }
 }

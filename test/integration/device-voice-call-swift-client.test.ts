@@ -6,17 +6,9 @@ import type { Duplex } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import { signInWithPasskey } from "../fixtures/device-api-harness.ts";
-import { type QuickTalker, startQuickTalker } from "../fixtures/quick-talker.ts";
-import { recordedVoiceCall } from "../fixtures/recorded-voice-front.ts";
 import { closeVoiceCallServers, voiceCallServer } from "../fixtures/voice-call-server.ts";
 
-let talker: QuickTalker | null = null;
-
-afterEach(async () => {
-  await closeVoiceCallServers();
-  await talker?.close();
-  talker = null;
-});
+afterEach(closeVoiceCallServers);
 
 const swiftAvailable = spawnSync("swift", ["--version"]).status === 0;
 const packagePath =
@@ -65,6 +57,10 @@ async function theIphoneCalls(
       await s.answer(String(input["text"]));
       return {};
     },
+    "/hang-up": async () => {
+      s.liveCalls.hangUp(String((await s.messages()).at(-1)?.runId));
+      return {};
+    },
     "/drop": async () => {
       for (const socket of phones) socket.destroy();
       phones.clear();
@@ -106,35 +102,18 @@ async function theIphoneCalls(
   }
 }
 
-describe("[ADR-0365] the iPhone's side of a voice call against the real device server", () => {
-  it("talks, shows both sides' words, comes back after a lost connection, and leaves the last words behind", async () => {
+describe("[ADR-0428] the iPhone's side of a voice call against the real device server", () => {
+  it("talks, reads the answer aloud, comes back after a lost connection, and leaves the last words behind", async () => {
     if (!swiftAvailable) return;
-    const play = recordedVoiceCall("t02");
-    const s = await voiceCallServer({ play, port: await ownPort() });
-    await theIphoneCalls(
-      s,
-      "aWholeCall",
-      play.said.map(({ from, to, phone }) => ({
-        from: Math.round(from * 1000),
-        to: Math.round(to * 1000),
-        text: phone,
-      })),
-    );
-    expect(s.host.tickets).toHaveLength(1);
+    const s = await voiceCallServer({ port: await ownPort() });
+    await theIphoneCalls(s, "aWholeCall", [{ from: 0, to: 900, text: "明天几点开会" }]);
     expect(s.failures).toEqual([]);
   }, 600_000);
 
-  it("[ADR-0423] talks in the phone's own voice when no graphics card comes, and says so", async () => {
+  it("[ADR-0428-D7] ends the call without a word when Himawari hangs up", async () => {
     if (!swiftAvailable) return;
-    talker = await startQuickTalker(() => "【闲聊】在呢。你说。");
-    const s = await voiceCallServer({
-      talk: talker,
-      port: await ownPort(),
-      before: async () => {
-        throw new Error("no graphics card today");
-      },
-    });
-    await theIphoneCalls(s, "aCallWithOnlyThePhonesVoice", [{ from: 0, to: 900, text: "还在吗" }]);
-    expect(s.wakes()).toBe(0);
+    const s = await voiceCallServer({ port: await ownPort() });
+    await theIphoneCalls(s, "aCallHimawariEnds", [{ from: 0, to: 900, text: "好吧你退下" }]);
+    expect(s.failures).toEqual([]);
   }, 600_000);
 });

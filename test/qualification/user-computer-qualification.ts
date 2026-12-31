@@ -50,7 +50,7 @@ const RUNTIME_ROOT = path.resolve("dist/node-runtime");
 function configuration(stateDirectory: string, socketPath: string, hostRoot: string) {
   return {
     schemaVersion: "user-computers.v1",
-    docker: { executable: dockerExecutable, host: null },
+    docker: { executable: dockerExecutable, host: "unix:///var/run/docker.sock" },
     runtime,
     image: IMAGE,
     stateDirectory,
@@ -1011,7 +1011,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     grantB = grantFor("grant-b", projectB);
     const configuration = parseUserComputerConfig({
       schemaVersion: "user-computers.v1",
-      docker: { executable: dockerExecutable, host: null },
+      docker: { executable: dockerExecutable, host: "unix:///var/run/docker.sock" },
       runtime,
       image: { reference: null, digest: toolsImage },
       stateDirectory: path.join(root, "state"),
@@ -1617,7 +1617,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     const socketPath = path.join(root, "computers.sock");
     const configuration = parseUserComputerConfig({
       schemaVersion: "user-computers.v1",
-      docker: { executable: dockerExecutable, host: null },
+      docker: { executable: dockerExecutable, host: "unix:///var/run/docker.sock" },
       runtime,
       image: { reference: null, digest: toolsImage },
       stateDirectory: path.join(root, "state"),

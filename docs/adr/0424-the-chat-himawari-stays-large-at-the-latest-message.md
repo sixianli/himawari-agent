@@ -21,6 +21,8 @@ verified_at: 791e02803e9ba52489e752669ac6f213b5756c58
 
 ## 要定什么
 
+通话时不照这份：形象搬进通话条，见 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 决定 9。
+
 **聊天顶上的 Himawari 什么时候大、什么时候小。** 可点原型：<https://claude.ai/artifact/Q5orsKHRmcbEii97HzXZBp>，三种规则可以切换，能滑、能让它忙一会儿、能换深浅色。
 
 <a id="answers"></a>

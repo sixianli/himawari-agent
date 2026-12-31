@@ -285,6 +285,21 @@ export class ProductionMemoryControl {
     );
   }
 
+  private linesOf(refs: Iterable<string>): (ref: string) => Promise<string> {
+    const lines = new Map<string, Promise<string>>();
+    const lineOf = (ref: string) => {
+      const known = lines.get(ref);
+      if (known) return known;
+      const line = this.readText(ref)
+        .then(singleLine)
+        .catch(() => "");
+      lines.set(ref, line);
+      return line;
+    };
+    for (const ref of refs) void lineOf(ref);
+    return lineOf;
+  }
+
   private assertOwner(command: GatewayV2Command) {
     const { ownerId, agentId } = this.options.configuration;
     if (
@@ -478,9 +493,10 @@ export class ProductionMemoryControl {
       readonly sourceThreadId: string | null;
       readonly dataClassification: ProductMemoryRecord["dataClassification"];
     }[] = [];
+    const lineOf = this.linesOf([...reminded.values()].map(({ contentRef }) => contentRef));
     for (const reminder of rows) {
       const memory = reminded.get(reminder.memoryId);
-      const text = memory ? singleLine(await this.readText(memory.contentRef).catch(() => "")) : "";
+      const text = memory ? await lineOf(memory.contentRef) : "";
       if (!memory || !text) continue;
       items.push({
         reminderId: reminder.id,
@@ -530,9 +546,10 @@ export class ProductionMemoryControl {
     const upcoming: (OverviewSnapshot["payload"]["upcoming"][number] & {
       readonly dataClassification: ProductMemoryRecord["dataClassification"];
     })[] = [];
+    const lineOf = this.linesOf([...comingMemories.values()].map(({ contentRef }) => contentRef));
     for (const reminder of coming) {
       const memory = comingMemories.get(reminder.memoryId);
-      const text = memory ? singleLine(await this.readText(memory.contentRef).catch(() => "")) : "";
+      const text = memory ? await lineOf(memory.contentRef) : "";
       if (!text) continue;
       upcoming.push({
         reminderId: reminder.id,
@@ -565,9 +582,10 @@ export class ProductionMemoryControl {
       ).map((memory) => [memory.id, memory]),
     );
     const views: OverviewSnapshot["payload"]["cancelled"][number][] = [];
+    const lineOf = this.linesOf([...memories.values()].map(({ contentRef }) => contentRef));
     for (const reminder of cancelled) {
       const memory = memories.get(reminder.memoryId);
-      const text = memory ? singleLine(await this.readText(memory.contentRef).catch(() => "")) : "";
+      const text = memory ? await lineOf(memory.contentRef) : "";
       if (!text) continue;
       views.push({
         reminderId: reminder.id,
@@ -607,10 +625,23 @@ export class ProductionMemoryControl {
           })
         ).map((memory) => [memory.id as string, memory]),
       );
-      const visibleText = async (ref: string | null, memoryId: string) => {
+      const visibleRef = (ref: string | null, memoryId: string) => {
         const memory = records.get(memoryId);
-        if (!ref || !memory || !isModelVisible(memory.dataClassification)) return null;
-        return singleLine(await this.readText(ref).catch(() => "")) || null;
+        return ref && memory && isModelVisible(memory.dataClassification) ? ref : null;
+      };
+      const lineOf = this.linesOf(
+        [
+          ...[...items, ...flags].map(({ memoryId }) =>
+            visibleRef(records.get(memoryId)?.contentRef ?? null, memoryId),
+          ),
+          ...items
+            .filter(({ action }) => action === "updated")
+            .map(({ beforeContentRef, memoryId }) => visibleRef(beforeContentRef, memoryId)),
+        ].filter((ref) => ref !== null),
+      );
+      const visibleText = async (ref: string | null, memoryId: string) => {
+        const shown = visibleRef(ref, memoryId);
+        return shown === null ? null : (await lineOf(shown)) || null;
       };
       const rows: OverviewSnapshot["payload"]["changeBatches"][number]["items"][number][] = [];
       for (const item of items)
@@ -665,11 +696,16 @@ export class ProductionMemoryControl {
         memoryIds: items.map(({ memoryId }) => memoryId),
       });
       const rows: OverviewSnapshot["payload"]["sourceRechecks"][number]["items"][number][] = [];
+      const lineOf = this.linesOf(
+        records
+          .filter(({ dataClassification }) => isModelVisible(dataClassification))
+          .map(({ contentRef }) => contentRef),
+      );
       for (const memory of records)
         rows.push({
           memoryId: memory.id,
           text: isModelVisible(memory.dataClassification)
-            ? singleLine(await this.readText(memory.contentRef).catch(() => "")) || null
+            ? (await lineOf(memory.contentRef)) || null
             : null,
           origin: memory.attributes?.origin ?? "unchecked",
         });
@@ -832,10 +868,11 @@ export class ProductionMemoryControl {
         })
       ).map((record) => [record.id as string, record]),
     );
+    const lineOf = this.linesOf([...records.values()].map(({ contentRef }) => contentRef));
     const textOf = async (memoryId: string) => {
       const record = records.get(memoryId);
       if (!record) return null;
-      const text = singleLine(await this.readText(record.contentRef).catch(() => ""));
+      const text = await lineOf(record.contentRef);
       return text ? Array.from(text).slice(0, 200).join("") : null;
     };
     const memories = [];
@@ -901,16 +938,6 @@ export class ProductionMemoryControl {
       record: ProductMemoryRecord;
       item: OverviewSnapshot["payload"]["memories"][number] | null;
     }[] = [];
-    const texts = new Map<string, Promise<string>>();
-    const textOfRef = (ref: string) => {
-      const cached = texts.get(ref);
-      if (cached) return cached;
-      const read = this.readText(ref)
-        .then(singleLine)
-        .catch(() => "");
-      texts.set(ref, read);
-      return read;
-    };
     const history = new Map<string, MemoryHistoryEvent[]>();
     for (let index = 0; index < records.length; index += HISTORY_BATCH)
       for (const event of await this.options.state.listHistory({
@@ -921,6 +948,18 @@ export class ProductionMemoryControl {
         history.set(event.memoryId, [...(history.get(event.memoryId) ?? []), event]);
     const sourceMessageIds = await findSourceMessageIds(this.options.book, scope, records);
     const savedBy = await this.#savedBy(records.map(({ id }) => id));
+    const textOfRef = this.linesOf(
+      records
+        .filter(
+          ({ status }) => status === "active" || status === "archived" || status === "trashed",
+        )
+        .flatMap(({ id, contentRef }) => [
+          contentRef,
+          ...(history.get(id) ?? []).flatMap((event) =>
+            event.quoteRef ? [event.contentRef, event.quoteRef] : [event.contentRef],
+          ),
+        ]),
+    );
     for (const memory of records) {
       if (
         memory.status !== "active" &&
@@ -1018,6 +1057,17 @@ export class ProductionMemoryControl {
             memoryIds: memoryIds as readonly MemoryId[],
           });
           const texts = new Map<string, { text: string | null; hidden: boolean }>();
+          const lineOf = this.linesOf(
+            records
+              .filter(
+                ({ status, dataClassification }) =>
+                  status !== "deletion_pending" &&
+                  status !== "deleted_verified" &&
+                  status !== "trashed" &&
+                  isModelVisible(dataClassification),
+              )
+              .map(({ contentRef }) => contentRef),
+          );
           for (const record of records) {
             if (
               record.status === "deletion_pending" ||
@@ -1032,7 +1082,7 @@ export class ProductionMemoryControl {
               continue;
             }
             texts.set(record.id, {
-              text: singleLine(await this.readText(record.contentRef).catch(() => "")) || null,
+              text: (await lineOf(record.contentRef)) || null,
               hidden: false,
             });
           }
@@ -1639,6 +1689,7 @@ export class ProductionMemoryControl {
         const created = await writer.create({
           key: `owner:${command.idempotencyKey}`,
           createdBy: "owner",
+          title: null,
           contentRef: command.payload.contentRef,
           due: command.payload.due,
           repeat: command.payload.repeat,

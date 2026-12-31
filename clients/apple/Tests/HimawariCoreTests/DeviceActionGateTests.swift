@@ -124,23 +124,6 @@ import Testing
         #expect(report.reason == nil)
     }
 
-    @Test func anActionTheAppHasNeverHeardOfStillDecodesWithTheServersWords() throws {
-        let json = #"""
-        {"actions":[{"id":"dact_1","deviceId":"d1","state":"some_new_state","detail":{"zh-CN":"给猫喂食：两勺","en":"Feed the cat: two scoops"},"risk":"MEDIUM","ownerPresence":false,"reversible":false,"reasonCode":null,"reason":null,"createdAt":"2026-11-13T01:00:00.000Z","updatedAt":"2026-11-13T01:00:00.000Z","confirmLabel":{"zh-CN":"喂","en":"Feed","ja":"あげる"},"declineLabel":{"zh-CN":"不喂","en":"Don't feed","ja":"あげない"},"action":"pet.feeder.dispense","runId":"run-1","threadId":null}]}
-        """#
-        struct Body: Decodable { let actions: [DeviceActionView] }
-        let view = try #require(try JSONDecoder().decode(Body.self, from: Data(json.utf8)).actions.first)
-        #expect(view.state == nil)
-        #expect(view.rawState == "some_new_state")
-        #expect(view.detail.localized(.english) == "Feed the cat: two scoops")
-        #expect(view.detail.localized(.japanese) == "给猫喂食：两勺")
-        #expect(view.confirmLabel?.localized(.chinese) == "喂")
-        #expect(view.declineLabel?.localized(.english) == "Don't feed")
-        #expect(view.threadId == nil)
-        let reencoded = try JSONDecoder().decode(DeviceActionView.self, from: JSONEncoder().encode(view))
-        #expect(reencoded == view)
-    }
-
     @Test func oneOccurrenceOfARepeatingEventIsNamedByItsEventAndLocalStart() throws {
         let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
         let start = try #require(DeviceActionTime.localDate("2026-11-14T15:00", in: tokyo))

@@ -31,6 +31,7 @@ import type {
 import type { AuditLedgerPort } from "../ports/observability.js";
 import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type { ClockPort } from "../ports/system.js";
+import { APPROVAL_RUN_OVER } from "./action-intent-snapshot.js";
 import type { ApprovalService } from "./approval-service.js";
 import type { GrantService } from "./grant-service.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
@@ -328,6 +329,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                       value,
                     })),
                     confirm: approval.display.card.confirm,
+                    always: approval.display.card.always ?? null,
                     decline: approval.display.card.decline,
                     newLogin: approval.display.card.newLogin
                       ? {
@@ -337,6 +339,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                       : null,
                   }
                 : null,
+              phoneCallId: approval.display.phoneCallId ?? null,
               handOver: approval.display.handOver
                 ? {
                     browser: approval.display.handOver.browser,
@@ -643,6 +646,11 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         response,
       });
     } catch (error) {
+      if (
+        error instanceof ApplicationPortError &&
+        error.details["reasonCode"] === APPROVAL_RUN_OVER
+      )
+        return this.#closeUnanswerable(current);
       if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.CONFLICT)
         throw error;
       const winner = await this.#dependencies.authorization.getApproval(current.id);
@@ -658,7 +666,29 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
       resolved = winner;
     }
     await this.#dependencies.onApprovalResolved?.(resolved).catch(() => undefined);
+    if (resolved.status !== decision) this.#nobodyWaits(resolved.id);
     return `approval:${resolved.id}:revision-${resolved.revision}`;
+  }
+
+  async #closeUnanswerable(current: GovernedApprovalRequest): Promise<never> {
+    const closed = await this.#dependencies.authorization.resolveApproval({
+      approvalRequestId: current.id,
+      expectedRevision: current.revision,
+      semanticSnapshotHash: current.semanticSnapshotHash,
+      resolution: "expired",
+      decidedAt: this.#dependencies.clock.now(),
+      grant: null,
+    });
+    await this.#dependencies.onApprovalResolved?.(closed).catch(() => undefined);
+    return this.#nobodyWaits(current.id);
+  }
+
+  #nobodyWaits(approvalRequestId: string): never {
+    throw new ApplicationPortError(
+      PORT_ERROR_CODES.CONFLICT,
+      "Nothing waits for this approval any more",
+      { approvalRequestId, reasonCode: APPROVAL_RUN_OVER },
+    );
   }
 
   #assertAuthorizationScope(ownerId: OwnerId, agentId: AgentId, kind: string): void {

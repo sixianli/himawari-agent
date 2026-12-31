@@ -1,6 +1,6 @@
-import type { PhoneCallPapers } from "@himawari-agent/application";
+import type { PhoneCallPapers, PhoneMessage } from "@himawari-agent/application";
 import type { ExportScope, openReadOnlyDatabase } from "@himawari-agent/persistence-sqlite";
-import { phoneTryText } from "../production-phone-call-results.ts";
+import { phoneMessageText, phoneTryText } from "../production-phone-call-results.ts";
 
 type Database = ReturnType<typeof openReadOnlyDatabase>;
 
@@ -18,7 +18,9 @@ export interface PhoneShopRow {
   readonly refusedAt: string;
 }
 
-export interface PackedPhoneCall extends Omit<PhoneCallRow, "contentRef">, PhoneCallPapers {}
+type PackedRow = Omit<PhoneCallRow, "contentRef">;
+
+export type PackedPhoneCall = PackedRow & (PhoneCallPapers | PhoneMessage);
 
 export function listPhoneCalls(database: Database, scope: ExportScope): readonly PhoneCallRow[] {
   return database
@@ -43,13 +45,21 @@ export function listShopsRefusingAi(
     .all({ ownerId: scope.ownerId, agentId: scope.agentId }) as PhoneShopRow[];
 }
 
-export function parsePhoneCallPapers(text: string): PhoneCallPapers {
-  return JSON.parse(text) as PhoneCallPapers;
+export function parsePhoneCallPapers(text: string): PhoneCallPapers | PhoneMessage {
+  return JSON.parse(text) as PhoneCallPapers | PhoneMessage;
 }
 
 const shownTime = (at: string) => at.slice(0, 16).replace("T", " ");
 
-export function phoneCallText({ plan, tries, callAt }: PackedPhoneCall): string {
+export function phoneCallTitle(call: PackedPhoneCall): string {
+  if ("plan" in call) return call.plan.card.shop;
+  return `来电：${call.shop ?? call.number ?? "没显示号码"}`;
+}
+
+export function phoneCallText(call: PackedPhoneCall): string {
+  if (!("plan" in call))
+    return call.outcome === null ? "还在通话" : phoneMessageText({ message: call });
+  const { plan, tries, callAt } = call;
   return [
     `要办的事：${plan.purpose}`,
     ...tries.map((one) => `${shownTime(one.at)} 打过去。${phoneTryText(one, plan.card)}`),
@@ -57,8 +67,10 @@ export function phoneCallText({ plan, tries, callAt }: PackedPhoneCall): string 
   ].join("\n");
 }
 
-export const phoneCallNote = ({ plan, yenHundredths }: PackedPhoneCall) =>
-  `${plan.number} · 话费 ${Math.ceil(yenHundredths / 100)} 日元`;
+export const phoneCallNote = (call: PackedPhoneCall) =>
+  "plan" in call
+    ? `${call.plan.number} · 话费 ${Math.ceil(call.yenHundredths / 100)} 日元`
+    : (call.number ?? "没显示号码");
 
 export function phoneCallsMarkdown(
   calls: readonly PackedPhoneCall[],
@@ -66,14 +78,14 @@ export function phoneCallsMarkdown(
   exportedAt: string,
 ): string {
   return [
-    "# Himawari 打过的电话",
+    "# Himawari 的电话",
     "",
     `到 ${exportedAt} 为止，共 ${calls.length} 通，新的在前。时间是世界时。`,
     "",
     ...calls
       .toReversed()
       .flatMap((call) => [
-        `## ${call.plan.card.shop}`,
+        `## ${phoneCallTitle(call)}`,
         "",
         `${shownTime(call.createdAt)} · ${phoneCallNote(call)}`,
         "",

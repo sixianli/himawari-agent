@@ -10,14 +10,34 @@ import UIKit
 struct MessageMenuActions {
     var reply: (() -> Void)?
     let copy: () -> Void
-    let select: () -> Void
+    var select: (() -> Void)?
     var quote: ((_ range: NSRange, _ shown: String) -> Void)? = nil
     var why: (() -> Void)? = nil
     var steps: (() -> Void)? = nil
+    var words: WordsMenuActions? = nil
+    var delete: (() -> Void)? = nil
     var sentAt: Date? = nil
 }
 
-struct ShownSteps: Identifiable {
+struct WordsMenuActions {
+    let choices: WordsChoices
+    let move: ((_ jobRunId: String?) -> Void)?
+    let show: () -> Void
+
+    var entries: [MessageMenuEntry] {
+        var entries: [MessageMenuEntry] = []
+        if let move {
+            entries += choices.jobs.map { job in
+                MessageMenuEntry(id: "words.job.\(job.id)", title: L.format("receipt.changes.job", job.name), glyph: .moveInto, oneLine: true) { move(job.id) }
+            }
+            if choices.mayStandApart { entries.append(MessageMenuEntry(id: "words.apart", title: L.text("receipt.apart"), glyph: .standApart) { move(nil) }) }
+        }
+        entries.append(MessageMenuEntry(id: "words.where", title: L.text("receipt.title"), glyph: .wordsWent, run: show))
+        return entries
+    }
+}
+
+struct ShownSteps: Identifiable, Equatable {
     let id: String
     let runId: String
 }
@@ -26,6 +46,8 @@ struct MessageMenuEntry: Identifiable {
     let id: String
     let title: String
     let glyph: MenuGlyph
+    var oneLine = false
+    var destructive = false
     let run: () -> Void
 }
 
@@ -34,24 +56,24 @@ extension MessageMenuActions {
         var entries: [MessageMenuEntry] = []
         if let reply { entries.append(MessageMenuEntry(id: "reply", title: L.text("chat.menu.reply"), glyph: .reply, run: reply)) }
         entries.append(MessageMenuEntry(id: "copy", title: L.text("chat.menu.copy"), glyph: .copy, run: copy))
-        entries.append(MessageMenuEntry(id: "select", title: L.text("chat.menu.select"), glyph: .select, run: select))
+        if let select { entries.append(MessageMenuEntry(id: "select", title: L.text("chat.menu.select"), glyph: .select, run: select)) }
         if let why { entries.append(MessageMenuEntry(id: "why", title: L.text("chat.menu.why"), glyph: .why, run: why)) }
         if let steps { entries.append(MessageMenuEntry(id: "steps", title: L.text("chat.menu.steps"), glyph: .steps, run: steps)) }
+        if let words { entries += words.entries }
+        if let delete { entries.append(MessageMenuEntry(id: "delete", title: L.text("chat.menu.delete"), glyph: .delete, destructive: true, run: delete)) }
         return entries
     }
 }
 
-#if os(iOS)
 struct MessageMenuItems: View {
-    let actions: MessageMenuActions
+    let entries: [MessageMenuEntry]
 
     var body: some View {
-        ForEach(actions.entries) { entry in
-            Button(entry.title, action: entry.run)
+        ForEach(entries) { entry in
+            Button(entry.title, role: entry.destructive ? .destructive : nil, action: entry.run)
         }
     }
 }
-#endif
 
 struct JumpToLatestButton: View {
     let action: () -> Void
@@ -186,17 +208,15 @@ enum SelectionStart {
     private static let layoutTries = 20
 
     @MainActor
-    static func textView(_ attributed: NSAttributedString, coordinator: SelectableTextView.Coordinator) -> UITextView {
+    static func textView(_ text: String, rows: WordRows, coordinator: SelectableTextView.Coordinator) -> PickingTextView {
         let view = PickingTextView.make()
         view.isEditable = false
         view.isSelectable = true
         view.isScrollEnabled = false
         view.backgroundColor = .clear
         view.dataDetectorTypes = []
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.linkTextAttributes = [.foregroundColor: UIColor(Color.hmLink), .underlineStyle: NSUnderlineStyle.single.rawValue]
-        view.attributedText = attributed
+        view.rows = rows
+        view.attributedText = plain(text)
         view.delegate = coordinator
         view.accessibilityIdentifier = "chat.selectInPlace"
         let tap = WordTapRecognizer()
@@ -211,6 +231,10 @@ enum SelectionStart {
         view.addInteraction(menu)
         coordinator.menu = menu
         return view
+    }
+
+    static func plain(_ text: String) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .callout)])
     }
 
     @MainActor
@@ -242,14 +266,15 @@ enum SelectionStart {
 }
 
 struct SelectableTextView: UIViewRepresentable {
-    let attributed: NSAttributedString
+    let text: String
+    let rows: WordRows
     var quote: ((NSRange, String) -> Void)?
     let end: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(end: end) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = SelectionStart.textView(attributed, coordinator: context.coordinator)
+    func makeUIView(context: Context) -> PickingTextView {
+        let view = SelectionStart.textView(text, rows: rows, coordinator: context.coordinator)
         let pressed = PressedPoint.peek()
         SelectionStart.begin(view, coordinator: context.coordinator) { view in
             pressed.flatMap { WordAtPoint.range(in: view, at: view.convert($0, from: nil)) }
@@ -257,16 +282,15 @@ struct SelectableTextView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: PickingTextView, context: Context) {
         context.coordinator.end = end
         context.coordinator.quote = quote
+        view.rows = rows
+        view.refresh()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? uiView.bounds.width
-        guard width > 0, width.isFinite else { return nil }
-        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: ceil(fitted.height))
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PickingTextView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
     }
 
     final class Coordinator: NSObject, UITextViewDelegate, @preconcurrency UIEditMenuInteractionDelegate {
@@ -275,7 +299,6 @@ struct SelectableTextView: UIViewRepresentable {
         var started = false
         var menu: UIEditMenuInteraction?
         weak var view: UITextView?
-        fileprivate var written: String?
         private var growing = false
 
         init(end: @escaping () -> Void) {
@@ -334,17 +357,17 @@ struct SelectableTextView: UIViewRepresentable {
             return picked(in: view).insetBy(dx: 0, dy: -DesignTokens.Chat.pickMenuGap)
         }
 
-        fileprivate func grow(_ view: UITextView, to text: String, _ next: () -> NSAttributedString) {
-            guard written != text else { return }
-            written = text
-            let shown = next()
+        func grow(_ view: PickingTextView, to selection: AnswerSelection) {
+            view.rows = selection.words
+            defer { view.refresh() }
             let old = view.textStorage.string as NSString
-            let same = min(old.commonPrefix(with: shown.string, options: .literal).utf16.count, old.length)
+            let new = selection.string as NSString
+            guard !old.isEqual(to: selection.string) else { return }
+            let same = old.commonPrefix(with: selection.string, options: .literal).utf16.count
             let kept = view.selectedRange
             growing = true
-            view.textStorage.replaceCharacters(in: NSRange(location: same, length: old.length - same), with: shown.attributedSubstring(from: NSRange(location: same, length: shown.length - same)))
-            let whole = NSRange(location: 0, length: shown.length)
-            if view.selectedRange != kept { view.selectedRange = NSIntersectionRange(kept, whole) }
+            view.textStorage.replaceCharacters(in: NSRange(location: same, length: old.length - same), with: SelectionStart.plain(new.substring(from: same)))
+            if view.selectedRange != kept { view.selectedRange = NSIntersectionRange(kept, NSRange(location: 0, length: new.length)) }
             growing = false
         }
 
@@ -367,85 +390,6 @@ struct SelectableTextView: UIViewRepresentable {
             children.insert(ask, at: copy.map { $0 + 1 } ?? 0)
             return UIMenu(children: children)
         }
-    }
-}
-
-struct AnswerSelectionView: UIViewRepresentable {
-    let text: String
-    var streaming = false
-    let muted: Bool
-    let width: CGFloat
-    var quote: ((NSRange, String) -> Void)?
-    let end: () -> Void
-
-    func makeCoordinator() -> SelectableTextView.Coordinator { SelectableTextView.Coordinator(end: end) }
-
-    func makeUIView(context: Context) -> UITextView {
-        let layout = layout(in: context)
-        let selection = AnswerSelection.make(layout)
-        context.coordinator.written = text
-        let view = SelectionStart.textView(Self.shown(selection.string), coordinator: context.coordinator)
-        view.textContainer.widthTracksTextView = false
-        view.textContainer.size = CGSize(width: layout.style.width, height: .greatestFiniteMagnitude)
-        let pressed = PressedPoint.answer(for: text)
-        SelectionStart.begin(view, coordinator: context.coordinator) { view in
-            guard let pressed else { return nil }
-            let drawn = pressed.layout === layout ? selection : AnswerSelection.make(pressed.layout)
-            guard let offset = drawn.offset(at: pressed.point, scrolled: pressed.scrolled) else { return nil }
-            return WordAtPoint.range(in: view, at: offset)
-        }
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.end = end
-        context.coordinator.quote = quote
-        context.coordinator.grow(view, to: text) { Self.shown(AnswerSelection.make(layout(in: context)).string) }
-    }
-
-    private func layout(in context: Context) -> AnswerLayout {
-        let style = AnswerStyle.make(width: width, environment: context.environment, muted: muted)
-        return AnswerLayouts.shared.layout(text, streaming: streaming, style: style)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        let layout = layout(in: context)
-        let fitted = uiView.sizeThatFits(CGSize(width: layout.style.width, height: .greatestFiniteMagnitude))
-        return CGSize(width: layout.size.width, height: ceil(max(fitted.height, layout.size.height)))
-    }
-
-    static func shown(_ string: NSAttributedString) -> NSAttributedString {
-        let shown = NSMutableAttributedString(attributedString: string)
-        let key = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-        string.enumerateAttribute(key, in: NSRange(location: 0, length: string.length)) { value, range, _ in
-            guard let value else { return }
-            shown.addAttribute(.foregroundColor, value: UIColor(cgColor: value as! CGColor), range: range)
-        }
-        return shown
-    }
-}
-
-enum SelectableText {
-    @MainActor
-    static func owner(_ shown: String, color: Color, face: ChatTypeface, textSize: DynamicTypeSize) -> NSAttributedString {
-        let token = DesignTokens.TypeScale.bubble
-        let font = face.font(token, script: ChatScript.of(shown))
-        let natural = CTFontGetAscent(font) + CTFontGetDescent(font)
-        let line = max(natural, (token.lineHeight ?? natural) * TextScale.ratio(for: textSize, style: token.textStyle))
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = line
-        paragraph.maximumLineHeight = line
-        let result = NSMutableAttributedString(string: shown, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTLanguageAttributeName as String): ChatFont.fullWidthPunctuationTypesetting,
-            .foregroundColor: UIColor(color),
-            .paragraphStyle: paragraph,
-            .lineRaise: (line - natural) / 2,
-        ])
-        for spot in TextSpacing.spots(in: shown, code: []) {
-            result.addAttribute(.kern, value: ChatSpacing.kern(for: spot.rule, font: font), range: spot.range)
-        }
-        return result
     }
 }
 #endif

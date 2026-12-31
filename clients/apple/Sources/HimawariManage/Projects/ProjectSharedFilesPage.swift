@@ -48,6 +48,7 @@ struct ProjectSharedFilesPage: View {
                         }
                         .contentShape(Rectangle())
                     }
+                    .rowButton()
                     .accessibilityIdentifier("project.file")
                 }
             } header: {

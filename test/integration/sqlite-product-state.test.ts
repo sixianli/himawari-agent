@@ -38,7 +38,7 @@ import {
   authorityLeasePortConformance,
   productStateRepositoryPortConformance,
 } from "@himawari-agent/testing/conformance";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const executeFile = promisify(execFile);
 const temporaryDirectories: string[] = [];
@@ -384,6 +384,27 @@ describe("SQLite product-state transaction boundary", () => {
     });
   });
 
+  it("says a write is stuck while it is still stuck, once, and REVERSE: not about quick writes", async () => {
+    const stuck: string[] = [];
+    const { repository } = await integrationRepository("stuck-report", {
+      stateRoot: "unused",
+      qualification: { holdBeforeCommitMs: 1500 },
+      onSlowOperation: () => {},
+      onStuckWrite: ({ operation }) => stuck.push(operation),
+    });
+    await repository.readAuthorityRevision();
+    expect(stuck).toEqual([]);
+    let committed = false;
+    const commit = repository.commitStateAndEvents(commitInput("stuck-report")).then(() => {
+      committed = true;
+    });
+    await vi.waitFor(() => expect(stuck).toEqual(["commit"]), { timeout: 20_000, interval: 10 });
+    expect(committed).toBe(false);
+    await commit;
+    expect(stuck).toEqual(["commit"]);
+    await repository.close();
+  });
+
   it("[MU-A] lets an injected shared budget cap read threads and gives them back on close", async () => {
     let held = 0;
     let peak = 0;
@@ -476,21 +497,14 @@ describe("SQLite product-state transaction boundary", () => {
     while (repository.readWorkerCount < 3 && performance.now() < deadline)
       await Promise.all(Array.from({ length: 6 }, () => repository.readAuthorityRevision()));
     expect(repository.readWorkerCount).toBe(3);
-    const startedAt = performance.now();
-    const finishedAfterMs: number[] = [];
-    const slow = repository.read("slow-read-key");
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    await Promise.all(
-      [0, 1].map(() =>
-        repository.readAuthorityRevision().then(() => {
-          finishedAfterMs.push(performance.now() - startedAt);
-        }),
-      ),
+    const finished: string[] = [];
+    const slow = repository.read("slow-read-key").then(() => finished.push("slow"));
+    const quick = [0, 1].map(() =>
+      repository.readAuthorityRevision().then(() => finished.push("quick")),
     );
-    await slow;
+    await Promise.all([slow, ...quick]);
     await repository.close();
-    expect(finishedAfterMs).toHaveLength(2);
-    for (const finished of finishedAfterMs) expect(finished).toBeLessThan(400);
+    expect(finished).toEqual(["quick", "quick", "slow"]);
   });
 
   it("refuses a write that was sent down the read lane", async () => {

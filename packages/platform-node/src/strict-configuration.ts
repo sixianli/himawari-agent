@@ -20,6 +20,7 @@ import {
   type ConfiguredMemoryWrite,
   type ConfiguredModelDescriptor,
   DEFAULT_HOME_FEED,
+  DEFAULT_MODEL_GATEWAY,
   DEFAULT_SEARCH_ASK,
   DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
@@ -45,10 +46,14 @@ import {
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
+  MODEL_GATEWAYS,
   type ModelCostDescriptor,
+  type ModelGatewayKind,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_CONFIGURATION_RANGES,
   type PerceptionConfiguration,
+  PHONE_JUDGMENT_KINDS,
+  type PhoneConfiguration,
   type ProductConfiguration,
   type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
@@ -62,6 +67,7 @@ import {
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
+  supportedTimeZone,
   type ToolRefusalConfiguration,
   type ToolRouteConfiguration,
   type VoiceCallConfiguration,
@@ -389,6 +395,7 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
             "contextWindow",
             "maxTokens",
             "baseUrl",
+            "gateway",
           ]
         : ["dimensions", "artifactSha256"]),
     ],
@@ -467,19 +474,21 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
     maxTokens: integer(input["maxTokens"], `${field}.maxTokens`, 1, 32768),
     ...(input["baseUrl"] === undefined
       ? {}
-      : { baseUrl: loopbackHttpUrl(input["baseUrl"], `${field}.baseUrl`) }),
+      : { baseUrl: connectionUrl(input["baseUrl"], `${field}.baseUrl`) }),
+    ...(input["gateway"] === undefined
+      ? {}
+      : { gateway: modelGatewayKind(input["gateway"], `${field}.gateway`) }),
   };
   if (descriptor.reasoningRequired && !descriptor.reasoning) {
     throw invalid(`${field}.reasoningRequired`, "requires a reasoning-capable model");
   }
-  if (descriptor.provider === "magpie") {
-    if (descriptor.baseUrl === undefined)
-      throw invalid(`${field}.baseUrl`, "is required for Magpie");
+  if (descriptor.baseUrl !== undefined) {
+    if (!CONNECTION_NAME.test(descriptor.provider))
+      throw invalid(`${field}.provider`, "must be a connection name of its own");
     if (descriptor.secretRef === null)
-      throw invalid(`${field}.secretRef`, "is required for Magpie");
-  } else if (descriptor.baseUrl !== undefined) {
-    throw invalid(`${field}.baseUrl`, "is only supported for Magpie");
-  }
+      throw invalid(`${field}.secretRef`, "is required for a model connection");
+  } else if (descriptor.secretRef !== null || descriptor.gateway !== undefined)
+    throw invalid(`${field}.baseUrl`, "is required for a model connection");
   return Object.freeze(descriptor);
 }
 
@@ -494,6 +503,8 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
     [
       "adapter",
       "magpieModelRef",
+      "baseUrl",
+      "secretRef",
       "provider",
       "model",
       "voice",
@@ -506,15 +517,22 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
   const adapter = string(input["adapter"], `${field}.adapter`);
   if (!(SPEECH_ADAPTERS as readonly string[]).includes(adapter))
     throw invalid(`${field}.adapter`, "is not a supported speech adapter");
+  if (input["magpieModelRef"] !== undefined && input["baseUrl"] !== undefined)
+    throw invalid(`${field}.baseUrl`, "must not be combined with magpieModelRef");
   const provider = string(input["provider"], `${field}.provider`);
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(provider))
-    throw invalid(`${field}.provider`, "must be a Magpie provider id");
+    throw invalid(`${field}.provider`, "must be a provider id");
   const languageType = string(input["languageType"], `${field}.languageType`);
   if (!/^[A-Za-z]{2,32}$/.test(languageType))
     throw invalid(`${field}.languageType`, "must be a language name");
   return Object.freeze({
     adapter: adapter as SpeechAdapter,
-    magpieModelRef: safeReference(input["magpieModelRef"], `${field}.magpieModelRef`),
+    ...(input["baseUrl"] === undefined && input["secretRef"] === undefined
+      ? { magpieModelRef: safeReference(input["magpieModelRef"], `${field}.magpieModelRef`) }
+      : {
+          baseUrl: connectionUrl(input["baseUrl"], `${field}.baseUrl`),
+          secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+        }),
     provider,
     model: safeReference(input["model"], `${field}.model`),
     voice: safeReference(input["voice"], `${field}.voice`),
@@ -535,99 +553,52 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
 }
 
 export const VOICE_FRONT_SECRET_PURPOSE = "voice-front-host";
+export const PHONE_LINE_SECRET_PURPOSE = "phone-line";
 
 function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfiguration {
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "eyeModelRef",
-      "timeoutMs",
-      "maxOutputTokens",
-      "keepSeconds",
-      "keepPictures",
-      "glancePictures",
-    ],
-    field,
-  );
-  const keepPictures = integer(input["keepPictures"], `${field}.keepPictures`, 1, 16);
+  rejectUnknown(input, ["keepSeconds", "keepPictures"], field);
   return Object.freeze({
-    eyeModelRef: safeReference(input["eyeModelRef"], `${field}.eyeModelRef`),
-    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
-    maxOutputTokens: integer(input["maxOutputTokens"], `${field}.maxOutputTokens`, 1, 4_000),
     keepSeconds: integer(input["keepSeconds"], `${field}.keepSeconds`, 1, 30),
-    keepPictures,
-    glancePictures: integer(input["glancePictures"], `${field}.glancePictures`, 1, keepPictures),
+    keepPictures: integer(input["keepPictures"], `${field}.keepPictures`, 1, 16),
+  });
+}
+
+function parsePlanWindowsLimit(
+  value: unknown,
+  field: string,
+): NonNullable<VoiceCallConfiguration["fastWhilePlanLasts"]> {
+  const { windows, ...limit } = record(value, field);
+  if (
+    !Array.isArray(windows) ||
+    windows.length === 0 ||
+    windows.length > 8 ||
+    new Set(windows).size !== windows.length
+  )
+    throw invalid(`${field}.windows`, "must list one to eight different plan windows");
+  return Object.freeze({
+    ...parseJudgmentPlanLimit(limit, field),
+    windows: Object.freeze(windows.map((name) => string(name, `${field}.windows`))),
   });
 }
 
 function parseVoiceCallConfiguration(value: unknown): VoiceCallConfiguration {
   const field = "configuration.voiceCall";
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "host",
-      "session",
-      "talkModelRef",
-      "view",
-      "monthlyCreditMicros",
-      "frontWaitSeconds",
-      "quietSeconds",
-    ],
-    field,
-  );
-  const host = record(input["host"], `${field}.host`);
-  rejectUnknown(
-    host,
-    ["app", "classNames", "preferFirstSeconds", "startupSeconds", "method", "secretRef"],
-    `${field}.host`,
-  );
-  const classNames = stringArray(host["classNames"], `${field}.host.classNames`);
-  if (classNames.length === 0)
-    throw invalid(`${field}.host.classNames`, "must name at least one graphics card");
-  const session = record(input["session"], `${field}.session`);
-  rejectUnknown(session, ["voice", "promptLanguage", "decode"], `${field}.session`);
-  const promptLanguage = session["promptLanguage"];
-  if (promptLanguage !== "zh" && promptLanguage !== "en")
-    throw invalid(`${field}.session.promptLanguage`, "must be zh or en");
-  const decode = record(session["decode"], `${field}.session.decode`);
-  for (const [name, setting] of Object.entries(decode))
-    if (!/^[a-z][a-z_]{0,63}$/u.test(name) || !Number.isFinite(setting))
-      throw invalid(`${field}.session.decode.${name}`, "must be a named number");
+  rejectUnknown(input, ["view", "quietSeconds", "fastWhilePlanLasts"], field);
   return Object.freeze({
-    host: Object.freeze({
-      app: safeReference(host["app"], `${field}.host.app`),
-      classNames,
-      preferFirstSeconds: integer(
-        host["preferFirstSeconds"],
-        `${field}.host.preferFirstSeconds`,
-        0,
-        60,
-      ),
-      startupSeconds: integer(host["startupSeconds"], `${field}.host.startupSeconds`, 60, 3600),
-      method: safeReference(host["method"], `${field}.host.method`),
-      secretRef: safeReference(host["secretRef"], `${field}.host.secretRef`),
-    }),
-    session: Object.freeze({
-      voice: safeReference(session["voice"], `${field}.session.voice`),
-      promptLanguage,
-      decode: Object.freeze({ ...decode }) as Readonly<Record<string, number>>,
-    }),
-    ...(input["talkModelRef"] === undefined
-      ? {}
-      : { talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`) }),
     ...(input["view"] === undefined
       ? {}
       : { view: parseVoiceCallView(input["view"], `${field}.view`) }),
-    monthlyCreditMicros: integer(
-      input["monthlyCreditMicros"],
-      `${field}.monthlyCreditMicros`,
-      1,
-      1_000_000_000,
-    ),
-    frontWaitSeconds: integer(input["frontWaitSeconds"], `${field}.frontWaitSeconds`, 10, 1800),
     quietSeconds: integer(input["quietSeconds"], `${field}.quietSeconds`, 10, 3600),
+    ...(input["fastWhilePlanLasts"] === undefined
+      ? {}
+      : {
+          fastWhilePlanLasts: parsePlanWindowsLimit(
+            input["fastWhilePlanLasts"],
+            `${field}.fastWhilePlanLasts`,
+          ),
+        }),
   });
 }
 
@@ -639,6 +610,22 @@ function parseNumberMap(value: unknown, field: string): Readonly<Record<string, 
     result[key] = integer(entry, `${field}.${key}`, 0, 10_000);
   }
   return Object.freeze(result);
+}
+
+const CONNECTION_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/u;
+function modelGatewayKind(value: unknown, field: string): ModelGatewayKind {
+  const kind = MODEL_GATEWAYS.find((known) => known === value);
+  if (kind === undefined) throw invalid(field, `must be one of ${MODEL_GATEWAYS.join(", ")}`);
+  return kind;
+}
+
+function connectionUrl(value: unknown, field: string): string {
+  const candidate = string(value, field);
+  if (!candidate.startsWith("https:")) return loopbackHttpUrl(candidate, field);
+  const parsed = URL.canParse(candidate) ? new URL(candidate) : undefined;
+  if (!parsed || parsed.username || parsed.password || parsed.search || parsed.hash)
+    throw invalid(field, "must be a plain HTTPS URL");
+  return candidate;
 }
 
 function loopbackHttpUrl(value: unknown, field: string): string {
@@ -1041,6 +1028,129 @@ function parseMailbox(value: unknown): NonNullable<RunPolicyConfiguration["mailb
     domain,
     incomingTokenSha256,
     ...(sendingService === undefined ? {} : { sendingService }),
+  });
+}
+
+const PHONE_LINE_ENDPOINT = /^PJSIP\/(?:\{number\}@[A-Za-z0-9_-]{1,64}|practice)$/u;
+
+function parsePhone(value: unknown): PhoneConfiguration {
+  const field = "configuration.runPolicy.phone";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    [
+      "number",
+      "country",
+      "timeZone",
+      "rates",
+      "mostYenAMonth",
+      "mostMinutesACall",
+      "lateByMostMinutes",
+      "talkModelRef",
+      "translateModelRef",
+      "line",
+      "front",
+    ],
+    field,
+  );
+  const number = string(input["number"], `${field}.number`);
+  if (!/^\+[1-9][0-9]{6,14}$/u.test(number))
+    throw invalid(`${field}.number`, "must be a number in the international form");
+  const country = string(input["country"], `${field}.country`);
+  if (!/^[A-Z]{2}$/u.test(country)) throw invalid(`${field}.country`, "must be a country code");
+  const timeZone = string(input["timeZone"], `${field}.timeZone`);
+  if (!supportedTimeZone(timeZone)) throw invalid(`${field}.timeZone`, "must be a time zone");
+  const rates = Object.entries(record(input["rates"], `${field}.rates`)).map(([kind, rate]) => {
+    const at = `${field}.rates.${kind}`;
+    if (!/^[A-Z][A-Z_]{1,31}$/u.test(kind)) throw invalid(at, "must be a kind of phone number");
+    const priced = record(rate, at);
+    rejectUnknown(priced, ["yenHundredths", "everySeconds"], at);
+    return [
+      kind,
+      Object.freeze({
+        yenHundredths: integer(priced["yenHundredths"], `${at}.yenHundredths`, 0, 100_000),
+        everySeconds: integer(priced["everySeconds"], `${at}.everySeconds`, 1, 3600),
+      }),
+    ] as const;
+  });
+  if (rates.length === 0) throw invalid(`${field}.rates`, "must price at least one kind of number");
+  return Object.freeze({
+    number,
+    country,
+    timeZone,
+    rates: Object.freeze(Object.fromEntries(rates)),
+    mostYenAMonth: integer(input["mostYenAMonth"], `${field}.mostYenAMonth`, 0, 100_000),
+    mostMinutesACall: integer(input["mostMinutesACall"], `${field}.mostMinutesACall`, 1, 60),
+    lateByMostMinutes: integer(input["lateByMostMinutes"], `${field}.lateByMostMinutes`, 1, 1440),
+    talkModelRef: safeReference(input["talkModelRef"], `${field}.talkModelRef`),
+    translateModelRef: safeReference(input["translateModelRef"], `${field}.translateModelRef`),
+    line: parsePhoneLine(input["line"], `${field}.line`),
+    front: parsePhoneFront(input["front"], `${field}.front`),
+  });
+}
+
+function parsePhoneLine(value: unknown, field: string): PhoneConfiguration["line"] {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["url", "user", "secretRef", "endpoint", "ringSeconds", "incomingApp"],
+    field,
+  );
+  const url = string(input["url"], `${field}.url`);
+  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(url))
+    throw invalid(`${field}.url`, "must be a port on this machine");
+  const endpoint = string(input["endpoint"], `${field}.endpoint`);
+  if (!PHONE_LINE_ENDPOINT.test(endpoint))
+    throw invalid(
+      `${field}.endpoint`,
+      "must be PJSIP/{number}@ and the name of the line, or PJSIP/practice",
+    );
+  return Object.freeze({
+    url,
+    user: safeReference(input["user"], `${field}.user`),
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    endpoint,
+    ringSeconds: integer(input["ringSeconds"], `${field}.ringSeconds`, 5, 120),
+    incomingApp: safeReference(input["incomingApp"], `${field}.incomingApp`),
+  });
+}
+
+function parsePhoneFront(value: unknown, field: string): PhoneConfiguration["front"] {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["app", "className", "method", "secretRef", "monthlyCreditMicros", "waitSeconds", "machines"],
+    field,
+  );
+  const { machines } = input;
+  if (!Array.isArray(machines) || machines.length === 0)
+    throw invalid(`${field}.machines`, "must name at least one machine");
+  return Object.freeze({
+    app: safeReference(input["app"], `${field}.app`),
+    className: safeReference(input["className"], `${field}.className`),
+    method: safeReference(input["method"], `${field}.method`),
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    monthlyCreditMicros: integer(
+      input["monthlyCreditMicros"],
+      `${field}.monthlyCreditMicros`,
+      0,
+      1_000_000_000,
+    ),
+    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 10, 3600),
+    machines: Object.freeze(
+      machines.map((machine, index) => {
+        const at = `${field}.machines[${index}]`;
+        const read = record(machine, at);
+        rejectUnknown(read, ["gpu", "cpu", "memoryMiB", "regionMultiplier", "idleSeconds"], at);
+        return Object.freeze({
+          gpu: safeReference(read["gpu"], `${at}.gpu`),
+          cpu: integer(read["cpu"], `${at}.cpu`, 1, 64),
+          memoryMiB: integer(read["memoryMiB"], `${at}.memoryMiB`, 1024, 524_288),
+          regionMultiplier: nonNegativeNumber(read["regionMultiplier"], `${at}.regionMultiplier`),
+          idleSeconds: integer(read["idleSeconds"], `${at}.idleSeconds`, 0, 3600),
+        });
+      }),
+    ),
   });
 }
 
@@ -1654,6 +1764,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "proactive",
       "appConnections",
       "mailbox",
+      "phone",
       "importDuplicates",
       "realEval",
       "inbox",
@@ -1709,6 +1820,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { appConnections: parseAppConnections(input["appConnections"]) }),
     ...(input["mailbox"] === undefined ? {} : { mailbox: parseMailbox(input["mailbox"]) }),
+    ...(input["phone"] === undefined ? {} : { phone: parsePhone(input["phone"]) }),
     ...(input["realEval"] === undefined ? {} : { realEval: parseRealEval(input["realEval"]) }),
     ...(input["inbox"] === undefined ? {} : { inbox: parseInbox(input["inbox"]) }),
     ...(input["userComputers"] === undefined
@@ -1873,11 +1985,15 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   if (new Set(modelDescriptors.map(({ ref }) => ref)).size !== modelDescriptors.length) {
     throw invalid("configuration.modelDescriptors", "must not contain duplicate refs");
   }
-  for (const role of ["primary", "embedding"] as const) {
-    if (modelDescriptors.filter((descriptor) => descriptor.role === role).length !== 1) {
-      throw invalid("configuration.modelDescriptors", `must contain exactly one ${role}`);
-    }
-  }
+  const connections = modelDescriptors.flatMap(({ role, provider }) =>
+    role === "primary" ? [provider] : [],
+  );
+  if (connections.length === 0)
+    throw invalid("configuration.modelDescriptors", "must contain a primary");
+  if (new Set(connections).size !== connections.length)
+    throw invalid("configuration.modelDescriptors", "must contain one primary for each connection");
+  if (modelDescriptors.filter(({ role }) => role === "embedding").length !== 1)
+    throw invalid("configuration.modelDescriptors", "must contain exactly one embedding");
 
   const memory = record(input["memory"], "configuration.memory");
   rejectUnknown(
@@ -2085,23 +2201,35 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         "must name a configured openai-completions generation model",
       );
   }
-  if (speech) {
+  if (speech && "magpieModelRef" in speech) {
     const descriptor = modelDescriptors.find(({ ref }) => ref === speech.magpieModelRef);
-    if (!descriptor || descriptor.provider !== "magpie" || descriptor.role !== "primary")
-      throw invalid("configuration.speech.magpieModelRef", "must name a configured Magpie model");
-  }
-  if (voiceCall) {
+    if (
+      descriptor?.role !== "primary" ||
+      (descriptor.gateway ?? DEFAULT_MODEL_GATEWAY) !== "magpie"
+    )
+      throw invalid("configuration.speech.magpieModelRef", "must name a model reached by Magpie");
+  } else if (speech && secretReferences.filter(({ ref }) => ref === speech.secretRef).length !== 1)
+    throw invalid("configuration.speech.secretRef", "must reference exactly one secret");
+  const phone = runPolicy?.phone;
+  if (phone) {
     assertIdentitySecretReference(
       secretReferences,
-      voiceCall.host.secretRef,
-      VOICE_FRONT_SECRET_PURPOSE,
-      "configuration.voiceCall.host.secretRef",
+      phone.line.secretRef,
+      PHONE_LINE_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.line.secretRef",
     );
-    if (!runPolicy?.judgments?.voiceTurn)
-      throw invalid(
-        "configuration.voiceCall",
-        "requires configuration.runPolicy.judgments.voiceTurn, which decides what a call hands over",
-      );
+    assertIdentitySecretReference(
+      secretReferences,
+      phone.front.secretRef,
+      VOICE_FRONT_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.front.secretRef",
+    );
+    for (const kind of PHONE_JUDGMENT_KINDS)
+      if (!runPolicy?.judgments?.[kind])
+        throw invalid(
+          "configuration.runPolicy.phone",
+          `requires configuration.runPolicy.judgments.${kind}, which checks what a call agrees to`,
+        );
   }
   const review = runPolicy?.automaticReview;
   if (review) {

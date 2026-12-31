@@ -65,6 +65,7 @@ const ACTS_ON_ONE_ITEM =
   "对一条具体的提醒、记忆、建议或评分做一次操作，不是设置；聊天里已有专门的工具";
 const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆工具";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
+const CHAT_DELETION = "删聊天要看过单子再刷脸，不是设置；开口让它删时它只准备同一张单子";
 const ACTS_ON_ONE_PROJECT =
   "对一个具体的项目做一次操作，不是设置；聊天里用 project_manage 工具做同样的事";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
@@ -184,6 +185,24 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Close or reopen the address Himawari uses for one website",
     ja: "Himawari が一つのサイト専用に使うアドレスの停止・再開",
   }),
+  setting("phone.change", "phone.read", 2, {
+    zh: "停用或重新启用 Himawari 的电话",
+    en: "Turn Himawari's phone off or back on",
+    ja: "Himawari の電話の停止・再開",
+  }),
+  setting("phone.limit.change", "phone.read", 3, {
+    zh: "Himawari 打电话每月最多花多少日元",
+    en: "The most yen Himawari may spend on calls in a month",
+    ja: "Himawari の電話代の月ごとの上限（円）",
+  }),
+  setting("phone.shop.allow", "phone.read", 2, {
+    zh: "把一家店从“不接 AI 电话的店”里去掉，以后又能打",
+    en: "Take a shop off the list of shops that refuse AI calls",
+    ja: "「AI の電話を受けない店」から一軒を外す",
+  }),
+  notSetting("phone.call.stop", "挂断或取消一通具体的电话，不是设置；聊天里已有专门的工具"),
+  notSetting("phone.card.change", "改的是眼前这一张还没点头的卡，只在卡上改"),
+  notSetting("phone.call.answer", "店家在电话那头等着，只在通话画面上当场点"),
   setting(
     "actions.hold.set",
     { type: "actions.read", payload: { threadId: null, before: null } },
@@ -285,6 +304,9 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("mcp.grant.deny", ANSWERS_A_CARD),
   notSetting("data.export.start", EXPORT_FILE),
   notSetting("data.export.cancel", EXPORT_FILE),
+  notSetting("chat.deletion.delete", CHAT_DELETION),
+  notSetting("chat.deletion.restore", CHAT_DELETION),
+  notSetting("chat.deletion.purge", CHAT_DELETION),
   notSetting("memory.import.commit", MEMORY_CONTENT),
   notSetting("memory.import.paste", MEMORY_CONTENT),
   notSetting("memory.import.undo", MEMORY_CONTENT),

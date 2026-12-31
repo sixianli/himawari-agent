@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "Himawari";
+"NSContactsUsageDescription" = "誰とのメッセージかを聞かれたとき、番号を連絡先の名前に直すために使います。連絡先の変更を頼んだときにも使います。";

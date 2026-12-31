@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
 import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
-import { judgeWithModel } from "./auxiliary-judgment.js";
+import { jsonAnswer, judgeWithModel } from "./auxiliary-judgment.js";
+import { BudgetedModel, type BudgetedModelOptions, DAILY_LIMIT_REACHED } from "./budgeted-model.js";
 
 export type MemoryClassificationCategory = (typeof MEMORY_CATEGORY_NAMES)[number];
 
@@ -12,23 +12,9 @@ export interface MemoryClassification {
   readonly failed: boolean;
 }
 
-export interface MemoryClassificationModel {
-  estimateMicros(prompt: string, maxOutputTokens: number): number;
-  generate(input: {
-    readonly invocationId: string;
-    readonly prompt: string;
-    readonly maxOutputTokens: number;
-    readonly dataClassification: DataClassification;
-  }): Promise<{ readonly output: string; readonly costMicros: number }>;
-}
-
-export interface MemoryClassifierOptions {
-  readonly model: MemoryClassificationModel;
-  readonly dailyLimitMicros: number;
+export interface MemoryClassifierOptions extends BudgetedModelOptions {
   readonly batchCharacters: number;
   readonly outputTokensPerItem: number;
-  readonly timeZone: OwnerTimeZoneReader;
-  readonly now: () => string;
   readonly newId: () => string;
   readonly onFailure: (error: unknown) => void;
 }
@@ -63,22 +49,11 @@ export function memoryClassificationPrompt(
   return [MEMORY_CLASSIFICATION.text, JSON.stringify({ items })].join("\n");
 }
 
-function jsonObject(output: string): unknown {
-  const trimmed = output
-    .trim()
-    .replace(/^```(?:json)?\s*/iu, "")
-    .replace(/\s*```$/u, "");
-  const start = trimmed.indexOf("{");
-  const end = trimmed.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("MEMORY_CLASSIFICATION_RESPONSE_INVALID");
-  return JSON.parse(trimmed.slice(start, end + 1));
-}
-
 export function parseMemoryClassifications(
   output: string,
   ids: readonly string[],
 ): ReadonlyMap<string, MemoryClassification> {
-  const parsed = jsonObject(output);
+  const parsed = jsonAnswer(output, "MEMORY_CLASSIFICATION_RESPONSE_INVALID");
   const entries =
     typeof parsed === "object" && parsed !== null
       ? (parsed as { items?: unknown }).items
@@ -104,7 +79,6 @@ export function parseMemoryClassifications(
 export const IMPORT_SPLIT_TEXT_MAXIMUM = 500;
 const IMPORT_SPLIT_OUTPUT_TOKENS_MAXIMUM = 8000;
 const IMPORT_SPLIT_CONCURRENCY = 4;
-export const DAILY_LIMIT_REACHED = "MEMORY_CLASSIFICATION_DAILY_LIMIT";
 
 export interface ImportSplitItem {
   readonly text: string;
@@ -144,12 +118,7 @@ function passageOf(value: unknown, lines: readonly string[]): string | undefined
 }
 
 export function parseImportSplit(output: string, text: string): readonly ImportSplitItem[] {
-  let parsed: unknown;
-  try {
-    parsed = jsonObject(output);
-  } catch {
-    throw new Error("MEMORY_IMPORT_SPLIT_RESPONSE_INVALID");
-  }
+  const parsed = jsonAnswer(output, "MEMORY_IMPORT_SPLIT_RESPONSE_INVALID");
   const entries =
     typeof parsed === "object" && parsed !== null
       ? (parsed as { memories?: unknown }).memories
@@ -199,37 +168,12 @@ export function importSplitChunks(text: string, maximumCharacters: number): read
 }
 
 export class ProductionMemoryClassifier {
+  readonly model: Pick<BudgetedModel, "ask">;
   readonly #options: MemoryClassifierOptions;
-  #day = "";
-  #spentMicros = 0;
 
   constructor(options: MemoryClassifierOptions) {
     this.#options = options;
-  }
-
-  #today(): string {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: this.#options.timeZone.current(),
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(this.#options.now()));
-  }
-
-  #reserve(estimateMicros: number): boolean {
-    const today = this.#today();
-    if (today !== this.#day) {
-      this.#day = today;
-      this.#spentMicros = 0;
-    }
-    if (this.#spentMicros + estimateMicros > this.#options.dailyLimitMicros) return false;
-    this.#spentMicros += estimateMicros;
-    return true;
-  }
-
-  #settle(estimateMicros: number, costMicros: number) {
-    if (this.#day === this.#today())
-      this.#spentMicros = Math.max(0, this.#spentMicros - estimateMicros + costMicros);
+    this.model = new BudgetedModel(options);
   }
 
   #batches(
@@ -252,28 +196,14 @@ export class ProductionMemoryClassifier {
     return batches;
   }
 
-  async #ask(
+  #ask(
     batch: readonly { readonly id: string; readonly text: string }[],
     invocationId: string,
     attempt: number,
   ): Promise<string> {
     const prompt = memoryClassificationPrompt(batch);
     const maxOutputTokens = OUTPUT_TOKENS_BASE + batch.length * this.#options.outputTokensPerItem;
-    const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
-    if (!this.#reserve(estimate)) throw new Error(DAILY_LIMIT_REACHED);
-    let cost = estimate;
-    try {
-      const result = await this.#options.model.generate({
-        invocationId: `${invocationId}:${attempt}`,
-        prompt,
-        maxOutputTokens,
-        dataClassification: "private",
-      });
-      cost = result.costMicros;
-      return result.output;
-    } finally {
-      this.#settle(estimate, cost);
-    }
+    return this.model.ask(prompt, maxOutputTokens, `${invocationId}:${attempt}`);
   }
 
   async split(
@@ -327,27 +257,13 @@ export class ProductionMemoryClassifier {
     };
   }
 
-  async #askSplit(chunk: string, invocationId: string, attempt: number): Promise<string> {
+  #askSplit(chunk: string, invocationId: string, attempt: number): Promise<string> {
     const prompt = importSplitPrompt(chunk);
     const maxOutputTokens = Math.min(
       IMPORT_SPLIT_OUTPUT_TOKENS_MAXIMUM,
       OUTPUT_TOKENS_BASE + 2 * [...chunk].length,
     );
-    const estimate = this.#options.model.estimateMicros(prompt, maxOutputTokens);
-    if (!this.#reserve(estimate)) throw new Error(DAILY_LIMIT_REACHED);
-    let cost = estimate;
-    try {
-      const result = await this.#options.model.generate({
-        invocationId: `${invocationId}:${attempt}`,
-        prompt,
-        maxOutputTokens,
-        dataClassification: "private",
-      });
-      cost = result.costMicros;
-      return result.output;
-    } finally {
-      this.#settle(estimate, cost);
-    }
+    return this.model.ask(prompt, maxOutputTokens, `${invocationId}:${attempt}`);
   }
 
   async classify(texts: readonly string[]): Promise<readonly MemoryClassification[]> {

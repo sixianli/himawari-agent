@@ -10,7 +10,7 @@ struct MacSoftwareTrialView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Mac.checklistGap) {
             Text(headline)
-                .hmType(DesignTokens.TypeScale.macRowStrong)
+                .hmType(DesignTokens.TypeScale.macChecklistTitle)
                 .foregroundStyle(Color.hmText)
             TextEditor(text: $typed)
                 .hmType(DesignTokens.TypeScale.macRow)

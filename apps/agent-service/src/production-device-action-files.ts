@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type { DeviceActionRecord } from "@himawari-agent/application";
 import {
   DEVICE_ACTION_FILE_PARTS,
@@ -17,7 +18,9 @@ import { type ShelvedUpload, UploadShelf } from "./upload-shelf.js";
 
 const ORIGINAL: DeviceActionFilePart = "original";
 const SHEET: DeviceActionFilePart = "sheet";
+const HANDED_OVER = ".handed-over";
 const SWEEP_MARGIN_MS = 60_000;
+const SHA256 = /^[a-f0-9]{64}$/u;
 const TAKING_STATES: readonly DeviceActionRecord["state"][] = ["delivered", "result_unknown"];
 
 interface ActionUpload extends ShelvedUpload {
@@ -41,6 +44,7 @@ export interface DeviceActionBrought {
 export interface ProductionDeviceActionFilesOptions {
   readonly directory: string;
   readonly action: (id: string) => Promise<DeviceActionRecord | undefined>;
+  readonly handedOver: (deviceId: string, actionId: string) => Promise<string | undefined>;
   readonly keptMilliseconds: () => number;
   readonly now: () => number;
 }
@@ -92,6 +96,31 @@ export class ProductionDeviceActionFiles implements DeviceActionFiles {
       });
       return { uploadId, received: 0 };
     });
+  }
+
+  async handOver(bytes: Uint8Array): Promise<string> {
+    this.#sweepLater();
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    return this.#shelf.serial(sha256, async () => {
+      const file = this.#handedOverPath(sha256);
+      await mkdir(this.#options.directory, { recursive: true, mode: 0o700 });
+      const temporary = `${file}.${process.pid}.tmp`;
+      await writeFile(temporary, bytes, { mode: 0o600 });
+      await rename(temporary, file);
+      return sha256;
+    });
+  }
+
+  async handedOver(input: { readonly deviceId: string; readonly actionId: string }) {
+    const sha256 = await this.#options.handedOver(input.deviceId, input.actionId);
+    if (sha256 === undefined || !SHA256.test(sha256)) return undefined;
+    const filePath = this.#handedOverPath(sha256);
+    const found = await stat(filePath).catch(() => undefined);
+    return found ? { filePath, bytes: found.size } : undefined;
+  }
+
+  #handedOverPath(sha256: string): string {
+    return path.join(this.#options.directory, `${sha256}${HANDED_OVER}`);
   }
 
   clearAbandoned(): void {

@@ -15,7 +15,6 @@ import {
   createThreadId,
   createTrigger,
   createTriggerId,
-  createTurn,
   createTurnId,
 } from "../src/index.js";
 
@@ -36,9 +35,6 @@ describe("stable identities", () => {
       OWNERSHIP_MISMATCH: "DOMAIN_OWNERSHIP_MISMATCH",
       INVALID_RUN_TRANSITION: "DOMAIN_INVALID_RUN_TRANSITION",
       RUN_ALREADY_TERMINAL: "DOMAIN_RUN_ALREADY_TERMINAL",
-      AUTHORITY_LEASE_CONFLICT: "DOMAIN_AUTHORITY_LEASE_CONFLICT",
-      AUTHORITY_LEASE_NOT_HELD: "DOMAIN_AUTHORITY_LEASE_NOT_HELD",
-      AUTHORITY_LEASE_SCOPE_MISMATCH: "DOMAIN_AUTHORITY_LEASE_SCOPE_MISMATCH",
       INVALID_STATE_TRANSITION: "DOMAIN_INVALID_STATE_TRANSITION",
       STALE_AUTHORITY_FENCE: "DOMAIN_STALE_AUTHORITY_FENCE",
       INVALID_STATE_VALUE: "DOMAIN_INVALID_STATE_VALUE",
@@ -75,7 +71,7 @@ describe("stable identities", () => {
 });
 
 describe("identity ownership", () => {
-  it("derives an immutable ownership chain from Owner through Turn", () => {
+  it("derives an immutable ownership chain from Owner through Run", () => {
     const owner = createOwner(createOwnerId("owner-01"));
     const agent = createAgent({ id: createAgentId("agent-01"), owner });
     const thread = createThread({ id: createThreadId("thread-01"), agent });
@@ -87,7 +83,6 @@ describe("identity ownership", () => {
       thread,
     });
     const run = createRun({ id: createRunId("run-01"), session, trigger });
-    const turn = createTurn({ id: createTurnId("turn-01"), run });
 
     expect(agent.ownerId).toBe(owner.id);
     expect(thread).toMatchObject({ ownerId: owner.id, agentId: agent.id });
@@ -104,15 +99,8 @@ describe("identity ownership", () => {
       triggerId: trigger.id,
       status: "accepted",
     });
-    expect(turn).toMatchObject({
-      ownerId: owner.id,
-      agentId: agent.id,
-      threadId: thread.id,
-      sessionId: session.id,
-      runId: run.id,
-    });
 
-    for (const entity of [owner, agent, thread, session, trigger, run, turn]) {
+    for (const entity of [owner, agent, thread, session, trigger, run]) {
       expect(Object.isFrozen(entity)).toBe(true);
     }
   });

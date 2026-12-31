@@ -6,6 +6,8 @@ import {
   runArtifactKey,
   runArtifactKind,
   RUN_ARTIFACT_KINDS,
+  THREAD_EVENT_RETENTION_DAYS,
+  ThreadCommandService,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { ManualClock } from "@himawari-agent/testing";
@@ -267,5 +269,106 @@ describe("[ADR-0329] run logs expire by the registry's retention", () => {
     expect(
       count(turn, "SELECT count(*) FROM trace_events WHERE run_id = ?", turn.runId),
     ).toBeGreaterThan(0);
+  });
+});
+
+interface StoredEvent {
+  readonly sequence: number;
+  readonly cursor: string;
+}
+
+function storedEvents(turn: Turn): StoredEvent[] {
+  return query<StoredEvent>(
+    turn,
+    "SELECT cursor_sequence AS sequence, cursor FROM thread_gateway_events ORDER BY cursor_sequence",
+  );
+}
+
+function ageEvents(turn: Turn, occurredAt: (position: number) => string): void {
+  const database = openQualifiedDatabase(turn.databasePath);
+  try {
+    const age = database.prepare(
+      "UPDATE thread_gateway_events SET occurred_at = ? WHERE cursor_sequence = ?",
+    );
+    for (const [position, { sequence }] of storedEvents(turn).entries())
+      age.run(occurredAt(position), sequence);
+  } finally {
+    database.close();
+  }
+}
+
+describe("change notices for the App are kept for a week", () => {
+  const NOW = Date.parse("2026-12-30T00:00:00.000Z");
+  const daysAgo = (days: number) => new Date(NOW - days * DAY_MS).toISOString();
+
+  it("removes notices older than 7 days, and a device that read a kept one continues from there", async () => {
+    const turn = await toolTurn();
+    const before = storedEvents(turn);
+    expect(before.length).toBeGreaterThanOrEqual(4);
+    ageEvents(turn, (position) =>
+      position < 2 ? daysAgo(THREAD_EVENT_RETENTION_DAYS + 1) : daysAgo(1),
+    );
+
+    const swept = await sweeper(turn, new ManualClock(daysAgo(0))).sweep();
+
+    expect(swept.threadEvents).toBe(2);
+    expect(storedEvents(turn)).toEqual(before.slice(2));
+    const threads = turn.repository.threadRepository();
+    const resumed = await threads.listGatewayEvents(
+      turn.ownerId,
+      turn.agentId,
+      before[2]?.cursor ?? null,
+      1000,
+    );
+    expect(resumed.map(({ cursor }) => cursor)).toEqual(
+      before.slice(3).map(({ cursor }) => cursor),
+    );
+    await expect(
+      threads.listGatewayEvents(turn.ownerId, turn.agentId, before[0]?.cursor ?? null, 1000),
+    ).rejects.toMatchObject({ code: "PORT_NOT_FOUND" });
+  });
+
+  it("keeps the newest notice however old it is, so the next one gets a number nobody has seen", async () => {
+    const turn = await toolTurn();
+    const newest = storedEvents(turn).at(-1);
+    ageEvents(turn, () => daysAgo(30));
+
+    await sweeper(turn, new ManualClock(daysAgo(0))).sweep();
+
+    expect(storedEvents(turn)).toEqual([newest]);
+    const threads = turn.repository.threadRepository();
+    const [resultRef = ""] = query<{ ref: string }>(
+      turn,
+      "SELECT result_ref AS ref FROM thread_command_receipts LIMIT 1",
+    ).map(({ ref }) => ref);
+    const thread = await threads.read(turn.ownerId, turn.agentId, turn.threadId);
+    await new ThreadCommandService({
+      repository: threads,
+      clock: new ManualClock(daysAgo(0)),
+      authority: () => turn.authority,
+    }).pin({
+      ownerId: turn.ownerId,
+      agentId: turn.agentId,
+      threadId: turn.threadId,
+      expectedRevision: thread?.revision ?? 0,
+      pinOrder: 0,
+      idempotencyKey: "pin-after-sweep",
+      resultRef,
+    });
+    expect(storedEvents(turn).map(({ sequence }) => sequence)).toEqual([
+      newest?.sequence,
+      (newest?.sequence ?? 0) + 1,
+    ]);
+  });
+
+  it("removes nothing while every notice is within the week", async () => {
+    const turn = await toolTurn();
+    const before = storedEvents(turn);
+    ageEvents(turn, () => daysAgo(THREAD_EVENT_RETENTION_DAYS - 1));
+
+    const swept = await sweeper(turn, new ManualClock(daysAgo(0))).sweep();
+
+    expect(swept.threadEvents).toBe(0);
+    expect(storedEvents(turn)).toEqual(before);
   });
 });

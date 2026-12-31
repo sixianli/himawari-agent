@@ -1,13 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
+const run = promisify(execFile);
 const BIG = 1024 ** 3;
 const AUTHOR = { name: "exam", email: "exam@example.invalid" };
 
-function git(directory: string, args: readonly string[], token?: string): string {
-  return execFileSync("git", args, {
+async function git(directory: string, args: readonly string[], token?: string): Promise<string> {
+  const { stdout } = await run("git", args, {
     cwd: directory,
     encoding: "utf8",
     maxBuffer: BIG,
@@ -26,7 +28,8 @@ function git(directory: string, args: readonly string[], token?: string): string
           }
         : {}),
     },
-  }).trim();
+  });
+  return stdout.trim();
 }
 
 export interface OldRepository {
@@ -42,22 +45,22 @@ export interface ExamRemote {
   readonly token?: string;
 }
 
-export function putOldRepository(old: OldRepository, remote: ExamRemote): string {
+export async function putOldRepository(old: OldRepository, remote: ExamRemote): Promise<string> {
   const place = mkdtempSync(path.join(tmpdir(), "exam-old-"));
   try {
-    git(place, ["init", "--quiet"]);
-    git(place, ["fetch", "--quiet", "--depth", "1", old.source, old.commit]);
-    git(place, ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
-    for (const name of old.removed) git(place, ["rm", "-r", "--quiet", "--", name]);
+    await git(place, ["init", "--quiet"]);
+    await git(place, ["fetch", "--quiet", "--depth", "1", old.source, old.commit]);
+    await git(place, ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
+    for (const name of old.removed) await git(place, ["rm", "-r", "--quiet", "--", name]);
     for (const [name, from] of Object.entries(old.added)) {
       mkdirSync(path.dirname(path.join(place, name)), { recursive: true });
       cpSync(from, path.join(place, name));
-      git(place, ["add", "--force", "--", name]);
+      await git(place, ["add", "--force", "--", name]);
     }
-    const tree = git(place, ["write-tree"]);
-    git(place, ["fetch", "--quiet", "--depth", "1", remote.url, remote.branch], remote.token);
-    const parent = git(place, ["rev-parse", "FETCH_HEAD"]);
-    const commit = git(place, [
+    const tree = await git(place, ["write-tree"]);
+    await git(place, ["fetch", "--quiet", "--depth", "1", remote.url, remote.branch], remote.token);
+    const parent = await git(place, ["rev-parse", "FETCH_HEAD"]);
+    const commit = await git(place, [
       "commit-tree",
       tree,
       "-p",
@@ -65,7 +68,7 @@ export function putOldRepository(old: OldRepository, remote: ExamRemote): string
       "-m",
       "考试开始：放进做了很久的仓库",
     ]);
-    git(
+    await git(
       place,
       ["push", "--quiet", remote.url, `${commit}:refs/heads/${remote.branch}`],
       remote.token,
@@ -76,25 +79,27 @@ export function putOldRepository(old: OldRepository, remote: ExamRemote): string
   }
 }
 
-export function keepChanges(
+export async function keepChanges(
   remote: ExamRemote,
   startedAt: string,
   destination: string,
   mask: (text: string) => string,
-): number {
+): Promise<number> {
   const place = mkdtempSync(path.join(tmpdir(), "exam-main-"));
   try {
-    git(place, ["init", "--quiet"]);
-    git(place, ["fetch", "--quiet", remote.url, `refs/heads/${remote.branch}`], remote.token);
-    git(place, ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
+    await git(place, ["init", "--quiet"]);
+    await git(place, ["fetch", "--quiet", remote.url, `refs/heads/${remote.branch}`], remote.token);
+    await git(place, ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
     mkdirSync(destination, { recursive: true });
-    const mains = git(place, ["rev-list", "--first-parent", "--reverse", `${startedAt}..HEAD`])
+    const mains = (
+      await git(place, ["rev-list", "--first-parent", "--reverse", `${startedAt}..HEAD`])
+    )
       .split("\n")
       .filter(Boolean);
     for (const [index, commit] of mains.entries())
       writeFileSync(
         path.join(destination, `${String(index + 1).padStart(3, "0")}.patch`),
-        `${mask(git(place, ["diff", "--binary", "--full-index", startedAt, commit]))}\n`,
+        `${mask(await git(place, ["diff", "--binary", "--full-index", startedAt, commit]))}\n`,
       );
     return mains.length;
   } finally {

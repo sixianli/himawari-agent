@@ -74,6 +74,10 @@ TARGETS_BY_PARAMETER = {
     'projects_github': 'projectsGithub',
     'voice_call': 'voiceCall',
     'project_pace': 'projectPace',
+    'phone': 'phone',
+    'judgments': 'judgments',
+    'mailbox': 'mailbox',
+    'run_endings': 'runEndings',
 }
 
 

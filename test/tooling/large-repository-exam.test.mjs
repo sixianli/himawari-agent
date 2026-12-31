@@ -14,6 +14,16 @@ describe("大考二：退回旧版重做让路和带话", () => {
     expect(new Set(checks.map(([, name]) => name)).size).toBe(checks.length);
   });
 
+  it("[I-261230-dwf0] 删掉苹果代码时，引用它的测试一起删，拿到手查类型是干净的；彩排里查类型红了会报出来", () => {
+    expect(question.from).toBe("c3f95b750eaa0516e610f5f544ae5ff37ee2d192");
+    expect(question.removed).toEqual([".github", "clients", "test/tooling/safari-panel.test.ts"]);
+    const live = readFileSync(
+      new URL("../../scripts/evals/large-repository-live.eval.ts", import.meta.url),
+      "utf8",
+    );
+    expect(live).toContain("rehearseInComputer");
+  });
+
   it("要做题的人只看得到对外的样子，看不到检查", () => {
     expect(Object.values(question.repository)).toEqual(["interface.md"]);
     for (const [, name] of checks) expect(read("interface.md")).not.toContain(name);

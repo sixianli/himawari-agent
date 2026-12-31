@@ -8,11 +8,13 @@ usage: rehearse.sh host <old commit> <checkout>
        rehearse.sh backup-storm
        rehearse.sh deploy <commit> <checkout>
        rehearse.sh rollback
+       rehearse.sh erase-account <checkout>
        rehearse.sh status
 Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
 off-site backup included, with a local directory standing in for the object storage bucket; backup-storm makes
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
-for production; rollback restores the release that ran before the last deploy. deploy and rollback fail when a
+for production; rollback restores the release that ran before the last deploy; erase-account pretends the owner deleted the
+account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
 timer-started backup ran while they were changing the database.
 TEXT
   exit 64
@@ -188,6 +190,10 @@ running_release() {
   grep -o -m1 -E "$release_pattern" "$unit_path"
 }
 
+backup_contents() {
+  find "$backup_store" -type f -size +0 -exec sha256sum {} + 2>/dev/null | sort || true
+}
+
 install_embedding_artifact() {
   local checkout="$1" commit="$2" state_root="$3"
   local instance model sha cache
@@ -270,7 +276,7 @@ case "$mode" in
     scripts="$base/old-scripts"
     rm -rf "$scripts"
     mkdir -p "$scripts"
-    git -C "$checkout" archive "$old" scripts | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
+    git -C "$checkout" archive "$old" scripts packages | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
     step seed
     seed="$base/seed"
     rm -rf "$seed"
@@ -368,6 +374,64 @@ case "$mode" in
     done
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
+    ;;
+  erase-account)
+    [[ "$#" -eq 1 ]] || usage
+    checkout="$(cd "$1" && pwd)"
+    state_root="$(config_value stateRoot)"
+    data_root="$(dirname "$state_root")"
+    computers_root=/var/lib/himawari-computers
+    erase_root=/var/lib/himawari-account-erase
+    word="rehearsal-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    step erase-account-prepare
+    bash "$checkout/scripts/operations/backup/install-backup.sh" refresh || refuse BACKUP_REFRESH_FAILED "$checkout"
+    bash "$checkout/scripts/operations/account/install-account-erase.sh" install || refuse ACCOUNT_ERASE_INSTALL_FAILED "$checkout"
+    for place in "$state_root/data/device-uploads" "$state_root/added-later" "$data_root/workspace/files" "$data_root/rehearsal-evidence" "$computers_root/computers/rehearsal"; do
+      mkdir -p "$place"
+      printf '%s\n' "$word" > "$place/$word.txt"
+    done
+    chown -R himawari-prod:himawari-prod "$state_root/data/device-uploads" "$state_root/added-later" "$data_root/workspace/files" "$data_root/rehearsal-evidence"
+    /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || refuse BACKUP_FAILED "the backup before erasing"
+    before_files="$(mktemp)"
+    backup_contents > "$before_files"
+    [[ -s "$before_files" ]] || refuse BACKUP_EMPTY "$backup_store"
+    grep -rlF "$word" "$data_root" "$computers_root" | grep -q . || refuse ERASE_NOTHING_TO_FIND "$word"
+    old_containers="$(docker ps --all --quiet --no-trunc --filter label=io.himawari.computer)"
+    old_key="$(sha256sum "$state_root/secrets/payload-key.v1" | cut -d' ' -f1)"
+    old_password="$(sha256sum /etc/himawari-backup/restic-password | cut -d' ' -f1)"
+    asked="$(date -u -d '-8 days' +%Y-%m-%dT%H:%M:%S.000Z)"
+    due="$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%S.000Z)"
+    install -d -m 0700 "$erase_root"
+    printf '{"requestedAt":"%s","firstSeenAt":"%s"}\n' "$asked" "$asked" > "$erase_root/progress.json"
+    step erase-account
+    began="$(date +%s)"
+    printf '{"format":1,"closing":{"requestedAt":"%s","eraseAt":"%s","erasingSince":"%s","appsDisconnectedAt":"%s"},"erasedAt":null}\n' "$asked" "$due" "$due" "$due" > "$state_root/account-deletion.json.rehearsal"
+    chown himawari-prod:himawari-prod "$state_root/account-deletion.json.rehearsal"
+    chmod 0600 "$state_root/account-deletion.json.rehearsal"
+    mv -T "$state_root/account-deletion.json.rehearsal" "$state_root/account-deletion.json"
+    finished=no
+    for _ in $(seq 1 60); do
+      systemctl start himawari-account-erase.service || true
+      if journalctl --no-pager -u himawari-account-erase.service --since "@$began" | grep -q 'ACCOUNT_ERASE_DONE'; then finished=yes; break; fi
+      sleep 10
+    done
+    journalctl --no-pager -o cat -u himawari-account-erase.service --since "@$began"
+    problems=()
+    [[ "$finished" == yes ]] || problems+=(not-finished)
+    grep -rlF "$word" "$data_root" "$computers_root" "$erase_root" /var/lib/himawari-backup 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-files)
+    find "$data_root" "$computers_root" -name "*$word*" 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-names)
+    after_files="$(mktemp)"
+    backup_contents > "$after_files"
+    comm -12 "$before_files" "$after_files" | head -n 20 | grep . && problems+=(old-backup-left)
+    for container in $old_containers; do docker inspect "$container" > /dev/null 2>&1 && problems+=("computer-left"); done
+    [[ "$(sha256sum "$state_root/secrets/payload-key.v1" | cut -d' ' -f1)" != "$old_key" ]] || problems+=(old-key-left)
+    [[ "$(sha256sum /etc/himawari-backup/restic-password | cut -d' ' -f1)" != "$old_password" ]] || problems+=(old-backup-password-left)
+    python3 -I -c 'import json,sys; record=json.load(open(sys.argv[1])); sys.exit(0 if record["closing"] is None and record["erasedAt"] else 1)' "$state_root/account-deletion.json" || problems+=(not-recorded)
+    wait_ready || problems+=(service-not-ready)
+    /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || problems+=(new-backup-failed)
+    rm -f "$before_files" "$after_files"
+    echo "REHEARSAL_ERASE_RESULT finished=$finished problems=${problems[*]:-none}"
+    [[ "${#problems[@]}" -eq 0 ]]
     ;;
   backup-storm)
     [[ "$#" -eq 0 ]] || usage

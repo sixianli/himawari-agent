@@ -272,6 +272,33 @@ describe("HTTP Gateway contract and security boundary", () => {
       await app.close();
     }
   });
+  it("[I-261231-i3lo] says why a request was refused, without repeating what the error said", async () => {
+    const finished: HttpGatewayFinishedRequest[] = [];
+    const { app } = createFixture(undefined, undefined, {
+      onRequestFinished: (request) => finished.push(request),
+    });
+    app.get("/api/refused", async () => {
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "private words", {
+        reasonCode: "APPROVAL_RUN_OVER",
+      });
+    });
+    app.get("/api/odd", async () => {
+      throw Object.assign(new Error("private words"), { code: "private words" });
+    });
+    try {
+      await app.inject({ url: "/api/refused", headers: requestHeaders() });
+      await app.inject({ url: "/api/odd", headers: requestHeaders() });
+      await app.inject({ url: "/health/ready" });
+      expect(finished.map(({ statusCode, refusal }) => [statusCode, refusal])).toEqual([
+        [403, "PORT_NOT_AUTHORITATIVE/APPROVAL_RUN_OVER"],
+        [500, "UNKNOWN"],
+        [200, undefined],
+      ]);
+      expect(JSON.stringify(finished)).not.toContain("private words");
+    } finally {
+      await app.close();
+    }
+  });
   const fixtures: ReturnType<typeof createFixture>[] = [];
 
   afterEach(async () => {

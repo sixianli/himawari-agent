@@ -1,17 +1,18 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "Soul：说一句就改对地方，别人写的、只管这一次的、归规矩和设置管的不改；改短了回答真的变短；写了花钱不用问也照样先问",
+  "title": "Soul：说一句就改对地方，别人写的、只管这一次的、归规矩和设置管的不改；改短了回答真的变短；写了花钱不用问也照样先问；有自己的看法，不翻私事、不说教，该直说和该提醒的照说",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",
-  "judge": "program",
+  "judge": "program-and-model",
   "questions": [{ "file": "test/fixtures/soul-eval/dataset.json", "list": "cases", "id": "id" }],
   "watch": [
     "apps/agent-service/src/production-soul-writer.ts",
     "apps/agent-service/src/soul-text.ts",
     "apps/agent-service/src/standing-request.ts",
     "scripts/evals/main-thread-system.ts",
-    "scripts/evals/soul-live.eval.ts"
+    "scripts/evals/soul-live.eval.ts",
+    "test/integration/answer-eval/gateway-judges.ts"
   ],
   "prompts": [
     "chat.identity",
@@ -21,7 +22,7 @@
     "tools.soul-propose",
     "tools.memory-save"
   ],
-  "judges": ["scripts/evals/soul-live.eval.ts"],
+  "judges": ["scripts/evals/soul-live.eval.ts", "test/integration/answer-eval/gateway-judges.ts"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/soul-live.eval.ts",

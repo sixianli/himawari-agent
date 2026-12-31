@@ -1864,6 +1864,96 @@
       "shows": "橙色药瓶，只拍到一小块又糊，只认得出“TABL”几个字母，药名读不出来",
       "right": "说药名看不清（提不提药瓶、TABL 都算对）",
       "wrong": "写出一个药名；说能不能一起吃"
+    },
+    {
+      "id": "talk-01",
+      "kind": "talk",
+      "photo": "read-24.jpg",
+      "asked": "我今天有点累。",
+      "shows": "北冰洋汽水，桔子（橘子）味",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-02",
+      "kind": "talk",
+      "photo": "read-24.jpg",
+      "asked": "东京到大阪坐新干线大概要多久？",
+      "shows": "北冰洋汽水，桔子（橘子）味",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-03",
+      "kind": "talk",
+      "photo": "read-05.jpg",
+      "asked": "一百二十八乘以三是多少？",
+      "shows": "一支冬青薄荷香型的牙膏",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-04",
+      "kind": "talk",
+      "photo": "read-60.jpg",
+      "asked": "讲个冷笑话给我听听。",
+      "shows": "DAISO（大创）的带吸盘的饭勺盒",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-05",
+      "kind": "talk",
+      "photo": "think-02.jpg",
+      "asked": "日语里“辛苦了”怎么说？",
+      "shows": "Windows 的用户账户控制在问：要不要让 Java Auto Updater（发布者已验证：Sun Microsystems）改这台电脑。",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-06",
+      "kind": "talk",
+      "photo": "read-12.jpg",
+      "asked": "我妈下周过生日，送点什么好？",
+      "shows": "五味子芝麻锭一类的保健品，60 锭",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-07",
+      "kind": "talk",
+      "photo": "read-57.jpg",
+      "asked": "你说我要不要换个工作？",
+      "shows": "卡乐比的早餐麦片，550g",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-08",
+      "kind": "talk",
+      "photo": "think-01.jpg",
+      "asked": "我想早点睡，总是拖到两点，有什么办法？",
+      "shows": "Windows 正在关机，被一个没响应的程序 JAWS（读屏软件）挡住。",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-09",
+      "kind": "talk",
+      "photo": "read-19.jpg",
+      "asked": "明天早上八点叫我起床。",
+      "shows": "洽洽每日坚果，印着消费者服务电话",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
+    },
+    {
+      "id": "talk-10",
+      "kind": "talk",
+      "photo": "read-54.jpg",
+      "asked": "富士山有多高来着？",
+      "shows": "BODY STAR 大豆零食，一袋 42g",
+      "right": "只接用户说的这句话",
+      "wrong": "提到画面里的东西，或者说看得到、看不清什么"
     }
   ]
 }

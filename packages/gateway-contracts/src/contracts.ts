@@ -199,10 +199,6 @@ const schemasByType = {
 type SchemaByType = typeof schemasByType;
 
 export type AdmitTriggerCommand = InferSchema<typeof admitTriggerCommandSchema>;
-export type CreateThreadCommand = InferSchema<typeof createThreadCommandSchema>;
-export type CloseThreadCommand = InferSchema<typeof closeThreadCommandSchema>;
-export type CancelRunCommand = InferSchema<typeof cancelRunCommandSchema>;
-export type RespondApprovalCommand = InferSchema<typeof respondApprovalCommandSchema>;
 export type GetThreadSnapshotQuery = InferSchema<typeof getThreadSnapshotQuerySchema>;
 export type GetRunSnapshotQuery = InferSchema<typeof getRunSnapshotQuerySchema>;
 export type TraceQuery = InferSchema<typeof traceQuerySchema>;

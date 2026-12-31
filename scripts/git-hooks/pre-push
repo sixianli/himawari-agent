@@ -37,3 +37,7 @@ node "$root/scripts/check-incident-gates.mjs" >&2 || {
   echo "PUSH_INCIDENT_GATES_FAILED 事故清单检查失败（浅克隆先运行 git fetch --unshallow origin），推送被拦下" >&2
   exit 1
 }
+node "$root/scripts/check-owner-words.mjs" >&2 || {
+  echo "PUSH_OWNER_WORDS_FAILED 要推送的提交里有主人的原话，推送被拦下" >&2
+  exit 1
+}

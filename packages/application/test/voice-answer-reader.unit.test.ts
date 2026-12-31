@@ -60,6 +60,15 @@ describe("[I-261229-diyc] 回答边写边念", () => {
     expect(other.stoppedInAnswer).toBe(false);
   });
 
+  it("[I-261230-cn48] 打断的是先说的那句，后面一段还没写完一句就结束了，也照念后面那段", () => {
+    const reader = new VoiceAnswerReader(REST);
+    reader.writing("one", "我查查。");
+    reader.stop("one");
+    expect(reader.writing("two", "明天大风")).toBe("");
+    expect(reader.written("我查查。\n\n明天大风")).toEqual({ partId: "two", text: "明天大风" });
+    expect(reader.stoppedInAnswer).toBe(false);
+  });
+
   it("太长的只念前面，补一句剩下的在聊天里，之后不再念", () => {
     const sentence = `${"字".repeat(99)}。`;
     const reader = new VoiceAnswerReader(REST);

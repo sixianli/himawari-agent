@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 
 extension M {
     static var memoryBackgroundName: String {

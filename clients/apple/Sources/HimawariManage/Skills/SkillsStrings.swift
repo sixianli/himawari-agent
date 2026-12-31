@@ -5,6 +5,7 @@ extension M {
     static var skillsTitle: String { text("技能", ja: "スキル", en: "Skills") }
     static var skillsYours: String { text("你的", ja: "あなたの", en: "Yours") }
     static var skillsBundled: String { text("自带", ja: "標準", en: "Built In") }
+    static var skillsEmpty: String { text("还没有技能", ja: "スキルはまだありません", en: "No Skills Yet") }
     static var skillsLoadFailed: String { text("读不到技能", ja: "スキルを読み込めません", en: "Couldn't Load Skills") }
     static var skillAdd: String { text("和 Himawari 说一个", ja: "Himawari に話して追加", en: "Tell Himawari One") }
     static var skillAddMenu: String { text("添加技能", ja: "スキルを追加", en: "Add a Skill") }

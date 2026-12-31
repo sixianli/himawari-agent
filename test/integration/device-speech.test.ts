@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { SpeechConfiguration } from "@himawari-agent/application";
-import { MagpieDashScopeSpeech } from "@himawari-agent/platform-node";
+import { DASHSCOPE_QWEN_TTS_PATH, DashScopeSpeech } from "@himawari-agent/platform-node";
+import { modelGateway } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Harness,
@@ -94,10 +95,15 @@ async function setup(behaviour: Behaviour, withSpeech = true) {
   const h = await harness(
     withSpeech
       ? {
-          speech: new MagpieDashScopeSpeech({
+          speech: new DashScopeSpeech({
             configuration: speechConfiguration,
-            magpieBaseUrl: `http://127.0.0.1:${magpie.port}/v1`,
-            gatewayKey: async () => GATEWAY_KEY,
+            url:
+              modelGateway("magpie").speechUrl?.(
+                `http://127.0.0.1:${magpie.port}/v1`,
+                speechConfiguration.provider,
+                DASHSCOPE_QWEN_TTS_PATH,
+              ) ?? "",
+            key: async () => GATEWAY_KEY,
           }),
         }
       : {},

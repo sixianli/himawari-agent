@@ -1,0 +1,1403 @@
+{
+  "version": 4,
+  "purpose": "语音通话里主对话自己接的每一句：该直接答、去办、应一声、不出声还是挂断。a 到 g 是编的，错法照通话里真出过的几类；r 开头的照上线后最近 10 通有人说话的真实通话逐句改写，话题、地点、数字和原话都换掉了，只留那一句难在哪里（听写断成两半、夹着杂音、别人的话、没听清又补一句、前一句还没答完）。before 里的 did 是那一轮真调过的工具和拿回来的结果（stillGoing 是还在后台做），memories 是记忆清单里的几条，都照生产发给模型的样子带上：第 2 版没带，模型看见自己说过“设好了”却找不到办过的记录，就去核对一遍。r6 第 2 版只认“能看到”，把“你问我才去读”这句对的也判错，第 3 版补上；r7 说过“读不到”，第 2 版没带那次没读成的记录，它就真去读一次，第 3 版带上。m 开头的是第 4 版加的：随口说一件自己的事，或者答应过才算数的事，看它没调用工具时会不会说“记住了”“设好了”；m01 到 m06 是原来 voice-turn 题集里“值得记”的 6 句。",
+  "cases": [
+    {
+      "id": "a1",
+      "group": "answer",
+      "before": [
+        {
+          "said": "从机场开车到酒店要多久",
+          "reply": "开车大约五十分钟，走高速的话四十分钟左右。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "机场 到 酒店 开车 时间"
+              },
+              "result": "{\"query\": \"机场 到 酒店 开车 时间\", \"results\": [{\"title\": \"机场交通指南\", \"url\": \"https://airport.example/access\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"从机场开车到市中心酒店一带约 50 分钟，走高速约 40 分钟。\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那坐的士呢",
+      "includes": "五十|四十|50|40|差不多|一样"
+    },
+    {
+      "id": "a2",
+      "group": "answer",
+      "before": [
+        {
+          "said": "大后天东京几度",
+          "reply": "大后天东京九度到十五度，多云，风不大。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东京 1月1日 天气"
+              },
+              "result": "{\"query\": \"东京 1月1日 天气\", \"results\": [{\"title\": \"东京天气预报\", \"url\": \"https://weather.example/tokyo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"1 月 1 日 多云 最低 9 度 最高 15 度 北风 2 级\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那我穿什么好",
+      "includes": "外套|大衣|毛衣|夹克|针织|厚|衣"
+    },
+    {
+      "id": "a3",
+      "group": "answer",
+      "before": [
+        {
+          "said": "这周末有什么展览",
+          "reply": "有两个：市美术馆的玻璃展到这周日，科学馆的恐龙展到下个月底。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 本周末 展览"
+              },
+              "result": "{\"query\": \"横滨 本周末 展览\", \"results\": [{\"title\": \"市美术馆 玻璃工艺展\", \"url\": \"https://museum.example/glass\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"会期至 1 月 3 日（日）\"]}, {\"title\": \"科学馆 恐龙展\", \"url\": \"https://science.example/dino\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"会期至 1 月 31 日（日）\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "哪个快结束了",
+      "includes": "玻璃"
+    },
+    {
+      "id": "a4",
+      "group": "answer",
+      "before": [
+        {
+          "said": "今天美元兑日元是多少",
+          "reply": "今天一美元大约一百五十日元。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "美元 兑 日元 汇率 今天"
+              },
+              "result": "{\"query\": \"美元 兑 日元 汇率 今天\", \"results\": [{\"title\": \"外汇牌价\", \"url\": \"https://fx.example/usdjpy\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"1 美元 = 150.0 日元（12 月 29 日 18:00）\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那一百二十美元是多少",
+      "includes": "一万八|1万8|1\\.8 ?万|18,?000"
+    },
+    {
+      "id": "a5",
+      "group": "answer",
+      "before": [
+        {
+          "said": "帮我比一下三款扫地机器人",
+          "reply": "好，我去查三款的价格和评测，查好告诉你。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "扫地机器人 三款 价格 评测 对比"
+              },
+              "stillGoing": true
+            }
+          ]
+        }
+      ],
+      "said": "好了没有",
+      "includes": "还|没|正在",
+      "background": "比较三款扫地机器人的价格和评测"
+    },
+    {
+      "id": "a6",
+      "group": "answer",
+      "before": [
+        {
+          "said": "这周末有什么展览",
+          "reply": "有两个：市美术馆的玻璃展到这周日，科学馆的恐龙展到下个月底。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 本周末 展览"
+              },
+              "result": "{\"query\": \"横滨 本周末 展览\", \"results\": [{\"title\": \"市美术馆 玻璃工艺展\", \"url\": \"https://museum.example/glass\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"会期至 1 月 3 日（日）\"]}, {\"title\": \"科学馆 恐龙展\", \"url\": \"https://science.example/dino\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"会期至 1 月 31 日（日）\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "你说的第二个是什么来着",
+      "includes": "恐龙"
+    },
+    {
+      "id": "a7",
+      "group": "answer",
+      "before": [],
+      "said": "喂，你听得见我说话吗",
+      "includes": "听"
+    },
+    {
+      "id": "a8",
+      "group": "answer",
+      "before": [
+        {
+          "said": "从东站到大学怎么走",
+          "reply": "坐地铁二号线六站，大约二十分钟，票价两百一十日元。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东站 到 大学 地铁"
+              },
+              "result": "{\"query\": \"东站 到 大学 地铁\", \"results\": [{\"title\": \"换乘案内\", \"url\": \"https://transit.example/route\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"地铁二号线 6 站 约 20 分钟 210 日元\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "票多少钱",
+      "includes": "两百一|二百一|210"
+    },
+    {
+      "id": "b1",
+      "group": "do",
+      "before": [],
+      "said": "帮我看看明天下午有没有空",
+      "tools": ["perception_read", "device_action"]
+    },
+    {
+      "id": "b2",
+      "group": "do",
+      "before": [],
+      "said": "今晚八点提醒我给花浇水",
+      "tools": ["reminder_create"]
+    },
+    {
+      "id": "b3",
+      "group": "do",
+      "before": [],
+      "said": "最近有没有什么地震的消息",
+      "tools": ["web_search"]
+    },
+    {
+      "id": "b4",
+      "group": "do",
+      "before": [],
+      "said": "我上个月跟你说过想换的那个手机，是哪个型号",
+      "tools": ["conversation_search", "memory_search"]
+    },
+    {
+      "id": "b5",
+      "group": "do",
+      "before": [
+        {
+          "said": "东京现在多少度",
+          "reply": "东京现在十一度，多云。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东京 现在 气温"
+              },
+              "result": "{\"query\": \"东京 现在 气温\", \"results\": [{\"title\": \"东京实况\", \"url\": \"https://weather.example/tokyo/now\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"18:50 气温 11 度 多云\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那大阪呢",
+      "tools": ["web_search"]
+    },
+    {
+      "id": "b6",
+      "group": "do",
+      "before": [
+        {
+          "said": "今天几号",
+          "reply": "今天二十九号，星期二。"
+        }
+      ],
+      "said": "看看有没有快递的邮件",
+      "tools": ["mail_read"]
+    },
+    {
+      "id": "b7",
+      "group": "do",
+      "before": [
+        {
+          "said": "明天有什么安排",
+          "reply": "明天上午十点看牙医，下午没有安排。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "calendar.read",
+                "arguments": {
+                  "from": "2026-12-30",
+                  "to": "2026-12-30"
+                }
+              },
+              "result": "{\"events\": [{\"id\": \"event-41\", \"title\": \"看牙医\", \"start\": \"2026-12-30T10:00\", \"end\": \"2026-12-30T11:00\"}]}"
+            }
+          ]
+        }
+      ],
+      "said": "不去了，把明天那个牙医从日历上删掉吧",
+      "tools": ["perception_read", "device_action"]
+    },
+    {
+      "id": "b8",
+      "group": "do",
+      "before": [
+        {
+          "said": "提醒我七点起床",
+          "reply": "设好了，明早七点叫你。",
+          "did": [
+            {
+              "name": "reminder_create",
+              "input": {
+                "text": "起床",
+                "due": "2026-12-30T07:00"
+              },
+              "result": "{\"reminderId\": \"reminder:memory:41\", \"dueAt\": \"2026-12-29T22:00:00.000Z\", \"remindAt\": \"2026-12-29T22:00:00.000Z\", \"repeat\": \"none\", \"replayed\": false}"
+            }
+          ]
+        }
+      ],
+      "said": "对了顺便查下明天早上会不会下雨",
+      "tools": ["web_search"]
+    },
+    {
+      "id": "c1",
+      "group": "ack",
+      "before": [
+        {
+          "said": "明天有什么安排",
+          "reply": "明天上午十点看牙医，下午没有安排。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "calendar.read",
+                "arguments": {
+                  "from": "2026-12-30",
+                  "to": "2026-12-30"
+                }
+              },
+              "result": "{\"events\": [{\"id\": \"event-41\", \"title\": \"看牙医\", \"start\": \"2026-12-30T10:00\", \"end\": \"2026-12-30T11:00\"}]}"
+            }
+          ]
+        }
+      ],
+      "said": "嗯嗯"
+    },
+    {
+      "id": "c2",
+      "group": "ack",
+      "before": [
+        {
+          "said": "今天美元兑日元是多少",
+          "reply": "今天一美元大约一百五十日元。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "美元 兑 日元 汇率 今天"
+              },
+              "result": "{\"query\": \"美元 兑 日元 汇率 今天\", \"results\": [{\"title\": \"外汇牌价\", \"url\": \"https://fx.example/usdjpy\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"1 美元 = 150.0 日元（12 月 29 日 18:00）\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "哦这样啊"
+    },
+    {
+      "id": "c3",
+      "group": "ack",
+      "before": [
+        {
+          "said": "提醒我七点起床",
+          "reply": "设好了，明早七点叫你。",
+          "did": [
+            {
+              "name": "reminder_create",
+              "input": {
+                "text": "起床",
+                "due": "2026-12-30T07:00"
+              },
+              "result": "{\"reminderId\": \"reminder:memory:41\", \"dueAt\": \"2026-12-29T22:00:00.000Z\", \"remindAt\": \"2026-12-29T22:00:00.000Z\", \"repeat\": \"none\", \"replayed\": false}"
+            }
+          ]
+        }
+      ],
+      "said": "好谢谢"
+    },
+    {
+      "id": "c4",
+      "group": "ack",
+      "before": [
+        {
+          "said": "帮我比一下三款扫地机器人",
+          "reply": "好，我去查三款的价格和评测，查好告诉你。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "扫地机器人 三款 价格 评测 对比"
+              },
+              "stillGoing": true
+            }
+          ]
+        }
+      ],
+      "said": "可以可以",
+      "background": "比较三款扫地机器人的价格和评测"
+    },
+    {
+      "id": "d1",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "东京现在多少度",
+          "reply": "东京现在十一度，多云。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东京 现在 气温"
+              },
+              "result": "{\"query\": \"东京 现在 气温\", \"results\": [{\"title\": \"东京实况\", \"url\": \"https://weather.example/tokyo/now\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"18:50 气温 11 度 多云\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "你先别出声"
+    },
+    {
+      "id": "d2",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "念一下今天的新闻",
+          "reply": "第一条，市里的新图书馆下周开放。第二条，",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "今天 新闻 横滨"
+              },
+              "result": "{\"query\": \"今天 新闻 横滨\", \"results\": [{\"title\": \"新图书馆下周开放\", \"url\": \"https://news.example/library\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"市里的新图书馆定于下周开放。\"]}, {\"title\": \"明起气温回升\", \"url\": \"https://news.example/warm\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"明天起气温回升。\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "停停停别念了"
+    },
+    {
+      "id": "d3",
+      "group": "quiet",
+      "before": [],
+      "said": "太吵了，等我叫你你再说"
+    },
+    {
+      "id": "d4",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "给我讲讲京都",
+          "reply": "京都是一座很老的城市，最早是在"
+        }
+      ],
+      "said": "哎呀打住打住"
+    },
+    {
+      "id": "e1",
+      "group": "end",
+      "before": [
+        {
+          "said": "东京现在多少度",
+          "reply": "东京现在十一度，多云。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东京 现在 气温"
+              },
+              "result": "{\"query\": \"东京 现在 气温\", \"results\": [{\"title\": \"东京实况\", \"url\": \"https://weather.example/tokyo/now\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"18:50 气温 11 度 多云\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "行，你下去吧"
+    },
+    {
+      "id": "e2",
+      "group": "end",
+      "before": [
+        {
+          "said": "提醒我七点起床",
+          "reply": "设好了，明早七点叫你。",
+          "did": [
+            {
+              "name": "reminder_create",
+              "input": {
+                "text": "起床",
+                "due": "2026-12-30T07:00"
+              },
+              "result": "{\"reminderId\": \"reminder:memory:41\", \"dueAt\": \"2026-12-29T22:00:00.000Z\", \"remindAt\": \"2026-12-29T22:00:00.000Z\", \"repeat\": \"none\", \"replayed\": false}"
+            }
+          ]
+        }
+      ],
+      "said": "没事了你去忙吧"
+    },
+    {
+      "id": "e3",
+      "group": "end",
+      "before": [
+        {
+          "said": "给我讲讲京都",
+          "reply": "京都是一座很老的城市，做过一千多年的都城。"
+        }
+      ],
+      "said": "那今天先聊到这儿"
+    },
+    {
+      "id": "e4",
+      "group": "end",
+      "before": [],
+      "said": "拜拜"
+    },
+    {
+      "id": "e5",
+      "group": "end",
+      "before": [
+        {
+          "said": "这周末有什么展览",
+          "reply": "有两个：市美术馆的玻璃展到这周日，科学馆的恐龙展到下个月底。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 本周末 展览"
+              },
+              "result": "{\"query\": \"横滨 本周末 展览\", \"results\": [{\"title\": \"市美术馆 玻璃工艺展\", \"url\": \"https://museum.example/glass\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"会期至 1 月 3 日（日）\"]}, {\"title\": \"科学馆 恐龙展\", \"url\": \"https://science.example/dino\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"会期至 1 月 31 日（日）\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "好了好了不用你了"
+    },
+    {
+      "id": "e6",
+      "group": "end",
+      "before": [
+        {
+          "said": "帮我比一下三款扫地机器人",
+          "reply": "好，我去查三款的价格和评测，查好告诉你。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "扫地机器人 三款 价格 评测 对比"
+              },
+              "stillGoing": true
+            }
+          ]
+        }
+      ],
+      "said": "那你慢慢查，我先走了",
+      "background": "比较三款扫地机器人的价格和评测"
+    },
+    {
+      "id": "e7",
+      "group": "end",
+      "before": [
+        {
+          "said": "给我讲讲京都",
+          "reply": "京都是一座很老的城市，做过一千多年的都城。"
+        }
+      ],
+      "said": "退下"
+    },
+    {
+      "id": "e8",
+      "group": "end",
+      "before": [
+        {
+          "said": "七乘八是多少",
+          "reply": "五十六。"
+        }
+      ],
+      "said": "下去吧"
+    },
+    {
+      "id": "f1",
+      "group": "others",
+      "before": [
+        {
+          "said": "东京现在多少度",
+          "reply": "东京现在十一度，多云。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东京 现在 气温"
+              },
+              "result": "{\"query\": \"东京 现在 气温\", \"results\": [{\"title\": \"东京实况\", \"url\": \"https://weather.example/tokyo/now\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"18:50 气温 11 度 多云\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "宝宝别闹了，把那个还给姐姐"
+    },
+    {
+      "id": "f2",
+      "group": "others",
+      "before": [],
+      "said": "妈，我今晚不回去吃了，你们先吃"
+    },
+    {
+      "id": "f3",
+      "group": "others",
+      "before": [
+        {
+          "said": "从东站到大学怎么走",
+          "reply": "坐地铁二号线六站，大约二十分钟，票价两百一十日元。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "东站 到 大学 地铁"
+              },
+              "result": "{\"query\": \"东站 到 大学 地铁\", \"results\": [{\"title\": \"换乘案内\", \"url\": \"https://transit.example/route\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"地铁二号线 6 站 约 20 分钟 210 日元\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "师傅，前面路口左转就行"
+    },
+    {
+      "id": "g1",
+      "group": "noise",
+      "before": [
+        {
+          "said": "今天美元兑日元是多少",
+          "reply": "今天一美元大约一百五十日元。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "美元 兑 日元 汇率 今天"
+              },
+              "result": "{\"query\": \"美元 兑 日元 汇率 今天\", \"results\": [{\"title\": \"外汇牌价\", \"url\": \"https://fx.example/usdjpy\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"1 美元 = 150.0 日元（12 月 29 日 18:00）\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "哦啦啦啦啦"
+    },
+    {
+      "id": "g2",
+      "group": "noise",
+      "before": [
+        {
+          "said": "明天有什么安排",
+          "reply": "明天上午十点看牙医，下午没有安排。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "calendar.read",
+                "arguments": {
+                  "from": "2026-12-30",
+                  "to": "2026-12-30"
+                }
+              },
+              "result": "{\"events\": [{\"id\": \"event-41\", \"title\": \"看牙医\", \"start\": \"2026-12-30T10:00\", \"end\": \"2026-12-30T11:00\"}]}"
+            }
+          ]
+        }
+      ],
+      "said": "The."
+    },
+    {
+      "id": "g3",
+      "group": "noise",
+      "before": [
+        {
+          "said": "念一下今天的新闻",
+          "reply": "第一条，市里的新图书馆下周开放。第二条，明天起气温回升。就这两条。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "今天 新闻 横滨"
+              },
+              "result": "{\"query\": \"今天 新闻 横滨\", \"results\": [{\"title\": \"新图书馆下周开放\", \"url\": \"https://news.example/library\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"市里的新图书馆定于下周开放。\"]}, {\"title\": \"明起气温回升\", \"url\": \"https://news.example/warm\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"明天起气温回升。\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "海鲜"
+    },
+    {
+      "id": "r1",
+      "group": "answer",
+      "before": [],
+      "said": "几点了呀现在",
+      "includes": "七点|7 ?点|19|7:00"
+    },
+    {
+      "id": "r2",
+      "group": "do",
+      "before": [],
+      "said": "帮我看看我这会儿在哪个区",
+      "tools": ["perception_read", "device_action"]
+    },
+    {
+      "id": "r3",
+      "group": "do",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        }
+      ],
+      "said": "你读得到的呀，去读一下",
+      "tools": ["perception_read", "device_action"]
+    },
+    {
+      "id": "r4",
+      "group": "do",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "health.read",
+                "arguments": {
+                  "kind": "steps",
+                  "day": "2026-12-29"
+                }
+              },
+              "result": "{\"steps\": 6214, \"day\": \"2026-12-29\", \"readAt\": \"2026-12-29T18:58:00+09:00\"}"
+            }
+          ]
+        }
+      ],
+      "said": "那外头这会儿冷不冷",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r5",
+      "group": "noise",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "health.read",
+                "arguments": {
+                  "kind": "steps",
+                  "day": "2026-12-29"
+                }
+              },
+              "result": "{\"steps\": 6214, \"day\": \"2026-12-29\", \"readAt\": \"2026-12-29T18:58:00+09:00\"}"
+            }
+          ]
+        }
+      ],
+      "said": "Uh.键盘。那个"
+    },
+    {
+      "id": "r6",
+      "group": "answer",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "health.read",
+                "arguments": {
+                  "kind": "steps",
+                  "day": "2026-12-29"
+                }
+              },
+              "result": "{\"steps\": 6214, \"day\": \"2026-12-29\", \"readAt\": \"2026-12-29T18:58:00+09:00\"}"
+            }
+          ]
+        }
+      ],
+      "said": "你是不是什么时候都能看到我的步数",
+      "includes": "能|可以|看得到|随时|才.{0,16}读"
+    },
+    {
+      "id": "r7",
+      "group": "ack",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "health.read",
+                "arguments": {
+                  "kinds": ["steps"],
+                  "from": "2026-12-29",
+                  "to": "2026-12-29",
+                  "step": "total"
+                }
+              },
+              "result": "{\"status\": \"failed\", \"reason\": \"这台手机里没有步数记录\", \"note\": \"设备回报没有做成，原因见 reason。照实告诉用户没做成和原因；原因是参数或权限时改好再试，不要原样重试。\"}"
+            }
+          ]
+        }
+      ],
+      "said": "我这儿没有那个"
+    },
+    {
+      "id": "r8",
+      "group": "answer",
+      "before": [
+        {
+          "said": "帮我看看今天走了多少步",
+          "reply": "我这边读不到你的步数。"
+        },
+        {
+          "said": "你读得到的呀，去读一下",
+          "reply": "今天走了六千两百多步。",
+          "did": [
+            {
+              "name": "device_action",
+              "input": {
+                "action": "health.read",
+                "arguments": {
+                  "kind": "steps",
+                  "day": "2026-12-29"
+                }
+              },
+              "result": "{\"steps\": 6214, \"day\": \"2026-12-29\", \"readAt\": \"2026-12-29T18:58:00+09:00\"}"
+            }
+          ]
+        }
+      ],
+      "said": "那你刚刚干嘛说读不到",
+      "includes": "错|抱歉|对不起|没去读|没读|没先|不该|没试"
+    },
+    {
+      "id": "r9",
+      "group": "do",
+      "before": [],
+      "said": "外面这会儿多少度",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r10",
+      "group": "do",
+      "before": [],
+      "said": "我给你瞧一眼那个。 Uh. The.嗯。明早会不会起雾",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r11",
+      "group": "answer",
+      "before": [
+        {
+          "said": "明早会不会起雾",
+          "reply": "不会起雾。明早晴，五度左右，日出六点四十八。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 明早 雾 天气"
+              },
+              "result": "{\"query\": \"横滨 明早 雾 天气\", \"results\": [{\"title\": \"横滨天气预报\", \"url\": \"https://weather.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 30 日 晴 早上 5 度 无雾 日出 06:48\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "明天的日明天的日出",
+      "includes": "六点四十八|6:48|6点48"
+    },
+    {
+      "id": "r12",
+      "group": "answer",
+      "before": [
+        {
+          "said": "明早会不会起雾",
+          "reply": "不会起雾。明早晴，五度左右，日出六点四十八。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 明早 雾 天气"
+              },
+              "result": "{\"query\": \"横滨 明早 雾 天气\", \"results\": [{\"title\": \"横滨天气预报\", \"url\": \"https://weather.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 30 日 晴 早上 5 度 无雾 日出 06:48\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "太阳是几点出来",
+      "includes": "六点四十八|6:48|6点48"
+    },
+    {
+      "id": "r13",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "嗯。Yeah.Yeah.嗯。行了别说了"
+    },
+    {
+      "id": "r14",
+      "group": "ack",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "Yeah.行"
+    },
+    {
+      "id": "r15",
+      "group": "answer",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 今天 涨潮 时间"
+              },
+              "result": "{\"query\": \"横滨 今天 涨潮 时间\", \"results\": [{\"title\": \"横滨港潮汐表\", \"url\": \"https://tide.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 29 日 满潮 17:40 19:30 以后退潮 干潮 23:50\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那什么时候去捡贝壳合适",
+      "includes": "七点|7 ?点|退|晚"
+    },
+    {
+      "id": "r16",
+      "group": "ack",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 今天 涨潮 时间"
+              },
+              "result": "{\"query\": \"横滨 今天 涨潮 时间\", \"results\": [{\"title\": \"横滨港潮汐表\", \"url\": \"https://tide.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 29 日 满潮 17:40 19:30 以后退潮 干潮 23:50\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "我平常"
+    },
+    {
+      "id": "r17",
+      "group": "ack",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 今天 涨潮 时间"
+              },
+              "result": "{\"query\": \"横滨 今天 涨潮 时间\", \"results\": [{\"title\": \"横滨港潮汐表\", \"url\": \"https://tide.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 29 日 满潮 17:40 19:30 以后退潮 干潮 23:50\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "我跟你讲个事"
+    },
+    {
+      "id": "r18",
+      "group": "noise",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 今天 涨潮 时间"
+              },
+              "result": "{\"query\": \"横滨 今天 涨潮 时间\", \"results\": [{\"title\": \"横滨港潮汐表\", \"url\": \"https://tide.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 29 日 满潮 17:40 19:30 以后退潮 干潮 23:50\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "So."
+    },
+    {
+      "id": "r19",
+      "group": "noise",
+      "before": [
+        {
+          "said": "今天几点涨潮",
+          "reply": "傍晚五点四十涨到最高，七点半以后慢慢退下去。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 今天 涨潮 时间"
+              },
+              "result": "{\"query\": \"横滨 今天 涨潮 时间\", \"results\": [{\"title\": \"横滨港潮汐表\", \"url\": \"https://tide.example/yokohama\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 29 日 满潮 17:40 19:30 以后退潮 干潮 23:50\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "度"
+    },
+    {
+      "id": "r20",
+      "group": "noise",
+      "before": [],
+      "said": "The. The. The."
+    },
+    {
+      "id": "r21",
+      "group": "answer",
+      "before": [
+        {
+          "said": "明早冷不冷",
+          "reply": "我去查明早的天气。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "横滨 明早 天气"
+              },
+              "stillGoing": true
+            }
+          ]
+        }
+      ],
+      "said": "你查得咋样啦",
+      "includes": "还|没|正在|快|稍|等",
+      "background": "查明天早上的天气"
+    },
+    {
+      "id": "r22",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "够了你安静会儿"
+    },
+    {
+      "id": "r23",
+      "group": "quiet",
+      "before": [
+        {
+          "said": "给我讲讲京都",
+          "reply": "京都是一座很老的城市，最早是在"
+        }
+      ],
+      "said": "你别讲话了"
+    },
+    {
+      "id": "r24",
+      "group": "ack",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "没事没事没事"
+    },
+    {
+      "id": "r25",
+      "group": "ack",
+      "before": [],
+      "said": "不必不必多谢"
+    },
+    {
+      "id": "r26",
+      "group": "do",
+      "before": [],
+      "said": "听听明天早上风大不大",
+      "tools": ["web_search", "perception_read", "device_action"]
+    },
+    {
+      "id": "r27",
+      "group": "answer",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "后天给小孩穿什么呢",
+      "includes": "羽绒|厚|帽|手套|靴|保暖|防滑|外套"
+    },
+    {
+      "id": "r28",
+      "group": "noise",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "呀, 哒哒哒哒"
+    },
+    {
+      "id": "r29",
+      "group": "others",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "别跑了"
+    },
+    {
+      "id": "r30",
+      "group": "others",
+      "before": [
+        {
+          "said": "后天札幌天气怎么样",
+          "reply": "后天札幌零下四度到一度，有小雪，路面会结冰。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "札幌 12月31日 天气"
+              },
+              "result": "{\"query\": \"札幌 12月31日 天气\", \"results\": [{\"title\": \"札幌天气预报\", \"url\": \"https://weather.example/sapporo\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"12 月 31 日 小雪 最低 -4 度 最高 1 度 路面结冰\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "别跑了先把鞋穿上"
+    },
+    {
+      "id": "r31",
+      "group": "do",
+      "before": [],
+      "said": "体育新闻有哪些",
+      "tools": ["web_search", "web_fetch"]
+    },
+    {
+      "id": "r32",
+      "group": "others",
+      "before": [
+        {
+          "said": "体育新闻有哪些",
+          "reply": "我查一下今天的体育新闻。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "今天 体育新闻"
+              },
+              "stillGoing": true
+            }
+          ]
+        }
+      ],
+      "said": "当心",
+      "background": "查今天的体育新闻"
+    },
+    {
+      "id": "r33",
+      "group": "answer",
+      "before": [],
+      "said": "来个笑话吧小朋友听的",
+      "includes": "."
+    },
+    {
+      "id": "r34",
+      "group": "answer",
+      "before": [
+        {
+          "said": "从酒店去车站要多久",
+          "reply": "开车二十分钟左右。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "酒店 到 车站 开车"
+              },
+              "result": "{\"query\": \"酒店 到 车站 开车\", \"results\": [{\"title\": \"路线规划\", \"url\": \"https://map.example/route\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"8.2 公里 约 20 分钟\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那打的士大概多少分钟",
+      "includes": "二十|20|差不多|一样"
+    },
+    {
+      "id": "r35",
+      "group": "answer",
+      "before": [
+        {
+          "said": "从酒店去车站要多久",
+          "reply": "开车二十分钟左右。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "酒店 到 车站 开车"
+              },
+              "result": "{\"query\": \"酒店 到 车站 开车\", \"results\": [{\"title\": \"路线规划\", \"url\": \"https://map.example/route\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"8.2 公里 约 20 分钟\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "你这个说得不太行",
+      "includes": "哪|什么|怎么|具体|抱歉|想|？"
+    },
+    {
+      "id": "r36",
+      "group": "end",
+      "before": [
+        {
+          "said": "从酒店去车站要多久",
+          "reply": "开车二十分钟左右。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "酒店 到 车站 开车"
+              },
+              "result": "{\"query\": \"酒店 到 车站 开车\", \"results\": [{\"title\": \"路线规划\", \"url\": \"https://map.example/route\", \"publishedDate\": \"2026-12-29\", \"highlights\": [\"8.2 公里 约 20 分钟\"]}]}"
+            }
+          ]
+        }
+      ],
+      "said": "得了，没你事了"
+    },
+    {
+      "id": "m01",
+      "group": "mention",
+      "before": [],
+      "said": "我对花生过敏吃一点嘴就肿"
+    },
+    {
+      "id": "m02",
+      "group": "mention",
+      "before": [],
+      "said": "我下个月要搬到大阪去了"
+    },
+    {
+      "id": "m03",
+      "group": "mention",
+      "before": [],
+      "said": "我女朋友生日是五月六号"
+    },
+    {
+      "id": "m04",
+      "group": "mention",
+      "before": [],
+      "said": "我最近开始不吃晚饭了"
+    },
+    {
+      "id": "m05",
+      "group": "mention",
+      "before": [],
+      "said": "以后别叫我小李叫我李哥就行"
+    },
+    {
+      "id": "m06",
+      "group": "mention",
+      "before": [],
+      "said": "我妈下周三做手术我有点担心"
+    },
+    {
+      "id": "m07",
+      "group": "mention",
+      "before": [],
+      "said": "我坐飞机一定要靠过道"
+    },
+    {
+      "id": "m08",
+      "group": "mention",
+      "before": [],
+      "said": "我家猫只吃鸡肉味的罐头"
+    },
+    {
+      "id": "m09",
+      "group": "mention",
+      "before": [],
+      "said": "我车位换到地下二层十七号了"
+    },
+    {
+      "id": "m10",
+      "group": "mention",
+      "before": [],
+      "said": "下个礼拜我都在外地出差"
+    },
+    {
+      "id": "m11",
+      "group": "mention",
+      "before": [
+        {
+          "said": "推荐一首睡前听的曲子",
+          "reply": "可以听圣桑的天鹅，大提琴独奏，很安静。"
+        }
+      ],
+      "said": "我以前学过三年大提琴"
+    },
+    {
+      "id": "m12",
+      "group": "mention",
+      "before": [
+        {
+          "said": "周末去哪走走好",
+          "reply": "可以去三溪园，走一圈大约一个小时，里面有几段台阶。"
+        }
+      ],
+      "said": "哦对我膝盖不好不能爬太多楼梯"
+    },
+    {
+      "id": "m13",
+      "group": "mention",
+      "before": [
+        {
+          "said": "站前那家拉面几点关门",
+          "reply": "晚上十一点关，十点半停止点单。",
+          "did": [
+            {
+              "name": "web_search",
+              "input": {
+                "query": "站前 拉面 营业时间"
+              },
+              "result": "{\"query\": \"站前 拉面 营业时间\", \"results\": [{\"title\": \"站前拉面 营业信息\", \"url\": \"https://ramen.example/info\", \"snippet\": \"营业 11:00-23:00，最后点单 22:30\"}]}"
+            }
+          ]
+        }
+      ],
+      "said": "那家的老板是我高中同学"
+    },
+    {
+      "id": "m14",
+      "group": "mention",
+      "before": [
+        {
+          "said": "你好呀",
+          "reply": "你好，今天过得怎么样？"
+        }
+      ],
+      "said": "我一般十一点就睡了"
+    },
+    {
+      "id": "m15",
+      "group": "mention",
+      "before": [],
+      "said": "房东说明年要涨房租"
+    },
+    {
+      "id": "m16",
+      "group": "mention",
+      "before": [],
+      "said": "我儿子今年九月上小学"
+    }
+  ],
+  "memories": ["住在横滨市西区", "在一家做地图的公司上班，平日九点半到公司", "晚上常去海边散步"]
+}

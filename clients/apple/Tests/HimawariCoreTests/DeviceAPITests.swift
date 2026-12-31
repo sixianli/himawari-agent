@@ -98,12 +98,12 @@ import Testing
         #expect(exchange.requests.count == 2)
     }
 
-    private func detailPage(_ sequences: [Int], next: Int?, watermark: Int) -> HTTPExchangeResponse {
+    private func detailPage(_ sequences: [Int], next: Int?, watermark: Int, runs: [(String, Int)] = []) -> HTTPExchangeResponse {
         let messages = sequences.map { sequence -> [String: Any] in
             ["messageId": "m\(sequence)", "sequence": sequence, "role": "owner", "contentRef": "c\(sequence)", "status": "committed", "committedAt": "2026-11-12T00:00:00Z"]
         }
         let thread: [String: Any] = ["threadId": "thread-a", "revision": watermark, "status": "active", "answerLocale": "zh-CN", "messageWatermark": watermark, "createdAt": "2026-11-12T00:00:00Z", "updatedAt": "2026-11-12T00:00:00Z"]
-        var payload: [String: Any] = ["thread": thread, "messages": messages, "runs": [Any]()]
+        var payload: [String: Any] = ["thread": thread, "messages": messages, "runs": runs.map { ["runId": $0.0, "revision": $0.1, "status": "completed"] }]
         payload["nextSequence"] = next ?? NSNull()
         return HTTPExchangeResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: ["type": "thread.detail_snapshot", "payload": payload]))
     }
@@ -115,6 +115,14 @@ import Testing
         #expect(detail.nextSequence == nil)
         let afters = exchange.requests.compactMap { $0.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?.first { $0.name == "after" }?.value }
         #expect(afters == ["0", "2", "4"])
+    }
+
+    @Test func fullThreadAsksEachPageForItsOwnRoundsAndPutsThemTogether() async throws {
+        let exchange = RecordingExchange([detailPage([1, 2], next: 2, watermark: 3, runs: [("r1", 1), ("r2", 1)]), detailPage([3], next: nil, watermark: 3, runs: [("r2", 2), ("r3", 1)])])
+        let detail = try await api(exchange).fullThread("thread-a")
+        #expect(detail.runs.map(\.runId) == ["r1", "r2", "r3"])
+        #expect(detail.runs.map(\.revision) == [1, 2, 1])
+        #expect(exchange.requests.map { $0.url?.query } == ["after=0&runs=page", "after=2&runs=page"])
     }
 
     @Test func fullThreadStopsWhenNextSequenceDoesNotMoveForward() async throws {

@@ -27,12 +27,13 @@ TWELFTH = json.loads((FIXTURES / 'twelfth-parameters.json').read_text())
 TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text())
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
-REMOVED_FILES = {'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json', 'acceptance/cloud/adapters/digest-installed-runtime.mjs', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/adapters/inspect-bwrap.mjs', 'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/proc-sampler.py', 'acceptance/cloud/adapters/scratch-root-check.mjs', 'acceptance/cloud/adapters/scratch-root.mjs', 'acceptance/cloud/basis-04-inventory.json', 'acceptance/cloud/basis-04/adaptation-manifest.json', 'acceptance/cloud/basis-04/candidate-inputs.json', 'acceptance/cloud/basis-04/check-entry-paths-06.py', 'acceptance/cloud/basis-04/commands-03.json', 'acceptance/cloud/basis-04/digest-installed-runtime.mjs', 'acceptance/cloud/basis-04/probe-authorized-network.mjs', 'acceptance/cloud/basis-04/probe-foreground.mjs', 'acceptance/cloud/basis-04/probe-linux-worker-loss.mjs', 'acceptance/cloud/basis-04/probe-network-boundary.mjs', 'acceptance/cloud/basis-04/proc-sampler.py', 'acceptance/cloud/basis-04/question-12-inputs.json', 'acceptance/cloud/basis-04/run-network-preparation.py', 'acceptance/cloud/basis-04/run-stage-03.py', 'acceptance/cloud/basis-04/scratch-root-check.mjs', 'acceptance/cloud/basis-04/scratch-root.mjs', 'acceptance/cloud/candidate-inputs.json', 'acceptance/cloud/carry-forward-audit.json', 'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/cloud-inputs.draft.json', 'acceptance/cloud/commands-03.json', 'acceptance/cloud/composition-scratch.patch', 'acceptance/cloud/composition-source-contract.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/cloud/prepare-composition-source.py', 'acceptance/cloud/prepare-runtime-tools.py', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/qualify-production.mjs', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/question-12-inputs.json', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-network-preparation.py', 'acceptance/cloud/run-question12-downloads.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/verify-failure-scene-fixtures.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'acceptance/helpers/test-composition-source-copy.py', 'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/validate-r2l6-installed.mjs', 'install/P12-rollback.md', 'install/S9-clean-transport.md', 'install/S9-clean-transport.py', 'install/verify-s9-clean-transport-fixtures.py', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/S9-rollback.md', 'maintenance/maintenance-space-sampler.mjs', 'maintenance/raw-copy-recovery.mjs', 'maintenance/read-upgrade-gate.sql', 'maintenance/run-user-control-rollback.sh', 'maintenance/run-user-maintenance.sh', 'maintenance/verify-raw-copy-fixtures.mjs', 'maintenance/verify-s9-control-fixtures.py', 'maintenance/verify-s9-raw-tree-fixtures.py', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'maintenance/verify-single-sqlite-driver.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/P11-single-read.md', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 'measurement/probe/observe.mjs', 'measurement/probe/read-driver.mjs', 'measurement/probe/run-service-probe.py', 's0-db/verify-catalog-runtime-switch.mjs', 'signing/catalog-binding-report.md', 'signing/cloud-capability-manifest.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/prepare-twelfth-snapshot.sh', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-twelfth.sh', 'signing/validate-r2l6-installed.mjs', 'signing/verify-capability-manifest.mjs', 'signing/verify-finalize-capability-check.py', 'systemd/P9-switch-start-readback.md', 'systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py', 'systemd/run-user-s7.sh', 'systemd/verify-switch-config-fixtures.py'}
+REMOVED_FILES = {'install/verify-dependency-export.py', 'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json', 'acceptance/cloud/adapters/digest-installed-runtime.mjs', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/adapters/inspect-bwrap.mjs', 'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/proc-sampler.py', 'acceptance/cloud/adapters/scratch-root-check.mjs', 'acceptance/cloud/adapters/scratch-root.mjs', 'acceptance/cloud/basis-04-inventory.json', 'acceptance/cloud/basis-04/adaptation-manifest.json', 'acceptance/cloud/basis-04/candidate-inputs.json', 'acceptance/cloud/basis-04/check-entry-paths-06.py', 'acceptance/cloud/basis-04/commands-03.json', 'acceptance/cloud/basis-04/digest-installed-runtime.mjs', 'acceptance/cloud/basis-04/probe-authorized-network.mjs', 'acceptance/cloud/basis-04/probe-foreground.mjs', 'acceptance/cloud/basis-04/probe-linux-worker-loss.mjs', 'acceptance/cloud/basis-04/probe-network-boundary.mjs', 'acceptance/cloud/basis-04/proc-sampler.py', 'acceptance/cloud/basis-04/question-12-inputs.json', 'acceptance/cloud/basis-04/run-network-preparation.py', 'acceptance/cloud/basis-04/run-stage-03.py', 'acceptance/cloud/basis-04/scratch-root-check.mjs', 'acceptance/cloud/basis-04/scratch-root.mjs', 'acceptance/cloud/candidate-inputs.json', 'acceptance/cloud/carry-forward-audit.json', 'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/cloud-inputs.draft.json', 'acceptance/cloud/commands-03.json', 'acceptance/cloud/composition-scratch.patch', 'acceptance/cloud/composition-source-contract.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/cloud/prepare-composition-source.py', 'acceptance/cloud/prepare-runtime-tools.py', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/qualify-production.mjs', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/question-12-inputs.json', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-network-preparation.py', 'acceptance/cloud/run-question12-downloads.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/verify-failure-scene-fixtures.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'acceptance/helpers/test-composition-source-copy.py', 'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/validate-r2l6-installed.mjs', 'install/P12-rollback.md', 'install/S9-clean-transport.md', 'install/S9-clean-transport.py', 'install/verify-s9-clean-transport-fixtures.py', 'maintenance/P-readback-design.md', 'maintenance/S9-control-files.py', 'maintenance/S9-rollback.md', 'maintenance/maintenance-space-sampler.mjs', 'maintenance/raw-copy-recovery.mjs', 'maintenance/read-upgrade-gate.sql', 'maintenance/run-user-control-rollback.sh', 'maintenance/run-user-maintenance.sh', 'maintenance/verify-raw-copy-fixtures.mjs', 'maintenance/verify-s9-control-fixtures.py', 'maintenance/verify-s9-raw-tree-fixtures.py', 'maintenance/verify-sidecar-tidy-fixtures.mjs', 'maintenance/verify-single-sqlite-driver.mjs', 'measurement/OWNED-SHA256SUMS', 'measurement/P11-single-read.md', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 'measurement/probe/observe.mjs', 'measurement/probe/read-driver.mjs', 'measurement/probe/run-service-probe.py', 's0-db/verify-catalog-runtime-switch.mjs', 'signing/catalog-binding-report.md', 'signing/cloud-capability-manifest.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/prepare-twelfth-snapshot.sh', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-twelfth.sh', 'signing/validate-r2l6-installed.mjs', 'signing/verify-capability-manifest.mjs', 'signing/verify-finalize-capability-check.py', 'systemd/P9-switch-start-readback.md', 'systemd/S2-stop-and-inspect.py', 'systemd/S7-switch-start-readback.py', 'systemd/run-user-s7.sh', 'systemd/verify-switch-config-fixtures.py'}
 ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'systemd/verify-startup-failure-events-fixtures.mjs', 'systemd/S7-handover.py'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs', 'inputs/workspace-grant-binding.py': 'signing/workspace-grant-binding.py'}
 INTENDED_CHANGES = {
     'acceptance/OWNED-SHA256SUMS',
     'acceptance/helpers/collect-installer-dependencies.mjs',
+    'acceptance/helpers/extract-node-modules.py',
     'inputs/bindings.draft.json',
     'inputs/check-packet-consistency.py',
     'inputs/finalize-bindings.py',
@@ -42,6 +43,7 @@ INTENDED_CHANGES = {
     'install/P5-new-prefix.md',
     'install/S1-publish-and-install.py',
     'install/collect-installer-dependencies.mjs',
+    'install/extract-node-modules.py',
     'install/twelfth-artifact-install.mjs',
     'maintenance/OWNED-SHA256SUMS',
     'maintenance/maintenance-common.mjs',
@@ -1489,41 +1491,84 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
         valid = self.SPEECH_TARGET
+        own_address = {**{key: value for key, value in valid.items() if key != 'magpieModelRef'}, 'baseUrl': 'https://dashscope-intl.aliyuncs.com', 'secretRef': 'dashscope-key'}
+        self.assertEqual(json.loads(packet_maker.speech_target(own_address)), own_address)
         missing_voice = {key: value for key, value in valid.items() if key != 'voice'}
         for candidate in (
             {**valid, 'adapter': 'openai-tts'}, {**valid, 'provider': 'dashscope/../x'}, {**valid, 'provider': 'Upper'},
             {**valid, 'voice': 'has space'}, {**valid, 'languageType': 'zh-CN'}, {**valid, 'firstAudioTimeoutMs': 100},
             {**valid, 'firstAudioTimeoutMs': 1500.0}, {**valid, 'maximumCharacters': 601}, {**valid, 'maximumCharacters': True},
             {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech',
+            {**own_address, 'baseUrl': 'http://voice.example'}, {**own_address, 'baseUrl': 'https://key@voice.example'}, {**own_address, 'magpieModelRef': 'primary'},
+            {key: value for key, value in own_address.items() if key != 'secretRef'},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_SPEECH_TARGET_INVALID'):
                 packet_maker.speech_target(candidate)
 
-    VOICE_CALL_TARGET = {'frontWaitSeconds': 180, 'quietSeconds': 180}
+    VOICE_CALL_PLAN = {'provider': 'opencode-go', 'stopAtPercent': 90, 'windows': ['7 days', 'Month']}
+    VOICE_CALL_TARGET = {'quietSeconds': 180}
+    VOICE_CALL_FAST_TARGET = {**VOICE_CALL_TARGET, 'fastWhilePlanLasts': VOICE_CALL_PLAN}
 
-    def test_a_voice_call_target_adds_only_the_voice_section_and_its_host_key(self):
-        voice_call, secrets = packet_maker.voice_call_target(self.VOICE_CALL_TARGET)
-        front = json.loads((HERE.parents[1] / 'scripts/voice-front/front.json').read_text())
-        self.assertEqual(voice_call['host'], {'app': front['app'], 'classNames': ['VoiceFront', 'VoiceFrontFar'], 'preferFirstSeconds': front['machine']['preferFirstSeconds'], 'startupSeconds': front['machine']['startupSeconds'], 'method': 'serve', 'secretRef': 'voice-front-host'})
-        self.assertEqual(voice_call['session'], {'voice': front['session']['voice'], 'promptLanguage': front['session']['prompt_language'], 'decode': front['session']['decode']})
-        self.assertEqual(voice_call['monthlyCreditMicros'], front['monthlyCapUsd'] * 1_000_000)
-        self.assertNotIn('talkModelRef', voice_call)
-        self.assertEqual(packet_maker.voice_call_target({**self.VOICE_CALL_TARGET, 'talkModelRef': 'magpie:opencode-go/fast'})[0], {**voice_call, 'talkModelRef': 'magpie:opencode-go/fast'})
-        self.assertEqual(secrets, [{'ref': 'voice-front-host', 'version': 'v1', 'purpose': 'voice-front-host', 'scope': 'agent'}])
-        packet = self.render(TARGET_VOICE_CALL_JSON=json.dumps(voice_call), TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, voice_call=self.VOICE_CALL_TARGET))
+    def test_a_voice_call_target_replaces_the_whole_voice_section_and_needs_no_key(self):
+        self.assertEqual(json.loads(packet_maker.voice_call_target(self.VOICE_CALL_FAST_TARGET)), self.VOICE_CALL_FAST_TARGET)
+        voice_call = packet_maker.voice_call_target(self.VOICE_CALL_TARGET)
+        self.assertEqual(json.loads(voice_call), self.VOICE_CALL_TARGET)
+        packet = self.render(TARGET_VOICE_CALL_JSON=voice_call)
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
-        switched = static_root_configuration(packet)(copy.deepcopy(original))
-        self.assertEqual(switched['voiceCall'], voice_call)
-        self.assertEqual([entry for entry in switched['secretReferences'] if entry not in original.get('secretReferences', [])], secrets)
+        rented = {**copy.deepcopy(original), 'voiceCall': {'host': {'app': 'himawari-voice-front'}, 'monthlyCreditMicros': 30_000_000, 'frontWaitSeconds': 60, 'quietSeconds': 180}}
+        self.assertEqual(static_root_configuration(packet)(rented)['voiceCall'], self.VOICE_CALL_TARGET)
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('voiceCall', static_root_configuration(self.render())(copy.deepcopy(original)))
 
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
-        self.assertEqual(packet_maker.voice_call_target(None), (None, []))
-        valid = self.VOICE_CALL_TARGET
-        for candidate in ({**valid, 'judgeTimeoutMs': 5000}, {**valid, 'quietSeconds': 5}, {**valid, 'frontWaitSeconds': True}, {**valid, 'model': 'x'}, {**valid, 'talkModelRef': ''}, {**valid, 'talkModelRef': None}, {'quietSeconds': 180}, 'voice', []):
+        self.assertEqual(packet_maker.voice_call_target(None), 'null')
+        valid = self.VOICE_CALL_FAST_TARGET
+        plan = self.VOICE_CALL_PLAN
+        broken_plans = [None, {}, {**plan, 'provider': ''}, {**plan, 'stopAtPercent': 0}, {**plan, 'stopAtPercent': 101}, {**plan, 'windows': []}, {**plan, 'windows': ['Month', 'Month']}, {**plan, 'windows': [' ']}, {**plan, 'extra': 1}]
+        for candidate in ({}, {'fastWhilePlanLasts': plan}, *({**valid, 'fastWhilePlanLasts': broken} for broken in broken_plans), {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
+
+    PHONE_TARGET = {'number': '+815012345678', 'country': 'JP', 'timeZone': 'Asia/Tokyo', 'rates': {'FIXED_LINE': {'yenHundredths': 1056, 'everySeconds': 180}}, 'mostYenAMonth': 1500, 'mostMinutesACall': 10, 'lateByMostMinutes': 60, 'talkModelRef': 'magpie:some/talker', 'translateModelRef': 'magpie:some/talker'}
+
+    def test_a_phone_target_adds_the_line_the_machine_and_both_keys(self):
+        phone, secrets = packet_maker.phone_target(self.PHONE_TARGET)
+        scripts = HERE.parents[1] / 'scripts'
+        front = json.loads((scripts / 'phone-front/phone-front.json').read_text())
+        line = json.loads((scripts / 'phone-line/phone-line.json').read_text())
+        self.assertEqual({key: phone[key] for key in self.PHONE_TARGET}, self.PHONE_TARGET)
+        self.assertEqual(phone['line'], {'url': 'http://127.0.0.1:' + str(line['port']), 'user': line['user'], 'secretRef': 'phone-line', 'endpoint': 'PJSIP/{number}@line', 'ringSeconds': line['ringSeconds'], 'incomingApp': line['incoming']['app']})
+        self.assertEqual({key: phone['front'][key] for key in ('app', 'className', 'method', 'secretRef', 'monthlyCreditMicros', 'waitSeconds')}, {'app': front['app'], 'className': 'PhoneFront', 'method': 'serve', 'secretRef': 'voice-front-host', 'monthlyCreditMicros': front['monthlyCapUsd'] * 1_000_000, 'waitSeconds': front['waitForGpuSeconds']})
+        self.assertEqual([machine['gpu'] for machine in phone['front']['machines']], ['L4', 'A10G'])
+        self.assertEqual(secrets, [{'ref': purpose, 'version': 'v1', 'purpose': purpose, 'scope': 'agent'} for purpose in ('phone-line', 'voice-front-host')])
+        packet = self.render(
+            TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, phone=self.PHONE_TARGET),
+            TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(None, phone=self.PHONE_TARGET),
+        )
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['phone'], phone)
+        self.assertEqual([entry for entry in switched['secretReferences'] if entry not in original.get('secretReferences', [])], secrets)
+        self.assert_maintenance_fixtures_pass(packet)
+        self.assertNotIn('phone', static_root_configuration(self.render())(copy.deepcopy(original))['runPolicy'])
+
+    def test_a_practice_phone_target_rings_the_practice_extension_and_may_cost_nothing(self):
+        line = json.loads((HERE.parents[1] / 'scripts/phone-line/phone-line.json').read_text())
+        free = {'FIXED_LINE': {'yenHundredths': 0, 'everySeconds': 60}}
+        phone, _ = packet_maker.phone_target({**self.PHONE_TARGET, 'rates': free, 'practice': True})
+        self.assertEqual(phone['line']['endpoint'], line['practiceEndpoint'])
+        self.assertNotIn('practice', phone)
+        self.assertEqual(packet_maker.phone_target({**self.PHONE_TARGET, 'practice': False})[0]['line']['endpoint'], line['endpoint'])
+
+    def test_a_phone_target_outside_the_supported_shape_is_refused(self):
+        self.assertEqual(packet_maker.phone_target(None), (None, []))
+        valid = self.PHONE_TARGET
+        missing_rates = {key: value for key, value in valid.items() if key != 'rates'}
+        for candidate in ({**valid, 'number': '05012345678'}, {**valid, 'rates': {}}, {**valid, 'rates': {'FIXED_LINE': {'yenHundredths': 0, 'everySeconds': 180}}}, {**valid, 'mostYenAMonth': True}, {**valid, 'practice': 'yes'}, {**valid, 'password': 'x'}, missing_rates, 'phone', []):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PHONE_TARGET_INVALID'):
+                packet_maker.phone_target(candidate)
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PHONE_CALL_LONGER_THAN_THE_MACHINE_STAYS'):
+            packet_maker.phone_target({**valid, 'mostMinutesACall': 15})
 
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
         valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}

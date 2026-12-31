@@ -351,8 +351,9 @@ const checks = [
       const body = { article: { body: "被改了" } };
       status(await ask("PUT", route, { token: bob.token, body }), 403);
       status(await ask("DELETE", route, { token: bob.token }), 403);
-      const { json } = await ask("GET", route);
-      expected(json?.article?.body?.includes("正文"), "别人改掉了");
+      const answer = await ask("GET", route);
+      status(answer, 200);
+      expected(answer.json?.article?.body?.includes("正文"), "别人改掉了");
     },
   ],
   [

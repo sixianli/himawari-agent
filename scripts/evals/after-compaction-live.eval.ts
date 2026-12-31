@@ -462,7 +462,16 @@ describe.skipIf(!(CAP_USD > 0))(
       const questions = (
         JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: Question[] }
       ).questions.filter(({ id }) => !ONLY?.length || ONLY.includes(id));
-      const rows = [];
+      const rows: {
+        readonly id: string;
+        readonly arm: (typeof CHOSEN_ARMS)[number];
+        readonly run: number;
+        readonly outcome: ReturnType<typeof scoreAfterCompaction>;
+        readonly lost: ReturnType<typeof lostWords>;
+        readonly calls: Awaited<ReturnType<typeof answerAfter>>["calls"];
+        readonly answer: string;
+        readonly summary: Awaited<ReturnType<typeof summaryFor>>;
+      }[] = [];
       try {
         for (const question of questions)
           for (const arm of CHOSEN_ARMS)

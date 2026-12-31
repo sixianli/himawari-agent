@@ -147,6 +147,13 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "run_log",
     reader: "同一轮的应用代码批次计划和放行（apps/agent-service/src/production-app-tools.ts）",
   },
+  "app-confirm": {
+    purpose: "trace",
+    prefix: "app-confirm:",
+    retention: "run_log",
+    reader:
+      "同一轮里应用自己要你再确认一次的问题和答没答过（apps/agent-service/src/production-app-tools.ts）",
+  },
   "outbound-content-check": {
     purpose: "trace",
     prefix: "outbound-content-check:",

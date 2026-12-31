@@ -7,9 +7,10 @@ import { afterEach, expect, it } from "vitest";
 import {
   runAdminCli,
   runBackupPush,
+  runMagpiePush,
   runOutagePush,
-  runTestPush,
   runTestflightPush,
+  runTestPush,
 } from "../../apps/admin-cli/src/index.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 
@@ -638,4 +639,28 @@ it("[TESTFLIGHT-ALERT-2] sends nothing for a broken TestFlight event and says wh
     state: "failed",
     skipped: "APPLE_PUSH_NOT_CONFIGURED",
   });
+});
+
+it("[MAGPIE-ALERT] says that a new Magpie was not taken or could not be looked for, and sends nothing for any other event", async () => {
+  const apns: ApnsStub = await startApnsStub();
+  closers.push(() => apns.close());
+  const paths = await deployment({ applePush: true });
+  await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
+    mode: 0o600,
+  });
+  const at = "2026-12-30T19:10:00.000Z";
+  const send = async (code: string) => {
+    const arguments_ = testflightArguments(
+      paths,
+      await event(paths.root, { schemaVersion: 1, state: "failed", code, at }),
+    );
+    return runMagpiePush(["push", "magpie", ...arguments_.slice(2)], { origins: apns.origins });
+  };
+  expect(await send("MAGPIE_VERSION_REFUSED")).toMatchObject({ command: "push.magpie", sent: 2 });
+  expect(await send("MAGPIE_CHECK_FAILED")).toMatchObject({ sent: 2 });
+  const titles = JSON.stringify(apns.ofType("alert").map(({ json }) => json));
+  expect(titles).toContain("Magpie 新版没换上");
+  expect(titles).toContain("Magpie 自动升级没查成");
+  await expect(send("ANYTHING_ELSE")).rejects.toThrow("PUSH_MAGPIE_EVENT_INVALID");
+  expect(apns.ofType("alert")).toHaveLength(4);
 });

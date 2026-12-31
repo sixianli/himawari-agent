@@ -212,6 +212,8 @@ function intent(overrides: Partial<DeviceActionIntent> = {}): DeviceActionIntent
     disclosure: "none",
     reversible: true,
     undoable: true,
+    alwaysAsk: false,
+    firstUse: null,
     ownerPresence: false,
     ownerChoice: null,
     title: { "zh-CN": "添加日程", en: "Add event", ja: "予定を追加" },
@@ -582,6 +584,38 @@ it("[ADR 0370] doing it directly still asks after outside content, for a delete,
   }
 });
 
+it("[FILES] overwriting a file or opening a view-only folder asks every time, even when the owner chose to do it directly, and the yes never lasts", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("do", "files.find");
+    const file = { action: "files.save", target: { type: "folderId", ref: "folder-1" } };
+    expect(
+      await s.authorization.authorize(
+        intent({
+          ...file,
+          toolCallId: "call:save",
+          alwaysAsk: false,
+          ownerChoice: { ...ownerChoice },
+        }),
+      ),
+    ).toMatchObject({ decision: "allow" });
+    for (const toolCallId of ["call:replace-1", "call:replace-2"]) {
+      expect(
+        await s.authorization.authorize(
+          intent({ ...file, toolCallId, alwaysAsk: true, ownerChoice: { ...ownerChoice } }),
+        ),
+      ).toMatchObject({ decision: "approval" });
+      const pending = (await s.approvals()).find(({ status }) => status === "pending");
+      if (!pending) throw new Error("no approval was raised");
+      expect(pending.recentAuthenticationRequired).toBe(false);
+      await s.respond(pending, "approved");
+    }
+  } finally {
+    await s.close();
+  }
+});
+
 it("[ADR 0370] a permission taken from an answer the owner has since changed is refused instead of used", async () => {
   const s = await setup();
   try {
@@ -662,6 +696,88 @@ it("[ADR 0370] a yes to deleting something can never be made to last", async () 
       await expect(
         s.allowances.set({ approvalRequestId: asked.id, allowFor, days: null }),
       ).rejects.toThrow("ALLOWANCE_ACTION_ASKS_EVERY_TIME");
+  } finally {
+    await s.close();
+  }
+});
+
+const phoneApp = (toolCallId: string, app: string, overrides: Partial<DeviceActionIntent> = {}) =>
+  intent({
+    toolCallId,
+    actionId: `action:${toolCallId}`,
+    action: "phone_apps.look_up",
+    arguments: { app, goal: "哪个 App 最占地方", minutes: 2 },
+    actionKind: "READ",
+    risk: "LOW",
+    target: null,
+    firstUse: {
+      type: "phone-app",
+      ref: app,
+      name: app,
+      minutes: 2,
+      permission: { "zh-CN": `用你的手机操作“${app}”，只看只查` },
+    },
+    ...overrides,
+  });
+
+it("[ADR-0432] asks before the first use of each phone app, with the three answers on the card", async () => {
+  const s = await setup();
+  try {
+    expect(await s.authorization.authorize(phoneApp("call:app-1", "设置"))).toMatchObject({
+      decision: "approval",
+    });
+    const [pending] = await s.approvals();
+    expect(pending?.display).toMatchObject({
+      displayTitle: "用你的手机操作“设置”，只看只查",
+      bodyPreview: "这个只能在你手机的 App 里看。我来点，约 2 分钟，这期间手机先别用。",
+      card: { confirm: "只这一次", always: "以后都行", decline: "不用" },
+    });
+    if (!pending) throw new Error("approval expected");
+    await s.respond(pending, "approved");
+    expect(await s.authorization.resolve?.(pending.id)).toMatchObject({ decision: "allow" });
+    expect(await s.authorization.authorize(phoneApp("call:app-2", "设置"))).toMatchObject({
+      decision: "approval",
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0432] remembers “以后都行” for that app only, also after outside content was read, and never for a run nobody asked for", async () => {
+  const s = await setup();
+  try {
+    await s.externalContent.mark(RUN_ID, "web_search");
+    await s.authorization.authorize(phoneApp("call:app-1", "设置"));
+    const [pending] = await s.approvals();
+    if (!pending) throw new Error("approval expected");
+    await s.respond(pending, "approved");
+    await s.allowances.set({ approvalRequestId: pending.id, allowFor: "always", days: null });
+    expect((await s.allowances.list()).map(({ title }) => title)).toEqual([
+      "用你的手机操作“设置”，只看只查",
+    ]);
+    expect(await s.authorization.authorize(phoneApp("call:app-2", "设置"))).toMatchObject({
+      decision: "allow",
+    });
+    expect(await s.authorization.authorize(phoneApp("call:app-3", "地图"))).toMatchObject({
+      decision: "approval",
+    });
+    s.startedByOutsideEvent();
+    expect(await s.authorization.authorize(phoneApp("call:app-4", "设置"))).toMatchObject({
+      decision: "approval",
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0432] asks when the ability is set to ask first", async () => {
+  const s = await setup();
+  try {
+    s.addDevice();
+    const ownerChoice = await s.choose("ask", "phone_apps.look_up");
+    expect(
+      await s.authorization.authorize(phoneApp("call:app-1", "设置", { ownerChoice })),
+    ).toMatchObject({ decision: "approval" });
   } finally {
     await s.close();
   }

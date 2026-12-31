@@ -2,7 +2,9 @@ import {
   type AgentRuntimePort,
   activeHandoverPause,
   ContextFormationService,
+  CALL_HUNG_UP,
   NOTHING_SAID,
+  PASSED_OVER,
   PORT_ERROR_CODES,
   RunCoordinator,
   type RunExecutionLeaseClaim,
@@ -750,13 +752,15 @@ describe("Task 13 Run Coordinator", () => {
   });
 
   it.each([
-    [NOTHING_SAID, true],
-    ["没有要补的", undefined],
-    ["无需补充。", undefined],
+    [NOTHING_SAID, { unshown: true }],
+    [CALL_HUNG_UP, { unshown: true }],
+    [PASSED_OVER, { unshown: true, passedOver: true }],
+    ["没有要补的", {}],
+    ["无需补充。", {}],
   ])(
-    "[I-261229-zavg] 只有程序自己记下“这一轮没说话”才不给用户看，模型写的字都照常显示：%s",
-    async (said, unshown) => {
-      const suffix = `quiet-${unshown ?? said.length}`;
+    "[I-261229-zavg][ADR-0428-D2] 只有程序自己记下“这一轮没说话”才不给用户看，模型写的字都照常显示：%s",
+    async (said, kept) => {
+      const suffix = `quiet-${said.length}`;
       const runtime = new ScriptedAgentRuntime(
         () => T0,
         [
@@ -775,7 +779,10 @@ describe("Task 13 Run Coordinator", () => {
 
       expect(result.run.run.status).toBe("completed");
       expect(complete).toHaveBeenCalledTimes(1);
-      expect(complete.mock.calls[0]?.[0].unshown).toBe(unshown);
+      const { unshown, passedOver } = complete.mock.calls[0]?.[0] ?? {};
+      expect({ ...(unshown ? { unshown } : {}), ...(passedOver ? { passedOver } : {}) }).toEqual(
+        kept,
+      );
     },
   );
 
@@ -829,6 +836,118 @@ describe("Task 13 Run Coordinator", () => {
     for (const [index, event] of runtimeEvents.entries())
       expect(event.parentEventId).toBe(events[index + 3]?.id);
     expect(result.checkpoint.lastTraceEventId).toBe(runtimeEvents.at(-1)?.id);
+  });
+
+  it("lets the model go on while the Trace is still being stored, and saves the end only after it", async () => {
+    const suffix = "trace-behind";
+    const runId = createRunId(`run-${suffix}`);
+    let open: (by: string) => void = () => undefined;
+    const opened = new Promise<string>((resolve) => {
+      open = resolve;
+    });
+    const steps: string[] = [];
+    const runtime: AgentRuntimePort = {
+      async *run() {
+        yield { type: "runtime.model_started", runId, occurredAt: T0 };
+        for (let index = 0; index < 5; index += 1)
+          yield {
+            type: "runtime.message",
+            runId,
+            phase: "updated",
+            role: "assistant",
+            sequence: index + 1,
+            payloadRef: `payload-message-${index}`,
+            occurredAt: T1,
+          };
+        open("the model");
+        yield {
+          type: "runtime.completed",
+          runId,
+          output: { kind: "assistant-answer", contentRef: "payload-answer" },
+          occurredAt: T2,
+        };
+      },
+      cancel: async () => undefined,
+    };
+    const setup = await fixture(suffix, runtime);
+    const { trace, runCheckpoints } = setup.adapters;
+    const appendNext = trace.appendNext.bind(trace);
+    vi.spyOn(trace, "appendNext").mockImplementation(async (event) => {
+      if (event.eventType === "runtime.message") {
+        setTimeout(() => open("the clock"), 50);
+        await opened;
+      }
+      const stored = await appendNext(event);
+      steps.push(event.eventType);
+      return stored;
+    });
+    const compareAndSet = runCheckpoints.compareAndSet.bind(runCheckpoints);
+    vi.spyOn(runCheckpoints, "compareAndSet").mockImplementation(async (input) => {
+      steps.push(input.checkpoint.phase);
+      return compareAndSet(input);
+    });
+
+    const result = await setup.coordinator.execute(setup.input);
+
+    expect(await opened).toBe("the model");
+    expect(result.run.run.status).toBe("completed");
+    expect(steps.slice(steps.indexOf("runtime.model_started"))).toEqual([
+      "runtime.model_started",
+      "runtime.message",
+      "runtime.message",
+      "runtime.message",
+      "runtime.message",
+      "runtime.message",
+      "runtime.completed",
+      "runtime_settled",
+      "completed",
+    ]);
+  });
+
+  it("stops the Run when a Trace event cannot be stored, and stores nothing after the gap", async () => {
+    const suffix = "trace-lost";
+    const runId = createRunId(`run-${suffix}`);
+    const message = (sequence: number) => ({
+      type: "runtime.message" as const,
+      runId,
+      phase: "updated" as const,
+      role: "assistant",
+      sequence,
+      payloadRef: `payload-message-${sequence}`,
+      occurredAt: T1,
+    });
+    const runtime = new ScriptedAgentRuntime(
+      () => T0,
+      [
+        { type: "runtime.model_started", runId, occurredAt: T0 },
+        message(1),
+        message(2),
+        message(3),
+        {
+          type: "runtime.completed",
+          runId,
+          output: { kind: "assistant-answer", contentRef: "payload-answer" },
+          occurredAt: T2,
+        },
+      ],
+    );
+    const setup = await fixture(suffix, runtime);
+    const { trace } = setup.adapters;
+    const appendNext = trace.appendNext.bind(trace);
+    let messages = 0;
+    vi.spyOn(trace, "appendNext").mockImplementation(async (event) => {
+      if (event.eventType === "runtime.message") messages += 1;
+      if (messages === 2) throw new Error("TRACE_STORE_UNAVAILABLE");
+      return appendNext(event);
+    });
+
+    await expect(setup.coordinator.execute(setup.input)).rejects.toThrow("TRACE_STORE_UNAVAILABLE");
+
+    const stored = await trace.readRun(setup.run.id, 0, 30);
+    expect(
+      stored.map(({ eventType }) => eventType).filter((type) => type.startsWith("runtime.")),
+    ).toEqual(["runtime.model_started", "runtime.message"]);
+    expect((await setup.runs.readRun(setup.run.id))?.run.status).toBe("running");
   });
 
   it("resumes after a crash without repeating an external tool action", async () => {

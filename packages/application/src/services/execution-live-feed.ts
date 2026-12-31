@@ -45,6 +45,12 @@ export interface ExecutionLiveToolProgress {
 
 const RETAINED_RUNS = 200;
 
+export function forgetOldest(kept: Map<string, unknown>): void {
+  if (kept.size <= RETAINED_RUNS) return;
+  const oldest = kept.keys().next().value;
+  if (oldest !== undefined) kept.delete(oldest);
+}
+
 export class ExecutionLiveFeed {
   readonly #now: () => string;
   readonly #listeners = new Set<(event: ExecutionLiveEvent) => void>();
@@ -53,7 +59,9 @@ export class ExecutionLiveFeed {
     { readonly threadId: string; readonly itemId: string; readonly shown: string }
   >();
 
-  readonly #withdrawn = new Map<string, string>();
+  readonly #withdrawn = new Map<string, Set<string>>();
+  readonly #openings = new Map<string, { readonly revision: number; readonly words: string }>();
+  readonly #routeSwitches = new Map<string, { readonly revision: number; readonly at: string }>();
   readonly #firstEmittedAt = new Map<string, string>();
   readonly #toolProgress = new Map<string, ExecutionLiveToolProgress>();
   readonly #thoughts = new Map<string, { readonly revision: number; readonly words: string }>();
@@ -94,13 +102,7 @@ export class ExecutionLiveFeed {
       if (oldest !== undefined) this.#texts.delete(oldest);
     }
     const emittedAt = this.#now();
-    if (!this.#firstEmittedAt.has(input.runId)) {
-      this.#firstEmittedAt.set(input.runId, emittedAt);
-      if (this.#firstEmittedAt.size > RETAINED_RUNS) {
-        const oldest = this.#firstEmittedAt.keys().next().value;
-        if (oldest !== undefined) this.#firstEmittedAt.delete(oldest);
-      }
-    }
+    this.#spoke(input.runId, emittedAt);
     this.#emit({
       kind: "text",
       threadId: input.threadId,
@@ -112,6 +114,14 @@ export class ExecutionLiveFeed {
     });
   }
 
+  #spoke(runId: string, at: string): void {
+    if (this.#firstEmittedAt.has(runId)) return;
+    this.#firstEmittedAt.set(runId, at);
+    if (this.#firstEmittedAt.size <= RETAINED_RUNS) return;
+    const oldest = this.#firstEmittedAt.keys().next().value;
+    if (oldest !== undefined) this.#firstEmittedAt.delete(oldest);
+  }
+
   withdraw(input: {
     readonly threadId: string | null;
     readonly runId: string;
@@ -119,7 +129,8 @@ export class ExecutionLiveFeed {
   }): void {
     if (!input.threadId) return;
     const itemId = executionMessageItemId(input.runId, input.timestamp);
-    this.#withdrawn.set(input.runId, itemId);
+    this.#withdrawn.set(input.runId, (this.#withdrawn.get(input.runId) ?? new Set()).add(itemId));
+    if (this.#texts.get(input.runId)?.itemId === itemId) this.#texts.delete(input.runId);
     this.#emit({
       kind: "text",
       threadId: input.threadId,
@@ -131,8 +142,42 @@ export class ExecutionLiveFeed {
     });
   }
 
-  withdrawnItem(runId: string): string | null {
-    return this.#withdrawn.get(runId) ?? null;
+  giveBack({ runId, timestamp }: { readonly runId: string; readonly timestamp: unknown }): void {
+    this.#withdrawn.get(runId)?.delete(executionMessageItemId(runId, timestamp));
+  }
+
+  opening(input: {
+    readonly threadId: string | null;
+    readonly runId: string;
+    readonly words: string | null;
+  }): void {
+    if (!input.threadId || this.openingOf(input.runId) === input.words) return;
+    this.#openings.delete(input.runId);
+    if (input.words !== null) {
+      this.#openings.set(input.runId, { revision: ++this.#revision, words: input.words });
+      this.#spoke(input.runId, this.#now());
+      forgetOldest(this.#openings);
+    }
+    this.#emit({ kind: "changed", runId: input.runId });
+  }
+
+  openingOf(runId: string): string | null {
+    return this.#openings.get(runId)?.words ?? null;
+  }
+
+  routeSwitched(runId: string): void {
+    this.#routeSwitches.delete(runId);
+    this.#routeSwitches.set(runId, { revision: ++this.#revision, at: this.#now() });
+    forgetOldest(this.#routeSwitches);
+    this.#emit({ kind: "changed", runId });
+  }
+
+  routeSwitchedAt(runId: string): string | null {
+    return this.#routeSwitches.get(runId)?.at ?? null;
+  }
+
+  isWithdrawn({ runId, itemId }: Pick<ExecutionLiveText, "runId" | "itemId">): boolean {
+    return this.#withdrawn.get(runId)?.has(itemId) ?? false;
   }
 
   firstEmittedAt(runId: string): string | null {
@@ -224,9 +269,12 @@ export class ExecutionLiveFeed {
   }
 
   revisionOf(runId: string): number | null {
-    const revisions = [this.#toolProgress.get(runId), this.#thoughts.get(runId)].flatMap((shown) =>
-      shown === undefined ? [] : [shown.revision],
-    );
+    const revisions = [
+      this.#toolProgress.get(runId),
+      this.#thoughts.get(runId),
+      this.#openings.get(runId),
+      this.#routeSwitches.get(runId),
+    ].flatMap((shown) => (shown === undefined ? [] : [shown.revision]));
     return revisions.length === 0 ? null : Math.max(...revisions);
   }
 
@@ -244,6 +292,8 @@ export class ExecutionLiveFeed {
     this.#toolProgress.delete(runId);
     this.#toolContents.delete(runId);
     this.#thoughts.delete(runId);
+    this.#openings.delete(runId);
+    this.#routeSwitches.delete(runId);
   }
 
   current(threadId: string): readonly ExecutionLiveText[] {

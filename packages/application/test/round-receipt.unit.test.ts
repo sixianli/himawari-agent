@@ -30,6 +30,7 @@ const shown = (
     } as unknown as RoundFacts,
     [],
     "zh-CN",
+    AT,
   ).receipt;
 
 describe("[ADR-0418] what the line under a sentence says", () => {

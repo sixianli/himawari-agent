@@ -108,21 +108,24 @@
         "minConfidence": 0,
         "timeoutMs": 10000
       },
-      "voiceTurn": {
+      "phoneAgreement": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 8000
       },
-      "voiceSight": {
+      "phoneFacts": {
         "modelRef": "magpie:jev/jev-1.16",
-        "minConfidence": 700,
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "phoneConfirmation": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
         "timeoutMs": 8000
       }
     },
     "voiceCall": {
-      "frontWaitSeconds": 60,
-      "quietSeconds": 180,
-      "talkModelRef": "magpie:opencode-go/deepseek-v4.1-flash-fast"
+      "quietSeconds": 180
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
@@ -191,6 +194,31 @@
     ],
     "runEndings": {
       "goOn": true
+    },
+    "phone": {
+      "practice": true,
+      "number": "+815000000000",
+      "country": "JP",
+      "timeZone": "Asia/Tokyo",
+      "rates": {
+        "FIXED_LINE": {
+          "yenHundredths": 0,
+          "everySeconds": 60
+        },
+        "MOBILE": {
+          "yenHundredths": 0,
+          "everySeconds": 60
+        },
+        "VOIP": {
+          "yenHundredths": 0,
+          "everySeconds": 60
+        }
+      },
+      "mostYenAMonth": 1500,
+      "mostMinutesACall": 10,
+      "lateByMostMinutes": 60,
+      "talkModelRef": "magpie:opencode-go/deepseek-v4.1-flash-fast",
+      "translateModelRef": "magpie:opencode-go/deepseek-v4.1-flash"
     },
     "projectPace": {
       "quietMinutes": 15,

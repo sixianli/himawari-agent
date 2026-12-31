@@ -262,6 +262,7 @@ describe("[WP-3] push dispatch", () => {
         timeZone: null,
         status: "scheduled",
         createdBy: "owner",
+        title: null,
         dismissedAt: null,
         createdAt: START,
         updatedAt: START,

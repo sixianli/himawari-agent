@@ -28,10 +28,12 @@ import {
   type ThreadGatewaySubscription,
 } from "@himawari-agent/gateway-contracts";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import type { AccountDeletion } from "./account-deletion.js";
 import type { HttpGatewayFilesPort } from "./browser-thread-files.js";
 import type { DeviceActionHub } from "./device-action-hub.js";
 import {
   boundedStream,
+  DEVICE_API_PREFIX,
   type DeviceApiRouteOptions,
   type DeviceHomePort,
   registerDeviceApiRoutes,
@@ -48,6 +50,7 @@ import type { DeviceProgramPort } from "./device-program.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import { registerSignInRoutes } from "./device-sign-in-routes.js";
 import type { DeviceVoiceCallOptions } from "./device-voice-call.js";
 import { GITHUB_EVENTS_PATH } from "./github-app.js";
 import {
@@ -77,12 +80,26 @@ export interface HttpGatewayHealthPort {
   };
 }
 
+function refusalOf(error: unknown): string {
+  const { code, details } = error as {
+    readonly code?: unknown;
+    readonly details?: { readonly reasonCode?: unknown };
+  };
+  const named = [code, details?.reasonCode].filter(
+    (part) => typeof part === "string" && REFUSAL_PART.test(part),
+  );
+  return named.length > 0 ? named.join("/") : "UNKNOWN";
+}
+
+const REFUSAL_PART = /^[A-Za-z0-9_.:-]{1,80}$/u;
+
 export interface HttpGatewayFinishedRequest {
   readonly method: string;
   readonly path: string;
   readonly operation?: string;
   readonly outcome: "answered" | "aborted";
   readonly statusCode?: number;
+  readonly refusal?: string;
   readonly totalMs: number;
   readonly concurrentRequests: number;
 }
@@ -117,6 +134,7 @@ export interface HttpGatewayServerOptions {
     readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
     readonly push?: DevicePushPort;
     readonly signIn?: DeviceSignInService;
+    readonly account?: AccountDeletion;
     readonly appleAppIds?: () => readonly string[];
     readonly perception?: PerceptionService;
     readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
@@ -135,20 +153,26 @@ export interface HttpGatewayServerOptions {
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
+    readonly phone?: DeviceBrowserLiveOptions["phone"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly voice?: DeviceVoiceCallOptions & {
-      readonly usage: NonNullable<DeviceApiRouteOptions["voiceUsage"]>;
       readonly show?: NonNullable<DeviceApiRouteOptions["showInVoiceCall"]>;
     };
+    readonly voiceFronts?: DeviceBrowserLiveOptions["voiceFronts"];
     readonly browser?: DeviceApiRouteOptions["browser"];
     readonly passwords?: DeviceApiRouteOptions["passwords"];
     readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly actionFiles?: DeviceApiRouteOptions["actionFiles"];
+    readonly phoneErrands?: DeviceApiRouteOptions["phoneErrands"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
     readonly recordVoiceTiming?: DeviceApiRouteOptions["recordVoiceTiming"];
     readonly listVoiceTiming?: DeviceApiRouteOptions["listVoiceTiming"];
+  };
+  readonly closedAccount?: {
+    readonly signIn: DeviceSignInService;
+    readonly appleAppIds: () => readonly string[];
   };
   readonly githubEvents?: (input: {
     readonly signature: string | undefined;
@@ -241,6 +265,15 @@ function sendJson(reply: FastifyReply, statusCode: number, body: unknown): Fasti
     .header("cache-control", "no-store")
     .type("application/json; charset=utf-8")
     .send(body);
+}
+
+function jsonObject(body: unknown): Record<string, unknown> {
+  try {
+    const parsed: unknown = Buffer.isBuffer(body) ? JSON.parse(body.toString("utf8")) : undefined;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return parsed as Record<string, unknown>;
+  } catch {}
+  throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.BODY_INVALID, 400);
 }
 
 function serializeSse(input: {
@@ -495,6 +528,8 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     options.onClosed?.({ ...held, waitedMs: Math.round(performance.now() - started), cut });
   });
 
+  const requestOperations = new WeakMap<FastifyRequest, string>();
+  const requestRefusals = new WeakMap<FastifyRequest, string>();
   const onRequestFinished = options.onRequestFinished;
   if (onRequestFinished) {
     const started = new WeakMap<FastifyRequest, { at: number; concurrent: number }>();
@@ -512,13 +547,15 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       const raw = requestPath(request);
       if (STREAM_PATH.test(raw)) return;
       const path = request.routeOptions.url ?? UNMATCHED_ROUTE;
-      const body = request.body as { readonly type?: unknown } | undefined;
+      const operation = requestOperations.get(request);
+      const refusal = requestRefusals.get(request);
       onRequestFinished({
         method: request.method,
         path,
-        ...(typeof body?.type === "string" ? { operation: body.type } : {}),
+        ...(operation === undefined ? {} : { operation }),
         outcome,
         ...(statusCode === undefined ? {} : { statusCode }),
+        ...(refusal === undefined ? {} : { refusal }),
         totalMs,
         concurrentRequests: start.concurrent,
       });
@@ -543,7 +580,8 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     setSecurityHeaders(reply);
   });
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
+    requestRefusals.set(request, refusalOf(error));
     if (error instanceof PairedDeviceError) {
       const retryAfter = error.details["retryAfterSeconds"];
       if (typeof retryAfter === "number") reply.header("retry-after", String(retryAfter));
@@ -610,7 +648,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
   });
 
   app.get("/.well-known/apple-app-site-association", async (_request, reply) => {
-    const apps = options.devices?.appleAppIds?.() ?? [];
+    const apps = (options.devices ?? options.closedAccount)?.appleAppIds?.() ?? [];
     if (apps.length === 0) return sendJson(reply, 404, { error: { code: "NOT_FOUND" } });
     return sendJson(reply, 200, { webcredentials: { apps: [...apps] } });
   });
@@ -688,6 +726,8 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       options.devices.openBrowserLive ||
       options.devices.openBrowserChrome ||
       options.devices.program ||
+      options.devices.phone ||
+      options.devices.voiceFronts ||
       voice
     ) {
       app.server.on("upgrade", (request, socket) => {
@@ -700,13 +740,16 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         devices: options.devices.service,
         ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
         ...(options.devices.program ? { program: options.devices.program } : {}),
+        ...(options.devices.phone ? { phone: options.devices.phone } : {}),
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
         ...(voice ? { voice } : {}),
+        ...(options.devices.voiceFronts ? { voiceFronts: options.devices.voiceFronts } : {}),
       });
     }
     registerDeviceApiRoutes(app, {
+      nameOperation: (request, operation) => requestOperations.set(request, operation),
       handover: handover.signal,
       publicOrigin,
       ...(options.devices.home ? { home: options.devices.home } : {}),
@@ -715,6 +758,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       timeZones: options.devices.timeZones,
       ...(options.devices.screens ? { screens: options.devices.screens } : {}),
       ...(options.devices.signIn ? { signIn: options.devices.signIn } : {}),
+      ...(options.devices.account ? { account: options.devices.account } : {}),
       ...(options.devices.perception ? { perception: options.devices.perception } : {}),
       ...(options.devices.actions ? { actions: options.devices.actions } : {}),
       ...(options.devices.threadSignals ? { threadSignals: options.devices.threadSignals } : {}),
@@ -729,7 +773,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
       ...(options.devices.speech ? { speech: options.devices.speech } : {}),
-      ...(voice ? { voiceUsage: voice.usage } : {}),
+      ...(voice ? { voiceCalls: true } : {}),
       ...(voice?.show ? { showInVoiceCall: voice.show } : {}),
       ...(options.devices.exportArchive ? { exportArchive: options.devices.exportArchive } : {}),
       ...(options.devices.readExecutionImage
@@ -799,6 +843,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         : {}),
       ...(options.devices.chatFiles ? { chatFiles: options.devices.chatFiles } : {}),
       ...(options.devices.actionFiles ? { actionFiles: options.devices.actionFiles } : {}),
+      ...(options.devices.phoneErrands ? { phoneErrands: options.devices.phoneErrands } : {}),
       ...(options.devices.chatModels ? { chatModels: options.devices.chatModels } : {}),
       streamThreadEvents: streamThreadGatewayEvents,
       ...(options.payloadRead
@@ -838,6 +883,30 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
         throw error;
       },
     });
+  }
+
+  const closedAccount = options.closedAccount;
+  if (closedAccount) {
+    app.register(
+      async (device) => {
+        device.removeAllContentTypeParsers();
+        device.addContentTypeParser(
+          "application/json",
+          { parseAs: "buffer" },
+          (_request, body, done) => done(null, body),
+        );
+        registerSignInRoutes(device, {
+          signIn: () => closedAccount.signIn,
+          json: (request) => jsonObject(request.body),
+          sendJson,
+        });
+      },
+      { prefix: DEVICE_API_PREFIX },
+    );
+    app.setNotFoundHandler(async () => {
+      throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.ACCOUNT_CLOSED, 410);
+    });
+    return app;
   }
 
   app.setNotFoundHandler((_request, reply) =>

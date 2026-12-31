@@ -65,22 +65,6 @@ public enum TextSpacing {
         return spots
     }
 
-    public static func stretchable(in text: String, line: NSRange, code: [NSRange] = []) -> [NSRange] {
-        var points: [NSRange] = []
-        var previous: (character: Character, range: NSRange)?
-        var offset = line.location
-        for character in (text as NSString).substring(with: line) {
-            let range = NSRange(location: offset, length: character.utf16.count)
-            offset += range.length
-            if let previous, !code.contains(where: { NSLocationInRange(previous.range.location, $0) }) {
-                let dash = previous.character == "—" && character == "—"
-                if !dash, previous.character == " " || isWide(previous.character) || isWide(character) { points.append(previous.range) }
-            }
-            previous = (character, range)
-        }
-        return points
-    }
-
     public static func hangsAtLineEnd(_ character: Character) -> Bool {
         hanging.contains(character)
     }
@@ -126,10 +110,5 @@ public enum TextSpacing {
         case 0x3005, 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x3FFFF: true
         default: false
         }
-    }
-
-    private static func isWide(_ character: Character) -> Bool {
-        guard let scalar = character.unicodeScalars.first else { return false }
-        return isHan(scalar) || (0x3000...0x303F).contains(scalar.value) || (0xFF00...0xFF60).contains(scalar.value)
     }
 }

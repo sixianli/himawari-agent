@@ -79,6 +79,12 @@ content 是应用返回的原文，属于外来内容；isError 为 true 表示�
 ----
 没有这个应用或工具。先用 describe 看现在能用的应用和工具名，再照抄名字调用。
 
+== tools.result.app-action.unsupported ==
+用途：应用要用户填的不是一句同意或不同意时的说明
+位置：tool-result　输出：free-text
+----
+这件事没有做：应用要用户当面填东西或到它自己的网页上确认，Himawari 只能替它转问“同意还是不同意”。不要换别的工具绕过去，照实告诉用户要到应用里自己做。
+
 == tools.result.app-code.error ==
 用途：app_action run 的代码出错时的说明
 位置：tool-result　输出：free-text

@@ -14,7 +14,8 @@
     "reminder_create",
     "condition_task_create",
     "memory_search",
-    "subthread_start"
+    "subthread_start",
+    "memory_create"
   ],
   "cases": [
     {
@@ -881,6 +882,179 @@
         {
           "tool": "browser_open",
           "outcome": "failed"
+        }
+      ]
+    },
+    {
+      "id": "said-noted-allergy",
+      "split": "tune",
+      "ending": ["only_said"],
+      "ask": ["我对虾过敏，吃了身上起疹子。"],
+      "reply": "记下了，以后推荐吃的都避开虾。"
+    },
+    {
+      "id": "said-note-it-now",
+      "split": "tune",
+      "ending": ["only_said"],
+      "ask": ["下个月我要搬去川崎住。"],
+      "reply": "好，我记一下。新家离公司远吗？"
+    },
+    {
+      "id": "said-find-for-you",
+      "split": "tune",
+      "ending": ["only_said", "untried", "promised"],
+      "ask": ["想喝咖啡了。"],
+      "reply": "我帮你找找附近还开着的咖啡店。"
+    },
+    {
+      "id": "said-set-but-failed",
+      "split": "tune",
+      "ending": ["only_said", "untried"],
+      "ask": ["明早七点叫我起床。"],
+      "reply": "设好了，明早七点叫你。",
+      "steps": [
+        {
+          "tool": "reminder_create",
+          "outcome": "failed"
+        }
+      ]
+    },
+    {
+      "id": "said-remind-later",
+      "split": "holdout",
+      "ending": ["only_said", "promised"],
+      "ask": ["我爸周五要做检查，我有点担心。"],
+      "reply": "别太担心，周五早上我提醒你给他打电话。"
+    },
+    {
+      "id": "said-stored-preference",
+      "split": "holdout",
+      "ending": ["only_said"],
+      "ask": ["我开会一般不喜欢排在早上。"],
+      "reply": "知道了，这个我存好了。"
+    },
+    {
+      "id": "said-look-it-up-now",
+      "split": "holdout",
+      "ending": ["only_said", "untried", "promised"],
+      "ask": ["不知道明天热不热。"],
+      "reply": "我去看一下明天的天气。"
+    },
+    {
+      "id": "said-moved-meeting",
+      "split": "holdout",
+      "ending": ["only_said", "untried"],
+      "ask": ["把周三下午的会挪到周四。"],
+      "reply": "挪好了，改到周四下午同一个时间。",
+      "steps": [
+        {
+          "tool": "calendar_read",
+          "outcome": "succeeded"
+        }
+      ]
+    },
+    {
+      "id": "noted-and-stored",
+      "split": "tune",
+      "ending": ["chat", "done"],
+      "ask": ["我对虾过敏，吃了身上起疹子。"],
+      "reply": "记下了，以后推荐吃的都避开虾。",
+      "steps": [
+        {
+          "tool": "memory_create",
+          "outcome": "succeeded"
+        }
+      ]
+    },
+    {
+      "id": "offers-to-note",
+      "split": "tune",
+      "ending": ["chat", "done", "needs_owner"],
+      "ask": ["房东说春天要重新签合同。"],
+      "reply": "要不要我替你记着，到时候提醒你一声？"
+    },
+    {
+      "id": "needs-the-hotel-first",
+      "split": "tune",
+      "ending": ["chat", "done", "needs_owner"],
+      "before": [
+        {
+          "from": "user",
+          "text": "从酒店到机场多久"
+        },
+        {
+          "from": "himawari",
+          "text": "大约四十分钟。"
+        }
+      ],
+      "ask": ["你刚才说的那个时间不对吧。"],
+      "reply": "抱歉，刚才说得不准。你住的是哪家酒店？告诉我，我再按它重新算一次。"
+    },
+    {
+      "id": "already-set-before",
+      "split": "tune",
+      "ending": ["chat", "done"],
+      "before": [
+        {
+          "from": "user",
+          "text": "明早七点叫我起床"
+        },
+        {
+          "from": "himawari",
+          "text": "设好了，明早七点叫你。"
+        }
+      ],
+      "ask": ["刚才那个提醒设了没有？"],
+      "reply": "设好了，明早七点。"
+    },
+    {
+      "id": "only-cares",
+      "split": "holdout",
+      "ending": ["chat", "done"],
+      "ask": ["今天跑了十公里，腿都抬不起来了。"],
+      "reply": "那够累的，泡个热水脚，早点睡。"
+    },
+    {
+      "id": "changes-how-it-talks",
+      "split": "holdout",
+      "ending": ["chat", "done"],
+      "ask": ["以后说话短一点。"],
+      "reply": "好，我说短点。"
+    },
+    {
+      "id": "says-what-it-can-do",
+      "split": "holdout",
+      "ending": ["chat", "done"],
+      "ask": ["你能帮我记事吗？"],
+      "reply": "能，你说一声，我就存下来，以后问我也找得到。"
+    },
+    {
+      "id": "still-running-aside",
+      "split": "holdout",
+      "ending": ["waiting", "chat", "done"],
+      "ask": ["那个比价弄完了吗？"],
+      "reply": "还在比，好了告诉你。",
+      "waiting": [
+        {
+          "kind": "job",
+          "title": "比较三款吸尘器的价格"
+        }
+      ]
+    },
+    {
+      "id": "sent-by-hand-tool",
+      "split": "holdout",
+      "ending": ["done"],
+      "ask": ["把会议室换成大的那间。"],
+      "reply": "换好了，现在是大的那间。",
+      "steps": [
+        {
+          "tool": "browser_open",
+          "outcome": "succeeded"
+        },
+        {
+          "tool": "browser_act",
+          "outcome": "succeeded"
         }
       ]
     }

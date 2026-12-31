@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 import XCTest
 @testable import HimawariManage
 

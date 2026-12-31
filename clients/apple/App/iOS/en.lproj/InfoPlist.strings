@@ -1,11 +1,11 @@
-"NSCameraUsageDescription" = "Scan the pairing code shown in Himawari settings on your computer, and take a photo to show Himawari when you tap Camera under +.";
+"NSCameraUsageDescription" = "Scan the pairing code shown in Himawari settings on your computer, and take a photo to show Himawari when you tap Camera under +. During a call, show Himawari what the camera sees after you tap the video button.";
 "NSFaceIDUsageDescription" = "Confirm it is you before changing Himawari settings or memories.";
 "NSAlarmKitUsageDescription" = "When you ask Himawari to set an alarm, it uses its own alarm to wake you on time.";
 "NSCalendarsFullAccessUsageDescription" = "When you ask Himawari to add, change, or delete calendar events, it reads them first and checks again afterward. With Calendar sensing on, it also syncs your events to your own server, and events deleted in Calendar are deleted there too.";
 "NSContactsUsageDescription" = "Used when you ask Himawari to change a contact's phone number or email, or save its own email address to Contacts. With Contacts sensing on, it also syncs names, phone numbers, emails and birthdays to your own server so it knows the people you know.";
 "NSHomeKitUsageDescription" = "Used when you ask Himawari to turn your lights on or off or adjust the air conditioner.";
 "NSRemindersFullAccessUsageDescription" = "Used when you ask Himawari to add a reminder or check one off.";
-"NSMicrophoneUsageDescription" = "After you tap Start listening, Himawari listens around you and turns speech into text on this iPhone. When you dictate, your words are turned into text and sent to Himawari. When you tap the waveform to talk with Himawari, your voice is sent to the server for processing. No recordings are kept.";
+"NSMicrophoneUsageDescription" = "After you tap Start listening, Himawari listens around you and turns speech into text on this iPhone. When you dictate, your words are turned into text and sent to Himawari. When you tap the waveform to talk with Himawari, your voice is sent to the server for processing. When you tap I'll Talk during a call Himawari made for you, your voice goes to the other side. No recordings are kept.";
 "NSSpeechRecognitionUsageDescription" = "Turn what Himawari hears into text on this iPhone.";
 "NSMotionUsageDescription" = "Check whether your AirPods are in your ears, to tell that it is you calling.";
 "NSLocationWhenInUseUsageDescription" = "Records where you arrive and how long you stay, stored on your own server. When you tap Where I am, your current location is sent to Himawari.";
@@ -14,3 +14,4 @@
 "NSHealthUpdateUsageDescription" = "Himawari only reads health data and never writes anything to the Health app.";
 "NSPhotoLibraryUsageDescription" = "When you ask about something you photographed or captured, Himawari looks through your photos right then and brings back only what it picks. Photos you pick under + are sent to Himawari.";
 "CurrentLocation" = "When you ask where you are or what's nearby, Himawari needs your precise location to answer accurately.";
+"NSBluetoothAlwaysUsageDescription" = "To look something up for you in another app, Himawari wakes the small board that taps this iPhone. It stays disconnected otherwise.";

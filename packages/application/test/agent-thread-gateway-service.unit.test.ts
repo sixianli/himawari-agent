@@ -17,6 +17,7 @@ import {
   type ThreadGatewayControlPlanePort,
   type ThreadGatewayReadModelPort,
 } from "../src/index.js";
+import { ManualStoredChanges } from "./manual-stored-changes.js";
 
 const authentication: GatewayAuthenticationContext = {
   subjectId: "owner-01",
@@ -158,28 +159,33 @@ function fixture(events: readonly ThreadGatewayEvent[] = [event("thread-cursor:1
       for (const item of events) yield item;
     },
   };
+  const changes = new ManualStoredChanges();
   return {
     access,
     reads,
     authorized,
     executions,
-    gateway: new AgentThreadGatewayService({ access, controlPlane, reads }),
+    revoke() {
+      access.authorize = async () => ({ allowed: false, reasonCode: "REVOKED" });
+      changes.note();
+    },
+    gateway: new AgentThreadGatewayService({ access, controlPlane, reads, changes }),
   };
 }
 
 describe("AgentThreadGatewayService", () => {
   it("rejects the next event after authorization is revoked", async () => {
-    const { gateway, access } = fixture([event("thread-cursor:1", 1), event("thread-cursor:2", 2)]);
+    const { gateway, revoke } = fixture([event("thread-cursor:1", 1), event("thread-cursor:2", 2)]);
     const stream = gateway.subscribe(authentication, subscription())[Symbol.asyncIterator]();
     expect((await stream.next()).done).toBe(false);
-    access.authorize = async () => ({ allowed: false, reasonCode: "REVOKED" });
+    revoke();
     await expect(stream.next()).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
   });
 
   it("revokes an idle subscription and signals its source to stop", async () => {
     vi.useFakeTimers();
     try {
-      const { gateway, access, reads } = fixture();
+      const { gateway, revoke, reads } = fixture();
       let sourceSignal: AbortSignal | undefined;
       reads.subscribe = async function* ({ signal }) {
         sourceSignal = signal;
@@ -193,10 +199,34 @@ describe("AgentThreadGatewayService", () => {
         code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
       });
       await vi.advanceTimersByTimeAsync(0);
-      access.authorize = async () => ({ allowed: false, reasonCode: "REVOKED" });
+      revoke();
       await vi.advanceTimersByTimeAsync(1000);
       await assertion;
       expect(sourceSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask again whether an idle subscription is allowed while nothing was stored", async () => {
+    vi.useFakeTimers();
+    try {
+      const { gateway, authorized, reads } = fixture();
+      reads.subscribe = async function* ({ signal }) {
+        await new Promise<void>((resolve) =>
+          signal?.addEventListener("abort", () => resolve(), { once: true }),
+        );
+      };
+      const leaving = new AbortController();
+      const pending = gateway
+        .subscribe(authentication, subscription(), leaving.signal)
+        [Symbol.asyncIterator]()
+        .next();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(authorized).toHaveLength(1);
+      leaving.abort();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect((await pending).done).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -214,13 +244,7 @@ describe("AgentThreadGatewayService", () => {
     for await (const item of gateway.subscribe(authentication, subscription())) streamed.push(item);
     expect(streamed).toHaveLength(1);
     expect(executions).toHaveLength(1);
-    expect(authorized).toEqual([
-      "thread.pin",
-      "thread.list",
-      "thread.events",
-      "thread.events",
-      "thread.events",
-    ]);
+    expect(authorized).toEqual(["thread.pin", "thread.list", "thread.events"]);
   });
 
   it("rejects cross-owner scope before dispatch", async () => {

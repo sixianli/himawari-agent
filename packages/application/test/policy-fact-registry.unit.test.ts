@@ -21,7 +21,6 @@ import {
   RuleJudge,
   type RuleRecord,
   runtimePolicyFacts,
-  sortPolicyFacts,
   ToolActionRegistry,
   ToolActionRegistryError,
   type ToolActionRow,
@@ -96,7 +95,11 @@ describe("policy fact registry", () => {
       POLICY_FACT_CODES.contextExternalContent,
       POLICY_FACT_CODES.standingRuleChange,
     ]);
-    const backward = sortPolicyFacts([...forward].reverse());
+    const backward = runtimePolicyFacts([
+      POLICY_FACT_CODES.standingRuleChange,
+      POLICY_FACT_CODES.contextExternalContent,
+      POLICY_FACT_CODES.runSourceUserMessage,
+    ]);
     expect(actionIntentFingerprint(intent(backward))).toBe(
       actionIntentFingerprint(intent(forward)),
     );

@@ -15,7 +15,6 @@ public enum WaitingDemo {
         DeviceActionsModel(
             pending: [],
             handled: [],
-            recent: [],
             abilityStore: AbilitiesDemoServer.store([]),
             permissions: [],
             waiting: WaitingStore(gateway: ManageGateway(transport: UnreachableServer()))
@@ -26,7 +25,6 @@ public enum WaitingDemo {
         DeviceActionsModel(
             pending: DeviceActionsDemo.pending,
             handled: DeviceActionsDemo.handled,
-            recent: [],
             abilityStore: AbilitiesDemoServer.store(DeviceActionsDemo.abilities),
             permissions: DeviceActionsDemo.permissions(),
             sourceNames: DeviceActionsDemo.sourceNames,

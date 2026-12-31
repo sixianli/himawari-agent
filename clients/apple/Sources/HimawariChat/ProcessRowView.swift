@@ -8,19 +8,19 @@ public struct ProcessRowView: View {
     var stoppedAt: String?
     var hasSteps = false
     var refusal: RunFailure.Refusal?
+    var inset: CGFloat = 0
     let openSteps: (() -> Void)?
-    let showResult: (() -> Void)?
     @Environment(\.processStepsOpenAfter) private var openAfter
     @Environment(\.processOffline) private var offline
 
-    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, refusal: RunFailure.Refusal? = nil, openSteps: (() -> Void)? = nil, showResult: (() -> Void)? = nil) {
+    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, refusal: RunFailure.Refusal? = nil, inset: CGFloat = 0, openSteps: (() -> Void)? = nil) {
         self.line = line
         self.step = step
         self.stoppedAt = stoppedAt
         self.hasSteps = hasSteps
         self.refusal = refusal
+        self.inset = inset
         self.openSteps = openSteps
-        self.showResult = showResult
     }
 
     public init(line: ProcessLine) {
@@ -58,38 +58,33 @@ public struct ProcessRowView: View {
         case .working: openSteps
         case .failed: hasSteps || refusal != nil ? openSteps : nil
         case .stopped: hasSteps ? openSteps : nil
-        case .done: showResult
-        case .queued, .waiting: nil
+        case .queued, .waiting, .done: nil
         }
     }
 
     private var hint: String {
-        if line == .done { return "process.done.hint" }
-        return refusal != nil && !hasSteps ? "process.refusal.open" : "process.expand"
+        refusal != nil && !hasSteps ? "process.refusal.open" : "process.expand"
     }
 
     @ViewBuilder
     private var content: some View {
         if offline, line.isMoving {
-            ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"), tint: .hmMuted, shimmering: false)
+            ProcessLineLabel(icon: .alertCircle, text: L.text("process.offline"))
+                .padding(.horizontal, inset)
         } else if case let .working(doing) = line, doing.activity == .step, let step, let name = step.writingFile {
             WritingFileCard(step: step, name: name, since: doing.startedAt)
         } else if let tap {
             Button(action: tap) {
-                HStack(spacing: DesignTokens.ProcessRow.gap) {
-                    label
-                    if !line.isUnderWay {
-                        Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                            .foregroundStyle(Color.hmMuted)
-                    }
-                }
-                .contentShape(Rectangle())
+                label
+                    .padding(.horizontal, inset)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text(hint)))
             .accessibilityIdentifier(line.isUnderWay ? "chat.process.inProgress" : "chat.process.ended")
         } else {
             label
+                .padding(.horizontal, inset)
         }
     }
 
@@ -97,42 +92,51 @@ public struct ProcessRowView: View {
     private var label: some View {
         switch line {
         case .queued:
-            ProcessLineLabel(icon: .working, text: L.text("process.queued"), tint: .hmMuted, shimmering: false)
+            ProcessLineLabel(icon: .working, text: L.text("process.queued"))
         case let .working(doing):
-            working(doing)
+            ProcessLineLabel(
+                icon: Self.icon(of: doing),
+                text: Self.text(of: doing),
+                motion: Self.motion(of: doing),
+                since: Self.since(doing),
+                writtenBytes: doing.activity == .step ? step?.writtenBytes : nil
+            )
         case .waiting:
-            ProcessLineLabel(icon: .handStop, text: L.text("process.waiting"), tint: .hmText, shimmering: false)
+            ProcessLineLabel(icon: .handStop, text: L.text("process.waiting"), tint: .hmText)
         case let .failed(failure):
-            ProcessLineLabel(icon: .alertCircle, text: Self.failedText(failure, hasSteps: hasSteps, refusal: refusal), tint: .hmMuted, shimmering: false)
+            ProcessLineLabel(icon: .alertCircle, text: Self.failedText(failure, hasSteps: hasSteps, refusal: refusal), opens: tap != nil)
         case .stopped:
-            ProcessLineLabel(icon: .stop, text: stoppedAt.map { L.format("process.stoppedAt", $0) } ?? L.text("process.stopped"), tint: .hmMuted, shimmering: false)
+            ProcessLineLabel(icon: .stop, text: stoppedAt.map { L.format("process.stoppedAt", $0) } ?? L.text("process.stopped"), opens: tap != nil)
         case .done:
-            ProcessLineLabel(icon: .check, text: L.text("process.done"), tint: .hmMuted, shimmering: false)
+            EmptyView()
         }
     }
 
-    @ViewBuilder
-    private func working(_ doing: ProcessLine.Doing) -> some View {
-        switch doing.activity {
-        case .preparing:
-            ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
-        case .thinking:
-            ProcessLineLabel(icon: .thinking, text: Self.thinkingText(doing), tint: .hmMuted, shimmering: true, spinning: true, since: doing.startedAt)
-        case .answering:
-            ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt)
-        case .step:
-            ProcessLineLabel(icon: Self.icon(ProcessIcon.chosen(doing.icon)), text: Self.stepText(doing), tint: .hmMuted, shimmering: true, breathing: true, since: doing.startedAt, writtenBytes: step?.writtenBytes)
-        }
-    }
-
-    static func thinkingText(_ doing: ProcessLine.Doing) -> String {
-        guard let text = doing.text, !text.isEmpty else { return L.text("process.thinking") }
-        return text
-    }
-
-    static func stepText(_ doing: ProcessLine.Doing) -> String {
-        guard let text = doing.text, !text.isEmpty else { return L.text("process.preparing") }
+    static func text(of doing: ProcessLine.Doing) -> String? {
+        guard let text = doing.text, !text.isEmpty else { return nil }
         return doing.again ? L.format("process.again", text) : text
+    }
+
+    static func icon(of doing: ProcessLine.Doing) -> IconName {
+        if doing.activity == .stalled { return .alertCircle }
+        return tellsThought(doing) ? .thinking : icon(ProcessIcon.chosen(doing.icon))
+    }
+
+    static func motion(of doing: ProcessLine.Doing) -> ProcessLineLabel.Motion {
+        if doing.activity == .stalled { return .still }
+        return tellsThought(doing) ? .spinning : .breathing
+    }
+
+    static func since(_ doing: ProcessLine.Doing) -> Date? {
+        switch doing.activity {
+        case .step, .stalled: doing.startedAt
+        case .thinking: tellsThought(doing) ? doing.startedAt : nil
+        case .preparing, .answering: nil
+        }
+    }
+
+    private static func tellsThought(_ doing: ProcessLine.Doing) -> Bool {
+        doing.activity == .thinking && doing.icon.isEmpty
     }
 
     static let failureCodes: Set<String> = [
@@ -169,41 +173,112 @@ public struct ProcessRowView: View {
 }
 
 struct ProcessLineLabel: View {
+    enum Motion {
+        case still, breathing, spinning
+    }
+
     let icon: IconName
-    let text: String
-    let tint: Color
-    let shimmering: Bool
-    var breathing: Bool = false
-    var spinning: Bool = false
-    var since: Date? = nil
-    var writtenBytes: Int? = nil
+    let text: String?
+    var tint: Color = .hmMuted
+    var motion = Motion.still
+    var since: Date?
+    var writtenBytes: Int?
+    var opens = false
+    var cutsMiddle = false
     @Environment(\.listClock) private var listClock
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.ProcessRow.gap) {
-            BreathingIcon(icon: icon, tint: tint, breathing: breathing, spinning: spinning)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-            if since != nil || writtenBytes != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(ending: ProcessProgress.ending(ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date)))
+            if let text {
+                BreathingIcon(icon: icon, tint: tint, motion: motion)
+                    .modifier(RisenToTheWords())
+                timed(text)
+                if opens {
+                    Icon(.chevronRight, share: 1, of: ProcessRowText.type)
+                        .foregroundStyle(Color.hmMuted)
+                        .modifier(RisenToTheWords())
                 }
             } else {
-                words(ending: "")
+                WaitingDots()
+                    .modifier(RisenToTheWords())
+                Text(verbatim: " ")
+                    .hmType(ProcessRowText.type)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
         .id(text)
         .transition(.opacity)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: text == nil ? .ignore : .combine)
+        .accessibilityLabel(Text(L.text("process.working")), isEnabled: text == nil)
     }
 
     @ViewBuilder
-    private func words(ending: String) -> some View {
-        if shimmering {
-            ShimmerText(text: text.placeOnOneLine, ending: ending)
+    private func timed(_ text: String) -> some View {
+        if since != nil || writtenBytes != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                words(text, ending: ProcessProgress.ending(ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date)))
+            }
         } else {
-            (Text(text.placeOnOneLine).foregroundStyle(tint) + Text(verbatim: ending).monospacedDigit().foregroundStyle(Color.hmMuted))
-                .hmType(ProcessRowText.type)
+            words(text, ending: "")
+        }
+    }
+
+    private func words(_ text: String, ending: String) -> some View {
+        (Text(text.placeOnOneLine).foregroundStyle(tint) + Text(verbatim: ending).monospacedDigit().foregroundStyle(Color.hmMuted))
+            .hmType(ProcessRowText.type)
+            .lineLimit(cutsMiddle && !textSize.isAccessibilitySize ? 1 : nil)
+            .truncationMode(.middle)
+            .multilineTextAlignment(.leading)
+    }
+}
+
+private struct RisenToTheWords: ViewModifier {
+    @ScaledMetric private var rise: CGFloat
+
+    init() {
+        let type = ProcessRowText.type
+        _rise = ScaledMetric(wrappedValue: type.size * DesignTokens.ProcessRow.iconRiseShare, relativeTo: type.textStyle ?? .body)
+    }
+
+    func body(content: Content) -> some View {
+        content.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + rise }
+    }
+}
+
+struct WaitingDots: View {
+    static let count = 3
+
+    @ScaledMetric private var side: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.stillFrames) private var stillFrames
+
+    init() {
+        let type = ProcessRowText.type
+        _side = ScaledMetric(wrappedValue: type.size * DesignTokens.ProcessRow.iconShare, relativeTo: type.textStyle ?? .body)
+    }
+
+    var body: some View {
+        if reduceMotion || stillFrames {
+            dots { _ in 1 }
+        } else {
+            TimelineView(.looping) { context in
+                dots { index in
+                    let lag = Double(index) * Double(DesignTokens.ProcessRow.dotLagSeconds)
+                    return BreathingIcon.opacity(at: context.date.addingTimeInterval(-lag))
+                }
+            }
+        }
+    }
+
+    private func dots(opacity: @escaping (Int) -> Double) -> some View {
+        HStack(spacing: side * DesignTokens.ProcessRow.dotGapShare) {
+            ForEach(0 ..< Self.count, id: \.self) { index in
+                Circle()
+                    .fill(Color.hmMuted)
+                    .frame(width: side * DesignTokens.ProcessRow.dotShare, height: side * DesignTokens.ProcessRow.dotShare)
+                    .opacity(opacity(index))
+            }
         }
     }
 }
@@ -245,17 +320,17 @@ public enum ProcessProgress {
 struct BreathingIcon: View {
     let icon: IconName
     let tint: Color
-    let breathing: Bool
-    var spinning: Bool = false
+    var motion = ProcessLineLabel.Motion.breathing
+    var size: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
 
     var body: some View {
-        if breathing || spinning, !reduceMotion, !stillFrames {
+        if motion != .still, !reduceMotion, !stillFrames {
             TimelineView(.looping) { context in
                 glyph
-                    .opacity(breathing ? Self.opacity(at: context.date) : 1)
-                    .rotationEffect(spinning ? Self.turn(at: context.date) : .zero)
+                    .opacity(motion == .breathing ? Self.opacity(at: context.date) : 1)
+                    .rotationEffect(motion == .spinning ? Self.turn(at: context.date) : .zero)
             }
         } else {
             glyph
@@ -263,7 +338,7 @@ struct BreathingIcon: View {
     }
 
     private var glyph: some View {
-        Icon(icon, size: DesignTokens.IconSize.processRow)
+        (size.map { Icon(icon, size: $0) } ?? Icon(icon, share: DesignTokens.ProcessRow.iconShare, of: ProcessRowText.type))
             .foregroundStyle(tint)
     }
 
@@ -280,43 +355,6 @@ struct BreathingIcon: View {
     }
 }
 
-struct ShimmerText: View {
-    let text: String
-    var ending = ""
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.stillFrames) private var stillFrames
-
-    var body: some View {
-        if reduceMotion || stillFrames {
-            label.foregroundStyle(Color.hmMuted)
-        } else {
-            TimelineView(.looping) { context in
-                let cycle = Double(DesignTokens.ProcessRow.shimmerSeconds)
-                let progress = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
-                let center = 1.3 - 2.4 * progress
-                label.foregroundStyle(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .hmMuted, location: 0),
-                            .init(color: .hmMuted, location: 0.38),
-                            .init(color: .hmText, location: 0.5),
-                            .init(color: .hmMuted, location: 0.62),
-                            .init(color: .hmMuted, location: 1),
-                        ],
-                        startPoint: UnitPoint(x: center - 1.2, y: 0.5),
-                        endPoint: UnitPoint(x: center + 1.2, y: 0.5)
-                    )
-                )
-            }
-        }
-    }
-
-    private var label: Text {
-        Text(text).hmText(DesignTokens.TypeScale.body)
-            + Text(verbatim: ending).hmText(DesignTokens.TypeScale.body).monospacedDigit().foregroundStyle(Color.hmMuted)
-    }
-}
-
 extension EnvironmentValues {
     @Entry public var processStepsOpenAfter: Double? = nil
     @Entry public var processOffline: Bool = false
@@ -325,5 +363,9 @@ extension EnvironmentValues {
 }
 
 enum ProcessRowText {
-    static let type = TypeToken(size: DesignTokens.ProcessRow.fontSize, weight: 400, lineHeight: nil, face: .system, tracking: 0)
+    #if os(macOS)
+    static let type = DesignTokens.TypeScale.secondary
+    #else
+    static let type = DesignTokens.TypeScale.caption
+    #endif
 }

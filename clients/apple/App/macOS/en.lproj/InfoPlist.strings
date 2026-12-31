@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "Himawari";
+"NSContactsUsageDescription" = "Used to match phone numbers to names when you ask about your texts with someone, and when you ask Himawari to change a contact.";

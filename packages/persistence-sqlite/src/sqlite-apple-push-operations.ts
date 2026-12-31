@@ -20,6 +20,7 @@ import {
   type NotificationAction,
   type NotificationActionToken,
   type NotificationActionTokenResult,
+  type PhoneCallActivityRegistration,
 } from "@himawari-agent/application/apple-push";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -88,10 +89,14 @@ export function disablePushForRevokedDevices(
   const forgetActivities = database.prepare(
     "DELETE FROM background_work_activities WHERE device_id = ?",
   );
+  const forgetPhoneActivities = database.prepare(
+    "DELETE FROM phone_call_activities WHERE device_id = ?",
+  );
   for (const deviceId of deviceIds) {
     disable.run(now, deviceId);
     forget.run(deviceId);
     forgetActivities.run(deviceId);
+    forgetPhoneActivities.run(deviceId);
   }
 }
 
@@ -146,6 +151,12 @@ export class SqliteApplePushOperations {
         return this.listBackgroundActivities(payload as Input<"listBackgroundActivities">);
       case "applePush.markBackgroundActivity":
         return this.markBackgroundActivity(payload as Input<"markBackgroundActivity">);
+      case "applePush.savePhoneActivity":
+        return this.savePhoneActivity(payload as Input<"savePhoneActivity">);
+      case "applePush.removePhoneActivity":
+        return this.removePhoneActivity(payload as Input<"removePhoneActivity">);
+      case "applePush.listPhoneActivities":
+        return this.listPhoneActivities(payload as Input<"listPhoneActivities">);
       case "applePush.prune":
         return this.prune(payload as Input<"prune">);
       default:
@@ -776,6 +787,71 @@ export class SqliteApplePushOperations {
           WHERE id = ? AND owner_id = ? AND agent_id = ?`,
       )
       .run(input.stateDigest, pushedAt, input.registrationId, input.ownerId, input.agentId);
+  }
+
+  private savePhoneActivity(input: Input<"savePhoneActivity">): void {
+    this.assertDiskHeadroom();
+    const now = this.time(input.updatedAt);
+    if (
+      (input.callId !== "" && !APPLE_PUSH_ACTIVITY_REF_PATTERN.test(input.callId)) ||
+      !APPLE_PUSH_TOKEN_PATTERN.test(input.token) ||
+      !APPLE_PUSH_ENVIRONMENTS.includes(input.environment) ||
+      !APPLE_PUSH_TOPIC_PATTERN.test(input.topic) ||
+      !LOCALES.includes(input.locale)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Phone call activity registration is invalid");
+    this.database.transaction(() => {
+      this.activeDevice(input, input.deviceId);
+      this.database
+        .prepare(
+          `INSERT INTO phone_call_activities (
+            device_id, call_id, owner_id, agent_id, token, environment, topic, locale, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (device_id, call_id) DO UPDATE SET
+            token = excluded.token, environment = excluded.environment, topic = excluded.topic,
+            locale = excluded.locale, updated_at = excluded.updated_at`,
+        )
+        .run(
+          input.deviceId,
+          input.callId,
+          input.ownerId,
+          input.agentId,
+          input.token,
+          input.environment,
+          input.topic,
+          input.locale,
+          now,
+        );
+    })();
+  }
+
+  private removePhoneActivity(input: Input<"removePhoneActivity">): boolean {
+    return (
+      this.database
+        .prepare(
+          `DELETE FROM phone_call_activities
+            WHERE owner_id = ? AND agent_id = ? AND device_id = ? AND call_id = ?`,
+        )
+        .run(input.ownerId, input.agentId, input.deviceId, input.callId).changes > 0
+    );
+  }
+
+  private listPhoneActivities(
+    input: Input<"listPhoneActivities">,
+  ): readonly PhoneCallActivityRegistration[] {
+    return (
+      this.database
+        .prepare(
+          `SELECT a.device_id AS deviceId, a.call_id AS callId, a.owner_id AS ownerId,
+              a.agent_id AS agentId, a.token, a.environment, a.topic, a.locale,
+              a.updated_at AS updatedAt
+            FROM phone_call_activities a
+            JOIN paired_devices d ON d.id = a.device_id AND d.status = 'active'
+            WHERE a.owner_id = ? AND a.agent_id = ?
+            ORDER BY a.device_id, a.call_id`,
+        )
+        .all(input.ownerId, input.agentId) as PhoneCallActivityRegistration[]
+    ).map((row) => Object.freeze(row));
   }
 
   private prune(input: Input<"prune">): number {

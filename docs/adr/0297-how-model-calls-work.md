@@ -57,6 +57,9 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 主模型只能走 Magpie，不再允许 Vercel 网关；`npm run check:no-vercel` 扫描代码、脚本、测试、配置和工作流，出现它的地址、密钥名或依赖就失败（[ADR 0403](https://github.com/sixianli/himawari-agent/pull/1710)）。
 - 请求由 Pi 的接口发出，只换地址和密钥，不另写协议：Magpie 模型目录标明能走 Anthropic 原生接口的模型用 Pi 的 `anthropic-messages`，其余用 `openai-completions`（[ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)）。Magpie 路线打开 Pi 的 `sendSessionAffinityHeaders`：主对话带按对话算的编号（主人、Himawari、对话三者的哈希，不含登录会话或收件箱条目，所以同一对话从哪个入口开始的一轮都一样；没有对话的调用才带会话编号），单次调用带本次运行的编号，Magpie 据此把同一段对话固定在同一个账号上，保住服务方的缓存。OpenCode Go 的缓存按这个编号分开：2026-12-07 实测，同样的 4.8 万 token 开头换一个编号就一个 token 都不命中。
 - Magpie 只接 API Key 和 Andy 明确同意的订阅登录；条款不允许第三方转发的订阅（例如 Claude Max）不接。
+- Magpie 是独立的程序，版本不写进 Himawari 的代码，也不随 Himawari 上线（Andy 2026-12-30 定）。生产机每周三 05:05（日本时间，Andy 2026-12-31 由每天改成每周）用 Magpie 自带的升级查一次稳定版，由它核对官方签名；换上后聊天和判断的模型各问一句，答不上来就退回旧版、不再试这一版，并通知 Andy。手动升级是在生产机上运行 `sudo magpie-update now`，退回是 `sudo magpie-update back`，也可以派运维动作 `magpie-update`。脚本在 `scripts/magpie/host/`。`scripts/magpie/gateway-lock.json` 只固定测试用的那一份。
+- 签名只证明程序是 Magpie 官方发的，不证明新版没有问题；它拿着模型的钥匙，这个风险 2026-12-30 已经告诉 Andy。
+- 读模型列表时跳过 Magpie 标了 `free` 的型号：它们不在套餐里，其中几个会用对话改进模型。
 - 记忆向量的算法见 [ADR 0224](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0224-memory-embedding-runs-on-the-host.md)。
 
 <a id="models"></a>
@@ -126,7 +129,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」；`apps/agent-service/test/production-model-connections.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
 | 2 | 已做 | `npm run check:expensive-models`；`test/tooling/answer-eval-history.test.mjs`「refuses a live round until a spending cap is confirmed」 | |
 | 3 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「never caps Run allocations by cost and keeps an overrun account usable」 | |
 | 4 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「keeps an uncertain model call from being sent again while other calls in the same run go on」；`test/integration/sqlite-model-budget-operations.test.ts`「keeps an unknown external result reservation for reconciliation」 | |

@@ -299,9 +299,13 @@ describe("ConfiguredPiModelBindingPort", () => {
 
   it.each([
     ["no base URL", { baseUrl: undefined }, "baseUrl is required"],
-    ["a remote base URL", { baseUrl: "https://example.com/v1" }, "loopback HTTP URL"],
-    ["another provider", { provider: "another-provider" }, "provider"],
-  ] as const)("rejects a Magpie descriptor with %s", (_name, overrides, message) => {
+    [
+      "a remote address without encryption",
+      { baseUrl: "http://example.com/v1" },
+      "loopback HTTP URL",
+    ],
+    ["no connection name", { provider: "" }, "provider"],
+  ] as const)("rejects a connection with %s", (_name, overrides, message) => {
     expect(
       () =>
         new ConfiguredPiModelBindingPort({

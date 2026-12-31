@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -27,12 +28,15 @@ import {
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   piContainerRunnerInputSchema,
 } from "../../packages/execution-contracts/src/pi-container-runner-v1.ts";
+import { parseProductConfiguration } from "../../packages/platform-node/src/strict-configuration.ts";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 import {
   execRequest,
   liveRequest,
 } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import { installedLibrary } from "../../scripts/install-node-runtime.mjs";
 import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
+import { directConfiguration } from "../../scripts/operations/connection-trial.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -115,6 +119,7 @@ function mirrorOfMain(directory) {
     "scripts/delivery-mode/instances/andy-production.json",
     "scripts/voice-front/front.json",
     "scripts/phone-line",
+    "scripts/operations/connection-trial.mjs",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
       recursive: true,
@@ -242,7 +247,7 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
   );
 }
 
-function runAsync(action, directory, extra) {
+function runAsync(action, directory, extra, input = "") {
   const { bin } = fakes(directory);
   const { publicKey } = keys(directory);
   return new Promise((resolve) => {
@@ -258,6 +263,8 @@ function runAsync(action, directory, extra) {
         ...extra,
       },
     });
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {
@@ -970,6 +977,11 @@ db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
 const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE action_ledger (id TEXT PRIMARY KEY, owner_id TEXT, capability_ref TEXT, title TEXT, preview TEXT, undo TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, hold_until TEXT, undo_of TEXT)");
 db.exec("CREATE UNIQUE INDEX action_ledger_undo_of_index ON action_ledger (owner_id, undo_of) WHERE undo_of IS NOT NULL");
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("INSERT INTO runs VALUES ('run-1', 'completed')");
+db.exec("CREATE TABLE approval_requests (id TEXT, run_id TEXT, status TEXT, requested_at TEXT, decided_at TEXT, record_json TEXT)");
+for (const [id, status, decided] of [["card-1", "pending", null], ["card-2", "denied", "2020-01-01T00:00:00.000Z"]])
+  db.prepare("INSERT INTO approval_requests VALUES (?, 'run-1', ?, '2026-12-12T00:00:00.000Z', ?, ?)").run(id, status, decided, JSON.stringify({ answerGoesTo: "program", display: { displayTitle: "dinner with Kei" }, intentSnapshot: { capabilityRef: "soul.write", targets: [{ type: "soul-proposal", ref: "dinner" }] } }));
 for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
   ["a1", "memory.save", "program", "done", "approved", null, null, null],
   ["a2", "memory.save", "program", "done", "approved", null, null, null],
@@ -997,6 +1009,9 @@ for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
     );
     expect(child.stdout).toContain(
       '{"capability_ref":"mail.send","undo":"none","state":"not_done","basis":"approved","error_code":"owner_withdrew","is_undo":0,"held":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_CARDS_GROUPS [{"capability_ref":"soul.write","target_types":"soul-proposal","status":"pending","answer_goes_to":"program","run_status":"completed","n":1,"last_at":"2026-12-12T00:00:00.000Z","last_decided_at":null}]',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "Kei", "owner:a", "OPS_SEALED"])
@@ -1853,6 +1868,8 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
 db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
+db.exec("CREATE TABLE perception_records (type TEXT, evidence TEXT)");
+db.exec("INSERT INTO perception_records VALUES ('photo.asset', 'secret dinner'), ('photo.asset', 'x'), ('location.visit', 'secret dinner')");
 db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
 db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
@@ -1880,8 +1897,9 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
+      "OPS_DB_TABLE_ROWS payloads=7 perception_records=3 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2",
     );
+    expect(child.stdout).toContain("OPS_DB_PERCEPTION_TYPES location.visit=1 photo.asset=2\n");
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);
@@ -2105,6 +2123,65 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       }),
     );
   };
+
+  it("developer-numbers says whether operating the phone is proven, from the counts the app sent, without app names or pictures", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const errand = (taps, hits, slowestTapMs) => ({
+      actionId: "dact_1",
+      at: "2026-12-31T00:00:00.000Z",
+      end: "found",
+      appVersion: "520",
+      boardVersion: "finger-1",
+      looks: 9,
+      taps,
+      hits,
+      unheard: 0,
+      slowestTapMs,
+      slowestLookMs: 5000,
+      longestPictureGapMs: 900,
+      refusals: { moved: 1 },
+    });
+    const says = (errands) => {
+      const seeded = spawnSync(
+        process.execPath,
+        [
+          "--no-warnings",
+          "-e",
+          `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE IF NOT EXISTS product_state_records (key TEXT PRIMARY KEY, value_json TEXT)");
+db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:numbers', ?)").run(process.argv[2]);`,
+          database,
+          JSON.stringify({ errands }),
+        ],
+        { encoding: "utf8" },
+      );
+      expect(seeded.stderr).toBe("");
+      const { child } = run("developer-numbers", directory, {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_DATABASE: database,
+        HIMAWARI_OPS_DEPLOY_BASE: path.join(directory, "deploy"),
+      });
+      expect(child.status).toBe(0);
+      const line = child.stdout.split("\n").find((said) => said.startsWith("OPS_PHONE_ERRANDS "));
+      return { all: child.stdout, sum: JSON.parse(line.slice("OPS_PHONE_ERRANDS ".length)) };
+    };
+    const good = says([errand(40, 0, 9000), errand(30, 29, 2000), errand(20, 20, 3000)]);
+    expect(good.sum).toEqual({
+      kept: 3,
+      recent: 2,
+      taps: 50,
+      hits: 49,
+      slowest_tap_ms: 3000,
+      proven_on_the_phone: true,
+    });
+    expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
+    expect(good.all).not.toContain("dact_1");
+    expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
+    expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);
+    expect(says([errand(50, 50, 4001)]).sum.proven_on_the_phone).toBe(false);
+  });
 
   it("developer-numbers also sums each app build's crashes, hangs, launches and scroll hitches and names what the main thread was doing", () => {
     const directory = temporary();
@@ -4098,6 +4175,7 @@ console.log("key " + entry.key);
   });
 
   const PLAN_KEY = "plan-key-that-must-not-print";
+  const SECOND_KEY = "second-key-that-must-not-print";
   const GATEWAY_KEY = "gateway-key-that-must-not-print";
 
   async function judgeHost(directory, { judgments, silent = [], plans = [] }) {
@@ -4193,7 +4271,11 @@ const settle = (name, settings, keys) => {
 if (verb === "add") settle(rest[0], rest.slice(1), []);
 else if (verb === "set") settle(rest[0], rest.slice(1), held[rest[0]].keys);
 else if (verb === "keys" && rest[1] === "add") {
-  held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
+  const { keys } = held[rest[0]];
+  keys.push(...readFileSync(0, "utf8").split("\\n").filter((key) => key && !keys.includes(key)));
+  keep();
+} else if (verb === "rm") {
+  delete held[rest[0]];
   keep();
 } else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
 else if (!held[verb]) process.exit(1);
@@ -4203,7 +4285,7 @@ else if (!held[verb]) process.exit(1);
     const systemctl = path.join(directory, "systemctl-with-magpie");
     writeFileSync(
       systemctl,
-      `#!/bin/bash\ncase "$*" in\n  *ExecStart*) echo "ExecStart={ path=${magpie} ; argv[]=${magpie} serve ; }" ;;\n  *User*) echo "User=$(id -un)" ;;\n  *) echo "Environment=" ;;\nesac\n`,
+      `#!/bin/bash\ncase "$*" in\n  *ExecStart*) echo "ExecStart={ path=${magpie} ; argv[]=${magpie} serve ; }" ;;\n  *User*) echo "User=$(id -un)" ;;\n  *) echo "Environment=HOME=${directory}" ;;\nesac\n`,
     );
     chmodSync(systemctl, 0o755);
     return {
@@ -4329,6 +4411,191 @@ else if (!held[verb]) process.exit(1);
       expect(shown).not.toContain(PLAN_KEY);
   });
 
+  async function judgeKeys(asks, { silent = [] } = {}) {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: {}, silent });
+    const settings = ["decide=https://opencode.ai/inference/go/systemone/v1", "models=jev-1.16"];
+    const magpie = magpieOnTheHost(directory, {
+      "opencode-go": { keys: [PLAN_KEY, SECOND_KEY] },
+      jev: { settings, keys: [PLAN_KEY] },
+    });
+    mkdirSync(path.join(directory, ".config/magpie"), { recursive: true });
+    writeFileSync(
+      path.join(directory, ".config/magpie/providers.json"),
+      JSON.stringify({
+        providers: [
+          { id: "opencode-go", key: PLAN_KEY },
+          { id: "jev", key: PLAN_KEY, routing: "drain" },
+          { id: "other", key: "unrelated" },
+        ],
+        groups: [{ id: "himawari-main", routing: "order", affinity: "session" }],
+      }),
+    );
+    const seen = [];
+    for (const asked of asks) {
+      const ran = await runAsync(
+        "judge-keys",
+        directory,
+        { ...host.environment, ...magpie.environment },
+        `${asked}\n`,
+      );
+      seen.push({ ...ran, jev: magpie.held().jev });
+      for (const shown of [ran.stdout, ran.stderr, magpie.calls()])
+        for (const key of [PLAN_KEY, SECOND_KEY]) expect(shown).not.toContain(key);
+    }
+    host.close();
+    return seen;
+  }
+
+  it("[JUDGE-KEYS] only counts the keys and says how requests are spread when asked nothing", async () => {
+    const [looked] = await judgeKeys([""]);
+    expect(looked.stderr).toBe("");
+    expect(looked.status).toBe(0);
+    expect(looked.stdout).toContain("OPS_JUDGE_KEYS now opencode-go=2 jev=1 missing=1");
+    expect(JSON.parse(looked.stdout.match(/^OPS_JUDGE_KEYS spread (.*)$/mu)[1])).toEqual({
+      providers: [
+        { id: "opencode-go", routing: "default", stays: "default" },
+        { id: "jev", routing: "drain", stays: "default" },
+      ],
+      groups: [{ id: "himawari-main", routing: "order", stays: "session" }],
+    });
+    expect(looked.jev.keys).toEqual([PLAN_KEY]);
+  });
+
+  it("[JUDGE-KEYS] gives the judge the keys it lacks, once, and takes back only those", async () => {
+    const [shared, again, back, nothing] = await judgeKeys(["share", "share", "back", "back"]);
+    expect([shared.stderr, again.stderr, back.stderr]).toEqual(["", "", ""]);
+    expect(shared.stdout).toContain("OPS_JUDGE_KEYS shared opencode-go=2 jev=2 missing=0");
+    expect(shared.stdout).toMatch(/^OPS_JUDGE .*"answered":true/mu);
+    expect(shared.jev.keys).toEqual([PLAN_KEY, SECOND_KEY]);
+    expect(again.jev.keys).toEqual([PLAN_KEY, SECOND_KEY]);
+    expect(back.stdout).toContain("OPS_JUDGE_KEYS back opencode-go=2 jev=1 missing=1");
+    expect(back.jev.keys).toEqual([PLAN_KEY]);
+    expect(back.jev.settings).toContain("routing=drain");
+    expect(nothing.stderr).toContain("OPS_REFUSED JUDGE_KEYS_NOTHING_TO_UNDO");
+    expect(nothing.jev.keys).toEqual([PLAN_KEY]);
+  });
+
+  it("[JUDGE-KEYS] REVERSE: takes the keys back when a judge stops answering", async () => {
+    const [shared] = await judgeKeys(["share"], { silent: ["jev/jev-1.16"] });
+    expect(shared.status).toBe(69);
+    expect(shared.stderr).toContain("OPS_REFUSED JUDGE_SILENT");
+    expect(shared.jev.keys).toEqual([PLAN_KEY]);
+  });
+
+  async function connectionTrial({ keys = [PLAN_KEY], answers = true, knows = true }) {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: JUDGED_BY("jev/jev-1.16") });
+    const magpie = magpieOnTheHost(directory, { "opencode-go": { keys } });
+    const install = path.join(directory, "install");
+    const release = path.join(install, "releases/2026-12-30-abcdef0");
+    const dist = path.join(
+      installedLibrary(release),
+      "node_modules/@himawari-agent/agent-service/dist",
+    );
+    mkdirSync(dist, { recursive: true });
+    const heard = path.join(directory, "heard");
+    if (knows) writeFileSync(path.join(dist, "try-connections.js"), "");
+    writeFileSync(
+      path.join(dist, "main.js"),
+      `const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const [command, , config, , secrets] = process.argv.slice(2);
+const key = secrets + "/connection-trial.v1";
+appendFileSync(${JSON.stringify(heard)}, JSON.stringify({ command, config: JSON.parse(readFileSync(config, "utf8")), key: existsSync(key) ? readFileSync(key, "utf8") : null }) + "\\n");
+console.log(JSON.stringify({ step: "chat", ok: ${answers} }));
+console.log("anything else " + ${JSON.stringify(PLAN_KEY)});
+process.exit(${answers} ? 0 : 1);
+`,
+    );
+    const unit = path.join(directory, "himawari.service");
+    writeFileSync(unit, `[Service]\nEnvironment=PATH=/usr/bin\nExecStart=${release}/bin/x\n`);
+    const ran = await runAsync("connection-trial", directory, {
+      ...host.environment,
+      ...magpie.environment,
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    host.close();
+    const secrets = path.join(host.environment.HIMAWARI_OPS_STATE_ROOT, "state/secrets");
+    return {
+      ...ran,
+      heard: existsSync(heard)
+        ? readFileSync(heard, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [],
+      left: readdirSync(secrets).filter((name) => name.startsWith("connection-trial")),
+    };
+  }
+
+  it("[I-261230-t3x4] looks deep enough to find what it wants where a release is really installed", () => {
+    const library = installedLibrary("/").split("/").filter(Boolean).length;
+    const searches = [
+      ...readFileSync(script, "utf8").matchAll(
+        /find "\$serving" -maxdepth (\d+) [^\n]*?-path '\*\/(node_modules\/[^']+)'/gu,
+      ),
+    ];
+    expect(searches.length).toBeGreaterThan(0);
+    for (const [, depth, wanted] of searches)
+      expect([wanted, Number(depth) >= library + wanted.split("/").length]).toEqual([wanted, true]);
+  });
+
+  it("[ADR-0431] tries production without Magpie, then as it is, and leaves neither the key nor a changed service behind", async () => {
+    const { status, stdout, stderr, heard, left } = await connectionTrial({});
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(heard.map(({ command, key }) => [command, key])).toEqual([
+      ["try-connections", PLAN_KEY],
+      ["try-connections", null],
+    ]);
+    const [direct, usual] = heard.map(({ config }) => config);
+    expect(direct.modelDescriptors[0]).toMatchObject({
+      provider: "go",
+      gateway: "opencode-go",
+      baseUrl: "https://opencode.ai/inference/go",
+      secretRef: "connection-trial",
+    });
+    expect(direct.runPolicy.judgments.kind0.modelRef).toBe("go:jev-1.16");
+    expect(usual.runPolicy.judgments.kind0.modelRef).toBe("magpie:jev/jev-1.16");
+    expect(left).toEqual([]);
+    expect(stdout.match(/^OPS_CONNECTION_TRIAL (direct|usual) /gmu)).toHaveLength(2);
+    expect(stdout).not.toContain(PLAN_KEY);
+  });
+
+  it("[ADR-0431] what it writes is a configuration the service accepts, with nothing left that goes through Magpie", () => {
+    const directory = temporary();
+    const delivery = path.join(operations, "../delivery-mode");
+    const seeded = spawnSync("python3", [
+      "-I",
+      path.join(delivery, "rehearsal/make-seed.py"),
+      path.join(delivery, "packet-template/maintenance/production-shape-config-template.json"),
+      path.join(delivery, "instances/andy-production.json"),
+      path.join(directory, "seed"),
+      path.join(delivery, "make-packet.py"),
+    ]);
+    expect(seeded.status).toBe(0);
+    const usual = JSON.parse(
+      readFileSync(path.join(directory, "seed/etc/himawari/config.json"), "utf8"),
+    );
+    expect(JSON.stringify(usual)).toContain("magpie:jev/");
+    const direct = directConfiguration(usual, "connection-trial");
+    expect(() => parseProductConfiguration(direct, "2026-12-30T00:00:00.000Z")).not.toThrow();
+    expect(JSON.stringify([direct.modelDescriptors, direct.runPolicy])).not.toContain("magpie");
+  });
+
+  it("[ADR-0431] REVERSE: refuses when nothing answers without Magpie, when there is no key, and when the release cannot try", async () => {
+    const silent = await connectionTrial({ answers: false });
+    expect([silent.status, silent.heard.length, silent.left]).toEqual([69, 1, []]);
+    expect(silent.stderr).toContain("OPS_REFUSED CONNECTION_TRIAL_FAILED");
+    const keyless = await connectionTrial({ keys: [] });
+    expect([keyless.heard, keyless.left]).toEqual([[], []]);
+    expect(keyless.stderr).toContain("OPS_REFUSED CONNECTION_TRIAL_KEY_MISSING");
+    const early = await connectionTrial({ knows: false });
+    expect(early.stderr).toContain("OPS_REFUSED RELEASE_LACKS_COMMAND");
+  });
+
   it("REVERSE: does not go on when Magpie holds no key for the plan", async () => {
     const directory = temporary();
     const host = await judgeHost(directory, { judgments: {} });
@@ -4341,6 +4608,268 @@ else if (!held[verb]) process.exit(1);
     expect(status).toBe(70);
     expect(stderr).toContain("OPS_REFUSED JUDGE_PLAN_KEY_MISSING");
     expect(host.asked).toEqual([]);
+  });
+
+  describe("[MAGPIE-UPDATE] magpie-update", () => {
+    const stops = [];
+    afterEach(() => {
+      for (const stop of stops.splice(0)) stop();
+    });
+
+    const programText = (version, silent, published = "") => `#!${process.execPath}
+const http = require("node:http");
+const { readFileSync, writeFileSync } = require("node:fs");
+const VERSION = ${JSON.stringify(version)};
+const published = ${JSON.stringify(published)};
+const [, , verb, what] = process.argv;
+if (verb === "version") {
+  console.log("magpie " + VERSION);
+  process.exit(0);
+}
+if (verb === "update") {
+  const next = published && /VERSION = "([^"]+)"/u.exec(readFileSync(published, "utf8"));
+  if (published && !next) process.exit(1);
+  if (what === "check") console.log(next ? "magpie " + next[1] + " is out (you have " + VERSION + ")" : "magpie " + VERSION + " is the latest");
+  if (what === "--addr") writeFileSync(process.argv[1], readFileSync(published));
+  process.exit(0);
+}
+const [host, port] = process.env.MAGPIE_ADDR.split(":");
+http.createServer((request, response) => {
+  request.resume();
+  request.on("end", () => {
+    response.setHeader("content-type", "application/json");
+    if (request.url === "/v1/models")
+      return response.end(JSON.stringify({ data: [{ id: "group/main" }, { id: "plan/chosen" }] }));
+    if (${JSON.stringify(silent)} === request.url) response.statusCode = 500;
+    response.end(JSON.stringify(request.url === "/v1/systemone"
+      ? { answers: { probe: { choice: "yes" } } }
+      : { content: [{ type: "text", text: "2" }] }));
+  });
+}).listen(Number(port), host);
+`;
+
+    async function magpieHost({
+      silent,
+      silentBefore,
+      status = "completed",
+      damaged = false,
+      linked = false,
+    } = {}) {
+      const directory = temporary();
+      const at = (...parts) => path.join(directory, ...parts);
+      const probe = createServer();
+      await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+      const { port } = probe.address();
+      await new Promise((resolve) => probe.close(resolve));
+      const executable = (name, contents) => {
+        writeFileSync(at(name), contents);
+        chmodSync(at(name), 0o755);
+      };
+      mkdirSync(at("home/.config/magpie"), { recursive: true });
+      writeFileSync(at("home/.config/magpie/providers.json"), PLAN_KEY);
+      mkdirSync(at("state/state/secrets"), { recursive: true });
+      writeFileSync(at("state/state/secrets/magpie-key.v1"), `${GATEWAY_KEY}\n`);
+      const program = linked ? "opt-magpie" : "magpie";
+      executable(program, programText("0.1.1", silentBefore, at("published")));
+      if (linked) symlinkSync(at(program), at("magpie"));
+      writeFileSync(
+        at("published"),
+        damaged ? "the signature does not match" : programText("0.1.2", silent),
+      );
+      executable("runuser", '#!/bin/bash\nshift 3\nexec "$@"\n');
+      const stop = `[[ -f ${at("pid")} ]] && kill -9 "$(cat ${at("pid")})" 2> /dev/null`;
+      executable(
+        "systemctl-magpie",
+        `#!/bin/bash
+case "$*" in
+  *ExecStart*) echo "ExecStart={ path=${at("magpie")} ; argv[]=${at("magpie")} serve ; }" ;;
+  *User*) echo "User=$(id -un)" ;;
+  *MainPID*) echo "MainPID=$(cat ${at("pid")})" ;;
+  list-units*) echo "magpie.service loaded active running Magpie" ;;
+  restart*)
+    echo "$*" >> ${at("restarts")}
+    ${stop}
+    MAGPIE_ADDR=127.0.0.1:${port} ${at("magpie")} serve > /dev/null 2>&1 9>&- &
+    echo $! > ${at("pid")} ;;
+esac
+`,
+      );
+      expect(spawnSync(at("systemctl-magpie"), ["restart", "first"]).status).toBe(0);
+      stops.push(() => spawnSync("bash", ["-c", stop]));
+      writeFileSync(
+        at("config.json"),
+        JSON.stringify({
+          modelDescriptors: [
+            {
+              role: "primary",
+              provider: "magpie",
+              model: "group/main",
+              baseUrl: `http://127.0.0.1:${port}/v1`,
+              secretRef: "magpie-key",
+            },
+          ],
+          secretReferences: [{ ref: "magpie-key", version: "v1" }],
+          runPolicy: { judgments: JUDGED_BY("judge/a", "judge/a") },
+        }),
+      );
+      const database = new DatabaseSync(at("product.sqlite"));
+      database.exec(
+        "CREATE TABLE owner_preferences (model_ref TEXT); CREATE TABLE runs (status TEXT); INSERT INTO owner_preferences VALUES ('magpie:plan/chosen')",
+      );
+      database.prepare("INSERT INTO runs VALUES (?)").run(status);
+      database.close();
+      const mirror = at("magpie-mirror");
+      for (const part of [
+        "scripts/magpie/host",
+        "scripts/operations/heartbeat/himawari-outage-push.py",
+        "scripts/delivery-mode/instances/andy-production.json",
+      ])
+        cpSync(path.join(operations, "../..", part), path.join(mirror, part), { recursive: true });
+      for (const args of [
+        ["init", "--quiet", "--initial-branch=main"],
+        ["add", "."],
+        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "main"],
+      ])
+        expect(spawnSync("git", ["-C", mirror, ...args]).status).toBe(0);
+      const environment = {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_SYSTEMCTL: at("systemctl-magpie"),
+        HIMAWARI_OPS_RUNUSER: at("runuser"),
+        HIMAWARI_OPS_CHOWN: "true",
+        HIMAWARI_OPS_MAGPIE_ALERT: at("alert.json"),
+        HIMAWARI_OPS_MAGPIE_HOME: at("home"),
+        HIMAWARI_OPS_MAGPIE_KEEP: at("keep"),
+        HIMAWARI_OPS_DATABASE: at("product.sqlite"),
+        HIMAWARI_OPS_CONFIG: at("config.json"),
+        HIMAWARI_OPS_STATE_ROOT: at("state"),
+        HIMAWARI_OPS_MIRROR: mirror,
+        HIMAWARI_OPS_START_WAIT: "10",
+      };
+      return {
+        ask: (input) => run("magpie-update", directory, environment, `${input}\n`).child,
+        daily: () =>
+          spawnSync(
+            process.execPath,
+            ["--no-warnings", path.join(operations, "../magpie/host/magpie-update.mjs"), "auto"],
+            { encoding: "utf8", env: { PATH: process.env.PATH, ...environment } },
+          ),
+        alert: () =>
+          existsSync(at("alert.json")) ? JSON.parse(readFileSync(at("alert.json"), "utf8")) : null,
+        publish: (version) => writeFileSync(at("published"), programText(version)),
+        installed: () => spawnSync(at("magpie"), ["version"], { encoding: "utf8" }).stdout.trim(),
+        restarts: () => readFileSync(at("restarts"), "utf8").trim().split("\n").length - 1,
+      };
+    }
+
+    it("only looks when given nothing, takes the newest version, goes back, and stays there", async () => {
+      const host = await magpieHost();
+      const looked = host.ask("");
+      expect(looked.stderr).toBe("");
+      expect(looked.stdout).toMatch(
+        /OPS_MAGPIE_NOW version=0\.1\.1 .*can_go_back_to=nothing refused=none model=plan\/chosen/u,
+      );
+      expect(host.restarts()).toBe(0);
+
+      const updated = host.ask("now");
+      expect(updated.stderr).toBe("");
+      expect(updated.status).toBe(0);
+      expect(updated.stdout).toContain("OPS_MAGPIE_CHANGED from=0.1.1 to=0.1.2");
+      expect(updated.stdout.match(/model=plan\/chosen status=200 answered=true/gu)).toHaveLength(1);
+      expect(updated.stdout.match(/model=judge\/a status=200 answered=true/gu)).toHaveLength(1);
+      expect(updated.stdout).toContain("can_go_back_to=0.1.1");
+      expect(host.installed()).toBe("magpie 0.1.2");
+      expect(host.restarts()).toBe(1);
+
+      const back = host.ask("back");
+      expect(back.status).toBe(0);
+      expect(host.installed()).toBe("magpie 0.1.1");
+      for (const { stdout, stderr } of [looked, updated, back])
+        for (const key of [PLAN_KEY, GATEWAY_KEY]) expect(stdout + stderr).not.toContain(key);
+
+      expect(host.daily().stdout).toContain(
+        "OPS_MAGPIE_SKIPPED version=0.1.2 refused_for=OWNER_WENT_BACK",
+      );
+      expect(host.installed()).toBe("magpie 0.1.1");
+    });
+
+    it("[I-261230-t3x4] updates the program behind the link that production starts, and goes back", async () => {
+      const host = await magpieHost({ linked: true });
+      const updated = host.ask("now");
+      expect(updated.stderr).toBe("");
+      expect(updated.stdout).toContain("OPS_MAGPIE_CHANGED from=0.1.1 to=0.1.2");
+      expect(updated.stdout).toMatch(/OPS_MAGPIE_NOW version=0\.1\.2 program=\S+\/opt-magpie /u);
+      expect(host.installed()).toBe("magpie 0.1.2");
+      expect(host.ask("back").status).toBe(0);
+      expect(host.installed()).toBe("magpie 0.1.1");
+    });
+
+    it("takes a newer version by itself every day and tells the owner nothing", async () => {
+      const host = await magpieHost();
+      expect(host.daily().status).toBe(0);
+      expect(host.installed()).toBe("magpie 0.1.2");
+      expect(host.daily().stdout).toContain("OPS_MAGPIE_UNCHANGED version=0.1.2");
+      expect(host.restarts()).toBe(1);
+      expect(host.alert()).toBeNull();
+    });
+
+    it.each([
+      ["/v1/messages", "SILENT"],
+      ["/v1/systemone", "SILENT"],
+    ])(
+      "REVERSE: puts the old program back when nothing answers on %s after the change, tells the owner, and tries only a later version",
+      async (silent, code) => {
+        const host = await magpieHost({ silent });
+        const { status, stdout, stderr } = host.daily();
+        expect(status).toBe(70);
+        expect(stderr).toContain(`OPS_REFUSED MAGPIE_${code}:`);
+        expect(stdout).toContain("OPS_MAGPIE_RESTORED version=0.1.1 answered=true");
+        expect(host.installed()).toBe("magpie 0.1.1");
+        expect(host.restarts()).toBe(2);
+        expect(host.alert()).toMatchObject({ state: "failed", code: "MAGPIE_VERSION_REFUSED" });
+
+        expect(host.daily().stdout).toContain(
+          `OPS_MAGPIE_SKIPPED version=0.1.2 refused_for=${code}`,
+        );
+        expect(host.restarts()).toBe(2);
+        host.publish("0.1.3");
+        expect(host.daily().status).toBe(0);
+        expect(host.installed()).toBe("magpie 0.1.3");
+      },
+    );
+
+    it("REVERSE: does not blame the new version when the earlier one gets no answer either", async () => {
+      const host = await magpieHost({ silent: "/v1/messages", silentBefore: "/v1/messages" });
+      const { status, stderr } = host.daily();
+      expect(status).toBe(70);
+      expect(stderr).toContain("OPS_REFUSED MAGPIE_SILENT_EITHER_WAY:");
+      expect(host.installed()).toBe("magpie 0.1.1");
+      expect(host.ask("").stdout).toContain("refused=none");
+      expect(host.alert()).toBeNull();
+    });
+
+    it("REVERSE: tells the owner that it cannot fetch a version only on the third day in a row", async () => {
+      const host = await magpieHost({ damaged: true });
+      for (const alerted of [false, false, true]) {
+        expect(host.daily().stderr).toContain("OPS_REFUSED MAGPIE_FETCH_FAILED:");
+        expect(host.alert() !== null).toBe(alerted);
+      }
+      expect(host.alert()).toMatchObject({ code: "MAGPIE_CHECK_FAILED" });
+      expect(host.installed()).toBe("magpie 0.1.1");
+      expect(host.restarts()).toBe(0);
+    });
+
+    it.each([
+      ["an answer is being written", { status: "running" }, "now", 75, "BUSY"],
+      ["the input is not one it knows", {}, "9.9.9", 64, "MAGPIE_INPUT_INVALID"],
+      ["there is nothing to go back to", {}, "back", 70, "MAGPIE_NOTHING_TO_GO_BACK_TO"],
+    ])("REVERSE: changes nothing when %s", async (_, setting, wanted, status, code) => {
+      const host = await magpieHost(setting);
+      const refused = host.ask(wanted);
+      expect(refused.status).toBe(status);
+      expect(refused.stderr).toContain(`OPS_REFUSED ${code}:`);
+      expect(host.installed()).toBe("magpie 0.1.1");
+      expect(host.restarts()).toBe(0);
+    });
   });
 
   it("refuses the connection probe when the server's node is missing", () => {
@@ -4590,7 +5119,9 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
-    expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
+    expect(readFileSync(calls, "utf8")).toBe(
+      `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
+    );
     expect(child.stdout).toContain("OPS_DONE");
   });
 
@@ -4686,10 +5217,18 @@ else if (!held[verb]) process.exit(1);
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
     });
     expect(child.status, child.stderr).toBe(0);
-    expect(existsSync(path.join(directory, ".ops-fsync-probe"))).toBe(false);
-    expect(child.stdout).toMatch(
-      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms/,
+    expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
+      [],
     );
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_SAMPLE t=\d+s phase=other .*io_psi=\S+ cpu_psi=\S+ mem_psi=\S+ load=\S+ avail=\d+MB swap_used=-?\d+MB dirty=\d+MB writeback=\d+MB db_read=\d+ms fsync=\d+ms overwrite_fsync=[\d.]+\/[\d.]+\/[\d.]+ms overwrite_fdatasync=[\d.]+\/[\d.]+\/[\d.]+ms/,
+    );
+    for (const name of ["overwrite_fsync", "overwrite_fdatasync"])
+      expect(child.stdout).toMatch(
+        new RegExp(
+          `OPS_BACKUP_OVERWRITE ${name} samples=\\d{2,} p50/p99/max=[\\d.]+/[\\d.]+/[\\d.]+ms`,
+        ),
+      );
     expect(child.stdout).toMatch(
       /OPS_BACKUP_WRITEBACK dirty_background_bytes=\S+ dirty_bytes=\S+ dirty_background_ratio=\S+ dirty_ratio=\S+/,
     );
@@ -5005,7 +5544,7 @@ else if (!held[verb]) process.exit(1);
     const directory = temporary();
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-10-abc123");
-    const runtime = path.join(release, "runtime");
+    const runtime = installedLibrary(release);
     mkdirSync(path.join(runtime, "node_modules/@himawari-agent/agent-service"), {
       recursive: true,
     });

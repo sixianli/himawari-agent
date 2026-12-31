@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   commitOfRelease,
   mergedNotLive,
@@ -70,6 +70,33 @@ const MAIN = {
 };
 
 describe("developer release history", () => {
+  it("numbers thousands of merges without building a date format for each one", async () => {
+    const commits = Array.from({ length: 2000 }, (_, index) => ({
+      sha: index.toString(16).padStart(40, "0"),
+      at: new Date(Date.parse("2026-12-02T00:00:00.000Z") + index * 60_000).toISOString(),
+      pr: index,
+      title: "merge",
+      deployable: true,
+    }));
+    let built = 0;
+    vi.stubGlobal("Intl", {
+      DateTimeFormat: new Proxy(Intl.DateTimeFormat, {
+        construct(format, input) {
+          built += 1;
+          return Reflect.construct(format, input);
+        },
+      }),
+    });
+    try {
+      const read = await history({ ...MAIN, commits }, null);
+      expect(read.commits).toHaveLength(2000);
+      expect(read.commits.at(-1)?.version).toBe("2026.1203.1100");
+      expect(built).toBeLessThanOrEqual(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("numbers merges by owner-local day only for days fully after the window start", async () => {
     const read = await history(MAIN, null);
     expect(read.commits.map((commit) => [commit.pr, commit.version])).toEqual([

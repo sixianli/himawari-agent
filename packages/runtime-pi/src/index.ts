@@ -1,3 +1,4 @@
+export type { AheadOutcome, SentenceAhead } from "./ask-ahead.js";
 export {
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
@@ -33,8 +34,14 @@ export { createPiOperationsFromGovernedHostPort } from "./governed-host-operatio
 export { historyKeptSince } from "./history-kept-since.js";
 export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
 export {
+  type GatewayModelEntry,
+  isRouteGroup,
+  type ModelGateway,
+  modelGateway,
+  picksItsOwnModel,
+} from "./model-gateway.js";
+export {
   fitPiResultOutput,
-  PI_RESULT_OUTPUT_ENVELOPE_RESERVE,
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
@@ -57,6 +64,7 @@ export {
 } from "./pi-model-transport.js";
 export {
   type AnswersInTime,
+  type AsksAhead,
   type AuthorizedPiResources,
   type CacheWarmInput,
   type CacheWarmOutcome,
@@ -106,3 +114,4 @@ export {
   parsePiSkillText,
   SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";
+export { CALL_LIMITS, type CallLimits } from "./thinking-pace.js";

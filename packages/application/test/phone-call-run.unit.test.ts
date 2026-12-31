@@ -1,10 +1,16 @@
-import { PHONE_ASK_OWNER_FIRST, PHONE_LEADS } from "@himawari-agent/prompt-catalog";
+import {
+  PHONE_ASK_OWNER_FIRST,
+  PHONE_LEADS,
+  PHONE_OWNER_COMES,
+} from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import {
   type PhoneCallCard,
+  type PhoneCallControls,
   type PhoneCallStage,
   type PhoneFrontHandlers,
   type PhoneFrontPort,
+  type PhoneLine,
   type PhoneLineHandlers,
   type PhoneLinePort,
   runPhoneCall,
@@ -38,6 +44,10 @@ function placed(options: { readonly openFront?: PhoneFrontPort["open"] } = {}) {
   const failures: unknown[] = [];
   const calledOff = new AbortController();
   let phrases: readonly string[] = [];
+  let controls: PhoneCallControls | null = null;
+  let heardLine: PhoneLine | null = null;
+  const played: number[] = [];
+  const heard: string[] = [];
   let front: PhoneFrontHandlers | null = null;
   let line: PhoneLineHandlers | null = null;
   const lines: PhoneLinePort = {
@@ -45,7 +55,10 @@ function placed(options: { readonly openFront?: PhoneFrontPort["open"] } = {}) {
       happened.push(`dialed ${number}`);
       line = handlers;
       return {
-        play: async () => ({ part: 1, whole: true }),
+        play: async (pcm) => {
+          played.push(pcm.byteLength);
+          return { part: 1, whole: true };
+        },
         stop: () => undefined,
         hangUp: () => {
           happened.push("hung up");
@@ -69,8 +82,12 @@ function placed(options: { readonly openFront?: PhoneFrontPort["open"] } = {}) {
               },
               stop: () => undefined,
               hangUp: () => happened.push("hung up"),
-              useLine: () => undefined,
+              useLine: (used) => {
+                heardLine = used;
+              },
               shopSound: () => happened.push("sound"),
+              record: async (words) => new TextEncoder().encode(words),
+              finish: async () => undefined,
               close: () => happened.push("machine closed"),
             };
           }),
@@ -82,6 +99,11 @@ function placed(options: { readonly openFront?: PhoneFrontPort["open"] } = {}) {
         confirmation: async () => Promise.reject(new Error("JUDGE_NOT_NEEDED")),
       },
       pace,
+      recordings: {
+        record: async (_front, onBehalfOf) => {
+          happened.push(`recorded for ${onBehalfOf}`);
+        },
+      },
       onFailure: (error) => failures.push(error),
     },
     {
@@ -90,6 +112,13 @@ function placed(options: { readonly openFront?: PhoneFrontPort["open"] } = {}) {
       card,
       signal: calledOff.signal,
       onStage: (stage) => stages.push(stage),
+      onControls: (given) => {
+        controls = given;
+      },
+      sounds: {
+        sound: (from, pcm) => heard.push(`${from} ${pcm.byteLength}`),
+        hush: () => heard.push("hush"),
+      },
     },
   );
   const dialing = async () => {
@@ -103,6 +132,10 @@ function placed(options: { readonly openFront?: PhoneFrontPort["open"] } = {}) {
     stages,
     happened,
     failures,
+    played,
+    heard,
+    controls: () => controls as unknown as PhoneCallControls,
+    line: () => heardLine as unknown as PhoneLine,
     phrases: () => phrases,
     front: () => front as unknown as PhoneFrontHandlers,
   };
@@ -115,7 +148,7 @@ describe("[ADR-0402] one phone call from the owner's yes to the hang-up", () => 
     expect(call.phrases()).toEqual(expect.arrayContaining([...PHONE_LEADS]));
     line.sound(new Uint8Array(2));
     line.ringing();
-    expect(call.happened).toEqual(["dialed 0312345678"]);
+    expect(call.happened).toEqual(["recorded for 林", "dialed 0312345678"]);
     line.pickedUp();
     line.sound(new Uint8Array(2));
     await vi.waitFor(() => expect(call.happened.at(-1)).toContain("AIの電話係です"));
@@ -173,5 +206,27 @@ describe("[ADR-0402] one phone call from the owner's yes to the hang-up", () => 
       "hung up",
       "machine closed",
     ]);
+  });
+
+  it("lets the owner hear both sides, and puts the owner's voice on the line only after the shop was told", async () => {
+    const call = placed();
+    const line = await call.dialing();
+    line.sound(new Uint8Array(2));
+    line.pickedUp();
+    await vi.waitFor(() => expect(call.happened.at(-1)).toContain("AIの電話係です"));
+    line.sound(new Uint8Array(4));
+    await call.line().play(new Uint8Array(6));
+    call.line().stop();
+    expect(call.heard).toEqual(["shop 4", "himawari 6", "hush"]);
+    call.controls().ownerSound(new Uint8Array(8));
+    call.controls().takeOver();
+    await vi.waitFor(() => expect(call.happened).toContain(PHONE_OWNER_COMES.text));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    call.controls().ownerSound(new Uint8Array(10));
+    call.controls().handBack();
+    call.controls().ownerSound(new Uint8Array(12));
+    expect(call.played).toEqual([6, 10]);
+    call.calledOff.abort();
+    await call.report;
   });
 });

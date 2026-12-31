@@ -7,12 +7,15 @@ import {
   changedTests,
   featureUiTests,
   fitInTime,
+  guardingTests,
   maskSource,
   membersOf,
   OWN_STEP_CLASSES,
   PULL_REQUEST_TEST_SECONDS,
   SECONDS_WHEN_NEVER_MEASURED,
   smokeTest,
+  touchesTheMacWindows,
+  UI_TEST_MAP,
   UI_TESTS_DIR,
 } from "../../scripts/ci/apple-ui-tests.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
@@ -179,6 +182,52 @@ describe("挑出来的测试按 main 上量到的用时装进 8 分钟", () => {
   });
 });
 
+describe("反复出过事的界面，改到画它的代码就在合并前跑看着它的测试（I-261130-t6s2）", () => {
+  const map = JSON.parse(read(UI_TEST_MAP));
+  const beside =
+    "ui:HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari";
+  const broughtTheBarBack = [
+    "clients/apple/App/UITests/VoiceCallTests.swift",
+    "clients/apple/Sources/HimawariChat/ChatPuck.swift",
+    "clients/apple/Sources/HimawariChat/ChatView.swift",
+  ];
+
+  it("把整条遮挡带回来的提交 55bce174f 改的这几个文件，原来一条也挑不到，现在挑得到，只挑一次", () => {
+    expect(pick(broughtTheBarBack, {}).map((test) => test.unit)).not.toContain(beside);
+    const guards = guardingTests({ changed: broughtTheBarBack, map });
+    expect(guards.filter((test) => test.unit === beside)).toEqual([{ unit: beside, why: "guard" }]);
+  });
+
+  it("把项目输出页合成一段字的提交 93fd66e4ef 只改 App 代码，也挑得到看着它的那条（I-261231-avxz）", () => {
+    expect(
+      guardingTests({
+        changed: ["clients/apple/Sources/HimawariManage/Projects/ProjectOutputPage.swift"],
+        map,
+      }).map(({ unit }) => unit),
+    ).toEqual([
+      "ui:HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing",
+    ]);
+  });
+
+  it("同一个提交改的试跑那张表，也挑得到看着它的那条（I-261231-avxz 第 2 次）", () => {
+    expect(
+      guardingTests({
+        changed: ["clients/apple/Sources/HimawariManage/Skills/SkillTrialPages.swift"],
+        map,
+      }).map(({ unit }) => unit),
+    ).toContain(
+      "ui:HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
+    );
+  });
+
+  it("反向：没碰聊天顶上的改动不多跑", () => {
+    expect(
+      guardingTests({ changed: ["clients/apple/Sources/HimawariManage/Changes/a.txt"], map }),
+    ).toEqual([]);
+    expect(guardingTests({ changed: broughtTheBarBack, map: {} })).toEqual([]);
+  });
+});
+
 describe("改了跑界面测试这一步自己的脚本时，跑一条最短的证明它还能用", () => {
   const sources = { files, read };
   it("改脚本才跑，改别的不跑；有实测用时就选最短的", () => {
@@ -199,6 +248,27 @@ describe("改了跑界面测试这一步自己的脚本时，跑一条最短的�
     expect(tests.length).toBeGreaterThan(50);
     expect(
       tests.some((test) => OWN_STEP_CLASSES.some((name) => test.id.includes(`/${name}/`))),
+    ).toBe(false);
+  });
+});
+
+describe("改了 Mac 界面的 PR 要截主窗口和设置窗口的每一页", () => {
+  it("只有 Mac 才用的界面、尺寸和截图脚本算，手机页面和测试不算", () => {
+    for (const file of [
+      "clients/apple/Sources/HimawariMacUI/MacMainView.swift",
+      "clients/apple/Sources/HimawariManage/Mac/MacFilesPage.swift",
+      "clients/apple/Sources/HimawariDesign/Generated/DesignTokens.swift",
+      "clients/apple/App/macOS/HimawariMacApp.swift",
+      "clients/apple/scripts/mac-ui-review.sh",
+      ".github/workflows/apple.yml",
+    ])
+      expect(touchesTheMacWindows(["docs/x.md", file]), file).toBe(true);
+    expect(
+      touchesTheMacWindows([
+        "clients/apple/Sources/HimawariManage/HerPage.swift",
+        "clients/apple/Tests/HimawariMacUITests/MacMainTests.swift",
+        "clients/apple/Sources/HimawariCore/Machine.swift",
+      ]),
     ).toBe(false);
   });
 });

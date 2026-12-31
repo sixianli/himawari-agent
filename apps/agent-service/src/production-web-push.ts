@@ -20,7 +20,7 @@ import {
   type WebPushOutboxItem,
   type WebPushStorePort,
 } from "@himawari-agent/application";
-import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
+import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
 
 const DEFAULT_INTERVAL_MS = 10_000;
@@ -673,7 +673,7 @@ export class ProductionWebPush {
             lang: locale,
           }),
         };
-      if (approvalOutlivesRun(handOver))
+      if (approvalHandsOver(handOver))
         return {
           expired: false,
           build: (locale) => ({

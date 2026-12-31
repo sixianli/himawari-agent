@@ -1,0 +1,29 @@
+调用点：packages/application/src/services/phone-errand.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== phone-errand.again ==
+用途：上一次回的 JSON 不能用时，附上哪里不对，再问一次
+位置：last-user-message　输出：free-text
+运行时填入：problem（下面用 ⟦名字⟧ 标出）
+----
+
+
+你刚才的回答不能用：⟦problem⟧。看着同一张画面重新回一个 JSON。
+
+== phone-errand.asked ==
+用途：看手机画面前先说清：用哪个 App、查什么、到现在做了哪些步
+位置：last-user-message　输出：free-text
+运行时填入：app、goal、done（下面用 ⟦名字⟧ 标出）
+----
+用的 App：⟦app⟧
+要查的：⟦goal⟧
+到现在做过的：
+⟦done⟧
+
+== phone-errand.words ==
+用途：跟在手机画面后面：手机认出来的字、每段的编号和位置
+位置：last-user-message　输出：free-text
+运行时填入：words、problem（下面用 ⟦名字⟧ 标出）
+----
+上面是现在的画面。手机认出来的字（编号、位置的中心、字；可能认错，以画面为准）：
+⟦words⟧⟦problem⟧

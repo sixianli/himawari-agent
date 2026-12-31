@@ -28,8 +28,6 @@ export interface PortableCounts {
   deviceActions: number;
   consolidations: number;
   consolidationChanges: number;
-  conversationReviews: number;
-  conversationReviewChanges: number;
   decisions: number;
   markdownMemories: number;
   soulVersions: number;

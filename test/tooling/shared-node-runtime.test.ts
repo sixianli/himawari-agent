@@ -116,6 +116,18 @@ describe("[R2-T8] shared read-only runtime installation", () => {
     ).resolves.toEqual({ kind: "shared", shared });
   });
 
+  it("REVERSE: a share that did not build the package refuses to fall back to the development runtime", async () => {
+    await expect(
+      selectRuntimeSource({
+        shared: undefined,
+        artifact: undefined,
+        context: undefined,
+        errorPrefix: "TEST_RUNTIME",
+        packageElsewhere: true,
+      }),
+    ).rejects.toThrow("TEST_RUNTIME_NEEDS_THE_SHARE_WITH_THE_PACKAGE");
+  });
+
   it("[R2-T8] seals the shared runtime read-only", async () => {
     const prefix = await fakeInstallation();
     const shared = await describeRuntimeTree(prefix);

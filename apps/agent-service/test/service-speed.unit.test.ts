@@ -45,6 +45,21 @@ describe("ServiceSpeedBook", () => {
     ]);
   });
 
+  it("says how long the main thread was held up, and starts over each time", () => {
+    let held = { percentile: () => 31_000_000, max: 412_345_678 };
+    const book = new ServiceSpeedBook(() => 0, {
+      percentile: (share) => (share === 99 ? held.percentile() : 0),
+      get max() {
+        return held.max;
+      },
+      reset: () => {
+        held = { percentile: () => 11_000_000, max: 12_000_000 };
+      },
+    });
+    expect(book.startOver().mainThread).toBe("p99Ms=31 longestMs=412.3");
+    expect(book.startOver().mainThread).toBe("p99Ms=11 longestMs=12");
+  });
+
   it("starts from nothing after each summary", () => {
     const book = new ServiceSpeedBook(() => 0);
     book.request(answered(5));

@@ -29,8 +29,6 @@ export function foldText(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/gu, " ").trim();
 }
 
-export const MEMORY_ID_PATTERN = /〔m:([^〕]+)〕$/u;
-
 export function renderMemoryMarkdown(memories: readonly MarkdownMemory[]): {
   readonly index: string;
   readonly files: ReadonlyMap<string, string>;

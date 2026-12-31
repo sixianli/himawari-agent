@@ -17,12 +17,16 @@ const LINE = { project: PLACE.project, line: "one" };
 
 const STEPS: Readonly<Record<string, string>> = {
   clone: 'git clone -q "https://github.com/$REPOSITORY.git" "$HOME/work"',
+  "past-exams":
+    'last="$(gh api "repos/$REPOSITORY/pulls?state=closed&per_page=1" --jq ".[0] | \\"\\(.number) \\(.head.sha)\\"")" && read -r number sha <<< "$last" && [ -n "$sha" ] && gh pr list --state all --limit 1 && ! gh pr view "$number" --json title && ! git fetch -q origin "refs/pull/$number/head" && ! git fetch -q origin "$sha" && ! gh api "repos/$REPOSITORY/commits/$sha" --jq .sha',
   install: "npm ci --no-audit --no-fund",
   typecheck: "npm run -s typecheck",
   "one-test-file":
     "npx vitest run --config vitest.workspace.ts --project integration test/integration/subthreads.test.ts",
   push: `git config user.name Himawari && git config user.email himawari@localhost && git switch -q -c ${BRANCH_PREFIX}one && date -u > rehearsal.txt && git add rehearsal.txt && git commit -q --no-verify -m rehearsal && git push -q --no-verify origin ${BRANCH_PREFIX}one`,
 };
+
+const NEEDED_BY_THE_REST = new Set(["clone", "install"]);
 
 const SCRIPT = `
 export GH_TOKEN=swapped-on-the-way-out GIT_TERMINAL_PROMPT=0
@@ -66,7 +70,7 @@ export async function rehearseInComputer(
       const [first = "", ...said] = new TextDecoder().decode(stdout).split("\n");
       const [code = exitCode, seconds = 0, leastFreeMb = 0] = first.split(" ").map(Number);
       steps.push({ step, exitCode: code, seconds, leastFreeMb, said: said.join("\n") });
-      if (code !== 0) break;
+      if (code !== 0 && NEEDED_BY_THE_REST.has(step)) break;
     }
     return steps;
   } finally {

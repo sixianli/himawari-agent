@@ -358,10 +358,11 @@ describe("periodic quality policy and evidence", () => {
       "node-typecheck",
       "node-tooling",
     ]);
-    for (const name of ["node-typecheck"])
-      expect(state.calls.find((entry) => entry.name === name).args[0]).toBe(
-        "--max-old-space-size=4096",
-      );
+    expect(state.calls.find((entry) => entry.name === "node-typecheck").args).toEqual([
+      "node_modules/@typescript/native/bin/tsc",
+      "-p",
+      "tsconfig.json",
+    ]);
     expect(state.calls[0].artifact.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(report.observations[0]).toMatchObject({
       productSupported: false,

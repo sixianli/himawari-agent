@@ -1,7 +1,9 @@
-import type {
-  ConfiguredCompletionsGenerationModelDescriptor,
-  ProductConfiguration,
+import {
+  type ConfiguredCompletionsGenerationModelDescriptor,
+  DEFAULT_MODEL_GATEWAY,
+  type ProductConfiguration,
 } from "@himawari-agent/application";
+import { modelGateway } from "@himawari-agent/runtime-pi";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
 
 export interface ModelRouteHealth {
@@ -48,7 +50,7 @@ export async function probeModelRoute(options: ModelRouteProbeOptions): Promise<
     const key = (await options.resolveSecret(secret.secretRef, secret.secretVersion)).trim();
     if (key === "") return unavailable("MODEL_ROUTE_KEY_EMPTY");
     const response = await (options.fetch ?? fetch)(
-      `${primary.baseUrl.replace(/\/$/u, "")}/models`,
+      modelGateway(primary.gateway ?? DEFAULT_MODEL_GATEWAY).addresses(primary.baseUrl).models,
       { headers: { authorization: `Bearer ${key}` }, signal: deadline, redirect: "error" },
     );
     await response.body?.cancel().catch(() => undefined);

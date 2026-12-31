@@ -1,5 +1,6 @@
 import Foundation
 @testable import HimawariCore
+import HimawariDesign
 import Testing
 @testable import HimawariChat
 
@@ -64,16 +65,50 @@ struct ProcessProgressTests {
         }
     }
 
-    @Test func theThinkingLineSaysWhatIsBeingThoughtAboutOnceItIsKnown() {
-        #expect(ProcessRowView.thinkingText(ProcessLine.Doing(activity: .thinking, text: "在比较三条去京都的路线", startedAt: start)) == "在比较三条去京都的路线")
-        #expect(ProcessRowView.thinkingText(ProcessLine.Doing(activity: .thinking, startedAt: start)) == L.text("process.thinking"))
-        #expect(ProcessRowView.thinkingText(ProcessLine.Doing(activity: .thinking, text: "", startedAt: start)) == L.text("process.thinking"))
+    private func doing(_ activity: ProcessLine.Doing.Activity, _ text: String? = nil, icon: String = "", again: Bool = false) -> ProcessLine.Doing {
+        ProcessLine.Doing(activity: activity, text: text, icon: icon, startedAt: start, again: again)
+    }
+
+    @Test func withoutAnythingRealToSayTheLineHasNoWords() {
+        for activity in [ProcessLine.Doing.Activity.preparing, .thinking, .answering, .step] {
+            #expect(ProcessRowView.text(of: doing(activity)) == nil)
+            #expect(ProcessRowView.text(of: doing(activity, "")) == nil)
+        }
+    }
+
+    @Test func theLastStepKeepsItsWordsAndIconWithoutAClockWhileTheModelIsAskedAgain() {
+        for activity in [ProcessLine.Doing.Activity.preparing, .thinking, .answering] {
+            let kept = doing(activity, "查周五早上的新干线", icon: "train")
+            #expect(ProcessRowView.text(of: kept) == "查周五早上的新干线")
+            #expect(ProcessRowView.icon(of: kept) == ProcessRowView.icon(.chosen("train")))
+            #expect(ProcessRowView.since(kept) == nil)
+        }
+        #expect(ProcessRowView.since(doing(.step, "查周五早上的新干线", icon: "train")) == start)
+    }
+
+    @Test func aThoughtTurnsAndAStuckRoundStandsStillAndBothSayForHowLong() {
+        let thought = doing(.thinking, "在比较三条去京都的路线")
+        #expect(ProcessRowView.icon(of: thought) == .thinking)
+        #expect(ProcessRowView.motion(of: thought) == .spinning)
+        #expect(ProcessRowView.since(thought) == start)
+        let stuck = doing(.stalled, "模型还没回应")
+        #expect(ProcessRowView.icon(of: stuck) == .alertCircle)
+        #expect(ProcessRowView.motion(of: stuck) == .still)
+        #expect(ProcessRowView.since(stuck) == start)
+    }
+
+    @Test func theLineIsWrittenInTheSystemFootnoteStyle() {
+        #if os(iOS)
+        #expect(ProcessRowText.type.size == 13)
+        #expect(ProcessRowText.type.textStyle == .footnote)
+        #else
+        #expect(ProcessRowText.type.size == DesignTokens.TypeScale.secondary.size)
+        #endif
     }
 
     @Test func aStepSaysItIsBeingTriedAgainAndAnUnknownFailureStillGivesAReason() {
-        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start)) == "打开 a.jp")
-        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start, again: true)) == L.format("process.again", "打开 a.jp"))
-        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, startedAt: start)) == L.text("process.preparing"))
+        #expect(ProcessRowView.text(of: doing(.step, "打开 a.jp")) == "打开 a.jp")
+        #expect(ProcessRowView.text(of: doing(.step, "打开 a.jp", again: true)) == L.format("process.again", "打开 a.jp"))
         #expect(ProcessRowView.failedText(RunFailure(reasonCode: "SOMETHING_NEW", triedAgain: false), hasSteps: true) == L.format("process.failedBecause", L.text("process.failure.OTHER")))
         #expect(ProcessRowView.failedText(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: true), hasSteps: true) == L.format("process.failedRetried", L.text("process.failure.PI_MODEL_ERROR")))
         #expect(ProcessRowView.failedText(RunFailure(reasonCode: RunFailure.unconfirmedCode, triedAgain: false), hasSteps: false) == L.text("process.unconfirmed"))

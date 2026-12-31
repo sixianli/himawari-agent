@@ -25,6 +25,16 @@ export interface ExamCandidateModel {
 
 export type FirstListed = Readonly<Record<string, string>>;
 
+export interface EarlierCandidates {
+  readonly firstListed: FirstListed;
+  readonly answering: string | null;
+}
+
+export interface OwnerModelPick {
+  readonly modelRef: string | null;
+  readonly thinkingLevel: string | null;
+}
+
 export interface ExamCandidates {
   readonly schema: typeof EXAM_CANDIDATES_SCHEMA;
   readonly writtenAt: string;
@@ -58,28 +68,47 @@ function price({ input, output, cacheRead, cacheWrite }: ModelCostDescriptor): M
   return { input, output, cacheRead, cacheWrite };
 }
 
+function mainNow(
+  main: Pick<MainModelState, "modelRef" | "answeredBy" | "thinkingLevel">,
+  { modelRef, thinkingLevel }: OwnerModelPick,
+  automaticRef: string,
+  models: readonly ExamCandidateModel[],
+): { readonly answering: string | null; readonly thinkingLevel: string | null } {
+  const chosenRef = modelRef === null || modelRef === automaticRef ? main.modelRef : modelRef;
+  const chosen = models.find(({ ref }) => ref === chosenRef);
+  const level = thinkingLevel ?? (chosenRef === main.modelRef ? main.thinkingLevel : null);
+  const named = chosen && chosenRef !== automaticRef ? chosen.model : null;
+  const answered = named ?? (chosenRef === main.modelRef ? main.answeredBy : null);
+  return { answering: answered === null ? null : nameAlone(answered), thinkingLevel: level };
+}
+
 export function examCandidates(input: {
   readonly now: string;
-  readonly main: Pick<MainModelState, "answeredBy" | "thinkingLevel">;
+  readonly main: Pick<MainModelState, "modelRef" | "answeredBy" | "thinkingLevel">;
+  readonly picked: OwnerModelPick;
+  readonly automaticRef: string;
+  readonly earlier: EarlierCandidates;
   readonly models: readonly ExamCandidateModel[];
   readonly spend: MonthEndSpend | null;
-  readonly firstListed: FirstListed;
 }): ExamCandidates {
-  const { main, spend } = input;
+  const { earlier, spend } = input;
   const byName = new Map<string, ExamCandidateModel>();
   for (const model of input.models) {
     const name = nameAlone(model.model);
     if (model.usable && !byName.has(name)) byName.set(name, model);
   }
+  const main = mainNow(input.main, input.picked, input.automaticRef, input.models);
+  const stillListed =
+    earlier.answering !== null && byName.has(earlier.answering) ? earlier.answering : null;
   return Object.freeze({
     schema: EXAM_CANDIDATES_SCHEMA,
     writtenAt: input.now,
-    answering: main.answeredBy === null ? null : nameAlone(main.answeredBy),
+    answering: main.answering ?? stillListed,
     mainSuite: MAIN_MODEL_SUITE,
     suites: Object.values(MODEL_JOB_NEEDS).map(({ suite }) => suite),
     firstListed: {
       ...Object.fromEntries([...byName.keys()].map((name) => [name, input.now])),
-      ...input.firstListed,
+      ...earlier.firstListed,
     },
     models: [...byName].map(([model, listed]) => {
       const { cost, thinkingLevels } = listed;
@@ -102,14 +131,15 @@ export function examCandidates(input: {
   });
 }
 
-export async function readFirstListed(directory: string): Promise<FirstListed> {
+export async function readEarlierCandidates(directory: string): Promise<EarlierCandidates> {
   const text = await readFile(path.join(directory, EXAM_CANDIDATES_FILE), "utf8").catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return "{}";
       throw error;
     },
   );
-  return (JSON.parse(text) as Partial<ExamCandidates>).firstListed ?? {};
+  const { firstListed = {}, answering = null } = JSON.parse(text) as Partial<ExamCandidates>;
+  return { firstListed, answering };
 }
 
 export async function writeExamCandidates(

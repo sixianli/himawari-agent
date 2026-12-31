@@ -36,7 +36,6 @@ import type { McpReadCeiling } from "./production-mcp-read.js";
 
 export const MCP_SYNC_CONTENT_PREFIX = "memory-content:mcp-sync:";
 export const MCP_SYNC_KIND_NAMES = ["about_owner", "project_note"] as const;
-export type McpSyncKindName = (typeof MCP_SYNC_KIND_NAMES)[number];
 
 export const MCP_SYNC_CATEGORIES: readonly ExternalProposalCategory[] = Object.freeze(
   MEMORY_CATEGORIES.filter((category): category is ExternalProposalCategory => category !== "rule"),

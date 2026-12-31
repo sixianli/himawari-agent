@@ -6,7 +6,7 @@ import SwiftUI
 
 @MainActor
 public enum SecretKeeping {
-    public static func sheet(api: DeviceAPI, confirmKey: DeviceKeySigner, threadId: String? = nil, actions: DeviceActionsModel? = nil) -> KeepsSecret {
+    public static func form(api: DeviceAPI, confirmKey: DeviceKeySigner, threadId: String? = nil, actions: DeviceActionsModel? = nil) -> KeepsSecret {
         { password, kept, close in
             AnyView(HeldPasswordCard(api: api, confirmKey: confirmKey, threadId: threadId, actions: actions, password: password, kept: kept, close: close).roomOnMac())
         }

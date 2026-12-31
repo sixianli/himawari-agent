@@ -73,7 +73,6 @@
     "evidenceRoot": "/var/lib/himawari/__PKT_LABEL__-__PKT_DATE_COMPACT__-evidence",
     "transportRoot": "/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/input",
     "validationSource": "/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/validation/source",
-    "uiVerificationRoot": "/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/validation/ui-verified",
     "newOperations": "/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__"
   },
   "identity": {

@@ -1,6 +1,7 @@
 import { PHONE_NOT_HEARD, type PhoneLead } from "@himawari-agent/prompt-catalog";
 import type {
   PhoneCallPace,
+  PhoneOwnerOnLine,
   PhoneOwnerPort,
   PhoneOwnerQuestion,
   PhoneShopWords,
@@ -27,6 +28,7 @@ export interface PhoneCallTurnsOptions {
   readonly pace: PhoneCallPace;
   readonly owner?: PhoneOwnerPort;
   readonly onSaid?: (saidSoFar: readonly PhoneTurn[]) => void;
+  readonly onOwnerOnLine?: (now: PhoneOwnerOnLine) => void;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -77,7 +79,10 @@ export class PhoneCallTurns {
   #givingUp = false;
   #asking: AbortController | null = null;
   #said: readonly PhoneTurn[] = [];
-  #owed: "reply" | "goodbye" | null = null;
+  #owed: "reply" | "goodbye" | "back_again" | null = null;
+  #notes: string[] = [];
+  #ownerOnLine: PhoneOwnerOnLine = "no";
+  #ownerAnnounced = false;
 
   constructor(options: PhoneCallTurnsOptions) {
     this.#options = options;
@@ -117,7 +122,10 @@ export class PhoneCallTurns {
   shopWords({ words, sure }: PhoneShopWords): void {
     this.#transcribing = Math.max(0, this.#transcribing - 1);
     const heard = words.trim() || (sure ? "" : PHONE_NOT_HEARD.text);
-    if (heard) {
+    if (heard && this.#ownerOnLine === "yes") {
+      this.#options.conversation.overheard(heard);
+      this.#show([...this.#said, { speaker: "shop", words: heard }]);
+    } else if (heard) {
       this.#unanswered.push({ words: heard, sure });
       this.#show([...this.#said, { speaker: "shop", words: heard }]);
       this.#askedStillThere = 0;
@@ -131,8 +139,42 @@ export class PhoneCallTurns {
     this.#end("shop");
   }
 
+  ownerWrote(note: string): void {
+    if (this.#phase === "over" || this.#givingUp) return;
+    this.#notes.push(note);
+    this.#show([...this.#said, { speaker: "owner_note", words: note }]);
+    if (this.#phase === "talking" && this.#line?.spoken.length === 0) this.#drop(this.#line);
+    this.#goOn();
+  }
+
+  ownerTakesOver(): void {
+    if (this.#phase === "over" || this.#givingUp || this.#ownerOnLine !== "no") return;
+    this.#stopAsking();
+    this.#stopTimers();
+    this.#owed = null;
+    this.#ownerAnnounced = false;
+    this.#setOwnerOnLine("coming");
+    const line = this.#line;
+    if (line && line.spoken.length > 0) this.#cutOff(line);
+    else {
+      if (line) this.#drop(line);
+      this.#goOn();
+    }
+  }
+
+  ownerHandsBack(): void {
+    if (this.#phase === "over" || this.#givingUp || this.#ownerOnLine === "no") return;
+    this.#setOwnerOnLine("no");
+    if (this.#ownerAnnounced) this.#owed = "back_again";
+    if (!this.#shopIsTalking) this.#wait(this.#options.pace.waitAfterOverlapMs);
+  }
+
   giveUp(): void {
     if (this.#phase === "over" || this.#givingUp) return;
+    if (this.#ownerOnLine === "yes") {
+      this.#end("himawari");
+      return;
+    }
     this.#givingUp = true;
     this.#stopAsking();
     this.#stopTimers();
@@ -163,14 +205,42 @@ export class PhoneCallTurns {
     }, milliseconds);
   }
 
+  #setOwnerOnLine(now: PhoneOwnerOnLine): void {
+    this.#ownerOnLine = now;
+    this.#options.onOwnerOnLine?.(now);
+  }
+
+  #letOwnerIn(): void {
+    if (this.#line) return;
+    if (this.#ownerAnnounced) {
+      for (const { words } of this.#unanswered.splice(0))
+        this.#options.conversation.overheard(words);
+      this.#setOwnerOnLine("yes");
+      return;
+    }
+    this.#ownerAnnounced = true;
+    this.#phase = "talking";
+    const line = this.#newLine(this.#unanswered);
+    line.ready = () => ({
+      say: this.#options.conversation.ownerComes(joined(line.answers)),
+      end: false,
+    });
+    this.#speak(line);
+  }
+
   #goOn(): void {
+    if (this.#ownerOnLine === "yes") return;
+    if (this.#phase !== "over" && !this.#givingUp && this.#ownerOnLine === "coming") {
+      this.#letOwnerIn();
+      return;
+    }
     if (this.#phase === "over" || this.#shopIsTalking || this.#transcribing > 0) return;
     if (this.#givingUp) {
       if (!this.#line) this.#sayGoodbye();
       return;
     }
     if (this.#asking) return;
-    const owesReply = this.#unanswered.length > 0 || this.#owed !== null;
+    const owesReply = this.#unanswered.length > 0 || this.#owed !== null || this.#notes.length > 0;
     if (!this.#line && this.#phase === "talking" && owesReply) this.#think();
     if (!this.#waited || this.#line?.cut) return;
     if (this.#line) this.#speak(this.#line);
@@ -228,6 +298,11 @@ export class PhoneCallTurns {
 
   #think(): void {
     const { conversation, onFailure } = this.#options;
+    if (this.#owed === "back_again") {
+      this.#newLine([]).ready = () => ({ say: conversation.backAgain(), end: false });
+      return;
+    }
+    for (const note of this.#notes.splice(0)) conversation.ownerWrote(note);
     const line = this.#newLine(this.#unanswered);
     const words = joined(line.answers);
     if (this.#owed === "goodbye") {

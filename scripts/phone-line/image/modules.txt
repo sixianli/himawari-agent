@@ -10,6 +10,7 @@ codec_a_mu
 codec_alaw
 codec_resample
 codec_ulaw
+func_talkdetect
 pbx_config
 res_ari
 res_ari_applications

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
@@ -26,6 +26,10 @@ const internalRoots = [
   "packages/sensitive-capture",
   "packages/runtime-sandbox",
 ];
+
+const NEVER_LOADED_WHILE_RUNNING = /\.(?:d\.[cm]?ts|map)$/u;
+
+export const isLoadedWhileRunning = (relative) => !NEVER_LOADED_WHILE_RUNNING.test(relative);
 
 const NATIVE_BINARY_ROOTS = Object.freeze({ "onnxruntime-node": ["bin", "napi-v6"] });
 
@@ -209,13 +213,14 @@ export async function packageNodeRuntime({
       copied.set(relativeLocation, { name: item.name, version: located.manifest.version });
       const destination = path.join(runtimeNodeModules, relativeLocation);
       await mkdir(path.dirname(destination), { recursive: true });
-      await cp(located.root, destination, {
+      cpSync(located.root, destination, {
         recursive: true,
         dereference: true,
         filter(source) {
           const relative = path.relative(located.root, source);
           if (relative.split(path.sep).includes("node_modules")) return false;
           if (!keepsNativeBinary(item.name, relative)) return false;
+          if (!isLoadedWhileRunning(relative)) return false;
           if (lstatSync(source).isSymbolicLink()) {
             const resolved = realpathSync(source);
             const modulesRoot = realpathSync(path.join(repositoryRoot, "node_modules"));

@@ -17,6 +17,7 @@ export interface ConversationTurn {
 }
 
 export interface ConversationTurnDocument extends ConversationTurn {
+  readonly messageCount: number;
   readonly terms: readonly string[];
   readonly embedding: MemoryIndexEmbedding | null;
 }
@@ -35,6 +36,7 @@ export interface ConversationTurnWatermark {
   readonly threadId: ThreadId;
   readonly indexedFrom: number;
   readonly indexedThrough: number;
+  readonly rebuildThrough: number | null;
   readonly lastSequence: number;
 }
 

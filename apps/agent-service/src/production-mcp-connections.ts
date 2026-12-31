@@ -7,6 +7,7 @@ import type {
   McpUsageCounter,
   OwnerTimeZoneReader,
 } from "@himawari-agent/application";
+import { dateTimeFormat } from "@himawari-agent/application";
 
 export const MCP_CONNECTION_SUBJECT_PREFIX = "mcp-connection:";
 
@@ -39,7 +40,7 @@ export async function mcpAgentNames(
 }
 
 export function mcpUsageDay(instant: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

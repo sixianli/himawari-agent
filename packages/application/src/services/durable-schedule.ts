@@ -1,3 +1,4 @@
+import { dateTimeFormat } from "../date-time-format.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/index.js";
 
 export type DurableSchedule =
@@ -76,7 +77,7 @@ function dailyCandidates(
 ): readonly { readonly at: number; readonly localDate: string }[] {
   let formatter: Intl.DateTimeFormat;
   try {
-    formatter = new Intl.DateTimeFormat("en-CA", {
+    formatter = dateTimeFormat("en-CA", {
       timeZone: schedule.timeZone,
       year: "numeric",
       month: "2-digit",
@@ -204,7 +205,7 @@ export function evaluateDurableSchedule(
         ? null
         : (dailyCandidates(schedule, last, last, null).at(0)?.localDate ??
           (() => {
-            const formatter = new Intl.DateTimeFormat("en-CA", {
+            const formatter = dateTimeFormat("en-CA", {
               timeZone: schedule.timeZone,
               year: "numeric",
               month: "2-digit",

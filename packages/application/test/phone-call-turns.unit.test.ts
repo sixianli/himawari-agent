@@ -1,6 +1,8 @@
 import {
   PHONE_ASK_OWNER_FIRST,
+  PHONE_BACK_AGAIN,
   PHONE_ONE_MOMENT,
+  PHONE_OWNER_COMES,
   PHONE_SAY_AGAIN,
   PHONE_STILL_THERE,
 } from "@himawari-agent/prompt-catalog";
@@ -12,6 +14,7 @@ import {
   type PhoneCallOver,
   PhoneCallTurns,
   type PhoneCommitment,
+  type PhoneOwnerOnLine,
   type PhoneOwnerPort,
   type PhoneOwnerQuestion,
   type PhoneSpoken,
@@ -120,6 +123,7 @@ function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerP
     [];
   const failures: unknown[] = [];
   const shown: (readonly PhoneTurn[])[] = [];
+  const onLine: PhoneOwnerOnLine[] = [];
   const voice = new TimedVoice();
   const conversation = new PhoneCallConversation({
     card,
@@ -148,6 +152,7 @@ function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerP
     onFailure: (error) => failures.push(error),
     ...(owner ? { owner } : {}),
     onSaid: (said) => shown.push(said),
+    onOwnerOnLine: (now) => onLine.push(now),
   });
   let ended: PhoneCallOver | null = null;
   void turns.over.then((over) => {
@@ -173,6 +178,7 @@ function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerP
     voice,
     asked,
     failures,
+    onLine,
     shop,
     pass,
     ended: () => ended,
@@ -522,5 +528,87 @@ describe("[ADR-0402] asking the owner in the middle of the call", () => {
     await call.pass(5_000);
     expect(call.lines().at(-1)).toBe(PHONE_ASK_OWNER_FIRST.text);
     expect(call.ended()?.endedBy).toBe("himawari");
+  });
+});
+
+describe("[ADR-0402] the owner stepping into the call", () => {
+  it("says what the owner typed while the shop waits, and shows the note to the owner only", async () => {
+    const asks: Written = { say: "駐車場はございますでしょうか。" };
+    const call = await opened([asks]);
+    call.turns.ownerWrote("问有没有停车场");
+    await call.pass(6_000);
+    expect(call.asked[0]?.messages.at(-1)?.content).toContain("「问有没有停车场」");
+    expect(call.lines().slice(1)).toEqual([asks.say]);
+    expect(call.shown().slice(2)).toEqual(["owner_note: 问有没有停车场", `himawari: ${asks.say}`]);
+    call.turns.lineEnded();
+    await call.pass(3_000);
+    expect(call.ended()?.result.conversation).toContainEqual({
+      speaker: "owner_note",
+      words: "问有没有停车场",
+    });
+  });
+
+  it("thinks again when the note arrives before it has said anything", async () => {
+    const both: Written = { say: "19時は難しいですか。駐車場はございますか。" };
+    const call = await opened([{ say: "まだ言わない。" }, both]);
+    await call.shop("19時は、少し難しいかもしれません。");
+    await call.pass(100);
+    call.turns.ownerWrote("顺便问停车场");
+    await call.pass(8_000);
+    expect(call.asked[0]?.signal.aborted).toBe(true);
+    expect(call.asked[1]?.messages.map(({ content }) => content).join()).toContain("顺便问停车场");
+    expect(call.asked[1]?.messages.at(-1)?.content).toContain("難しいかもしれません");
+    expect(call.lines().slice(1)).toEqual([both.say]);
+  });
+
+  it("tells the shop who comes, keeps quiet while the owner talks, and carries on when handed back", async () => {
+    const goesOn: Written = { say: "かしこまりました。では、よろしくお願いいたします。" };
+    const call = await opened([goesOn]);
+    call.turns.ownerTakesOver();
+    expect(call.onLine).toEqual(["coming"]);
+    await call.pass(4_000);
+    expect(call.lines().slice(1)).toEqual([PHONE_OWNER_COMES.text]);
+    expect(call.onLine).toEqual(["coming", "yes"]);
+    await call.shop("お電話代わりましたか。");
+    await call.pass(60_000);
+    expect(call.lines()).toHaveLength(2);
+    expect(call.shown().at(-1)).toBe("shop: お電話代わりましたか。");
+    call.turns.ownerHandsBack();
+    await call.pass(6_000);
+    expect(call.lines().slice(2)).toEqual([PHONE_BACK_AGAIN.text]);
+    await call.shop("はい、では19時で。");
+    await call.pass(8_000);
+    expect(call.asked[0]?.messages.map(({ content }) => content).join()).toContain(
+      "お電話代わりましたか。",
+    );
+    expect(call.lines().slice(3)).toEqual([goesOn.say]);
+    call.turns.lineEnded();
+    await call.pass(3_000);
+    expect(call.ended()?.result.outcome).toBe("nothing_agreed");
+    expect(call.failures).toEqual([]);
+  });
+
+  it("stops its own line at once when the owner takes over, and leaves the outcome open when the shop hangs up on the owner", async () => {
+    const call = await opened([{ say: "19時から2名でお願いできますでしょうか。" }]);
+    await call.shop("ご希望をどうぞ。");
+    await call.pass(1_200);
+    call.turns.ownerTakesOver();
+    await call.pass(4_000);
+    expect(call.lines().at(-1)).toBe(PHONE_OWNER_COMES.text);
+    expect(call.lines().at(-2)).not.toBe("19時から2名でお願いできますでしょうか。");
+    call.turns.lineEnded();
+    await call.pass(3_000);
+    expect(call.ended()).toMatchObject({ endedBy: "shop", result: { outcome: "owner_took_over" } });
+  });
+
+  it("hangs up without another word when the owner ends the call while talking", async () => {
+    const call = await opened([]);
+    call.turns.ownerTakesOver();
+    await call.pass(4_000);
+    call.turns.giveUp();
+    await call.pass(100);
+    expect(call.voice.hungUpAt).not.toBeNull();
+    expect(call.lines().at(-1)).toBe(PHONE_OWNER_COMES.text);
+    expect(call.ended()?.result.outcome).toBe("owner_took_over");
   });
 });

@@ -8,6 +8,13 @@ export interface ServiceSpeed {
   readonly seconds: number;
   readonly database: readonly string[];
   readonly requests: readonly string[];
+  readonly mainThread?: string;
+}
+
+export interface MainThreadDelay {
+  readonly max: number;
+  percentile(share: number): number;
+  reset(): void;
 }
 
 const tenths = (value: number) => Math.round(value * 10) / 10;
@@ -18,6 +25,7 @@ function within(sorted: readonly number[], share: number): number {
 
 export class ServiceSpeedBook {
   readonly #now: () => number;
+  readonly #mainThread: MainThreadDelay | undefined;
   #since: number;
   #database = new Map<
     string,
@@ -25,8 +33,9 @@ export class ServiceSpeedBook {
   >();
   #requests = new Map<string, number[]>();
 
-  constructor(now: () => number = () => performance.now()) {
+  constructor(now: () => number = () => performance.now(), mainThread?: MainThreadDelay) {
     this.#now = now;
+    this.#mainThread = mainThread;
     this.#since = now();
   }
 
@@ -69,7 +78,13 @@ export class ServiceSpeedBook {
         const sorted = kept.sort((left, right) => left - right);
         return `${name} count=${sorted.length} p50Ms=${within(sorted, 0.5)} p95Ms=${within(sorted, 0.95)} longestMs=${sorted.at(-1) ?? 0}`;
       }),
+      ...(this.#mainThread
+        ? {
+            mainThread: `p99Ms=${tenths(this.#mainThread.percentile(99) / 1e6)} longestMs=${tenths(this.#mainThread.max / 1e6)}`,
+          }
+        : {}),
     };
+    this.#mainThread?.reset();
     this.#since = endedAt;
     this.#database = new Map();
     this.#requests = new Map();

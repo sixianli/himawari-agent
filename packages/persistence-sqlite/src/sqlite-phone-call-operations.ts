@@ -3,8 +3,10 @@ import type {
   PhoneCallProgress,
   PhoneCallRecord,
   PhoneCallStorePort,
+  PhoneCardRecord,
   PhoneSettings,
   PhoneShopRefusingAi,
+  PhoneYen,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -37,6 +39,7 @@ const callColumns = `id, thread_id AS threadId, direction, content_ref AS conten
   call_at AS callAt, calling_since AS callingSince, ended_at AS endedAt, tries,
   tries_allowed AS triesAllowed, yen_hundredths AS yenHundredths,
   held_yen_hundredths AS heldYenHundredths, created_at AS createdAt`;
+const cardColumns = "id, content_ref AS contentRef, revision";
 const refusalColumns = "number, shop, refused_at AS refusedAt";
 
 function progress({ callAt, callingSince, endedAt }: CallRow): PhoneCallProgress {
@@ -81,6 +84,8 @@ export class SqlitePhoneCallOperations {
         return this.add(payload as Input<"add">);
       case "phoneCalls.read":
         return this.read(payload as Input<"read">);
+      case "phoneCalls.lastPlacedTo":
+        return this.lastPlacedTo(payload as Input<"lastPlacedTo">);
       case "phoneCalls.list":
         return this.list(payload as Input<"list">);
       case "phoneCalls.listDue":
@@ -101,6 +106,16 @@ export class SqlitePhoneCallOperations {
         return this.markTold(payload as Input<"markTold">);
       case "phoneCalls.yenHundredthsBetween":
         return this.yenHundredthsBetween(payload as Input<"yenHundredthsBetween">);
+      case "phoneCalls.keepCard":
+        return this.keepCard(payload as Input<"keepCard">);
+      case "phoneCalls.card":
+        return this.card(payload as Input<"card">);
+      case "phoneCalls.changeCard":
+        return this.changeCard(payload as Input<"changeCard">);
+      case "phoneCalls.dropCard":
+        return this.dropCard(payload as Input<"dropCard">);
+      case "phoneCalls.listCardsAskedUntil":
+        return this.listCardsAskedUntil(payload as Input<"listCardsAskedUntil">);
       case "phoneCalls.shopRefusedAi":
         return this.shopRefusedAi(payload as Input<"shopRefusedAi">);
       case "phoneCalls.forgetRefusal":
@@ -159,9 +174,9 @@ export class SqlitePhoneCallOperations {
     const calling = input.progress.kind === "calling" ? this.time(input.progress.since) : null;
     this.database
       .prepare(
-        `INSERT INTO phone_calls (id, owner_id, agent_id, thread_id, direction, content_ref, tries,
+        `INSERT INTO phone_calls (id, owner_id, agent_id, thread_id, direction, number, content_ref, tries,
            tries_allowed, yen_hundredths, held_yen_hundredths, call_at, calling_since, ended_at, told_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, NULL, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, NULL, ?)`,
       )
       .run(
         this.text(input.id, 128, "id"),
@@ -169,6 +184,7 @@ export class SqlitePhoneCallOperations {
         input.agentId,
         input.threadId,
         input.direction,
+        input.number === null ? null : this.text(input.number, 32, "number"),
         this.text(input.contentRef, 256, "content"),
         calling === null ? 0 : 1,
         this.whole(input.triesAllowed, 1, 100, "tries"),
@@ -187,6 +203,17 @@ export class SqlitePhoneCallOperations {
       )
       .get(input.ownerId, input.agentId, this.text(input.id, 128, "id")) as CallRow | undefined;
     return row && record(row);
+  }
+
+  private lastPlacedTo(input: Input<"lastPlacedTo">): PhoneCallRecord | undefined {
+    return this.rows(
+      `SELECT ${callColumns} FROM phone_calls
+       WHERE owner_id = ? AND agent_id = ? AND direction = 'placed' AND number = ?
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
+      input.ownerId,
+      input.agentId,
+      this.text(input.number, 32, "number"),
+    )[0];
   }
 
   private list(input: Input<"list">): readonly PhoneCallRecord[] {
@@ -301,18 +328,88 @@ export class SqlitePhoneCallOperations {
       .run(this.time(input.now), input.ownerId, input.agentId, this.text(input.id, 128, "id"));
   }
 
-  private yenHundredthsBetween(input: Input<"yenHundredthsBetween">): number {
+  private yenHundredthsBetween(input: Input<"yenHundredthsBetween">): PhoneYen {
     const row = this.database
       .prepare(
-        `SELECT coalesce(sum(yen_hundredths + held_yen_hundredths), 0) AS total FROM phone_calls
+        `SELECT coalesce(sum(yen_hundredths), 0) AS spentHundredths,
+           coalesce(sum(held_yen_hundredths), 0) AS heldHundredths FROM phone_calls
          WHERE owner_id = ? AND agent_id = ?
            AND coalesce(ended_at, calling_since, call_at) >= ?
            AND coalesce(ended_at, calling_since, call_at) < ?`,
       )
-      .get(input.ownerId, input.agentId, this.time(input.from), this.time(input.to)) as {
-      readonly total: number;
-    };
-    return row.total;
+      .get(input.ownerId, input.agentId, this.time(input.from), this.time(input.to)) as PhoneYen;
+    return Object.freeze({ ...row });
+  }
+
+  private keepCard(input: Input<"keepCard">): PhoneCardRecord {
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO phone_call_cards (id, owner_id, agent_id, content_ref, revision, asked_until)
+         VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT (id) DO NOTHING`,
+      )
+      .run(
+        this.text(input.id, 128, "id"),
+        input.ownerId,
+        input.agentId,
+        this.text(input.contentRef, 256, "content"),
+        this.time(input.askedUntil),
+      );
+    return this.card(input) ?? this.invalid("Phone call card was not stored");
+  }
+
+  private card(input: Input<"card">): PhoneCardRecord | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT ${cardColumns} FROM phone_call_cards WHERE owner_id = ? AND agent_id = ? AND id = ?`,
+      )
+      .get(input.ownerId, input.agentId, this.text(input.id, 128, "id")) as
+      | PhoneCardRecord
+      | undefined;
+    return row && Object.freeze({ ...row });
+  }
+
+  private changeCard(input: Input<"changeCard">): PhoneCardRecord | undefined {
+    const { changes } = this.database
+      .prepare(
+        `UPDATE phone_call_cards SET content_ref = ?, revision = revision + 1
+         WHERE owner_id = ? AND agent_id = ? AND id = ? AND revision = ?`,
+      )
+      .run(
+        this.text(input.contentRef, 256, "content"),
+        input.ownerId,
+        input.agentId,
+        this.text(input.id, 128, "id"),
+        this.whole(input.revision, 1, Number.MAX_SAFE_INTEGER, "revision"),
+      );
+    return changes === 1 ? this.card(input) : undefined;
+  }
+
+  private dropCard(input: Input<"dropCard">): PhoneCardRecord | undefined {
+    const row = this.database
+      .prepare(
+        `DELETE FROM phone_call_cards WHERE owner_id = ? AND agent_id = ? AND id = ?
+         RETURNING ${cardColumns}`,
+      )
+      .get(input.ownerId, input.agentId, this.text(input.id, 128, "id")) as
+      | PhoneCardRecord
+      | undefined;
+    return row && Object.freeze({ ...row });
+  }
+
+  private listCardsAskedUntil(input: Input<"listCardsAskedUntil">): readonly PhoneCardRecord[] {
+    const rows = this.database
+      .prepare(
+        `SELECT ${cardColumns} FROM phone_call_cards
+         WHERE owner_id = ? AND agent_id = ? AND asked_until < ? ORDER BY asked_until, id LIMIT ?`,
+      )
+      .all(
+        input.ownerId,
+        input.agentId,
+        this.time(input.before),
+        this.whole(input.limit, 1, MAX_LISTED, "limit"),
+      ) as PhoneCardRecord[];
+    return Object.freeze(rows.map((row) => Object.freeze({ ...row })));
   }
 
   private shopRefusedAi(input: Input<"shopRefusedAi">): void {

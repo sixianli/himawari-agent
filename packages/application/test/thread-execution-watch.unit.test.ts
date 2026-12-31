@@ -1,6 +1,9 @@
 import { createRunId } from "@himawari-agent/domain";
+import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it, vi } from "vitest";
+import { ApplicationPortError, PORT_ERROR_CODES } from "../src/ports/common.js";
 import type { TraceEvent } from "../src/ports/observability.js";
+import type { ThreadRunSelection } from "../src/ports/threads.js";
 import { ExecutionLiveFeed } from "../src/services/execution-live-feed.js";
 import { ProductThreadGatewayAdapter } from "../src/services/product-thread-gateway-adapter.js";
 import type { ThreadExecutionObservation } from "../src/services/thread-execution-projection.js";
@@ -8,6 +11,7 @@ import {
   executionToolItemId,
   ThreadExecutionProjection,
 } from "../src/services/thread-execution-projection.js";
+import { ManualStoredChanges } from "./manual-stored-changes.js";
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 9, 25, 0, 0, seconds)).toISOString();
 const scope = { ownerId: "owner-watch", agentId: "agent-watch" };
@@ -17,6 +21,8 @@ const readRoundFacts = async ({ runIds }: { readonly runIds: readonly string[] }
     runId,
     messageId: `message:${runId}`,
     forMessageId: `message:${runId}`,
+    foldedInto: null,
+    answer: null,
     receivedAt: at(0),
     startedAt: at(0),
     claimedAt: at(0),
@@ -121,15 +127,23 @@ describe("product thread execution watch", () => {
     liveRevision: null,
     ...overrides,
   });
+  interface ListedRun {
+    readonly runId: string;
+    readonly revision: number;
+    readonly status: string;
+    readonly createdAt?: string;
+    readonly updatedAt?: string;
+  }
   function watcher(input: {
-    readonly runs: () => Array<{ runId: string; revision: number; status: string }>;
+    readonly runs: () => readonly ListedRun[];
     readonly observe: (runId: string, call: number) => ThreadExecutionObservation;
     readonly clock: () => string;
-    readonly ticks: number;
+    readonly looks?: number;
     readonly threadStatus?: string;
   }) {
     const controller = new AbortController();
-    let ticks = 0;
+    const changes = new ManualStoredChanges();
+    const chosen: ThreadRunSelection[] = [];
     let calls = 0;
     const observeRun = vi.fn(async ({ runId }: { runId: string }) => input.observe(runId, calls++));
     const read = vi.fn(
@@ -191,42 +205,65 @@ describe("product thread execution watch", () => {
       repository: {
         read: async () => ({ id: "thread-watch", status: input.threadStatus ?? "active" }),
         readRoundFacts,
-        listRuns: async () =>
-          input.runs().map((run) => ({
-            ...run,
-            runId: createRunId(run.runId),
+        listRuns: async (
+          _owner: string,
+          _agent: string,
+          _thread: string,
+          only: ThreadRunSelection,
+        ) => {
+          chosen.push(only);
+          return input.runs().map((run) => ({
             createdAt: at(0),
             updatedAt: at(0),
-          })),
+            ...run,
+            runId: createRunId(run.runId),
+          }));
+        },
       },
       execution: { read, observeRun },
       clock: { now: input.clock },
-      waitForEvents: async () => {
-        if (++ticks >= input.ticks) controller.abort();
-      },
+      changes,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
-    return { adapter, controller, observeRun, read };
+    return { adapter, controller, changes, chosen, looks: input.looks ?? 1, observeRun, read };
   }
-  async function collect(target: ReturnType<typeof watcher>) {
-    const events = [];
-    for await (const event of target.adapter.watchExecution({
-      authentication,
-      subscription: subscription as never,
-      signal: target.controller.signal,
-    }))
-      if (event.type === "thread.execution_changed") events.push(event.payload);
-    return events;
+  async function watch(
+    target: ReturnType<typeof watcher>,
+    meanwhile: () => Promise<void> = async () => {
+      for (let look = 1; look < target.looks; look += 1) {
+        target.changes.note();
+        await vi.advanceTimersByTimeAsync(100);
+      }
+    },
+  ) {
+    vi.useFakeTimers();
+    const events: ThreadExecutionStreamEvent[] = [];
+    const watching = (async () => {
+      for await (const event of target.adapter.watchExecution({
+        authentication,
+        subscription: subscription as never,
+        signal: target.controller.signal,
+      }))
+        events.push(event);
+    })();
+    watching.catch(() => undefined);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await meanwhile();
+      target.controller.abort();
+      await watching;
+      return events;
+    } finally {
+      vi.useRealTimers();
+    }
   }
-  async function pushed(target: ReturnType<typeof watcher>) {
-    const events = [];
-    for await (const event of target.adapter.watchExecution({
-      authentication,
-      subscription: subscription as never,
-      signal: target.controller.signal,
-    }))
-      if (event.type === "thread.execution_records") events.push(event.payload);
-    return events;
-  }
+  const collect = async (target: ReturnType<typeof watcher>) =>
+    (await watch(target)).flatMap((event) =>
+      event.type === "thread.execution_changed" ? [event.payload] : [],
+    );
+  const pushed = async (target: ReturnType<typeof watcher>) =>
+    (await watch(target)).flatMap((event) =>
+      event.type === "thread.execution_records" ? [event.payload] : [],
+    );
 
   it("pushes the new steps of a Run in progress and never scans the Trace of a finished one", async () => {
     let now = 0;
@@ -237,10 +274,10 @@ describe("product thread execution watch", () => {
       ],
       observe: (runId, call) =>
         runId === "run-active"
-          ? observation({ traceSequence: call < 4 ? 1 : 2 })
+          ? observation({ traceSequence: call < 2 ? 1 : 2 })
           : observation({ traceSequence: 0 }),
       clock: () => at(now++),
-      ticks: 4,
+      looks: 4,
     });
     const events = await pushed(target);
     expect(
@@ -260,7 +297,37 @@ describe("product thread execution watch", () => {
       target.observeRun.mock.calls
         .filter(([input]) => input.runId === "run-settled")
         .map(([input]) => (input as { readTrace?: boolean }).readTrace),
-    ).toEqual([false]);
+    ).toEqual([]);
+  });
+
+  it("[ADR-0428-D8] goes on telling about the other Runs when one is taken out of the chat while being read", async () => {
+    let now = 0;
+    const target = watcher({
+      runs: () => [
+        { runId: "run-passed-over", revision: 2, status: "running" },
+        { runId: "run-active", revision: 2, status: "running" },
+      ],
+      observe: (_runId, call) => observation({ traceSequence: call + 1 }),
+      clock: () => at(now++),
+    });
+    const read = target.read.getMockImplementation();
+    target.read.mockImplementation(async (input) => {
+      if (input.runId === "run-passed-over")
+        throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
+      if (!read) throw new Error("READ_MISSING");
+      return read(input);
+    });
+    expect((await pushed(target)).map(({ runId }) => runId)).toEqual(["run-active"]);
+  });
+
+  it("REVERSE: a Run that cannot be read for another reason still stops the watch", async () => {
+    const target = watcher({
+      runs: () => [{ runId: "run-active", revision: 2, status: "running" }],
+      observe: () => observation(),
+      clock: () => at(0),
+    });
+    target.read.mockRejectedValue(new Error("DISK_GONE"));
+    await expect(pushed(target)).rejects.toThrow("DISK_GONE");
   });
 
   it("does not ask the phone to reread the conversation while a Run only adds steps", async () => {
@@ -269,7 +336,7 @@ describe("product thread execution watch", () => {
       runs: () => [{ runId: "run-active", revision: 2, status: "running" }],
       observe: (_runId, call) => observation({ traceSequence: call + 1 }),
       clock: () => at(now++),
-      ticks: 4,
+      looks: 4,
     });
     expect(await collect(target)).toEqual([]);
   });
@@ -287,14 +354,14 @@ describe("product thread execution watch", () => {
       },
       observe: (_runId, call) => observation({ traceSequence: call + 1 }),
       clock: () => at(now++),
-      ticks: 4,
+      looks: 4,
     });
     expect(await collect(target)).toEqual([
       expect.objectContaining({ threadId: "thread-watch", runId: "run-active", runRevision: 3 }),
     ]);
     expect(
       target.observeRun.mock.calls.filter(([input]) => input.runId === "run-settled"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 
   it("pushes a Run again when only its in-memory writing progress moved", async () => {
@@ -303,7 +370,7 @@ describe("product thread execution watch", () => {
       runs: () => [{ runId: "run-writing", revision: 2, status: "running" }],
       observe: (_runId, call) => observation({ liveRevision: call < 2 ? 7 : 8 }),
       clock: () => at(now++),
-      ticks: 4,
+      looks: 4,
     });
     const events = await pushed(target);
     expect(
@@ -318,26 +385,134 @@ describe("product thread execution watch", () => {
     ]);
   });
 
+  it("reads nothing while nothing is stored, looks once for a burst, and stops listening when the watcher leaves", async () => {
+    const target = watcher({
+      runs: () => [{ runId: "run-active", revision: 2, status: "running" }],
+      observe: () => observation(),
+      clock: () => at(0),
+    });
+    const looked: number[] = [];
+    await watch(target, async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+      looked.push(target.chosen.length);
+      for (let write = 0; write < 50; write += 1) target.changes.note();
+      await vi.advanceTimersByTimeAsync(1_000);
+      looked.push(target.chosen.length);
+      await vi.advanceTimersByTimeAsync(30_000);
+      looked.push(target.chosen.length);
+    });
+    expect(looked).toEqual([1, 2, 3]);
+    expect(target.changes.listenerCount).toBe(0);
+  });
+
+  it("asks only for the Runs that can have moved since the last look", async () => {
+    let now = 100;
+    const target = watcher({
+      runs: () => [
+        { runId: "run-active", revision: 2, status: "running" },
+        { runId: "run-settled", revision: 4, status: "completed" },
+      ],
+      observe: () => observation(),
+      clock: () => at(now),
+    });
+    await watch(target, async () => {
+      now = 200;
+      target.changes.note();
+      await vi.advanceTimersByTimeAsync(100);
+      now = 300;
+      target.changes.note();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(target.chosen).toEqual([
+      { unfinished: true, takenBack: true, changedSince: at(40), runIds: [] },
+      { unfinished: true, takenBack: true, changedSince: at(40), runIds: ["run-active"] },
+      { unfinished: true, takenBack: true, changedSince: at(140), runIds: ["run-active"] },
+    ]);
+  });
+
+  it("announces a Run that had ended before anyone watched when it changes later", async () => {
+    let runs: ListedRun[] = [];
+    const target = watcher({
+      runs: () => runs,
+      observe: () => observation({ traceSequence: 1 }),
+      clock: () => at(100),
+    });
+    const events = await watch(target, async () => {
+      runs = [{ runId: "run-old", revision: 5, status: "completed", createdAt: at(1) }];
+      target.changes.note();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(events.map(({ type }) => type)).toEqual([
+      "thread.execution_records",
+      "thread.execution_changed",
+    ]);
+  });
+
+  it("stays quiet about a Run that began and ended between two looks", async () => {
+    let runs: ListedRun[] = [];
+    const target = watcher({
+      runs: () => runs,
+      observe: () => observation({ traceSequence: 1 }),
+      clock: () => at(100),
+    });
+    const events = await watch(target, async () => {
+      runs = [{ runId: "run-quick", revision: 5, status: "completed", createdAt: at(101) }];
+      target.changes.note();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(events).toEqual([]);
+  });
+
+  it("looks again five seconds after a Run ended, for steps written behind it", async () => {
+    let status = "running";
+    let traceSequence = 1;
+    let now = 0;
+    const target = watcher({
+      runs: () => [{ runId: "run-ending", revision: status === "running" ? 1 : 2, status }],
+      observe: () => observation({ traceSequence }),
+      clock: () => at(now),
+    });
+    const events = await watch(target, async () => {
+      status = "completed";
+      target.changes.note();
+      await vi.advanceTimersByTimeAsync(100);
+      traceSequence = 2;
+      target.changes.note();
+      now = 5;
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(
+      events.flatMap((event) =>
+        event.type === "thread.execution_records"
+          ? [[event.payload.runStatus, event.payload.traceSequence]]
+          : [],
+      ),
+    ).toEqual([
+      ["running", 1],
+      ["completed", 1],
+      ["completed", 2],
+    ]);
+  });
+
   it("observes again when the Run revision changes and ends for an unreadable Thread", async () => {
     let listed = 0;
     const target = watcher({
       runs: () => [{ runId: "run-revised", revision: ++listed > 1 ? 2 : 1, status: "completed" }],
-      observe: (_runId, call) => observation({ traceSequence: call === 0 ? 0 : 1 }),
+      observe: () => observation({ traceSequence: 1 }),
       clock: () => at(0),
-      ticks: 3,
+      looks: 3,
     });
     expect(
       (await pushed(target)).map((item) => [item.runRevision, item.afterSequence, item.runStatus]),
     ).toEqual([[2, 0, "completed"]]);
-    expect(target.observeRun).toHaveBeenCalledTimes(2);
     expect(
       target.observeRun.mock.calls.map(([input]) => (input as { readTrace?: boolean }).readTrace),
-    ).toEqual([false, true]);
+    ).toEqual([true]);
     const trashed = watcher({
       runs: () => [],
       observe: () => observation(),
       clock: () => at(0),
-      ticks: 2,
+      looks: 2,
       threadStatus: "trashed",
     });
     await expect(collect(trashed)).rejects.toThrow("THREAD_EXECUTION_NOT_FOUND");
@@ -367,7 +542,7 @@ describe("product thread execution watch", () => {
         observeRun,
       },
       clock: { now: () => at(0) },
-      executionPollMilliseconds: 60_000,
+      changes: new ManualStoredChanges(),
       live,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
     live.assistantText({ threadId: "thread-watch", runId: "run-live", timestamp: 1, text: "向日" });
@@ -453,6 +628,7 @@ describe("product thread execution watch", () => {
         observeRun: async () => observation(),
       },
       clock: { now: () => at(0) },
+      changes: new ManualStoredChanges(),
       live,
       saidWords,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
@@ -517,6 +693,7 @@ describe("product thread execution watch", () => {
         observeRun: async () => observation(),
       },
       clock: { now: () => at(0) },
+      changes: new ManualStoredChanges(),
       live,
       saidWords,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
@@ -568,7 +745,7 @@ describe("product thread execution watch", () => {
         observeRun: vi.fn(async () => observation()),
       },
       clock: { now: () => at(30) },
-      executionPollMilliseconds: 60_000,
+      changes: new ManualStoredChanges(),
       live,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
     const stamps: unknown[] = [];
@@ -617,7 +794,7 @@ describe("product thread execution watch", () => {
       },
       execution: { read: vi.fn(), observeRun: vi.fn(async () => observation()) },
       clock: { now: () => at(0) },
-      executionPollMilliseconds: 60_000,
+      changes: new ManualStoredChanges(),
       live,
     } as unknown as ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]);
     const write = (content: string) =>

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   allowedInternalDependencies,
   egressProxyDependencyOwner,
+  installedDependency,
   isComputerImportAllowed,
   isExactExternalVersion,
   isNodeImportAllowed,
@@ -69,7 +70,8 @@ function dependenciesOf(manifest) {
 function checkExactExternalDependencies(manifest, manifestLabel, workspaceNames) {
   const errors = [];
 
-  for (const [dependency, version] of Object.entries(dependenciesOf(manifest))) {
+  for (const [declared, range] of Object.entries(dependenciesOf(manifest))) {
+    const { name: dependency, version } = installedDependency(declared, range);
     if (dependency === egressProxyPackage && manifest.name !== egressProxyDependencyOwner) {
       errors.push(
         `${manifestLabel}: ${dependency} is only allowed in ${egressProxyDependencyOwner}`,

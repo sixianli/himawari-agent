@@ -20,7 +20,7 @@
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["run-ending.question", "run-ending.proof-question"],
+  "prompts": ["run-ending.question", "run-ending.proof-question", "run-ending.claim-question"],
   "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/run-ending-live.eval.ts",

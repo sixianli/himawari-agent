@@ -15,6 +15,7 @@ import {
   CONVERSATION_RECALL_TURN,
   CONVERSATION_RECALL_UNFINISHED,
   type PromptEntry,
+  RECALL_ARRIVED,
   RECALLED_CONVERSATIONS_CLEARED,
   RECALLED_LINES_ALREADY_ATTACHED,
   renderPrompt,
@@ -28,6 +29,8 @@ const CONTEXT_OPEN = "<himawari-context>\n";
 const CONTEXT_CLOSE = "\n</himawari-context>\n";
 type TemplatePrompt = Pick<PromptEntry, "id" | "segments">;
 
+export const RECALL_ARRIVED_MESSAGE_TYPE = "himawari.recall.arrived";
+
 const RECALLED_KIND: ContextBlock["kind"] = "conversation-recall";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -38,6 +41,13 @@ function textOf(item: unknown): string | undefined {
   return record(item) && item["type"] === "text" && typeof item["text"] === "string"
     ? item["text"]
     : undefined;
+}
+
+function carriesMaterial(message: Record<string, unknown>): boolean {
+  return (
+    message["role"] === "user" ||
+    (message["role"] === "custom" && message["customType"] === RECALL_ARRIVED_MESSAGE_TYPE)
+  );
 }
 
 function userTexts(message: Record<string, unknown>): string[] {
@@ -57,6 +67,16 @@ function generationStart(messages: readonly unknown[]): number {
       start = index + 1;
   });
   return start;
+}
+
+export function sentSinceSummary(messages: readonly unknown[]): string[] {
+  return messages
+    .slice(generationStart(messages))
+    .flatMap((message) =>
+      record(message) && (message["role"] === "user" || message["role"] === "custom")
+        ? userTexts(message)
+        : [],
+    );
 }
 
 function contextSegment(text: string): string | undefined {
@@ -121,7 +141,7 @@ export function sentMaterial(block: ContextBlock, timeZone: string): string {
 export function attachedMaterial(messages: readonly unknown[]): ReadonlyMap<string, string> {
   const latest = new Map<string, string>();
   for (const message of messages.slice(generationStart(messages))) {
-    if (!record(message) || message["role"] !== "user") continue;
+    if (!record(message) || !carriesMaterial(message)) continue;
     for (const text of userTexts(message)) {
       const segment = contextSegment(text);
       if (segment === undefined) continue;
@@ -184,12 +204,36 @@ export function materialToAttach(
     const notice = `${identity}\n${CHAT_MATERIAL_NOW_EMPTY.text}`;
     return last === notice ? [] : [notice];
   });
-  const fresh = sent
+  return [...onlyFresh(sent, messages), ...emptied];
+}
+
+export function recallArrivedMessage(material: readonly string[]) {
+  return {
+    customType: RECALL_ARRIVED_MESSAGE_TYPE,
+    content: `${CONTEXT_OPEN}${material.join("\n")}${CONTEXT_CLOSE}${RECALL_ARRIVED.text}`,
+    display: false,
+    details: {},
+  };
+}
+
+export function recallToAttach(
+  blocks: readonly ContextBlock[],
+  messages: readonly unknown[],
+  timeZone: string,
+): string[] {
+  return onlyFresh(
+    blocks.map((block) => sentMaterial(block, timeZone)),
+    messages,
+  );
+}
+
+function onlyFresh(sent: readonly string[], messages: readonly unknown[]): string[] {
+  const attached = attachedMaterial(messages);
+  return sent
     .filter((text) => attached.get(identityOf(text)) !== text || saysOnlyThisTurn(text))
     .map((text) =>
       kindOf(identityOf(text)) === RECALLED_KIND ? onlyNewRecalledLines(text, messages) : text,
     );
-  return [...fresh, ...emptied];
 }
 
 function slotsIn(
@@ -272,7 +316,7 @@ function saysOnlyThisTurn(sent: string): boolean {
 }
 
 function recallBlocks(message: unknown): string[] {
-  if (!record(message) || message["role"] !== "user") return [];
+  if (!record(message) || !carriesMaterial(message)) return [];
   return userTexts(message).flatMap((text) =>
     blocksIn(contextSegment(text) ?? "").filter(
       (sent) => kindOf(identityOf(sent)) === RECALLED_KIND,
@@ -368,7 +412,7 @@ function recalledIn(text: string): RecalledConversations | undefined {
 }
 
 export function recalledConversations(message: unknown): RecalledConversations | undefined {
-  if (!record(message) || message["role"] !== "user") return undefined;
+  if (!record(message) || !carriesMaterial(message)) return undefined;
   for (const text of userTexts(message)) {
     const recalled = recalledIn(text);
     if (recalled) return recalled;

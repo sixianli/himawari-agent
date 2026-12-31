@@ -70,43 +70,63 @@ enum AnswerPad {
     }
 }
 
+enum AnswerEnding {
+    case asItFalls
+    case even(characters: CGFloat)
+    case company(characters: CGFloat)
+}
+
 struct AnswerFlow {
     private static let tolerance: CGFloat = 0.01
-    private static let kept: CGFloat = 0.05
+    private static let slack: CGFloat = 0.1
     private static let narrowest: CGFloat = 0.6
     private static let blanks: Set<unichar> = [0x09, 0x0A, 0x20, 0x200B, 0x3000]
 
     private let string: NSAttributedString
     private let text: NSString
-    private let boxes: [NSRange]
     private let size: CGFloat
     private let typesetter: CTTypesetter
 
-    init(_ string: NSAttributedString, boxes: [NSRange], font: CTFont) {
+    init(_ string: NSAttributedString, font: CTFont) {
         self.string = string
-        self.boxes = boxes
         text = string.string as NSString
         size = CTFontGetSize(font)
         typesetter = CTTypesetterCreateWithAttributedString(string)
     }
 
-    func lines(within width: CGFloat, justified: Bool, lastLineAtLeast shortest: CGFloat) -> (string: NSAttributedString, breaks: [NSRange]) {
-        let breaks = balanced(within: width, shortest: shortest)
+    func lines(within width: CGFloat, ending: AnswerEnding) -> (string: NSAttributedString, breaks: [NSRange]) {
+        let breaks = breaks(within: width, ending: ending)
         let set = NSMutableAttributedString(attributedString: string)
         for (index, line) in breaks.enumerated() {
             guard let last = Self.lastVisible(in: line, of: string) else { continue }
             let closes = index == breaks.count - 1 || text.character(at: NSMaxRange(line) - 1) == 0x0A
-            let hanging = !closes || edge(of: line, hanging: false) > width + Self.tolerance
-            if hanging { set.setKern(closingKern(at: last, hanging: true), at: NSRange(location: last, length: 1)) }
-            guard justified, !closes else { continue }
-            let left = width - Self.kept - edge(of: line, hanging: true)
-            guard left > 0, left <= size * DesignTokens.Chat.answerStretchMost else { continue }
-            let shown = NSRange(location: line.location, length: last + 1 - line.location)
-            let points = TextSpacing.stretchable(in: string.string, line: shown, code: boxes).filter { $0.length == 1 }
-            guard !points.isEmpty, left / CGFloat(points.count) <= size * TextSpacing.gapShare else { continue }
-            for point in points { set.addKern(left / CGFloat(points.count), at: point) }
+            guard !closes || edge(of: line, hanging: false) > width + Self.tolerance else { continue }
+            set.setKern(closingKern(at: last, hanging: true), at: NSRange(location: last, length: 1))
         }
         return (set, breaks)
+    }
+
+    private func breaks(within width: CGFloat, ending: AnswerEnding) -> [NSRange] {
+        switch ending {
+        case .asItFalls: breaks(within: width)
+        case let .even(characters): balanced(within: width, shortest: characters * size)
+        case let .company(characters): accompanied(within: width, shortest: (characters - Self.slack) * size)
+        }
+    }
+
+    private func accompanied(within width: CGFloat, shortest: CGFloat) -> [NSRange] {
+        let whole = breaks(within: width)
+        guard whole.count > 1, let last = whole.last, text.character(at: last.location - 1) != 0x0A, edge(of: last, hanging: true) < shortest else { return whole }
+        let before = whole[whole.count - 2]
+        var narrower = width
+        while narrower > width * Self.narrowest {
+            narrower -= size / 2
+            let upper = line(from: before.location, within: narrower)
+            let lower = NSRange(location: NSMaxRange(upper), length: string.length - NSMaxRange(upper))
+            guard lower.length > 0, edge(of: lower, hanging: true) <= width + Self.tolerance else { return whole }
+            if edge(of: lower, hanging: true) >= shortest { return whole.dropLast(2) + [upper, lower] }
+        }
+        return whole
     }
 
     static func lastVisible(in line: NSRange, of string: NSAttributedString) -> Int? {
@@ -129,7 +149,7 @@ struct AnswerFlow {
 
     private func balanced(within width: CGFloat, shortest: CGFloat) -> [NSRange] {
         let whole = breaks(within: width)
-        guard shortest > 0, whole.count > 1 else { return whole }
+        guard whole.count > 1 else { return whole }
         var tried = whole
         var narrower = width
         while let last = tried.last, edge(of: last, hanging: false) < shortest {

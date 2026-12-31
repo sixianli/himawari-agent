@@ -69,6 +69,13 @@ function entry(row: Row): ActionLedgerEntry {
   });
 }
 
+const ROUND_DELETED = `EXISTS (
+  SELECT 1 FROM chat_deletion_rounds round
+  JOIN chat_deletions deletion ON deletion.id = round.deletion_id AND deletion.state <> 'restored'
+  WHERE round.owner_id = action_ledger.owner_id AND round.agent_id = action_ledger.agent_id
+    AND round.run_id = action_ledger.run_id
+)`;
+
 export class SqliteActionLedgerOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -247,7 +254,9 @@ export class SqliteActionLedgerOperations {
     const row = this.database
       .prepare(
         `UPDATE action_ledger
-         SET state = ?, error_code = NULL, settled_at = ?, title = ?, preview = ?
+         SET state = ?, error_code = NULL, settled_at = ?,
+           title = CASE WHEN ${ROUND_DELETED} THEN title ELSE ? END,
+           preview = CASE WHEN ${ROUND_DELETED} THEN preview ELSE ? END
          WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND tool_call_id = ? AND step = ?
            AND state = 'unknown'
          RETURNING *`,

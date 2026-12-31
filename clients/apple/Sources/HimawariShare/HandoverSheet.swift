@@ -347,12 +347,15 @@ struct HandoverCard: View {
             return text
         case let .image(_, _, name):
             return name ?? L.text("sheet.image")
+        case let .file(_, name):
+            return name
         }
     }
 
     private var subtitle: String? {
         switch content {
         case let .page(url, _, _), let .link(url, _): url
+        case let .file(data, _): ChatFileSize.text(data.count)
         case .text, .image: nil
         }
     }
@@ -361,6 +364,7 @@ struct HandoverCard: View {
         switch content {
         case .image: .photo
         case .text: .fileText
+        case let .file(_, name): FileType.icon(forName: name)
         default: .world
         }
     }

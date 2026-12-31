@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type PayloadRecord, payloadPlaintextBytes } from "@himawari-agent/application";
+import type { PayloadRecord } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -155,7 +155,6 @@ describe("EnvelopePayloadProtector", () => {
     const payload = await protector().protect(input);
     expect(payload.ciphertext.byteLength).toBeLessThan(1000);
     expect(payload.encryption.plaintextBytes).toBe(5000);
-    expect(payloadPlaintextBytes(payload)).toBe(5000);
   });
 
   it("refuses a compressed payload whose envelope understates or omits its plaintext size", async () => {

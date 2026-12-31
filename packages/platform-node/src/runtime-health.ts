@@ -10,8 +10,6 @@ export const REQUIRED_HEALTH_DEPENDENCIES = Object.freeze([
   "recovery",
 ] as const);
 
-export type RequiredHealthDependency = (typeof REQUIRED_HEALTH_DEPENDENCIES)[number];
-
 export interface PublicHealthSnapshot {
   readonly live: boolean;
   readonly ready: boolean;

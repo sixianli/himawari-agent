@@ -1,0 +1,8 @@
+调用点：packages/application/src/services/phone-messages.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== phone.message-taken ==
+用途：打来的人说完以后放的录好的日语：说会转告，然后挂断
+位置：appended-message　输出：free-text
+----
+かしこまりました。本人に伝えます。失礼いたします。

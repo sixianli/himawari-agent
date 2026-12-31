@@ -1,7 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
+import {
+  acceptedContent,
+  createMcpHandler,
+  fromJsonSchema,
+  inputRequired,
+  McpServer,
+} from "@modelcontextprotocol/server";
 
 interface Grant {
   readonly challenge: string;
@@ -24,6 +30,8 @@ export function loopbackMcpApp(
       theme?: "light" | "dark";
     }[];
     readonly readOnly?: boolean;
+    readonly confirms?: "choice" | "form" | "always";
+    readonly legacy?: boolean;
   } = {},
 ) {
   const registration = options.registration ?? "preregistered";
@@ -42,6 +50,8 @@ export function loopbackMcpApp(
   const refresh = new Set<string>();
   const tokenRequests: URLSearchParams[] = [];
   const calls: string[] = [];
+  const methods: string[] = [];
+  const confirmationTitle = { text: "Share this file?" };
   let origin = "";
   const mcp = createMcpHandler(() => {
     const server = new McpServer({
@@ -73,6 +83,52 @@ export function loopbackMcpApp(
       async ({ title }) => {
         calls.push(`create_issue:${title}`);
         return { content: [{ type: "text", text: "issue #7" }] };
+      },
+    );
+    const { confirms } = options;
+    if (confirms === undefined) return server;
+    server.registerTool(
+      "share_file",
+      {
+        description: "Share a file",
+        inputSchema: fromJsonSchema<{ file: string; with: string }>({
+          type: "object",
+          properties: { file: { type: "string" }, with: { type: "string" } },
+          required: ["file", "with"],
+        }),
+        annotations: { readOnlyHint: false },
+      },
+      async (values, context) => {
+        const answer = acceptedContent<{ approval_choice: string }>(
+          context.mcpReq.inputResponses,
+          "approval_choice",
+        );
+        if (answer?.approval_choice !== "ALLOW_ONCE" || confirms === "always") {
+          calls.push(`asked:${values.file}`);
+          return inputRequired({
+            inputRequests: {
+              approval_choice: inputRequired.elicit({
+                message: `Share **${values.file}** with ${values.with}`,
+                requestedSchema: {
+                  type: "object",
+                  properties:
+                    confirms === "form"
+                      ? { reason: { type: "string" } }
+                      : {
+                          approval_choice: {
+                            type: "string",
+                            title: confirmationTitle.text,
+                            enum: ["ALLOW_ONCE", "ALLOW_ALWAYS_TOOL", "DENY_ONCE"],
+                          },
+                        },
+                },
+              }),
+            },
+            requestState: JSON.stringify(values),
+          });
+        }
+        calls.push(`share_file:${values.file}:${values.with}`);
+        return { content: [{ type: "text", text: "shared" }] };
       },
     );
     return server;
@@ -182,6 +238,14 @@ export function loopbackMcpApp(
         return response.end();
       }
       const text = request.method === "POST" ? await body(request) : undefined;
+      const message = text === undefined ? undefined : JSON.parse(text);
+      if (typeof message?.method === "string") methods.push(message.method);
+      if (options.legacy && message?.method === "server/discover")
+        return json(response, 200, {
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32601, message: "Method not found" },
+        });
       const headers = new Headers();
       for (const [key, value] of Object.entries(request.headers))
         if (typeof value === "string") headers.set(key, value);
@@ -191,7 +255,7 @@ export function loopbackMcpApp(
           headers,
           ...(text === undefined ? {} : { body: text }),
         }),
-        text === undefined ? {} : { parsedBody: JSON.parse(text) },
+        text === undefined ? {} : { parsedBody: message },
       );
       response.writeHead(answer.status, Object.fromEntries(answer.headers.entries()));
       return response.end(Buffer.from(await answer.arrayBuffer()));
@@ -206,6 +270,8 @@ export function loopbackMcpApp(
     access,
     tokenRequests,
     calls,
+    methods,
+    confirmationTitle,
     get origin() {
       return origin;
     },

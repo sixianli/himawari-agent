@@ -263,6 +263,7 @@ async function askHimawari(
     out.on("data", (chunk) => {
       output += String(chunk);
     });
+  child.stdin.on("error", () => {});
   child.stdin.end(
     JSON.stringify({
       live: await liveConfiguration(),

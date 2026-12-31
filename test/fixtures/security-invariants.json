@@ -16,8 +16,8 @@
       "path": "packages/platform-node/src/strict-configuration.ts",
       "all": [
         "[\"primary\", \"embedding\"] as const).includes(role as never)",
-        "for (const role of [\"primary\", \"embedding\"] as const)",
-        "must contain exactly one ${role}"
+        "must contain one primary for each connection",
+        "must contain exactly one embedding"
       ]
     },
     {

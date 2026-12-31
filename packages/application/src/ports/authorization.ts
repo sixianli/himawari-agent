@@ -1,7 +1,5 @@
 import type { AgentId, IdempotencyKey, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
-
-export type PermissionDecisionKind = "ALLOW" | "ASK" | "DENY";
 export type ActionSideEffect = "none" | "reversible" | "irreversible";
 export const ACTION_KINDS = Object.freeze([
   "READ",
@@ -123,19 +121,6 @@ export interface GrantScope {
   readonly maxFrequency: ActionFrequency;
 }
 
-export interface LongTermGrantScope {
-  readonly capabilityRef: string;
-  readonly operations: readonly string[];
-  readonly resourcePrefixes: readonly string[];
-  readonly maxDataClassification: DataClassification;
-  readonly sideEffects: readonly ActionSideEffect[];
-  readonly maxCostMicrosPerUse: number;
-  readonly maxFrequency: ActionFrequency;
-  readonly maxTotalCostMicros: number;
-  readonly maxUses: number;
-  readonly expiresAt: string;
-}
-
 export interface GrantRecord {
   readonly id: string;
   readonly revision: number;
@@ -155,7 +140,10 @@ export interface GrantRecord {
   readonly revocationReasonCode: string | null;
 }
 
+export type ApprovalAnswerGoesTo = "run" | "program";
+
 export interface ApprovalRequest {
+  readonly answerGoesTo?: "program";
   readonly automaticReview?: {
     readonly reviewId: string;
     readonly configurationVersion: string;
@@ -248,6 +236,7 @@ export interface ApprovalCard {
   readonly warnings: readonly string[];
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
+  readonly always?: string;
   readonly decline: string;
   readonly newLogin?: { readonly name: string; readonly username: string };
 }
@@ -271,6 +260,7 @@ export interface ApprovalDisplay {
   readonly passwordAsk?: ApprovalPasswordAsk;
   readonly card?: ApprovalCard;
   readonly purchase?: ApprovalPurchase;
+  readonly phoneCallId?: string;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

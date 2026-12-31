@@ -20,6 +20,7 @@
     "seedRoots": ["/var/lib/himawari/workspace"],
     "node": "/opt/himawari/node/bin/node",
     "docker": "/usr/bin/docker",
+    "dockerSocket": "/var/run/docker.sock",
     "projectRelaySocket": "/run/himawari/project-models.sock"
   },
   "serviceGroup": "himawari-prod",

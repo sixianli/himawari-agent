@@ -60,15 +60,22 @@ async function safeForAFamily(host, { familyFilter, answerWithinMs, fetch: ask =
   return records.length > 0 && !records.some(({ data }) => BLOCKED.has(data));
 }
 
+async function textOfTheList(url, { listTries = 1, answerWithinMs, fetch: ask = fetch }) {
+  for (let tried = 1; ; tried += 1) {
+    try {
+      const answer = await ask(url, { signal: AbortSignal.timeout(answerWithinMs) });
+      return await answer.text();
+    } catch (error) {
+      if (tried >= listTries) throw error;
+    }
+  }
+}
+
 export async function popularSites(settings, already = []) {
-  const { popularList, popularAmongTop, popularSites: most, answerWithinMs } = settings;
-  const ask = settings.fetch ?? fetch;
-  const latest = await ask(popularList, { signal: AbortSignal.timeout(answerWithinMs) });
-  const { list_id: list } = await latest.json();
-  const ranking = await ask(new URL(`/download/${list}/${popularAmongTop}`, popularList), {
-    signal: AbortSignal.timeout(answerWithinMs),
-  });
-  const hosts = (await ranking.text())
+  const { popularList, popularAmongTop, popularSites: most } = settings;
+  const { list_id: list } = JSON.parse(await textOfTheList(popularList, settings));
+  const ranked = new URL(`/download/${list}/${popularAmongTop}`, popularList);
+  const hosts = (await textOfTheList(ranked, settings))
     .split("\n")
     .map((line) => line.trim().split(",")[1])
     .filter(Boolean);

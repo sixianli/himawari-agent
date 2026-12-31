@@ -110,106 +110,6 @@ import Testing
     }
 }
 
-@Suite struct PathPolicyTests {
-    @Test func allowsReadingInsideAGrantedFolderAndRefusesWritingInAReadOnlyOne() throws {
-        let root = try TemporaryFolder()
-        let downloads = root.url.appendingPathComponent("Downloads")
-        let work = root.url.appendingPathComponent("Work")
-        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        let grants = [FolderGrant(id: "d", path: downloads.path, access: .readWrite), FolderGrant(id: "w", path: work.path, access: .read)]
-        #expect(PathPolicy.decide(downloads.appendingPathComponent("a.pdf").path, use: .write, grants: grants) == .allowed(grantId: "d", realPath: PathPolicy.realPath(downloads.path) + "/a.pdf"))
-        #expect(PathPolicy.decide(work.appendingPathComponent("b.txt").path, use: .read, grants: grants) == .allowed(grantId: "w", realPath: PathPolicy.realPath(work.path) + "/b.txt"))
-        #expect(PathPolicy.decide(work.appendingPathComponent("b.txt").path, use: .write, grants: grants) == .readOnly(grantId: "w", realPath: PathPolicy.realPath(work.path) + "/b.txt"))
-    }
-
-    @Test func dotDotCannotClimbOutOfAGrantedFolder() throws {
-        let root = try TemporaryFolder()
-        let downloads = root.url.appendingPathComponent("Downloads")
-        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-        let grants = [FolderGrant(id: "d", path: downloads.path, access: .readWrite)]
-        let escape = downloads.path + "/../secret.txt"
-        #expect(PathPolicy.decide(escape, use: .read, grants: grants) == .outsideAllowedFolders(realPath: PathPolicy.realPath(root.url.path) + "/secret.txt"))
-    }
-
-    @Test func aSymlinkInsideAGrantedFolderPointingOutsideIsRefused() throws {
-        let root = try TemporaryFolder()
-        let downloads = root.url.appendingPathComponent("Downloads")
-        let private_ = root.url.appendingPathComponent("Private")
-        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: private_, withIntermediateDirectories: true)
-        try "secret".write(to: private_.appendingPathComponent("keys.txt"), atomically: true, encoding: .utf8)
-        try FileManager.default.createSymbolicLink(at: downloads.appendingPathComponent("link"), withDestinationURL: private_)
-        let grants = [FolderGrant(id: "d", path: downloads.path, access: .readWrite)]
-        let decision = PathPolicy.decide(downloads.path + "/link/keys.txt", use: .read, grants: grants)
-        #expect(decision == .outsideAllowedFolders(realPath: PathPolicy.realPath(private_.path) + "/keys.txt"))
-    }
-
-    @Test func dotDotAfterASymlinkClimbsFromWhereTheLinkPointsNotFromTheGrantedFolder() throws {
-        let root = try TemporaryFolder()
-        let downloads = root.url.appendingPathComponent("Downloads")
-        let outside = root.url.appendingPathComponent("Outside/dir")
-        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
-        try "secret".write(to: root.url.appendingPathComponent("Outside/secret.txt"), atomically: true, encoding: .utf8)
-        try "mine".write(to: downloads.appendingPathComponent("secret.txt"), atomically: true, encoding: .utf8)
-        try FileManager.default.createSymbolicLink(at: downloads.appendingPathComponent("link"), withDestinationURL: outside)
-        let grants = [FolderGrant(id: "d", path: downloads.path, access: .readWrite)]
-        let decision = PathPolicy.decide(downloads.path + "/link/../secret.txt", use: .read, grants: grants)
-        #expect(decision == .outsideAllowedFolders(realPath: PathPolicy.realPath(root.url.path) + "/Outside/secret.txt"))
-        #expect(PathPolicy.decide(downloads.path + "/link/../new.txt", use: .write, grants: grants) == .outsideAllowedFolders(realPath: PathPolicy.realPath(root.url.path) + "/Outside/new.txt"))
-    }
-
-    @Test func aFolderWhoseNameStartsLikeAGrantedOneIsNotInsideIt() throws {
-        let root = try TemporaryFolder()
-        let docs = root.url.appendingPathComponent("Docs")
-        let docsOld = root.url.appendingPathComponent("Docs-old")
-        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: docsOld, withIntermediateDirectories: true)
-        let grants = [FolderGrant(id: "d", path: docs.path, access: .read)]
-        if case .outsideAllowedFolders = PathPolicy.decide(docsOld.path + "/x.txt", use: .read, grants: grants) {} else {
-            Issue.record("Docs-old must not count as inside Docs")
-        }
-    }
-
-    @Test func theNearestGrantWins() throws {
-        let root = try TemporaryFolder()
-        let inner = root.url.appendingPathComponent("Docs/Work")
-        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
-        let grants = [FolderGrant(id: "outer", path: root.url.appendingPathComponent("Docs").path, access: .readWrite), FolderGrant(id: "inner", path: inner.path, access: .read)]
-        if case let .readOnly(grantId, _) = PathPolicy.decide(inner.path + "/a.txt", use: .write, grants: grants) {
-            #expect(grantId == "inner")
-        } else {
-            Issue.record("the read-only inner grant must decide")
-        }
-    }
-
-    @Test func aGrantReachedThroughALinkedParentStillCoversFilesThatDoNotExistYet() throws {
-        let root = try TemporaryFolder()
-        let real = root.url.appendingPathComponent("private/var/Downloads")
-        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(at: root.url.appendingPathComponent("var"), withDestinationURL: root.url.appendingPathComponent("private/var"))
-        let linked = root.url.appendingPathComponent("var/Downloads").path
-        let grants = [FolderGrant(id: "d", path: linked, access: .readWrite)]
-        #expect(PathPolicy.decide(linked + "/new.pdf", use: .write, grants: grants) == .allowed(grantId: "d", realPath: PathPolicy.realPath(real.path) + "/new.pdf"))
-        #expect(PathPolicy.contains("/private/var/Downloads", "/private/var/Downloads/new.pdf"))
-        #expect(!PathPolicy.contains("/private/var/Downloads", "/var/Downloads/new.pdf"))
-    }
-
-    @Test func relativePathsAreRefused() {
-        #expect(PathPolicy.decide("Downloads/a.txt", use: .read, grants: []) == .notAbsolute)
-    }
-
-    @Test func addingTheSameFolderTwiceKeepsOneGrantWithTheNewAccess() throws {
-        let root = try TemporaryFolder()
-        var settings = MacAccessSettings()
-        settings.add(FolderGrant(path: root.url.path, access: .read))
-        settings.add(FolderGrant(path: root.url.path + "/.", access: .readWrite))
-        #expect(settings.folders.count == 1)
-        #expect(settings.folders[0].access == .readWrite)
-    }
-}
-
 @Suite struct URLPolicyTests {
     let hosts = ["example.com"]
 
@@ -381,7 +281,6 @@ struct TemporaryFolder {
 
     @Test func survivesSavingAndLoading() throws {
         var settings = MacAccessSettings()
-        settings.add(FolderGrant(id: "a", path: "/Users/andy/Downloads", access: .readWrite))
         settings.add(AppGrant(bundleId: "com.apple.finder", name: "访达"))
         settings.seesMessages = true
         let loaded = try JSONDecoder().decode(MacAccessSettings.self, from: JSONEncoder().encode(settings))

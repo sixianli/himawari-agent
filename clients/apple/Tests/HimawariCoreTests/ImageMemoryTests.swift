@@ -49,4 +49,16 @@ import Testing
         #expect(await Data.decodedImage(from: "data:text/plain;base64,AAAA") == nil)
         #expect(await Data.decodedImage(from: "not a picture, really") == nil)
     }
+
+    @Test func forgottenPicturesGoAndTheRestStay() {
+        var memory = ImageMemory(limit: 100)
+        memory.keep(Data(count: 10), for: "run-a#1")
+        memory.keep(Data(count: 20), for: "run-a#2")
+        memory.keep(Data(count: 30), for: "run-b#1")
+        memory.forget { $0.hasPrefix("run-a#") }
+        #expect(memory.image("run-a#1") == nil)
+        #expect(memory.image("run-a#2") == nil)
+        #expect(memory.image("run-b#1")?.count == 30)
+        #expect(memory.bytes == 30)
+    }
 }

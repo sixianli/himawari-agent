@@ -10,6 +10,7 @@ import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect 
 import {
   ExecutionLiveFeed,
   fixedTimeZone,
+  OpeningLine,
   OWNER_TELL_TOOL_NAME,
   type OwnerScreenBook,
   RunAccountReader,
@@ -1546,6 +1547,7 @@ export async function startE2eBackend(
     memory: adapters.memory,
     tools: tools.port,
     live,
+    openingLine: new OpeningLine(live),
     policy: async () => ({
       modelRef: real?.descriptor.ref ?? E2E_MODEL_REF,
       systemInstructionRef: real ? REAL_SYSTEM_REF : SYSTEM_REF,
@@ -1911,6 +1913,7 @@ function backgroundRuns(
     clock,
   });
   const delivery = new ProductionInboxDelivery({
+    changes: h.repository.storedChanges(),
     ownerId,
     agentId,
     mainThread,

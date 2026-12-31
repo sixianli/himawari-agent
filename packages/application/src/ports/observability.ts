@@ -87,10 +87,6 @@ export interface PayloadRecord {
   readonly createdAt: string;
 }
 
-export function payloadPlaintextBytes(payload: PayloadRecord): number {
-  return payload.encryption.plaintextBytes ?? payload.ciphertext.byteLength;
-}
-
 export interface PayloadProtectionRequest {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;

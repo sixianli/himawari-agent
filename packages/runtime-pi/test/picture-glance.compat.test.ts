@@ -3,9 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { PictureGlanceRequest } from "@himawari-agent/application/runtime-port";
 import {
-  PICTURE_DESCRIBE,
-  PICTURE_EYE,
-  PICTURE_THINK,
+  PHOTOS_LOOK,
   promptCatalogEntries,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
@@ -141,7 +139,7 @@ async function eye(baseUrl: string, timeoutMs = 5_000, name = EYE) {
   return new PiPictureGlance({
     egress: testModelEgress(),
     model: boundPictureModel(await models.resolve(name)),
-    prompt: PICTURE_EYE.text,
+    prompt: PHOTOS_LOOK.text,
     maxOutputTokens: 200,
     timeoutMs,
   });
@@ -149,8 +147,6 @@ async function eye(baseUrl: string, timeoutMs = 5_000, name = EYE) {
 
 const ASKED: PictureGlanceRequest = {
   asked: "这是什么药？",
-  before: [{ owner: "帮我看看药箱", reply: "好，拿近一点。" }],
-  known: ["用户对阿司匹林过敏"],
   pictures: [
     { mimeType: "image/jpeg", bytes: FIRST },
     { mimeType: "image/jpeg", bytes: NEWEST },
@@ -172,7 +168,7 @@ describe("the eye looks at what the phone shows", () => {
 
     const body = server.seen[0] as Body;
     const [head] = body["system"] as readonly { text: string }[];
-    expect(head?.text.startsWith(PICTURE_EYE.text)).toBe(true);
+    expect(head?.text.startsWith(PHOTOS_LOOK.text)).toBe(true);
     const parts = partsOf(body);
     expect(parts.map(({ type }) => type)).toEqual(["image", "image", "text"]);
     expect(parts.slice(0, 2).map(({ source }) => source)).toEqual(
@@ -182,19 +178,7 @@ describe("the eye looks at what the phone shows", () => {
         data: Buffer.from(bytes).toString("base64"),
       })),
     );
-    expect(parts[2]?.text).toBe(
-      "刚才说过的话：\n用户：帮我看看药箱\n你：好，拿近一点。\n\n你记得的、可能有关的事：\n用户对阿司匹林过敏\n\n用户现在说：这是什么药？",
-    );
-  });
-
-  it("[ADR-0401-D6] tells the eye to say it cannot make a blurred thing out before naming anything", async () => {
-    const server = await listening(answers("看不清是什么。"));
-
-    await (await eye(server.baseUrl)).look(ASKED, forever());
-
-    const [head] = (server.seen[0] as Body)["system"] as readonly { text: string }[];
-    expect(head?.text).toContain("糊得认不出是什么东西时，第一句就直说看不清是什么");
-    expect(head?.text).toContain("这样的大类，也要看清了轮廓才说");
+    expect(parts[2]?.text).toBe("用户现在说：这是什么药？");
   });
 
   it("asks for a short answer without thinking", async () => {
@@ -223,7 +207,7 @@ describe("the eye looks at what the phone shows", () => {
 
   it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {
     const listed = promptCatalogEntries().map(({ id }) => id);
-    for (const { id, text } of [PICTURE_EYE, PICTURE_THINK, PICTURE_DESCRIBE]) {
+    for (const { id, text } of [PHOTOS_LOOK]) {
       expect(listed).toContain(id);
       expect(TRUSTED_PROMPT_TEXTS).toContain(text);
     }

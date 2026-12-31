@@ -1,11 +1,12 @@
 import type { MemoryTimeScope, OwnerTimeZoneReader } from "@himawari-agent/application";
+import { dateTimeFormat } from "@himawari-agent/application";
 
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 function offsetMs(instant: number, timeZone: string): number {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
+    dateTimeFormat("en-US", {
       timeZone,
       hourCycle: "h23",
       year: "numeric",
@@ -41,7 +42,7 @@ function calendarDay(day: string): number | null {
 }
 
 function localDate(instant: number, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

@@ -29,13 +29,30 @@ const median = (values) => {
   return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 };
 
-export function planShards(files, durations, count) {
+export const PACKAGING_LOAD_MS = 120_000;
+
+export const packagingShare = (shard) => shard === undefined || shard.index === 1;
+
+export const filesNeedingThePackage = (root, files) =>
+  files.filter((file) =>
+    /fixtures\/node-runtime\.ts|HIMAWARI_TEST_ARTIFACT/u.test(
+      readFileSync(path.join(root, file), "utf8"),
+    ),
+  );
+
+export function planShards(files, durations, count, needPackage = []) {
   const known = files.filter((file) => durations.has(file)).map((file) => durations.get(file));
   const fallback = known.length ? median(known) : 1;
-  const weighted = files
-    .map((file) => ({ file, ms: durations.get(file) ?? fallback }))
-    .sort((a, b) => b.ms - a.ms || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const msOf = (file) => durations.get(file) ?? fallback;
   const shares = Array.from({ length: count }, () => ({ load: 0, files: [] }));
+  if (needPackage.length > 0) {
+    shares[0].files.push(...needPackage);
+    shares[0].load = needPackage.reduce((sum, file) => sum + msOf(file), PACKAGING_LOAD_MS);
+  }
+  const weighted = files
+    .filter((file) => !needPackage.includes(file))
+    .map((file) => ({ file, ms: msOf(file) }))
+    .sort((a, b) => b.ms - a.ms || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   for (const { file, ms } of weighted) {
     let lightest = shares[0];
     for (const share of shares) if (share.load < lightest.load) lightest = share;
@@ -45,13 +62,19 @@ export function planShards(files, durations, count) {
   return shares.map((share) => share.files.sort());
 }
 
-export function shardFiles(files, shard, durations) {
-  if (!durations || ![...durations.keys()].some((file) => files.includes(file)))
+export function shardFiles(files, shard, durations, needPackage = []) {
+  if (!durations || ![...durations.keys()].some((file) => files.includes(file))) {
+    const turns = files.filter((file) => !needPackage.includes(file));
+    const turn = turns.filter((_file, index) => index % shard.count === shard.index - 1);
     return {
-      files: files.filter((_file, index) => index % shard.count === shard.index - 1),
+      files: (packagingShare(shard) ? [...turn, ...needPackage] : turn).sort(),
       mode: "fallback",
     };
-  return { files: planShards(files, durations, shard.count)[shard.index - 1], mode: "measured" };
+  }
+  return {
+    files: planShards(files, durations, shard.count, needPackage)[shard.index - 1],
+    mode: "measured",
+  };
 }
 
 export function readDurations(filename) {

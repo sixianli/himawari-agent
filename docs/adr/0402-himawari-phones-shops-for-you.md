@@ -82,7 +82,7 @@ flowchart TD
 4. 日本录音要不要告诉对方：[个人信息保护委员会问答 1-10](https://www.ppc.go.jp/personalinfo/faq/APPI_QA/)，“録音していることについて伝える義務までは負いません”（没有告知正在录音的义务），但用途要公布或通知。我们比这更严：不录音，开口就说会记文字。
 5. 声音不存、只留文字，是已定的做法：[ADR 0365](0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md) 决定 8，“声音不存盘，只留文字”。它用的显卡租在 Modal（按秒计费的显卡出租服务），每月送 30 美元，用量封在这个数里。
 6. 语音对话用的开源语音模型 AmphionLive 不能直接打日本电话：[论文](https://arxiv.org/abs/2612.13684)写中文、英文以外没有做过完整评测。
-7. 纯个人办 050：Brastel 的 My 050 接受个人，[一人一个号码、要 My Number 卡，开通 550 日元，每 6 个月再 550 日元，固话每 3 分钟 10.56 日元，手机每分钟 19.8 日元](https://saas.imitsu.jp/cate-ip-phone/service/1129/price)。这是第三方页面，官网 12 月 22、23 日一直在维护，打不开。2026 年 7 月有人把它[接上了 AI](https://qiita.com/kazu77/items/d46224f02458aee3abf2)。
+7. 纯个人办 050：Brastel 的 My 050 接受个人，[一人一个号码、要 My Number 卡，开通 550 日元，每 6 个月再 550 日元，固话每 3 分钟 10.56 日元，手机每分钟 19.8 日元](https://saas.imitsu.jp/cate-ip-phone/service/1129/price)。这是第三方页面，官网从 12 月 22 日起一直打不开。2026 年 7 月有人把它[接上了 AI](https://qiita.com/kazu77/items/d46224f02458aee3abf2)。
 8. 现成的开源件能接上：Pipecat 用 BSD-2 许可，有[接 Asterisk 的部件](https://docs.pipecat.ai/api-reference/server/services/serializers/asterisk)，这个部件由社区维护，官方不保证；对方插嘴就停是[默认打开的](https://docs.pipecat.ai/pipecat/fundamentals/interruptions)；判断“对方说完没有”的 [Smart Turn](https://github.com/pipecat-ai/smart-turn) 支持日语。Modal 自己用它搭过一套，[从对方说完到开口中位约 1 秒](https://modal.com/blog/low-latency-voice-bot)，测的是英语、不是电话。
 9. 美国号码打日本店不可取：[茨城县警的数字](https://www.pref.ibaraki.jp/kenkei/a01_safety/security/documents/01_min-tome.pdf)是，查明的诈骗电话号码里国际号码约占七成；座机可以免费停收国际来电，店里可能根本接不到。
 
@@ -119,24 +119,24 @@ flowchart TD
 
 ## 实现对照
 
-2026-12-23 同意时都还没做，表里写的是 2026-12-24 的情况。到期日先照 [ADR 0349](0349-every-adr-decision-is-mapped-to-code-or-a-dated-gap.md) 决定 3 写同意那天加 14 天，来不及的由编码线程在到期前改日期并写明为什么。
+2026-12-23 同意时都还没做，表里写的是 2026-12-30 的情况：代码全在 main（最后一块是 [PR 2032](https://github.com/sixianli/himawari-agent/pull/2032)），生产没填号码，所以功能是关的。到期日先照 [ADR 0349](0349-every-adr-decision-is-mapped-to-code-or-a-dated-gap.md) 决定 3 写同意那天加 14 天，来不及的由编码线程在到期前改日期并写明为什么。
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码写好了：拨号和放声音（`packages/platform-node/src/asterisk-phone-line.ts`）、和听说那一头的对话（`packages/platform-node/src/phone-call-front.ts`）、听和说（`scripts/phone-front/`），由 `packages/application/src/services/phone-call-run.ts` 串成一整通：机器开好才拨，你喊停就道歉挂断。2026-12-24 在云端用真的 Asterisk 22.12 从拨号到挂断打通一整通，两头都是程序，经本机 SIP 和电话音质，没有拨外面；想和核对用的是假定时间。和原来写的有一处不同：Pipecat 只用来听出有没有人在说话，谁先开口、插话怎么停写在服务器上（`packages/application/src/services/phone-call-turns.ts`），因为想和核对都在服务器上做，卡和模型的钥匙不出服务器。Asterisk 做成一个只留必要部件的容器（`scripts/phone-line/`），在 GitHub 的 arm64 机器上编译、装一遍、对着一台扮成号码公司的 Asterisk 把每种电话打过，才送到生产机（`.github/workflows/phone-line.yml`）；它向外登录号码公司，本机以外连不到它的控制口。差：听说那一头还没放上 Modal，Asterisk 等有了号码再装到生产机，还没接任何入口，由编码线程做 | 2027-01-31 |
-| 2 | 没做 | 号码没办。差考试全过和 Brastel 的书面答复；两件都成立才请 Andy 办，由编码线程跟 | 2027-01-31 |
-| 3 | 没做 | 主对话起草、程序到你给的网页上核对号码、把会说的和能答应的写成一张卡、你点头才排上，写好了（`apps/agent-service/src/production-phone-call-tool.ts`）。眼下是现有批准卡里的文字；能改时间、照原型排版的卡由编码线程在 App 里做 | 2027-01-31 |
-| 4 | 没做 | 开场白由程序放、模型改不了，写好了（`packages/application/src/services/phone-call-conversation.ts`）。店家说不接 AI 电话，就道歉挂断并记住这家，以后不再打（`packages/application/src/services/phone-call-desk.ts`）。差：还没接到真的通话上，由编码线程做 | 2027-01-31 |
+| 1 | 没做 | 代码写好了：拨号和放声音（`packages/platform-node/src/asterisk-phone-line.ts`）、和听说那一头的对话（`packages/platform-node/src/phone-call-front.ts`）、听和说（`scripts/phone-front/`），由 `packages/application/src/services/phone-call-run.ts` 串成一整通：机器开好才拨，你喊停就道歉挂断。2026-12-24 在云端用真的 Asterisk 22.12 从拨号到挂断打通一整通，两头都是程序，经本机 SIP 和电话音质，没有拨外面；想和核对用的是假定时间。和原来写的有一处不同：Pipecat 只用来听出有没有人在说话，谁先开口、插话怎么停写在服务器上（`packages/application/src/services/phone-call-turns.ts`），因为想和核对都在服务器上做，卡和模型的钥匙不出服务器。生产服务的配置和接线（`apps/agent-service/src/production-phone.ts`）写好了，没填号码以前是关的。Asterisk 做成一个只留必要部件的容器（`scripts/phone-line/`），在 GitHub 的 arm64 机器上编译、装一遍、对着一台扮成号码公司的 Asterisk 把每种电话打过，才送到生产机（`.github/workflows/phone-line.yml`）；它向外登录号码公司，本机以外连不到它的控制口。差：听说那一头还没放上 Modal，Asterisk 等有了号码再装到生产机，由编码线程做 | 2027-01-31 |
+| 2 | 没做 | 号码没办，没付过钱。考试过了。2026-12-23 写信问 Brastel，到 12-30 没有回信；它的官网停着，公告说系统被人入侵、客户信息可能外泄（见[没核实的事](#unverified)）。Andy 2026-12-30 定：等 Brastel 恢复。差：它的书面答复，编码线程 2027-01-06 起每周看一次 | 2027-01-31 |
+| 3 | 没做 | 主对话起草、程序到你给的网页上核对号码、把会说的和能答应的写成一张卡、你点头才排上，写好了（`apps/agent-service/src/production-phone-call-tool.ts`）。卡上的时间、每人最多多少钱、会说出的信息、几点打和打几次能直接改，改完照改过的打（`apps/agent-service/src/production-phone-control.ts`、`clients/apple/Sources/HimawariManage/Phone/PhoneCardViews.swift`）；人数、办什么、第一句一改，日文就得重写，所以点“不打”、在聊天里告诉它，由它重写一张。2026-12-30 在 GitHub 的 Mac 上编译过、照真实界面的截图看过。差：生产还没配电话，由编码线程做 | 2027-01-31 |
+| 4 | 没做 | 开场白由程序放、模型改不了，写好了（`packages/application/src/services/phone-call-conversation.ts`）。店家说不接 AI 电话，就道歉挂断并记住这家，以后不再打（`packages/application/src/services/phone-call-desk.ts`）。已接进生产服务。差：号码，由编码线程做 | 2027-01-31 |
 | 5 | 没做 | 核对范围、查漏报的承诺在 main（`packages/application/src/services/phone-call-conversation.ts`，[PR 1683](https://github.com/sixianli/himawari-agent/pull/1683)），用公用的判断件。2026-12-25 判断改用套餐里的 Jev（ADR 0403），核对题考过（运行 51730337153，三遍）：该拦的 141 次一次没放过，该放行的 117 次全放行，每题中位 0.16 秒。模拟电话同一天照生产的问法重考，说话的是套餐里的 `deepseek-v4.1-flash-fast`（DeepSeek V4.1 Flash 的快档，运行 51730976217、51731785387）：104 通对 103 通，答应范围外的、说出卡号住址的、店家没确认就说订好的都是 0 次；没订成的 1 通是扮店家的模型自己加了“只收本人来电”。想好第一个字中位 0.5 秒、九成在 1.0 秒内；换快档以前是中位 1.4 秒、九成 2.3 秒。模型 2.5 秒没出字就用同样的内容再问一次，谁先写出来用谁。差：听、想、说连起来的一整段还没在真的通话里量过，验收要九成在 1.5 秒内；判断件的设置（Jev、把握不低于 900）和对话用的型号接线路时写进生产配置；还没接到真的通话上 | 2027-01-31 |
-| 6 | 没做 | 店家提的条件超出范围、你又正看着时，请店家稍等、当场问你，你点了才答应、只管这一个条件，到时间没答就说问过本人再打，写好了（`packages/application/src/services/phone-call-turns.ts`）。差：App 里的小卡，和等多久（定好的 20 秒）写进生产配置，由编码线程和通话画面一起做；提示词变了，等模拟电话重考 | 2027-01-31 |
-| 7 | 没做 | 到点才拨、没人接隔多久再打几次、服务停过太久就不补打、机器没开好不拨，写好了（`packages/application/src/services/phone-call-desk.ts`）。急救报警、收费声讯、国际号码和没有价钱的号码不打，用开源的 libphonenumber 认（`packages/platform-node/src/phone-number.ts`）。号码不在那张网页上就不出卡；几点打由主对话照营业时间和饭点挑，理由写在卡上（`apps/agent-service/src/production-phone-call-tool.ts`）。差：还没装进生产服务，由编码线程做 | 2027-01-31 |
-| 8 | 没做 | 服务器里跟着每通电话记下打到哪一步、说了什么、在问你什么，有人在看才当场问，写好了（`packages/application/src/services/phone-calls-live.ts`）。差：送到手机的接口、中文、声音、打字、“我来说”、App 和锁屏上的通话画面，由编码线程做 | 2027-01-31 |
-| 9 | 没做 | 没有代码。要先有号码才接得到来电，由编码线程做 | 2027-01-31 |
+| 6 | 没做 | 店家提的条件超出范围、你又正看着时，请店家稍等、当场问你，你点了才答应、只管这一个条件，到时间没答就说问过本人再打，写好了（`packages/application/src/services/phone-call-turns.ts`）。App 里的小卡也写好了（`clients/apple/Sources/HimawariChat/PhoneCallScreen.swift`）。差：等多久（定好的 20 秒）写进生产配置，由编码线程做；提示词变了，等模拟电话重考 | 2027-01-31 |
+| 7 | 没做 | 到点才拨、没人接隔多久再打几次、服务停过太久就不补打、机器没开好不拨，写好了（`packages/application/src/services/phone-call-desk.ts`）。急救报警、收费声讯、国际号码和没有价钱的号码不打，用开源的 libphonenumber 认（`packages/platform-node/src/phone-number.ts`）。号码不在那张网页上就不出卡；几点打由主对话照营业时间和饭点挑，理由写在卡上（`apps/agent-service/src/production-phone-call-tool.ts`）。装进生产服务的代码写好了，没填号码以前是关的。差：号码，由编码线程做 | 2027-01-31 |
+| 8 | 没做 | 服务器里跟着每通电话记下打到哪一步、说了什么、在问你什么，有人在看才当场问，写好了（`packages/application/src/services/phone-calls-live.ts`）。送到手机的实时连接（`packages/platform-node/src/device-phone-call.ts`），和点“要不要”、挂断（`apps/agent-service/src/production-phone-control.ts`）也写好了；手机断开几秒，就不再算“正在看”。每句日语配中文（`packages/application/src/services/phone-call-meanings.ts`），听声音、打字告诉它怎么说、“我来说”，服务器这一半也写好了：说完“换本人来”才放你的声音，手机断开就换回它接着说；你自己说的话不听写。App 里的通话画面写好了（`clients/apple/Sources/HimawariChat/PhoneCallScreen.swift`）。锁屏和灵动岛上的卡写着打给谁、打到哪一步、打了多久，能挂断，由服务器推送，App 没打开也会出来（`apps/agent-service/src/production-phone-lock-screen.ts`、`clients/apple/Sources/HimawariListenUI/PhoneCallActivity.swift`）。2026-12-30 在 GitHub 的 Mac 上编译过。差：声音和锁屏卡还没在真机上试过，由编码线程做 | 2027-01-31 |
+| 9 | 没做 | 代码写好了：Asterisk 接起来，先放录好的话，听对方说，没声音了就说“会转告”并挂断，再租一次语音机器把留言写成文字，配上中文，送进聊天（`packages/application/src/services/phone-messages.ts`）。打过电话的店家打回来，录音里说是谁的 AI 助理；别的号码打来，录音里只说是 AI，不出现你的名字（`packages/application/src/services/phone-recordings.ts`）。录音由它自己的声音事先录好，加密存着；对方的声音只在内存里，写成文字就没了。没说话就挂的陌生来电只留在“每通电话”里，不打扰你。停用以后不接。2026-12-24 在云端用两台真的 Asterisk 打进来试过，能放录音、听出对方开口、说完和挂断。差：留言写成文字那一步还没在租的显卡上跑过，要有号码才接得到真的来电，由编码线程做 | 2027-01-31 |
 | 10 | 没做 | 对话的考试在 `evals/phone-call-dialogue/`，听写和说话的考试在 `scripts/phone-exam/`。2026-12-24 的成绩见[听写和说话考出来的成绩](#listening-and-speaking-results)：听写用 Haas 和 Cohere 两个一起听，说话用 Irodori-TTS。两样装在同一张 A10 上连起来排练过，听加说中位约 0.5 秒。AmphionLive 考过，日语不能用。对话用 `deepseek-v4.1-flash-fast`，成绩见决定 5 那一行。差：还没接到电话里用 | 2027-01-31 |
-| 11 | 没做 | 通话文字加密存着，不录音（`packages/persistence-sqlite/src/sqlite-phone-call-operations.ts`）。打完把结果和通话文字送回聊天，写好了（`apps/agent-service/src/production-phone-call-results.ts`）；点头的那一次进“做过的事”。通话文字、话费和不接 AI 电话的店都进“导出全部数据”的包（`apps/agent-service/src/data-pack/pack-phone-calls.ts`）。差：还没装进生产服务；按条删除，和删聊天一起删，等 ADR 0375 删聊天那部分合进来接上，由编码线程做 | 2027-01-31 |
+| 11 | 没做 | 通话文字加密存着，不录音（`packages/persistence-sqlite/src/sqlite-phone-call-operations.ts`）。打完把结果和通话文字送回聊天，写好了（`apps/agent-service/src/production-phone-call-results.ts`）；点头的那一次进“做过的事”。通话文字、话费和不接 AI 电话的店都进“导出全部数据”的包（`apps/agent-service/src/data-pack/pack-phone-calls.ts`）。删聊天时，电话记录和“做过的事”一样照留（`packages/persistence-sqlite/src/chat-deletion/chat-content-registry.ts`）。差：单独删一通电话的记录还没做，由编码线程做 | 2027-01-31 |
 | 12 | 没做 | 话费按月算、上限能改、拨前算好会不会超，写好了（`packages/application/src/services/phone-call-desk.ts`）。差：显卡额度用完就不拨，等语音线程数用量的那套程序合并后接上；价钱等号码办下来写进生产配置，由编码线程做 | 2027-01-31 |
-| 13 | 没做 | 没有代码。“Himawari 的电话”这一页，由编码线程做 | 2027-01-31 |
-| 14 | 没做 | 没有代码。等真的能打电话以后，由编码线程接上 ADR 0377 | 2027-01-31 |
+| 13 | 没做 | 服务器给这一页的内容写好了：号码、每通电话和文字、不接 AI 电话的店、本月话费和上限、停用（`apps/agent-service/src/production-phone-control.ts`）。App 里的这一页也写好了（`clients/apple/Sources/HimawariManage/Phone/PhoneHomePage.swift`）。2026-12-30 在 GitHub 的 Mac 上编译过、照真实界面的截图看过。差：生产还没配电话，由编码线程做 | 2027-01-31 |
+| 14 | 没做 | 接好了：打电话的两个工具只在配了电话以后才出现在主对话里，一出现就算一样新本事，照 ADR 0377 叫醒主对话，把差电话没办成的事问你一次，只问一次（`apps/agent-service/src/production-abilities.ts`，测试在 `test/integration/inbox-main-thread.test.ts`）。差：生产还没配电话，由编码线程做 | 2027-01-31 |
 
 <a id="cost"></a>
 
@@ -161,14 +161,14 @@ flowchart TD
 | 手机卡插进开源支持的[通话模块](https://github.com/IchthysMaranatha/asterisk-chan-quectel) | 0 起 | 每通话费和 iPhone 一样贵，还要买模块、在日本家里常开一台小电脑 |
 | Vonage 050 | 约 500 起 | 个人不能办，要登记成个体经营者 |
 
-语音机器：每通连预热约 5 分钟，按 ADR 0365 写的 A10 显卡价约 0.14 美元，20 通约 2.8 美元，从送的 30 美元里出，你自己付 0。这份额度和语音对话共用。
+语音机器：每通连预热约 5 分钟，按 ADR 0365 写的 A10 显卡价约 0.14 美元，20 通约 2.8 美元，从送的 30 美元里出，你自己付 0。语音对话不租显卡（ADR 0428），这份额度只有打电话用。
 
 <a id="delivery-order"></a>
 
 ## 先后和验收
 
 1. **不拨号的考试，0 元。** 用真人说的日语录音加电话音质，考听写、说话和对话。
-2. **打给你自己，0 元。** 你的 iPhone 装一个免费的网络电话 App，直接连自己的服务器，你当店家。
+2. **打给你自己，0 元。** 你的 iPhone 装免费的网络电话 App [Linphone](https://www.linphone.org/)，你当店家。你和服务器各用一个 [Linphone 免费账号](https://www.linphone.org/en/?p=14949)，服务器往外登录，和以后登号码公司走同一段程序，不用在生产机上对外开新端口。2026-12-30 21:35 JST 生产机登上了 Linphone（运行 52750333129）。账号写成“用户名:密码@服务器/你手机上那个用户名”以后，不管卡上是哪家店，响的都只有你的手机。卡、电话页和结果都写明是练习，什么都不算订下，也不拿它去问你欠着的事（`apps/agent-service/src/production-phone-practice.ts`）。
 3. **两件事都成立了，才付 1,100 日元办号码。** 申请要你本人做，到时给现成链接。
 4. **打真的店。** 头 5 通每通都请你看着。
 
@@ -256,7 +256,8 @@ VoxCPM2 念 1 秒要花约 18 秒，Irodori 全对以后就没再考完。这 30
 
 ## 没核实的事
 
-- My 050 的价钱和条款没看到官方原文。搜索到的条款写着不许用“本サービス以外の方式”（这项服务以外的方式）使用，自己的程序算不算在内不清楚。官网恢复后先看原文、再写信问，答复之前不付钱。
+- My 050 的价钱和条款没看到官方原文。搜索到的条款写着不许用“本サービス以外の方式”（这项服务以外的方式）使用，自己的程序算不算在内不清楚。2026-12-23 已写信问，到 12-30 没有回信。答复之前不付钱。
+- [Brastel 官网](https://www.brastel.com/)停着是因为“弊社システムへの不正アクセスを確認した”（确认系统被人入侵），“お客様の情報が漏えいした可能性がある”（客户信息可能外泄），2026-12-30 看到的公告还是第一报，没写什么时候恢复。办号码要交 My Number 卡，所以它查清以前，就算答复可以也不建议去办。
 - 店家听到是 AI 会不会挂，不知道。头 5 通会记下来告诉你。
 - 经 Mac 用 iPhone 号码拨号，只看过开源项目的说明（例如把 Mac 当成 iPhone 蓝牙耳机的 [phonebt](https://github.com/icoainc/phonebt)），没有试过。
 
@@ -276,6 +277,5 @@ VoxCPM2 念 1 秒要花约 18 秒，Irodori 全对以后就没再考完。这 30
 ## 后果
 
 - 有的店一听是 AI 就挂。那家店会记下来，告诉你要自己打。
-- 语音对话和打电话分同一份送的额度，电话打多了，聊天能说的时间就少。
 - 名字和回拨号码会告诉店家，和你自己订位一样。
 - 编码时一起改：ADR 0285 决定 7 的表加“打电话”一行，写明每次都问；信息架构表加“Himawari 的电话”；[词表](../glossary.md)加新名字。

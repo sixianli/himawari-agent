@@ -1,5 +1,15 @@
 import Foundation
 
+public struct AppClientSetup: Hashable, Sendable {
+    public let serverUrl: String
+    public let page: URL?
+
+    public init(serverUrl: String, page: URL?) {
+        self.serverUrl = serverUrl
+        self.page = page
+    }
+}
+
 public enum ConnectionOutcome: Equatable, Sendable {
     case connected
     case denied
@@ -10,7 +20,7 @@ public enum ConnectionOutcome: Equatable, Sendable {
     case unreachable
     case failed
     case cancelled
-    case clientRequired(redirectUri: String)
+    case clientRequired(redirectUri: String, setup: AppClientSetup? = nil)
 }
 
 enum ConnectionAuthorization {
@@ -29,6 +39,8 @@ enum ConnectionAuthorization {
             let kind: String
             let authorizationUrl: String?
             let redirectUri: String?
+            let serverUrl: String?
+            let setupUrl: String?
         }
         struct Finished: Decodable {
             let outcome: String
@@ -36,7 +48,12 @@ enum ConnectionAuthorization {
         do {
             let startedData = try await gateway.post(startPath, body: ["connection": .string(connection), "callbackScheme": .string(callbackScheme)])
             let started = try JSONDecoder().decode(Started.self, from: startedData)
-            if started.kind == "client_required", let redirectUri = started.redirectUri { return .clientRequired(redirectUri: redirectUri) }
+            if started.kind == "client_required", let redirectUri = started.redirectUri {
+                return .clientRequired(
+                    redirectUri: redirectUri,
+                    setup: started.serverUrl.map { AppClientSetup(serverUrl: $0, page: started.setupUrl.flatMap(URL.init(string:))) }
+                )
+            }
             guard started.kind == "browser", let page = started.authorizationUrl.flatMap(URL.init(string:)) else { return .failed }
             guard let returned = try await signIn(page, callbackScheme) else { return .cancelled }
             guard let state = state(in: returned, scheme: callbackScheme, host: callbackHost) else { return .failed }

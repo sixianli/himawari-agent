@@ -29,7 +29,6 @@ export interface DeviceVoiceCallRequest {
   readonly deviceId: string;
   readonly threadId: string;
   readonly callId: string;
-  readonly speaksItself: boolean;
 }
 
 export interface DeviceVoiceCallLine {
@@ -41,21 +40,18 @@ export interface DeviceVoiceCallLine {
 
 export interface DeviceVoiceCallOptions {
   readonly open: (request: DeviceVoiceCallRequest) => Promise<DeviceVoiceCallLine>;
-  readonly fronts: VoiceFrontLines;
   readonly close: () => Promise<void>;
 }
 
 export function readVoiceCallQuery(
   rawQuery: string,
-): Pick<DeviceVoiceCallRequest, "callId" | "speaksItself"> | null {
+): Pick<DeviceVoiceCallRequest, "callId"> | null {
   const parameters = new URLSearchParams(rawQuery);
   const callId = parameters.get("call") ?? "";
-  const voices = parameters.getAll("voice");
-  const speaksItself = voices.length === 1 && voices[0] === "phone";
-  return parameters.size === 1 + voices.length &&
-    (voices.length === 0 || speaksItself) &&
+  return parameters.size === 2 &&
+    parameters.get("voice") === "phone" &&
     VOICE_CALL_ID_PATTERN.test(callId)
-    ? { callId, speaksItself }
+    ? { callId }
     : null;
 }
 
@@ -97,64 +93,54 @@ function joinPhone(socket: WebSocket, line: DeviceVoiceCallLine): void {
       socket.send(JSON.stringify(message));
       if (message.type === "ended") hangUp(socket, CLOSED_NORMALLY);
     },
-    play: (sound) => {
-      if (open()) socket.send(sound);
-    },
     leave: () => hangUp(socket, CLOSED_NORMALLY),
   });
 }
 
-export interface DeviceVoiceCallUpgrades {
-  phone(
-    request: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
-    asked: DeviceVoiceCallRequest,
-  ): Promise<void>;
-  front(request: IncomingMessage, socket: Duplex, head: Buffer): boolean;
-}
-
-export function deviceVoiceCallUpgrades(
-  options: DeviceVoiceCallOptions,
-  closing: AbortSignal,
-): DeviceVoiceCallUpgrades {
+export function deviceVoiceCallUpgrade(options: DeviceVoiceCallOptions, closing: AbortSignal) {
   closing.addEventListener("abort", () => void options.close(), { once: true });
   const phones = new WebSocketServer({
     noServer: true,
     maxPayload: PHONE_FRAME_BYTES,
     perMessageDeflate: false,
   });
+  return async (
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    asked: DeviceVoiceCallRequest,
+  ): Promise<void> => {
+    const line = await options.open(asked);
+    if (socket.destroyed) {
+      line.left();
+      return;
+    }
+    phones.handleUpgrade(request, socket, head, (connection) => joinPhone(connection, line));
+  };
+}
+
+export function voiceFrontUpgrade(lines: VoiceFrontLines) {
   const fronts = new WebSocketServer({
     noServer: true,
     maxPayload: FRONT_FRAME_BYTES,
     perMessageDeflate: false,
   });
-  return {
-    async phone(request, socket, head, asked) {
-      const line = await options.open(asked);
-      if (socket.destroyed) {
-        line.left();
-        return;
-      }
-      phones.handleUpgrade(request, socket, head, (connection) => joinPhone(connection, line));
-    },
-    front(request, socket, head) {
-      const line = options.fronts.claim(request.headers.authorization);
-      if (!line) return false;
-      fronts.handleUpgrade(request, socket, head, (connection) => {
-        dropWhenSilent(connection, PING_MS);
-        connection.on("message", (data, binary) =>
-          line.received(binary ? bytes(data) : data.toString()),
-        );
-        connection.on("close", () => line.disconnected());
-        line.connected({
-          send: (frame) => {
-            if (connection.readyState === connection.OPEN) connection.send(frame);
-          },
-          close: () => hangUp(connection, CLOSED_NORMALLY),
-        });
+  return (request: IncomingMessage, socket: Duplex, head: Buffer): boolean => {
+    const line = lines.claim(request.headers.authorization);
+    if (!line) return false;
+    fronts.handleUpgrade(request, socket, head, (connection) => {
+      dropWhenSilent(connection, PING_MS);
+      connection.on("message", (data, binary) =>
+        line.received(binary ? bytes(data) : data.toString()),
+      );
+      connection.on("close", () => line.disconnected());
+      line.connected({
+        send: (frame) => {
+          if (connection.readyState === connection.OPEN) connection.send(frame);
+        },
+        close: () => hangUp(connection, CLOSED_NORMALLY),
       });
-      return true;
-    },
+    });
+    return true;
   };
 }

@@ -1,26 +1,5 @@
 import Foundation
 
-public enum FolderAccess: String, Codable, Sendable, CaseIterable {
-    case read
-    case readWrite
-}
-
-public struct FolderGrant: Codable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public let path: String
-    public var access: FolderAccess
-    public let bookmark: Data?
-
-    public init(id: String = OutgoingMessage.newId(), path: String, access: FolderAccess, bookmark: Data? = nil) {
-        self.id = id
-        self.path = path
-        self.access = access
-        self.bookmark = bookmark
-    }
-
-    public var name: String { URL(fileURLWithPath: path).lastPathComponent }
-}
-
 public struct AppGrant: Codable, Sendable, Equatable, Identifiable {
     public let bundleId: String
     public let name: String
@@ -66,15 +45,13 @@ public struct KeyShortcut: Codable, Sendable, Equatable {
 }
 
 public struct MacAccessSettings: Codable, Sendable, Equatable {
-    public var folders: [FolderGrant]
     public var apps: [AppGrant]
     public var seesFrontmost: Bool
     public var seesMessages: Bool
     public var shortcut: KeyShortcut
     public var messagesAfterRow: Int64?
 
-    public init(folders: [FolderGrant] = [], apps: [AppGrant] = [], seesFrontmost: Bool = true, seesMessages: Bool = false, shortcut: KeyShortcut = .optionSpace) {
-        self.folders = folders
+    public init(apps: [AppGrant] = [], seesFrontmost: Bool = true, seesMessages: Bool = false, shortcut: KeyShortcut = .optionSpace) {
         self.apps = apps
         self.seesFrontmost = seesFrontmost
         self.seesMessages = seesMessages
@@ -93,13 +70,6 @@ public struct MacAccessSettings: Codable, Sendable, Equatable {
         return true
     }
 
-    public mutating func add(_ grant: FolderGrant) {
-        let path = PathPolicy.realPath(grant.path)
-        folders.removeAll { PathPolicy.realPath($0.path) == path }
-        folders.append(grant)
-        folders.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-    }
-
     public mutating func add(_ app: AppGrant) {
         apps.removeAll { $0.bundleId == app.bundleId }
         apps.append(app)
@@ -108,70 +78,6 @@ public struct MacAccessSettings: Codable, Sendable, Equatable {
 
     public func allowsApp(_ bundleId: String) -> Bool {
         apps.contains { $0.bundleId == bundleId }
-    }
-}
-
-public enum PathUse: Sendable {
-    case read
-    case write
-}
-
-public enum PathDecision: Sendable, Equatable {
-    case allowed(grantId: String, realPath: String)
-    case outsideAllowedFolders(realPath: String)
-    case readOnly(grantId: String, realPath: String)
-    case notAbsolute
-}
-
-public enum PathPolicy {
-    public static func realPath(_ path: String) -> String {
-        let components = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
-        var existing = components.count
-        while existing > 0 {
-            if let resolved = systemRealPath("/" + components.prefix(existing).joined(separator: "/")) {
-                return appending(components.suffix(from: existing), to: resolved)
-            }
-            existing -= 1
-        }
-        return appending(components[...], to: "/")
-    }
-
-    private static func systemRealPath(_ path: String) -> String? {
-        guard let resolved = realpath(path, nil) else { return nil }
-        defer { free(resolved) }
-        return String(cString: resolved)
-    }
-
-    private static func appending(_ rest: ArraySlice<String>, to base: String) -> String {
-        var parts = base.split(separator: "/").map(String.init)
-        for part in rest {
-            switch part {
-            case ".": continue
-            case "..": if !parts.isEmpty { parts.removeLast() }
-            default: parts.append(part)
-            }
-        }
-        return "/" + parts.joined(separator: "/")
-    }
-
-    public static func contains(_ folder: String, _ path: String) -> Bool {
-        let base = folder.split(separator: "/")
-        let target = path.split(separator: "/")
-        return target.count >= base.count && Array(target.prefix(base.count)) == base
-    }
-
-    public static func decide(_ path: String, use: PathUse, grants: [FolderGrant]) -> PathDecision {
-        guard path.hasPrefix("/") else { return .notAbsolute }
-        let real = realPath(path)
-        let matching = grants
-            .map { (grant: $0, folder: realPath($0.path)) }
-            .filter { contains($0.folder, real) }
-            .sorted { $0.folder.count > $1.folder.count }
-        guard let nearest = matching.first else { return .outsideAllowedFolders(realPath: real) }
-        if use == .write, nearest.grant.access != .readWrite {
-            return .readOnly(grantId: nearest.grant.id, realPath: real)
-        }
-        return .allowed(grantId: nearest.grant.id, realPath: real)
     }
 }
 

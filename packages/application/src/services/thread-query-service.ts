@@ -15,6 +15,7 @@ export class ThreadQueryService {
     threadId: ThreadId,
     afterSequence = 0,
     limit = 1000,
+    runs?: "page",
   ) {
     const snapshot = await this.repository.readDetailSnapshot({
       ownerId,
@@ -22,6 +23,7 @@ export class ThreadQueryService {
       threadId,
       afterSequence,
       limit,
+      ...(runs ? { runs } : {}),
     });
     if (!snapshot || snapshot.thread.status === "deleted_verified") {
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, `Thread ${threadId} not found`);
@@ -42,38 +44,6 @@ export class ThreadQueryService {
       agentId: input.agentId,
       statuses: input.statuses ?? ["active", "archived"],
       pinnedOnly: input.pinnedOnly ?? false,
-      afterThreadId: input.afterThreadId ?? null,
-      limit: input.limit,
-    });
-  }
-
-  search(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly tokenRefs: readonly string[];
-    readonly projectionVersion: string;
-    readonly statuses?: readonly ProductThread["status"][];
-    readonly jobStatuses?: readonly ("active" | "paused" | "revoked")[];
-    readonly updatedAfter?: string | null;
-    readonly updatedBefore?: string | null;
-    readonly afterThreadId?: ThreadId | null;
-    readonly limit: number;
-  }) {
-    if (input.tokenRefs.length === 0) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "Thread search requires opaque authorized token references",
-      );
-    }
-    return this.repository.search({
-      ownerId: input.ownerId,
-      agentId: input.agentId,
-      tokenRefs: input.tokenRefs,
-      projectionVersion: input.projectionVersion,
-      statuses: input.statuses ?? ["active", "archived"],
-      jobStatuses: input.jobStatuses ?? [],
-      updatedAfter: input.updatedAfter ?? null,
-      updatedBefore: input.updatedBefore ?? null,
       afterThreadId: input.afterThreadId ?? null,
       limit: input.limit,
     });

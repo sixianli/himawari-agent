@@ -35,6 +35,7 @@ export interface ProductThread {
   readonly pinOrder: number | null;
   readonly answerLocale: AnswerLocale;
   readonly messageWatermark: number;
+  readonly removalRevision?: number;
   readonly lineage: ThreadForkLineage | null;
   readonly origin?: "think";
   readonly createdAt: string;

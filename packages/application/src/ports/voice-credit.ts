@@ -6,17 +6,6 @@ export interface VoiceCallScope {
   readonly agentId: AgentId;
 }
 
-export interface VoiceCallRecord {
-  readonly callId: string;
-  readonly askedAt: string;
-  readonly meteredMicros: number | null;
-  readonly readyAt: string | null;
-  readonly hourlyMicros: number | null;
-  readonly idleSeconds: number | null;
-  readonly endedAt: string | null;
-  readonly endReason: VoiceCallEndReason | "restarted" | null;
-}
-
 export interface VoiceCallStorePort {
   asked(
     input: VoiceCallScope & {
@@ -24,18 +13,10 @@ export interface VoiceCallStorePort {
       readonly threadId: ThreadId;
       readonly askedAt: string;
     },
-  ): Promise<{ readonly fresh: boolean; readonly endReason: VoiceCallRecord["endReason"] }>;
-  metered(
-    input: VoiceCallScope & { readonly callId: string; readonly meteredMicros: number },
-  ): Promise<void>;
-  ready(
-    input: VoiceCallScope & {
-      readonly callId: string;
-      readonly readyAt: string;
-      readonly hourlyMicros: number | null;
-      readonly idleSeconds: number;
-    },
-  ): Promise<void>;
+  ): Promise<{
+    readonly fresh: boolean;
+    readonly endReason: VoiceCallEndReason | "restarted" | null;
+  }>;
   ended(
     input: VoiceCallScope & {
       readonly callId: string;
@@ -44,7 +25,6 @@ export interface VoiceCallStorePort {
     },
   ): Promise<void>;
   endLeftOver(input: VoiceCallScope & { readonly endedAt: string }): Promise<number>;
-  since(input: VoiceCallScope & { readonly at: string }): Promise<readonly VoiceCallRecord[]>;
 }
 
 export interface VoiceMachine {

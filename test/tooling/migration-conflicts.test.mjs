@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 import {
   changedExistingFiles,
   loadEntries,
   loadMeta,
   releaseSourcesMentioning,
 } from "../../scripts/check-migration-conflicts.mjs";
-import { describe, expect, it } from "vitest";
 import {
   analyzeMigrations,
   checkAgainstApplied,
@@ -650,13 +650,15 @@ describe("[I-261129-45rf] the release being replaced keeps working on the migrat
     );
   });
 
-  it("does not mistake the list of applied migrations or the table registry for a use", () => {
+  it("does not mistake the list of applied migrations or the two table registries for a use", () => {
     const text = 'name: "kinds"';
     for (const file of [
       "src/migration-engine.ts",
       "src/migrations/0001_kinds.sql",
       "src/schema-catalog.ts",
       "dist/schema-catalog.js",
+      "src/chat-deletion/chat-content-registry.ts",
+      "dist/chat-deletion/chat-content-registry.js",
     ])
       expect(
         problemsOf("DROP TABLE kinds;", ["kinds"], () => [
@@ -668,6 +670,13 @@ describe("[I-261129-45rf] the release being replaced keeps working on the migrat
         problemsOf("DROP TABLE kinds;", ["kinds"], () => [
           { name: "packages/persistence-sqlite/src/schema-catalog.ts", text },
           { name: "packages/persistence-sqlite/src/data-export.ts", text: "SELECT * FROM kinds" },
+        ]),
+      ),
+    ).toEqual(["RETIRED_STILL_USED"]);
+    expect(
+      codes(
+        problemsOf("DROP TABLE kinds;", ["kinds"], () => [
+          { name: "packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts", text },
         ]),
       ),
     ).toEqual(["RETIRED_STILL_USED"]);

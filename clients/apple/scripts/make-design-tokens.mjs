@@ -36,7 +36,64 @@ const identifier = (name) => {
 const rgba = ([r, g, b, a]) =>
   `RGBA(red: ${number(r)} / 255, green: ${number(g)} / 255, blue: ${number(b)} / 255, alpha: ${number(a)})`;
 
+const plain = (value) => value && typeof value === "object" && !Array.isArray(value);
+
+const overlay = (base, change, at) =>
+  Object.fromEntries(
+    Object.entries({ ...base, ...change }).map(([name]) => {
+      if (!(name in change)) return [name, base[name]];
+      if (!(name in base)) throw new Error(`DESIGN_TOKEN_MAC_UNKNOWN ${at}${name}`);
+      return [
+        name,
+        plain(base[name]) ? overlay(base[name], change[name], `${at}${name}.`) : change[name],
+      ];
+    }),
+  );
+
+const MAC_BODY_LIMIT = 13;
+
+export function tokensOnMac(tokens) {
+  const { onMac, ...phone } = tokens;
+  if (!onMac) return phone;
+  const { note: _note, ...mac } = onMac;
+  for (const [name, value] of Object.entries(phone.type)) {
+    if (!Array.isArray(value) || /^(mac|watch)[A-Z]/u.test(name)) continue;
+    if (value[0] > MAC_BODY_LIMIT && !onMac.type?.[name])
+      throw new Error(
+        `DESIGN_TOKEN_MAC_TYPE_MISSING ${name} is ${value[0]} pt on iPhone; give it a macOS size in onMac.type`,
+      );
+  }
+  return overlay(phone, mac, "");
+}
+
 export function generate(tokens) {
+  const { onMac, ...shared } = tokens;
+  const phone = render(shared);
+  if (!onMac) return phone.join("\n");
+  const mac = render(tokensOnMac(tokens));
+  if (mac.length !== phone.length) throw new Error("DESIGN_TOKEN_MAC_SHAPE_DIFFERS");
+  const lines = [];
+  for (let at = 0; at < phone.length; ) {
+    if (phone[at] === mac[at]) {
+      lines.push(phone[at]);
+      at += 1;
+      continue;
+    }
+    let end = at;
+    while (end < phone.length && phone[end] !== mac[end]) end += 1;
+    lines.push(
+      "        #if os(macOS)",
+      ...mac.slice(at, end),
+      "        #else",
+      ...phone.slice(at, end),
+      "        #endif",
+    );
+    at = end;
+  }
+  return lines.join("\n");
+}
+
+function render(tokens) {
   const lines = ["import CoreGraphics", "", "public enum DesignTokens {"];
   const light = tokens.color.light;
   const dark = tokens.color.dark;
@@ -164,7 +221,7 @@ export function generate(tokens) {
     );
   }
   lines.push("    }", "}", "");
-  return lines.join("\n");
+  return lines;
 }
 
 const kebab = (name) => identifier(name).replace(/[A-Z0-9]+/gu, (part) => `-${part.toLowerCase()}`);

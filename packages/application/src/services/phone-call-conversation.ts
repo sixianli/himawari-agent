@@ -1,5 +1,6 @@
 import {
   PHONE_ASK_OWNER_FIRST,
+  PHONE_BACK_AGAIN,
   PHONE_CARD,
   PHONE_CUT_OFF,
   PHONE_LEAD_ALREADY_SAID,
@@ -7,8 +8,11 @@ import {
   PHONE_NOT_SAID,
   PHONE_ONE_MOMENT,
   PHONE_OPENING,
+  PHONE_OWNER_COMES,
   PHONE_OWNER_SAID_NO,
   PHONE_OWNER_SAID_YES,
+  PHONE_OWNER_TALKED,
+  PHONE_OWNER_WROTE,
   PHONE_READ_BACK,
   PHONE_REASON,
   PHONE_SAY_AGAIN,
@@ -64,7 +68,13 @@ export interface PhonePreparedReply {
 }
 
 export interface PhoneCallResult {
-  readonly outcome: "booked" | "unconfirmed" | "ask_owner" | "takes_no_ai" | "nothing_agreed";
+  readonly outcome:
+    | "booked"
+    | "unconfirmed"
+    | "ask_owner"
+    | "takes_no_ai"
+    | "nothing_agreed"
+    | "owner_took_over";
   readonly agreed: PhoneCommitment | null;
   readonly conversation: readonly PhoneTurn[];
 }
@@ -77,6 +87,7 @@ export interface PhoneCallConversationOptions {
 }
 
 const MAXIMUM_DRAFTS = 2;
+const WRITTEN_BY_OWNER = "用户在通话中打的字";
 
 function spokenDate(date: string): string {
   return new Intl.DateTimeFormat("ja-JP", {
@@ -144,6 +155,8 @@ export class PhoneCallConversation {
   #readBack = false;
   #booked = false;
   #endedWith: PhoneEnding | null = null;
+  #notes: readonly string[] = [];
+  #ownerTalks = false;
 
   constructor(options: PhoneCallConversationOptions) {
     this.#options = options;
@@ -256,26 +269,36 @@ export class PhoneCallConversation {
     });
   }
 
+  ownerWrote(note: string): void {
+    this.#notes = [...this.#notes, note];
+    this.#conversation.push({ speaker: "owner_note", words: note });
+    this.#messages.push({ role: "user", content: renderPrompt(PHONE_OWNER_WROTE, { note }) });
+  }
+
+  ownerComes(words: string): string {
+    if (words) this.#shopSaid(words);
+    this.#ownerTalks = true;
+    return this.#sayFixed(PHONE_OWNER_COMES.text);
+  }
+
+  overheard(words: string): void {
+    this.#shopSaid(words);
+  }
+
+  backAgain(): string {
+    this.#ownerTalks = false;
+    this.#messages.push({ role: "user", content: PHONE_OWNER_TALKED.text });
+    return this.#sayFixed(PHONE_BACK_AGAIN.text);
+  }
+
   askAgain(words: string): string {
     this.#shopSaid(words);
-    return this.#speak({
-      lead: null,
-      say: PHONE_SAY_AGAIN.text,
-      commit: null,
-      offer: null,
-      end: null,
-    });
+    return this.#sayFixed(PHONE_SAY_AGAIN.text);
   }
 
   stillThere(): string {
     this.#messages.push({ role: "user", content: PHONE_NO_ANSWER.text });
-    return this.#speak({
-      lead: null,
-      say: PHONE_STILL_THERE.text,
-      commit: null,
-      offer: null,
-      end: null,
-    });
+    return this.#sayFixed(PHONE_STILL_THERE.text);
   }
 
   leaveToOwner(words: string, lead: PhoneLead | null = null): string {
@@ -332,6 +355,17 @@ export class PhoneCallConversation {
     this.#readBack = other.#readBack;
     this.#booked = other.#booked;
     this.#endedWith = other.#endedWith;
+    this.#notes = other.#notes;
+    this.#ownerTalks = other.#ownerTalks;
+  }
+
+  #judged(): { readonly card: PhoneCallCard; readonly conversation: readonly PhoneTurn[] } {
+    const { card } = this.#options;
+    const written = this.#notes.map((value) => ({ what: WRITTEN_BY_OWNER, value }));
+    return {
+      card: { ...card, mayAlsoTell: [...card.mayAlsoTell, ...written] },
+      conversation: this.#conversation.filter(({ speaker }) => speaker !== "owner_note"),
+    };
   }
 
   #shopSaid(words: string): void {
@@ -349,6 +383,7 @@ export class PhoneCallConversation {
   #outcome(): PhoneCallResult["outcome"] {
     if (this.#endedWith === "ask_owner") return "ask_owner";
     if (this.#endedWith === "no_ai") return "takes_no_ai";
+    if (this.#ownerTalks) return "owner_took_over";
     if (this.#booked) return "booked";
     return this.#agreed ? "unconfirmed" : "nothing_agreed";
   }
@@ -375,7 +410,7 @@ export class PhoneCallConversation {
     if (!agreed) return false;
     try {
       const { verdict, sure } = await this.#options.judge.confirmation(
-        { card: this.#options.card, conversation: [...this.#conversation], agreed },
+        { ...this.#judged(), agreed },
         signal,
       );
       return verdict === "confirmed" && sure;
@@ -397,8 +432,7 @@ export class PhoneCallConversation {
     try {
       const { agreement, facts } = await this.#options.judge.line(
         {
-          card: this.#options.card,
-          conversation: [...this.#conversation],
+          ...this.#judged(),
           declared: draft.commit ?? this.#agreed,
           line: wholeLine(draft),
         },
@@ -474,6 +508,10 @@ export class PhoneCallConversation {
       held,
       askOwner: null,
     };
+  }
+
+  #sayFixed(say: string): string {
+    return this.#speak({ lead: null, say, commit: null, offer: null, end: null });
   }
 
   #speak(line: PhoneDraft): string {

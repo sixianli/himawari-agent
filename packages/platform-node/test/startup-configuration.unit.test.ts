@@ -336,9 +336,14 @@ describe("strict product configuration", () => {
   it.each([
     { name: "a missing base URL", change: { baseUrl: undefined } },
     { name: "a remote base URL", change: { baseUrl: "http://203.0.113.5:3425/v1" } },
-    { name: "an HTTPS base URL", change: { baseUrl: "https://127.0.0.1:3425/v1" } },
+    {
+      name: "an address that carries a password",
+      change: { baseUrl: "https://a:b@go.example/v1" },
+    },
+    { name: "an unknown kind of gateway", change: { gateway: "something-else" } },
+    { name: "a connection name with a colon", change: { provider: "a:b" } },
     { name: "a missing credential", change: { secretRef: null } },
-  ])("refuses $name in a Magpie configuration", ({ change }) => {
+  ])("refuses $name in a model connection", ({ change }) => {
     const input = config(path.join(tmpdir(), "himawari-magpie-invalid"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
     input["modelDescriptors"] = [
@@ -352,6 +357,45 @@ describe("strict product configuration", () => {
       models[1],
     ];
     expect(() => parseProductConfiguration(input, "2026-10-29T00:00:00.000Z")).toThrow();
+  });
+
+  it("[ADR-0431] takes any connection by name, address and key, and one main model for each", () => {
+    const models = config(path.join(tmpdir(), "himawari-connections"))[
+      "modelDescriptors"
+    ] as Record<string, unknown>[];
+    const through = (ref: string, change: Record<string, unknown>) => ({
+      ...models[0],
+      ref,
+      provider: "magpie",
+      model: "group/himawari-main",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      ...change,
+    });
+    const direct = through("primary", {
+      provider: "go",
+      gateway: "opencode-go",
+      model: "deepseek-v4.1-flash",
+      baseUrl: "https://opencode.ai/inference/go",
+    });
+    const parsed = (...connections: unknown[]) =>
+      parseProductConfiguration(
+        {
+          ...config(path.join(tmpdir(), "himawari-connections")),
+          modelDescriptors: [...connections, models[1]],
+        },
+        "2026-12-30T00:00:00.000Z",
+      ).modelDescriptors;
+    expect(parsed(direct)[0]).toMatchObject({
+      provider: "go",
+      gateway: "opencode-go",
+      baseUrl: "https://opencode.ai/inference/go",
+    });
+    expect(parsed(direct, through("second", {})).map(({ provider }) => provider)).toEqual([
+      "go",
+      "magpie",
+      models[1]?.["provider"],
+    ]);
+    expect(() => parsed(direct, { ...direct, ref: "second" })).toThrow();
   });
 
   describe("speech", () => {
@@ -407,6 +451,20 @@ describe("strict product configuration", () => {
       ).toThrow();
     });
 
+    it("[ADR-0431] takes a voice service by its own address and key, without Magpie", () => {
+      const own = { magpieModelRef: undefined, baseUrl: "https://voice.example" };
+      const parse = (change: Record<string, unknown>) =>
+        parseProductConfiguration(withSpeech(change), "2026-12-30T00:00:00.000Z").speech;
+      const secretRef = (withSpeech({})["secretReferences"] as { ref: string }[])[0]?.ref;
+      expect(parse({ ...own, secretRef })).toMatchObject({
+        baseUrl: "https://voice.example",
+        secretRef,
+      });
+      expect(() => parse(own)).toThrow();
+      expect(() => parse({ ...own, secretRef: "missing" })).toThrow();
+      expect(() => parse({ ...own, secretRef, magpieModelRef: "primary" })).toThrow();
+    });
+
     it("refuses speech whose model is not a Magpie route", () => {
       expect(() =>
         parseProductConfiguration(withSpeech({}, "elsewhere"), "2026-11-26T00:00:00.000Z"),
@@ -414,79 +472,155 @@ describe("strict product configuration", () => {
     });
   });
 
-  describe("voice calls", () => {
-    const voiceCall = {
-      host: {
-        app: "himawari-voice-front",
-        classNames: ["VoiceFront", "VoiceFrontFar"],
-        preferFirstSeconds: 12,
-        startupSeconds: 1800,
+  describe("phone calls", () => {
+    const phone = {
+      number: "+815012345678",
+      country: "JP",
+      timeZone: "Asia/Tokyo",
+      rates: { FIXED_LINE: { yenHundredths: 1_056, everySeconds: 180 } },
+      mostYenAMonth: 1_500,
+      mostMinutesACall: 10,
+      lateByMostMinutes: 60,
+      talkModelRef: "magpie:some/talker",
+      translateModelRef: "magpie:some/talker",
+      line: {
+        url: "http://127.0.0.1:8088",
+        user: "himawari",
+        secretRef: "phone-line",
+        endpoint: "PJSIP/{number}@line",
+        ringSeconds: 30,
+        incomingApp: "himawari-incoming",
+      },
+      front: {
+        app: "himawari-phone-front",
+        className: "PhoneFront",
         method: "serve",
         secretRef: "voice-front",
+        monthlyCreditMicros: 26_000_000,
+        waitSeconds: 600,
+        machines: [{ gpu: "L4", cpu: 4, memoryMiB: 24_576, regionMultiplier: 1, idleSeconds: 2 }],
       },
-      session: { voice: "serena", promptLanguage: "zh", decode: { force_yield_after: 0.8 } },
-      monthlyCreditMicros: 30_000_000,
-      frontWaitSeconds: 180,
-      quietSeconds: 180,
     };
-    const secrets = [
-      { ref: "voice-front", version: "v1", purpose: "voice-front-host", scope: "voice-front" },
-    ];
-    const voiceTurn = {
-      modelRef: "magpie:jev/jev-1.16",
-      minConfidence: 800,
-      timeoutMs: 5000,
+    const settings = { modelRef: "magpie:jev/jev-1.16", minConfidence: 900, timeoutMs: 8000 };
+    const judgments = {
+      phoneAgreement: settings,
+      phoneFacts: settings,
+      phoneConfirmation: settings,
     };
-    const withVoiceCall = (change: Record<string, unknown>, references = secrets) => {
-      const input = config(path.join(tmpdir(), "himawari-voice-call"));
-      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: { voiceTurn } };
-      input["secretReferences"] = [...(input["secretReferences"] as unknown[]), ...references];
-      input["voiceCall"] = { ...voiceCall, ...change };
+    const withPhone = (change: Record<string, unknown>, without: string[] = []) => {
+      const input = config(path.join(tmpdir(), "himawari-phone"));
+      input["runPolicy"] = {
+        version: "1",
+        memoryLimit: 10,
+        judgments: Object.fromEntries(
+          Object.entries(judgments).filter(([kind]) => !without.includes(kind)),
+        ),
+        phone: { ...phone, ...change },
+      };
+      input["secretReferences"] = [
+        ...(input["secretReferences"] as unknown[]),
+        ...["phone-line", "voice-front-host"]
+          .filter((purpose) => !without.includes(purpose))
+          .map((purpose) => ({
+            ref: purpose.replace("-host", ""),
+            version: "v1",
+            purpose,
+            scope: "agent",
+          })),
+      ];
       return input;
     };
     const parse = (input: Record<string, unknown>) =>
-      parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
+      parseProductConfiguration(input, "2026-12-24T00:00:00.000Z").runPolicy?.phone;
 
-    it("[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it", () => {
-      expect(parse(withVoiceCall({}))).toEqual(voiceCall);
-      expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
+    it("[ADR-0402] reads the whole phone setting, and leaves phone calls off without it", () => {
+      expect(parse(withPhone({}))).toEqual(phone);
+      expect(parse(config(path.join(tmpdir(), "himawari-no-phone")))).toBeUndefined();
+    });
+
+    it("[ADR-0402] reads a line that only rings the owner's own phone for practice", () => {
+      const line = { ...phone.line, endpoint: "PJSIP/practice" };
+      expect(parse(withPhone({ line }))?.line).toEqual(line);
     });
 
     it.each([
       { name: "an unknown field", change: { price: 1 } },
+      { name: "a number without its country", change: { number: "05012345678" } },
+      { name: "no price at all", change: { rates: {} } },
+      { name: "a time zone nobody lives in", change: { timeZone: "Asia/Atlantis" } },
       {
-        name: "a host key written into the file",
-        change: { host: { ...voiceCall.host, token: "x" } },
+        name: "a line on another machine",
+        change: { line: { ...phone.line, url: "http://10.0.0.2:8088" } },
       },
       {
-        name: "a language the voice cannot speak",
-        change: { session: { ...voiceCall.session, promptLanguage: "ja" } },
+        name: "a line that dials something fixed",
+        change: { line: { ...phone.line, endpoint: "PJSIP/110@line" } },
       },
       {
-        name: "a decoding value that is not a number",
-        change: { session: { ...voiceCall.session, decode: { force_yield_after: "0.8" } } },
+        name: "no machine to listen and speak",
+        change: { front: { ...phone.front, machines: [] } },
+      },
+    ])("refuses $name", ({ change }) => {
+      expect(() => parse(withPhone(change))).toThrow();
+    });
+
+    it.each([
+      "phone-line",
+      "voice-front-host",
+      "phoneAgreement",
+      "phoneFacts",
+      "phoneConfirmation",
+    ])("[ADR-0402] refuses phone calls without %s", (missing) => {
+      expect(() => parse(withPhone({}, [missing]))).toThrow();
+    });
+  });
+
+  describe("voice calls", () => {
+    const fastWhilePlanLasts = {
+      provider: "opencode-go",
+      stopAtPercent: 90,
+      windows: ["7 days", "Month"],
+    };
+    const voiceCall = { quietSeconds: 180 };
+    const withVoiceCall = (change: Record<string, unknown>) => ({
+      ...config(path.join(tmpdir(), "himawari-voice-call")),
+      voiceCall: { ...voiceCall, ...change },
+    });
+    const parse = (input: Record<string, unknown>) =>
+      parseProductConfiguration(input, "2026-12-23T00:00:00.000Z").voiceCall;
+
+    it("[ADR-0428] reads the voice call setting without a key or a judge, and leaves voice calls off without it", () => {
+      expect(parse(withVoiceCall({}))).toEqual(voiceCall);
+      expect(parse(withVoiceCall({ fastWhilePlanLasts }))).toEqual({
+        ...voiceCall,
+        fastWhilePlanLasts,
+      });
+      expect(parse(config(path.join(tmpdir(), "himawari-no-voice-call")))).toBeUndefined();
+    });
+
+    it.each([
+      { name: "a graphics card to rent", change: { host: { app: "himawari-voice-front" } } },
+      { name: "a second model that talks", change: { talkModelRef: "magpie:example/quick" } },
+      { name: "a call that ends before a pause is over", change: { quietSeconds: 5 } },
+      {
+        name: "a fast version with no line to stop at",
+        change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, stopAtPercent: undefined } },
       },
       {
-        name: "no graphics card to start",
-        change: { host: { ...voiceCall.host, classNames: [] } },
+        name: "a line past the end of the plan",
+        change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, stopAtPercent: 101 } },
       },
       {
-        name: "the same graphics card twice",
-        change: { host: { ...voiceCall.host, classNames: ["VoiceFront", "VoiceFront"] } },
+        name: "a line that watches no window",
+        change: { fastWhilePlanLasts: { ...fastWhilePlanLasts, windows: [] } },
       },
-      { name: "no monthly credit", change: { monthlyCreditMicros: 0 } },
-      { name: "a judge of its own", change: { judge: { timeoutMs: 5000 } } },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall(change))).toThrow();
     });
 
     const view = {
-      eyeModelRef: "magpie:example/quick-eye",
-      timeoutMs: 8000,
-      maxOutputTokens: 300,
       keepSeconds: 5,
       keepPictures: 4,
-      glancePictures: 1,
     };
 
     it("[ADR-0401] reads how Himawari looks at the picture during a call", () => {
@@ -495,30 +629,11 @@ describe("strict product configuration", () => {
 
     it.each([
       { name: "a key written into the file", change: { apiKey: "x" } },
-      { name: "no model to look with", change: { eyeModelRef: "" } },
+      { name: "a model of its own to look with", change: { eyeModelRef: "magpie:example/eye" } },
       { name: "pictures kept for minutes", change: { keepSeconds: 300 } },
-      { name: "more pictures shown than are kept", change: { glancePictures: 5 } },
-      { name: "no picture to look at", change: { glancePictures: 0 } },
+      { name: "no picture kept to look at", change: { keepPictures: 0 } },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall({ view: { ...view, ...change } }))).toThrow();
-    });
-
-    it("refuses voice calls when nothing decides what a call hands over", () => {
-      const input = withVoiceCall({});
-      input["runPolicy"] = { version: "1", memoryLimit: 10, judgments: {} };
-      expect(() => parse(input)).toThrow();
-    });
-
-    it("refuses a voice host whose secret is missing or meant for something else", () => {
-      expect(() => parse(withVoiceCall({}, []))).toThrow();
-      expect(() =>
-        parse(
-          withVoiceCall(
-            {},
-            secrets.map((secret) => ({ ...secret, purpose: "model-auth" })),
-          ),
-        ),
-      ).toThrow();
     });
   });
 

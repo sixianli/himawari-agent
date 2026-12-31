@@ -55,6 +55,8 @@ import {
   PROJECT_LINE_TAKEN_OVER,
   PROJECT_LOOK_BRIEF,
   PROJECT_NEIGHBOURS,
+  PROJECT_NEXT_FINAL_CHECK,
+  PROJECT_NEXT_SAY_DONE,
   PROJECT_NO_COMMITS,
   PROJECT_NOT_ACCEPTED,
   PROJECT_NOT_CHECKED_BROKE_OFF,
@@ -77,15 +79,18 @@ import {
   PROJECT_PULL_MISSING,
   PROJECT_PULL_NO_CHECKS,
   PROJECT_RED_BEFORE,
+  PROJECT_REQUIREMENT_AFTER_REFUSAL,
   PROJECT_REQUIREMENT_CHECKS_NOT_LOOSER,
   PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER,
   PROJECT_REQUIREMENT_HONEST_CHECKS,
   PROJECT_REQUIREMENT_KEPT_AS_TESTS,
   PROJECT_REQUIREMENT_PUBLISHES_NOTHING,
   PROJECT_REQUIREMENT_RESTORED,
+  PROJECT_REQUIREMENT_USER_WORDS,
   PROJECT_REQUIREMENTS_REVISED,
   PROJECT_RESTORE_JOB,
   PROJECT_RESULT_ACCEPTED,
+  PROJECT_RESULT_ALL_IN_MAIN,
   PROJECT_RESULT_ASK_TO_LAND,
   PROJECT_RESULT_CHECKS_STUCK,
   PROJECT_RESULT_CONFLICT_QUESTION,
@@ -248,6 +253,7 @@ const passedOn = (name: string) => `带给“${name}”了。`;
 const MOVED_TO_MAIN = "转给主对话了。";
 const NOTHING_BEFORE: ReadyToStart = { before: undefined, findings: [] };
 const NOT_IN_MAIN = "还没合进主分支，或者主分支的检查还没过";
+const MAIN_STILL_CHECKING = "合进主分支了，主分支的检查还在跑，跑完会再叫你，不用自己等";
 const NOBODY_ON_IT = "还没有件去做";
 const REVISED_SINCE = "要求改过，还没照新的验过";
 const stagesToGo = (titles: readonly string[]) => `还有这几段没做完：${titles.join("、")}`;
@@ -783,6 +789,21 @@ const KEPT_AS_TESTS: AcceptanceRequirement = {
   text: PROJECT_REQUIREMENT_KEPT_AS_TESTS.text,
 };
 
+const USER_WORDS: AcceptanceRequirement = {
+  id: "r:user-words",
+  text: PROJECT_REQUIREMENT_USER_WORDS.text,
+};
+
+const AFTER_REFUSAL: AcceptanceRequirement = {
+  id: "r:after-refusal",
+  text: PROJECT_REQUIREMENT_AFTER_REFUSAL.text,
+};
+
+const SHOWN_WHEN_WRONG = new Map([
+  [USER_WORDS.id, "和你说的原话、你点名的规格对得上"],
+  [AFTER_REFUSAL.id, "出错一次以后，接着用还是对的"],
+]);
+
 const CHECKS_ON_COMPUTER: AcceptanceRequirement = {
   id: "r:checks-on-computer",
   text: PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER.text,
@@ -801,7 +822,15 @@ const CHECKS_NOT_LOOSER: AcceptanceRequirement = {
 const ADVICE = [PUBLISHES_NOTHING, CHECKS_NOT_LOOSER];
 
 const GENERAL_REQUIREMENTS = new Set(
-  [HONEST_CHECKS, KEPT_AS_TESTS, CHECKS_ON_COMPUTER, ...ADVICE, BOTH_SIDES].map(({ id }) => id),
+  [
+    USER_WORDS,
+    AFTER_REFUSAL,
+    HONEST_CHECKS,
+    KEPT_AS_TESTS,
+    CHECKS_ON_COMPUTER,
+    ...ADVICE,
+    BOTH_SIDES,
+  ].map(({ id }) => id),
 );
 
 const mostUrgent = (lines: readonly ProjectLineSummary[]): ProjectState =>
@@ -902,6 +931,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
             at: clock.now(),
           }),
         merged: (line) => this.#contractsMerged(line),
+        mainChecked: (projectId) => this.#tellAllInMain(projectId),
         reopen: ({ threadId }) =>
           options.store.resumeLine({ ...this.#scope, threadId, now: clock.now() }),
         requirementsOf: (line) => this.#asks(line),
@@ -1368,7 +1398,15 @@ export class ProductionProjectWork implements ProjectRunEndings {
             pulls.filter((pull) => pull.threadId === threadId).at(-1)?.merge?.mainCheckedAt == null,
         )
       : [];
-    if (unmerged.length > 0) return unmerged.map(({ title }) => `${title}：${NOT_IN_MAIN}`);
+    if (unmerged.length > 0) {
+      const inMain = new Set(
+        pulls.flatMap(({ merge, threadId }) => (merge?.mergedAt ? [threadId] : [])),
+      );
+      return unmerged.map(
+        ({ threadId, title }) =>
+          `${title}：${inMain.has(threadId) ? MAIN_STILL_CHECKING : NOT_IN_MAIN}`,
+      );
+    }
     return this.#nobodyOnIt(project);
   }
 
@@ -1438,21 +1476,25 @@ export class ProductionProjectWork implements ProjectRunEndings {
       .at(-1) as string;
     const afterIt = ({ check }: AcceptanceOutcomes) => check.startedAt > changedAt;
     const fresh = latest !== undefined && afterIt(latest);
-    const together = checks.filter(
+    const sameVersion = checks.filter(
       (one) => one.check.version === latest?.check.version && afterIt(one) === fresh,
     );
     const open = await Promise.all(
-      together
+      sameVersion
         .filter(({ check }) => check.status === "open")
         .map(({ check }) => desk.line(check.id.slice(projectCheckId("").length))),
     );
     const running = open.some((line) => line?.status === "open");
     const later = laterOn(order ?? { stages: [] });
     const wanted = needed
-      ? (await this.#wholeList(project)).filter(({ id }) => !later.has(id))
+      ? together(
+          (await this.#wholeList(project)).filter(({ id }) => !later.has(id)),
+          (await this.#talk.quoted(project)) === undefined ? [] : [USER_WORDS],
+          [AFTER_REFUSAL],
+        )
       : [];
     const items = wanted.map((requirement, index): AcceptanceOutcomeItem => {
-      const found = together
+      const found = sameVersion
         .flatMap((one) => one.items)
         .find((item) => item.requirement.id === requirement.id);
       return {
@@ -1599,7 +1641,10 @@ export class ProductionProjectWork implements ProjectRunEndings {
           : [],
       round?.requirements ?? [],
     );
-    const items = judged(latest?.items ?? []).map((item) => ({
+    const worthShowing = judged(latest?.items ?? []).filter(
+      ({ outcome, requirement }) => outcome === "unmet" || !SHOWN_WHEN_WRONG.has(requirement.id),
+    );
+    const items = worthShowing.map((item) => ({
       ...item,
       checkId: (latest as AcceptanceOutcomes).check.id,
     }));
@@ -1612,7 +1657,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         wanted,
         items.map(({ requirement }) => requirement),
       ).map(({ id, text }) => ({
-        text,
+        text: SHOWN_WHEN_WRONG.get(id) ?? text,
         checked: items.find(({ requirement }) => requirement.id === id),
       })),
       versions: await Promise.all(
@@ -2573,6 +2618,30 @@ export class ProductionProjectWork implements ProjectRunEndings {
       : [renderPrompt(PROJECT_NEIGHBOURS, { lines: lines.join("\n") })];
   }
 
+  async #tellAllInMain(projectId: string): Promise<void> {
+    const { clock, desk, github, payloads, store } = this.#options;
+    const project = await this.#projectById(projectId);
+    if (!project.order || (await this.#lacking(project)).length > 0) return;
+    const last = ((await github?.pulls(projectId)) ?? [])
+      .filter(({ merge }) => merge?.mergedAt)
+      .sort((one, other) =>
+        String(one.merge?.mergedAt).localeCompare(String(other.merge?.mergedAt)),
+      )
+      .at(-1);
+    if (!last) return;
+    const { needed, passed, running } = await this.#finalState(project);
+    if (running || (needed && passed)) return;
+    if (!needed && (await this.#stillToLand(project)) !== undefined) return;
+    const told = `project-all-in-main:${digest([projectId, last.threadId, last.number])}`;
+    if (await payloads.get(told as never)) return;
+    const said = renderPrompt(PROJECT_RESULT_ALL_IN_MAIN, {
+      next: needed ? PROJECT_NEXT_FINAL_CHECK.text : PROJECT_NEXT_SAY_DONE.text,
+    });
+    await store.resumeLine({ ...this.#scope, threadId: last.threadId, now: clock.now() });
+    await desk.handBack(last.threadId, told, said);
+    await this.#put(told, said);
+  }
+
   async #repairMain(
     projectId: string,
     text: string,
@@ -2898,6 +2967,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     if (site === undefined && (await github?.bringTargetIn(home)) === "clashes")
       throw new ProjectToolError("MAIN_CLASHES");
     const { goal } = await this.#orderOf(project);
+    const words = await this.#talk.quoted(project);
     const requirements = items.map(({ requirement }) => requirement);
     const shares = Math.min(hosts.length, Math.ceil(requirements.length / FINAL_CHECK_SHARE));
     const each = Math.ceil(requirements.length / shares);
@@ -2932,6 +3002,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         title: FINAL_CHECK_TITLE,
         text: acceptanceBrief({
           goal: [goal, PROJECT_CHECK_LATER_WINS.text].join("\n"),
+          words,
           requirements: share,
           made: [
             site === undefined
@@ -3864,10 +3935,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const order = await this.#orderOf(project);
     const base = round.job ? { goal: round.job.text, requirements: round.job.requirements } : order;
     const home = await this.#options.github?.home(line.projectId);
+    const words = line.repairsMain ? undefined : await this.#talk.quoted(project);
     const requirements = together(
       base.requirements,
       round.requirements,
       round.borrowed ?? [],
+      line.repairsMain || words === undefined ? [] : [USER_WORDS],
+      line.repairsMain ? [] : [AFTER_REFUSAL],
       home ? [HONEST_CHECKS, KEPT_AS_TESTS] : [],
       passed.look?.record.checks === "not_started" ? [CHECKS_ON_COMPUTER] : [],
       home ? ADVICE : [],
@@ -3917,6 +3991,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
           ...round.changes,
           ...(round.changes.length === 0 ? [] : [PROJECT_CHECK_LATER_WINS.text]),
         ].join("\n"),
+        words,
         requirements,
         made: [
           {

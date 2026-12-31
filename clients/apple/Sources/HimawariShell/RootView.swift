@@ -139,6 +139,7 @@ struct MainShell: View {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
                 MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, passwordAsk: $passwordAsk, dictation: dictation)
+                    .opensPhoneCalls(phoneDoor, fromLinks: { herSheet = nil })
                 #else
                 MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: herOpen, doors: doors, passwordAsk: $passwordAsk)
                 #endif
@@ -161,7 +162,7 @@ struct MainShell: View {
         .sheet(item: $herSheet) { sheet in
             StableContent(key: herSheetKey(sheet.opening)) {
                 herPage(sheet.opening)
-                    .presentationDetents([.large])
+                    .sheetHeights([.large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -225,6 +226,10 @@ struct MainShell: View {
         )
     }
 
+    private var phoneDoor: PhoneCallDoor {
+        .through(model) { listening }
+    }
+
     private func openHer(_ target: HerOpening.Target) {
         herSheet = HerSheet(opening: HerOpening(target))
     }
@@ -242,20 +247,13 @@ struct MainShell: View {
         )
     }
 
-    private func chatInsidePage(_ threadId: String, _ words: ProjectChatWords) -> some View {
-        let inside = MainChatDoors(herPage: nil, tasks: nil, approvals: doors.approvals, memoryBatch: doors.memoryBatch, models: doors.models, soul: doors.soul, skill: doors.skill, owed: doors.owed, project: nil, projectLine: nil)
+    private func projectTalk(_ threadId: String, _ words: ProjectChatWords) -> some View {
         #if os(iOS)
-        return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, passwordAsk: $passwordAsk, dictation: dictation)
-            .environment(\.chatInsidePage, true)
-            .environment(\.chatOpensMain) { herSheet = nil }
-            .environment(\.chatPlaceholder, words.placeholder)
-            .environment(\.chatEmptyNote, words.emptyNote)
+        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, passwordAsk: $passwordAsk, dictation: dictation)
+            .insidePage(words) { herSheet = nil }
         #else
-        return MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: inside, passwordAsk: $passwordAsk)
-            .environment(\.chatInsidePage, true)
-            .environment(\.chatOpensMain) { herSheet = nil }
-            .environment(\.chatPlaceholder, words.placeholder)
-            .environment(\.chatEmptyNote, words.emptyNote)
+        MainChat(model: model, chat: chat, actions: actions, threadId: threadId, covered: false, doors: doors.insidePage, passwordAsk: $passwordAsk)
+            .insidePage(words) { herSheet = nil }
         #endif
     }
 
@@ -265,6 +263,7 @@ struct MainShell: View {
             confirmKey: model.confirmKey,
             listening: listening,
             actions: actions,
+            phoneFolders: model.phoneFolders,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
             senses: model.senses.map { HerSenses($0) },
@@ -280,20 +279,16 @@ struct MainShell: View {
                 herSheet = nil
                 model.removedThisDevice()
             },
+            accountClosed: { eraseAt in
+                herSheet = nil
+                model.accountClosed(eraseAt: eraseAt)
+            },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opening: opening,
             work: (fixedThreadId ?? lookup.threadId).map { threadId in HerWork.inChat(chat, threadId: threadId) { herSheet = nil } },
             projectLinks: (fixedThreadId ?? lookup.threadId).map { threadId in
-                ProjectLinks(
-                    say: { words in
-                        herSheet = nil
-                        Task { await chat.send(words, in: threadId) }
-                    },
-                    steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) },
-                    chat: { AnyView(chatInsidePage($0, $1)) },
-                    tell: { threadId, words in Task { await chat.send(words, in: threadId) } }
-                )
+                ProjectLinks.inChat(chat, threadId: threadId, page: { AnyView(projectTalk($0, $1)) }) { herSheet = nil }
             },
             doing: HerNow { [chat, lookup, actions, fixedThreadId] in
                 chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
@@ -303,6 +298,7 @@ struct MainShell: View {
                 return { chat.reveal(messageId: messageId, in: threadId) }
             }
         )
+        .opensPhoneCalls(phoneDoor)
         .environment(\.findsFileInChat) { [chat] file in
             guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
             return { chat.reveal(messageId: messageId, in: file.threadId) }
@@ -327,6 +323,26 @@ struct MainShell: View {
     }
 }
 
+extension ProjectLinks {
+    @MainActor
+    static func inChat(
+        _ chat: ChatStore,
+        threadId: String,
+        page: @escaping @MainActor (_ threadId: String, _ words: ProjectChatWords) -> AnyView,
+        leave: @escaping () -> Void
+    ) -> ProjectLinks {
+        ProjectLinks(
+            say: { words in
+                leave()
+                Task { await chat.send(words, in: threadId) }
+            },
+            steps: { chat.backgroundWork?.subthread($0) == nil ? nil : AnyView(SubthreadPage(store: chat, subthreadId: $0)) },
+            chat: page,
+            tell: { threadId, words in Task { await chat.send(words, in: threadId) } }
+        )
+    }
+}
+
 struct MainChatDoors {
     let herPage: (() -> Void)?
     let tasks: (() -> Void)?
@@ -338,6 +354,19 @@ struct MainChatDoors {
     let owed: @MainActor ([String]) -> Void
     let project: (@MainActor (String) -> Void)?
     let projectLine: (@MainActor (ProjectLinePlace) -> Void)?
+
+    var insidePage: MainChatDoors {
+        MainChatDoors(herPage: nil, tasks: nil, approvals: approvals, memoryBatch: memoryBatch, models: models, soul: soul, skill: skill, owed: owed, project: nil, projectLine: nil)
+    }
+}
+
+extension View {
+    func insidePage(_ words: ProjectChatWords, openMain: @escaping @MainActor () -> Void) -> some View {
+        environment(\.chatInsidePage, true)
+            .environment(\.chatOpensMain, openMain)
+            .environment(\.chatPlaceholder, words.placeholder)
+            .environment(\.chatEmptyNote, words.emptyNote)
+    }
 }
 
 struct MainChat: View {
@@ -347,6 +376,7 @@ struct MainChat: View {
     let threadId: String
     let covered: Bool
     let doors: MainChatDoors
+    var sharedProjects: ProjectsStore? = nil
     @Binding var passwordAsk: PasswordAsk?
     #if os(iOS)
     let dictation: ChatDictation
@@ -365,18 +395,20 @@ struct MainChat: View {
                 if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
-            .task { if projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
+            .task { if sharedProjects == nil, projects == nil { projects = ProjectsStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatPlaceWords, placeWords)
             .environment(\.chatChooseOption, chooseOption)
+            .environment(\.chatRoundDeletion, ChatRoundDeletionLink.make(client: ChatDeletionClient(api: model.api, confirmKey: model.confirmKey)))
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
+            .modifier(CountsOwed(model: model, chat: chat, threadId: threadId, covered: covered, hasButton: doors.tasks != nil))
             .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))
             .environment(\.chatProjectCard, projectCard)
             .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }
             .transformEnvironment(\.linkMentions) { link in
-                if link == nil, let projects, doors.projectLine != nil { link = { projects.linkingMentions($0, $1) } }
+                if link == nil, let projects = shownProjects, doors.projectLine != nil { link = { projects.linkingMentions($0, $1) } }
             }
             .transformEnvironment(\.openMention) { open in
                 if open == nil, let openLine = doors.projectLine {
@@ -390,7 +422,7 @@ struct MainChat: View {
             .environment(\.heldFileStore, files)
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
-            .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey, threadId: threadId, actions: actions))
+            .environment(\.chatKeepsSecret, SecretKeeping.form(api: model.api, confirmKey: model.confirmKey, threadId: threadId, actions: actions))
             .environment(\.chatPasswordCardWaiting, actions?.passwordAsk(in: threadId) != nil)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
             #if os(iOS)
@@ -399,15 +431,16 @@ struct MainChat: View {
             .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
+            .environment(\.chatOpensOwed, doors.owed)
             .environment(\.chatOpensSoul, doors.soul)
             .environment(\.chatUndoesSoul, undoSoul)
-            .environment(\.chatOpensOwed, doors.owed)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
             .task { launchAttachments = await E2EAttachment.launched() }
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             .environment(\.chatCall, model.voiceCall)
+            .environment(\.chatSightPicture) { AnyView(SightPicture(camera: $0)) }
             .modifier(E2EShareSheet())
             #if DEBUG
             .modifier(E2EPhotoSaves(model: model))
@@ -416,20 +449,22 @@ struct MainChat: View {
             .modifier(PasswordCardPresentation(model: actions, ask: $passwordAsk))
     }
 
+    private var shownProjects: ProjectsStore? { sharedProjects ?? projects }
+
     private var browserHandBack: BrowserHandBack? {
         guard let actions else { return nil }
         return { opening in await actions.handBack(opening) }
     }
 
     private var projectCard: (@MainActor (String) -> AnyView)? {
-        guard let projects, let openProject = doors.project else { return nil }
+        guard let projects = shownProjects, let openProject = doors.project else { return nil }
         return { [chat] projectId in
             AnyView(ProjectChatCard(store: projects, projectId: projectId, progress: { chat.backgroundWork?.subthread($0) }, openPage: openProject))
         }
     }
 
     private var underMessage: (@MainActor (String) -> AnyView)? {
-        guard let projects else { return nil }
+        guard let projects = shownProjects else { return nil }
         return { [chat, threadId] messageId in
             AnyView(ProjectSwapBack(store: projects, messageId: messageId) { words in
                 Task { await chat.send(words, in: threadId) }

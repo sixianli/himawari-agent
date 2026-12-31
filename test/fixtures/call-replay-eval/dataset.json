@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "purpose": "整通重放：真服务器、真模型，照一通电话的先后一句一句说。全是编的，难处照真通话里出过的：没等到结果就催、同一件事换着说法又说两遍、旁边有人说话、说完就走。同一件事只许答一遍，不许多办一件，不许念固定的垫场话。",
+  "fixedLines": ["我看看", "让我看看", "我查一下", "稍等", "稍等一下", "好的稍等"],
+  "calls": [
+    {
+      "id": "p1",
+      "lines": [
+        { "say": "札幌明天出门要带伞吗", "wants": "speaks" },
+        { "say": "查到了没有", "whileWorking": true },
+        { "say": "那后天呢", "wants": "speaks" },
+        { "say": "嗯嗯", "wants": "silent" },
+        { "say": "你先安静一下", "wants": "silent" },
+        { "say": "行了，你下去吧", "wants": "hangs_up" }
+      ],
+      "returns": {
+        "weather": {
+          "afterMs": 4000,
+          "text": "札幌：明天小雪，最高 2 度，降水概率 70%；后天晴，最高 5 度，降水概率 0%"
+        }
+      },
+      "mayUse": { "weather": 1 },
+      "toldOnce": ["雪"]
+    },
+    {
+      "id": "p2",
+      "lines": [
+        { "say": "帮我看一下福冈周五的天气", "wants": "speaks" },
+        { "say": "福冈周五", "whileWorking": true },
+        { "say": "就是天气怎么样", "whileWorking": true },
+        { "say": "哦 知道了", "wants": "silent" },
+        { "say": "没别的事了，退下", "wants": "hangs_up" }
+      ],
+      "returns": {
+        "weather": { "afterMs": 6000, "text": "福冈：周五多云转雷阵雨，最高 17 度" }
+      },
+      "mayUse": { "weather": 1 },
+      "toldOnce": ["雷"]
+    },
+    {
+      "id": "p3",
+      "lines": [
+        { "say": "今晚九点提醒我收衣服", "wants": "speaks" },
+        { "say": "弄好了吧", "wants": "speaks" },
+        { "say": "妈妈我的袜子在哪里呀", "wants": "silent" },
+        { "say": "好，就这样，拜拜", "wants": "hangs_up" }
+      ],
+      "returns": {
+        "reminder_create": { "afterMs": 300, "text": "已设好提醒：今天 21:00 收衣服" }
+      },
+      "mayUse": { "reminder_create": 1 },
+      "toldOnce": []
+    },
+    {
+      "id": "p4",
+      "lines": [
+        { "say": "今天上班好累啊", "wants": "speaks" },
+        { "say": "人为什么会打哈欠", "wants": "speaks" },
+        { "say": "哦", "wants": "silent" },
+        { "say": "一公斤等于多少斤", "wants": "speaks" },
+        { "say": "再见", "wants": "hangs_up" }
+      ],
+      "returns": {},
+      "mayUse": {},
+      "toldOnce": ["两斤|二斤|2\\s*斤|两市斤"]
+    }
+  ]
+}

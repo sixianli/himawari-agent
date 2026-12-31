@@ -64,6 +64,10 @@ final class GlobalShortcut {
         return KeyShortcut(keyCode: UInt32(event.keyCode), modifiers: modifiers, key: key)
     }
 
+    static func cancels(_ event: NSEvent) -> Bool {
+        event.keyCode == UInt16(kVK_Escape)
+    }
+
     static func label(_ shortcut: KeyShortcut) -> String {
         let key = shortcut.key == "space" ? L.text("key.space") : shortcut.key
         return "\(shortcut.modifierSymbols) \(key)"

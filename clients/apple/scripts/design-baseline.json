@@ -38,12 +38,6 @@
     "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
   },
   {
-    "file": "Sources/HimawariMacUI/MacSettingsWindow.swift",
-    "code": "system-secondary-text",
-    "count": 3,
-    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
-  },
-  {
     "file": "Sources/HimawariManage/Agents/AgentGrantSheet.swift",
     "code": "system-secondary-text",
     "count": 3,
@@ -60,6 +54,12 @@
     "code": "app-color-scheme",
     "count": 1,
     "why": "只给示例场景用：无障碍审计启动 App 时带 -HimawariDemoAppearance dark，靠它真正切到深色（GitHub 的 Mac 模拟器不跟着 XCUIDevice.appearance 切，见事故 I-121）；正式 App 不带这个参数，照样跟随系统外观"
+  },
+  {
+    "file": "Sources/HimawariManage/ChatDeletion/ChatDeletionSheet.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
   },
   {
     "file": "Sources/HimawariManage/HerDevicesPage.swift",
@@ -87,12 +87,6 @@
   },
   {
     "file": "Sources/HimawariChat/AttachmentThumbnail.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariChat/BackgroundWorkView.swift",
     "code": "pressable-button",
     "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
@@ -130,7 +124,7 @@
   {
     "file": "Sources/HimawariChat/MessageFilesView.swift",
     "code": "pressable-button",
-    "count": 2,
+    "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
@@ -146,16 +140,22 @@
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariChat/Receipt.swift",
+    "file": "Sources/HimawariChat/AnswerPlaceMarks.swift",
     "code": "pressable-button",
     "count": 1,
-    "why": "气泡下面一行小字当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0418）"
+    "why": "气泡下面一行小字当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0430）"
   },
   {
     "file": "Sources/HimawariChat/ReplyQuote.swift",
     "code": "pressable-button",
     "count": 1,
     "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
+  },
+  {
+    "file": "Sources/HimawariChat/RoundDeletion.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "多选时整行聊天（圆圈加气泡）当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
     "file": "Sources/HimawariChat/StepPage.swift",

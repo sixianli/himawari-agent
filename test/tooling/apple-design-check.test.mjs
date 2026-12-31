@@ -21,6 +21,7 @@ import {
   findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
+  findPhoneOnTheMac,
   findPronounViolations,
   findReturningScrollers,
   findSilentCopies,
@@ -34,6 +35,7 @@ import {
   findWebViolations,
   findWokenStills,
   findWordlessFailures,
+  phoneSizes,
   TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
@@ -445,6 +447,42 @@ it("generates every token and rejects themes that differ", () => {
     "DESIGN_TOKEN_THEMES_DIFFER",
   );
   expect(() => parseColor("blue")).toThrow("DESIGN_TOKEN_COLOR_INVALID");
+});
+
+it("writes the Mac size next to the iPhone size of the same name", () => {
+  const onMac = {
+    note: "Mac",
+    color: { light: { bg: "#ffffff" } },
+    type: { body: [13, 400, 1.4], title1: [26, 700, 32] },
+    size: { switch: [38, 22] },
+  };
+  const lines = generate({ ...tokens, onMac }).split("\n");
+  const at = lines.findIndex((line) => line.includes("let switchWidth"));
+  expect(lines.slice(at - 1, at + 6).map((line) => line.trim())).toEqual([
+    "#if os(macOS)",
+    "public static let switchWidth: CGFloat = 38",
+    "public static let switchHeight: CGFloat = 22",
+    "#else",
+    "public static let switchWidth: CGFloat = 52",
+    "public static let switchHeight: CGFloat = 32",
+    "#endif",
+  ]);
+  const phone = lines.join("\n").replaceAll(/#if os\(macOS\)[^#]*#else/gu, "");
+  expect(phone.replaceAll(/ *#endif\n| {8}(?=\n)/gu, "").replaceAll(/\n{2,}/gu, "\n")).toBe(
+    generate(tokens).replaceAll(/\n{2,}/gu, "\n"),
+  );
+});
+
+it("refuses an iPhone text size that has no Mac size, and a Mac name nothing uses", () => {
+  expect(() => generate({ ...tokens, onMac: { type: { body: [13, 400] } } })).toThrow(
+    "DESIGN_TOKEN_MAC_TYPE_MISSING title1",
+  );
+  expect(() =>
+    generate({
+      ...tokens,
+      onMac: { type: { body: [13, 400], title1: [26, 700] }, size: { gone: 1 } },
+    }),
+  ).toThrow("DESIGN_TOKEN_MAC_UNKNOWN size.gone");
 });
 
 it("flattens one nested level and names value ranges by their ends", () => {
@@ -955,14 +993,12 @@ const shippedStepsClose = `                    Button(action: close) {
 it("catches the timer row that opened its page from a plain button and showed no arrow", () => {
   const codes = findDrillInViolations(
     shippedTimerRow,
-    "Sources/HimawariManage/Timers/TimersPage.swift",
+    "Sources/HimawariManage/Timers/TimerRows.swift",
   ).map((v) => v.code);
   expect(codes).toEqual(["drill-in-button"]);
   const fixed = `            NavigationLink(value: HerPage.Page.timer(timer.timerId)) {
                 VStack(alignment: .leading, spacing: SL.rowTextGap) {`;
-  expect(findDrillInViolations(fixed, "Sources/HimawariManage/Timers/TimersPage.swift")).toEqual(
-    [],
-  );
+  expect(findDrillInViolations(fixed, "Sources/HimawariManage/Timers/TimerRows.swift")).toEqual([]);
   expect(
     findDrillInViolations(
       `Button(M.open) { openURL(url) }`,
@@ -1154,6 +1190,16 @@ it("catches a hidden scroller that a mouse brings back next to lazy rows", () =>
         }
         .scrollIndicators(.hidden)`;
   expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+  const macList = `            ScrollView {
+                LazyVStack(alignment: .leading) { rows }
+            }`;
+  const macFile = "Sources/HimawariDesign/Mac/ListAndDetail.swift";
+  expect(findReturningScrollers(macList, macFile).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 1],
+  ]);
+  expect(findReturningScrollers(macList.replace("ScrollView", "SteadyScroll"), macFile)).toEqual(
+    [],
+  );
 });
 
 it("catches two wide buttons that share one row at every text size", () => {
@@ -1374,6 +1420,107 @@ it("catches a second place that puts the chat page together by hand", () => {
       "Sources/HimawariShell/DemoScenes.swift",
     ),
   ).toEqual([]);
+});
+
+const generatedSizes = `
+    public enum Size {
+        #if os(macOS)
+        public static let minTapTarget: CGFloat = 28
+        #else
+        public static let minTapTarget: CGFloat = 44
+        #endif
+        public static let composerHeight: CGFloat = 62
+        public static let rowGap: CGFloat = 12
+    }
+    public enum Mac {
+        public static let inputRowHeight: CGFloat = 52
+    }
+`;
+
+it("knows which sizes were only ever chosen for a finger", () => {
+  expect([...phoneSizes(generatedSizes)]).toEqual(["Size.composerHeight"]);
+});
+
+it("rejects a sunflower floating over the Mac chat, as it covered the first row of a table", () => {
+  const floating = `private var header: some View {
+    ChatPuck(state: transcriptState, mood: avatarMood, step: avatarStep, open: openHerPage)
+}`;
+  const found = (source, file) =>
+    findPhoneOnTheMac(source, file, phoneSizes(generatedSizes)).map((v) => [v.code, v.line]);
+  expect(found(floating, "Sources/HimawariChat/ChatView.swift")).toEqual([
+    ["mascot-over-words", 2],
+  ]);
+  expect(found(`#if os(iOS)\n${floating}\n#endif`, "Sources/HimawariChat/ChatView.swift")).toEqual(
+    [],
+  );
+  expect(
+    found("ChatNow(mood: mood, step: step)", "Sources/HimawariChat/Mac/ChatToolbar.swift"),
+  ).toEqual([]);
+});
+
+it("rejects the iPhone composer and the page that rises from below, as the first Mac chat had them", () => {
+  const sizes = phoneSizes(generatedSizes);
+  const composer = `#if os(macOS)
+struct ChatInputBarMac: View {
+    var body: some View {
+        field.frame(minHeight: DesignTokens.Size.composerHeight)
+    }
+}
+#endif`;
+  const why = `.sheet(item: $shownWhy) { shown in
+    WhySheet(explanation: shown.text)
+        .presentationDetents([.medium, .large])
+}`;
+  const found = (source, file) =>
+    findPhoneOnTheMac(source, file, sizes).map((v) => [v.code, v.line]);
+  expect(found(composer, "Sources/HimawariChat/ChatInputBarMac.swift")).toEqual([
+    ["phone-size-on-mac", 4],
+  ]);
+  expect(found(why, "Sources/HimawariChat/ChatView.swift")).toEqual([["phone-sheet-on-mac", 3]]);
+  expect(found(why, "Sources/HimawariManage/Mac/MacFilesPage.swift")).toEqual([
+    ["phone-sheet-on-mac", 1],
+    ["phone-sheet-on-mac", 3],
+  ]);
+  expect(
+    found(
+      "field.padding(DesignTokens.Size.composerHeight)",
+      "Sources/HimawariMacUI/InputBarView.swift",
+    ),
+  ).toEqual([["phone-size-on-mac", 1]]);
+});
+
+it("leaves alone what only the iPhone draws and what has a Mac size", () => {
+  const sizes = phoneSizes(generatedSizes);
+  for (const [source, file] of [
+    [
+      "#if os(iOS)\n.presentationDetents([.large])\n.frame(minHeight: DesignTokens.Size.composerHeight)\n#endif",
+      "Sources/HimawariChat/ChatView.swift",
+    ],
+    [
+      "#if os(macOS)\nreturn roomOnMac()\n#else\nreturn presentationDetents(heights)\n#endif",
+      "Sources/HimawariDesign/SystemSheet.swift",
+    ],
+    [
+      "#if os(macOS)\nMacBar()\n#elseif os(iOS)\npage.fullScreenCover(item: $shown) { Page($0) }\n#endif",
+      "Sources/HimawariChat/ChatView.swift",
+    ],
+    [
+      "row.frame(minHeight: DesignTokens.Size.minTapTarget)\nbar.frame(height: DesignTokens.Mac.inputRowHeight)",
+      "Sources/HimawariMacUI/InputBarView.swift",
+    ],
+    [
+      ".sheet(item: $changing) { file in Page(file).sheetHeights([.large]) }",
+      "Sources/HimawariChat/ChatView.swift",
+    ],
+  ])
+    expect(findPhoneOnTheMac(source, file, sizes)).toEqual([]);
+  expect(
+    findPhoneOnTheMac(
+      "#if DEBUG\nlet a = 1\n#else\npage.presentationDetents([.large])\n#endif",
+      "Sources/HimawariChat/ChatView.swift",
+      sizes,
+    ),
+  ).toHaveLength(1);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

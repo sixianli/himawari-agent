@@ -25,12 +25,11 @@ verified_at: "d983b739"
 - [前提](#premises)
 - [实测和费用](#facts)
 - [决定](#decision)
-- [上线顺序](#delivery-order)
 - [实现对照](#implementation)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
-本文的“全双工”指边听边说：Himawari 说话时也在听，你随时能插话。“语音前台”指只管听、说、停的语音模型；“大脑”指主对话里的 Himawari，用的是现在的主模型、记忆、规矩和工具。“接话”指你说完到它出声；“冷启动”指租来的显卡从没开到能用。**[决定](#decision) 第 10 条已由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 改：现在就写 App，五项门槛改在上 TestFlight 前全过，接话和中文两项的量法也改了；第 6 条补上“以 iPhone 那份听写为主”。** 可点原型和 28 秒实测录音：<https://claude.ai/artifact/RKmqLeZoSJeTHX5nWe673t>。
+本文的“全双工”指边听边说：Himawari 说话时也在听，你随时能插话。“语音前台”指只管听、说、停的语音模型；“大脑”指主对话里的 Himawari，用的是现在的主模型、记忆、规矩和工具。“接话”指你说完到它出声；“冷启动”指租来的显卡从没开到能用。**第 1、2、9、10 条和第 5 条的后半已由 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 推翻：不再有语音前台，主对话自己接电话，声音由 iPhone 自带的语音念，不租显卡。** 可点原型和 28 秒实测录音：<https://claude.ai/artifact/RKmqLeZoSJeTHX5nWe673t>。
 
 <a id="answers"></a>
 
@@ -94,47 +93,26 @@ verified_at: "d983b739"
 9. **自己付 0 美元，只用每月送的额度。** 在租显卡的账号里把每月总用量封在送的 30 美元，程序出错也越不过去。按上面的假设，每天约能说 13 分钟，没用完的日子可以留给别的日子。用量页显示这个月说了多久、还剩多久（按开机秒数和单价算）。用完就说明原因并停用语音，打字和听写照常，不悄悄换成差的模型。以后觉得不够，由你自己决定加不加钱。
 10. **先测后写。** 用送的额度把模型跑起来，Andy 自己先聊，以下五项都过才写 App：接通 90% 在 20 秒内；接话中位 1.2 秒内；插话后 90% 在 1.5 秒内停声；30 句带人名、地名、时间、数字的中文，交到大脑手里意思对的至少 95%；该办的事加上补交后一件不漏。不过就带着数据回来重定，不降标准。
 
-<a id="delivery-order"></a>
-
-## 上线顺序
-
-1. 跑起 9B，量五项。已做完，结果和重定的门槛见 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md)。
-2. 服务器：前台接口、转交和说回来、开关显卡、用量。真服务测试，不用假替身。
-3. iPhone：语音处理、通话条、锁屏和灵动岛。端到端用例：插话停声、说话时办事、等同意、断网重连、上线中不掉线；反向用例：外放时不被自己的声音打断，前台不说没做成的“做好了”。
-4. ADR 0393 的五项都过了才上 TestFlight，Andy 真人用一周，再决定 Mac 端。
-
 <a id="implementation"></a>
 
 ## 实现对照
 
-服务器这一半已写好，没有 `voiceCall` 这节配置就整个关着；iPhone 那一半也写好了，服务器没打开时声波按钮不出现。
+第 1、2、9、10 条和第 5 条的后半已由 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 推翻，这几行写的是代替它们的做法。
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D1] hands over a task the front only claimed to have noted, and says what it claimed」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D1] hands a sentence over when the judge cannot answer, so nothing is lost」；每句话先判断是要办事、随口聊还是叫安静，前台自己要转交的也过这一关：`test/integration/device-voice-call.test.ts`「[ADR-0365-D1] 显卡前台自己说要转交，判断是随口聊的话就不开任务，话照样留在聊天里」 |  |
-| 2 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0365] reads the whole voice call setting, and leaves voice calls off without it」 |  |
-| 3 | 没做 | 两边说的话记成主对话的文字、没说出口的不算，iPhone 的通话条、锁屏和灵动岛都在 main。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
-| 4 | 已做 | `packages/platform-node/test/voice-call.replay.unit.test.ts`「[ADR-0365-D4] stops the sound when the owner cuts in, keeps where it stopped, and hands the correction over」 |  |
-| 5 | 没做 | 接通前先交给大脑、点下去就听写、3 分钟没人说话就结束都在 main。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
-| 6 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0365] gives the brain both dictations and what the call already said」 |  |
-| 7 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D7] asks for the owner's consent once per approval」 |  |
-| 8 | 没做 | 用一次就作废的票和回声消除都在 main。2026-12-28 14:16 JST 已在生产打开。Andy 当天 18:18 JST 用真手机打不通（I-261228-nzdb），修复是 [PR 1939](https://github.com/sixianli/himawari-agent/pull/1939)；差：装上带修复的包，用真手机打通一次，由语音线程做 | 2027-01-12 |
-| 9 | 已做 | `test/integration/voice-credit.test.ts`「[ADR-0365] counts calls Modal has not billed yet, from asking for the card until it goes idle」；`apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0365-D9] 语音通话写这个月说了多久、还剩多久；没说过、用完了、点了某一天各有各的写法」 |  |
-| 10 | 已做 | 五项都过了；门槛由 [ADR 0393](0393-voice-app-work-starts-now-and-the-five-gates-guard-testflight.md) 和 [ADR 0408](0408-voice-calls-may-answer-from-farther-away.md) 管；`scripts/voice-front/test_voice_front.py`「test_reply_from_a_far_card_may_take_a_little_longer」 |  |
+| 1 | 已做 | 改由主对话自己接：`test/integration/device-voice-call.test.ts`「[ADR-0428-D1] every sentence goes to the main conversation, and the phone reads what it writes」 |  |
+| 2 | 已做 | 不再租显卡：`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0428] reads the voice call setting without a key or a judge, and leaves voice calls off without it」 |  |
+| 3 | 没做 | 两边说的话记成主对话的文字、没说出口的不算，iPhone 的通话条、锁屏和灵动岛都在 main；差：ADR 0428 上线后在真手机上打通一次，由语音线程做 | 2027-01-12 |
+| 4 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D5] 你一开口它就停，念到哪记到哪」 |  |
+| 5 | 没做 | 3 分钟没人说话就结束在 main；点下去马上能说改由手机自己听写、自己念，不用等接通；差：真手机打通一次，由语音线程做 | 2027-01-12 |
+| 6 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call」 |  |
+| 7 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D6] 等你同意时说一次，不同的事各说一次」 |  |
+| 8 | 没做 | 回声消除在 main，声音只留在手机里、只送文字；差：真手机打通一次，由语音线程做 | 2027-01-12 |
+| 9 | 已做 | 用量页去掉这一项：不再出现「voiceUsage」 |  |
+| 10 | 已做 | 门槛改成 ADR 0428 的考试和真机验收：`npm run check:eval-suites` |  |
 
-代码和测试在哪：
-
-| 决定 | 代码 | 测试 |
-| --- | --- | --- |
-| 1：交给主对话、补交、只认大脑回报 | `packages/application/src/services/voice-call.ts`、`packages/application/src/services/voice-turn-answer.ts`、`apps/agent-service/src/production-voice-thread.ts` | `packages/application/test/voice-call.unit.test.ts`、`packages/platform-node/test/voice-call.replay.unit.test.ts`（回放 5 通真录音） |
-| 2：前台可换，模型和声音在配置里 | `packages/platform-node/src/amphion-voice-front.ts`、`packages/platform-node/src/modal-voice-host.ts`；配置 `voiceCall` 由 `packages/platform-node/src/strict-configuration.ts` 核对，值取自 `scripts/voice-front/front.json` | `packages/platform-node/test/modal-voice-host.unit.test.ts`、`packages/platform-node/test/startup-configuration.unit.test.ts` |
-| 3：说的话变成主对话里的文字，没说出口的不算 | `packages/application/src/services/call-speech.ts`、`packages/persistence-sqlite/src/sqlite-thread-operations.ts` | `test/integration/owner-messages-inbox.test.ts` |
-| 5：接通前就能说；挂断 2 分钟关显卡，3 分钟没人说话结束 | `packages/application/src/services/voice-call.ts`；关显卡的 2 分钟由 Modal 自己执行，写在 `scripts/voice-front/front.json` 的 `scaledownSeconds` | `test/integration/device-voice-call.test.ts` |
-| 6：两份听写都交给大脑 | `packages/application/src/services/voice-hearing.ts`、`packages/prompt-catalog/src/chat.ts` | `packages/application/test/voice-call.unit.test.ts` |
-| 8：显卡主动连回服务器，用一次就作废的票进门 | `packages/platform-node/src/device-voice-call.ts`、`packages/platform-node/src/voice-front-lines.ts`、`scripts/voice-front/line.py` | `test/integration/device-voice-call.test.ts`、`scripts/voice-front/test_line.py` |
-| 9：额度用完就停，用量按 Modal 的账和开机时间算，等接通时开着的第二台也算；花费页写这个月说了多久、还剩多久 | `packages/application/src/services/voice-credit.ts`、`apps/agent-service/src/production-voice-calls.ts`、`apps/agent-service/src/developer-screens/money.ts` | `test/integration/voice-credit.test.ts`、`test/integration/device-voice-call.test.ts`、`apps/agent-service/test/developer-pages.unit.test.ts` |
-
-开显卡的钥匙用 `.github/workflows/production-ops.yml` 的 `voice-front-install` 装进生产机的密钥目录。
+租显卡、验票进门的那部分代码（`packages/platform-node/src/modal-voice-host.ts`、`packages/platform-node/src/voice-front-lines.ts`、`scripts/voice-front/front_app.py`）留给打电话（[ADR 0402](0402-himawari-phones-shops-for-you.md)）用，钥匙用 `.github/workflows/production-ops.yml` 的 `voice-front-install` 装。
 
 <a id="options"></a>
 

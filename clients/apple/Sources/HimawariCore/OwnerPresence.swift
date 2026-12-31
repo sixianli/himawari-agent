@@ -18,9 +18,7 @@ public struct DeviceNotification: Codable, Sendable, Equatable, Identifiable {
     }
 
     public var createdDate: Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: createdAt) ?? ISO8601DateFormatter().date(from: createdAt)
+        Timestamp.parse(createdAt)
     }
 }
 

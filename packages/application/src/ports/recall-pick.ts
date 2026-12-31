@@ -28,5 +28,6 @@ export interface RecallPick {
 }
 
 export interface RecallPickPort {
+  resting?(): boolean;
   pick(request: RecallPickRequest, signal?: AbortSignal): Promise<RecallPick>;
 }

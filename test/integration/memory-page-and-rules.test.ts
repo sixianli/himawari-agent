@@ -26,7 +26,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
@@ -44,6 +44,7 @@ import {
   ProductionReminderTools,
   ProductionReminderWriter,
 } from "../../apps/agent-service/src/production-reminder-writer.ts";
+import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-capture");
@@ -615,6 +616,21 @@ describe("memory page, reminders and rules", () => {
       key,
     );
 
+  it("opens the overview without a trip to the database for every remembered text", async () => {
+    const fixture = await setup("记一下这些");
+    for (let index = 0; index < 12; index += 1)
+      await fixture.remember(`第 ${index} 件事是喜欢编号 ${index} 的咖啡`, {
+        category: "preference",
+      });
+    const asked = vi.spyOn(SqliteDurableOperations.prototype, "execute");
+    const { memories } = await overview(fixture.control);
+    expect(memories).toHaveLength(12);
+    expect(memories.every(({ text }) => text.startsWith("第 "))).toBe(true);
+    const textReads = asked.mock.calls.filter(([operation]) => operation.startsWith("payload."));
+    expect(textReads.length).toBeGreaterThan(0);
+    expect(textReads.length).toBeLessThanOrEqual(2);
+  });
+
   it("[P3-7] rolls a memory edited three times back to its first version and keeps every earlier step", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
     await context.remember("主人最喜欢的颜色是蓝色", { quote: "我最喜欢的颜色是蓝色" });
@@ -1102,6 +1118,37 @@ describe("memory page, reminders and rules", () => {
     expect(await context.repository.memoryReminders().read(tool.reminderId)).toMatchObject({
       status: "cancelled",
     });
+  });
+
+  it("[ADR-0434] a reminder keeps the short name it was set with, one from an older call has none, and deleting its memory clears the name", async () => {
+    const context = await setup("提醒我给植物浇水");
+    const set = async (callId: string, title: unknown) =>
+      (await context.reminderTools.run({
+        runId: createRunId("run-named-reminder"),
+        toolCallId: callId,
+        capabilityRef: "reminder.set",
+        arguments: {
+          ...(title === undefined ? {} : { title }),
+          text: "阳台的三盆植物该浇水了，绿萝少浇一点",
+          due: "2026-10-30T15:00",
+          repeat: "none",
+        },
+        dataClassification: "private",
+        context: { threadId: THREAD_ID },
+      } as never)) as { reminderId: string };
+    const reminders = context.repository.memoryReminders();
+    const named = await set("call-named", "  给植物\n浇水 ");
+    expect(await reminders.read(named.reminderId)).toMatchObject({ title: "给植物 浇水" });
+    const unnamed = await set("call-unnamed", undefined);
+    expect(await reminders.read(unnamed.reminderId)).toMatchObject({ title: null });
+    for (const wrong of ["", "   ", "一".repeat(21), 7, null])
+      await expect(set("call-wrong", wrong)).rejects.toThrow("REMINDER_INPUT_INVALID");
+    context.sql((rows) => {
+      rows
+        .prepare("UPDATE memory_records SET status = 'deletion_pending' WHERE id = ?")
+        .run(named.reminderId.slice("reminder:".length));
+    });
+    expect(await reminders.read(named.reminderId)).toMatchObject({ title: null });
   });
 
   it("keeps a reminder set from the conversation out of the remembered list while the fact the owner stated stays", async () => {

@@ -7,7 +7,7 @@ on:
         required: true
         default: 04-chat
       mac:
-        description: 勾上就截 Mac App 的全部示例场景（见 MacDemoScenes.swift），不截 iPhone
+        description: 勾上就截 Mac App 的全部示例场景，和主窗口、设置窗口的每一页（见 MacDemoScenes.swift、MacWindowDemo.swift），不截 iPhone
         type: boolean
         required: false
         default: false
@@ -85,7 +85,7 @@ jobs:
         if: ${{ inputs.mac && !inputs.mac_driver }}
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
+        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens/mac"
       - run: clients/apple/scripts/spotlight-off.sh
         if: ${{ inputs.mac_driver }}
       - name: 试 Mac App 里操作别的软件的引擎
@@ -146,6 +146,11 @@ jobs:
         run: |
           units="$(node -e 'process.stdout.write(JSON.stringify(process.env.TESTS.split(",").map((test) => test.trim()).filter(Boolean)))')"
           node scripts/ci/iphone-suite.mjs --units "$units" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 30
+      - name: 考完再读一次套餐，写明这场占了多少额度
+        if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
+        env:
+          EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+        run: node scripts/evals/leave-quota-for-production.mjs --used
       - name: 从测试结果包里取出截图，测试红了也取
         if: ${{ !cancelled() && inputs.tests != '' }}
         timeout-minutes: 5

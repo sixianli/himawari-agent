@@ -2,55 +2,31 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct OwedPage: View {
+struct OwedSections: View {
     let store: OwedStore
 
     var body: some View {
-        GroupedPage(M.owedTitle) {
-            if !store.ready.isEmpty {
-                SettingsGroup(label: M.owedReadyGroup) {
-                    ForEach(store.ready) { OwedRow(store: store, item: $0) }
-                }
-            }
-            ForEach(store.waits) { wait in
-                SettingsGroup(label: wait.id == store.waits.first?.id ? M.owedWaitGroup : nil) {
-                    ToolWaitRow(wait: wait)
-                    Button { Task { await store.stopWaiting(wait) } } label: {
-                        Text(M.owedDrop).foregroundStyle(Color.hmText)
-                    }
-                    .disabled(store.working.contains(wait.itemId))
-                    .accessibilityIdentifier("wait-drop-\(wait.itemId)")
-                }
-            }
-            ForEach(store.groups) { group in
-                Section {
-                    ForEach(group.items) { OwedRow(store: store, item: $0) }
-                } header: {
-                    OwedGroupHeader(group: group)
-                }
-            }
-            if store.phase == .loaded {
-                Section {
-                    NavigationLink(value: HerPage.Page.owedPast) {
-                        Text(M.owedPastTitle).foregroundStyle(Color.hmText)
-                    }
-                    .accessibilityIdentifier("owed-past")
-                }
+        if !store.unanswerable.isEmpty {
+            SettingsGroup(label: M.owedReadyGroup) {
+                ForEach(store.unanswerable) { OwedRow(store: store, item: $0) }
             }
         }
-        .overlay { emptyState }
-        .refreshable { await store.load() }
-        .task { await store.load() }
-        .owedChangeAlert(store)
-    }
-
-    @ViewBuilder
-    private var emptyState: some View {
-        if store.ready.isEmpty, store.waits.isEmpty, store.groups.isEmpty {
-            switch store.phase {
-            case .loading: LoadingState()
-            case .loaded: EmptyState(title: M.owedEmpty, systemImage: "list.bullet.rectangle.portrait")
-            default: LoadFailedState(title: M.owedLoadFailed) { await store.load() }
+        ForEach(store.waits) { wait in
+            SettingsGroup(label: wait.id == store.waits.first?.id ? M.owedWaitGroup : nil) {
+                ToolWaitRow(wait: wait)
+                Button { Task { await store.stopWaiting(wait) } } label: {
+                    Text(M.owedDrop).foregroundStyle(Color.hmText)
+                }
+                .disabled(store.working.contains(wait.itemId))
+                .accessibilityIdentifier("wait-drop-\(wait.itemId)")
+            }
+        }
+        if !store.groups.isEmpty { Section { BlockHeading(M.owedNeedsAbility) } }
+        ForEach(store.groups) { group in
+            Section {
+                ForEach(group.items) { OwedRow(store: store, item: $0) }
+            } header: {
+                OwedGroupHeader(group: group)
             }
         }
     }
@@ -61,15 +37,16 @@ struct OwedPastPage: View {
 
     var body: some View {
         GroupedPage(M.owedPastTitle) {
-            if !store.past.isEmpty {
+            if store.past.isEmpty {
+                switch store.phase {
+                case .loading: LoadingState().fillsPage()
+                case .failed: LoadFailedState(title: M.tasksUnread) { await store.load() }.fillsPage()
+                case .loaded, .unsupported: EmptyState(title: M.owedPastEmpty, systemImage: "list.bullet.rectangle.portrait").fillsPage()
+                }
+            } else {
                 Section {
                     ForEach(store.past) { OwedRow(store: store, item: $0, showsStatus: true) }
                 }
-            }
-        }
-        .overlay {
-            if store.past.isEmpty {
-                EmptyState(title: M.owedPastEmpty, systemImage: "list.bullet.rectangle.portrait")
             }
         }
         .refreshable { await store.load() }
