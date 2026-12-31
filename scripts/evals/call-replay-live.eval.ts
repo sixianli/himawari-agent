@@ -22,9 +22,12 @@ import { createEvalBudget } from "./eval-budget.mjs";
 import { API_KEY, evalModel } from "./eval-model.ts";
 import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { planApi, planUpstream } from "./plan-stream.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
+const API = planApi(process.env);
+const UPSTREAM = planUpstream(API, process.env);
+const EFFORT = process.env["EVAL_THINKING_LEVEL"]?.trim();
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/call-replay";
@@ -55,8 +58,9 @@ function at(values: readonly number[], share: number): number {
 
 function examinedModel(baseUrl: string) {
   const { model, cost, contextWindow, maxTokens, ...abilities } = evalModel(process.env);
-  const thinkingLevels =
+  const offered =
     abilities.thinkingLevels.length > 0 ? abilities.thinkingLevels : DEEPSEEK_THINKING_LEVELS;
+  const thinkingLevels = EFFORT ? [EFFORT] : offered;
   const descriptor: ConfiguredPiModelDescriptor = {
     ref: `magpie:${model}`,
     routingClass: "primary",
@@ -66,7 +70,7 @@ function examinedModel(baseUrl: string) {
     version: "eval",
     name: model,
     api: "openai-completions",
-    nativeApi: "anthropic-messages",
+    ...(API === "anthropic-messages" ? { nativeApi: API } : {}),
     baseUrl,
     reasoning: true,
     thinkingLevels: [...thinkingLevels],
