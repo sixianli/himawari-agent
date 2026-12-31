@@ -164,13 +164,13 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
       setupCode,
     });
     await expect(owners.connect(0)).rejects.toThrow(
-      /^OWNERS_MAC_NOT_CONNECTED host-first-run\+\d+s chrome-open\+\d+s .*extension-running\+\d+s/u,
+      /^OWNERS_MAC_NOT_CONNECTED chrome-open\+\d+s .*extension-running\+\d+s/u,
     );
     await owners.connect();
     expect(await chromeStatus()).toMatchObject({ connected: true });
     await owners.disconnect();
     expect(await chromeStatus()).toMatchObject({ connected: false });
-  }, 180_000);
+  }, 120_000);
 
   it("the real extension in Chrome asks the Mac app for a ticket and connects", async () => {
     chrome = await launchMacChrome({

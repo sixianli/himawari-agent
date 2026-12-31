@@ -1,12 +1,10 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { type BrowserContext, chromium, type Worker } from "@playwright/test";
 import { chromiumExecutable } from "./browser-tool-harness.ts";
 
@@ -66,72 +64,12 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-const TRACE_SECONDS = 75;
-const TRACED =
-  "toplevel,toplevel.flow,startup,browser,navigation,loading,ServiceWorker,extensions,base,ipc,mojom";
-const HOST_FIRST_RUN = "first-run";
-const run = promisify(execFile);
-
-async function shown(program: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await run(program, [...args], { timeout: 60_000, maxBuffer: 2 ** 26 }).catch(
-    (error: { stdout?: string }) => ({ stdout: error.stdout ?? "" }),
-  );
-  return stdout;
-}
-
-async function howSoon(
-  name: string,
-  ask: () => Promise<unknown>,
-  withinMs = 10_000,
-): Promise<string> {
-  const askedAt = Date.now();
-  const answer = await Promise.race([
-    ask().then(
-      () => "answered",
-      (error: unknown) => String(error).slice(0, 200),
-    ),
-    new Promise<string>((resolve) => setTimeout(resolve, withinMs, "silent")),
-  ]);
-  return `${name}=${answer}+${Date.now() - askedAt}ms`;
-}
-
-const IO_THROTTLE = "debug.lowpri_throttle_enabled";
-
-async function ioThrottle(...change: readonly string[]): Promise<string> {
-  if (process.env["GITHUB_ACTIONS"] !== "true" || process.platform !== "darwin")
-    return "left-alone";
-  const said = await shown("sudo", ["-n", "/usr/sbin/sysctl", `${IO_THROTTLE}${change.join("")}`]);
-  return said.trim().replace(/\s+/gu, "") || "no-answer";
-}
-
-type ExtensionWorld = {
-  chrome: {
-    runtime: {
-      sendNativeMessage(to: string, message: object): Promise<unknown>;
-      getPlatformInfo(): Promise<unknown>;
-    };
-    storage: { session: { get(key: string): Promise<unknown> } };
-  };
-};
-
-const EXTENSION_QUESTIONS = {
-  script: async () => 1,
-  platform: async () => (globalThis as unknown as ExtensionWorld).chrome.runtime.getPlatformInfo(),
-  storage: async () =>
-    (globalThis as unknown as ExtensionWorld).chrome.storage.session.get("himawari"),
-  host: async (to: string) =>
-    (globalThis as unknown as ExtensionWorld).chrome.runtime.sendNativeMessage(to, {
-      type: "token",
-    }),
-};
-
 export interface MacChrome {
   readonly context: BrowserContext;
   readonly extensionId: string;
   readonly worker: Worker;
   readonly hostCalls: () => number;
   steps(): Promise<string>;
-  heldUpBy(evidence: string): Promise<string>;
   tabs(): Promise<readonly { url: string; grouped: boolean }[]>;
   close(): Promise<void>;
 }
@@ -145,8 +83,6 @@ export async function launchMacChrome(options: {
   const extension = path.join(root, "extension");
   const profile = path.join(root, "profile");
   const steps = path.join(root, "steps.log");
-  const chromeLog = path.join(root, "chrome.log");
-  const chromeTrace = path.join(root, "chrome-trace.json");
   const launchedAt = Math.floor(Date.now() / 1000);
   const step = (name: string) =>
     appendFileSync(steps, `${name} ${Math.floor(Date.now() / 1000)}\n`);
@@ -176,11 +112,9 @@ export async function launchMacChrome(options: {
   const launcher = path.join(root, "host.sh");
   await writeFile(
     launcher,
-    `#!/bin/sh\n[ "$1" = ${HOST_FIRST_RUN} ] && exit 0\necho "host-shell $(date +%s)" >> "${steps}"\nexec "${process.execPath}" "${program}" "${tokenUrl}" "${steps}"\n`,
+    `#!/bin/sh\necho "host-shell $(date +%s)" >> "${steps}"\nexec "${process.execPath}" "${program}" "${tokenUrl}" "${steps}"\n`,
   );
   await chmod(launcher, 0o755);
-  await run(launcher, [HOST_FIRST_RUN]);
-  step("host-first-run");
   await mkdir(path.join(profile, "NativeMessagingHosts"), { recursive: true });
   await writeFile(
     path.join(profile, "NativeMessagingHosts", `${CHROME_NATIVE_HOST}.json`),
@@ -203,13 +137,6 @@ export async function launchMacChrome(options: {
       `--load-extension=${extension}`,
       "--ignore-certificate-errors",
       `--proxy-server=${options.pageProxy}`,
-      "--enable-logging",
-      `--log-file=${chromeLog}`,
-      "--vmodule=*native_messag*=2,*native_process*=2,*service_worker*=1",
-      `--trace-startup=${TRACED}`,
-      `--trace-startup-file=${chromeTrace}`,
-      `--trace-startup-duration=${TRACE_SECONDS}`,
-      "--trace-startup-format=json",
     ],
   });
   step("chrome-open");
@@ -220,7 +147,6 @@ export async function launchMacChrome(options: {
       timeout: 30_000,
     }));
   step("extension-running");
-  step(`io-${await ioThrottle()}`);
   return {
     context,
     extensionId,
@@ -235,37 +161,6 @@ export async function launchMacChrome(options: {
           return `${name}+${Number(at) - launchedAt}s`;
         })
         .join(" "),
-    heldUpBy: async (evidence) => {
-      const processes = (await shown("ps", ["-Ao", "pid,ppid,pri,nice,state,etime,time,command"]))
-        .split("\n")
-        .filter((line) => line.includes(root));
-      await writeFile(`${evidence}-processes.txt`, processes.join("\n"));
-      const [page] = context.pages();
-      const answered = await Promise.all([
-        howSoon(
-          "browser",
-          async () => page && (await context.newCDPSession(page)).send("Browser.getVersion"),
-        ),
-        howSoon("page", async () => page?.evaluate(() => 1)),
-        ...Object.entries(EXTENSION_QUESTIONS).map(([name, ask]) =>
-          howSoon(name, () => worker.evaluate(ask, CHROME_NATIVE_HOST)),
-        ),
-      ]);
-      const throttled = await ioThrottle();
-      const unthrottled = await ioThrottle("=0");
-      const freed = await howSoon(
-        "freed",
-        () => worker.evaluate(EXTENSION_QUESTIONS.script),
-        60_000,
-      );
-      const traceDue = (launchedAt + TRACE_SECONDS + 20) * 1000;
-      while (Date.now() < traceDue && !existsSync(chromeTrace))
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      await new Promise((resolve) => setTimeout(resolve, 3_000));
-      await cp(chromeLog, `${evidence}-chrome.log`).catch(() => undefined);
-      await cp(chromeTrace, `${evidence}-trace.json`).catch(() => undefined);
-      return [...answered, throttled, unthrottled, freed].join(" ");
-    },
     tabs: () =>
       worker.evaluate(async () => {
         const api = (
