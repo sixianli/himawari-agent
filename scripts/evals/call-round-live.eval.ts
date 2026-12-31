@@ -32,11 +32,20 @@ import { createEvalBudget } from "./eval-budget.mjs";
 import { evalModelCost } from "./eval-model.ts";
 import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import {
+  planApi,
+  planBody,
+  planStream,
+  planUpstream,
+  type PlanTurn as Turn,
+} from "./plan-stream.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
-const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
+const API = planApi(process.env);
+const GATEWAY = planUpstream(API, process.env);
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() ?? "";
 const MODEL = process.env["EVAL_MODEL"]?.trim() || "deepseek-v4.1-flash";
+const EFFORT = process.env["EVAL_THINKING_LEVEL"]?.trim() || "low";
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/call-round";
@@ -122,11 +131,6 @@ interface Replied {
 interface Known extends Replied {
   readonly id: string;
   readonly claims: boolean;
-}
-
-interface Turn {
-  readonly role: "user" | "assistant";
-  readonly content: string | readonly object[];
 }
 
 interface Heard {
@@ -305,15 +309,13 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
     const history = longHistory();
 
     const ask = async (turns: readonly Turn[]): Promise<Heard> => {
-      const body = JSON.stringify({
+      const body = planBody(API, {
         model: MODEL,
-        max_tokens: MAX_TOKENS,
-        stream: true,
-        thinking: { type: "adaptive" },
-        output_config: { effort: "low" },
+        effort: EFFORT,
+        maxTokens: MAX_TOKENS,
         system: [MAIN_THREAD_SYSTEM, CHAT_TURN_MATERIAL_RULES.text].join("\n\n"),
         tools: TOOLS,
-        messages: [...history, ...turns],
+        turns: [...history, ...turns],
       });
       const admission = budget.admit({
         requestBytes: Math.ceil(Buffer.byteLength(body) / 2),
@@ -327,42 +329,17 @@ describe.skipIf(!(CAP_USD > 0))("通话里每句话由主对话自己接", () =>
       let text = "";
       let finished = false;
       try {
-        const response = await fetch(`${GATEWAY}/messages`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-api-key": API_KEY,
-            "anthropic-version": "2023-06-01",
-            "x-opencode-session": `himawari-call-round-${nonce}`,
-          },
+        for await (const piece of planStream({
+          api: API,
+          upstream: GATEWAY,
+          apiKey: API_KEY,
+          session: `himawari-call-round-${nonce}`,
           body,
-          signal: AbortSignal.timeout(60_000),
-        });
-        if (!response.ok || !response.body)
-          throw new Error(
-            `EVAL_GATEWAY_${response.status} ${(await response.text()).slice(0, 300)}`,
-          );
-        const decoder = new TextDecoder();
-        let waiting = "";
-        for await (const chunk of response.body) {
-          waiting += decoder.decode(chunk, { stream: true });
-          const lines = waiting.split("\n");
-          waiting = lines.pop() ?? "";
-          for (const line of lines) {
-            const data = line.startsWith("data:") ? line.slice(5).trim() : "";
-            if (data === "" || data === "[DONE]") continue;
-            const event = JSON.parse(data);
-            if (event.type === "error") throw new Error(`EVAL_STREAM ${data.slice(0, 300)}`);
-            const spent = event.message?.usage ?? event.usage;
-            if (spent) {
-              usage.input = spent.input_tokens ?? usage.input;
-              usage.output = spent.output_tokens ?? usage.output;
-              usage.cacheRead = spent.cache_read_input_tokens ?? usage.cacheRead;
-            }
-            if (event.content_block?.type === "tool_use") tools.push(event.content_block.name);
-            text += event.delta?.text ?? "";
-            if (SENTENCE_END.test(text.trimStart())) firstSentenceMs ??= elapsed();
-          }
+        })) {
+          Object.assign(usage, piece.usage);
+          if (piece.tool) tools.push(piece.tool);
+          text += piece.text ?? "";
+          if (SENTENCE_END.test(text.trimStart())) firstSentenceMs ??= elapsed();
         }
         if (text.trim() !== "") firstSentenceMs ??= elapsed();
         finished = true;
