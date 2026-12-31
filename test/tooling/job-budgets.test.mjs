@@ -50,7 +50,7 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
   });
 
   it("把哪个作业改到上限以上都拦下，不只看汇总里的那几个", () => {
-    for (const { file, id, waits } of preMergeJobs(workflows)) {
+    for (const { file, id, waits, machine } of preMergeJobs(workflows)) {
       const longer = budgets.preMergeMinutes.longer.find(
         (entry) => entry.workflow === file && entry.job === id,
       );
@@ -59,7 +59,7 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
       expect(() =>
         validateJobBudgets({ ...workflows, [file]: slow.toString() }, budgets.preMergeMinutes),
       ).toThrow(
-        `${file} 的 ${id} 最多能跑 ${61 + waits} 分钟，PR 或候选上的作业最多 ${waits + (longer?.minutes ?? (file === "apple.yml" && id === "iphone" ? 30 : 12))} 分钟`,
+        `${file} 的 ${id} 最多能跑 ${61 + waits} 分钟，PR 或候选上的作业最多 ${waits + (longer?.minutes ?? (machine === "mac" ? 30 : 12))} 分钟`,
       );
     }
   });

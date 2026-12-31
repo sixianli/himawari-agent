@@ -999,7 +999,7 @@ it("两次运行同时改进度，后到的先读最新的再改，两边都不�
 describe("main-iphone.yml", () => {
   const text = readFileSync(path.join(root, ".github/workflows/main-iphone.yml"), "utf8");
   const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
-  const mac = Object.entries(workflow.jobs).filter(([, job]) => job["runs-on"] === "macos-26");
+  const mac = Object.entries(workflow.jobs).filter(([, job]) => job["runs-on"] === "xcode-27");
 
   it("审计和测速的机器也先关 Spotlight；审计等模拟器开完机、机器安静了才开始", () => {
     const runs = (id) => workflow.jobs[id].steps.map((step) => String(step.run ?? ""));

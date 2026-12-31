@@ -133,6 +133,18 @@ if [[ "$action" == first-word-probe ]]; then
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
+if [[ "$action" == last-request-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  asking_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
+  [[ -n "$serving" && -n "$asking_program" && -e "$(dirname "$asking_program")/ask-last-again.js" ]] \
+    || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot ask the last request again yet; wait for the deploy that carries it" 70
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$asking_program" ask-last-again --config "$config" --secret-dir "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_MODEL last_[a-z_]+ ')
+  [[ "$?" -eq 0 ]] || refuse LAST_REQUEST_UNANSWERED "something went unanswered; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 if [[ "$action" == exam-candidates ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70

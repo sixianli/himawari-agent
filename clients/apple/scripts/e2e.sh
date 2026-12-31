@@ -17,15 +17,7 @@ mkdir -p "$work"
 
 udid="${HIMAWARI_E2E_SIMULATOR:-}"
 if [ -z "$udid" ]; then
-  udid="$(xcrun simctl list devices available --json | python3 -c '
-import json, re, sys
-runtimes = json.load(sys.stdin)["devices"]
-def version(key):
-    return [int(part) for part in re.findall(r"\d+", key.rsplit(".", 1)[-1])]
-ios = sorted((key for key in runtimes if ".SimRuntime.iOS-" in key), key=version)
-phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("iPhone")]
-print(phones[0]["udid"])
-')"
+  udid="$("$here/newest-iphone.sh")"
 fi
 "$here/block-trust-store-updates.sh"
 
