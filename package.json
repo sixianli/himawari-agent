@@ -112,7 +112,7 @@
     "test:services": "vitest run --config vitest.workspace.ts --project node-services",
     "test:unit": "vitest run --config vitest.workspace.ts --project unit",
     "test:workspace-scaffolds": "vitest run --config vitest.workspace.ts --project workspace-scaffolds",
-    "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc -p tsconfig.json && node node_modules/@typescript/native/bin/tsc -p tsconfig.evals.json",
     "unlink:local-pi": "node scripts/unlink-local-pi.mjs",
     "test:tooling": "node scripts/ci/local.mjs --check tooling",
     "check:whole-file-reads": "node scripts/check-whole-file-reads.mjs",

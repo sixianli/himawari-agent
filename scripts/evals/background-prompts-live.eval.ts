@@ -228,6 +228,7 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
         day: String(input["day"]),
         firstSequence: 1,
         lastSequence: lines.length,
+        messageCount: lines.length,
         startedAt: lines[0]?.at ?? NOW,
         endedAt: lines.at(-1)?.at ?? NOW,
         dataClassification: "private",

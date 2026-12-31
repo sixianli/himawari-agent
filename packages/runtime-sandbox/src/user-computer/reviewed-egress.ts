@@ -11,6 +11,7 @@ import type {
   FilterRequestCallback,
   RequestDecision,
 } from "@anthropic-ai/sandbox-runtime/dist/sandbox/request-filter.js";
+import { ResolvedAddressDeniedError } from "@anthropic-ai/sandbox-runtime/dist/sandbox/resolved-address-guard.js";
 import { isPublicEgressAddress } from "../public-egress-address.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
 import type { EgressRecorder } from "./egress-traffic.ts";
@@ -25,6 +26,8 @@ const OPENED = Object.freeze({
   maxOutputLength: 32 * 1024 * 1024,
 });
 const LOOKING_ONLY = new Set(["GET", "HEAD", "OPTIONS"]);
+const LEADS_INSIDE =
+  "这个网站的名字在这台机器上指到了内网地址，按规定不连，没有送出去。不是对方网站坏了，等或者重试都没有用；做完能做的，在结果里写明连不上哪个网站。";
 const PROXY_CHALLENGE = 'Basic realm="himawari-egress"';
 
 const REFUSAL = Object.freeze({
@@ -67,7 +70,8 @@ export const publicAddressesOnly: LookupFunction = (hostname, options, callback)
     }
     const first = addresses[0];
     if (!first || addresses.some(({ address }) => !isPublicEgressAddress(address))) {
-      callback(new Error("EGRESS_ADDRESS_NOT_PUBLIC"), "", 0);
+      const found = addresses.map(({ address }) => address);
+      callback(new ResolvedAddressDeniedError(hostname, LEADS_INSIDE, found), "", 0);
       return;
     }
     if (options.all) callback(null, addresses);

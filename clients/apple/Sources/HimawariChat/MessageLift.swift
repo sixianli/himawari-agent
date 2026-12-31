@@ -242,7 +242,7 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
         var isBesideTheBubble: (CGPoint) -> Bool = { _ in false }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            if Self.insideCode(touch.view) || isBesideTheBubble(touch.location(in: nil)) { return false }
+            if Self.hasItsOwnPress(touch.view) || isBesideTheBubble(touch.location(in: nil)) { return false }
             Haptics.shared.prepare(.messageLifted)
             return true
         }
@@ -251,10 +251,10 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
             !(otherGestureRecognizer is UILongPressGestureRecognizer)
         }
 
-        private static func insideCode(_ view: UIView?) -> Bool {
+        private static func hasItsOwnPress(_ view: UIView?) -> Bool {
             var current = view
             while let view = current {
-                if view is AnswerCodeView { return true }
+                if view is AnswerCodeView || view is PickingTextView { return true }
                 current = view.superview
             }
             return false
