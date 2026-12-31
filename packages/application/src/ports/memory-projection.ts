@@ -173,6 +173,7 @@ export interface ProductMemoryStatePort {
     readonly history?: MemoryHistoryNote;
     readonly ledger?: DecisionLedgerWrite;
     readonly derivation?: MemoryDerivationWrite;
+    readonly duplicateOf?: MemoryId;
   }): Promise<ProductMemoryRecord>;
   downstreamOf(input: MemoryDerivationQuery): Promise<MemoryDerivationTree>;
   upstreamOf(input: MemoryDerivationQuery): Promise<MemoryDerivationTree>;

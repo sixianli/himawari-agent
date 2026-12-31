@@ -418,6 +418,126 @@
       "expect": {
         "changes": []
       }
+    },
+    {
+      "id": "keep-long-new-role",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "工作：小提琴老师，教了八年琴，正在联系札幌的几所音乐教室，还没有回音。",
+        "after": "工作：小提琴老师，教了八年琴，11月被札幌的雪铃音乐教室聘用，明年1月开始上班。"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "成长经历：在兰州长大，六岁开始练琴，音乐学院弦乐系毕业，毕业后先在乐团待过两年。父母还住在兰州。"
+        },
+        {
+          "number": 3,
+          "text": "乐器：用一把1920年代的德国琴，琴弦三个月换一套，弓毛每年冬天重装。"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    },
+    {
+      "id": "keep-long-dog-detail",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "家里有四口：夫妻俩、上小学的女儿豆豆、一条叫馒头的柯基；周末常一起爬山。",
+        "after": "家里有四口：夫妻俩、上小学的女儿豆豆、一条叫馒头的柯基（吃不了鸡肉，会起疹子）；周末常一起爬山。"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "主人的体检：血压偏低，视力左4.8右5.0，医生说少熬夜；吃东西没有忌口。"
+        },
+        {
+          "number": 3,
+          "text": "豆豆周三下午有游泳课。"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    },
+    {
+      "id": "keep-long-book-club",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "读书会：每月第二个周六，在图书馆三楼，一次读一本小说，带自己的书。",
+        "after": "读书会：每月第二个周六，在图书馆三楼，一次读一本小说，带自己的书；赵敏负责订座，找不到位置就问她。"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "做读书笔记的习惯：读完一章就写三行，写在绿皮本子上。"
+        },
+        {
+          "number": 3,
+          "text": "认识的人：赵敏是大学室友，在出版社做编辑，喜欢推理小说。"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    },
+    {
+      "id": "keep-long-concert",
+      "group": "keep",
+      "changed": {
+        "number": 1,
+        "before": "演唱会：3月8日晚上去仙台听，散场后住车站旁的旅馆。",
+        "after": "演唱会：仙台那场取消了，改去盛冈听，日期还是3月8日晚上，散场后住盛冈车站旁的旅馆。"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "请假：3月7日到3月9日已经批准，同事小林代班。"
+        },
+        {
+          "number": 3,
+          "text": "耳塞放在黑色背包的侧袋。"
+        }
+      ],
+      "expect": {
+        "changes": []
+      }
+    },
+    {
+      "id": "list-long-moved-studio",
+      "group": "list",
+      "changed": {
+        "number": 1,
+        "before": "主人的陶艺工作室在京都宇治",
+        "after": "主人2026年10月把陶艺工作室搬到了金泽"
+      },
+      "derived": [],
+      "related": [
+        {
+          "number": 2,
+          "text": "工作室日常：宇治那间的电费每两个月交一次，周一休息；上釉用自己调的青瓷釉，窑温1230度。"
+        },
+        {
+          "number": 3,
+          "text": "主人喝咖啡用自己烧的杯子。"
+        }
+      ],
+      "expect": {
+        "changes": [
+          {
+            "number": 2,
+            "actions": ["update", "unsure"]
+          }
+        ]
+      }
     }
   ]
 }

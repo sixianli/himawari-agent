@@ -48,6 +48,7 @@ import {
   standingRequestConfirmer,
   ThreadCommandService,
   unreadablePushRule,
+  usualThinkingLevel,
   VaultService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
@@ -280,7 +281,6 @@ import { ProductionMissedRecords } from "./production-missed-records.js";
 import { ModelAllowance } from "./production-model-allowance.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
 import {
-  AGAIN_ON_MAIN_MODEL,
   createProductionModelCompositionFromConfiguration,
   type ProductionConfiguredModelComposition,
   type ProductionGenerationDescriptor,
@@ -1619,10 +1619,10 @@ export async function startTenantRuntime(
           ...examinable(descriptor),
           usesTools: true,
           contextTokens: descriptor.contextWindow,
+          thinkingLevels: descriptor.thinkingLevels ?? [],
         })),
       onFailure: modelJobsFailed,
     };
-    const modelJobs = new ModelJobs(examined);
     const automaticModelRef =
       configuration.modelDescriptors.find(({ role }) => role === "primary")?.ref ?? "";
     const monthEndSpend = () =>
@@ -1632,12 +1632,26 @@ export async function startTenantRuntime(
         now: Date.parse(clock.now()),
         timeZone: ownerTimeZone.current(),
       });
+    const usualLevel = async (modelRef: string) => {
+      const saved = await requireValue(repository)
+        .ownerPreferences()
+        .read({ ownerId: configuration.ownerId, agentId: configuration.agentId });
+      const main = await mainModel.current();
+      const levels = conversationModels().find(({ ref }) => ref === modelRef)?.thinkingLevels ?? [];
+      return (
+        usualThinkingLevel(levels, {
+          byOwner: saved.thinkingLevel,
+          byExam: main.modelRef === modelRef ? main.thinkingLevel : undefined,
+        }) ?? null
+      );
+    };
     const mainModel = new MainModel({
       ...examined,
       automaticRef: () => automaticModelRef,
       spend: monthEndSpend,
       historyStillCached: async () => (await runs?.cacheKeepalive.historyStillCached()) ?? true,
     });
+    const modelJobs = new ModelJobs({ ...examined, usualLevel });
     const considerModels = async () => {
       await mainModel.consider();
       try {
@@ -4964,8 +4978,8 @@ export async function startTenantRuntime(
                   job: "thread-title",
                   mainModelRef: request.modelRef,
                   materialTokens: approximateTokens(prompt),
-                  ask: (modelRef, again) =>
-                    generateTitle({ ...request, modelRef }, prompt, gate, again),
+                  ask: (choice, again) =>
+                    generateTitle({ ...request, ...choice }, prompt, gate, again),
                   check: (answer) => {
                     parseThreadTitle(answer);
                   },
@@ -4982,8 +4996,8 @@ export async function startTenantRuntime(
                   job: "step-results",
                   mainModelRef: request.modelRef,
                   materialTokens: approximateTokens(prompt),
-                  ask: (modelRef, again) =>
-                    generateStepResults({ ...request, modelRef }, prompt, gate, call, again),
+                  ask: (choice, again) =>
+                    generateStepResults({ ...request, ...choice }, prompt, gate, call, again),
                   check: call.check,
                 }),
             }
@@ -5162,6 +5176,14 @@ export async function startTenantRuntime(
                       code: stableErrorCode(error),
                     }),
                 },
+                held: (job) => modelJobs.held(job),
+                onBackgroundHold: (work, held) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "memory-background.exam_hold",
+                    work,
+                    held,
+                  }),
                 onBackgroundFailure: (work, error) =>
                   writeServiceDiagnostic(errorOutput, {
                     component: "agent-service",
@@ -5171,24 +5193,26 @@ export async function startTenantRuntime(
                     ...siteField(error),
                   }),
                 generate: (request, prompt, gate, purpose, call) => {
-                  const generateText = modelComposition?.composition.generateText;
-                  if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
+                  const generateMemoryText = modelComposition?.composition.generateMemoryText;
+                  if (!generateMemoryText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
                   return modelJobs.run({
                     job: call.job,
                     mainModelRef: request.modelRef,
                     materialTokens: approximateTokens(prompt),
                     check: call.check,
-                    ask: (modelRef, again) =>
-                      generateText({ ...request, modelRef }, prompt, gate, {
-                        purpose: modelUsagePurpose(purpose),
-                        invocationId: `${call.invocationId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
-                        retryToolCall: call.retryToolCall,
-                        maxOutputTokens: call.maxOutputTokens ?? 1024,
-                        reasoningOutputTokens: 4096,
-                        disableThinking: true,
-                        requestTimeoutMs: call.requestTimeoutMs ?? 45000,
-                        errorPrefix: "MEMORY_CAPTURE",
-                      }),
+                    ask: (choice, again) =>
+                      generateMemoryText(
+                        { ...request, ...choice },
+                        prompt,
+                        gate,
+                        {
+                          job: call.job,
+                          invocationId: call.invocationId,
+                          retryToolCall: call.retryToolCall,
+                          purpose: modelUsagePurpose(purpose),
+                        },
+                        again,
+                      ),
                   });
                 },
               },

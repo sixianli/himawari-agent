@@ -203,7 +203,11 @@ export class MemoryBackgroundMonitor {
           lastCompletedAt: outcomes.lastCompletedAt.dream ?? null,
           ownerMessagesSince: backlog.ownerMessagesSince,
           ownerMessagesNeeded: backlog.ownerMessagesNeeded,
-          late: !paused && backlog.state === "due" && lateSince(backlog.dueSince, now, lateAfterMs),
+          late:
+            !paused &&
+            !state.held.includes(name) &&
+            backlog.state === "due" &&
+            lateSince(backlog.dueSince, now, lateAfterMs),
         });
       } else if (name !== "memory-dream") {
         queue.push(
@@ -212,7 +216,11 @@ export class MemoryBackgroundMonitor {
             count: backlog.count,
             oldestAt: backlog.oldestAt,
             more: backlog.more,
-            late: !paused && backlog.count > 0 && lateSince(backlog.oldestAt, now, lateAfterMs),
+            late:
+              !paused &&
+              !state.held.includes(name) &&
+              backlog.count > 0 &&
+              lateSince(backlog.oldestAt, now, lateAfterMs),
           }),
         );
       }

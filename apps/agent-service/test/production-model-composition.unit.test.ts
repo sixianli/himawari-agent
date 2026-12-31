@@ -29,6 +29,7 @@ import type {
   PiModelRuntime,
   PiModelRuntimeFactory,
 } from "@himawari-agent/runtime-pi";
+import { THINKING_TOKENS } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
   inMemoryMemoryIndex,
@@ -1562,8 +1563,8 @@ it("accepts the production embedding descriptor in the real invocation registry"
 
 it.each([
   { reasoning: false, reasoningRequired: false, maxTokens: 128 },
-  { reasoning: true, reasoningRequired: false, maxTokens: 1024 },
-  { reasoning: true, reasoningRequired: true, maxTokens: 1024 },
+  { reasoning: true, reasoningRequired: false, maxTokens: 128 + THINKING_TOKENS },
+  { reasoning: true, reasoningRequired: true, maxTokens: 128 + THINKING_TOKENS },
 ])(
   "generates a title through the selected Pi transport with room for thinking when the model can think (%o)",
   async ({ reasoning, reasoningRequired, maxTokens }) => {
@@ -1754,9 +1755,13 @@ it("[I-35] asks Magpie for reasoning effort none on a title and still leaves roo
       begin,
     };
     expect(
-      await composition.generateTitle?.(request as never, "Generate a short title", gate as never),
+      await composition.generateTitle?.(
+        { ...request, thinkingLevel: "off" } as never,
+        "Generate a short title",
+        gate as never,
+      ),
     ).toBe("日本今日头条");
-    expect(streamOptions[0]).toMatchObject({ maxTokens: 1024 });
+    expect(streamOptions[0]).toMatchObject({ maxTokens: 128 + THINKING_TOKENS });
     const rewritten = payloads[0] as Record<string, unknown> | undefined;
     expect(rewritten).toMatchObject({ reasoning_effort: "none" });
     expect(rewritten?.["thinking"]).toBeUndefined();

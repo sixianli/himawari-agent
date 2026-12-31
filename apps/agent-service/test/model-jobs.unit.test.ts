@@ -80,16 +80,19 @@ function setup(
     }),
     rounds: async () => over.rounds ?? [round()],
     catalog: () => over.catalog ?? catalog,
+    usualLevel: async () => "medium",
     onFailure,
   });
   const asked: [string, boolean][] = [];
+  const levels: (string | null)[] = [];
   const title = (check: (answer: string) => void = () => {}) =>
     jobs.run({
       job: "thread-title",
       mainModelRef: MAIN,
       materialTokens: 100,
-      ask: async (modelRef, again) => {
+      ask: async ({ modelRef, thinkingLevel }, again) => {
         asked.push([modelRef, again]);
+        levels.push(thinkingLevel);
         return `${modelRef}${again ? " again" : ""}`;
       },
       check,
@@ -97,7 +100,7 @@ function setup(
   const at = (time: string) => {
     now = time;
   };
-  return { jobs, stored, failures, asked, title, at };
+  return { jobs, stored, failures, asked, levels, title, at };
 }
 
 const refuse = () => {
@@ -114,7 +117,7 @@ describe("独立小活按考试成绩换模型", () => {
         job: "thread-title",
         event: "assigned",
         modelRef: SMALL,
-        thinkingLevel: null,
+        thinkingLevel: "low",
         occurredAt: "2026-12-27T00:00:00.000Z",
       },
     ]);
@@ -258,17 +261,76 @@ describe("独立小活按考试成绩换模型", () => {
       }),
       rounds: () => Promise.reject(new Error("ROUNDS_UNREADABLE")),
       catalog: () => catalog,
+      usualLevel: async () => null,
       onFailure,
     });
     const answer = await jobs.run({
-      job: "memory-dream",
+      job: "episode-summary",
       mainModelRef: MAIN,
       materialTokens: 1,
-      ask: async (modelRef) => modelRef,
+      ask: async ({ modelRef }) => modelRef,
       check: () => {},
     });
     expect(answer).toBe(MAIN);
     expect(failures).toEqual([new Error("ROUNDS_UNREADABLE")]);
+  });
+});
+
+describe("[ADR-0440] 想多深跟着考试走，会改记忆的活过线才动手", () => {
+  const cascadeRound = (right: number, thinkingLevel: string, usd = 0.001) =>
+    round({
+      suite: "memory-cascade",
+      questions: Array.from({ length: 13 }, (_, index) => ({
+        id: `q${index}`,
+        ok: index < right,
+        ms: 100,
+        usd,
+      })),
+      exam: { model: "small", thinkingLevel, questionsInSet: 13 },
+    });
+  const follow = (world: ReturnType<typeof setup>, check: (answer: string) => void = () => {}) =>
+    world.jobs.run({
+      job: "memory-cascade",
+      mainModelRef: MAIN,
+      materialTokens: 100,
+      ask: async ({ modelRef, thinkingLevel }, again) =>
+        `${modelRef} ${thinkingLevel}${again ? " again" : ""}`,
+      check,
+    });
+
+  it("考过的用考得最好的那一档；没考过的、交回来不合格的，用主对话的模型和它平常的档位", async () => {
+    const examined = setup();
+    await examined.title(refuse);
+    expect(examined.levels).toEqual(["low", "medium"]);
+    expect(examined.stored.map(({ event, thinkingLevel }) => [event, thinkingLevel])).toEqual([
+      ["assigned", "low"],
+      ["rejected", "low"],
+    ]);
+    const unexamined = setup({ rounds: [] });
+    await unexamined.title();
+    expect(unexamined.levels).toEqual(["medium"]);
+  });
+
+  it("[I-261231-cak1] 同一个型号关着思考 3/13、低档 12/13，就用低档", async () => {
+    const world = setup({ rounds: [cascadeRound(3, "off", 0.0001), cascadeRound(12, "low")] });
+    expect(await follow(world)).toBe(`${SMALL} low`);
+    expect(await world.jobs.held("memory-cascade")).toBe(false);
+  });
+
+  it("REVERSE [I-261231-cak1] 一种过线的都没有，就不问模型，也不拿主对话的模型顶上", async () => {
+    for (const rounds of [[], [cascadeRound(3, "off"), cascadeRound(11, "low")]]) {
+      const world = setup({ rounds });
+      expect(await world.jobs.held("memory-cascade")).toBe(true);
+      await expect(follow(world)).rejects.toThrow("MODEL_JOB_NOT_PASSED");
+      expect(await world.jobs.held("thread-title")).toBe(false);
+    }
+  });
+
+  it("交回来不合格的，过线的那一对再做一次，几次都不换成没过线的", async () => {
+    const world = setup({ rounds: [cascadeRound(12, "low")] });
+    for (let time = 0; time < 3; time += 1)
+      expect(await follow(world, refuse)).toBe(`${SMALL} low again`);
+    expect(await world.jobs.held("memory-cascade")).toBe(false);
   });
 });
 

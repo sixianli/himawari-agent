@@ -62,6 +62,35 @@ function lastBest(complete, offered) {
   return offered.filter(({ model }) => model === best?.model);
 }
 
+function wrongAnswers(sitting) {
+  return sitting.answers.size - rightAnswers(sitting);
+}
+
+function nextLevel(sat, { thinkingLevels }) {
+  const [lowest = null] = thinkingLevels;
+  const reached = thinkingLevels.findLastIndex((level) =>
+    sat.some(({ thinkingLevel }) => thinkingLevel === level),
+  );
+  if (reached === -1) return { effort: lowest };
+  const at = (index) => sat.find(({ thinkingLevel }) => thinkingLevel === thinkingLevels[index]);
+  const deepest = at(reached);
+  const before = at(reached - 1);
+  const deeper = thinkingLevels[reached + 1];
+  const gained = before ? rightAnswers(deepest) - rightAnswers(before) : Number.POSITIVE_INFINITY;
+  return deeper === undefined || wrongAnswers(deepest) <= 1 || gained <= 1
+    ? null
+    : { effort: deeper };
+}
+
+function climbing(suite, complete, models) {
+  const now = complete.filter(({ digest }) => digest === suite.digest);
+  return models.flatMap((entry) => {
+    const sat = now.filter(({ model }) => model === entry.model);
+    const next = sat.length > 0 ? nextLevel(sat, entry) : null;
+    return next ? [{ candidate: entry, ...next }] : [];
+  });
+}
+
 function dueIn(suite, complete, { models, firstListed, main }) {
   const nowComplete = new Set(
     complete.filter(({ digest }) => digest === suite.digest).map(({ model }) => model),
@@ -109,7 +138,8 @@ export function namedExam({ candidates, suites, named }) {
     .filter((id) => id !== "" && !(suite.questionIds ?? []).includes(id));
   if (unknown.length > 0) return refuse(`${suite.id} 里没有这些题：${unknown.join("、")}`);
   const main = suite.id === candidates.mainSuite;
-  const effort = main ? named.effort || candidate.mainThinkingLevel : null;
+  const effort =
+    named.effort || (main ? candidate.mainThinkingLevel : nextLevel([], candidate).effort);
   if (effort && !candidate.thinkingLevels.includes(effort))
     return refuse(
       `${named.model} 没有“${effort}”这一档，只有 ${candidate.thinkingLevels.join("、")}`,
@@ -175,17 +205,21 @@ export function examPlan({ now, candidates, rounds, suites, weeklyUsd, failedThi
       notes.push(`${suite.id}：还不知道现在是哪个模型在答，没有人判对错，下次再看`);
       continue;
     }
-    const due = dueIn(suite, complete, { models, firstListed: candidates.firstListed, main });
-    if (due.length === 0) notes.push(`${suite.id}：没有要考的新款`);
-    for (const candidate of due) {
-      const effort = main ? candidate.mainThinkingLevel : null;
+    const fresh = dueIn(suite, complete, { models, firstListed: candidates.firstListed, main });
+    const due = [
+      ...(main ? [] : climbing(suite, complete, models)),
+      ...fresh.map((candidate) => ({
+        candidate,
+        effort: main ? candidate.mainThinkingLevel : nextLevel([], candidate).effort,
+      })),
+    ];
+    if (due.length === 0) notes.push(`${suite.id}：没有要考的新款，也没有要再往上想一档的`);
+    for (const { candidate, effort } of due) {
       const answered = new Set(
         sat
           .filter(
             ({ digest, model, thinkingLevel }) =>
-              digest === suite.digest &&
-              model === candidate.model &&
-              (!main || thinkingLevel === effort),
+              digest === suite.digest && model === candidate.model && thinkingLevel === effort,
           )
           .flatMap(({ answers }) => [...answers.keys()]),
       );
@@ -210,7 +244,9 @@ export function examPlan({ now, candidates, rounds, suites, weeklyUsd, failedThi
           cap,
         }),
       );
-      notes.push(`${suite.id}：考 ${candidate.model}，${asked} 道题，最多 ${cap.toFixed(2)} 美元`);
+      notes.push(
+        `${suite.id}：考 ${candidate.model}（想多深：${effort ?? "不分档"}），${asked} 道题，最多 ${cap.toFixed(2)} 美元`,
+      );
     }
   }
   return { exams, notes };

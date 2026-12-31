@@ -521,6 +521,19 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(0);
   });
 
+  it("[ADR-0440] writes nothing when the rewrite says the same words again", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const { route } = world.memories;
+    const before = await world.textOf(route.number);
+    world.setAnswer({
+      changes: [{ action: "update", number: route.number, text: ` ${before.text}。` }],
+    });
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 0, skipped: { MEMORY_CASCADE_SAME_WORDS: 1 } });
+    expect((await world.textOf(route.number)).record?.revision).toBe(before.record?.revision);
+  });
+
   it("undoes the whole cascade batch, and the undo does not start another cascade", async () => {
     const world = await fixture();
     const { route, errands } = world.memories;

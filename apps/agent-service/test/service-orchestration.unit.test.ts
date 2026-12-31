@@ -975,6 +975,8 @@ describe("web service composition and readiness", () => {
   it("[ADR-0396] asks the conversation's model for a title while no model has sat the title exam", async () => {
     const f = web();
     const answered = '{"title":"周末去镰仓"}';
+    const read = async () => ({ modelRef: null, thinkingLevel: "high" });
+    repository["ownerPreferences"] = vi.fn(() => ({ read }));
     f.model.composition.generateTitle.mockResolvedValue(answered);
     start();
     await settle();
@@ -983,7 +985,7 @@ describe("web service composition and readiness", () => {
     const generateTitle = boundary.runs.mock.calls[0]?.[0].generateTitle;
     await expect(generateTitle?.(request, "起个标题", gate)).resolves.toBe(answered);
     expect(f.model.composition.generateTitle.mock.calls).toEqual([
-      [request, "起个标题", gate, false],
+      [{ ...(request as object), thinkingLevel: "high" }, "起个标题", gate, false],
     ]);
     signal?.();
     await settle();

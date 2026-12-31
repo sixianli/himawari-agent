@@ -21,6 +21,7 @@ import type {
   PhoneTalkModelPort,
   ProactiveModelInvoker,
   ProductConfiguration,
+  RunThinkingLevel,
   RuntimeRequest,
   SecretPort,
 } from "@himawari-agent/application";
@@ -48,13 +49,12 @@ import {
   type PiPhoneTalkOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
+import type { MemoryModelCall } from "./memory-model-call.js";
+import { modelJobLimits, outputCeiling } from "./model-job-calls.js";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
 import { type PhoneErrandEye, phoneErrandEye } from "./production-phone-errand.js";
 import { type PhotoLook, photoLook } from "./production-photo-look.js";
-import {
-  STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
-  type StepResultCall,
-} from "./production-step-results.js";
+import type { StepResultCall } from "./production-step-results.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -129,10 +129,14 @@ export interface ModelUsageRecording {
 
 export const AGAIN_ON_MAIN_MODEL = ":main-model";
 
+export type ModelJobTextRequest = AuxiliaryTextRequest & {
+  readonly thinkingLevel: RunThinkingLevel | null;
+};
+
 export interface ProductionModelComposition {
   readonly model: ModelPort;
   generateTitle?(
-    request: AuxiliaryTextRequest,
+    request: ModelJobTextRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
     again?: boolean,
@@ -144,7 +148,7 @@ export interface ProductionModelComposition {
     files: number,
   ): Promise<string>;
   generateStepResults?(
-    request: AuxiliaryTextRequest,
+    request: ModelJobTextRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
     call: Pick<StepResultCall, "runId" | "key" | "steps">,
@@ -155,6 +159,15 @@ export interface ProductionModelComposition {
     prompt: string,
     admission: TrustedModelAdmissionGate,
     options: AuxiliaryTextOptions,
+  ): Promise<string>;
+  generateMemoryText?(
+    request: ModelJobTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    call: Pick<MemoryModelCall, "job" | "invocationId" | "retryToolCall"> & {
+      readonly purpose: ModelUsagePurpose;
+    },
+    again?: boolean,
   ): Promise<string>;
   proactiveModel(
     modelRef: string,
@@ -198,6 +211,7 @@ export interface AuxiliaryTextOptions {
   readonly errorPrefix: string;
   readonly disableThinking?: boolean;
   readonly omitThinking?: boolean;
+  readonly thinkingLevel?: RunThinkingLevel | null;
   readonly retryToolCall?: boolean;
 }
 
@@ -418,6 +432,7 @@ export function createProductionModelComposition(
       | "requestTimeoutMs"
       | "disableThinking"
       | "omitThinking"
+      | "thinkingLevel"
     >,
     admission: TrustedModelAdmissionResolver,
     threadId: RuntimeRequest["threadId"] = null,
@@ -441,12 +456,10 @@ export function createProductionModelComposition(
         models: piModels,
         payloads: payloadBoundary,
         clock: options.clock,
-        maxOutputTokens: Math.min(
-          descriptor.maxTokens,
-          descriptor.reasoning ? text.reasoningOutputTokens : text.maxOutputTokens,
-        ),
+        maxOutputTokens: outputCeiling(descriptor, text),
         ...(text.disableThinking === true ? { disableThinking: true } : {}),
         ...(text.omitThinking === true ? { omitThinking: true } : {}),
+        ...(text.thinkingLevel ? { thinkingLevel: text.thinkingLevel } : {}),
         requestTimeoutMs: Math.min(
           options.requestTimeoutMs ?? text.requestTimeoutMs,
           text.requestTimeoutMs,
@@ -787,7 +800,7 @@ export function createProductionModelComposition(
     transport,
     payloadBoundary,
     generateTitle: (
-      request: AuxiliaryTextRequest,
+      { thinkingLevel, ...request }: ModelJobTextRequest,
       prompt: string,
       gate: TrustedModelAdmissionGate,
       again = false,
@@ -795,10 +808,8 @@ export function createProductionModelComposition(
       generateText(request, prompt, gate, {
         purpose: "thread-title",
         invocationId: `thread-title:${request.runId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
-        maxOutputTokens: 128,
-        disableThinking: true,
-        reasoningOutputTokens: 1024,
-        requestTimeoutMs: 20000,
+        ...modelJobLimits("thread-title"),
+        thinkingLevel,
         errorPrefix: "THREAD_TITLE",
       }),
     generateFileLabels: (
@@ -817,7 +828,7 @@ export function createProductionModelComposition(
         errorPrefix: "FILE_LABELS",
       }),
     generateStepResults: (
-      request: AuxiliaryTextRequest,
+      { thinkingLevel, ...request }: ModelJobTextRequest,
       prompt: string,
       gate: TrustedModelAdmissionGate,
       call: Pick<StepResultCall, "runId" | "key" | "steps">,
@@ -826,13 +837,31 @@ export function createProductionModelComposition(
       generateText(request, prompt, gate, {
         purpose: "step-result",
         invocationId: `step-results:${call.runId}:${call.key}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
-        maxOutputTokens: 128 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
-        disableThinking: true,
-        reasoningOutputTokens: 1024 + call.steps * STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
-        requestTimeoutMs: 30000,
+        ...modelJobLimits("step-results", call.steps),
+        thinkingLevel,
         errorPrefix: "STEP_RESULTS",
       }),
     generateText,
+    generateMemoryText: (
+      { thinkingLevel, ...request }: ModelJobTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      {
+        job,
+        invocationId,
+        ...call
+      }: Pick<MemoryModelCall, "job" | "invocationId" | "retryToolCall"> & {
+        readonly purpose: ModelUsagePurpose;
+      },
+      again = false,
+    ) =>
+      generateText(request, prompt, gate, {
+        ...call,
+        invocationId: `${invocationId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
+        ...modelJobLimits(job),
+        thinkingLevel,
+        errorPrefix: "MEMORY_CAPTURE",
+      }),
     proactiveModel,
     checkModel,
     replaceDescriptors: async (descriptors: readonly ProductionGenerationDescriptor[]) => {

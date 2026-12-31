@@ -42,6 +42,7 @@ export type MemoryWorkBacklog =
 export interface MemoryBackgroundWork<Name extends string = MemoryWorkName> {
   readonly name: Name;
   run(request: MemoryWorkRequest): Promise<unknown>;
+  held?(): Promise<boolean>;
   backlog(scope: MemoryWorkScope): Promise<MemoryWorkBacklog>;
   stop(): void;
 }
@@ -69,6 +70,7 @@ export interface MemoryBackgroundState<Name extends string = MemoryWorkName> {
   readonly lastPassAt: string | null;
   readonly nextPassAt: string | null;
   readonly retries: readonly MemoryBackgroundRetry<Name>[];
+  readonly held: readonly Name[];
 }
 
 export interface ProductionMemoryBackgroundOptions<Name extends string = MemoryWorkName> {
@@ -80,6 +82,7 @@ export interface ProductionMemoryBackgroundOptions<Name extends string = MemoryW
     latest: MemoryWorkRequest | undefined,
   ) => Promise<MemoryWorkRequest | undefined>;
   readonly onFailure: (name: string, error: unknown) => void;
+  readonly onHold?: (name: Name, held: boolean) => void;
   readonly describeFailure: (error: unknown) => MemoryWorkFailure;
   readonly model?: Pick<ModelOutageBreaker, "allows">;
   readonly random?: () => number;
@@ -102,6 +105,7 @@ function systemTimer(run: () => void, ms: number): { cancel(): void } {
 export class ProductionMemoryBackground<Name extends string = MemoryWorkName> {
   readonly #options: ProductionMemoryBackgroundOptions<Name>;
   readonly #backoff = new Map<Name, Backoff>();
+  readonly #held = new Map<Name, boolean>();
   #latest: MemoryWorkRequest | undefined;
   #running: Promise<void> | undefined;
   #again = false;
@@ -151,7 +155,19 @@ export class ProductionMemoryBackground<Name extends string = MemoryWorkName> {
           }),
         ),
       ),
+      held: Object.freeze([...this.#held].flatMap(([name, held]) => (held ? [name] : []))),
     });
+  }
+
+  async #waitsForExam(work: MemoryBackgroundWork<Name>): Promise<boolean> {
+    if (!work.held) return false;
+    const held = await work.held();
+    if (this.#held.get(work.name) !== held) {
+      this.#held.set(work.name, held);
+      this.#options.onHold?.(work.name, held);
+    }
+    if (held) this.#backoff.delete(work.name);
+    return held;
   }
 
   #now(): number {
@@ -222,6 +238,7 @@ export class ProductionMemoryBackground<Name extends string = MemoryWorkName> {
         if (backoff && backoff.retryAt > now) continue;
         this.#working = work.name;
         try {
+          if (await this.#waitsForExam(work)) continue;
           await work.run(request);
           this.#backoff.delete(work.name);
         } catch (error) {

@@ -1370,9 +1370,9 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.cascade": {
-    "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
-    "changedIn": "ADR 0318",
-    "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+    "sha256": "0873bcc13760f92597ecac4cda58ebd3cc4fd61b305db75a7b4563486bcbf146",
+    "changedIn": "ADR 0440",
+    "reason": "ADR 0440 决定 4：说清什么叫“有关系”，以及删掉一条只是不要这一条，不说明别的不对；意思没变就不改（事故 I-261231-cak1）"
   },
   "memory.cascade.imported": {
     "sha256": "a3833f396aa624c1cbeff0187138834d63fdef05761d9a8bdb174e37ef65f766",

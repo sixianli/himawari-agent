@@ -11,6 +11,7 @@ import { LocalOnnxEmbeddingRuntime } from "@himawari-agent/platform-node";
 import { testModelEgress } from "@himawari-agent/testing";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { beforeAll, describe, expect, it } from "vitest";
+import { modelJobLimits } from "../../../apps/agent-service/src/model-job-calls.ts";
 import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
 import { judgeUnderTest } from "../../../scripts/evals/judge-under-test.ts";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
@@ -294,7 +295,7 @@ describe.skipIf(!LIVE)(
                           purpose: `${sample.benchmark}:dream`,
                           session: `himawari-bench-dream-${store.id}`,
                           messages: [{ role: "user", content: prompt }],
-                          maxTokens: call.maxOutputTokens ?? 1024,
+                          maxTokens: modelJobLimits(call.job).maxOutputTokens,
                         })
                       ).text,
                   }),

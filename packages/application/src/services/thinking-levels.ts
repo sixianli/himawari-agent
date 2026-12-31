@@ -23,3 +23,14 @@ export function closestThinkingLevel(
   const offered = offeredThinkingLevels(levels);
   return offered.findLast((level) => depthOf(level) <= depthOf(wanted)) ?? offered[0];
 }
+
+export function usualThinkingLevel(
+  levels: readonly string[],
+  picked: {
+    readonly byOwner?: RunThinkingLevel | null | undefined;
+    readonly byExam?: RunThinkingLevel | undefined;
+  },
+): RunThinkingLevel | undefined {
+  if (picked.byOwner) return closestThinkingLevel(levels, picked.byOwner) ?? picked.byOwner;
+  return picked.byExam ?? defaultThinkingLevel(levels);
+}
