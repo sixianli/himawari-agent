@@ -16,14 +16,10 @@ export {
 
 export const linuxRunnerLabel = "ubuntu-24.04";
 export const armRunnerLabel = "ubuntu-24.04-arm";
-export const macRunnerLabel = "macos-26";
-export const nextXcodeRunnerLabel = "xcode-27";
-export const hostedRunnerLabels = Object.freeze([
-  linuxRunnerLabel,
-  armRunnerLabel,
-  macRunnerLabel,
-  nextXcodeRunnerLabel,
-]);
+export const macRunnerLabel = "xcode-27";
+export const pictureWordsRunnerLabel = "macos-26";
+export const pictureWordsWorkflow = "picture-words.yml";
+export const hostedRunnerLabels = Object.freeze([linuxRunnerLabel, armRunnerLabel, macRunnerLabel]);
 export const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const identityFields = [
   "repository",

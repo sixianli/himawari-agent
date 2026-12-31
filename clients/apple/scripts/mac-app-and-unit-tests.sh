@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[ "$#" -eq 2 ] || { echo "usage: mac-app-and-unit-tests.sh <checkout> <derived data directory>" >&2; exit 2; }
+[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || { echo "usage: mac-app-and-unit-tests.sh <checkout> <derived data directory> [scheme, HimawariMac when left out]" >&2; exit 2; }
+scheme_name="${3:-HimawariMac}"
 machine="$(uname -m)"
 workspace="$1/clients/apple/App/HimawariMac.xcworkspace"
-scheme="$1/clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/HimawariMac.xcscheme"
+scheme="$1/clients/apple/App/Himawari.xcodeproj/xcshareddata/xcschemes/$scheme_name.xcscheme"
 products="$2/Build/Products"
 started=$SECONDS
 xcodebuild build-for-testing \
   -workspace "$workspace" \
-  -scheme HimawariMac \
+  -scheme "$scheme_name" \
   -configuration Debug \
   -destination "platform=macOS,arch=$machine" \
   -derivedDataPath "$2" \
@@ -18,10 +19,10 @@ xcodebuild build-for-testing \
   COMPILER_INDEX_STORE_ENABLE=NO \
   CODE_SIGNING_ALLOWED=NO \
   -quiet
-echo "MAC_APP_BUILT seconds=$((SECONDS - started))"
+echo "MAC_APP_BUILT scheme=$scheme_name seconds=$((SECONDS - started))"
 
 wanted="$(sed -n '/<Testables>/,/<\/Testables>/s/^ *BlueprintName = "\([^"]*\)".*/\1/p' "$scheme" | sort -u)"
-[ -n "$wanted" ] || { echo "UNIT_TESTS_NONE_LISTED: scheme HimawariMac names no test targets" >&2; exit 1; }
+[ -n "$wanted" ] || { echo "UNIT_TESTS_NONE_LISTED: scheme $scheme_name names no test targets" >&2; exit 1; }
 plan="$(find "$products" -maxdepth 1 -name '*.xctestrun' | head -1)"
 if [ -z "$plan" ]; then
   echo "UNIT_TESTS_NOT_BUILT: build-for-testing left no .xctestrun file" >&2

@@ -266,7 +266,8 @@ describe("PR 的 Mac 检查里顺手截图（ADR 0373）", () => {
   });
 
   it("没有页面要截就不为它开模拟器，也不等机器安静", () => {
-    expect(steps[at("ready-simulator.sh")].if).toContain("env.SCENES != ''");
+    expect(steps[at("simulator-room.mjs")].if).toContain("env.SCENES != ''");
+    expect(steps[at("ready-simulator.sh")].if).toContain("steps.room.outputs.room == 'true'");
     expect(steps[at("suite-machine.sh")].if).not.toContain("SCENES");
     for (const step of [shoot, upload]) expect(step.if).toContain("env.SCENES != ''");
   });

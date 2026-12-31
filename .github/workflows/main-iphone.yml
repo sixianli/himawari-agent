@@ -90,7 +90,7 @@ jobs:
     name: main-iphone/build
     needs: pick
     if: ${{ needs.pick.outputs.kind == 'build' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -114,7 +114,7 @@ jobs:
     name: main-iphone/tests
     needs: pick
     if: ${{ needs.pick.outputs.kind == 'tests' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     permissions:
       contents: read
@@ -189,7 +189,7 @@ jobs:
     name: main-iphone/locate
     needs: pick
     if: ${{ needs.pick.outputs.kind == 'locate' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 130
     permissions:
       contents: read
@@ -234,7 +234,7 @@ jobs:
     name: main-iphone/audit
     needs: pick
     if: ${{ needs.pick.outputs.kind == 'audit' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     permissions:
       contents: read
@@ -306,7 +306,7 @@ jobs:
     name: main-iphone/scroll
     needs: pick
     if: ${{ needs.pick.outputs.kind == 'scroll' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
