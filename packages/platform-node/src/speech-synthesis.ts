@@ -1,9 +1,14 @@
-import type { SpeechVoice } from "@himawari-agent/application";
+import type {
+  SpeechAllowance,
+  SpeechAllowanceAnswer,
+  SpeechVoice,
+} from "@himawari-agent/application";
 import { redactForExternalText } from "@himawari-agent/sensitive-capture";
 
 export const SPEECH_ERROR_CODES = Object.freeze({
   INPUT_INVALID: "SPEECH_INPUT_INVALID",
   SENSITIVE_TEXT: "SPEECH_SENSITIVE_TEXT",
+  MONTH_USED_UP: "SPEECH_MONTH_USED_UP",
   FIRST_AUDIO_TIMEOUT: "SPEECH_FIRST_AUDIO_TIMEOUT",
   UPSTREAM_REJECTED: "SPEECH_UPSTREAM_REJECTED",
   UPSTREAM_FAILED: "SPEECH_UPSTREAM_FAILED",
@@ -33,6 +38,7 @@ export interface SpeechAudio {
 }
 
 export interface SpeechSynthesisPort {
+  forOneMoreCall(): Promise<SpeechAllowanceAnswer>;
   synthesize(input: { readonly text: string; readonly signal?: AbortSignal }): Promise<SpeechAudio>;
 }
 
@@ -45,6 +51,7 @@ export interface DashScopeSpeechOptions {
   readonly configuration: SpeechVoice;
   readonly url: string;
   readonly key: () => Promise<string>;
+  readonly allowance: Pick<SpeechAllowance, "forOneMoreCall" | "spend">;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
 }
@@ -108,6 +115,10 @@ export class DashScopeSpeech implements SpeechSynthesisPort {
     this.#options = options;
   }
 
+  forOneMoreCall(): Promise<SpeechAllowanceAnswer> {
+    return this.#options.allowance.forOneMoreCall();
+  }
+
   async synthesize(input: {
     readonly text: string;
     readonly signal?: AbortSignal;
@@ -119,6 +130,8 @@ export class DashScopeSpeech implements SpeechSynthesisPort {
       throw new SpeechSynthesisError(SPEECH_ERROR_CODES.INPUT_INVALID);
     if (redactForExternalText(text).findings.length > 0)
       throw new SpeechSynthesisError(SPEECH_ERROR_CODES.SENSITIVE_TEXT);
+    if ((await this.#options.allowance.spend(text)).kind === "used_up")
+      throw new SpeechSynthesisError(SPEECH_ERROR_CODES.MONTH_USED_UP);
     const now = this.#options.now ?? (() => performance.now());
     const started = now();
     const abort = new AbortController();
@@ -179,7 +192,12 @@ export class DashScopeSpeech implements SpeechSynthesisPort {
     async function* chunks(): AsyncGenerator<Uint8Array> {
       try {
         yield head;
-        yield* iterator;
+        while (true) {
+          const stalled = setTimeout(() => abort.abort(), configuration.nextAudioTimeoutMs);
+          const next = await iterator.next().finally(() => clearTimeout(stalled));
+          if (next.done) return;
+          yield next.value;
+        }
       } finally {
         release();
         abort.abort();

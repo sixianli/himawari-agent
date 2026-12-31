@@ -86,6 +86,7 @@ import type {
   SessionDeviceStatePort,
   SkillTrialStorePort,
   SoulStorePort,
+  SpeechAllowanceStorePort,
   StateRecord,
   StoredChangesPort,
   SubthreadStorePort,
@@ -707,6 +708,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
+  }
+
+  speechAllowance(): SpeechAllowanceStorePort {
+    return this.durable.speechAllowance();
   }
 
   phoneCalls(): PhoneCallStorePort {
