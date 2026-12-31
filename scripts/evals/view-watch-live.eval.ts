@@ -37,6 +37,7 @@ const PARALLEL = 1;
 const CONFIRM_MODEL = process.env["EVAL_MODEL"] ?? "";
 const CONFIRM_COST = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
 const CONFIRM_KEY = process.env["EVAL_PLAN_API_KEY"]?.trim() || "proxy-injected";
+const EARLIER_SECONDS = 3;
 const CONFIRM_TOKENS = 2_000;
 const CONFIRM_TIMEOUT_MS = 15_000;
 const STAND_IN = "http://127.0.0.1/v1";
@@ -196,7 +197,12 @@ describe("view watch live eval", () => {
         const words = await wordsForWhatWentWrong(
           looksAgain,
           item.watch,
-          shown.get(item.id)?.[second - 1] ?? [],
+          {
+            earlier: (shown.get(item.id) ?? [])
+              .slice(Math.max(0, second - 1 - EARLIER_SECONDS), second - 1)
+              .flatMap((pictures) => pictures.slice(-1)),
+            justNow: shown.get(item.id)?.[second - 1] ?? [],
+          },
           AbortSignal.timeout(CONFIRM_TIMEOUT_MS),
         ).catch((error: Error) => {
           confirmErrors.push(`${item.id}@${second} ${error.message}`);

@@ -71,18 +71,23 @@ export async function judgeWatchedView(
   };
 }
 
+export interface PicturesToLookAgain {
+  readonly earlier: readonly LivePicture[];
+  readonly justNow: readonly LivePicture[];
+}
+
 const NOTHING_WRONG = /^[\s“"「]*没事[\s”"」。.！!]*$/u;
 
 export async function wordsForWhatWentWrong(
   mainModel: PictureGlancePort,
   { kind: _kind, ...told }: ViewWatch,
-  pictures: readonly LivePicture[],
+  { earlier, justNow }: PicturesToLookAgain,
   signal: AbortSignal,
 ): Promise<string | null> {
   const { text, cut } = await mainModel.look(
     {
-      lead: JSON.stringify(told),
-      pictures,
+      lead: JSON.stringify({ ...told, earlier: earlier.length }),
+      pictures: [...earlier, ...justNow],
       tail: VIEW_WATCH_CONFIRM_ASKED.text,
     },
     signal,

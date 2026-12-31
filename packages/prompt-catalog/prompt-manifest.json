@@ -5330,7 +5330,7 @@
     "reason": "新增：他托 Himawari 看住一件事时，看连着的几张画面判断等的事发生了没有；看着像的不算"
   },
   "view.watch-confirm": {
-    "sha256": "e2be64fe52c6b729e66c4d596bdd51fce2bdfc85960fa9bcb8ab307072e9b466",
+    "sha256": "49af9f901d91a4920ae5d2c079677534636f8262ccfd58992e6d3381c5a0bcb4",
     "changedIn": "ADR 0401 决定 7",
     "reason": "新增：判断模型常把看不清的工具当成徒手，所以由主模型再看一眼，真错了才写要说的那一句"
   },
