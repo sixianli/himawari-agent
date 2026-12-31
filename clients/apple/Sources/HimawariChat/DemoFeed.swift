@@ -32,10 +32,10 @@ public extension DemoChatFixtures {
 }
 
 extension DemoFeed {
-    static let words = "坐 9:30 的新干线，"
+    static let phrase = "坐 9:30 的新干线，"
 
     static func chunk(_ index: Int) -> ExecutionText {
-        let object: [String: Any] = ["threadId": DemoChatFixtures.osakaThreadId, "runId": runId, "itemId": "answer", "offset": index * words.utf16.count, "text": words]
+        let object: [String: Any] = ["threadId": DemoChatFixtures.osakaThreadId, "runId": runId, "itemId": "answer", "offset": index * phrase.utf16.count, "text": phrase]
         return try! JSONDecoder().decode(ExecutionText.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
