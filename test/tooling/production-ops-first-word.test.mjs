@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,11 +14,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import {
+  CHAT_CALL_RULES,
+  CHAT_CALL_SIGHT_RULES,
+  CHAT_LIVE_PICTURE,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const probe = "scripts/operations/first-word-probe.mjs";
 const questions = "test/fixtures/call-first-word-eval/dataset.json";
+const sharedWithSight = [
+  "scripts/operations/gateway-talk.mjs",
+  "scripts/operations/sight-probe.mjs",
+  "test/fixtures/live-view-eval/dataset.json",
+];
+const photos = "test/fixtures/live-view-eval/photos";
 const dataset = JSON.parse(readFileSync(path.join(repository, questions), "utf8"));
 const GATEWAY_KEY = "gateway-key-for-this-test";
 const PLAN_KEY = "plan-key-for-this-test";
@@ -70,14 +82,17 @@ async function modelService(answer) {
   return { asked, address: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-function machine(gateway, plan) {
+function machine(gateway, plan, voiceCall = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "first-word-"));
   directories.push(directory);
   const mirror = path.join(directory, "mirror");
-  for (const file of [probe, questions]) {
+  for (const file of [probe, questions, ...sharedWithSight]) {
     mkdirSync(path.join(mirror, path.dirname(file)), { recursive: true });
     copyFileSync(path.join(repository, file), path.join(mirror, file));
   }
+  mkdirSync(path.join(mirror, photos), { recursive: true });
+  for (const photo of ["read-12.jpg", "think-16.jpg", "unclear-01.jpg"])
+    cpSync(path.join(repository, photos, photo), path.join(mirror, photos, photo));
   git(mirror, "init", "-q", "-b", "main");
   git(mirror, "add", ".");
   git(mirror, "commit", "-q", "-m", "main");
@@ -91,6 +106,7 @@ function machine(gateway, plan) {
   writeFileSync(
     config,
     JSON.stringify({
+      voiceCall,
       modelDescriptors: [
         {
           role: "primary",
@@ -108,6 +124,19 @@ function machine(gateway, plan) {
   product.exec("CREATE TABLE owner_preferences (model_ref TEXT)");
   product.exec("INSERT INTO owner_preferences VALUES ('magpie:plan/chosen')");
   product.close();
+  const install = path.join(directory, "install");
+  const release = path.join(install, "releases/2026-12-31-abc123");
+  const catalog = path.join(release, "node_modules/@himawari-agent/prompt-catalog/dist");
+  mkdirSync(catalog, { recursive: true });
+  writeFileSync(path.join(catalog, "../package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(
+    path.join(catalog, "index.js"),
+    Object.entries({ CHAT_CALL_RULES, CHAT_CALL_SIGHT_RULES, CHAT_LIVE_PICTURE })
+      .map(([name, { text }]) => `export const ${name} = ${JSON.stringify({ text })};`)
+      .join("\n"),
+  );
+  const unit = path.join(directory, "himawari.service");
+  writeFileSync(unit, `ExecStart=${release}/bin\n`);
   const runuser = path.join(directory, "runuser");
   writeFileSync(runuser, '#!/bin/bash\nshift 3\nexec "$@"\n');
   chmodSync(runuser, 0o755);
@@ -119,6 +148,8 @@ function machine(gateway, plan) {
     HIMAWARI_OPS_RUNUSER: runuser,
     HIMAWARI_OPS_NODE: process.execPath,
     HIMAWARI_OPS_MIRROR: mirror,
+    HIMAWARI_OPS_INSTALL_ROOT: install,
+    HIMAWARI_OPS_UNIT_PATH: unit,
     HIMAWARI_OPS_CONFIG: config,
     HIMAWARI_OPS_DATABASE: database,
     HIMAWARI_OPS_STATE_ROOT: path.join(directory, "data"),
@@ -126,10 +157,10 @@ function machine(gateway, plan) {
   };
 }
 
-async function run(environment) {
+async function run(environment, action = "first-word-probe") {
   const child = spawn(
     "bash",
-    [path.join(repository, "scripts/operations/production-ops.sh"), "first-word-probe"],
+    [path.join(repository, "scripts/operations/production-ops.sh"), action],
     { env: environment, stdio: ["pipe", "pipe", "pipe"] },
   );
   let stdout = "";
@@ -278,5 +309,55 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
         refused: { status, error: "not this one" },
       });
     }
+  });
+});
+
+describe("[ADR-0401] 在生产机上验看画面：该看见的看见，没给图的不带图", () => {
+  const view = { keepSeconds: 5, keepPictures: 4 };
+  const pictured = ({ body }) => Array.isArray(body.messages.at(-1).content);
+
+  it("用正在跑的规矩和模型各问一句，照片和规矩一起到，没给照片的那句什么图都不带", async () => {
+    const gateway = await modelService(answers);
+    const { stdout, stderr, status } = await run(
+      machine(gateway.address, gateway.address, { view }),
+      "sight-probe",
+    );
+    expect(stderr).toBe("");
+    expect(status, stdout).toBe(0);
+    expect(lines(stdout, "sight_probe")).toEqual([{ model: "plan/chosen", view }]);
+    const [seen, food, unclear, unseen] = gateway.asked;
+    for (const one of [seen, food, unclear]) {
+      const [words, picture] = one.body.messages.at(-1).content;
+      expect(words.text).toContain(CHAT_LIVE_PICTURE.text);
+      expect(picture.image_url.url).toMatch(/^data:image\/jpeg;base64,/u);
+      expect(one.body.messages[0].content).toContain(CHAT_CALL_SIGHT_RULES.text);
+    }
+    expect(pictured(unseen)).toBe(false);
+    expect(unseen.body.messages[0].content).toBe(CHAT_CALL_RULES.text);
+    expect(lines(stdout, "sight_answer").map(({ id, shown, words }) => [id, shown, words])).toEqual(
+      [
+        ["read-12", true, "星期六。"],
+        ["think-16", true, "星期六。"],
+        ["unclear-01", true, "星期六。"],
+        ["read-12", false, "星期六。"],
+      ],
+    );
+    expect(gateway.asked.slice(5).map(pictured)).toEqual([true, true, true, false, false, false]);
+    expect(lines(stdout, "sight_speed_middle")).toEqual(
+      [true, false].map((shown) => ({ shown, firstTextMs: expect.any(Number) })),
+    );
+    expect(stdout).not.toContain(GATEWAY_KEY);
+  });
+
+  it("反向：没打开看画面就不问，照实说关着；有一句没答上来就算没成", async () => {
+    const gateway = await modelService(answers);
+    const off = await run(machine(gateway.address, gateway.address), "sight-probe");
+    expect(off.status).toBe(70);
+    expect(off.stderr).toContain("SIGHT_PROBE_OFF");
+    expect(gateway.asked).toEqual([]);
+    const refusing = await modelService((response) => response.writeHead(400).end("no pictures"));
+    const failed = await run(machine(refusing.address, refusing.address, { view }), "sight-probe");
+    expect(failed.status).toBe(70);
+    expect(failed.stderr).toContain("OPS_REFUSED SIGHT_PROBE_UNANSWERED");
   });
 });
