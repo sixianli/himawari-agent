@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { readAgain } from "./main-green.mjs";
+import { isMacRunner } from "./platforms.mjs";
 
 const execFileAsync = promisify(execFile);
 const SECOND = 1000;
@@ -21,11 +22,9 @@ function seconds(from, to) {
 }
 
 export function machineOf(job) {
-  const labels = (job.labels ?? []).join(",");
-  if (/macos/u.test(labels)) return "mac";
-  if (/ubuntu/u.test(labels)) return "linux";
-  if (labels === "") return "unknown";
-  return "other";
+  const labels = job.labels ?? [];
+  if (labels.length === 0) return "unknown";
+  return labels.some(isMacRunner) ? "mac" : "linux";
 }
 
 export function hadRunner(job) {

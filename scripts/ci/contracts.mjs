@@ -10,6 +10,7 @@ export {
   hostArch,
   hostOs,
   hostPlatform,
+  isMacRunner,
   supportedPlatforms,
 } from "./platforms.mjs";
 
