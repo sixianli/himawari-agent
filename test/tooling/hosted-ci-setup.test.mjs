@@ -792,18 +792,24 @@ echo "xcodebuild unbuffered=\${NSUnbufferedIO:-NO} tests=\${TEST_RUNNER_NSUnbuff
 cat <<'LOG'
 ${log ?? passing}
 LOG
-${stuck ? "exec sleep 60" : ""}
+${stuck ? `: > "${root}/logged"\nexec /bin/sleep 60` : ""}
 exit ${crash ? 65 : 0}
 `,
         { mode: 0o755 },
       );
+      if (stuck)
+        writeFileSync(
+          path.join(bin, "sleep"),
+          `#!/usr/bin/env bash\nuntil [ -e "${root}/logged" ]; do /bin/sleep 0.05; done\nexec /bin/sleep "$@"\n`,
+          { mode: 0o755 },
+        );
       const result = spawnSync("bash", [tried, repositoryRoot, path.join(root, "derived")], {
         encoding: "utf8",
         env: {
           ...process.env,
           HOME: path.join(root, "home"),
           PATH: `${bin}:${process.env.PATH}`,
-          ...(stuck ? { UNIT_TESTS_LIMIT_SECONDS: "1" } : {}),
+          ...(stuck ? { UNIT_TESTS_LIMIT_SECONDS: "2" } : {}),
         },
       });
       rmSync(root, { recursive: true, force: true });
@@ -896,7 +902,7 @@ exit ${crash ? 65 : 0}
       });
       expect(result.status).toBe(1);
       expect(result.stdout).toContain(
-        'UNIT_TESTS_STUCK seconds=1: started but never finished:\n  Test "中文、日文、英文的截屏都认得出"\n',
+        'UNIT_TESTS_STUCK seconds=2: started but never finished:\n  Test "中文、日文、英文的截屏都认得出"\n',
       );
       expect(result.stdout.split("\n").filter((line) => line.startsWith("  Test"))).toHaveLength(1);
       expect(result.stdout).toContain("xcodebuild unbuffered=YES tests=YES");
