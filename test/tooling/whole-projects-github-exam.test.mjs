@@ -553,6 +553,23 @@ describe("公开的考试工作流", () => {
   });
 });
 
+it("[I-261231-itry] 开考花钱以前，先让代理在考场的电脑里真打开一次网页；挑的那一条测试真的在，不会一条都没跑就算过", () => {
+  const { jobs } = parse(readFileSync(".github/workflows/project-github-exam.yml", "utf8"));
+  const { steps } = jobs.exam;
+  const placeOf = (words) => steps.findIndex(({ run }) => run?.includes(words));
+  const opens = placeOf("vitest.user-computer.config.ts");
+  expect(opens).toBeGreaterThan(placeOf("install-computers.sh prepare"));
+  expect(opens).toBeLessThan(placeOf("start-eval-computers.sh"));
+  expect(opens).toBeLessThan(placeOf("leave-quota-for-production.mjs"));
+  expect(steps[opens]).not.toHaveProperty("if");
+  expect(steps[opens]).not.toHaveProperty("continue-on-error");
+  const [, chosen] = steps[opens].run.match(/ -t "([^"]+)"/u);
+  const tests = readFileSync("test/qualification/project-computer-qualification.ts", "utf8")
+    .split("\n")
+    .filter((line) => /^\s*it\("/u.test(line) && line.includes(chosen));
+  expect(tests).toHaveLength(1);
+});
+
 describe("题里共用的例子", () => {
   const [{ repository, neighbour, cases }] = JSON.parse(
     readFileSync(
