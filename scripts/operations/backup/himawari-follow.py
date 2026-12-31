@@ -405,11 +405,11 @@ def follow(settings, stopping):
 def restore(settings, target, output):
     target = Path(target)
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    account = dict(settings, follow=dict(backup.follow_plan(settings), stateDirectory=str(target / ".follow")))
+    whoever_restores = pwd.getpwuid(os.getuid()).pw_name
+    account = dict(settings, serviceAccount=whoever_restores, follow=dict(backup.follow_plan(settings), stateDirectory=str(target / ".follow")))
     database = target / "product.sqlite"
     follower = Follower(account, database)
     try:
-        owned_by_service(settings, target, 0o700)
         backup.run(follower.command("restore", "-o", str(database), "-integrity-check", "full", str(database)), follower.environment())
         listed = follower.store.ask("GET", LIST_PLACE)
         content = listed.read()
@@ -418,6 +418,9 @@ def restore(settings, target, output):
     finally:
         follower.close()
         shutil.rmtree(target / ".follow", ignore_errors=True)
+    for path in target.iterdir():
+        owned_by_service(settings, path, 0o600)
+    owned_by_service(settings, target, 0o700)
     print("BACKUP_FOLLOW_RESTORED " + json.dumps({"databaseBytes": database.stat().st_size, "deletionList": listed.status == 200}, sort_keys=True), file=output)
     return 0
 

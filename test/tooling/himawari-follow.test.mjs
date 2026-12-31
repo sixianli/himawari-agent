@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -66,11 +67,15 @@ const write = (host, count) => {
 };
 const written = (host) => host.product.prepare("SELECT count(*) AS n FROM rows").get().n;
 
-async function restored(host, name = "restored") {
+const asAdministrator = (...arguments_) =>
+  execFileSync("sudo", ["-n", ...arguments_], { encoding: "utf8" }).trim();
+
+async function restored(host, name = "restored", as = []) {
   const target = path.join(host.root, name);
+  const [command, ...arguments_] = [...as, "/usr/bin/python3", "-I", program];
   const child = spawn(
-    "python3",
-    ["-I", program, "--settings", host.settings, "restore", "--target", target],
+    command,
+    [...arguments_, "--settings", host.settings, "restore", "--target", target],
     { env: { PATH: "/usr/bin:/bin" } },
   );
   let said = "";
@@ -101,6 +106,28 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
       expect(content.includes("dinner")).toBe(false);
     }
     expect(existsSync(path.join(target, ".follow"))).toBe(false);
+  }, 60_000);
+
+  it("can be fetched into a folder that only the administrator may enter, and ends up with the service account", async () => {
+    const host = await serverWithCloudflare();
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    await follower.stop();
+    const settings = JSON.parse(readFileSync(host.settings, "utf8"));
+    writeFileSync(host.settings, JSON.stringify({ ...settings, serviceAccount: "nobody" }));
+    expect(statSync(host.root).mode & 0o077).toBe(0);
+    const { uid, gid } = os.userInfo();
+    try {
+      const target = await restored(host, "restored", ["sudo", "-n"]);
+      const copy = path.join(target, "product.sqlite");
+      expect(asAdministrator("stat", "--format=%U %a", target, copy)).toBe(
+        "nobody 700\nnobody 600",
+      );
+      asAdministrator("chown", "-R", `${uid}:${gid}`, target);
+      expect(rows(copy)).toBe(written(host));
+    } finally {
+      asAdministrator("chown", "-R", `${uid}:${gid}`, host.root);
+    }
   }, 60_000);
 
   it("never leaves half a file behind when it is cut off in the middle of sending one", async () => {
