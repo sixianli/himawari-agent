@@ -434,6 +434,7 @@
     ],
     "replacedRuns": []
   },
+  "audited": {},
   "version": 1,
   "rounds": [
     {
@@ -1358,6 +1359,17 @@
       ],
       "flaky": [],
       "unrun": 0
+    },
+    {
+      "sha": "3928830336bd9ac3e5e2a9085ab0ad9c9b2bb8f2",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2026-12-31T05:12:29.949Z",
+      "startedAt": "2026-12-31T03:44:45.583Z",
+      "units": 411,
+      "red": [],
+      "flaky": [],
+      "unrun": 411
     }
   ],
   "seconds": {
@@ -2459,7 +2471,7 @@
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
-    "head": "3928830336bd9ac3e5e2a9085ab0ad9c9b2bb8f2",
+    "head": "bea4e80cd7ab6b1ec83267f56f02bef44e1da777",
     "units": [
       "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerThatStartedFirstStaysUnderItsOwnQuestionAndNothingPointsAtItWhileItIsVisible",
       "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerFinishedOutOfSightIsPointedAtAndOneTapGoesThereWithoutMovingWhatIsRead",
@@ -2880,15 +2892,12 @@
       "e2e:HimawariUITests/EndToEndTests/testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty",
       "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut"
     ],
-    "id": "52895967675",
+    "id": "52906733641",
     "nightly": false,
-    "at": "2026-12-31T03:44:45.583Z",
+    "at": "2026-12-31T05:12:29.949Z",
     "macs": 2,
     "claim": "",
-    "runs": [
-      "52895967675",
-      "52897029541"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -2896,15 +2905,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52895967675",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -2912,8 +2916,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "running",
-        "run": "52897029541",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
@@ -3478,6 +3482,8 @@
         "results": null
       }
     ],
-    "replacedRuns": []
+    "replacedRuns": [
+      "52897029541"
+    ]
   }
 }
