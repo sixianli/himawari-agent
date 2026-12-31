@@ -2343,7 +2343,8 @@
     "52960647224",
     "52964353671",
     "52963570594",
-    "52967625550"
+    "52967625550",
+    "52969913179"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3489,8 +3490,8 @@
           "ui:HimawariUITests/ChatOptionsTests/testAMessageThatNamedASkillShowsItAndNeverTheTag",
           "ui:HimawariUITests/SettingsPagesTests/testAPhotoSearchStepOnAnotherDeviceSaysTheSmallPicturesWereNotKept"
         ],
-        "state": "running",
-        "run": "52969913179",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
