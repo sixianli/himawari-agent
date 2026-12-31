@@ -118,6 +118,33 @@ describe("考试时的答题人", () => {
     expect(asked[0]?.body?.["thinking"]).toEqual({ type: "disabled" });
   });
 
+  it("点名想多深时，发出去的就是那一档，成绩上也写那一档", async () => {
+    vi.stubEnv("EVAL_BASE_URL", "https://models.invalid/v1");
+    vi.stubEnv("EVAL_MODEL", "thinks-when-asked");
+    vi.stubEnv("EVAL_API_KEY", "loopback-fixture-key");
+    vi.stubEnv("EVAL_THINKING_LEVEL", "high");
+    const efforts: unknown[] = [];
+    const examinee = await openExaminee({
+      capUsd: 1,
+      pauseMs: () => 0,
+      fetch: async (_url, init) => {
+        efforts.push(
+          JSON.parse(new TextDecoder().decode(init.body as Uint8Array))["reasoning_effort"],
+        );
+        const chunk = (choice: object, rest = {}) =>
+          `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, ...choice }], ...rest })}\n\n`;
+        return new Response(
+          `${chunk({ delta: { role: "assistant", content: "订票" }, finish_reason: null })}${chunk({ delta: {}, finish_reason: "stop" }, { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } })}data: [DONE]\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    open.push(examinee);
+    expect((await examinee.ask("起个标题", 1024)).text).toBe("订票");
+    expect(efforts).toEqual(["high"]);
+    expect(examinee.thinkingLevel).toBe("high");
+  });
+
   it("模型商忙就再问，写不完就算没交卷，不让整场考试停下", async () => {
     const { examinee, asked } = await sit({
       model: CAN_STOP_THINKING,

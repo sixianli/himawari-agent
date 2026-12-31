@@ -50,7 +50,7 @@ actor DemoHeldActions: HeldActionsSource {
 
 extension ChatStore {
     public func demoStop(_ runId: String) {
-        details = details.mapValues { detail in
+        details.update { detail in
             ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
                 guard run.runId == runId else { return run }
                 return DemoChatFixtures.DemoRun(runId: runId, question: run.progress?.forMessageId, status: "cancelled", line: .stopped).summary(revision: run.revision + 1)
@@ -60,7 +60,7 @@ extension ChatStore {
     }
 
     public func demoTryAgain(_ runId: String) {
-        details = details.mapValues { detail in
+        details.update { detail in
             ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
                 guard run.runId == runId else { return run }
                 return DemoChatFixtures.DemoRun.working("\(runId):again", for: run.progress?.forMessageId, .preparing, since: Date()).summary()
@@ -69,7 +69,7 @@ extension ChatStore {
     }
 
     public func demoPlaceWords(_ messageId: String, changing jobRunId: String?) {
-        details = details.mapValues { detail in
+        details.update { detail in
             ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
                 guard let progress = run.progress, progress.messageId == messageId, let receipt = progress.receipt else { return run }
                 var moved = jobRunId == nil
@@ -118,16 +118,16 @@ extension ChatStore {
         )
         store.frozen = true
         store.threads = state.threads
-        store.texts = state.texts
-        store.details = state.details
+        store.texts.replace(with: state.texts)
+        store.details.replace(with: state.details)
         store.queued = state.queued
-        store.streaming = state.streaming
+        store.streaming.replace(with: state.streaming)
         store.connection = state.connection
         store.offlineShown = state.connection != .online
-        store.executions = state.executions
+        store.executions.replace(with: state.executions)
         store.backgroundWork = state.backgroundWork
         store.written = state.written
-        store.held = state.held
+        store.held.replace(with: state.held)
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
         if let upload = state.photoUpload { store.demoShow(upload) }

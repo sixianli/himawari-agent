@@ -277,11 +277,27 @@ function caseNameOf(source) {
 
 export const NIGHTLY_SECONDS_PER_SCENE = 80;
 export const NIGHTLY_SHARD_AUDIT_MINUTES = 45;
+const NIGHTLY_SHARD_PLANNED_MINUTES = 40;
 
 export function nightlyShards(sceneCount) {
   const scenesPerShard = Math.floor((NIGHTLY_SHARD_AUDIT_MINUTES * 60) / NIGHTLY_SECONDS_PER_SCENE);
   const count = Math.max(1, Math.ceil(sceneCount / scenesPerShard));
   return Array.from({ length: count }, (_, index) => `${index}/${count}`);
+}
+
+export function packScenes(scenes, seconds) {
+  const shards = [];
+  let used = Number.POSITIVE_INFINITY;
+  for (const scene of scenes) {
+    const takes = seconds(scene) ?? NIGHTLY_SECONDS_PER_SCENE;
+    if (used + takes > NIGHTLY_SHARD_PLANNED_MINUTES * 60) {
+      shards.push([]);
+      used = 0;
+    }
+    shards.at(-1).push(scene);
+    used += takes;
+  }
+  return shards;
 }
 
 const OVER_BASELINE = /([^|\s]+)\|[^:\n]*: \d+ accessibility issues, /gu;
