@@ -89,6 +89,7 @@ export interface CancelCoordinatedRunInput {
   readonly authority: AuthorityFence;
   readonly command: RunTransitionCommand;
   readonly reasonCode: string;
+  readonly leavesNoWords?: true;
 }
 
 export interface InterruptCoordinatedRunInput {
@@ -812,9 +813,8 @@ export class RunCoordinator {
         );
       return existing;
     }
-    const stoppedAnswerRef = existing.run.threadId
-      ? await this.captureStoppedAnswer(input.runId)
-      : null;
+    const keepsWords = existing.run.threadId !== null && input.leavesNoWords !== true;
+    const stoppedAnswerRef = keepsWords ? await this.captureStoppedAnswer(input.runId) : null;
     await this.dependencies.runs.cancelRun({
       ownerId: input.ownerId,
       agentId: input.agentId,

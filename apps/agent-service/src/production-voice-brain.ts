@@ -63,11 +63,19 @@ function doing({ records }: Records): string | null {
   return said?.activity.trim() ?? null;
 }
 
+const GOING_ON: ReadonlySet<Records["records"][number]["phase"]> = new Set([
+  "started",
+  "updated",
+  "waiting",
+]);
+
 export class ProductionVoiceBrain implements VoiceBrainPort {
   readonly #options: ProductionVoiceBrainOptions;
   readonly #waitingFor = new Map<string, CallSentenceAhead["runId"]>();
   readonly #started = new Set<string>();
   readonly #over = new Set<string>();
+  readonly #spoken = new Set<string>();
+  readonly #stepsOf = new Map<string, Set<string>>();
   #ahead: (VoiceSentence & { readonly occurredAt: string }) | null = null;
   #admitting: Promise<unknown> = Promise.resolve();
   #heardSoFar: Promise<void> = Promise.resolve();
@@ -110,6 +118,10 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     return { runId, kept };
   }
 
+  speaks(runId: string): void {
+    this.#spoken.add(runId);
+  }
+
   listen(listener: (news: VoiceBrainNews) => void): () => void {
     const stopped = new AbortController();
     const { signal } = stopped;
@@ -122,6 +134,12 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       stopLooking: () => tell({ type: "stops_looking" }),
       hangUp: (runId) => tell({ type: "hangs_up", runId }),
       tryingAgain: (runId) => tell({ type: "trying_again", runId }),
+      urges: (runId, jobRunId) => tell({ type: "urges", runId, jobRunId }),
+      takeBack: (runId) => {
+        if (this.#spoken.has(runId)) return false;
+        tell({ type: "takes_back", runId });
+        return true;
+      },
     });
     const quiet = this.#readWhatIsWritten(tell);
     void this.#listen(tell, signal);
@@ -192,6 +210,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       const { runId } = event.payload;
       const said = doing(event.payload);
       if (said && this.#waitingFor.has(runId)) tell({ type: "doing", runId, what: said });
+      if (this.#waitingFor.has(runId)) this.#tellSteps(event.payload, tell);
       await look();
       const approvals = await this.#options.waitingApprovals();
       const waiting = JSON.stringify(approvals);
@@ -199,6 +218,17 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       asked = waiting;
       tell({ type: "asks", approvals });
     }
+  }
+
+  #tellSteps({ runId, records }: Records, tell: (news: VoiceBrainNews) => void): void {
+    const steps = records.filter(({ kind }) => kind === "tool");
+    if (steps.length === 0) return;
+    const goingOn = this.#stepsOf.get(runId) ?? new Set();
+    this.#stepsOf.set(runId, goingOn);
+    for (const { itemId, phase } of steps)
+      if (GOING_ON.has(phase)) goingOn.add(itemId);
+      else goingOn.delete(itemId);
+    tell({ type: "steps", runId, allOver: goingOn.size === 0 });
   }
 
   async #tellSettled(after: number | null, tell: (news: VoiceBrainNews) => void): Promise<number> {

@@ -15,6 +15,7 @@ import {
   InboxLoop,
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { ProductionOvertakenWords } from "../../apps/agent-service/src/production-overtaken-words.ts";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -41,10 +42,12 @@ function ownerInbox(
   { repository, protector, clock }: Harness,
   {
     judge,
+    overtaken,
     wakeRuns,
     onFailure,
   }: {
     readonly judge: Judge | undefined;
+    readonly overtaken: ProductionOvertakenWords;
     readonly wakeRuns: () => void;
     readonly onFailure: (error: unknown) => void;
   },
@@ -82,6 +85,7 @@ function ownerInbox(
       steps: async () => [],
       onFailure,
     }),
+    overtaken,
     limit: () => INBOX_LOOP_DEFAULTS.eventsPerRun,
     clock,
     released: wakeRuns,
@@ -173,8 +177,27 @@ export async function answeredCall(
   const model =
     options.model ?? (await createScriptedModelFixture(replies, options.tokensPerSecond));
   const adapters = createReferenceAdapterSet({ clock: h.clock });
+  const overtaken = new ProductionOvertakenWords({
+    ownerId,
+    agentId,
+    threads: h.repository.threadRepository(),
+    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    calls: liveCalls,
+    cancelRun: async (input) => {
+      await runs?.coordinator.cancel({
+        ...input,
+        ownerId,
+        agentId,
+        authority: authorityLease as never,
+        reasonCode: "OWNER_REQUESTED_STOP",
+      });
+    },
+    clock: h.clock,
+    onFailure: (error) => void failures.push(String(error)),
+  });
   inbox = ownerInbox(h, {
     judge: options.judge,
+    overtaken,
     wakeRuns: () => runs?.loop.wakeup(),
     onFailure: (error) => void failures.push(String(error)),
   });
@@ -199,6 +222,7 @@ export async function answeredCall(
     openingLine,
     calls: liveCalls satisfies LiveCalls,
     onAskedAhead: (_runId, outcome) => ahead.push(outcome),
+    onRunSettled: (runId) => void overtaken.told(runId),
     answersInTime: {
       otherRoute: () => undefined,
       inCalls: { firstRoute: () => undefined },

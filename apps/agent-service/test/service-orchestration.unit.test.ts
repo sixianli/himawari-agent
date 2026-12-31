@@ -800,6 +800,7 @@ function web() {
     "ownerRules",
     "memoryReviews",
     "memoryProjectionJobs",
+    "runLifecycle",
     "runPayloadArtifactPort",
     "capabilityStore",
     "authorizationStore",

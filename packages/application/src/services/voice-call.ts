@@ -38,6 +38,7 @@ export interface VoiceCallPace {
   readonly stopReportMs: number;
   readonly longestPerLetterMs: number;
   readonly playedReportMs: number;
+  readonly resultComingMs: number;
   readonly quietMs: number;
   readonly phoneGoneMs: number;
   readonly millisecondsPerLetter: number;
@@ -93,6 +94,10 @@ interface Round {
   started: boolean;
   doing: string | null;
   spokeSinceStep: boolean;
+  stepsOver: boolean;
+  aboutToTell: boolean;
+  spoke: boolean;
+  takenBack: boolean;
   waitedFrom: number | null;
   messageId: string | null;
   heardUntil: string | null;
@@ -146,6 +151,7 @@ export class VoiceCall {
   readonly #toRead: Passage[] = [];
   readonly #stopped = new Map<number, Reply>();
   readonly #askedAbout = new Set<string>();
+  readonly #urges = new Map<string, string>();
   readonly #untold: VoicePhoneMessage[] = [];
   readonly #answerWaitsMs: number[] = [];
   readonly #finished = settled<VoiceCallEndReason>();
@@ -464,6 +470,10 @@ export class VoiceCall {
       started: false,
       doing: null,
       spokeSinceStep: false,
+      stepsOver: false,
+      aboutToTell: false,
+      spoke: false,
+      takenBack: false,
       waitedFrom: null,
       messageId: null,
       heardUntil: null,
@@ -488,7 +498,18 @@ export class VoiceCall {
         if (this.#reply?.round === round && !this.#reply.written) this.#written(this.#reply);
         break;
       }
+      case "steps":
+        this.#stepped(this.#round(news.runId), news.allOver);
+        break;
+      case "urges":
+        this.#takeBackUrgesOf(news.jobRunId);
+        this.#urges.set(news.runId, news.jobRunId);
+        break;
+      case "takes_back":
+        this.#takeBack(news.runId);
+        break;
       case "trying_again":
+        this.#tellsLater(this.#round(news.runId));
         if (!this.#round(news.runId).reader.begun) this.#say(this.#options.words.tryingAgain);
         break;
       case "answered":
@@ -513,8 +534,11 @@ export class VoiceCall {
 
   #readWriting({ runId, partId, soFar }: Extract<VoiceBrainNews, { type: "writing" }>): void {
     const round = this.#round(runId);
+    if (round.takenBack) return;
     const text = round.reader.writing(partId, soFar);
     if (text === "") return;
+    this.#cancel(`tells:${runId}`);
+    round.aboutToTell = true;
     round.spokeSinceStep = true;
     this.#readOn({ round, partId, text, last: false });
   }
@@ -523,11 +547,49 @@ export class VoiceCall {
     const round = this.#round(runId);
     round.running = false;
     round.messageId = messageId;
-    if (answer.outcome === "stopped") return;
+    if (answer.outcome === "stopped" || round.takenBack) return;
+    this.#takeBackUrgesOf(runId);
     const words = answer.text === "" ? this.#options.words.failed : answer.text;
     const { partId, text } = round.reader.written(words);
     this.#keepWhereReadingStopped(round);
     if (!round.reader.stoppedInAnswer) this.#readOn({ round, partId, text, last: true });
+  }
+
+  #stepped(round: Round, stepsOver: boolean): void {
+    if (round.stepsOver === stepsOver) return;
+    round.stepsOver = stepsOver;
+    if (!stepsOver) {
+      this.#tellsLater(round);
+      return;
+    }
+    round.aboutToTell = true;
+    this.#after(`tells:${round.runId}`, this.#options.pace.resultComingMs, () =>
+      this.#tellsLater(round),
+    );
+  }
+
+  #tellsLater(round: Round): void {
+    this.#cancel(`tells:${round.runId}`);
+    round.aboutToTell = false;
+    this.#next();
+  }
+
+  #takeBackUrgesOf(jobRunId: string): void {
+    for (const [runId, about] of this.#urges) if (about === jobRunId) this.#takeBack(runId);
+  }
+
+  #takeBack(runId: string): void {
+    const round = this.#rounds.get(runId);
+    if (!round || round.spoke) return;
+    round.takenBack = true;
+    round.running = false;
+    const others = this.#toRead.filter((passage) => passage.round !== round);
+    this.#toRead.splice(0, this.#toRead.length, ...others);
+    this.#next();
+  }
+
+  #isUrgedBy(job: Round | null, round: Round | null): boolean {
+    return job !== null && round !== null && this.#urges.get(round.runId) === job.runId;
   }
 
   #askOwner(approvals: readonly Approval[]): void {
@@ -566,9 +628,14 @@ export class VoiceCall {
       return;
     }
     if (text === "") return;
-    if (reply && !reply.written) this.#written(reply);
+    if (reply && !reply.written && !this.#isUrgedBy(reply.round, round)) this.#written(reply);
     const after = [...this.#rounds.values()].filter(
-      (other) => round && other.place > round.place && other.started && owesFirstWord(other),
+      (other) =>
+        round &&
+        other.place > round.place &&
+        other.started &&
+        owesFirstWord(other) &&
+        !this.#isUrgedBy(round, other),
     );
     this.#toRead.push({ ...passage, after });
     this.#next();
@@ -586,7 +653,17 @@ export class VoiceCall {
   #nextPassage(): Passage | null {
     const saysItsOwnFirst = (other: Round) =>
       owesFirstWord(other) || this.#toRead.some(({ round }) => round === other);
-    return this.#toRead.find(({ after }) => !after.some(saysItsOwnFirst)) ?? null;
+    return (
+      this.#toRead.find(
+        ({ round, after }) => !after.some(saysItsOwnFirst) && !this.#jobTellsFirst(round),
+      ) ?? null
+    );
+  }
+
+  #jobTellsFirst(round: Round | null): boolean {
+    const job = round && !round.spoke && this.#rounds.get(this.#urges.get(round.runId) ?? "");
+    if (!job) return false;
+    return (job.running && job.aboutToTell) || this.#toRead.some((other) => other.round === job);
   }
 
   #startReply({ round, partId, text, last }: Passage): void {
@@ -604,7 +681,11 @@ export class VoiceCall {
     };
     this.#reply = reply;
     if (round && round.waitedFrom !== null) this.#answerWaitsMs.push(now - round.waitedFrom);
-    if (round) round.waitedFrom = null;
+    if (round) {
+      round.waitedFrom = null;
+      round.spoke = true;
+      this.#options.brain.speaks(round.runId);
+    }
     this.#tell({
       type: "speaking",
       reply: reply.number,

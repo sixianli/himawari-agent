@@ -1001,7 +1001,7 @@
     {
       "id": "separate-02",
       "split": "holdout",
-      "expect": "separate",
+      "expect": "still_job_1",
       "question": {
         "before": [],
         "said": "做到哪了？",
@@ -1017,7 +1017,7 @@
     {
       "id": "separate-03",
       "split": "tune",
-      "expect": "separate",
+      "expect": "still_job_1",
       "question": {
         "before": [],
         "said": "还要多久",
@@ -1321,7 +1321,7 @@
     {
       "id": "separate-22",
       "split": "holdout",
-      "expect": "separate",
+      "expect": "still_job_1",
       "question": {
         "before": [],
         "said": "写好了吗",
@@ -1433,7 +1433,7 @@
     {
       "id": "separate-29",
       "split": "tune",
-      "expect": "separate",
+      "expect": "still_job_1",
       "question": {
         "before": [],
         "said": "進んでる？",
@@ -1481,7 +1481,7 @@
     {
       "id": "separate-32",
       "split": "holdout",
-      "expect": "separate",
+      "expect": "still_job_1",
       "question": {
         "before": [],
         "said": "how's it going?",
@@ -1951,6 +1951,588 @@
             "id": "job_1",
             "asked": "帮我写个脚本，把下载文件夹按类型分好",
             "steps": ["写 sort.py", "跑测试"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-01",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          }
+        ],
+        "said": "福冈周五",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-02",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          },
+          {
+            "who": "user",
+            "text": "福冈周五"
+          }
+        ],
+        "said": "就是天气怎么样",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-03",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          }
+        ],
+        "said": "查到了没有",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-04",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "快点啊",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-05",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "怎么这么慢，还没好吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-06",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "我说帮我查下周六早上去札幌的机票，最便宜的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-07",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "那封邮件找到没",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找一下上个月房东发来的那封涨租的邮件",
+            "steps": ["在邮箱里搜“涨租”"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-08",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "喂，听到了吗？房东涨租那封邮件",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找一下上个月房东发来的那封涨租的邮件",
+            "steps": ["在邮箱里搜“涨租”"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-09",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "天気、わかった？",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "金曜の福岡の天気を調べて",
+            "steps": ["福岡の天気を調べています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-10",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "金曜の福岡ね",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "金曜の福岡の天気を調べて",
+            "steps": ["福岡の天気を調べています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-11",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "まだかかりそう？",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "新宿で金曜の夜に4人で入れる焼肉屋を探して",
+            "steps": ["3軒の空きを見ています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-12",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "焼肉屋、4人で金曜の夜だよ",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "新宿で金曜の夜に4人で入れる焼肉屋を探して",
+            "steps": ["3軒の空きを見ています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-13",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "any luck?",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Find a quiet cafe near Shibuya that opens before 8",
+            "steps": ["Looking at opening hours"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-14",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "the cafe near Shibuya, the quiet one",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Find a quiet cafe near Shibuya that opens before 8",
+            "steps": ["Looking at opening hours"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-15",
+      "split": "tune",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "are you still looking?",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Find a quiet cafe near Shibuya that opens before 8",
+            "steps": ["Looking at opening hours"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-16",
+      "split": "holdout",
+      "expect": "still_job_1",
+      "question": {
+        "before": [],
+        "said": "机票查得怎么样了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          },
+          {
+            "id": "job_2",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "still-17",
+      "split": "tune",
+      "expect": "still_job_2",
+      "question": {
+        "before": [],
+        "said": "那个游戏写好了吗",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          },
+          {
+            "id": "job_2",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-01",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          }
+        ],
+        "said": "一打鸡蛋是几个",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-02",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "还没好吗？对了，提醒我八点关火",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-03",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          }
+        ],
+        "said": "福冈有什么好吃的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-04",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "札幌现在几点日落",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-05",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "我上次去札幌是哪一年",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-06",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "房东叫什么名字来着",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找一下上个月房东发来的那封涨租的邮件",
+            "steps": ["在邮箱里搜“涨租”"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-07",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "記録しておいて、金曜は福岡出張",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "金曜の福岡の天気を調べて",
+            "steps": ["福岡の天気を調べています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-08",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "焼肉って英語でなんて言うの",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "新宿で金曜の夜に4人で入れる焼肉屋を探して",
+            "steps": ["3軒の空きを見ています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-09",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "how late does the subway run",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Find a quiet cafe near Shibuya that opens before 8",
+            "steps": ["Looking at opening hours"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-10",
+      "split": "tune",
+      "expect": "separate",
+      "question": {
+        "before": [],
+        "said": "两件都到哪了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          },
+          {
+            "id": "job_2",
+            "asked": "做一个离线能玩的跑酷小游戏，单个网页文件",
+            "steps": ["正在写 game.html"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-11",
+      "split": "holdout",
+      "expect": "separate",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          }
+        ],
+        "said": "记一下，周五我去福冈见客户",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-12",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我看一下福冈周五的天气"
+          }
+        ],
+        "said": "快点，只要告诉我最高温度就行",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "帮我看一下福冈周五的天气",
+            "steps": ["在查福冈周五的天气"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-13",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "机票改成周日的",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "查一下下周六早上飞札幌最便宜的机票",
+            "steps": ["打开了两家比价网站", "在看第三家"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-14",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "还没好的话就别找了",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "找一下上个月房东发来的那封涨租的邮件",
+            "steps": ["在邮箱里搜“涨租”"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-15",
+      "split": "holdout",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "5人になったから、焼肉屋は5人で",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "新宿で金曜の夜に4人で入れる焼肉屋を探して",
+            "steps": ["3軒の空きを見ています"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "not-still-16",
+      "split": "tune",
+      "expect": "job_1",
+      "question": {
+        "before": [],
+        "said": "still looking? make sure it has wifi",
+        "jobs": [
+          {
+            "id": "job_1",
+            "asked": "Find a quiet cafe near Shibuya that opens before 8",
+            "steps": ["Looking at opening hours"]
           }
         ]
       }

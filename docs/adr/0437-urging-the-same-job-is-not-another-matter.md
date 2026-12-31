@@ -6,7 +6,7 @@ approved_version: "3bac16026280"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrLsZZsbboRFNLmBuSyij7te"
 approved_at: "2026-12-31T00:55:41Z"
 approved_choice: "同意，照方案改"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0418-your-words-reach-the-job-at-once.md, docs/adr/0428-one-mind-one-voice-for-calls.md"
@@ -102,7 +102,7 @@ verified_at: fd38b8cc1bb3bb6deca78fea994ba9013ffc8135
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 等同意 | 2027-01-14 |
-| 2 | 没做 | 等同意 | 2027-01-14 |
-| 3 | 没做 | 等同意 | 2027-01-14 |
-| 4 | 没做 | 等同意 | 2027-01-14 |
+| 1 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0437-D1] REVERSE: another matter is never taken back when the job answers」、`packages/application/test/voice-call.unit.test.ts`「[ADR-0437-D1] 反向：边查边问的另一件事，两个答案都念」 |  |
+| 2 | 已做 | `test/integration/replayed-call.test.ts`「[ADR-0437-D2] says the result alone when the look-up is over before either urging was answered aloud」，换回原来的判断就失败；反向见同一文件「[ADR-0437-D2] REVERSE: a long job still gets its urging answered at once, then its result」 |  |
+| 3 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0437-D3] 连催两句，前一句还没开口就只答后一句」、`test/integration/owner-messages-inbox.test.ts`「[ADR-0437-D3] of three in a row only the last is left to answer」 |  |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0437-D4] typed urging is answered on its own, and is taken back without a trace once the job has answered first」 |  |

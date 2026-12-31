@@ -299,6 +299,7 @@ import { ProductionModelRequestTexts } from "./production-model-request-texts.js
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
 import { productionOpeningExpired } from "./production-opening-words.js";
+import { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import { ProductionOwed } from "./production-owed.js";
 import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
@@ -391,6 +392,7 @@ import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionViewLook } from "./production-view-look.js";
 import {
   type CancelRun,
+  cancellingWithCards,
   type ReplacedCard,
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
@@ -1911,9 +1913,33 @@ export async function startTenantRuntime(
           authority: activeAuthority.authorityLease(),
           command: input.command,
           reasonCode: "OWNER_REQUESTED_STOP",
+          ...(input.leavesNoWords ? { leavesNoWords: true as const } : {}),
         });
         browser?.approvalOver(input.runId);
       };
+      const overtakenWords = new ProductionOvertakenWords({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        threads: repository.threadRepository(),
+        runs: repository.runLifecycle(configuration.ownerId, configuration.agentId, authority),
+        calls: liveCalls,
+        cancelRun: cancellingWithCards(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: repository.authorizationStore(),
+            clock,
+          },
+          stopRun,
+        ),
+        clock,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_words.not_taken_back",
+            code: stableErrorCode(error),
+          }),
+      });
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -4890,6 +4916,7 @@ export async function startTenantRuntime(
           }),
         onRunSettled: (runId, status) => {
           browser?.settled(runId, status);
+          void overtakenWords.told(runId);
           const files = computer?.files;
           const changes = fileReadServices.fileChanges;
           if (files && changes)
@@ -5380,6 +5407,7 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         liveCalls,
+        overtakenWords,
         askAhead: {
           begin: (sentence) =>
             runs?.askAhead({

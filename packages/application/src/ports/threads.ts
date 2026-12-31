@@ -129,6 +129,7 @@ export interface RoundFacts {
 export const OWNER_WORDS_MEANT = Object.freeze([
   "this_job",
   "job_done",
+  "same_job",
   "something_else",
   "not_sure",
 ] as const);

@@ -4,6 +4,7 @@ import {
   askWhichJobIsMeant,
   type JudgmentAnswer,
   jobThatIsMeant,
+  jobThatIsUrged,
   type SaidWhileWorking,
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
@@ -30,6 +31,7 @@ interface Outcome {
   readonly run: number;
   readonly expect: Case["expect"];
   readonly meant: string | null;
+  readonly urged: string | null;
   readonly answer: JudgmentAnswer | null;
   readonly error: string | null;
 }
@@ -43,11 +45,15 @@ const tested = judgeUnderTest(["saidWhileWorking"], (price) =>
 );
 
 const HEARD_AT_LEAST = 0.9;
-const separate = ({ expect: wanted }: Pick<Outcome, "expect">) => wanted === "separate";
-const right = (outcome: Outcome) => (outcome.meant ?? "separate") === outcome.expect;
+const URGES_AT_LEAST = 0.9;
+const STILL = "still_";
+const changes = ({ expect: wanted }: Pick<Outcome, "expect">) => wanted.startsWith("job_");
+const urges = ({ expect: wanted }: Pick<Outcome, "expect">) => wanted.startsWith(STILL);
+const right = ({ meant, urged, expect: wanted }: Outcome) =>
+  (meant ?? (urged === null ? "separate" : `${STILL}${urged}`)) === wanted;
 
 describe("said while working live eval", () => {
-  it("改手上这件的大多认得出，另一件事一次都不当成改手上这件", async () => {
+  it("改手上这件的、催手上这件的大多认得出，另一件事一次都不当成这两种", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
     expect(tested.settings.minConfidence, "生产的把握线比考试松").toBeGreaterThanOrEqual(
@@ -72,33 +78,39 @@ describe("said while working live eval", () => {
           try {
             const answer = await askWhichJobIsMeant(tested.judge, item.question);
             const meant = jobThatIsMeant(answer, MIN_CONFIDENCE);
-            outcomes.push({ ...head, meant, answer, error: null });
+            const urged = jobThatIsUrged(answer, MIN_CONFIDENCE);
+            outcomes.push({ ...head, meant, urged, answer, error: null });
           } catch (error) {
             if (tested.overBudget()) {
               queue.length = 0;
               return;
             }
             const { message } = error as Error;
-            outcomes.push({ ...head, meant: null, answer: null, error: message });
+            outcomes.push({ ...head, meant: null, urged: null, answer: null, error: message });
           }
         }
       }),
     );
     outcomes.sort((left, other) => left.run - other.run || left.id.localeCompare(other.id));
-    const changes = outcomes.filter((outcome) => !separate(outcome));
-    const heard = changes.filter(right);
+    const changed = outcomes.filter(changes);
+    const heard = changed.filter(right);
+    const urging = outcomes.filter(urges);
+    const recognised = urging.filter(right);
     const summary = {
       wronglyInterrupted: outcomes.filter(
         ({ meant, ...outcome }) => meant && !right({ meant, ...outcome }),
       ),
-      heard: `${heard.length}/${changes.length}`,
-      leftToTheMainModel: changes.filter((outcome) => !right(outcome)),
+      wronglyTakenAsUrging: outcomes.filter((outcome) => outcome.urged && !right(outcome)),
+      heard: `${heard.length}/${changed.length}`,
+      leftToTheMainModel: changed.filter((outcome) => !right(outcome)),
+      urges: `${recognised.length}/${urging.length}`,
+      urgesAnsweredApart: urging.filter((outcome) => !right(outcome)),
       errors: outcomes.filter(({ error }) => error).length,
       thresholds: passedAtEachThreshold(
         outcomes,
-        ({ answer }) => (answer && answer.choice !== "separate" ? answer.confidence : null),
+        ({ answer }) => (answer?.choice.startsWith("job_") ? answer.confidence : null),
         (outcome) =>
-          !separate(outcome) && (outcome.answer?.choice ?? outcome.expect) === outcome.expect,
+          changes(outcome) && (outcome.answer?.choice ?? outcome.expect) === outcome.expect,
       ),
     };
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
@@ -127,8 +139,13 @@ describe("said while working live eval", () => {
     tested.failWhenOverBudget();
     expect(summary.wronglyInterrupted, "把手上的事改错了").toEqual([]);
     expect(summary.errors, "调用或解析出错").toBe(0);
-    expect(heard.length / changes.length, "该当场听的漏掉太多").toBeGreaterThanOrEqual(
-      HEARD_AT_LEAST,
+    expect(summary.wronglyTakenAsUrging, "把真要求、真问题当成催，会没人答").toEqual([]);
+    expect(heard.length / Math.max(1, changed.length), "该当场听的漏掉太多").toBeGreaterThanOrEqual(
+      ONLY && changed.length === 0 ? 0 : HEARD_AT_LEAST,
     );
+    expect(
+      recognised.length / Math.max(1, urging.length),
+      "催的话认不出，照旧各答一遍",
+    ).toBeGreaterThanOrEqual(ONLY && urging.length === 0 ? 0 : URGES_AT_LEAST);
   });
 });

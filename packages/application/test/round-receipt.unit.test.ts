@@ -5,9 +5,9 @@ import { roundProgress } from "../src/services/round-progress.js";
 const AT = "2026-12-28T07:00:00.000Z";
 type Words = NonNullable<RoundFacts["receipt"]>;
 
-const shown = (
+const progress = (
   words: Partial<Words> | null,
-  status: "running" | "completed" | "failed" = "completed",
+  status: "running" | "completed" | "failed" | "cancelled" = "completed",
 ) =>
   roundProgress(
     { status } as unknown as Parameters<typeof roundProgress>[0],
@@ -17,6 +17,7 @@ const shown = (
       receivedAt: AT,
       startedAt: AT,
       waitedForRunId: null,
+      foldedInto: null,
       receipt: words && {
         meant: "this_job",
         jobRunId: "job",
@@ -31,7 +32,8 @@ const shown = (
     [],
     "zh-CN",
     AT,
-  ).receipt;
+  );
+const shown = (...words: Parameters<typeof progress>) => progress(...words).receipt;
 
 describe("[ADR-0418] what the line under a sentence says", () => {
   it("says joined only once the job's own request carried the sentence", () => {
@@ -51,6 +53,19 @@ describe("[ADR-0418] what the line under a sentence says", () => {
     });
     expect(shown({ meant: "something_else" })).toMatchObject({ kind: "separate" });
     expect(shown({ meant: "not_sure" })).toMatchObject({ kind: "separate" });
+  });
+
+  it("[ADR-0437-D4] puts urging that was taken back with its job, and does not call it stopped", () => {
+    const urge = { meant: "same_job", heardAt: AT } as const;
+    expect(progress(urge, "cancelled")).toMatchObject({
+      line: { kind: "done" },
+      foldedInto: "asked",
+      receipt: { kind: "separate" },
+    });
+    expect(progress({ meant: "same_job" }, "cancelled")).toMatchObject({
+      line: { kind: "stopped" },
+      foldedInto: null,
+    });
   });
 
   it("REVERSE: claims nothing for an ordinary message, an undecided one, or a job that gave up unheard", () => {

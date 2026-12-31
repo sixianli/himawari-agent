@@ -63,6 +63,20 @@
       "returns": {},
       "mayUse": {},
       "toldOnce": ["两斤|二斤|2\\s*斤|两市斤"]
+    },
+    {
+      "id": "p5",
+      "lines": [
+        { "say": "帮我看一下长崎后天的天气", "wants": "speaks" },
+        { "say": "还没好吗", "whileWorking": true, "wants": "speaks" },
+        { "say": "对了，一打鸡蛋是几个", "whileWorking": true, "wants": "speaks" },
+        { "say": "没别的事了，退下", "wants": "hangs_up" }
+      ],
+      "returns": {
+        "weather": { "afterMs": 25000, "text": "长崎：后天有大雾，最高 11 度" }
+      },
+      "mayUse": { "weather": 1 },
+      "toldOnce": ["雾", "十二个|12\\s*个"]
     }
   ]
 }

@@ -3,6 +3,7 @@ import {
   isModelVisible,
   type JudgmentPort,
   jobThatIsMeant,
+  jobThatIsUrged,
   type OwnerWordsMeant,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -88,9 +89,11 @@ export class ProductionSaidWhileWorking {
         { before: await this.#before(input.threadId, said), said: words, jobs: inHand },
         input.signal,
       );
-      const chosen = jobThatIsMeant(answer, settings.minConfidence);
-      const job = jobs[inHand.findIndex(({ id }) => id === chosen)];
-      if (job) return { job: job.runId, meant: "this_job" };
+      const named = (id: string | null) => jobs[inHand.findIndex((job) => job.id === id)];
+      const changed = named(jobThatIsMeant(answer, settings.minConfidence));
+      if (changed) return { job: changed.runId, meant: "this_job" };
+      const urged = named(jobThatIsUrged(answer, settings.minConfidence));
+      if (urged) return { job: urged.runId, meant: "same_job" };
       return answer.confidence >= settings.minConfidence
         ? { job: latest.runId, meant: "something_else" }
         : notSure;
