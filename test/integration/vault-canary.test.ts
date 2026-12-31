@@ -32,8 +32,8 @@ const PASSWORD = `Vault-Canary-Pw-${randomBytes(4).toString("hex")}`;
 const API_KEY = `vault-canary-key-${randomBytes(4).toString("hex")}`;
 const USERNAME = "vault-canary-user-31c8";
 const SEED = "VAULTCANARYSEEDQK7";
-const FILE_PASSWORD = `Vault-Canary-File-${randomBytes(4).toString("hex")}`;
-const CANARIES = [PASSWORD, API_KEY, USERNAME, SEED, FILE_PASSWORD];
+const FILE_CANARY = `Vault-Canary-File-${randomBytes(4).toString("hex")}`;
+const CANARIES = [PASSWORD, API_KEY, USERNAME, SEED, FILE_CANARY];
 
 afterEach(async () => {
   await removeDeviceHarnessDirectories();
@@ -190,7 +190,7 @@ describe("[vault-canary] a stored value never shows up outside the release", () 
       name: "工资单.pdf",
       kind: "file",
       origins: [],
-      values: { password: FILE_PASSWORD },
+      values: { password: FILE_CANARY },
     });
     found.push(...leaks("file upload request", JSON.stringify(file.change)));
     expect((await post(h, client, "vault/change", file.change)).statusCode).toBe(200);
@@ -215,7 +215,7 @@ describe("[vault-canary] a stored value never shows up outside the release", () 
     expect(agreed.statusCode).toBe(200);
     found.push(...leaks("file approve response", agreed.body));
     const opened = (await opening.outcome) as Extract<VaultReleaseOutcome, { kind: "approved" }>;
-    expect(opened.secrets.items[0]?.fields.get("password")?.toString("utf8")).toBe(FILE_PASSWORD);
+    expect(opened.secrets.items[0]?.fields.get("password")?.toString("utf8")).toBe(FILE_CANARY);
     await h.vault.recordFileOpening(scope, opened.secrets, file.id);
     opened.secrets.wipe();
     const usage = await send(
