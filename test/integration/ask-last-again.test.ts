@@ -97,7 +97,125 @@ async function gateway(status: number) {
   return { asked, address: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` };
 }
 
-async function askedAgain({ kept, status = 200 }: { kept: boolean; status?: number }) {
+const BEFORE_SHORTENING = [
+  {
+    role: "user",
+    content: [
+      { type: "text", text: "窗台上这盆是什么？" },
+      { type: "image", data: PICTURE, mimeType: "image/png" },
+    ],
+    timestamp: 1,
+  },
+  {
+    role: "assistant",
+    api: "openai-completions",
+    provider: "magpie",
+    model: "plan/earlier",
+    stopReason: "toolUse",
+    content: [{ type: "toolCall", id: "call-1", name: "weather", arguments: { town: "青石镇" } }],
+    usage: { ...usage, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    timestamp: 2,
+  },
+  {
+    role: "toolResult",
+    toolCallId: "call-1",
+    toolName: "weather",
+    isError: false,
+    content: [{ type: "text", text: "晴，二十度" }],
+    timestamp: 3,
+  },
+  { role: "user", content: "那要搬进屋吗？", timestamp: 4 },
+];
+
+async function keepHistory(
+  databasePath: string,
+  protector: EnvelopePayloadProtector,
+  { ownerId, agentId }: { readonly ownerId: string; readonly agentId: string },
+  heavierAt: string,
+) {
+  const kept = await Promise.all(
+    BEFORE_SHORTENING.map((message, index) =>
+      protector.protect({
+        ownerId: ownerId as never,
+        agentId: agentId as never,
+        ref: `payload-message-${index}` as never,
+        dataClassification: "private",
+        contentType: "application/json",
+        plaintext: new TextEncoder().encode(JSON.stringify(message)),
+        createdAt: NOW as never,
+      }),
+    ),
+  );
+  const database = await openMigratedDatabase(databasePath);
+  const segment = database.prepare(
+    `INSERT INTO conversation_segments (id, owner_id, agent_id, run_id, parent_segment_id,
+       parent_length, created_at) VALUES (?, ?, ?, 'run-heavier', ?, ?, ?)`,
+  );
+  segment.run("segment-first", ownerId, agentId, null, 0, heavierAt);
+  segment.run("segment-second", ownerId, agentId, "segment-first", 2, heavierAt);
+  segment.run("segment-shortened", ownerId, agentId, null, 0, NOW);
+  for (const [index, payload] of kept.entries()) {
+    database
+      .prepare(
+        `INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
+           content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type,
+           encryption_metadata_json)
+         VALUES (?, ?, ?, 'private', 'sqlite_blob', ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      )
+      .run(
+        payload.ref,
+        ownerId,
+        agentId,
+        payload.ciphertext,
+        payload.contentDigest,
+        payload.encryption.algorithm,
+        payload.encryption.keyRef,
+        NOW,
+        payload.contentType,
+        JSON.stringify(payload.encryption),
+      );
+    database
+      .prepare(
+        `INSERT INTO run_payload_artifacts (owner_id, agent_id, run_id, purpose, operation_key,
+           payload_ref, content_digest, content_type, classification, created_at)
+         VALUES (?, ?, 'run-heavier', 'runtime_history', ?, ?, ?, ?, 'private', ?)`,
+      )
+      .run(
+        ownerId,
+        agentId,
+        `message:${index}`,
+        payload.ref,
+        payload.contentDigest,
+        payload.contentType,
+        NOW,
+      );
+    const item = database.prepare(
+      `INSERT INTO conversation_items (segment_id, position, owner_id, agent_id, message_run_id,
+         operation_key) VALUES (?, ?, ?, ?, 'run-heavier', ?)`,
+    );
+    if (index < 3) item.run("segment-first", index + 1, ownerId, agentId, `message:${index}`);
+    if (index >= 2) item.run("segment-second", index + 1, ownerId, agentId, `message:${index}`);
+    if (index === 3) item.run("segment-shortened", 1, ownerId, agentId, `message:${index}`);
+  }
+  database
+    .prepare(
+      `INSERT INTO conversation_heads (owner_id, agent_id, run_id, segment_id, length,
+         classification, updated_at)
+       VALUES (?, ?, 'run-heavier', 'segment-shortened', 1, 'private', ?)`,
+    )
+    .run(ownerId, agentId, NOW);
+  database.close();
+}
+
+async function askedAgain({
+  kept,
+  status = 200,
+  heavierAt,
+}: {
+  kept: boolean;
+  status?: number;
+  heavierAt?: string;
+}) {
   const service = await gateway(status);
   const directory = mkdtempSync(path.join(tmpdir(), "ask-last-again-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
@@ -137,6 +255,39 @@ async function askedAgain({ kept, status = 200 }: { kept: boolean; status?: numb
        VALUES ('thread-main', ?, ?, 0, 'open', ?, ?)`,
     )
     .run(ownerId, agentId, NOW, NOW);
+  if (heavierAt !== undefined) {
+    database
+      .prepare(
+        `INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
+           content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type)
+         VALUES ('payload-trigger', ?, ?, 'private', 'sqlite_blob', X'00', 'sha256:trigger',
+           'fixture', 'fixture-key', 'active', ?, 'application/octet-stream')`,
+      )
+      .run(ownerId, agentId, heavierAt);
+    database
+      .prepare(
+        `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+           source_id, payload_ref, source_proof_ref, occurred_at)
+         VALUES ('trigger-1', ?, ?, 'thread-main', 'trigger-1', 'user_message', 'source',
+           'payload-trigger', 'proof', ?)`,
+      )
+      .run(ownerId, agentId, heavierAt);
+    database
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+           status, created_at, updated_at)
+         VALUES ('run-heavier', ?, ?, 'thread-main', 'session-1', 'trigger-1', 1, 'completed', ?, ?)`,
+      )
+      .run(ownerId, agentId, heavierAt, heavierAt);
+    database
+      .prepare(
+        `INSERT INTO model_usage_observations (owner_id, agent_id, run_id, invocation_id, purpose,
+           source, provider, model, input_tokens, output_tokens, cache_read_tokens,
+           cache_write_tokens, cache_reported, occurred_at)
+         VALUES (?, ?, 'run-heavier', 'call-1', 'chat', 'agent-stream', 'magpie', 'm', 900, 5, 0, 0, 0, ?)`,
+      )
+      .run(ownerId, agentId, heavierAt);
+  }
   database.close();
   if (kept) {
     const protector = new EnvelopePayloadProtector({
@@ -188,6 +339,8 @@ async function askedAgain({ kept, status = 200 }: { kept: boolean; status?: numb
       payload,
     } as never);
     await repository.close();
+    if (heavierAt !== undefined)
+      await keepHistory(databasePath, protector, { ownerId, agentId }, heavierAt);
   }
   let printed = "";
   const code = await runAskLastAgain(["--config", file, "--secret-dir", directory], {
@@ -211,7 +364,12 @@ describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的�
       expect.objectContaining({
         promptTokens: 40,
         ceiling: 32_000,
-        roles: { developer: 1, user: 2, assistant: 1 },
+        talk: "newest",
+        roles: {
+          developer: { count: 1, bytes: expect.any(Number) },
+          user: { count: 2, bytes: expect.any(Number) },
+          assistant: { count: 1, bytes: expect.any(Number) },
+        },
         tools: { count: 1, bytes: expect.any(Number) },
         pictures: { count: 1, bytes: expect.any(Number) },
         thoughts: { count: 1, bytes: expect.any(Number) },
@@ -242,6 +400,41 @@ describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的�
       });
     for (const hidden of [KEY, SAID_ALOUD, "郁金香", "两三天", "浇"])
       expect(printed).not.toContain(hidden);
+  });
+
+  it("这一天里更长的那次，哪怕同一轮后来把对话整理短了，也照整理之前的历史原样拼回来再问，再去掉工具往来问", async () => {
+    const { code, printed, lines, asked } = await askedAgain({
+      kept: true,
+      heavierAt: "2026-12-31T01:00:00.000Z",
+    });
+    expect(code, printed).toBe(0);
+    expect(lines("made_of")[1]).toMatchObject({
+      talk: "heaviest",
+      sentAt: "2026-12-31T01:00:00.000Z",
+      promptTokens: 900,
+      pictures: { count: 1 },
+      roles: { user: { count: 2 }, assistant: { count: 1 }, tool: { count: 1 } },
+    });
+    expect(lines("ways")[1]).toMatchObject({
+      talk: "heaviest",
+      asked: ["whole", "words_only", "no_pictures", "no_tools", "no_tool_talk", "small_ceiling"],
+    });
+    const heavier = asked
+      .map(({ body }) => JSON.stringify(body))
+      .filter((body) => body.includes("那要搬进屋吗"));
+    expect(heavier).toHaveLength(6 * 3);
+    const holds = (text: string) => heavier.slice(0, 6).map((body) => body.includes(text));
+    expect(holds(PICTURE)).toEqual([true, false, false, true, true, true]);
+    expect(holds("二十度")).toEqual([true, false, true, true, false, true]);
+    expect(holds("青石镇")).toEqual([true, false, true, true, false, true]);
+    for (const hidden of ["窗台", "二十度", "青石镇", "搬进屋"])
+      expect(printed).not.toContain(hidden);
+  });
+
+  it("反向：一天以前的不算，只问最近那次", async () => {
+    const { code, lines } = await askedAgain({ kept: true, heavierAt: "2026-12-29T01:00:00.000Z" });
+    expect(code).toBe(0);
+    expect(lines("made_of").map(({ talk }) => talk)).toEqual(["newest"]);
   });
 
   it("反向：没有留着的请求，说没有，不去问", async () => {

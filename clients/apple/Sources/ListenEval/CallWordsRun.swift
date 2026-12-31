@@ -38,6 +38,7 @@ struct CallWordsRun {
         let transcripts = try await listen(clips.filter { $0.kind != .sound })
         let sounds = try await listen(clips.filter { $0.kind == .sound })
         let everything = transcripts + sounds
+        if let folder = options.optionalPath("keep") { try Self.keep(everything, in: folder) }
         for kind in Kind.allCases {
             let of = everything.filter { $0.clip.kind == kind }
             let words = of.filter { !$0.text.isEmpty }
@@ -114,6 +115,24 @@ struct CallWordsRun {
         }
         await pipeline.finish()
         return heard
+    }
+
+    private struct Kept: Encodable {
+        let file: String
+        let kind: String
+        let said: String
+        let heard: String
+    }
+
+    private static func keep(_ everything: [Heard], in folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var lines = Data()
+        for (index, one) in everything.enumerated() {
+            let name = "\(index + 1).pcm"
+            try VoicePCM.data(one.clip.sound).write(to: folder.appendingPathComponent(name))
+            lines += try JSONEncoder().encode(Kept(file: name, kind: one.clip.kind.rawValue, said: one.clip.said, heard: one.text)) + Data("\n".utf8)
+        }
+        try lines.write(to: folder.appendingPathComponent("heard.jsonl"))
     }
 
     private static func said(_ word: String, by voice: String) async throws -> [Float] {

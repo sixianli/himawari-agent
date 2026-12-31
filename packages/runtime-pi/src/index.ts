@@ -82,6 +82,7 @@ export {
   type PiModelFallback,
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
+  requestWithHistory,
 } from "./pi-runtime-adapter.js";
 export {
   boundPictureModel,

@@ -1467,6 +1467,18 @@ const NOTHING_USED: AssistantMessage["usage"] = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
+export function requestWithHistory(
+  model: Model<Api>,
+  lastRequest: Context,
+  history: readonly unknown[],
+): Context {
+  return requestAfterCompaction(
+    lastRequest,
+    history,
+    compactionSettings(model).getCompactionKeepRecentTokens(model),
+  );
+}
+
 function compactionSettings(model: Model<Api>, compactsAhead = false): SettingsManager {
   return SettingsManager.inMemory(
     {
@@ -2609,11 +2621,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const request = parseCacheKeepaliveRequest(input.request);
     const binding = await this.#keptBinding(input, request);
     if (binding === undefined) return undefined;
-    const context = requestAfterCompaction(
-      request.context,
-      input.history,
-      compactionSettings(binding.model).getCompactionKeepRecentTokens(binding.model),
-    );
+    const context = requestWithHistory(binding.model, request.context, input.history);
     const sentAt = this.now();
     const message = await this.#sendWhileIdle(
       input,
