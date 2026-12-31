@@ -14,6 +14,7 @@ import {
 import {
   ConfiguredPiModelBindingPort,
   parseCacheKeepaliveRequest,
+  requestWithHistory,
 } from "@himawari-agent/runtime-pi";
 import { resolveConfiguredModelDescriptorSet } from "./production-model-composition.js";
 import { expandConfigurationWithConnectedModels } from "./production-model-connections.js";
@@ -30,12 +31,28 @@ const SESSION_HEADER = "x-magpie-session";
 const CEILING_FIELDS = ["max_tokens", "max_completion_tokens"];
 const THOUGHT_FIELDS = ["reasoning_content", "reasoning", "reasoning_text", "reasoning_details"];
 
+type Context = Parameters<typeof requestWithHistory>[1];
 type Fields = Readonly<Record<string, unknown>>;
 type Write = (name: string, fields: Fields) => void;
 
 interface ChatBody extends Fields {
   readonly messages: readonly Fields[];
   readonly tools?: readonly unknown[];
+}
+
+interface Heaviest {
+  readonly runId: string;
+  readonly segmentId: string;
+  readonly length: number;
+  readonly promptTokens: number;
+  readonly sentAt: string;
+}
+
+interface Talk {
+  readonly name: "newest" | "heaviest";
+  readonly promptTokens: number;
+  readonly sentAt: string;
+  readonly context: Context;
 }
 
 interface Kept {
@@ -93,6 +110,17 @@ function withoutTools(body: ChatBody): ChatBody {
   return rest as ChatBody;
 }
 
+function withoutToolTalk(body: ChatBody): ChatBody {
+  return {
+    ...body,
+    messages: body.messages.flatMap(({ tool_calls: calls, ...message }) =>
+      message["role"] === "tool"
+        ? []
+        : [calls === undefined || message["content"] ? message : { ...message, content: "-" }],
+    ),
+  };
+}
+
 function withSmallCeiling(body: ChatBody): ChatBody {
   return Object.fromEntries(
     Object.entries(body).map(([field, value]) => [
@@ -105,8 +133,11 @@ function withSmallCeiling(body: ChatBody): ChatBody {
 export function madeOf(body: ChatBody): Fields {
   const pictures = body.messages.flatMap(picturesIn);
   const thoughts = body.messages.flatMap(thoughtsIn);
-  const roles: Record<string, number> = {};
-  for (const { role } of body.messages) roles[String(role)] = (roles[String(role)] ?? 0) + 1;
+  const roles: Record<string, { count: number; bytes: number }> = {};
+  for (const message of body.messages) {
+    const sum = roles[String(message["role"])] ?? { count: 0, bytes: 0 };
+    roles[String(message["role"])] = { count: sum.count + 1, bytes: sum.bytes + bytes(message) };
+  }
   return {
     bytes: bytes(body),
     fields: Object.keys(body).sort(),
@@ -123,10 +154,11 @@ export function waysToAsk(whole: ChatBody): readonly (readonly [string, ChatBody
   const size = bytes(whole);
   const ways: readonly (readonly [string, ChatBody])[] = [
     ["whole", whole],
-    ["words_only", withoutTools(withoutThoughts(withoutPictures(whole)))],
+    ["words_only", withoutTools(withoutToolTalk(withoutThoughts(withoutPictures(whole))))],
     ["no_pictures", withoutPictures(whole)],
     ["no_thoughts", withoutThoughts(whole)],
     ["no_tools", withoutTools(whole)],
+    ["no_tool_talk", withoutToolTalk(whole)],
     ["small_ceiling", withSmallCeiling(whole)],
   ];
   return ways.filter(([name, body]) => name === "whole" || bytes(body) !== size);
@@ -149,6 +181,65 @@ function newestKept(database: ReturnType<typeof openReadOnlyDatabase>, scope: Fi
         sentAt: String(row["sent_at"]),
         payload: row,
       };
+}
+
+function heaviestLately(
+  database: ReturnType<typeof openReadOnlyDatabase>,
+  scope: Fields,
+  kept: Kept,
+): Heaviest | null {
+  const row = database
+    .prepare(
+      `SELECT h.run_id, h.segment_id, h.length, u.input_tokens, u.occurred_at
+      FROM model_usage_observations u
+      JOIN runs r ON r.id = u.run_id AND r.owner_id = u.owner_id AND r.agent_id = u.agent_id
+      JOIN conversation_heads h ON h.run_id = r.id AND h.owner_id = r.owner_id AND h.agent_id = r.agent_id
+      WHERE u.owner_id = ? AND u.agent_id = ? AND r.thread_id = ? AND u.purpose = 'chat'
+        AND u.input_tokens > ? AND julianday(u.occurred_at) >= julianday(?) - 1
+      ORDER BY u.input_tokens DESC LIMIT 1`,
+    )
+    .get(scope["ownerId"], scope["agentId"], kept.threadId, kept.promptTokens, kept.sentAt) as
+    | Fields
+    | undefined;
+  return row === undefined
+    ? null
+    : {
+        runId: String(row["run_id"]),
+        segmentId: String(row["segment_id"]),
+        length: Number(row["length"]),
+        promptTokens: Number(row["input_tokens"]),
+        sentAt: String(row["occurred_at"]),
+      };
+}
+
+async function historyOf(
+  database: ReturnType<typeof openReadOnlyDatabase>,
+  scope: Fields,
+  { segmentId, length }: Heaviest,
+  open: (row: Fields) => Promise<unknown>,
+): Promise<readonly unknown[]> {
+  const rows = database
+    .prepare(
+      `WITH RECURSIVE chain(id, parent, parent_length, upto) AS (
+        SELECT id, parent_segment_id, parent_length, ? FROM conversation_segments
+        WHERE id = ? AND owner_id = ? AND agent_id = ?
+        UNION ALL
+        SELECT s.id, s.parent_segment_id, s.parent_length, min(c.upto, c.parent_length)
+        FROM conversation_segments s JOIN chain c ON s.id = c.parent
+      )
+      SELECT p.* FROM chain c
+      JOIN conversation_items i ON i.segment_id = c.id
+        AND i.position > c.parent_length AND i.position <= c.upto
+      JOIN run_payload_artifacts a ON a.owner_id = i.owner_id AND a.agent_id = i.agent_id
+        AND a.run_id = i.message_run_id AND a.purpose = i.purpose AND a.operation_key = i.operation_key
+      JOIN payloads p ON p.ref = a.payload_ref
+      ORDER BY i.position`,
+    )
+    .all(length, segmentId, scope["ownerId"], scope["agentId"]) as Fields[];
+  if (rows.length !== length) throw new Error("ASK_LAST_AGAIN_HISTORY_INCOMPLETE");
+  const messages: unknown[] = [];
+  for (const row of rows) messages.push(await open(row));
+  return messages;
 }
 
 async function answered(caught: Caught, body: ChatBody, session: string): Promise<Fields> {
@@ -217,8 +308,7 @@ export async function askLastAgain(options: {
   const secrets = new RestrictedProviderSecretSource(secretDirectory);
   try {
     const kept = newestKept(database, { ownerId, agentId });
-    const payload = kept === null ? null : payloadOf(kept.payload);
-    if (kept === null || payload === null) {
+    if (kept === null || payloadOf(kept.payload) === null) {
       write("nothing_kept", {});
       return true;
     }
@@ -230,11 +320,14 @@ export async function askLastAgain(options: {
       keys,
       activeKey: { keyRef: payloadKey.ref, kekVersion: payloadKey.version, dekVersion: "dek-v1" },
     });
-    const request = parseCacheKeepaliveRequest(
-      JSON.parse(
-        new TextDecoder().decode(await protector.unprotect({ ownerId, agentId, payload })),
-      ),
-    );
+    const open = async (row: Fields): Promise<unknown> => {
+      const stored = payloadOf(row);
+      if (stored === null) throw new Error("ASK_LAST_AGAIN_MESSAGE_GONE");
+      return JSON.parse(
+        new TextDecoder().decode(await protector.unprotect({ ownerId, agentId, payload: stored })),
+      );
+    };
+    const request = parseCacheKeepaliveRequest(await open(kept.payload));
     const { configuration: expanded } = await expandConfigurationWithConnectedModels(
       configuration,
       { resolveSecret: secrets.resolve.bind(secrets) },
@@ -267,53 +360,74 @@ export async function askLastAgain(options: {
         source: "chat",
         purpose: "chat",
       });
-      let caught: Caught | undefined;
-      const stream = await modelRuntime.streamSimple(model, request.context, {
-        ...request.options,
-        apiKey: await resolveSecret(),
-        maxRetries: 0,
-        fetch: exchange.wrapFetch(async (input: string | URL | Request, init?: RequestInit) => {
-          caught = {
-            url: String(input),
-            headers: new Headers(init?.headers),
-            body: JSON.parse(String(init?.body)) as ChatBody,
-          };
-          return new Response("{}", { status: 400 });
-        }),
-      });
-      await stream.result();
-      if (caught === undefined || !Array.isArray(caught.body.messages))
-        throw new Error("ASK_LAST_AGAIN_REQUEST_NOT_BUILT");
-      const { body } = caught;
-      write("made_of", {
-        model: kept.modelRef,
-        sentAt: kept.sentAt,
-        promptTokens: kept.promptTokens,
-        ...madeOf(body),
-      });
-      const { input, output, cacheRead } = model.cost;
-      const wayUsd =
-        (kept.promptTokens * (input + (ROUNDS - 1) * cacheRead) +
-          ROUNDS * USUAL_ANSWER_TOKENS * output) /
-        1_000_000;
-      const all = waysToAsk(body);
-      const affordable = wayUsd > 0 ? Math.floor(MOST_USD / wayUsd) : 1;
-      const ways = all.slice(0, Math.max(1, affordable));
-      write("ways", {
-        asked: ways.map(([name]) => name),
-        tooDear: all.slice(ways.length).map(([name]) => name),
-        aboutUsd: Number((wayUsd * ways.length).toFixed(3)),
-      });
-      const sessions = new Map(ways.map(([name]) => [name, randomUUID()]));
+      const sent = async (context: Context): Promise<Caught> => {
+        let caught: Caught | undefined;
+        const stream = await modelRuntime.streamSimple(model, context, {
+          ...request.options,
+          apiKey: await resolveSecret(),
+          maxRetries: 0,
+          fetch: exchange.wrapFetch(async (input: string | URL | Request, init?: RequestInit) => {
+            caught = {
+              url: String(input),
+              headers: new Headers(init?.headers),
+              body: JSON.parse(String(init?.body)) as ChatBody,
+            };
+            return new Response("{}", { status: 400 });
+          }),
+        });
+        await stream.result();
+        if (caught === undefined || !Array.isArray(caught.body.messages))
+          throw new Error("ASK_LAST_AGAIN_REQUEST_NOT_BUILT");
+        return caught;
+      };
+      const talks: Talk[] = [{ name: "newest", ...kept, context: request.context }];
+      const heaviest = heaviestLately(database, { ownerId, agentId }, kept);
+      if (heaviest !== null)
+        talks.push({
+          name: "heaviest",
+          ...heaviest,
+          context: requestWithHistory(
+            model,
+            request.context,
+            await historyOf(database, { ownerId, agentId }, heaviest, open),
+          ),
+        });
+      let left = MOST_USD;
       let allAnswered = true;
-      for (let round = 1; round <= ROUNDS; round += 1)
-        for (const [name, asked] of ways) {
-          const answer = await answered(caught, asked, sessions.get(name) ?? name).catch(() => ({
-            status: null,
-          }));
-          write("asked", { way: name, round, ...answer });
-          allAnswered &&= answer["status"] === 200;
-        }
+      for (const { name: talk, promptTokens, sentAt, context } of talks) {
+        const caught = await sent(context);
+        write("made_of", {
+          talk,
+          model: kept.modelRef,
+          sentAt,
+          promptTokens,
+          ...madeOf(caught.body),
+        });
+        const { input, output, cacheRead } = model.cost;
+        const wayUsd =
+          (promptTokens * (input + (ROUNDS - 1) * cacheRead) +
+            ROUNDS * USUAL_ANSWER_TOKENS * output) /
+          1_000_000;
+        const all = waysToAsk(caught.body);
+        const affordable = wayUsd > 0 ? Math.floor(left / wayUsd) : 1;
+        const ways = all.slice(0, affordable);
+        left -= wayUsd * ways.length;
+        write("ways", {
+          talk,
+          asked: ways.map(([name]) => name),
+          tooDear: all.slice(ways.length).map(([name]) => name),
+          aboutUsd: Number((wayUsd * ways.length).toFixed(3)),
+        });
+        const sessions = new Map(ways.map(([name]) => [name, randomUUID()]));
+        for (let round = 1; round <= ROUNDS; round += 1)
+          for (const [name, asked] of ways) {
+            const answer = await answered(caught, asked, sessions.get(name) ?? name).catch(() => ({
+              status: null,
+            }));
+            write("asked", { talk, way: name, round, ...answer });
+            allAnswered &&= answer["status"] === 200;
+          }
+      }
       return allAnswered;
     } finally {
       await models.close();
