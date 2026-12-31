@@ -1,0 +1,52 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "f89648cb7d6693b28cca4decdf55b11e7ccd89c7",
+    "units": [
+      "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
+    ],
+    "known": [],
+    "id": "53054689818",
+    "nightly": true,
+    "at": "2026-12-31T23:21:55.819Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
