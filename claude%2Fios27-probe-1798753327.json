@@ -33,7 +33,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53043011771"
+      "53043011771",
+      "53049031636"
     ],
     "tasks": [
       {
@@ -66,8 +67,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithItProbe271",
           "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53049031636",
         "failures": 0,
         "results": null
       }
