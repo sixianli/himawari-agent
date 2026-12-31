@@ -105,13 +105,10 @@ it("[ADR-0428-D8] 没办过事就选安静，记成“没接这句”；办过�
 });
 
 it("[ADR-0439-D2] 判断已经说是叫它走：不等主对话写完，这一轮照挂断那样收尾，一个字不留", async () => {
-  const c = await conversation([{ text: "好的，那我退下了。", silentForMs: 5_000 }], {
+  const c = await conversation([{ text: "好的，那我退下了。", silentForMs: 600_000 }], {
     sentAway: async () => true,
   });
-  const began = performance.now();
   expect(await c.says(inCall("m1", "好吧退下"))).toBe(CALL_HUNG_UP);
-
-  expect(performance.now() - began).toBeLessThan(4_000);
   expect(c.hungUp).toEqual(["run-1"]);
   expect(c.shown()).toEqual([]);
 });
