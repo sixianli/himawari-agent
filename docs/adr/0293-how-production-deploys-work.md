@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0086-generate-release-packets-from-parameters.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0099-production-host-firewall-ssh-only.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0120-release-cleanup-on-every-deploy-and-space-preflight.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0135-failure-scenes-in-tmp-capped-at-one.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0151-ship-incremental-source-bundles-to-a-server-side-cache.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0279-history-is-compared-only-while-the-service-is-stopped.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0282-deploy-clears-its-own-leftovers-and-reuses-unchanged-materials.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0290-linux-arm64-is-a-production-platform.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "scripts/delivery-mode/make-packet.py, scripts/delivery-mode/deploy.sh, scripts/delivery-mode/rollback.sh, scripts/delivery-mode/deploy-preflight.py, scripts/delivery-mode/generated-packet-gate.py, scripts/delivery-mode/run-packet-checks.py, scripts/delivery-mode/release-cleanup.py, scripts/delivery-mode/release-cleanup-remote.py, scripts/delivery-mode/packet-template/install/source-cache.mjs, scripts/delivery-mode/instances/andy-production.json, scripts/ci/platforms.mjs"
+covers: "scripts/delivery-mode/make-packet.py, scripts/delivery-mode/deploy.sh, scripts/delivery-mode/rollback.sh, scripts/delivery-mode/deploy-preflight.py, scripts/delivery-mode/generated-packet-gate.py, scripts/delivery-mode/run-packet-checks.py, scripts/delivery-mode/release-cleanup.py, scripts/delivery-mode/release-cleanup-remote.py, scripts/delivery-mode/packet-template/install/source-cache.mjs, scripts/delivery-mode/instances/andy-production.json, scripts/delivery-mode/check-account.json, scripts/delivery-mode/fetch-package.mjs, scripts/delivery-mode/release-package/**, scripts/ci/platforms.mjs"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -55,7 +55,7 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 ### 上线包由生成器按参数生成
 
 - 模板在 `scripts/delivery-mode/packet-template/`，每次上线会变的值写成 `__PKT_名字__` 占位，生成器是 `make-packet.py`。缺参数或留下没替换的占位就拒绝出包（`PACKET_PARAMETER_MISSING`）。上线包不从上一次复制，也不手改；要改上线做的事，改模板或实例文件后重新生成。
-- 要人决定的输入只有：上线哪个提交、给哪个实例上线（`scripts/delivery-mode/instances/<名字>.json`）、可选的日期，以及用 `--host` 指定目标机器。其余全部推出来：第几次上线、原配置的模型上限和读网页上限、生产数据库版本、主机名、CPU 架构、服务账号编号等都从目标机器只读读出（不读、不打印密钥），代码的数据库版本取这个提交的迁移文件，安装包和源码包的摘要取这次构建的结果。模板和构建脚本里不得写死机器信息，`check-template-neutral.py` 会拦。
+- 要人决定的输入只有：上线哪个提交、给哪个实例上线（`scripts/delivery-mode/instances/<名字>.json`）、可选的日期，以及用 `--host` 指定目标机器。其余全部推出来：第几次上线、原配置的模型上限和读网页上限、生产数据库版本、主机名、CPU 架构、服务账号编号等都从目标机器只读读出（不读、不打印密钥），代码的数据库版本取这个提交的迁移文件，安装包和源码包的摘要取送来的那份安装包（[ADR 0436](0436-the-package-that-passed-the-rehearsal-is-the-one-that-goes-live.md#decisions)）。模板和打包脚本里不得写死机器信息，`check-template-neutral.py` 会拦。
 - 全部检查在出包时跑（`run-packet-checks.py`），任何一项不过就不出包，结果写进 `packet-checks.json`。`deploy.sh` 先运行 `generated-packet-gate.py`，不是生成器出的包、或检查没记全部通过、或提交对不上，就以退出码 6 停下，生产机上什么都不动。`rollback.sh` 不受这道检查限制，因为回退要先恢复服务。
 - 冻结紧挨着上线：离上线时间长了，用 `make-packet.py freeze` 重新冻结。上线前检查对比生产机现在的配置、服务单元和授权轮次是否和冻结时一样，不一样就在换版本之前停下（`PREFLIGHT_REFREEZE`）。
 - 每人一个实例以后只需多写一个实例文件。
@@ -65,11 +65,11 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 
 <a id="platform"></a>
 
-### 生产平台和构建机
+### 生产平台，在哪里编译，在哪里检查
 
 - linux-arm64 和 linux-x64 都是生产平台，上线包按目标机器的架构生成（Andy 2026-11-25 决定生产只放在 Oracle 东京 ARM 机）。
-- 构建机是目标机器上一个没有 sudo 权限的构建账号，在那里构建和检查（`hermes/builder-arm64.json`）；只支持 arm64。原来给 x64 用的 Hermes 构建设置（[当时的构建设置文件](https://github.com/sixianli/himawari-agent/blob/7c8521fe5f55e7dd57c5bd52badd16eef647502e/scripts/delivery-mode/hermes/builder.json)）随 Hermes 不再当测试机一起删除。
-- `scripts/ci/platforms.mjs` 承认 `linux-arm64`。本地运行时 `run.mjs` 给 `build` 检查补一个 ARM 成员；`ci/policy.json` 不加 ARM 成员，GitHub 上的 CI 仍不构建 ARM 产物。
+- 编译只在 GitHub 的 arm64 机器上做一次（`.github/workflows/release-package.yml`，步骤在 `scripts/delivery-mode/release-package/build-package.sh`），演练和上线装的是同一份安装包，见 [ADR 0436](0436-the-package-that-passed-the-rehearsal-is-the-one-that-goes-live.md#decisions)。生产机不编译：上线工作流用 `fetch-package.mjs` 按内容编号（git 树）找到包、核对来源签名，经标准输入送进上线入口；`ci-deploy.sh` 逐个文件核对后交给 `make-packet.py`。按目标机器填参数和出包检查由目标机器上一个没有 sudo 权限的账号做（`check-account.json`）。
+- `scripts/ci/platforms.mjs` 承认 `linux-arm64`。在 ARM 机器上运行 `run.mjs` 时给 `build` 检查补一个 ARM 成员，安装包就是这样编译的；`ci/policy.json` 不加 ARM 成员，`ci/required` 不等它。
 
 <a id="migrations"></a>
 
@@ -91,7 +91,7 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 
 ### 只传变了的东西
 
-- 源码：生产机留一个只放 git 对象的仓库 `/opt/himawari/source-cache.git`（root 所有，组和其他人不可写）。出包时只读地问它有哪些已装过的提交，挑离目标提交最近的祖先做基点，生成增量包；没有可用基点就生成完整包，`--full-source` 强制完整包。安装时先 `git bundle verify` 再取进缓存，读回的提交号必须等于冻结值，然后照旧核对源码树指纹。上线前检查发现生产机缓存里没有基点就拒绝上传。缓存只增不减，清理不碰它。
+- 源码：生产机留一个只放 git 对象的仓库 `/opt/himawari/source-cache.git`（root 所有，组和其他人不可写）。出包时只读地问它有哪些已装过的提交，挑离编译用的那个提交最近的共同祖先做基点，生成增量包；没有可用基点就生成完整包。编译用的是合并队列的候选提交，和 `main` 上的合并提交内容相同、编号不同，所以候选提交由安装包带来，存在检出的 `refs/himawari-packages/` 下，只留最近 20 个。安装时先 `git bundle verify` 再取进缓存，读回的提交号必须等于冻结值，然后照旧核对源码树指纹。上线前检查发现生产机缓存里没有基点就拒绝上传。缓存只增不减，清理不碰它。
 - 大材料：实例文件的 `materialCache`（默认 16 MiB 到 1 GiB 之间的成员）冻结进包参数。传输前只读地查生产机 `/opt/himawari/material-cache/sha256/<SHA>` 里已有哪些，tar 流里不放它们；接收端从缓存核对大小和 SHA-256 后放回，再整体核对冻结清单。核对不符就删掉那条缓存并失败，下次自动整包传；缓存目录不安全或查询失败时照常整包传。
 - 依赖包可复现：依赖收集脚本在每个依赖根下只收锁文件列出的包、`.bin` 和 `.package-lock.json`，跳过 `.vite`、`.vite-temp`、`.cache`，遇到其他不认识的条目以 `P5_MODULE_UNEXPECTED_ENTRY` 报错。
 
@@ -122,7 +122,7 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 - 上次失败留在目标路径上的残留由清理自己处理：属于正在服务的版本、回退目标、被进程或数据库引用的、或是符号链接的，保留并报 `CLEANUP_TARGET_PATH_LEFT`，其余先把小文件复制到 `release-cleanup/failed-attempts/` 再删。失败现场最多留 2 份，总量超过 200 MB 时只留最新一份。清理后仍有路径被占用，`deploy.sh` 在预检前以 `target-paths-left` 停下。Andy 同意这作为长期规则，不再逐次授权。
 - 上线包里能重新生成的安装材料（Node 安装包、依赖清单、镜像材料）由 `scripts/disk-hygiene/prune-rebuildable.py` 清，只留最近两版。每次上线成功后清一次，`ci-deploy.sh` 开始前也清一次，都不碰一小时内新写的文件，免得删掉正在用的。
 - `/opt/himawari/operations/` 下旧版本的操作目录只留最新 5 个；正在服务的版本、回退目标和数据库里提到的不算在内，一律保留，有一张表读不了就一个都不删。
-- 出包用的目录只留最近 5 次出包的文件夹和证据，由 `make-packet.py` 在出包后清，每次最多清 60 秒，没清完的下次接着清（`PACKET_BUILDER_SWEPT`）。
+- 出包检查用的目录只留最近 5 次的文件夹，由 `make-packet.py` 在出包后清，每次最多清 60 秒，没清完的下次接着清（`PACKET_CHECK_ACCOUNT_SWEPT`）。
 - 磁盘剩余空间：`ci-deploy.sh` 上线前剩余少于 12 GiB 就不上线（`ROOM_TOO_SMALL`，手动上线填 `force=1` 可以越过，给修磁盘的那一版用）；上线后剩余不够再开一台项目电脑（大小取自 `computers/settings.json`）时打印 `CI_DEPLOY_ROOM_LOW`，工作流里 `deploy/room` 这个作业报红，上线结果不变（事故 I-261230-rkn0）。
 - 宁可少删也不误删：单元文件或 `/etc/himawari/` 提到的、任何进程在用的、数据库里出现的路径都保留；读不出正在服务的版本、发现上线步骤正在运行、服务不是 active 时什么都不删；同一时间只允许一次清理。
 

@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "a0a105a506cf"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrTnKwQV7RaTzkQbUJ8ErwV4"
+approved_at: "2026-12-31T00:55:05Z"
+approved_choice: "同意，照方案改"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md, docs/adr/0298-where-tools-run.md"
 date: "2026-12-31"
-covers: ".github/workflows/deploy-rehearsal.yml, .github/workflows/deploy-production.yml, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/rehearsal/**, scripts/delivery-mode/hermes/**, scripts/install/**, scripts/operations/computers/install-computers.sh"
+covers: ".github/workflows/deploy-rehearsal.yml, .github/workflows/deploy-production.yml, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/rehearsal/**, scripts/delivery-mode/release-package/**, scripts/delivery-mode/fetch-package.mjs, .github/workflows/release-package.yml, scripts/install/**, scripts/operations/computers/install-computers.sh"
 verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 ---
 
@@ -79,6 +83,20 @@ verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 5. **生产机不再编译。** 按目标机器填写参数、出包检查、数据副本试跑，仍在生产机上用没有权限的账号做。上线满一周没有问题后，删掉生产机上只用来编译的旧文件（源码副本、依赖、浏览器，都能重新生成，不含你的数据）。
 6. **检查一条不少，由程序盯着。** 先把现在演练日志里的每一条检查列成清单，再动手改。以后每次演练都对照清单，少一条就报红，不能合并。改完再故意弄坏几处，看演练拦不拦得住；原来那三次真实失败的重放也照跑。
 7. **找不到包时，在 GitHub 上用同一套步骤现做。** 比如包过期了，或手动上线一个旧提交。不退回到在生产机上编译，免得留两条路。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `scripts/delivery-mode/test_collect_dependencies.py`「test_one_build_makes_one_package_that_says_which_content_it_holds_and_which_checks_passed」；`test/tooling/merge-queue.test.mjs`「[ADR-0436] 不演练的候选也只做一份安装包，做成了才合；要演练的候选由演练自己做，不做两份」 | |
+| 2 | 已做 | `test/tooling/fetch-package.test.mjs`「提交号不同、内容相同的候选演练过，就取它那份，并核对是谁从哪个提交做的」；`test/tooling/fetch-package.test.mjs`「来历对不上就停下」；`scripts/delivery-mode/test_deploy.py`「test_a_package_built_from_a_merge_queue_candidate_must_hold_exactly_what_main_holds」 | |
+| 3 | 已做 | `test/tooling/fetch-package.test.mjs`「演练装旧版时，在别的分支上做的同内容的包也能用」 | |
+| 4 | 没做 | 分两步里的第二步：电脑镜像放进 GitHub 的镜像库，演练和生产按校验值取 | 2027-01-14 |
+| 5 | 没做 | 不再编译已经做到：`scripts/delivery-mode/test_make_packet.py`「test_the_checks_use_the_program_inside_the_package_and_every_check_is_named」。还差删掉生产机上只用来编译的旧文件，上线满一周没有问题后再删 | 2027-01-14 |
+| 6 | 已做 | `scripts/delivery-mode/test_rehearsal.py`「test_a_check_that_left_no_result_line_fails_and_is_named」；`scripts/delivery-mode/test_rehearsal.py`「test_a_check_the_old_release_had_cannot_vanish_without_a_reason」 | |
+| 7 | 已做 | `test/tooling/fetch-package.test.mjs`「包过了保存期就重做，重做失败就停下并给出链接」 | |
 
 <a id="same-checks"></a>
 

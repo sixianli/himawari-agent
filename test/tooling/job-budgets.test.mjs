@@ -113,6 +113,21 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
     expect(neverOnPullRequests({})).toBe(false);
   });
 
+  it("合并前要等的作业调用了公用的工作流，里面的作业照样有上限 [ADR-0436]", () => {
+    const caller = {
+      "a.yml":
+        "on:\n  pull_request:\njobs:\n  package:\n    uses: ./.github/workflows/shared.yml\n",
+    };
+    const shared = (minutes) => ({
+      ...caller,
+      "shared.yml": `on:\n  workflow_call:\njobs:\n  build:\n    runs-on: ubuntu-24.04-arm\n    timeout-minutes: ${minutes}\n`,
+    });
+    expect(jobBudgetProblems(shared(12), limits)).toEqual([]);
+    expect(jobBudgetProblems(shared(13), limits)).toEqual([
+      expect.stringContaining("a.yml 的 package / build 最多能跑 13 分钟"),
+    ]);
+  });
+
   it("例外用不着了就要删掉", () => {
     const longer = [{ workflow: "a.yml", job: "slow", minutes: 30 }];
     expect(jobBudgetProblems(one("    timeout-minutes: 30\n"), { ...limits, longer })).toEqual([]);

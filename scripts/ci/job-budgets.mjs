@@ -41,14 +41,28 @@ export function neverOnPullRequests(job) {
   });
 }
 
+const CALLED_HERE = "./.github/workflows/";
+
+function jobsOf(workflows, file, called = []) {
+  return Object.entries(parse(workflows[file] ?? "")?.jobs ?? {}).flatMap(([id, job]) => {
+    const callee = job.uses?.startsWith(CALLED_HERE) && job.uses.slice(CALLED_HERE.length);
+    if (!callee || called.includes(callee) || !(callee in workflows)) return [{ id, job }];
+    if (neverOnPullRequests(job)) return [];
+    return jobsOf(workflows, callee, [...called, file]).map((inner) => ({
+      id: `${id} / ${inner.id}`,
+      job: inner.job,
+    }));
+  });
+}
+
 export function preMergeJobs(workflows) {
   return Object.entries(workflows).flatMap(([file, source]) => {
-    const { on, jobs } = parse(source) ?? {};
+    const { on } = parse(source) ?? {};
     const triggers = typeof on === "string" ? { [on]: null } : (on ?? {});
     if (!("pull_request" in triggers) || labelledOnly(triggers.pull_request)) return [];
-    return Object.entries(jobs ?? {})
-      .filter(([, job]) => !neverOnPullRequests(job))
-      .map(([id, job]) => ({
+    return jobsOf(workflows, file)
+      .filter(({ job }) => !neverOnPullRequests(job))
+      .map(({ id, job }) => ({
         file,
         id,
         minutes: job["timeout-minutes"],
@@ -122,6 +136,7 @@ const EVERY_MERGE_WAITS_FOR = [
   "merge-queue.yml",
   "ci.yml",
   "deploy-rehearsal.yml",
+  "release-package.yml",
   "deploy-production.yml",
   "testflight.yml",
   "apple.yml",
