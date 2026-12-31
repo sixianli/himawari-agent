@@ -11,6 +11,7 @@ import type {
   DeveloperSpendFact,
 } from "@himawari-agent/application/developer-metrics";
 import { CACHE_KEEPALIVE_SPEND } from "@himawari-agent/application/developer-metrics";
+import { processStepName } from "@himawari-agent/gateway-contracts";
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
 import type { EvalRound } from "./eval-rounds.js";
@@ -22,6 +23,10 @@ import type { RunScreenInput } from "./run.js";
 export const MODEL_ERROR_RATE_RED = 0.05;
 const MODEL_ERRORS = new Set(["provider_unresolved", "transport_unresolved"]);
 const DAY_STEP_MS = 15 * 60_000;
+
+export function toolKind(tool: string): string {
+  return processStepName(tool) ?? tool;
+}
 
 export interface MissedStep {
   readonly action: string;

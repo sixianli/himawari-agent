@@ -210,6 +210,35 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       },
     },
   },
+  mcp__browser__: entry(
+    "world",
+    "window.run",
+    {
+      "zh-CN": "在浏览器里试网页",
+      en: "Trying a page in the browser",
+      ja: "ブラウザでページを試す",
+    },
+    {
+      field: "url",
+      shape: "host",
+      text: { "zh-CN": "用浏览器打开 {}", en: "Browsing {}", ja: "ブラウザで {} を開く" },
+    },
+  ),
+  codemode: entry("terminal-2", "window.make", {
+    "zh-CN": "写段程序操作浏览器",
+    en: "Scripting the browser",
+    ja: "ブラウザを操作するコードを書く",
+  }),
+  project_tell: entry("message-2", "letter.tell", {
+    "zh-CN": "给项目的别的部分带话",
+    en: "Messaging another part of the project",
+    ja: "プロジェクトの別の担当に伝える",
+  }),
+  project_steps: entry("list-check", "board.tick", {
+    "zh-CN": "更新项目的步骤",
+    en: "Updating the project's steps",
+    ja: "プロジェクトの手順を更新",
+  }),
   authorized_: entry("terminal-2", "key.run", {
     "zh-CN": "执行已授权的操作",
     en: "Running an approved action",
@@ -751,7 +780,10 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
   }),
 };
 
-export const PROCESS_STEP_TOOL_PREFIXES: readonly string[] = Object.freeze(["authorized_"]);
+export const PROCESS_STEP_TOOL_PREFIXES: readonly string[] = Object.freeze([
+  "authorized_",
+  "mcp__browser__",
+]);
 export const PROCESS_STEP_TOOLS: readonly string[] = Object.freeze(Object.keys(PROCESS_STEPS));
 export const PROCESS_STEP_ICONS_USED: readonly string[] = Object.freeze([
   ...new Set(Object.values(PROCESS_STEPS).map(({ icon }) => icon)),
@@ -811,14 +843,18 @@ export function currentToolName(toolName: string): string {
     : toolName;
 }
 
-function entryFor(toolName: string): ProcessStepEntry | undefined {
-  if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
+export function processStepName(toolName: string): string | undefined {
+  if (Object.hasOwn(PROCESS_STEPS, toolName)) return toolName;
   const current = currentToolName(toolName);
-  if (current !== toolName) return PROCESS_STEPS[current];
-  const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
+  if (current !== toolName) return current;
+  return PROCESS_STEP_TOOL_PREFIXES.find(
     (candidate) => toolName.startsWith(candidate) && toolName !== candidate,
   );
-  return prefix ? PROCESS_STEPS[prefix] : undefined;
+}
+
+function entryFor(toolName: string): ProcessStepEntry | undefined {
+  const name = processStepName(toolName);
+  return name === undefined ? undefined : PROCESS_STEPS[name];
 }
 
 function mention(value: unknown, shape: Shape): string {

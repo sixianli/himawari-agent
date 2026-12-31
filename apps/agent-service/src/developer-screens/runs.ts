@@ -10,6 +10,7 @@ import {
   runDurationMs,
   runsIn,
   type ScreenContext,
+  toolKind,
   within,
 } from "./context.js";
 import { dollars, row, seconds, stamp } from "./format.js";
@@ -142,7 +143,7 @@ function picked(context: ScreenContext, target: string): Chosen | null {
         `${context.toolName(key)}没办成`,
         new Set(
           context.facts.tools
-            .filter((call) => call.tool === key && call.outcome !== "succeeded")
+            .filter((call) => toolKind(call.tool) === key && call.outcome !== "succeeded")
             .map((call) => call.runId),
         ),
       );

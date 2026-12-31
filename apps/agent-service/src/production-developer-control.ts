@@ -25,6 +25,7 @@ import {
   type DeveloperScreenRoute,
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  processStep,
   type RetiredDeveloperScreenName,
 } from "@himawari-agent/gateway-contracts";
 import {
@@ -238,6 +239,8 @@ export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set
   Object.keys(SCREENS) as DeveloperScreenName[],
 );
 
+const UNNAMED_TOOL = "没起过名字的工具";
+
 function argumentsOf(text: string | null): JsonObject {
   if (text === null) return {};
   try {
@@ -326,9 +329,8 @@ export class ProductionDeveloperControl {
       endingsGoOn: this.#options.endingsGoOn === true,
       actionsFrom,
       errandName: (ref) => errandName(this.#toolActions, ref),
-      toolName: (tool) => this.#toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
-      toolAction: (tool, argumentsText) =>
-        this.#toolActions.forTool(tool)?.detail(argumentsOf(argumentsText), "zh") ?? tool,
+      toolName: (tool) => this.#toolWords(tool, {}),
+      toolAction: (tool, argumentsText) => this.#toolWords(tool, argumentsOf(argumentsText)),
       briefs: new Map(),
       history,
       cacheAlert: this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT,
@@ -475,6 +477,14 @@ export class ProductionDeveloperControl {
       ),
       limits: this.#options.contextLimits,
     };
+  }
+
+  #toolWords(tool: string, given: JsonObject): string {
+    return (
+      this.#toolActions.forTool(tool)?.detail(given, "zh") ??
+      processStep(tool, "zh-CN", given)?.text ??
+      UNNAMED_TOOL
+    );
   }
 
   async #missedSteps(

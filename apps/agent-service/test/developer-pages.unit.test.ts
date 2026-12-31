@@ -653,6 +653,43 @@ describe("[ADR-0386] 出错", () => {
     ]);
   });
 
+  it("[I-261229-wbcy] 写项目时用的工具也有名字，同一样工具算一起；没起过名字的不露出内部名字", async () => {
+    const scene = world.scene();
+    scene.run({
+      at: "2026-12-19T00:00:00.000Z",
+      tools: [
+        { tool: "mcp__browser__browser_click", outcome: "failed" },
+        { tool: "mcp__browser__browser_network_requests", outcome: "failed" },
+        { tool: "codemode", outcome: "failed" },
+        { tool: "something_new", outcome: "failed" },
+      ],
+    });
+    const page = await scene.read("failed");
+    expect(
+      rowsUnder(page, "工具没办成 4 次，共 4 次").map((row) => [row.title, row.value]),
+    ).toEqual([
+      ["在浏览器里试网页", "2 次"],
+      ["写段程序操作浏览器", "1 次"],
+      ["没起过名字的工具", "1 次"],
+    ]);
+    const reasons = rowsUnder(page, "执行出错的原因");
+    expect(reasons.map((row) => [row.title, row.value])).toEqual([
+      ["在浏览器里试网页没成功", "2 次"],
+      ["写段程序操作浏览器没成功", "1 次"],
+      ["没起过名字的工具没成功", "1 次"],
+    ]);
+    const [browser] = reasons;
+    const each = await scene.read("toolerror", browser?.open?.target ?? null);
+    expect(each.title).toBe("在浏览器里试网页没成功");
+    expect(blocksOf(each, "card")[0]?.rows.map((row) => row.title)).toEqual([
+      "这一轮最后",
+      "在浏览器里试网页",
+      "在浏览器里试网页",
+    ]);
+    const runs = await scene.read("runs", "tool:mcp__browser__");
+    expect(rowsUnder(runs, "在浏览器里试网页没办成 · 1 轮")).toHaveLength(1);
+  });
+
   describe("[I-261229-wbcy] 点开一种报错，先说要不要管", () => {
     const missed = [
       { tool: "web_fetch", outcome: "failed", errorCode: "WEB_FETCH_UNREACHABLE" },
