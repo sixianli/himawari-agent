@@ -73,7 +73,8 @@
     "runs": [
       "52920284761",
       "52921223922",
-      "52924278146"
+      "52924278146",
+      "52925361827"
     ],
     "tasks": [
       {
@@ -191,8 +192,8 @@
           "ui:HimawariUITests/PhoneCallTests/testTheCardBeforeACallSaysEverythingAndDialsStraightIntoTheCall",
           "ui:HimawariUITests/SettingsPagesTests/testASuggestedChangeToTheSoulOpensTheCardWithItsReasons"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52925361827",
         "failures": 1,
         "results": null
       },
