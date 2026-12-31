@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: 听写，声纹认人，听写有多大把握，或者念出来的声音
+        description: 听写，声纹认人，听写有多大把握，念出来的声音，或者苹果的中文听写装不装得上
         type: choice
-        options: [words, owner, sureness, voice]
+        options: [words, owner, sureness, voice, dictation-model]
         default: words
       against:
         description: 只在 voice 用：先换回这个提交的念法量一遍，看拦不拦得住
@@ -234,3 +234,26 @@ jobs:
           path: ${{ runner.temp }}/heard
           if-no-files-found: error
           retention-days: 14
+  dictation-model:
+    name: voice-front/dictation-model
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'dictation-model' }}
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 查苹果的中文听写为什么装不上
+        run: |
+          xcrun swiftc -parse-as-library -O scripts/voice-front/phone/DictationModel.swift -o "$RUNNER_TEMP/dictation-model"
+          began="$(date '+%Y-%m-%d %H:%M:%S')"
+          "$RUNNER_TEMP/dictation-model" 3
+          log show --start "$began" --style compact --info --predicate 'process CONTAINS[c] "mobileasset" OR process CONTAINS[c] "speech" OR subsystem CONTAINS[c] "MobileAsset" OR subsystem CONTAINS[c] "speech"' > "$RUNNER_TEMP/model.log" || true
+          grep -iE "error|fail|denied|unavailable|not install|catalog|zh_CN" "$RUNNER_TEMP/model.log" | cut -c1-400 | sort -k4 -u | tail -150
+          defaults read com.apple.assistant.support 2>&1 | head -40
+          defaults write com.apple.assistant.support "Dictation Enabled" -bool true
+          defaults write com.apple.HIToolbox AppleDictationAutoEnable -int 1
+          killall -u "$USER" cfprefsd || true
+          echo "MODEL 打开系统听写以后"
+          "$RUNNER_TEMP/dictation-model" 1
