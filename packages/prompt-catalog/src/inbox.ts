@@ -606,6 +606,16 @@ export const ACTION_TRY_UNDO_EVENT = templatePrompt({
   ],
 });
 
+export const INBOX_OWNER_ACTION_PREFACE = fixedPrompt({
+  id: "inbox.events.preface.owner-action",
+  purpose:
+    "用户在 App 里点了或填了东西（例如填了密码卡、点了“试着撤回”）时，事件消息的开头：这是用户交代的事的后续，这一轮最后写的回答直接显示给用户，说过的不再说一遍",
+  usedBy: ["apps/agent-service/src/production-inbox-delivery.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "以下是系统送来的事：用户刚在 App 里点了或填了东西，等着你接着办。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，结果写在那里就行，不用再调 user_notify。动手之前先用 user_notify 说过打算的，最后只写新的结果；已经全说完了就只调用 reply_skip，不要把说过的话再写一遍。",
+});
+
 export const INBOX_HAND_OVER_PREFACE = fixedPrompt({
   id: "inbox.events.preface.browser-hand-over",
   purpose:

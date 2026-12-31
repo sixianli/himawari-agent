@@ -33,6 +33,7 @@ import {
   INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_OWNER_ACTION_PREFACE,
   INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
@@ -92,6 +93,7 @@ import {
 import { ProductionOwedControl } from "../../apps/agent-service/src/production-owed-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
+import { ProductionPasswordAsks } from "../../apps/agent-service/src/production-password-asks.ts";
 import {
   phoneCallPlaceDescriptor,
   phoneCallStopDescriptor,
@@ -1751,6 +1753,58 @@ describe("outside events in the main conversation", () => {
       f.query("SELECT outcome FROM inbox_events WHERE source_kind = 'browser_hand_over'"),
     ).toEqual([{ outcome: "answered" }]);
   });
+
+  it.each([
+    [
+      "password_ask",
+      () =>
+        new ProductionPasswordAsks({
+          ownerId: OWNER_ID,
+          store: { getApproval: async () => undefined },
+          grant: async () => null,
+          locale: async () => "zh-CN",
+          now: () => 0,
+        }),
+    ],
+    ["action_try_undo", () => new ProductionActionTryUndo()],
+  ])(
+    "[I-261229-zavg] after the owner answers with %s, the round is told its last words are shown, and may end without saying them again",
+    async (sourceKind, source) => {
+      const f = await fixture();
+      source().registerSource(f.inbox.sources);
+      await f.inbox.submit({
+        sourceKind,
+        sourceRef: "approval:locked",
+        sourceVersion: "approved",
+        summary: "test-locked.pdf 已经打开",
+        externalContent: false,
+      });
+      const claim = await f.worker.claim();
+      if (!claim) throw new Error("no claim");
+      const handled = f.worker.handle(claim);
+      const runId = await f.admitted();
+      const eventText = (await f.eventText(runId)) ?? "";
+      expect(eventText).toContain(INBOX_OWNER_ACTION_PREFACE.text);
+      expect(eventText).not.toContain(INBOX_EVENTS_PREFACE.text);
+      expect(eventText).not.toContain(INBOX_EVENTS_ASK_ONE.text);
+      expect(f.registry.mayStaySilent(runId)).toBe(false);
+      await f.tellOwner.run({
+        runId,
+        toolCallId: "call-told",
+        capabilityRef: "owner.tell",
+        arguments: {
+          text: "打开了，周五下午 3 点开会。",
+          push: false,
+          urgency: "normal",
+          reason: "用户在等这个答案",
+        },
+      } as never);
+      expect(f.registry.mayStaySilent(runId)).toBe(true);
+      await f.finish(runId, "");
+      expect(await handled).toMatchObject({ status: "done", result: "handled" });
+      expect(f.registry.mayStaySilent(runId)).toBe(false);
+    },
+  );
 
   it("[ADR-0356] what Himawari did in a round woken by an event is shown with that event's own name and time", async () => {
     const f = await fixture();
