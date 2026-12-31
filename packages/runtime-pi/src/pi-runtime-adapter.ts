@@ -111,6 +111,7 @@ import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_DEFERRED_TOOLS_HEADER,
   CHAT_EARLIER_TALK_LEFT_OUT,
+  CHAT_LIVE_PICTURE,
   CHAT_SPEAK_BEFORE_TOOLS,
   CHAT_TOOL_GUIDELINES_HEADER,
   CHAT_TOOL_LOOP_REJECTED,
@@ -177,7 +178,13 @@ import {
   sameCacheKeepaliveModel,
 } from "./cache-keepalive.js";
 import { type CacheFieldObservation, observeCacheFields } from "./cache-usage-observation.js";
-import { callRulesToAttach, noteSaidInCall, saidInCall, withCallRules } from "./call-rules.js";
+import {
+  callRulesToAttach,
+  noteSaidInCall,
+  saidInCall,
+  sightRulesToAttach,
+  withCallRules,
+} from "./call-rules.js";
 import {
   aheadCompactionTokens,
   approximateTokens,
@@ -213,6 +220,12 @@ import {
   thoughtLeftItsBlock,
   withDraft,
 } from "./interrupted-draft.js";
+import {
+  imageBlock,
+  picturesSeenBy,
+  withoutLivePicture,
+  withoutPassingPictures,
+} from "./live-picture.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import {
   leastThinkingLevel,
@@ -1007,16 +1020,19 @@ function backgroundCommandMessage(notice: RuntimeBackgroundCommandNotice): Steer
 function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
   return {
     customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
-    content: note.images?.length
-      ? [
-          { type: "text" as const, text: note.modelContent },
-          ...note.images.map(({ mimeType, data }) => ({
-            type: "image" as const,
-            mimeType,
-            data,
-          })),
-        ]
-      : note.modelContent,
+    content:
+      note.images?.length || note.livePicture
+        ? [
+            {
+              type: "text" as const,
+              text: note.livePicture
+                ? `${note.modelContent}\n\n${CHAT_LIVE_PICTURE.text}`
+                : note.modelContent,
+            },
+            ...(note.images ?? []).map(imageBlock),
+            ...(note.livePicture ? [imageBlock(note.livePicture)] : []),
+          ]
+        : note.modelContent,
     display: false,
     details: { ref: note.ref, ...(note.fromSystem ? { fromSystem: true } : {}) },
   };
@@ -1350,13 +1366,14 @@ function turnPrompt(
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
   });
-  const { content: words, from } = projection.prompt;
+  const { content: words, from, livePicture } = projection.prompt;
   const history = projection.nativeHistory?.messages ?? [];
   const reminder =
     from !== "outside" && systemPrompt.includes(CHAT_SPEAK_BEFORE_TOOLS) && !saidInCall(words)
       ? speakFirstReminder(history)
       : undefined;
   const callRules = from === "outside" ? undefined : callRulesToAttach(words, history);
+  const sightRules = livePicture ? sightRulesToAttach(history) : undefined;
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
@@ -1371,9 +1388,11 @@ function turnPrompt(
     "</himawari-context>",
     "",
     ...(callRules === undefined ? [] : [callRules, ""]),
+    ...(sightRules === undefined ? [] : [sightRules, ""]),
     ...(from === "outside"
       ? ["<outside-events>", localizeUtcInstants(words, timeZone), "</outside-events>"]
       : ["<owner-message>", words, "</owner-message>"]),
+    ...(livePicture ? ["", CHAT_LIVE_PICTURE.text] : []),
   ].join("\n");
 }
 
@@ -2287,6 +2306,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       return undefined;
     const saved = nativeHistoryMessages(ready.messages);
     const { images: _images, ...prompt } = ready.projection.prompt;
+    const livePicture =
+      sentence.livePicture && chosen.model.input.includes("image")
+        ? sentence.livePicture
+        : undefined;
     const { nativeHistory } = ready.projection;
     const turn = turnPrompt(
       {
@@ -2299,6 +2322,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           id: sentence.messageId,
           content: sentence.words,
           occurredAt: sentence.occurredAt,
+          ...(livePicture ? { livePicture } : {}),
         },
       },
       this.#dependencies.timeZone,
@@ -2313,7 +2337,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           ...sentMessages(saved, ready.resultCapTokens),
           {
             role: "user",
-            content: [{ type: "text", text: turn }],
+            content: [
+              { type: "text", text: turn },
+              ...(livePicture ? [imageBlock(livePicture)] : []),
+            ],
             timestamp: Date.parse(sentence.occurredAt),
           },
         ],
@@ -2401,7 +2428,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       request: {
         version: CACHE_KEEPALIVE_REQUEST_VERSION,
         model: cacheKeepaliveModelIdentity(binding.model),
-        context: JSON.parse(JSON.stringify(kept.context)) as Context,
+        context: JSON.parse(
+          JSON.stringify({
+            ...kept.context,
+            messages: withoutPassingPictures(kept.context.messages),
+          }),
+        ) as Context,
         options: replayableOptions(kept.options),
         redactionRuleset,
         keepWarm,
@@ -2800,7 +2832,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const recovered = historyRecovered(request, resolved, this.now());
       if (recovered) emit(recovered);
       const fitted = fitRebuiltHistory(resolved, binding.model.contextWindow);
-      const projection = { ...resolved, history: fitted.history };
+      const projection = picturesSeenBy(binding.model, { ...resolved, history: fitted.history });
       if (projection.prompt.content.trim().length === 0) {
         throw new TypeError("RUNTIME_PROJECTION_EMPTY_PROMPT");
       }
@@ -2888,7 +2920,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const calledBeforeLoading = (name: string) =>
         deferredNames.has(name) && !offeredNames.has(name);
       const persistedHistory = (messages: AgentSession["messages"]) =>
-        withoutRequestHead(messages, head);
+        withoutPassingPictures(withoutRequestHead(messages, head));
       const identityOf = (
         offeredTools: { readonly descriptors?: typeof descriptors },
         model: Partial<ModelDescriptor> | undefined = binding.descriptor,
@@ -3465,7 +3497,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             turnIndex,
             messageSequence,
             toolProgress: toolProgress.snapshot(),
-            ...(undelivered.length > 0 ? { followUps: undelivered } : {}),
+            ...(undelivered.length > 0 ? { followUps: withoutPassingPictures(undelivered) } : {}),
             ...(backgroundTaskRefs.length > 0 ? { backgroundTaskRefs } : {}),
           }),
         );
@@ -4317,20 +4349,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       });
 
       try {
+        const { images = [], livePicture } = projection.prompt;
+        const pictures = [...images, ...(livePicture ? [livePicture] : [])].map(imageBlock);
         if (restored) await session.agent.continue();
         else
           await session.prompt(turn, {
             expandPromptTemplates: false,
             source: "extension",
-            ...(projection.prompt.images?.length
-              ? {
-                  images: projection.prompt.images.map(({ mimeType, data }) => ({
-                    type: "image" as const,
-                    mimeType,
-                    data,
-                  })),
-                }
-              : {}),
+            ...(pictures.length > 0 ? { images: pictures } : {}),
           });
         await session.waitForIdle();
         await eventChain;
@@ -4416,7 +4442,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   threadId: request.threadId,
                   request,
                   modelRef: request.modelRef,
-                  projection,
+                  projection: withoutLivePicture(projection),
                   systemPrompt,
                   tools: head.toolsAdded,
                   options: openingOptions,
@@ -4921,13 +4947,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       return {
         content: [
           { type: "text", text: result.modelContent },
-          ...(result.modelImages
-            ? result.modelImages.map(({ mimeType, data }) => ({
-                type: "image" as const,
-                mimeType,
-                data,
-              }))
-            : []),
+          ...(result.modelImages ?? []).map(imageBlock),
         ],
         details: {
           ...(result.executionTiming ? { executionTiming: result.executionTiming } : {}),

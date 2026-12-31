@@ -74,7 +74,10 @@ export interface ScriptedReply {
 export async function createScriptedModelFixture(
   replies: readonly ScriptedReply[],
   tokensPerSecond?: number,
-  { reasoning = false }: { readonly reasoning?: boolean } = {},
+  {
+    reasoning = false,
+    input,
+  }: { readonly reasoning?: boolean; readonly input?: readonly ("text" | "image")[] } = {},
 ) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
@@ -90,7 +93,9 @@ export async function createScriptedModelFixture(
   };
   const faux = ai.fauxProvider({
     ...(tokensPerSecond === undefined ? {} : { tokensPerSecond }),
-    ...(reasoning ? { models: [{ id: "faux-1", name: "Faux", reasoning }] } : {}),
+    ...(reasoning || input
+      ? { models: [{ id: "faux-1", name: "Faux", reasoning, ...(input ? { input } : {}) }] }
+      : {}),
   });
   const observed: unknown[] = [];
   let lastWritten = 0;

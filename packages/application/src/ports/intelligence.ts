@@ -410,6 +410,7 @@ export interface RuntimeProjectionContext {
     readonly content: string;
     readonly occurredAt: string;
     readonly images?: readonly RuntimeProjectionImage[];
+    readonly livePicture?: RuntimeProjectionImage;
     readonly from?: "outside";
   };
   readonly contextBlocks: readonly RuntimeProjectionContextBlock[];
@@ -624,6 +625,7 @@ export interface RuntimeSteerNote {
   readonly ref: string;
   readonly modelContent: string;
   readonly images?: readonly RuntimeProjectionImage[];
+  readonly livePicture?: RuntimeProjectionImage;
   readonly cutsIn?: true;
   readonly fromSystem?: true;
 }

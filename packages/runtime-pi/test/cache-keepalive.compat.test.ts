@@ -146,11 +146,15 @@ async function magpie(receipts: Receipt[], refusedModel?: string) {
   return { baseUrl: `http://127.0.0.1:${port}/v1`, seen };
 }
 
+const ONE_PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 class Projection implements RuntimeProjectionPort {
   saved: readonly unknown[] | undefined;
   question = "明天要带伞吗";
   systemInstruction = "你是 Himawari，主人的个人助手。";
   outside = false;
+  livePicture: RuntimeProjection["prompt"]["livePicture"];
 
   async resolveProjection(): Promise<RuntimeProjection> {
     return {
@@ -161,6 +165,7 @@ class Projection implements RuntimeProjectionPort {
         content: this.question,
         occurredAt: NOW,
         ...(this.outside ? { from: "outside" as const } : {}),
+        ...(this.livePicture ? { livePicture: this.livePicture } : {}),
       },
       contextBlocks: [],
       ...(this.saved ? { nativeHistory: { messages: this.saved, coveredRunIds: [] } } : {}),
@@ -240,7 +245,7 @@ const descriptor = (
   baseUrl,
   reasoning: nativeApi,
   ...(nativeApi ? { thinkingLevels: ["low", "medium", "high"] } : {}),
-  input: ["text" as const],
+  input: ["text" as const, "image" as const],
   cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   contextWindow,
   maxTokens: 4096,
@@ -408,6 +413,20 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
     const { max_tokens: _replay, ...replayRest } = replay?.body ?? {};
     expect(JSON.stringify(replayRest)).toBe(JSON.stringify(realRest));
     expect(usages.map(({ purpose }) => purpose)).toEqual(["chat", "cache-keepalive"]);
+  });
+
+  it("[ADR-0401-D11] sends the picture that went with the words, and stores the request without it", async () => {
+    const { seen, remembered, projection, turn } = await setup(
+      "claude-2/claude-sonnet-5-5",
+      MAIN_THREAD,
+      [WRITE_1H],
+    );
+    projection.livePicture = { mimeType: "image/png", data: ONE_PIXEL };
+    await turn("这个是什么");
+    expect(JSON.stringify(seen.at(-1)?.body)).toContain(ONE_PIXEL);
+    expect(remembered).toHaveLength(2);
+    expect(JSON.stringify(remembered.at(-1)?.request)).toContain("这个是什么");
+    expect(JSON.stringify(remembered)).not.toContain(ONE_PIXEL);
   });
 
   it("[ADR-0363-D6] keeps the default model's cache warm when the chosen model was refused and the default answered", async () => {

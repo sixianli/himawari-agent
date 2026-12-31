@@ -26,6 +26,7 @@ import {
   RESULTS_NOT_TOLD,
   type RunPayloadArtifactPort,
   type RuntimeBackgroundCommandNotice,
+  type RuntimeProjectionImage,
   type RuntimeRequest,
   type RuntimeSteerNote,
   type RuntimeStepEnd,
@@ -101,7 +102,6 @@ import {
   TOOL_RESULT_TRIAL_TOOL_FAILED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_RESULT_VIEW_LOOK_FAILED,
-  TOOL_RESULT_VIEW_LOOK_INPUT_INVALID,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
@@ -345,7 +345,6 @@ import {
 import {
   type ProductionViewLook,
   VIEW_CLOSE_CAPABILITY_REF,
-  ViewLookInputError,
   viewCloseDescriptor,
   viewLookDescriptor,
 } from "./production-view-look.js";
@@ -1321,7 +1320,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-memory-record" && this.#options.memoryOpen)
       return (invocation, gate) => this.#memoryOpen(invocation, gate);
     if (row.targetType === "owner-view" && this.#options.viewLook)
-      return (invocation, gate, _gateFor, signal) => this.#viewLook(invocation, gate, signal);
+      return (invocation, gate) => this.#viewLook(invocation, gate);
     if (row.targetType === "owner-reminder" && this.#options.reminders)
       return (invocation, gate) => this.#reminder(invocation, gate);
     if (row.targetType === "owner-memory-write" && this.#options.memoryWrite)
@@ -2017,7 +2016,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #viewLook(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
-    signal: AbortSignal | undefined,
   ): Promise<RuntimeToolExecutionResult> {
     const viewLook = this.#options.viewLook;
     return this.#ownerScoped(
@@ -2026,20 +2024,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       viewLook
         ? async (call) => ({
-            value:
-              call.capabilityRef === VIEW_CLOSE_CAPABILITY_REF
-                ? await viewLook.close(call)
-                : await viewLook.look(call, signal ?? new AbortController().signal),
+            ...(call.capabilityRef === VIEW_CLOSE_CAPABILITY_REF
+              ? await viewLook.close(call)
+              : await viewLook.look(call)),
             contentClassification: "private",
           })
         : undefined,
-      (error) =>
-        error instanceof ViewLookInputError
-          ? {
-              errorCode: "VIEW_LOOK_INPUT_INVALID",
-              note: TOOL_RESULT_VIEW_LOOK_INPUT_INVALID.text,
-            }
-          : { errorCode: "VIEW_LOOK_FAILED", note: TOOL_RESULT_VIEW_LOOK_FAILED.text },
+      () => ({ errorCode: "VIEW_LOOK_FAILED", note: TOOL_RESULT_VIEW_LOOK_FAILED.text }),
     );
   }
   async #reminder(
@@ -2474,6 +2465,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly contentClassification?: DataClassification;
           readonly images?: RuntimeToolSettledResult["modelImages"];
           readonly displayImages?: RuntimeToolSettledResult["modelImages"];
+          readonly passingImage?: RuntimeProjectionImage;
           readonly closingWords?: string;
           readonly answerDone?: boolean;
         }>)
@@ -2532,6 +2524,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly contentClassification?: DataClassification;
       readonly images?: RuntimeToolSettledResult["modelImages"];
       readonly displayImages?: RuntimeToolSettledResult["modelImages"];
+      readonly passingImage?: RuntimeProjectionImage;
       readonly closingWords?: string;
       readonly answerDone?: boolean;
     }>,
@@ -2554,9 +2547,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (stopped) return this.#stopped(invocation, marker, stopped);
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
+    let passing: RuntimeProjectionImage | undefined;
     try {
-      const { value, contentClassification, images, displayImages, closingWords, answerDone } =
-        await run(invocation);
+      const {
+        value,
+        contentClassification,
+        images,
+        displayImages,
+        passingImage,
+        closingWords,
+        answerDone,
+      } = await run(invocation);
+      passing = passingImage;
       recorded = highestClassification(
         invocation.dataClassification,
         contentClassification ? [contentClassification] : [],
@@ -2602,7 +2604,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const committed = await this.#writeJson(invocation, resultKey, result, recorded);
     const settled = (await this.#readJson(committed.ref)) as RuntimeToolExecutionResult;
     await this.#settleCall(invocation, marker, settled);
-    return settled;
+    return passing && settled.outcome === "succeeded"
+      ? { ...settled, modelImages: [passing] }
+      : settled;
   }
   async #claimCall(invocation: RuntimeToolInvocation, marker: string): Promise<void> {
     const operationKey = runArtifactKey(

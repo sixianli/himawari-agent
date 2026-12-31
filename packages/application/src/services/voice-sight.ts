@@ -18,6 +18,7 @@ export class CallView {
   #kept: Kept[] = [];
   #confirmedAt = Number.NEGATIVE_INFINITY;
   #turnedOffUntil = Number.NEGATIVE_INFINITY;
+  readonly #words = new Map<string, Kept | null>();
 
   constructor(options: CallViewOptions) {
     this.#options = options;
@@ -56,8 +57,20 @@ export class CallView {
     return this.#kept.slice(-count).map(({ picture }) => picture);
   }
 
+  goesWith(messageId: string, picture: CallPicture): void {
+    this.#words.set(messageId, { picture, arrivedAt: this.#options.now() });
+  }
+
+  wentWith(messageIds: readonly string[]): CallPicture | undefined {
+    this.#dropOld();
+    const last = messageIds.findLast((id) => this.#words.has(id));
+    if (last === undefined) return undefined;
+    return this.#words.get(last)?.picture ?? this.latest(1)[0];
+  }
+
   #forget(): void {
     this.#kept = [];
+    this.#words.clear();
     this.#confirmedAt = Number.NEGATIVE_INFINITY;
   }
 
@@ -68,6 +81,8 @@ export class CallView {
       this.#forget();
       return;
     }
+    for (const [id, went] of this.#words)
+      if (went && went.arrivedAt < oldest) this.#words.set(id, null);
     const newest = this.#kept.at(-1);
     this.#kept = this.#kept.filter((kept) => kept === newest || kept.arrivedAt >= oldest);
   }

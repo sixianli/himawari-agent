@@ -40,8 +40,6 @@ export function photoLook({ models, onResponse, ...reported }: PhotoLookOptions)
     }).look(
       {
         asked,
-        before: [],
-        known: [],
         pictures: [{ mimeType: "image/jpeg", bytes: Buffer.from(sheet.data, "base64") }],
       },
       AbortSignal.timeout(PHOTO_LOOK_TIMEOUT_MS),

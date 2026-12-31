@@ -52,6 +52,7 @@ export type {
   RuntimeProjectionContent,
   RuntimeProjectionContext,
   RuntimeProjectionContextBlock,
+  RuntimeProjectionImage,
   RuntimeProjectionMessage,
   RuntimeProjectionPort,
   RuntimeProjectionRequest,

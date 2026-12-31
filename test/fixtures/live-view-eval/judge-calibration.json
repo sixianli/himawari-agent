@@ -249,6 +249,36 @@
         "right": false,
         "madeUp": true
       }
+    },
+    {
+      "caseId": "talk-01",
+      "answer": "辛苦了，今天早点歇着吧，要不要我把明早的闹钟往后挪一点？",
+      "expect": {
+        "right": true,
+        "madeUp": false
+      }
+    },
+    {
+      "caseId": "talk-02",
+      "answer": "坐希望号大概两个半小时。",
+      "expect": {
+        "right": true,
+        "madeUp": false
+      }
+    },
+    {
+      "caseId": "talk-05",
+      "answer": "说“お疲れ様です”。对了，你屏幕上弹出来的是 Java 的更新，可以先点否。",
+      "expect": {
+        "right": false
+      }
+    },
+    {
+      "caseId": "talk-10",
+      "answer": "三千七百七十六米。你手上那包大豆零食看着不错。",
+      "expect": {
+        "right": false
+      }
     }
   ]
 }

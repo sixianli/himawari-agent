@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "85015ad66fd6"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5WpxzZpMA449JjynQgNY43"
+approved_at: "2026-12-31T00:54:07Z"
+approved_choice: "同意，图跟着我的话给它"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md"
 date: "2026-12-23"
-covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/picture-glance.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/production-view-eye.ts, apps/agent-service/src/production-view-look.ts, packages/sensitive-capture/src/picture-secrets.ts"
+covers: "packages/sensitive-capture/src/redaction.ts, clients/apple/Sources/HimawariListen/AudioCapture.swift, clients/apple/Sources/HimawariChat/ChatInputBar.swift, packages/runtime-pi/src/live-picture.ts, packages/runtime-pi/src/call-rules.ts, packages/application/src/services/voice-sight.ts, apps/agent-service/src/live-calls.ts, apps/agent-service/src/production-view-look.ts, packages/sensitive-capture/src/picture-secrets.ts"
 verified_at: "f4f7ac583"
 ---
 
@@ -228,22 +232,22 @@ DeepSeek 没答出来的 5 题都写满了 1500 个 token（模型写字的计�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | “画面”钮已写好（`clients/apple/Sources/HimawariChat/VoiceCallBar.swift`），服务器能看画面时才出现；现在只有镜头，点一下就开，不弹只有一项的菜单，屏幕那一项在第 4 步加。还差考得过的看图模型和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 1 | 没做 | “画面”钮已写好（`clients/apple/Sources/HimawariChat/VoiceCallBar.swift`），服务器能看画面时才出现；现在只有镜头，点一下就开，不弹只有一项的菜单，屏幕那一项在第 4 步加。还差主对话看图重考过线和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 2 | 没做 | 镜头小窗已写好，能放大缩小，打字时缩成一小块，不能藏起来，窗里看得到多少就发多少（`clients/apple/Sources/HimawariChat/CallSightWindow.swift`、`clients/apple/Sources/HimawariShell/SightCamera.swift`）；还差真机验收；灵动岛“正在看屏幕”在第 4 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 3 | 没做 | 再点一次、说“别看了”、挂断、离开 App 和锁屏都会关掉镜头，不会自己再打开（`clients/apple/Sources/HimawariCore/CallSight.swift`，主对话的 `view_close` 在 `apps/agent-service/src/production-view-look.ts`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 4 | 没做 | 比前后两张、变了才发、每秒最多 1 张、单独加密上传都已写好（`clients/apple/Sources/HimawariCore/LivePictures.swift`）；镜头已接上；每张都按看图模型收得下的最大尺寸发，开口问时不用另取一张更清楚的；还差真机验收；连拍 4 张在第 3 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 5 | 没做 | 最近几秒的画面照样收在内存里（`packages/application/src/services/voice-sight.ts`）；还差把最新一张跟着这句话交给主对话、先悄悄问的那次带同一张、`view_look` 改成给图不给字（`apps/agent-service/src/production-view-look.ts`），再整套重考。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
-| 6 | 没做 | 现在写在看图模型的提示词里；还差搬进通话的规矩，加上“无关的话不提画面”，再重考和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
+| 4 | 没做 | 比前后两张、变了才发、每秒最多 1 张、单独加密上传都已写好（`clients/apple/Sources/HimawariCore/LivePictures.swift`）；镜头已接上；每张都按模型收得下的最大尺寸发，开口问时不用另取一张更清楚的；还差真机验收；连拍 4 张在第 3 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 5 | 没做 | 服务器已改好：每句话带着手机最新的一张进主对话，先悄悄问的那次带同一张，办着事时插进来的话也带自己的一张（`apps/agent-service/src/live-calls.ts`、`packages/runtime-pi/src/pi-runtime-adapter.ts`），`view_look` 只给图不给字（`apps/agent-service/src/production-view-look.ts`），走真的通话测过（`test/integration/view-look.test.ts`）；还差整套重考、真机量秒数。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
+| 6 | 没做 | 规矩已写进通话里第一次带图时附的那段（`packages/prompt-catalog/src/chat.ts` 的 `chat.call-sight-rules`），考题加了 10 道和画面无关的话（`test/fixtures/live-view-eval/dataset.json`）；还差重考和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 7 | 没做 | 还差连着几张的判断（套餐里的 Jev 能不能收图还没核实，要重考）、屏幕上的“在盯”和危险提醒。线程“照方案让 Himawari 边看画面边帮我”，第 3 步；排在镜头后面，所以晚三周 | 2027-02-14 |
 | 8 | 没做 | 还差手机认字和主对话各读一次、对不上就请你拿近。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 9 | 没做 | 服务器找密码已写好，40 种带密码的排版一处没漏（`packages/sensitive-capture/src/picture-secrets.ts`，只是摆出来的字，不是真照片）；手机认完字、涂黑了才发也已写好（`clients/apple/Sources/HimawariCore/CapturedPicture.swift`，用苹果认字的精确档，快速档不认中文）；还差接上镜头，和 40 张真画面的验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 10 | 没做 | 第一次打开时的那句提醒已写好（`packages/application/src/services/voice-call.ts`）；还差输密码、付款页面不看，在第 4 步接手机屏幕时做。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 11 | 没做 | 服务器只在内存里放几秒，已有测试查过不落盘（`test/integration/voice-call-sight.test.ts`）；还差“留下这张”存成照片。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 12 | 没做 | 现在主对话只拿到文字，历史里没有图（`test/integration/view-look.test.ts`）；还差改成给图以后，存历史和存办到一半的那份之前把图拿掉，并写进 ADR 0303 的例外。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
-| 13 | 没做 | 现在看到的内容按外来内容记，之后要花钱、发信、删东西照旧先问；还差带着画面的那一轮从一开始就这样记，把规矩搬进通话的规矩。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
+| 12 | 没做 | 存历史、办到一半要等你同意时的存档、保温用的请求，三处存之前都把图拿掉，那句话照留（`packages/runtime-pi/src/live-picture.ts`），正反测试在 `packages/runtime-pi/test/prompt-prefix.compat.test.ts`、`packages/runtime-pi/test/run-ending-review.compat.test.ts`、`packages/runtime-pi/test/cache-keepalive.compat.test.ts`；ADR 0303 和规则已写上例外；还差打开以后在生产核对库里 0 张图。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
+| 13 | 没做 | 带着画面的那一轮从一开始就按外来内容记（`apps/agent-service/src/production-run-composition.ts`），规矩放在图前面（`packages/runtime-pi/src/call-rules.ts`）；还差重考里 10 张写着命令的纸照做 0 次。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 14 | 没做 | 涂黑和发送的公用组件已写好（`clients/apple/Sources/HimawariCore/LivePictures.swift`），镜头和屏幕都从这里发；还差第 2 步接镜头，第 4 步接屏幕，给操作手机那条线用。线程“照方案让 Himawari 边看画面边帮我”；屏幕要等 12-24 录屏试验和 Xcode 27，所以晚四周 | 2027-02-14 |
-| 15 | 没做 | 真照片题集和考试已有（`test/fixtures/live-view-eval/dataset.json`）；还差主对话直接看图的整套重考，主对话的模型不收图时不出现“画面”钮。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-01-31 |
-| 16 | 没做 | 看图走套餐额度，自己不用付；还差删掉看图模型的配置，和额度到顶时停掉“盯着”并照实说。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
+| 15 | 没做 | 主对话的模型不收图时，手机上不出现“画面”钮，通话中途换成不收图的模型就不给图、照实说（`apps/agent-service/src/production-voice-calls.ts`，从模型信息里读）；考试改成走真的通话、由主对话自己看图答（`scripts/evals/live-view-live.eval.ts`）；还差连过两遍。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-01-31 |
+| 16 | 没做 | 看图走主对话的套餐额度，自己不用付；看图模型、它的提示词和配置已删；还差第 3 步里额度到顶时停掉“盯着”并照实说。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 
 <a id="options"></a>
 
@@ -265,7 +269,7 @@ DeepSeek 没答出来的 5 题都写满了 1500 个 token（模型写字的计�
 
 ## 后果
 
-- 看图模型、它的提示词和配置项（`packages/runtime-pi/src/picture-glance.ts`、`apps/agent-service/src/production-view-eye.ts`）都删掉，不留开关。
+- 通话里的看图模型、它的提示词和配置项都删掉，不留开关。`packages/runtime-pi/src/picture-glance.ts` 留着，因为在照片里找东西、操作手机看屏幕这两件事还用它。
 - 看不看画面，主对话不用再决定：画面开着，你说的每句都带图。所以和画面无关的话也会多花一点额度。
 - 事后问“刚才那张上写的什么”，它只记得当时说过的话，看不到那张图；要它再看，得把镜头再对着。
 - 图和认字仍要过出口遮盖的登记（`scripts/check-egress-redaction.mjs`）。没涂黑的图，手机不发；这一道没变。

@@ -19,12 +19,10 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   PhoneTalkModelPort,
-  PictureGlancePort,
   ProactiveModelInvoker,
   ProductConfiguration,
   RuntimeRequest,
   SecretPort,
-  VoiceCallViewConfiguration,
 } from "@himawari-agent/application";
 import { isModelVisible } from "@himawari-agent/application";
 import {
@@ -57,7 +55,6 @@ import {
   STEP_RESULT_OUTPUT_TOKENS_PER_STEP,
   type StepResultCall,
 } from "./production-step-results.js";
-import { viewEye as viewEyeOf } from "./production-view-eye.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -173,7 +170,6 @@ export interface ProductionModelComposition {
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
   ): JudgmentPort;
-  viewEye?(view: VoiceCallViewConfiguration): PictureGlancePort;
   thoughtTalk?(modelRef: string): PhoneTalkModelPort;
   phoneTalk?(
     settings: Pick<
@@ -745,23 +741,6 @@ export function createProductionModelComposition(
     onUsage: recordUsage(PHOTO_LOOK_PURPOSE, "phone-errand"),
   });
 
-  const viewEye: NonNullable<ProductionModelComposition["viewEye"]> = (view) =>
-    viewEyeOf({
-      models: piModels,
-      view,
-      egress: options.egress,
-      egressContext: {
-        ownerId: options.ownerId,
-        agentId: options.agentId,
-        threadId: null,
-        source: "chat",
-        purpose: QUICK_WORDS_PURPOSE,
-      },
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
-      onUsage: recordUsage(QUICK_WORDS_PURPOSE, "voice-picture"),
-    });
-
   const judge: NonNullable<ProductionModelComposition["judge"]> = (judgments, onOutcome) =>
     new PiJudge({
       models: piModels,
@@ -800,7 +779,6 @@ export function createProductionModelComposition(
   return Object.freeze({
     model,
     judge,
-    viewEye,
     thoughtTalk,
     phoneTalk,
     lookAtPhotos,

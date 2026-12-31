@@ -606,12 +606,8 @@ export interface PhoneConfiguration {
 }
 
 export interface VoiceCallViewConfiguration {
-  readonly eyeModelRef: string;
-  readonly timeoutMs: number;
-  readonly maxOutputTokens: number;
   readonly keepSeconds: number;
   readonly keepPictures: number;
-  readonly glancePictures: number;
 }
 
 export interface VoiceCallConfiguration {

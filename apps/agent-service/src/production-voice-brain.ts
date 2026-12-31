@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  type CallPicture,
   type CallView,
   type ClockPort,
   type ExecutionLiveFeed,
@@ -10,8 +11,9 @@ import {
   type VoiceBrainPort,
   type VoiceSentence,
 } from "@himawari-agent/application";
+import type { RuntimeProjectionImage } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
-import type { LiveCalls } from "./live-calls.js";
+import { type LiveCalls, pictureForModel } from "./live-calls.js";
 import type { CallSentenceIds, ProductionVoiceThread } from "./production-voice-thread.js";
 
 const MESSAGE_PAGE = 100;
@@ -28,6 +30,7 @@ export interface CallSentenceAhead {
   readonly messageId: string;
   readonly text: string;
   readonly occurredAt: string;
+  readonly livePicture?: RuntimeProjectionImage | undefined;
 }
 
 export interface AskAheadPort {
@@ -68,7 +71,9 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   readonly #waitingFor = new Map<string, CallSentenceAhead["runId"]>();
   readonly #started = new Set<string>();
   readonly #over = new Set<string>();
-  #ahead: (VoiceSentence & { readonly occurredAt: string }) | null = null;
+  #ahead:
+    | (VoiceSentence & { readonly occurredAt: string; readonly picture: CallPicture | undefined })
+    | null = null;
   #admitting: Promise<unknown> = Promise.resolve();
   #heardSoFar: Promise<void> = Promise.resolve();
 
@@ -79,9 +84,17 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   askAhead(sentence: VoiceSentence): void {
     const { thread, threadId, ahead, clock } = this.#options;
     const occurredAt = clock.now();
-    this.#ahead = { ...sentence, occurredAt };
+    const picture = this.#shown();
+    this.#ahead = { ...sentence, occurredAt, picture };
     const { runId, messageId } = thread.idsOf(sentence.turnId);
-    ahead?.begin({ threadId, runId, messageId, text: sentence.text, occurredAt });
+    ahead?.begin({
+      threadId,
+      runId,
+      messageId,
+      text: sentence.text,
+      occurredAt,
+      livePicture: picture && pictureForModel(picture),
+    });
   }
 
   dropAhead(): void {
@@ -93,11 +106,15 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   ask({ turnId, text }: VoiceSentence): ReturnType<VoiceBrainPort["ask"]> {
     const { thread, clock, wake, readAloud } = this.#options;
     const ahead = this.#ahead;
-    const same = ahead?.turnId === turnId && ahead.text === text;
+    const shown = this.#shown();
+    const same =
+      ahead?.turnId === turnId && ahead.text === text && !(ahead.picture && shown === undefined);
     if (ahead && !same) this.dropAhead();
     this.#ahead = null;
     const occurredAt = same && ahead ? ahead.occurredAt : clock.now();
-    const { runId } = thread.idsOf(turnId);
+    const { runId, messageId } = thread.idsOf(turnId);
+    const picture = same && ahead ? ahead.picture : shown;
+    if (picture) this.#options.view?.goesWith(messageId, picture);
     this.#waitingFor.set(runId, runId);
     readAloud?.(runId);
     const kept = this.#admitting
@@ -108,6 +125,10 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       () => this.#waitingFor.delete(runId),
     );
     return { runId, kept };
+  }
+
+  #shown(): CallPicture | undefined {
+    return this.#options.view?.latest(1)[0];
   }
 
   listen(listener: (news: VoiceBrainNews) => void): () => void {

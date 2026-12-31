@@ -4,6 +4,7 @@ import type {
   Context,
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import type { RuntimeProjectionImage } from "@himawari-agent/application/runtime-port";
 import { replayableOptions } from "./cache-keepalive.js";
 
 export interface SentenceAhead {
@@ -12,6 +13,7 @@ export interface SentenceAhead {
   readonly messageId: string;
   readonly words: string;
   readonly occurredAt: string;
+  readonly livePicture?: RuntimeProjectionImage | undefined;
 }
 
 export interface RoundRequest {
