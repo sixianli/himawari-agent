@@ -21,6 +21,8 @@ const questions = "test/fixtures/call-first-word-eval/dataset.json";
 const dataset = JSON.parse(readFileSync(path.join(repository, questions), "utf8"));
 const GATEWAY_KEY = "gateway-key-for-this-test";
 const PLAN_KEY = "plan-key-for-this-test";
+const SHORT_REST_MS = 300;
+const RESTED_TURNS = 6;
 const directories = [];
 const servers = [];
 
@@ -48,6 +50,7 @@ async function modelService(answer) {
     request.on("data", (part) => parts.push(part));
     request.on("end", () => {
       asked.push({
+        at: performance.now(),
         key: request.headers.authorization,
         headers: request.headers,
         body: JSON.parse(Buffer.concat(parts).toString("utf8")),
@@ -111,6 +114,7 @@ function machine(gateway, plan) {
     HIMAWARI_OPS_DATABASE: database,
     HIMAWARI_OPS_STATE_ROOT: path.join(directory, "data"),
     HIMAWARI_OPS_PLAN_ADDRESS: plan,
+    HIMAWARI_OPS_REST_MS: String(SHORT_REST_MS),
   };
 }
 
@@ -139,6 +143,8 @@ const lines = (stdout, name) =>
     .split("\n")
     .filter((line) => line.startsWith(`OPS_MODEL ${name} `))
     .map((line) => JSON.parse(line.slice(`OPS_MODEL ${name} `.length)));
+
+const gapsBetween = (asked) => asked.slice(1).map(({ at }, index) => at - asked[index].at);
 
 function answers(response) {
   const event = (data) => `data: ${JSON.stringify(data)}\n\n`;
@@ -170,7 +176,7 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
       [gateway, GATEWAY_KEY, "plan/chosen", "x-magpie-session"],
       [plan, PLAN_KEY, "chosen", "x-opencode-session"],
     ]) {
-      expect(service.asked).toHaveLength(each);
+      expect(service.asked).toHaveLength(service === gateway ? each + RESTED_TURNS : each);
       for (const one of service.asked) {
         expect(one.url).toBe("/v1/chat/completions");
         expect(one.key).toBe(`Bearer ${key}`);
@@ -184,6 +190,22 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
         { role: "user", content: dataset.lines[1].says },
       ]);
     }
+    const restedTurns = gapsBetween(gateway.asked.slice(-RESTED_TURNS - 1));
+    expect(lines(stdout, "first_word_rested").map(({ restedMs }) => restedMs)).toEqual(
+      restedTurns.map((_, turn) => (turn % 2 === 0 ? 0 : SHORT_REST_MS)),
+    );
+    for (const [turn, waited] of restedTurns.entries())
+      if (turn % 2 === 1) expect(waited).toBeGreaterThanOrEqual(SHORT_REST_MS);
+    expect(lines(stdout, "first_word_rested_middle")).toEqual(
+      [0, SHORT_REST_MS].map((restedMs) => ({
+        restedMs,
+        headersMs: expect.any(Number),
+        firstTextMs: expect.any(Number),
+      })),
+    );
+    expect(lines(stdout, "first_word_connect")).toEqual([
+      { connectMs: Array.from({ length: 5 }, () => expect.any(Number)) },
+    ]);
     expect(lines(stdout, "first_word")).toHaveLength(each * 2);
     for (const one of lines(stdout, "first_word"))
       expect(one).toMatchObject({
