@@ -2424,7 +2424,8 @@
     "52836801846",
     "52847786535",
     "52847783138",
-    "52860831917"
+    "52860831917",
+    "52881846897"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -4996,10 +4997,191 @@
           "ui:HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52881846897",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
+            "state": "passed",
+            "seconds": 47.666
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testAPressWhoseFingerDriftsAFewPointsOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne",
+            "state": "passed",
+            "seconds": 56.927
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation",
+            "state": "passed",
+            "seconds": 43.579
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt",
+            "state": "passed",
+            "seconds": 35.343
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+            "state": "passed",
+            "seconds": 59.028
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testSwipingAnEpisodeAsksFirstAndCancelKeepsIt",
+            "state": "passed",
+            "seconds": 31.153
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked",
+            "state": "passed",
+            "seconds": 27.588
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
+            "state": "passed",
+            "seconds": 22.516
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead",
+            "state": "passed",
+            "seconds": 26.655
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
+            "state": "passed",
+            "seconds": 41.253
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testMessagesScrolledUnderTheTopStillShowBesideHimawari",
+            "state": "failed",
+            "seconds": 49.111
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords",
+            "state": "passed",
+            "seconds": 25.024
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre",
+            "state": "passed",
+            "seconds": 19.123
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testARoundThatChangedSeveralFilesListsThemAndOnlyTheUndoneOneSaysSo",
+            "state": "passed",
+            "seconds": 20.983
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testTheWordsStayWhereTheyAreWhenSelectingStarts",
+            "state": "passed",
+            "seconds": 34.436
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway",
+            "state": "passed",
+            "seconds": 20.219
+          },
+          {
+            "unit": "ui:HimawariUITests/PhoneCallTests/testTakingOverHidesTheWriterAndHandsBack",
+            "state": "passed",
+            "seconds": 18.872
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAnEmptyTrashSaysSoAndOffersNothingToPutBack",
+            "state": "passed",
+            "seconds": 17.584
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList",
+            "state": "passed",
+            "seconds": 25.237
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheAboutPageSaysWhatIsWrongWithTheServiceAndStaysQuietWhenNothingIs",
+            "state": "passed",
+            "seconds": 27.846
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash",
+            "state": "passed",
+            "seconds": 8.043
+          },
+          {
+            "unit": "ui:HimawariUITests/WordsReceiptTests/testWordsNotHeardYetSayWhyAndNeverSayTheyWereHeard",
+            "state": "passed",
+            "seconds": 17.852
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testACallStartsMutesLetsYouTypeAndEndsWithoutLeavingTheChat",
+            "state": "passed",
+            "seconds": 22.637
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
+            "state": "passed",
+            "seconds": 15.668
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testARunSwitchesToWhatWasSentWithoutOpeningAnotherPage",
+            "state": "passed",
+            "seconds": 15.415
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
+            "state": "passed",
+            "seconds": 16.497
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing",
+            "state": "passed",
+            "seconds": 20.71
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testTheQuoteAndTheAttachmentsSitInsideTheInputBar",
+            "state": "passed",
+            "seconds": 16.576
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+            "state": "passed",
+            "seconds": 15.034
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo",
+            "state": "passed",
+            "seconds": 12.873
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens",
+            "state": "passed",
+            "seconds": 16.605
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTheWordsOnAPlaceTileSitWhereTheyAreDrawnNotOverItsWholeMap",
+            "state": "passed",
+            "seconds": 14.458
+          },
+          {
+            "unit": "ui:HimawariUITests/ShareToHimawariTests/testTheShareSwitchTurnsOffAndBackOn",
+            "state": "passed",
+            "seconds": 11.102
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testAStepWhoseResultIsPlainWordsOffersNoRawData",
+            "state": "passed",
+            "seconds": 10.586
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAnAnsweredChoiceShowsWhatWasPickedAndNoLongerShowsTheOptions",
+            "state": "passed",
+            "seconds": 7.731
+          },
+          {
+            "unit": "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend",
+            "state": "passed",
+            "seconds": 8.591
+          }
+        ]
       },
       {
         "id": "part-13",
