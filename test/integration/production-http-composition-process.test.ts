@@ -1,10 +1,11 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request as requestHttp, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { PI_CONTAINER_RUNNER_INPUT_VARIABLE } from "@himawari-agent/execution-contracts";
 import {
@@ -3367,3 +3368,88 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
     await service.stop();
   }
 }, 180_000);
+
+it("[ADR-0441] 从备份取回的 Himawari 自己启动起来，像手机那样登录进去，读到最近的聊天、记忆和一个附件", async () => {
+  const service = await openInstalledMain();
+  const file = Buffer.from("备份演练要读到的附件".repeat(50));
+  let sequence = 0;
+  try {
+    const device = await pairInstalledDevice(service);
+    chatReply = () => answerPlainly();
+    const main = await service.query("thread.main", {});
+    const { threadId } = (main.body as { payload: { thread: { threadId: string } } }).payload
+      .thread;
+    const begun = await device("files/begin", {
+      requestId: "RRRRRRRRRRRRRRRRRRRRRR",
+      threadId,
+      name: "drill.txt",
+      bytes: file.length,
+      sha256: createHash("sha256").update(file).digest("hex"),
+    });
+    expect(begun.status, begun.raw).toBeLessThan(300);
+    const { uploadId } = begun.body as { uploadId: string };
+    await device("files/chunk", { uploadId, offset: 0, data: file.toString("base64") });
+    const uploaded = await device("files/complete", { uploadId });
+    expect(uploaded.status, uploaded.raw).toBeLessThan(300);
+    const { ref, original } = uploaded.body as { ref: string; original: string };
+    const posted = await device("messages", {
+      messageId: "device-message-restore-drill-0001",
+      threadId,
+      expectedRevision: await threadRevision(service, threadId),
+      text: `备份里最近的一句话\n\n<file name="drill.txt" ref="${ref}" bytes="${file.length}" kind="file" original="${original}"/>`,
+    });
+    expect(posted.status, posted.raw).toBe(200);
+    await waitForThreadRun(service, threadId);
+    const detail = await service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
+    sequence = Math.max(
+      ...(detail.body as { payload: { messages: { sequence: number }[] } }).payload.messages.map(
+        (message) => message.sequence,
+      ),
+    );
+    const contentRef = await service.upload("restore-drill-memory", "Andy 每周三晚上打羽毛球");
+    const remembered = await device(
+      "gateway",
+      {
+        gateway: "v2",
+        type: "memory.create",
+        messageId: "restore-drill-memory",
+        idempotencyKey: "restore-drill-memory",
+        dataClassification: "private",
+        risk: "low",
+        payload: { contentRef, category: "other", subCategory: null, pinned: false },
+      },
+      true,
+    );
+    expect(remembered.status, remembered.raw).toBe(200);
+  } finally {
+    chatReply = undefined;
+    await service.stop();
+  }
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  const configuration = JSON.parse(await readFile(configurationPath, "utf8"));
+  configuration.http.listenPort = port;
+  await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
+  await cp(secretDirectory, path.join(stateRoot, "secrets"), { recursive: true });
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      path.join(repositoryRoot, "scripts/operations/backup/start-and-read.mjs"),
+      runtimePrefix,
+      configurationPath,
+    ],
+    { env: { ...process.env, NODE_PATH: "", NODE_OPTIONS: "" }, timeout: 120_000 },
+  );
+  expect(JSON.parse(stdout.replace("READ_BACK ", ""))).toMatchObject({
+    newestMessageSequence: sequence,
+    newestMessageCharacters: expect.any(Number),
+    memories: 1,
+    memoryCharacters: "Andy 每周三晚上打羽毛球".length,
+    attachments: 1,
+    attachmentBytes: file.length,
+    attachmentSha256: createHash("sha256").update(file).digest("hex"),
+  });
+  expect(stdout).not.toContain("羽毛球");
+}, 240_000);

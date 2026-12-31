@@ -8,6 +8,7 @@ usage: rehearse.sh host <old commit> <checkout> [<release package of the old com
        rehearse.sh backup-storm
        rehearse.sh deploy <commit> <checkout> [<release package of the commit>]
        rehearse.sh rollback
+       rehearse.sh restore <checkout>
        rehearse.sh erase-account <checkout>
        rehearse.sh status
 Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
@@ -15,7 +16,8 @@ off-site backup included, with local directories standing in for the object stor
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
 for production, and with a package the machine is given that package and a commit of its own that holds the same content,
 because main gets a merge commit of its own too; without one the commit is from before packages and builds on the machine;
-rollback restores the release that ran before the last deploy; erase-account proves that a backup holds a folder nobody
+rollback restores the release that ran before the last deploy; restore says something, sends a file, and proves that the
+weekly drill starts Himawari from Cloudflare alone, cut off from this machine and the network, and reads both back (ADR 0441); erase-account proves that a backup holds a folder nobody
 registered and a computer whose disk is not mounted, and leaves out what is registered (ADR 0441), then pretends the owner deleted the
 account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
 timer-started backup ran while they were changing the database.
@@ -493,6 +495,35 @@ case "$mode" in
     [[ "$code" -ne 0 ]] || follow_catches_up rollback || code=87
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
+    ;;
+  restore)
+    [[ "$#" -eq 1 ]] || usage
+    checkout="$(cd "$1" && pwd)"
+    state_root="$(config_value stateRoot)"
+    step restore-prepare
+    bash "$checkout/scripts/operations/backup/install-backup.sh" refresh || refuse BACKUP_REFRESH_FAILED "$checkout"
+    speaker="$base/speaker"
+    rm -rf "$speaker"
+    cp -R /usr/local/lib/himawari-restore "$speaker"
+    install -D -m 0644 "$here/leave-something-to-read.mjs" "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs"
+    chmod -R a+rX "$speaker"
+    said="$(runuser -u himawari-prod -- env -i HOME="$state_root" PATH="/opt/himawari/node/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+      node "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs" "$(running_release)" /etc/himawari/config.json)" || refuse NOTHING_SAID "$checkout"
+    leave_an_unmounted_computer /var/lib/himawari-computers/computers/rehearsal-restore rehearsal-restore
+    flock /var/lib/himawari-backup/backup.lock rm -rf "$cloudflare_store/himawari-backup-locked"
+    /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason hourly --wait-seconds 600 || refuse BACKUP_FAILED "the backup before restoring"
+    follow_catches_up before-restore || refuse FOLLOW_BEHIND "the copy that follows the database"
+    step restore
+    began="$(date +%s)"
+    systemctl start himawari-restore-drill.service
+    code=$?
+    journalctl --sync
+    journalctl --no-pager -o cat -u himawari-restore-drill.service --since "@$began"
+    journalctl --no-pager -o cat -u himawari-restore-drill.service --since "@$began" | python3 -I "$here/restored.py" "$said" || code=88
+    [[ "$(ready_status)" == 200 ]] || code=89
+    rm -rf /var/lib/himawari-computers/computers/rehearsal-restore
+    echo "REHEARSAL_RESTORE_RESULT exit=$code"
+    [[ "$code" -eq 0 ]]
     ;;
   erase-account)
     [[ "$#" -eq 1 ]] || usage
