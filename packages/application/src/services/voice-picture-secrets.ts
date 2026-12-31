@@ -1,1 +1,5 @@
-export { type PictureArea, secretsInPicture } from "@himawari-agent/sensitive-capture";
+export {
+  type PictureArea,
+  secretsInPicture,
+  wordsLeftToRead,
+} from "@himawari-agent/sensitive-capture";

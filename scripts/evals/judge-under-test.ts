@@ -17,7 +17,8 @@ import {
 import { notingAsks } from "./exam-asks.mjs";
 
 const PRODUCTION = "scripts/delivery-mode/instances/andy-production.json";
-const PLAN = process.env["EVAL_JUDGE_BASE_URL"] ?? "https://opencode.ai/inference/go/systemone/v1";
+const PLAN = "https://opencode.ai/inference/go/systemone/v1";
+const TRIED_AT = process.env["EVAL_JUDGE_BASE_URL"] ?? PLAN;
 const STAND_IN = "http://127.0.0.1/v1";
 const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const CONTEXT_WINDOW = 200_000;
@@ -36,13 +37,15 @@ export interface JudgmentUnderTest {
   readonly described: () => Record<string, unknown>;
 }
 
-function settingsUnderTest(kind: JudgmentKind): JudgmentSettings {
+function settingsUnderTest(kind: JudgmentKind, asInProduction: boolean): JudgmentSettings {
   const { configTargets } = JSON.parse(readFileSync(PRODUCTION, "utf8")) as {
     readonly configTargets: { readonly judgments: JudgmentsConfiguration };
   };
   const production = configTargets.judgments[kind];
-  const tried = JSON.parse(process.env["EVAL_JUDGMENT"] || "{}") as Partial<JudgmentSettings>;
-  const model = process.env["EVAL_JUDGE_MODEL"];
+  const tried = asInProduction
+    ? {}
+    : (JSON.parse(process.env["EVAL_JUDGMENT"] || "{}") as Partial<JudgmentSettings>);
+  const model = asInProduction ? undefined : process.env["EVAL_JUDGE_MODEL"];
   const { modelRef, minConfidence, timeoutMs } = {
     ...production,
     ...tried,
@@ -54,6 +57,7 @@ function settingsUnderTest(kind: JudgmentKind): JudgmentSettings {
 }
 
 interface Spending {
+  readonly plan: string;
   readonly budget: EvalBudget;
   readonly price: EvalPrice;
   readonly waits: number[];
@@ -74,7 +78,7 @@ function planFetch(spending: Spending): typeof fetch {
     await sleep(started - now);
     const response = await budgetedFetch(
       budget,
-      String(input).replace(STAND_IN, PLAN),
+      String(input).replace(STAND_IN, spending.plan),
       { ...init, body: JSON.stringify(body) },
       { price, maxOutputTokens: MOST_ANSWER_TOKENS },
     ).catch((error: Error) => {
@@ -93,18 +97,29 @@ function planFetch(spending: Spending): typeof fetch {
 export function judgeUnderTest(
   kinds: readonly JudgmentKind[],
   budgetAt: (price: EvalPrice) => EvalBudget,
+  inProduction?: { readonly price: EvalPrice },
 ): JudgmentUnderTest {
   const judgments = Object.fromEntries(
-    kinds.map((kind) => [kind, settingsUnderTest(kind)]),
+    kinds.map((kind) => [kind, settingsUnderTest(kind, inProduction !== undefined)]),
   ) as JudgmentsConfiguration;
   const refs = new Set(Object.values(judgments).map(({ modelRef }) => modelRef));
   const [modelRef] = refs;
   if (refs.size !== 1 || modelRef === undefined) throw new Error("EVAL_ONE_MODEL_AT_A_TIME");
   const model = modelRef.slice(modelRef.lastIndexOf("/") + 1);
-  const price = JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as EvalPrice | null;
+  const price =
+    inProduction?.price ??
+    (JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as EvalPrice | null);
   if (price === null) throw new Error("EVAL_JUDGE_MODEL_COST_REQUIRED");
   const budget = budgetAt(price);
-  const spending: Spending = { budget, price, waits: [], unanswered: [], refused: [], nextAt: 0 };
+  const spending: Spending = {
+    plan: inProduction ? PLAN : TRIED_AT,
+    budget,
+    price,
+    waits: [],
+    unanswered: [],
+    refused: [],
+    nextAt: 0,
+  };
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       {
