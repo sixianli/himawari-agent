@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53043011771",
-    "53049031636"
+    "53049031636",
+    "53052244831"
   ],
   "current": {
     "base": null,
@@ -128,8 +129,37 @@
           "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271",
           "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53052244831",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testManySegmentTapsProbe271",
+            "state": "failed",
+            "seconds": 217.034
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271",
+            "state": "failed",
+            "seconds": 22.074
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271",
+            "state": "failed",
+            "seconds": 47.903
+          }
+        ]
+      },
+      {
+        "id": "rerun-2",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/PerceptionDeletionTests/testManySegmentTapsProbe271",
+          "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271",
+          "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
