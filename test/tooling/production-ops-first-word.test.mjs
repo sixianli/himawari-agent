@@ -49,6 +49,7 @@ async function modelService(answer) {
     request.on("end", () => {
       asked.push({
         key: request.headers.authorization,
+        headers: request.headers,
         body: JSON.parse(Buffer.concat(parts).toString("utf8")),
         url: request.url,
       });
@@ -165,9 +166,9 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
     expect(stderr).toBe("");
     expect(status, stdout).toBe(0);
     const each = dataset.lines.length * dataset.historyCharacters.length;
-    for (const [service, key, model] of [
-      [gateway, GATEWAY_KEY, "plan/chosen"],
-      [plan, PLAN_KEY, "chosen"],
+    for (const [service, key, model, session] of [
+      [gateway, GATEWAY_KEY, "plan/chosen", "x-magpie-session"],
+      [plan, PLAN_KEY, "chosen", "x-opencode-session"],
     ]) {
       expect(service.asked).toHaveLength(each);
       for (const one of service.asked) {
@@ -175,6 +176,9 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
         expect(one.key).toBe(`Bearer ${key}`);
         expect(one.body).toMatchObject({ model, stream: true });
       }
+      const talks = service.asked.map(({ headers }) => headers[session]);
+      expect(talks).not.toContain(undefined);
+      expect(new Set(talks).size).toBe(dataset.historyCharacters.length);
       expect(service.asked[1].body.messages.slice(-2)).toEqual([
         { role: "assistant", content: "星期六。" },
         { role: "user", content: dataset.lines[1].says },
@@ -184,6 +188,7 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
     for (const one of lines(stdout, "first_word"))
       expect(one).toMatchObject({
         status: 200,
+        sentMs: expect.any(Number),
         headersMs: expect.any(Number),
         firstTextMs: expect.any(Number),
         doneMs: expect.any(Number),

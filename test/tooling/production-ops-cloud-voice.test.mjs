@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const probe = "scripts/operations/cloud-voice-probe.mjs";
 const KEY = "magpie-key-for-this-test";
+const VENDOR_KEY = "vendor-key-for-this-test";
 const directories = [];
 const servers = [];
 
@@ -93,12 +94,35 @@ function machine(baseUrl, { withSpeech }) {
   const runuser = path.join(directory, "runuser");
   writeFileSync(runuser, '#!/bin/bash\nshift 3\nexec "$@"\n');
   chmodSync(runuser, 0o755);
+  const systemctl = path.join(directory, "systemctl");
+  writeFileSync(
+    systemctl,
+    `#!/bin/bash\ncase "$*" in\n*ExecStart*) echo "ExecStart={ path=/bin/true ; }" ;;\n*"-p User"*) echo "User=root" ;;\n*Environment*) echo "Environment=XDG_CONFIG_HOME=${directory}" ;;\nesac\n`,
+  );
+  chmodSync(systemctl, 0o755);
+  mkdirSync(path.join(directory, "magpie"));
+  writeFileSync(
+    path.join(directory, "magpie/providers.json"),
+    JSON.stringify({
+      providers: [
+        {
+          id: "voices",
+          preset: "voices",
+          chat: "https://voices.example/v1",
+          key: VENDOR_KEY,
+          off: true,
+        },
+        { id: "plan", chat: "https://plan.example/v1", keys: [VENDOR_KEY, VENDOR_KEY] },
+      ],
+    }),
+  );
   const publicKey = path.join(directory, "public.pem");
   writeFileSync(publicKey, "public\n");
   return {
     ...process.env,
     HIMAWARI_OPS_PUBLIC_KEY: publicKey,
     HIMAWARI_OPS_RUNUSER: runuser,
+    HIMAWARI_OPS_SYSTEMCTL: systemctl,
     HIMAWARI_OPS_NODE: process.execPath,
     HIMAWARI_OPS_MIRROR: mirror,
     HIMAWARI_OPS_CONFIG: config,
@@ -177,7 +201,7 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
     expect(stdout).not.toContain(KEY);
   });
 
-  it("反向：服务方不认钥匙，说出它怎么答的，只问一次，这次算没成", async () => {
+  it("反向：服务方不认钥匙，说出它怎么答的，只问一次，列出中转里有哪几家，这次算没成", async () => {
     const { asked, baseUrl } = await voiceService((response) =>
       response.writeHead(401).end('{"code":"InvalidApiKey"}'),
     );
@@ -187,6 +211,11 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
     expect(lines(stdout, "cloud_sentence")).toEqual([
       expect.objectContaining({ status: 401, error: expect.stringContaining("InvalidApiKey") }),
     ]);
+    expect(lines(stdout, "gateway_provider")).toEqual([
+      { id: "voices", preset: "voices", host: "voices.example", keys: 1, flags: ["off"] },
+      { id: "plan", preset: null, host: "plan.example", keys: 2, flags: [] },
+    ]);
+    expect(stdout + stderr).not.toContain(VENDOR_KEY);
     expect(stderr).toContain("OPS_REFUSED CLOUD_VOICE_SILENT");
   });
 

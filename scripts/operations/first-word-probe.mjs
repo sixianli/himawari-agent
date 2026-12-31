@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { subscribe } from "node:diagnostics_channel";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
@@ -7,6 +8,9 @@ const EFFORT = "medium";
 const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
 const SYSTEM = "你在和用户通电话。用一两句口语回答。";
+
+let bodySent = () => {};
+subscribe("undici:request:bodySent", () => bodySent());
 
 const say = (name, fields) => console.log(`OPS_MODEL ${name} ${JSON.stringify(fields)}`);
 const plain = (text) => text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300);
@@ -64,12 +68,16 @@ async function asked(way, messages, session) {
   });
   const started = performance.now();
   const passed = () => Math.round(performance.now() - started);
+  let sentMs = null;
+  bodySent = () => {
+    sentMs ??= passed();
+  };
   const response = await fetch(`${way.address.replace(/\/+$/u, "")}/chat/completions`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${way.key}`,
       "content-type": "application/json",
-      ...(way.sessionHeader ? { [way.sessionHeader]: session } : {}),
+      [way.sessionHeader]: session,
     },
     body,
     signal: AbortSignal.timeout(ANSWER_MS),
@@ -103,6 +111,7 @@ async function asked(way, messages, session) {
     words,
     status: response.status,
     kilobytes: Math.round(Buffer.byteLength(body) / 1_024),
+    sentMs,
     headersMs,
     firstBytesMs,
     firstTextMs,
@@ -126,36 +135,46 @@ const ways = [
     address: planAddress,
     key: planKey,
     model: model.slice(model.indexOf("/") + 1),
+    sessionHeader: "x-opencode-session",
   },
 ].filter(({ key }) => key);
 
 say("first_word_probe", { model, ways: ways.map(({ name }) => name) });
 let failed = false;
-for (const characters of dataset.historyCharacters)
-  for (const way of ways) {
-    const messages = earlierTalk(characters);
-    const session = randomUUID();
-    const heard = [];
-    for (const { id, says } of dataset.lines) {
-      messages.push({ role: "user", content: says });
-      const { words, ...answer } = await asked(way, messages, session).catch((error) => ({
-        error: plain(String(error)),
-      }));
-      say("first_word", { way: way.name, characters, line: id, ...answer });
+for (const characters of dataset.historyCharacters) {
+  const talks = ways.map((way) => ({
+    way,
+    messages: earlierTalk(characters),
+    session: randomUUID(),
+    heard: [],
+    silent: false,
+  }));
+  for (const { id, says } of dataset.lines)
+    for (const talk of talks.filter(({ silent }) => !silent)) {
+      talk.messages.push({ role: "user", content: says });
+      const { words, ...answer } = await asked(talk.way, talk.messages, talk.session).catch(
+        (error) => ({ error: plain(String(error)) }),
+      );
+      say("first_word", { way: talk.way.name, characters, line: id, ...answer });
       if (answer.error) {
         failed = true;
-        break;
+        talk.silent = true;
+        continue;
       }
-      heard.push(answer);
-      messages.push({ role: "assistant", content: words || "嗯。" });
+      talk.heard.push(answer);
+      talk.messages.push({ role: "assistant", content: words || "嗯。" });
     }
+  for (const { way, heard } of talks) {
     const warm = heard.slice(1);
     say("first_word_middle", {
       way: way.name,
       characters,
+      sentMs: middle(warm.flatMap(({ sentMs }) => sentMs ?? [])),
       headersMs: middle(warm.map(({ headersMs }) => headersMs)),
       firstTextMs: middle(warm.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
       doneMs: middle(warm.map(({ doneMs }) => doneMs)),
+      output: middle(warm.flatMap(({ output }) => output ?? [])),
     });
   }
+}
 process.exitCode = failed ? 70 : 0;
