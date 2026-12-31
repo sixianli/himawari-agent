@@ -42,6 +42,13 @@ describe("[ADR-0375] every table says what happens to it when a round is deleted
     expect(records.filter((table) => !described.has(table))).toEqual([]);
   });
 
+  it("keeps the spending of the shared cloud voice when a round is deleted, and the catalog says it holds no words", () => {
+    expect(CHAT_CONTENT_REGISTRY["speech_months"]?.handling).toBe("kept");
+    expect(schemaCatalog.find(({ table }) => table === "speech_months")).toMatchObject({
+      encryption: "none",
+    });
+  });
+
   it("keeps every table about phone calls when the round that asked for the call is deleted", () => {
     const phone = database
       .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND name LIKE 'phone%'")
