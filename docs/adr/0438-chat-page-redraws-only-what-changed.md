@@ -6,7 +6,7 @@ approved_version: "b7abbd363f19"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJKFqwB9sQhK11YSed5L75r"
 approved_at: "2026-12-31T01:19:36Z"
 approved_choice: "同意，照方案拆"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -73,10 +73,10 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 第二个 PR：把 `ChatView` 里读聊天数据的部分拆成各自的小块，外壳不再读。体验审核线程做 | 2027-01-14 |
-| 2 | 没做 | 第一个 PR：`ChatStore` 的对话内容按对话分开通知。体验审核线程做 | 2027-01-14 |
-| 3 | 没做 | 第一个 PR：`TranscriptCollection` 没有行变就不更新；屏幕外的变化滑近时再补。体验审核线程做 | 2027-01-14 |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「nothingAboutAnotherChatWakesTheOneBeingRead」；`clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「whatTheChatShowsStillWakesIt」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「theSameRowsHaveNoDifference」；`clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「onlyWhatIsBelowTheRowsNearTheScreenWaits」 | |
 | 4 | 没做 | 两个 PR 合并前各比一次手机和 Mac 的截图。体验审核线程做 | 2027-01-14 |
-| 5 | 没做 | 滑动测试加整页重算次数和列表更新次数的上限，随对应的 PR 打开。体验审核线程做 | 2027-01-14 |
+| 5 | 没做 | “别的对话有更新”那条上限已打开（`scripts/ci/iphone-suite.mjs` 的 `feed-other`）；多一步、进度、后台任务的随第二个 PR 打开。体验审核线程做 | 2027-01-14 |
 | 6 | 没做 | 第二个 PR 随包装满一天后，读真机记录里带整页重算记号的晚帧。体验审核线程做 | 2027-01-14 |
 
 <a id="expected"></a>
