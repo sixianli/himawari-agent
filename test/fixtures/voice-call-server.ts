@@ -78,6 +78,7 @@ export interface VoiceCallServerOptions {
   readonly live?: ExecutionLiveFeed;
   readonly ear?: VoiceEarPort;
   readonly ahead?: ProductionVoiceOptions["ahead"];
+  readonly judge?: ProductionVoiceOptions["judge"];
   readonly sees?: boolean;
   readonly modelTakesPictures?: boolean;
   readonly wake?: () => void;
@@ -128,6 +129,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         } as unknown as ProductConfiguration,
         calls: liveCalls,
         ahead: options.ahead,
+        judge: options.judge,
         store: options.endWritten
           ? writesTheEndAfter(parts.repository.voiceCalls(), options.endWritten)
           : parts.repository.voiceCalls(),
