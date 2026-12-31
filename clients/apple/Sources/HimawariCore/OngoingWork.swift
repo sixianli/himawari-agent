@@ -6,13 +6,15 @@ public struct OngoingRound: Sendable, Equatable, Identifiable {
     public let title: String?
     public let progress: RoundProgress
     public var id: String { run.runId }
+    let isWorkOfItsOwn: Bool
 
-    init?(run: ThreadRunSummary, threadId: String, title: String?) {
+    init?(run: ThreadRunSummary, threadId: String, title: String?, inBackground: Bool) {
         guard let progress = run.progress, !run.hasEnded, progress.line.isUnderWay else { return nil }
         self.run = run
         self.threadId = threadId
         self.title = title
         self.progress = progress
+        isWorkOfItsOwn = (inBackground || progress.forMessageId == nil) && progress.tookStep != false
     }
 }
 
@@ -49,17 +51,18 @@ public struct OngoingWork: Sendable, Equatable {
         case working(Int)
     }
 
-    public static let none = OngoingWork(work: nil, chat: [], threadId: "", latestQuestion: nil)
+    public static let none = OngoingWork(work: nil, chat: [], threadId: "")
 
+    public let rounds: [OngoingRound]
     public let jobs: [OngoingJob]
     public let strip: Strip?
 
-    public init(work: BackgroundWork?, chat: [ThreadRunSummary], threadId: String, latestQuestion: String?) {
+    public init(work: BackgroundWork?, chat: [ThreadRunSummary], threadId: String) {
         let known = Set((work?.rounds ?? []).map(\.runId))
         let listed = Dictionary(chat.filter { known.contains($0.runId) }.map { ($0.runId, $0) }, uniquingKeysWith: { first, _ in first })
-        let aside = (work?.rounds ?? []).map { OngoingRound(run: $0.run.following(listed[$0.runId]), threadId: $0.threadId, title: $0.title) }
-        let here = chat.filter { !known.contains($0.runId) }.map { OngoingRound(run: $0, threadId: threadId, title: nil) }
-        let rounds = (aside + here).compactMap { $0 }.sorted { $0.progress.receivedAt < $1.progress.receivedAt }
+        let aside = (work?.rounds ?? []).map { OngoingRound(run: $0.run.following(listed[$0.runId]), threadId: $0.threadId, title: $0.title, inBackground: true) }
+        let here = chat.filter { !known.contains($0.runId) }.map { OngoingRound(run: $0, threadId: threadId, title: nil, inBackground: $0.inBackground) }
+        rounds = (aside + here).compactMap { $0 }.sorted { $0.progress.receivedAt < $1.progress.receivedAt }
 
         var roundsOf: [String: [OngoingRound]] = [:]
         var mattersOf: [String: [BackgroundWork.Matter]] = [:]
@@ -75,17 +78,16 @@ public struct OngoingWork: Sendable, Equatable {
             if let question { questions[key] = question }
             mattersOf[key, default: []].append(matter)
         }
-        jobs = Set(roundsOf.keys).union(mattersOf.keys)
+        jobs = Set(roundsOf.filter { $0.value.contains(where: \.isWorkOfItsOwn) }.keys).union(mattersOf.keys)
             .map { OngoingJob(id: $0, question: questions[$0], rounds: roundsOf[$0] ?? [], matters: mattersOf[$0] ?? []) }
             .sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
-        strip = Self.strip(jobs, latestQuestion: latestQuestion)
+        strip = Self.strip(jobs)
     }
 
-    private static func strip(_ jobs: [OngoingJob], latestQuestion: String?) -> Strip? {
-        let behind = jobs.filter { $0.question == nil || $0.question != latestQuestion }.count
-        guard behind > 0 else { return nil }
+    private static func strip(_ jobs: [OngoingJob]) -> Strip? {
+        guard !jobs.isEmpty else { return nil }
         let waiting = jobs.filter { !$0.waitingRuns.isEmpty }.count
-        guard waiting > 0 else { return .working(behind) }
+        guard waiting > 0 else { return .working(jobs.count) }
         return .waiting(waiting, ofAll: jobs.count > waiting ? jobs.count : nil)
     }
 }

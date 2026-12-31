@@ -244,7 +244,8 @@ function receipt(run: RoundRun, { receipt: words }: RoundFacts): ThreadRoundProg
 }
 
 export function roundNeedsRecords(run: RoundRun, facts: RoundFacts): boolean {
-  return run.status === "failed" || lineKind(run, facts) === "working";
+  const kind = lineKind(run, facts);
+  return run.status === "failed" || kind === "working" || (kind === "queued" && facts.setAside);
 }
 
 export function roundProgress(
@@ -263,6 +264,7 @@ export function roundProgress(
     startedAt: facts.startedAt,
     waitedForRunId: facts.waitedForRunId,
     inBackground: facts.setAside,
+    tookStep: kind === "waiting" || records.some((record) => record.kind === "tool"),
     line:
       kind === "working"
         ? { kind, doing: saying(facts, records, answerLocale, words, now) }
