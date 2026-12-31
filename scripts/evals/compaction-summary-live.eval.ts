@@ -12,7 +12,6 @@ import type {
 } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import {
-  type CompactionPreparation,
   compact,
   convertToLlm,
   DEFAULT_COMPACTION_SETTINGS,
@@ -352,7 +351,7 @@ async function oldSummary(
   }
   const messagesOf = (from: number, to: number) =>
     entries.slice(from, to).flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
-  const preparation: CompactionPreparation = {
+  const preparation: Parameters<typeof compact>[0] = {
     firstKeptEntryId: entries[cut.firstKeptEntryIndex]?.id ?? "",
     messagesToSummarize: messagesOf(0, cut.turnStartIndex),
     turnPrefixMessages: messagesOf(cut.turnStartIndex, cut.firstKeptEntryIndex),

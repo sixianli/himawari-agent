@@ -39,6 +39,7 @@ import {
   unlessOverBudget,
 } from "./eval-budget.mjs";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { toolDefinition } from "./tool-definition.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL =
@@ -130,10 +131,12 @@ const tools = [
   tellOwnerDescriptor(),
   reviewScheduleDescriptor(),
   missedRecordDescriptor(),
-].map(({ name, description, parameters }) => ({
-  type: "function",
-  function: { name, description, parameters },
-}));
+]
+  .map(toolDefinition)
+  .map(({ name, description, parameters }) => ({
+    type: "function",
+    function: { name, description, parameters },
+  }));
 const system = MAIN_THREAD_SYSTEM;
 let evalBudget: EvalBudget | undefined;
 function budget(): EvalBudget {

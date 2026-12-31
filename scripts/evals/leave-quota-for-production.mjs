@@ -70,7 +70,10 @@ export async function askQuota(key, { url = USAGE_URL, timeoutMs = 10_000 } = {}
   }
 }
 
-export function watchQuota(key, { everyMs = READ_EVERY_MS, onReached = () => {}, ...asking } = {}) {
+export function watchQuota(
+  key,
+  { everyMs = READ_EVERY_MS, onReached = (_reached) => {}, ...asking } = {},
+) {
   let unread = 0;
   let reached;
   const timer = setInterval(async () => {
