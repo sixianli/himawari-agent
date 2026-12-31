@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
 import { readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as rest } from "node:timers/promises";
 
-const [configPath, secretDirectory, databasePath, datasetPath, planAddress] = process.argv.slice(2);
+const [configPath, secretDirectory, databasePath, datasetPath, planAddress, restFor] =
+  process.argv.slice(2);
 const EFFORT = "medium";
 const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
+const CONNECT_ROUNDS = 5;
+const RESTED_ROUNDS = 3;
+const REST_MS = Number(restFor || 60_000);
 const SYSTEM = "你在和用户通电话。用一两句口语回答。";
 
 let bodySent = () => {};
@@ -122,6 +128,22 @@ async function asked(way, messages, session) {
   };
 }
 
+async function connectedMs(address) {
+  const { hostname, port, protocol } = new URL(address);
+  const started = performance.now();
+  const socket = connect({
+    host: hostname,
+    port: Number(port) || (protocol === "http:" ? 80 : 443),
+    timeout: ANSWER_MS,
+  });
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+    socket.once("timeout", () => reject(new Error("the connection timed out")));
+  }).finally(() => socket.destroy());
+  return Math.round((performance.now() - started) * 10) / 10;
+}
+
 const ways = [
   {
     name: "gateway",
@@ -141,6 +163,11 @@ const ways = [
 
 say("first_word_probe", { model, ways: ways.map(({ name }) => name) });
 let failed = false;
+const connections = [];
+for (let round = 0; round < CONNECT_ROUNDS; round += 1)
+  connections.push(await connectedMs(planAddress).catch(() => null));
+say("first_word_connect", { connectMs: connections });
+const longest = Math.max(...dataset.historyCharacters);
 for (const characters of dataset.historyCharacters) {
   const talks = ways.map((way) => ({
     way,
@@ -176,5 +203,35 @@ for (const characters of dataset.historyCharacters) {
       output: middle(warm.flatMap(({ output }) => output ?? [])),
     });
   }
+  const [throughGateway] = talks;
+  if (characters !== longest || throughGateway.silent) continue;
+  const waits = Array.from({ length: RESTED_ROUNDS }, () => [0, REST_MS]).flat();
+  const rested = new Map([
+    [0, []],
+    [REST_MS, []],
+  ]);
+  for (const [turn, restedMs] of waits.entries()) {
+    const { id, says } = dataset.lines[turn % dataset.lines.length];
+    throughGateway.messages.push({ role: "user", content: says });
+    await rest(restedMs);
+    const { words, ...answer } = await asked(
+      throughGateway.way,
+      throughGateway.messages,
+      throughGateway.session,
+    ).catch((error) => ({ error: plain(String(error)) }));
+    say("first_word_rested", { restedMs, characters, line: id, ...answer });
+    if (answer.error) {
+      failed = true;
+      break;
+    }
+    rested.get(restedMs).push(answer);
+    throughGateway.messages.push({ role: "assistant", content: words || "嗯。" });
+  }
+  for (const [restedMs, heard] of rested)
+    say("first_word_rested_middle", {
+      restedMs,
+      headersMs: middle(heard.map(({ headersMs }) => headersMs)),
+      firstTextMs: middle(heard.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
+    });
 }
 process.exitCode = failed ? 70 : 0;
