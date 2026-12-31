@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -66,14 +66,48 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
+const TRACE_SECONDS = 75;
+const TRACED =
+  "toplevel,toplevel.flow,startup,browser,navigation,loading,ServiceWorker,extensions,base,ipc,mojom";
 const HOST_FIRST_RUN = "first-run";
 const run = promisify(execFile);
 
 async function shown(program: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await run(program, [...args], { timeout: 15_000, maxBuffer: 2 ** 26 }).catch(
+  const { stdout } = await run(program, [...args], { timeout: 60_000, maxBuffer: 2 ** 26 }).catch(
     (error: { stdout?: string }) => ({ stdout: error.stdout ?? "" }),
   );
   return stdout;
+}
+
+async function howSoon(name: string, ask: () => Promise<unknown>): Promise<string> {
+  const askedAt = Date.now();
+  const answer = await Promise.race([
+    ask().then(
+      () => "answered",
+      (error: unknown) => String(error).slice(0, 200),
+    ),
+    new Promise<string>((resolve) => setTimeout(resolve, 10_000, "silent")),
+  ]);
+  return `${name}=${answer}+${Date.now() - askedAt}ms`;
+}
+
+async function lookedAt(browser: string | undefined, evidence: string): Promise<void> {
+  if (!browser || process.platform !== "darwin") return;
+  const top = await shown("top", ["-l", "2", "-n", "15", "-o", "cpu"]);
+  await writeFile(`${evidence}-top.txt`, top);
+  await shown("/usr/bin/sample", [browser, "2", "-mayDie", "-file", `${evidence}-sample.txt`]);
+  const spindump = `${evidence}-spindump.txt`;
+  await shown("sudo", [
+    "-n",
+    "/usr/sbin/spindump",
+    browser,
+    "2",
+    "50",
+    "-onlyTarget",
+    "-file",
+    spindump,
+  ]);
+  await shown("sudo", ["-n", "chmod", "a+r", spindump]);
 }
 
 type ExtensionWorld = {
@@ -118,6 +152,7 @@ export async function launchMacChrome(options: {
   const profile = path.join(root, "profile");
   const steps = path.join(root, "steps.log");
   const chromeLog = path.join(root, "chrome.log");
+  const chromeTrace = path.join(root, "chrome-trace.json");
   const launchedAt = Math.floor(Date.now() / 1000);
   const step = (name: string) =>
     appendFileSync(steps, `${name} ${Math.floor(Date.now() / 1000)}\n`);
@@ -177,6 +212,10 @@ export async function launchMacChrome(options: {
       "--enable-logging",
       `--log-file=${chromeLog}`,
       "--vmodule=*native_messag*=2,*native_process*=2,*service_worker*=1",
+      `--trace-startup=${TRACED}`,
+      `--trace-startup-file=${chromeTrace}`,
+      `--trace-startup-duration=${TRACE_SECONDS}`,
+      "--trace-startup-format=json",
     ],
   });
   step("chrome-open");
@@ -210,23 +249,25 @@ export async function launchMacChrome(options: {
         .find((line) => line.includes(profile) && !line.includes("--type="))
         ?.trim()
         .split(/\s+/u)[0];
-      const sampled = browser
-        ? shown("/usr/bin/sample", [browser, "3", "-mayDie", "-file", `${evidence}-sample.txt`])
-        : Promise.resolve("");
-      const answers = Object.entries(EXTENSION_QUESTIONS).map(async ([name, ask]) => {
-        const askedAt = Date.now();
-        const answer = await Promise.race([
-          worker.evaluate(ask, CHROME_NATIVE_HOST).then(
-            () => "answered",
-            (error: unknown) => String(error).slice(0, 200),
-          ),
-          new Promise<string>((resolve) => setTimeout(resolve, 10_000, "silent")),
-        ]);
-        return `${name}=${answer}+${Date.now() - askedAt}ms`;
-      });
-      const answered = await Promise.all(answers);
-      await sampled;
+      const looked = lookedAt(browser, evidence);
+      const [page] = context.pages();
+      const answered = await Promise.all([
+        howSoon(
+          "browser",
+          async () => page && (await context.newCDPSession(page)).send("Browser.getVersion"),
+        ),
+        howSoon("page", async () => page?.evaluate(() => 1)),
+        ...Object.entries(EXTENSION_QUESTIONS).map(([name, ask]) =>
+          howSoon(name, () => worker.evaluate(ask, CHROME_NATIVE_HOST)),
+        ),
+      ]);
+      await looked;
+      const traceDue = (launchedAt + TRACE_SECONDS + 20) * 1000;
+      while (Date.now() < traceDue && !existsSync(chromeTrace))
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
       await cp(chromeLog, `${evidence}-chrome.log`).catch(() => undefined);
+      await cp(chromeTrace, `${evidence}-trace.json`).catch(() => undefined);
       return answered.join(" ");
     },
     tabs: () =>
