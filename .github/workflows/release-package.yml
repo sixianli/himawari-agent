@@ -71,7 +71,7 @@ jobs:
       - name: 编译一次，做成安装包
         run: bash scripts/delivery-mode/release-package/build-package.sh .ci-output/tools "$RUNNER_TEMP/release-package/release-package.tar"
       - name: 给安装包签上来源
-        uses: actions/attest@4d101475d8b20a2381f78447822ac1eab6504dd8
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: ${{ runner.temp }}/release-package/release-package.tar
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
