@@ -187,6 +187,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         self.view = view
         #if DEBUG
+        SendMotionWatch.shared.watch(view)
         RowHeightWatch.shared.watch(view) { [weak self] in
             guard let self else { return "" }
             return "settling=\(self.settling) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"
@@ -281,6 +282,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         let insetsChanged = view.contentInset != insets
         if insetsChanged {
+            #if DEBUG
+            SendMotionWatch.shared.note("bottom inset \(Int(view.contentInset.bottom))>\(Int(insets.bottom)) settling=\(settling)")
+            #endif
             view.contentInset = insets
             view.verticalScrollIndicatorInsets = insets
         }
@@ -307,6 +311,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
             #if DEBUG
+            SendMotionWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) settling=\(settling) changed=\(changed.count)")
             RowHeightWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) settling=\(settling) pinned=\(stayPinned)")
             #endif
             order = newOrder
@@ -323,6 +328,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                     let target = latestOffset(in: view)
                     if abs(view.contentOffset.y - target) > 0.5 { view.contentOffset.y = target }
                 } completion: { [weak self] in
+                    #if DEBUG
+                    SendMotionWatch.shared.note("settled")
+                    #endif
                     self?.settling = false
                     self?.contentSizeChanged()
                 }
@@ -521,6 +529,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.layoutIfNeeded()
         let target = latestOffset(in: view)
         if abs(view.contentOffset.y - target) > 0.5 {
+            #if DEBUG
+            SendMotionWatch.shared.note("scroll to latest \(Int(view.contentOffset.y))>\(Int(target)) animated=\(animated)")
+            #endif
             view.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
         }
         if !order.isEmpty, view.bounds.height > 0 { landed = true }
@@ -561,6 +572,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.layoutIfNeeded()
         let target = latestOffset(in: view)
         guard abs(view.contentOffset.y - target) > 0.5 else { return }
+        #if DEBUG
+        SendMotionWatch.shared.note("follow \(Int(view.contentOffset.y))>\(Int(target))")
+        #endif
         UIView.animate(withDuration: Self.followSeconds, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
             view.contentOffset.y = target
         }

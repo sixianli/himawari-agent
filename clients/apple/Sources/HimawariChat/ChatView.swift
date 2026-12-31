@@ -366,6 +366,8 @@ public struct ChatView: View {
                 .allowsHitTesting(false)
             RowHeightProbe()
                 .allowsHitTesting(false)
+            SendMotionProbe()
+                .allowsHitTesting(false)
             PulledAsideProbe()
                 .allowsHitTesting(false)
             #endif
@@ -1406,6 +1408,9 @@ public struct ChatView: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty || naming != nil, !store.isPreparing(in: threadId) else { return false }
         if fromComposer, !checked, holdsBack(text) { return true }
         Haptics.shared.report(.messageSent)
+        #if DEBUG && os(iOS)
+        SendMotionWatch.shared.sent()
+        #endif
         let handingBack = fromComposer ? closeLive() : nil
         let written = text
         let replyTo = fromComposer ? replyingTo?.messageId : nil
