@@ -123,7 +123,7 @@ final class EndToEndTests: XCTestCase {
             }
             if let (number, frame) = line {
                 newest = max(newest, number)
-                let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+                let behind = frame.maxY > shot.input.minY + ChatComposerTests.lineGlidingIn || frame.minY < shot.window.minY
                 if behind, hiddenBefore { hidden.append("第 \(number) 行 \(frame) 输入框 \(shot.input.minY)") }
                 hiddenBefore = behind
             }

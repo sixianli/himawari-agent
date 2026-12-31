@@ -40,7 +40,7 @@ final class SendMotionWatch: NSObject {
         lastLine = ""
         frames = 0
         summary = "sends=\(sends) watching"
-        anchor = cells(in: view).last { place(of: $0, in: view).maxY <= view.bounds.height - view.adjustedContentInset.bottom + 1 }?.key
+        anchor = cells(in: view).last?.key
         note("sent")
         look()
     }

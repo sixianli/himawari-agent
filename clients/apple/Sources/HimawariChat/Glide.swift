@@ -1,7 +1,7 @@
 import Foundation
 
 struct Glide: Equatable {
-    static let seconds: Double = 0.35
+    static let seconds: Double = 0.3
     static let longestStep: Double = 1.0 / 30
     static let arrivedWithin: Double = 0.5
     static let arrivedBelowSpeed: Double = 20
