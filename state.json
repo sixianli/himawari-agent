@@ -224,7 +224,7 @@
       },
       "waiting": 404,
       "oldest": null,
-      "told": false,
+      "told": true,
       "at": "2026-12-31T11:59:49.145Z"
     }
   ],
