@@ -6,7 +6,6 @@ approved_version: "1141d4a51d22"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2P6i9NbeVBrkAW8VxvL7VM"
 approved_at: "2026-12-31T08:05:06Z"
 approved_choice: "同意,连错的一起撤回"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md"
@@ -102,7 +101,7 @@ flowchart LR
 | 3 | 已做 | `test/integration/memory-derivations.test.ts`「[ADR-0440] hands what was derived from a merged duplicate to the memory that is kept, and asks no one to doubt it」 | |
 | 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「写清什么才算有关系，也写清删掉一条不等于别的记忆不对」；`test/integration/memory-cascade.test.ts`「[ADR-0440] writes nothing when the rewrite says the same words again」 | |
 | 5 | 已做 | `test/tooling/exam-asks-like-production.test.ts`「%s，想到 %s 这一档」 | |
-| 6 | 没做 | 差：上线后先补回名字的日文读法，再撤回线上标错的 12 处、改错的 2 条；做这个 PR（[2171](https://github.com/sixianli/himawari-agent/pull/2171)）的线程接着做 | 2027-01-14 |
+| 6 | 已做 | `test/integration/memory-cascade.test.ts`「[ADR-0440] works through a sealed list of corrections once: undoes the batches it names, rewords what is unchanged, and leaves what changed since」 | |
 
 <a id="cost"></a>
 
