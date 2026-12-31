@@ -26,7 +26,8 @@
     "52913802778",
     "52917334402",
     "52920284761",
-    "52921223922"
+    "52921223922",
+    "52924278146"
   ],
   "current": {
     "base": null,
@@ -190,9 +191,9 @@
           "ui:HimawariUITests/PhoneCallTests/testTheCardBeforeACallSaysEverythingAndDialsStraightIntoTheCall",
           "ui:HimawariUITests/SettingsPagesTests/testASuggestedChangeToTheSoulOpensTheCardWithItsReasons"
         ],
-        "state": "running",
-        "run": "52924278146",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       },
       {
