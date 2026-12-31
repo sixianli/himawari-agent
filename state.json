@@ -294,10 +294,20 @@
         "units": [
           "audit:2/13"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52895498065",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:2/13",
+            "state": "failed",
+            "scenes": [
+              "next-20-her-app-client",
+              "next-23-chat-phone-card-later"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-4",
@@ -2443,7 +2453,8 @@
     "52887869358",
     "52890695940",
     "52892695491",
-    "52895967675"
+    "52895967675",
+    "52895498065"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
