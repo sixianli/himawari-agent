@@ -29,6 +29,41 @@ final class PerceptionDeletionTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !deleted.exists }, "the deleted notice did not go away")
     }
 
+    func testVariantsProbe272() {
+        for variant in ["original", "section", "sectionPicker", "separator", "still", "original"] {
+            let app = DemoApp.launch("next-7-delete-perception", arguments: ["-probe.variant", variant])
+            let row = episodeRow(SourceText.zh(module, "demo.meeting"), in: app)
+            Thread.sleep(forTimeInterval: 1)
+            let days = app.buttons[SourceText.zh(module, "delete.segment.days")].firstMatch
+            var gone: [Bool] = []
+            for _ in 0..<3 {
+                days.tap()
+                gone.append(DemoApp.waitUntil(timeout: 3) { !row.exists })
+                if gone.last == true { break }
+            }
+            print("UI_PROBE variant \(variant) gone=\(gone) frame=\(days.frame) \(app.segmentedControls.firstMatch.frame)")
+            app.terminate()
+        }
+        for scene in ["next-15-her-files", "next-22-her-skill-trial-work", "next-8-step-json", "17-today-more-1-approvals", "next-14-her-developer", "next-16-her-past", "next-18-her-file-changes"] {
+            let app = DemoApp.launch(scene)
+            let control = app.segmentedControls.firstMatch
+            guard control.waitForExistence(timeout: 8) else { print("UI_PROBE scene \(scene) none"); app.terminate(); continue }
+            Thread.sleep(forTimeInterval: 1)
+            let other = control.buttons.element(boundBy: 1)
+            var chosen: [Bool] = []
+            for _ in 0..<3 {
+                other.tap()
+                chosen.append(DemoApp.waitUntil(timeout: 3) { other.isSelected })
+                if chosen.last == true { break }
+            }
+            print("UI_PROBE scene \(scene) chosen=\(chosen)")
+            app.terminate()
+        }
+        let setup = DemoApp.launch("next-20-her-chat-app-setup")
+        print("UI_PROBE fields \(setup.secureTextFields.allElementsBoundByIndex.map { "\($0.label)|\($0.placeholderValue ?? "")|\($0.isHittable)" }) \(setup.textFields.allElementsBoundByIndex.map { "\($0.label)|\($0.isHittable)" })")
+        XCTFail("probe")
+    }
+
     func testTheSegmentsSwitchBetweenEpisodesAndDays() {
         let app = DemoApp.launch("next-7-delete-perception")
         let row = episodeRow(SourceText.zh(module, "demo.meeting"), in: app)

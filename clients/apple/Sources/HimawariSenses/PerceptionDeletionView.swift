@@ -18,16 +18,7 @@ public struct PerceptionDeletionView: View {
     public var body: some View {
         NavigationStack(path: $path) {
             GroupedPage(L.text("delete.title")) {
-                Picker(L.text("delete.title"), selection: $model.segment) {
-                    ForEach(PerceptionDeletionSegment.allCases, id: \.self) { segment in
-                        Text(L.text("delete.segment.\(segment.rawValue)")).tag(segment)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
+                probed
                 content
             }
             .refreshable { await reload() }
@@ -65,6 +56,32 @@ public struct PerceptionDeletionView: View {
         }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { clearNotice() } })) {
             Button(L.text("detail.ok")) { clearNotice() }
+        }
+    }
+
+    private var plain: some View {
+        Picker(L.text("delete.title"), selection: $model.segment) {
+            ForEach(PerceptionDeletionSegment.allCases, id: \.self) { segment in
+                Text(L.text("delete.segment.\(segment.rawValue)")).tag(segment)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    @ViewBuilder
+    private var probed: some View {
+        switch UserDefaults.standard.string(forKey: "probe.variant") {
+        case "section":
+            Section { plain.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
+        case "sectionPicker":
+            Section { plain.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+        case "separator":
+            plain.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        case "still":
+            plain.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden).id("probe")
+        default:
+            plain.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
         }
     }
 
