@@ -69,8 +69,9 @@ export interface LocalDay {
 
 export function localDays(from: number, to: number, timeZone: string): LocalDay[] {
   const days: LocalDay[] = [];
-  let previous = localParts(from - 2 * 86_400_000, timeZone).day;
-  for (let at = from - 2 * 86_400_000; at <= to; at += DAY_STEP_MS) {
+  const earliest = Math.floor((from - 2 * 86_400_000) / DAY_STEP_MS) * DAY_STEP_MS;
+  let previous = localParts(earliest, timeZone).day;
+  for (let at = earliest; at <= to; at += DAY_STEP_MS) {
     const key = localParts(at, timeZone).day;
     if (key === previous) continue;
     const last = days[days.length - 1];
