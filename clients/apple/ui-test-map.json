@@ -1618,11 +1618,16 @@
     },
     {
       "feature": "双击消息选字、引用选中的字、右滑回复",
-      "scenes": ["next-17-chat-quoted-words", "next-17-chat-live-slow"],
+      "scenes": [
+        "next-17-chat-quoted-words",
+        "next-17-chat-live-slow",
+        "next-31-chat-mixed-quotes"
+      ],
       "checks": "单击不选字；双击回答里的“菠萝”就开始选字并弹菜单，点“引用提问”后输入框上方只有“菠萝”；双击自己的消息选一个词，连点三下选整段；回答和自己的消息往右拖过 60 点松手就回复，拖 40 点、往左拖、拖代码框都不回复；回答还在写时双击，写完后仍然选着；开始选字时整条消息的字原地不动；键盘开着时单击消息照样收键盘，双击、连点三下选中的还是手指点的那几个字；点引用里的“第6站”，40 行的长回答滚到第 6 站那一行",
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testDoubleTappingAWordSelectsItAndAskingAboutItQuotesOnlyThatWord",
         "HimawariUITests/ChatMessageMenuTests/testTheWordsStayWhereTheyAreWhenSelectingStarts",
+        "HimawariUITests/ChatMessageMenuTests/testLinesWithDivisionSignsAndMixedQuotesDoNotBreakElsewhereWhenSelectingStarts",
         "HimawariUITests/ChatMessageMenuTests/testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph",
         "HimawariUITests/ChatMessageMenuTests/testPullingAMessageToTheRightRepliesToItOnlyOnceItIsPulledFarEnough",
         "HimawariUITests/ChatMessageMenuTests/testWordsSelectedWhileTheAnswerIsStillBeingWrittenStaySelectedUntilItIsDone",
