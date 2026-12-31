@@ -6,12 +6,12 @@ approved_version: "05dc8e7cdca6"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrNPUSLpZ6EQ9y7huXF7bxR3"
 approved_at: "2026-12-31T02:27:52Z"
 approved_choice: "云端 Serena，每月约 0.6 美元"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0428-one-mind-one-voice-for-calls.md"
 date: "2026-12-31"
-covers: "clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift, packages/application/src/services/voice-call.ts"
+covers: "clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift, packages/application/src/services/sent-away.ts, apps/agent-service/src/production-sent-away.ts"
 verified_at: ab012718cbc171bc2c62581ff5ac2ea9362e81e8
 ---
 
@@ -106,5 +106,5 @@ verified_at: ab012718cbc171bc2c62581ff5ac2ea9362e81e8
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | Andy 选了云端 Serena；写代码不等账号，开声音要等阿里云的钥匙 | 2027-01-14 |
-| 2 | 没做 | 下一个 PR，只改服务器 | 2027-01-14 |
+| 2 | 已做 | `test/integration/replayed-call.test.ts`「[ADR-0439-D2] hangs up at once when told to leave, however slow the main conversation is, and says nothing」；`packages/application/test/voice-call.unit.test.ts`「[ADR-0439-D2] 反向：你又开口了，或者判断说的是前一句，都不挂」；考题 `scripts/evals/sent-away-live.eval.ts`；从说完到挂断的时间记在每通电话的 `hungUpAfterMs`，真机上的中位数还没有 | 2027-01-14 |
 | 3 | 没做 | 和声音同一个 iPhone 包 | 2027-01-14 |

@@ -154,6 +154,8 @@ export class VoiceCall {
   readonly #urges = new Map<string, string>();
   readonly #untold: VoicePhoneMessage[] = [];
   readonly #answerWaitsMs: number[] = [];
+  #lastAsked: { readonly runId: string; readonly wordsAt: number } | null = null;
+  #hungUpAfterMs: number | null = null;
   readonly #finished = settled<VoiceCallEndReason>();
   #approvals: readonly Approval[] = [];
   #phoneHere = true;
@@ -297,6 +299,12 @@ export class VoiceCall {
     });
   }
 
+  #hangUp(): void {
+    if (this.#lastAsked)
+      this.#hungUpAfterMs = Math.round(this.#options.clock.now() - this.#lastAsked.wordsAt);
+    this.#over("owner", "himawari");
+  }
+
   #sinceStart(): number {
     return Math.round(this.#options.clock.now() - this.#startedAt);
   }
@@ -327,6 +335,7 @@ export class VoiceCall {
       sentences: this.#sentences,
       replies: this.#replies,
       answerWaitsMs: [...this.#answerWaitsMs],
+      hungUpAfterMs: this.#hungUpAfterMs,
       phoneSpokeSeconds: seconds(this.#phoneSpokeMs),
     };
   }
@@ -439,6 +448,7 @@ export class VoiceCall {
     const { runId, kept } = this.#options.brain.ask(sentence);
     const round = this.#round(runId);
     round.waitedFrom = this.#wordsAt;
+    this.#lastAsked = { runId, wordsAt: this.#wordsAt };
     this.#tellNow();
     this.#inOrder("ask", async () => {
       try {
@@ -525,8 +535,13 @@ export class VoiceCall {
       case "stops_looking":
         this.#tell({ type: "view", state: "close" });
         break;
+      case "sent_away":
+        if (this.#lastAsked?.runId !== news.runId || this.#words !== "") break;
+        this.#options.brain.leaves(news.runId);
+        this.#hangUp();
+        return;
       case "hangs_up":
-        this.#over("owner", "himawari");
+        this.#hangUp();
         return;
     }
     this.#tellNow();

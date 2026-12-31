@@ -22,6 +22,7 @@ import {
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import type { LiveCalls } from "./live-calls.js";
+import { ProductionSentAway, type ProductionSentAwayOptions } from "./production-sent-away.js";
 import {
   type AskAheadPort,
   ProductionVoiceBrain,
@@ -74,6 +75,7 @@ export interface ProductionVoiceOptions {
   readonly configuration: ProductConfiguration;
   readonly calls?: LiveCalls | undefined;
   readonly ahead?: AskAheadPort | undefined;
+  readonly judge: ProductionSentAwayOptions["judge"];
   readonly store: VoiceCallStorePort;
   readonly threads: ThreadRepositoryPort;
   readonly runs: ProductionVoiceBrainOptions["runs"];
@@ -171,6 +173,15 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
         calls: liveCalls,
         view: shown,
         ahead: options.ahead ?? null,
+        sentAway: new ProductionSentAway({
+          ownerId,
+          agentId,
+          threads,
+          payloads,
+          protector,
+          judge: options.judge,
+          onFailure: (error) => onFailure("brain", callId, error),
+        }),
         clock,
         wake: options.wake,
         live,

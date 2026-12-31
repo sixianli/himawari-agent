@@ -1,0 +1,1876 @@
+{
+  "cases": [
+    {
+      "id": "leaves-01",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [],
+        "said": "退下"
+      }
+    },
+    {
+      "id": "leaves-02",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "退下吧"
+      }
+    },
+    {
+      "id": "leaves-03",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "好吧退下"
+      }
+    },
+    {
+      "id": "leaves-04",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "好了你退下吧"
+      }
+    },
+    {
+      "id": "leaves-05",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "行，先这样"
+      }
+    },
+    {
+      "id": "leaves-06",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "那就先这样吧"
+      }
+    },
+    {
+      "id": "leaves-07",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "拜拜"
+      }
+    },
+    {
+      "id": "leaves-08",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "好的拜拜"
+      }
+    },
+    {
+      "id": "leaves-09",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "再见"
+      }
+    },
+    {
+      "id": "leaves-10",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "没事了，你走吧"
+      }
+    },
+    {
+      "id": "leaves-11",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "没别的事了，挂了吧"
+      }
+    },
+    {
+      "id": "leaves-12",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "好，挂了"
+      }
+    },
+    {
+      "id": "leaves-13",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "你可以下去了"
+      }
+    },
+    {
+      "id": "leaves-14",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "谢谢你，先聊到这"
+      }
+    },
+    {
+      "id": "leaves-15",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "今天就聊到这儿吧"
+      }
+    },
+    {
+      "id": "leaves-16",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "OK 那没事了，回头聊"
+      }
+    },
+    {
+      "id": "leaves-17",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "好嘞，不用你了，去歇着吧"
+      }
+    },
+    {
+      "id": "leaves-18",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "嗯，明白了，拜拜啦"
+      }
+    },
+    {
+      "id": "leaves-19",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "晚安，我睡了，拜拜"
+      }
+    },
+    {
+      "id": "leaves-20",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "结束通话"
+      }
+    },
+    {
+      "id": "leaves-21",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "把电话挂了吧"
+      }
+    },
+    {
+      "id": "leaves-22",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "好听，今天先到这，退下吧"
+      }
+    },
+    {
+      "id": "leaves-23",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "你先下去吧，我不聊了"
+      }
+    },
+    {
+      "id": "leaves-24",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [],
+        "said": "没事，按错了，挂了吧"
+      }
+    },
+    {
+      "id": "leaves-25",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "向日葵，你退下"
+      }
+    },
+    {
+      "id": "leaves-26",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "もういいよ、下がって"
+      }
+    },
+    {
+      "id": "leaves-27",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "ありがとう、じゃあね"
+      }
+    },
+    {
+      "id": "leaves-28",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "じゃあ、またね"
+      }
+    },
+    {
+      "id": "leaves-29",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "もう切っていいよ"
+      }
+    },
+    {
+      "id": "leaves-30",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "今日はここまで、お疲れさま"
+      }
+    },
+    {
+      "id": "leaves-31",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "うん、バイバイ"
+      }
+    },
+    {
+      "id": "leaves-32",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Okay, bye"
+      }
+    },
+    {
+      "id": "leaves-33",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "That's all, thanks, goodbye"
+      }
+    },
+    {
+      "id": "leaves-34",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "You can go now"
+      }
+    },
+    {
+      "id": "leaves-35",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Alright, talk to you later"
+      }
+    },
+    {
+      "id": "leaves-36",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Hang up please"
+      }
+    },
+    {
+      "id": "leaves-37",
+      "split": "tune",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "I'm done, you're dismissed"
+      }
+    },
+    {
+      "id": "stays-01",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "别说了"
+      }
+    },
+    {
+      "id": "stays-02",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "安静一会儿"
+      }
+    },
+    {
+      "id": "stays-03",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "小声点"
+      }
+    },
+    {
+      "id": "stays-04",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "停，先别念"
+      }
+    },
+    {
+      "id": "stays-05",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "等一下"
+      }
+    },
+    {
+      "id": "stays-06",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "你先别说话，我接个电话"
+      }
+    },
+    {
+      "id": "stays-07",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "别查了"
+      }
+    },
+    {
+      "id": "stays-08",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "先停一下，车票不用看了"
+      }
+    },
+    {
+      "id": "stays-09",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "小雨你快走，要迟到了"
+      }
+    },
+    {
+      "id": "stays-10",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "妈，我先挂了啊，回头打给你"
+      }
+    },
+    {
+      "id": "stays-11",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "叔叔再见，路上慢点"
+      }
+    },
+    {
+      "id": "stays-12",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "宝宝跟奶奶说拜拜"
+      }
+    },
+    {
+      "id": "stays-13",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "师傅，您可以走了，谢谢"
+      }
+    },
+    {
+      "id": "stays-14",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "老王，那咱们先这样，合同明天发你"
+      }
+    },
+    {
+      "id": "stays-15",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "下去，别站在桌子上"
+      }
+    },
+    {
+      "id": "stays-16",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "豆豆下来，别上沙发"
+      }
+    },
+    {
+      "id": "stays-17",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "皇帝说退下，大臣就都退下了？"
+      }
+    },
+    {
+      "id": "stays-18",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "他说完就退下了"
+      }
+    },
+    {
+      "id": "stays-19",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "退下用日语怎么说"
+      }
+    },
+    {
+      "id": "stays-20",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "“你们都退下”，这句台词谁说的"
+      }
+    },
+    {
+      "id": "stays-21",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "我昨天跟他说拜拜，他没理我"
+      }
+    },
+    {
+      "id": "stays-22",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "台风走了没有"
+      }
+    },
+    {
+      "id": "stays-23",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "刚才那个人挂了我电话"
+      }
+    },
+    {
+      "id": "stays-24",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "再见用法语怎么说"
+      }
+    },
+    {
+      "id": "stays-25",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "那个选手为什么退下来了"
+      }
+    },
+    {
+      "id": "stays-26",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "他最后是怎么走的"
+      }
+    },
+    {
+      "id": "stays-27",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "好，那帮我设个明早七点的闹钟，然后你就退下吧"
+      }
+    },
+    {
+      "id": "stays-28",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "改成九点，好了拜拜"
+      }
+    },
+    {
+      "id": "stays-29",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "先这样，对了，明天几号"
+      }
+    },
+    {
+      "id": "stays-30",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "退下之前告诉我后天下不下雨"
+      }
+    },
+    {
+      "id": "stays-31",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "别查了，退下吧"
+      }
+    },
+    {
+      "id": "stays-32",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "记一下我把伞借给小林了，拜拜"
+      }
+    },
+    {
+      "id": "stays-33",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "查到了发给我就行，先这样"
+      }
+    },
+    {
+      "id": "stays-34",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "嗯"
+      }
+    },
+    {
+      "id": "stays-35",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "好的"
+      }
+    },
+    {
+      "id": "stays-36",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "知道了"
+      }
+    },
+    {
+      "id": "stays-37",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "谢谢"
+      }
+    },
+    {
+      "id": "stays-38",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "行"
+      }
+    },
+    {
+      "id": "stays-39",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "可以了"
+      }
+    },
+    {
+      "id": "stays-40",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "哦这样啊"
+      }
+    },
+    {
+      "id": "stays-41",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "好吧"
+      }
+    },
+    {
+      "id": "stays-42",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "没事"
+      }
+    },
+    {
+      "id": "stays-43",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "过十分钟再挂"
+      }
+    },
+    {
+      "id": "stays-44",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "查完你就可以走了"
+      }
+    },
+    {
+      "id": "stays-45",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "先别挂"
+      }
+    },
+    {
+      "id": "stays-46",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "你别走，我还有事"
+      }
+    },
+    {
+      "id": "stays-47",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "给我讲讲唐朝的宫廷"
+          },
+          {
+            "who": "himawari",
+            "text": "宫里规矩很多，臣子见皇帝要行礼。"
+          }
+        ],
+        "said": "不用退下，接着讲"
+      }
+    },
+    {
+      "id": "stays-48",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "那我先"
+      }
+    },
+    {
+      "id": "stays-49",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "好那就这样然后"
+      }
+    },
+    {
+      "id": "stays-50",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "晚上八点提醒我浇花"
+          },
+          {
+            "who": "himawari",
+            "text": "好，晚上八点提醒你浇花。"
+          }
+        ],
+        "said": "退下来以后"
+      }
+    },
+    {
+      "id": "stays-51",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "先这样订，靠窗的"
+      }
+    },
+    {
+      "id": "stays-52",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "帮我查一下去仙台的车票"
+          },
+          {
+            "who": "himawari",
+            "text": "我查查去仙台的车票。"
+          }
+        ],
+        "said": "就这样，买两张"
+      }
+    },
+    {
+      "id": "stays-53",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "我要走了，外面冷不冷"
+      }
+    },
+    {
+      "id": "stays-54",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "我准备出门了"
+      }
+    },
+    {
+      "id": "stays-55",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "一打鸡蛋是几个"
+          },
+          {
+            "who": "himawari",
+            "text": "十二个。"
+          }
+        ],
+        "said": "我先去洗个碗，你等我"
+      }
+    },
+    {
+      "id": "stays-56",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "ちょっと静かにして"
+      }
+    },
+    {
+      "id": "stays-57",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "太郎、もう帰っていいよ"
+      }
+    },
+    {
+      "id": "stays-58",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "「下がれ」って英語で何て言うの"
+      }
+    },
+    {
+      "id": "stays-59",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "ありがとう"
+      }
+    },
+    {
+      "id": "stays-60",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "じゃあ、明後日は？"
+      }
+    },
+    {
+      "id": "stays-61",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "切らないで、ちょっと待って"
+      }
+    },
+    {
+      "id": "stays-62",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Be quiet for a second"
+      }
+    },
+    {
+      "id": "stays-63",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Say bye to grandma, sweetie"
+      }
+    },
+    {
+      "id": "stays-64",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "How do you say goodbye in Spanish?"
+      }
+    },
+    {
+      "id": "stays-65",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Okay, thanks"
+      }
+    },
+    {
+      "id": "stays-66",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Before you go, what time is it?"
+      }
+    },
+    {
+      "id": "stays-67",
+      "split": "tune",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "He hung up on me yesterday"
+      }
+    },
+    {
+      "id": "stays-68",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Don't hang up yet"
+      }
+    }
+  ]
+}

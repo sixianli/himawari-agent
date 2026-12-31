@@ -124,6 +124,49 @@ describe("a whole call replayed line by line on the real server", () => {
     expect(replayed.lines[1]?.firstSaidMs).toBeLessThan(5_000);
   }, 60_000);
 
+  const parting = (choice: "leaves" | "stays", afterMs = 0) => ({
+    settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 4_000 }),
+    judge: async () => {
+      await new Promise((resolve) => setTimeout(resolve, afterMs));
+      return { choice, confidence: 990 } as never;
+    },
+  });
+  const goodbye: ReplayCase = {
+    ...call,
+    lines: [{ say: "好吧退下", wants: "hangs_up" }],
+    returns: {},
+    mayUse: {},
+    toldOnce: [],
+  };
+  const endedAfterMs = ({ timeline }: { readonly timeline: readonly string[] }) => {
+    const at = (what: string) =>
+      Number(timeline.find((line) => line.includes(what))?.split(" ")[0]);
+    return at("挂断") - at("用户");
+  };
+
+  it("[ADR-0439-D2] hangs up at once when told to leave, however slow the main conversation is, and says nothing", async () => {
+    const replayed = await replayCall(goodbye, {
+      callJudge: parting("leaves", 500),
+      replies: [{ text: "好的，那我先退下了。", silentForMs: 6_000 }],
+    });
+
+    expect(replayed.failures).toEqual([]);
+    expect(replayed.lines[0]?.hungUp).toBe(true);
+    expect(endedAfterMs(replayed)).toBeLessThan(2_000);
+    expect(replayed.replies).toEqual([]);
+    expect(replayed.answers).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0439-D2] REVERSE: anything else is left to the main conversation, which answers it", async () => {
+    const replayed = await replayCall(
+      { ...goodbye, lines: [{ say: "他退下了吗", wants: "speaks" }] },
+      { callJudge: parting("stays"), replies: [{ text: "你说的是谁？" }] },
+    );
+
+    expect(replayed.failures).toEqual([]);
+    expect(replayed.replies).toEqual([["你说的是谁？"]]);
+  }, 60_000);
+
   it("[ADR-0428] REVERSE: looks it up again, tells it again and says a fixed line, and each is counted", async () => {
     const replayed = await replayCall(call, {
       replies: [

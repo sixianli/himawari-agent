@@ -539,6 +539,11 @@
     "changedIn": "ADR 0418",
     "reason": "判断你这句是不是在改手上的活时，告诉判断模型那件活正在想"
   },
+  "chat.sent-away.question": {
+    "sha256": "508469b2d00bed6cee4f0af7034f641a71786066fdcd0d78cceecf02a476791b",
+    "changedIn": "ADR 0439",
+    "reason": "通话里叫它走要马上挂断，单独问一次判断模型；分不清就选留下，照旧由主对话定"
+  },
   "chat.soul": {
     "sha256": "c2bb23c18a75c0869f85ae135ec4d64893ebeac73cc1c80b0dd32e9474f6806e",
     "changedIn": "ADR 0417",
