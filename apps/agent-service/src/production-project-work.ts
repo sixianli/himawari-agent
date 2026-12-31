@@ -265,7 +265,9 @@ const liveSubject = (projectId: string) => `${projectId}:live`;
 const NO_FINAL_CHECK = "几件都合好了，但还没有对着最新一版把全部清单再验一遍";
 
 const mentions = (text: string, micros: number) =>
-  (text.match(/\d+(?:\.\d+)?/gu) ?? []).some((number) => Number(number) * MICROS === micros);
+  (text.match(/\d+(?:\.\d+)?/gu) ?? []).some(
+    (number) => Math.round(Number(number) * MICROS) === micros,
+  );
 const budgetSubject = (micros: number, everyProject: boolean) =>
   `${everyProject ? "every-project" : "budget"}:${micros}`;
 const repositorySubject = (repository: string) => `repository:${repository.toLowerCase()}`;
@@ -281,6 +283,8 @@ const programRef = (projectId: string, number: number) =>
   `project-version-program:${digest([projectId, number])}`;
 export const projectCheckId = (threadId: string) => `acceptance:${threadId}`;
 export const projectCheckPlace = (threadId: string) => `check-${digest(threadId, 12)}`;
+
+class LineToldMore extends Error {}
 
 export class ProjectToolError extends Error {
   readonly code:
@@ -1847,13 +1851,13 @@ export class ProductionProjectWork implements ProjectRunEndings {
           runId: run.runId,
         });
       } catch (error) {
-        failures.push(error);
+        if (!(error instanceof LineToldMore)) failures.push(error);
       }
     for (const pull of (await this.#options.github?.due()) ?? [])
       try {
         await this.#news(pull, answer);
       } catch (error) {
-        failures.push(error);
+        if (!(error instanceof LineToldMore)) failures.push(error);
       }
     for (const planned of (await this.#options.github?.plannedLines()) ?? [])
       try {
@@ -1934,7 +1938,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       );
     if (look.comments.length > 0) {
       await this.#stopCheck(await this.#projectOf(line), line);
-      await this.#goOn(
+      await this.#goOnInstead(
         line,
         line.requirementsRef as string,
         renderPrompt(PROJECT_PULL_COMMENTS, {
@@ -2215,7 +2219,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       await this.#stopCheck(project, line);
       for (const { threadId } of this.#makers(project))
         await this.#options.desk.setBudget(threadId, cap);
-      await this.#goOn(line, roundRef, text, key);
+      await this.#goOnInstead(line, roundRef, text, key);
       return {
         value: {
           started: true,
@@ -2429,7 +2433,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       if (over || !user || threadId === line.threadId || uses.length === 0) continue;
       if ((await this.#options.desk.line(threadId))?.status === "stopped") continue;
       await this.#stopCheck(await this.#projectOf(user), user);
-      await this.#goOn(
+      await this.#goOnInstead(
         user,
         user.requirementsRef as string,
         renderPrompt(PROJECT_CONTRACT_RENEWED, { contracts: uses.join("、") }),
@@ -3282,7 +3286,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         .filter((text) => !round.changes.includes(text));
       await this.#put(ownerWordsRef(runId), true);
       await this.#stopCheck(project, line);
-      await this.#goOn(
+      await this.#goOnInstead(
         line,
         await this.#putRound([threadId, runId, "owner-spoke"], {
           ...round,
@@ -3519,7 +3523,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       added: together(before.added ?? [], added),
       since: this.#options.clock.now(),
     };
-    await this.#goOn(
+    await this.#goOnInstead(
       line,
       await this.#putRound(key, round),
       [
@@ -3913,6 +3917,8 @@ export class ProductionProjectWork implements ProjectRunEndings {
     seen?: PullLook,
   ): Promise<void> {
     const { desk, repository, store } = this.#options;
+    const toldMore = () => store.toldMoreSince({ ...this.#scope, threadId: line.threadId, runId });
+    if (await toldMore()) throw new LineToldMore();
     await this.#answerOwnerInLine(line, runId, said);
     if (await this.#conflictTold(line, runId)) return;
     const asked = await this.#round(line);
@@ -3942,6 +3948,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const passed = await this.#passedOnGithub(line, runId, state.commit, said, seen);
     if (!passed) return;
     const answer = said + (await this.#pullWords(line));
+    if (await toldMore()) throw new LineToldMore();
     const project = await this.#projectOf(line);
     const round = await this.#round(line);
     const order = await this.#orderOf(project);
@@ -4032,6 +4039,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
           now: this.#options.clock.now(),
         }),
     });
+    if (await toldMore()) await desk.stop(checkThreadId);
   }
 
   async #checked(
@@ -4311,6 +4319,16 @@ export class ProductionProjectWork implements ProjectRunEndings {
         })
       : (line.requirementsRef as string);
     await this.#goOn(line, roundRef, text, key);
+  }
+
+  async #goOnInstead(
+    line: ProjectLineRecord,
+    roundRef: string,
+    text: string,
+    key: unknown,
+  ): Promise<void> {
+    await this.#goOn(line, roundRef, text, key);
+    await this.#stopCheck(await this.#projectOf(line), line);
   }
 
   async #goOn(line: ProjectLineRecord, roundRef: string, text: string, key: unknown) {

@@ -83,7 +83,7 @@ async function opened() {
         rejected_at: at(minute),
       });
   };
-  return { repository, run };
+  return { repository, run, insert };
 }
 
 describe("[ADR-0414] 一件的步骤清单、合并方式和怎么停下的", () => {
@@ -120,6 +120,35 @@ describe("[ADR-0414] 一件的步骤清单、合并方式和怎么停下的", ()
     expect(connected).toMatchObject({ madeHere: false, autoMerge: true });
     await github.setAutoMerge({ ...home, on: false });
     expect(await github.repository(home)).toMatchObject({ autoMerge: false });
+  });
+
+  it.each<[string, readonly Record<string, string | number | null>[], boolean]>([
+    ["又有话在排队", [{ status: "queued" }], true],
+    ["那句话正在开工，还没记上是哪一轮", [{ status: "running" }], true],
+    ["反向：没有新的话", [], false],
+    ["反向：只剩叫起这一轮的那句话还没收尾", [{ status: "running", run_id: "made" }], false],
+    ["反向：话已经办完", [{ status: "done" }], false],
+    ["反向：用户自己在这条线里说的，另外回他", [{ status: "queued", from_owner: 1 }], false],
+    ["反向：话是给别的线的", [{ status: "queued", thread_id: "another" }], false],
+  ])("[I-270101-zgot] 做完以后有没有人又叫它做：%s", async (_name, events, told) => {
+    const { repository, run, insert } = await opened();
+    run("made", 1, "completed");
+    for (const event of events)
+      insert("inbox_events", {
+        owner_id: "o",
+        agent_id: "a",
+        thread_id: "line",
+        from_owner: 0,
+        created_at: at(2),
+        ...event,
+      });
+    const since = (runId: string) =>
+      repository.projects().toldMoreSince({ ...scope, threadId: "line", runId });
+    expect(await since("made")).toBe(told);
+    run("later", 3, "completed");
+    expect(await since("made")).toBe(true);
+    insert("triggers", { id: "trigger-later", source_type: "user_message" });
+    expect(await since("made")).toBe(told);
   });
 
   it("额度用完停下的写明几点，不算它自己做坏的；反向：别的失败照样算，做成一次就重新数", async () => {

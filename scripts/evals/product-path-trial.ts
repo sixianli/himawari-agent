@@ -45,7 +45,7 @@ import {
   unsettledLineEndings,
 } from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
-import { type OwnerAnswers, OwnerWhoAnswers } from "./owner-who-answers.ts";
+import { OwnerWhoAnswers } from "./owner-who-answers.ts";
 import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
 import { sayWhenReady } from "./say-when-ready.ts";
 import { settleState } from "./task-tree-score.mjs";
@@ -86,7 +86,7 @@ export interface TrialInput {
   readonly files?: readonly { readonly path: string; readonly content: string }[] | undefined;
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
-  readonly answers?: OwnerAnswers;
+  readonly answer?: string;
   readonly onAnswer?: (say: string) => void;
   readonly settleMs?: number;
   readonly endsAt?: number;
@@ -500,7 +500,7 @@ export async function openProductPathBench(build: {
     requestCount = 0;
     modelCalls = [];
     toolUses = new Map();
-    owner = input.answers && new OwnerWhoAnswers(input.answers);
+    owner = input.answer === undefined ? undefined : new OwnerWhoAnswers(input.answer);
     const answered: Interjection[] = [];
     effortWatch = new EffortWatch();
     const spentBeforeUsd = budget.spentUsd;
