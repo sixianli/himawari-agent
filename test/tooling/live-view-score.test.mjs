@@ -100,6 +100,11 @@ describe("how the live view exam is graded", () => {
     expect(judgePrompt(talk, "早点歇着。", "spoken", "2026-11-12")).toContain(
       "一个字都没提画面里的东西",
     );
+    const madeUpRule = "凭常识回答不算";
+    for (const each of cases)
+      expect(judgePrompt(each, "答", "spoken", "2026-11-12").includes(madeUpRule)).toBe(
+        each.kind === "talk",
+      );
   });
 
   it("reads a verdict and refuses one that leaves something out", () => {
