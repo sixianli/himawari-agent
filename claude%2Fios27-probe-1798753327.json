@@ -35,7 +35,8 @@
     "claim": "",
     "runs": [
       "53043011771",
-      "53049031636"
+      "53049031636",
+      "53052244831"
     ],
     "tasks": [
       {
@@ -127,8 +128,8 @@
           "ui:HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271",
           "ui:HimawariUITests/SettingsPagesTests/testTheChatAppSetupProbe271"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53052244831",
         "failures": 0,
         "results": null
       }
