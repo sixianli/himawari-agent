@@ -150,6 +150,45 @@ describe("[I-261224-jhvy] a label and its password in different messages", () =>
     expect(raw).not.toContain(PASSWORD);
   });
 
+  const called = (id: string, args: object) => ({
+    id,
+    type: "function",
+    function: { name: "project_manage", arguments: JSON.stringify(args) },
+  });
+  const calls = (...tool_calls: object[]) => ({ role: "assistant", content: null, tool_calls });
+  const result = (tool_call_id: string, value: unknown) => ({
+    role: "tool",
+    tool_call_id,
+    content: JSON.stringify(value),
+  });
+  const about = { action: "add", text: "注册、登录，密码只存加盐的哈希" };
+  const asks = { action: "say", kind: "ask", text: "花多少以内不用问你？", budget: 50 };
+
+  it("[I-270101-n1m8] a tool's structured answer after talk of passwords reaches the model whole, then and in every later request", async () => {
+    const asked = { said: true, stops_at_dollars_until_user_answers: "1.00" };
+    const messages = [
+      turn("做一个团队项目管理网站"),
+      calls(called("call_1", about), called("call_2", asks)),
+      result("call_1", { added: ["人与权限"] }),
+      result("call_2", asked),
+      calls(called("call_3", asks)),
+      result("call_3", asked),
+    ];
+    expect(JSON.parse(await chat(messages)).messages).toEqual(messages);
+  });
+
+  it("[I-270101-n1m8] REVERSE: a password inside a structured answer is masked alone and the answer stays readable", async () => {
+    const raw = await chat([
+      turn("查一下"),
+      calls(called("call_1", { action: "code", path: "wifi-password.txt" })),
+      result("call_1", { path: "wifi", content: `${PASSWORD}\n` }),
+    ]);
+    expect(raw).not.toContain(PASSWORD);
+    const { path, content } = JSON.parse(JSON.parse(raw).messages.at(-1).content);
+    expect(path).toBe("wifi");
+    expect(content).toMatch(PLACEHOLDER);
+  });
+
   it("sends the same bytes for earlier messages as the conversation grows", async () => {
     const egress = egressWith();
     const history = [turn("密码："), turn(PASSWORD), answer("登录好了"), turn("再登录一次")];

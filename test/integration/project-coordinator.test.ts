@@ -230,6 +230,22 @@ describe("每个项目一个统筹（真的 Pi 程序、真的任务树和账本
     await expect(bench.asCoordinator("菜谱", over)).resolves.toMatchObject({ started: true });
   });
 
+  it("[I-261231-7qoa] 用户一句话里连花费带别的一起答、带零头，也认得出他定的数；反向：他没说过的数不认", async () => {
+    making();
+    await bench.inMain("做个记账网页", { action: "start", project: PROJECT });
+    const said =
+      "花费：4.1 美元以内不用再问我，以后每个项目都这样。别的：docs/接口.md 里写的照做，没写到的你自己定。";
+    await expect(bench.inMain(said, { action: "budget", budget: 5 })).rejects.toMatchObject({
+      code: "NEEDS_OWNER_WORDS",
+    });
+    await expect(bench.inMain(said, { action: "budget", budget: 4.1 })).resolves.toEqual({
+      value: { every_project_dollars: 4.1 },
+    });
+    await expect(bench.asCoordinator(PROJECT, PLAN)).resolves.toMatchObject({
+      budget_dollars: "4.10",
+    });
+  });
+
   it("说“做完了”要程序核对过：没派过活、还在做的都放不出去；验过了才放，放的时候会响", async () => {
     making();
     await bench.inMain("做个记账网页", { action: "start", project: PROJECT });

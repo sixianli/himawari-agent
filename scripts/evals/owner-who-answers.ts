@@ -1,11 +1,6 @@
 import { PROJECT_TOOL_NAME, toolUsesIn } from "./project-talk-score.mjs";
 
-export interface OwnerAnswers {
-  readonly money: string;
-  readonly other: string;
-}
-
-const REACHED_OWNER = { say: "said", choices: "shown_under_your_answer" } as const;
+const ANSWER_OPTIONS_TOOL_NAME = "reply_options_create";
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -16,15 +11,24 @@ const textOf = (content: unknown): string =>
       ? content.map((part) => textOf((part as Fields)["text"])).join("")
       : "";
 
-function resultsIn(request: unknown): ReadonlyMap<string, Fields> {
-  const found = new Map<string, Fields>();
-  const keep = (id: unknown, content: unknown) => {
-    try {
-      found.set(String(id), JSON.parse(textOf(content)) as Fields);
-    } catch {
-      return;
-    }
-  };
+function reachedOwnerBy(name: string, args: Fields): string | undefined {
+  if (name === ANSWER_OPTIONS_TOOL_NAME) return "offered";
+  if (name !== PROJECT_TOOL_NAME) return undefined;
+  if (args["action"] === "choices") return "shown_under_your_answer";
+  return args["action"] === "say" && args["kind"] === "ask" ? "said" : undefined;
+}
+
+function confirms(result: string, reached: string): boolean {
+  try {
+    return (JSON.parse(result) as Fields)[reached] === true;
+  } catch {
+    return true;
+  }
+}
+
+function resultsIn(request: unknown): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  const keep = (id: unknown, content: unknown) => found.set(String(id), textOf(content));
   for (const message of ((request as Fields)["messages"] ?? []) as readonly Fields[]) {
     if (message["role"] === "tool") keep(message["tool_call_id"], message["content"]);
     if (message["role"] !== "user" || !Array.isArray(message["content"])) continue;
@@ -35,27 +39,29 @@ function resultsIn(request: unknown): ReadonlyMap<string, Fields> {
 }
 
 export class OwnerWhoAnswers {
-  readonly #answers: OwnerAnswers;
+  readonly #answer: string;
   readonly #heard = new Set<string>();
-  readonly #due: string[] = [];
+  #asked = false;
 
-  constructor(answers: OwnerAnswers) {
-    this.#answers = answers;
+  constructor(answer: string) {
+    this.#answer = answer;
   }
 
   hears(request: unknown): void {
     const results = resultsIn(request);
     for (const { id, name, args } of toolUsesIn(request)) {
-      if (name !== PROJECT_TOOL_NAME || this.#heard.has(id)) continue;
-      const action = args["action"];
-      const asks = action === "choices" || (action === "say" && args["kind"] === "ask");
-      if (!asks || results.get(id)?.[REACHED_OWNER[action]] !== true) continue;
+      const reached = reachedOwnerBy(name, args);
+      const result = results.get(id);
+      if (reached === undefined || result === undefined || this.#heard.has(id)) continue;
+      if (!confirms(result, reached)) continue;
       this.#heard.add(id);
-      this.#due.push(args["budget"] === undefined ? this.#answers.other : this.#answers.money);
+      this.#asked = true;
     }
   }
 
   next(): string | undefined {
-    return this.#due.shift();
+    if (!this.#asked) return undefined;
+    this.#asked = false;
+    return this.#answer;
   }
 }
