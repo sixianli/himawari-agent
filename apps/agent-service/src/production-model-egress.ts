@@ -64,7 +64,7 @@ export async function flushSensitiveInterceptions(repository: object): Promise<v
 export function createProductionModelEgress(
   configuration: ProductConfiguration,
   sources: { readonly keys: HostSecretMaterialSource },
-  recorder?: SensitiveInterceptionRecorder,
+  recorder?: Pick<SensitiveInterceptionRecorder, "reportEgress" | "passwordsSeen">,
 ): ModelEgress {
   const payloadKeys = configuration.secretReferences.filter(
     ({ purpose }) => purpose === "payload-encryption",
