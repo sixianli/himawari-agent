@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "05dc8e7cdca6"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrNPUSLpZ6EQ9y7huXF7bxR3"
+approved_at: "2026-12-31T02:27:52Z"
+approved_choice: "云端 Serena，每月约 0.6 美元"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -101,6 +105,6 @@ verified_at: ab012718cbc171bc2c62581ff5ac2ea9362e81e8
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 等同意 | 2027-01-14 |
-| 2 | 没做 | 等同意 | 2027-01-14 |
-| 3 | 没做 | 等同意 | 2027-01-14 |
+| 1 | 没做 | Andy 选了云端 Serena；写代码不等账号，开声音要等阿里云的钥匙 | 2027-01-14 |
+| 2 | 没做 | 下一个 PR，只改服务器 | 2027-01-14 |
+| 3 | 没做 | 和声音同一个 iPhone 包 | 2027-01-14 |
