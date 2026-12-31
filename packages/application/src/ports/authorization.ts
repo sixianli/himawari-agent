@@ -73,17 +73,27 @@ export interface GovernedActionIntent extends ActionIntent {
   readonly finalRisk: ActionRiskLevel;
 }
 
-export interface PermissionPolicyRule {
+interface PermissionRuleScope {
   readonly id: string;
-  readonly effect: "ALLOW" | "DENY";
   readonly capabilityRefs: readonly string[];
   readonly operations: readonly string[];
   readonly resourcePrefixes: readonly string[];
   readonly dataClassifications: readonly DataClassification[];
   readonly sideEffects: readonly ActionSideEffect[];
   readonly maxCostMicros: number;
+}
+
+export interface PermissionAllowRule extends PermissionRuleScope {
+  readonly effect: "ALLOW";
   readonly reasonCode: string;
 }
+
+export interface PermissionDenyRule extends PermissionRuleScope {
+  readonly effect: "DENY";
+  readonly reasonCode: ToolFailureCode;
+}
+
+export type PermissionPolicyRule = PermissionAllowRule | PermissionDenyRule;
 
 export type AutomaticReviewOutcome =
   | { readonly decision: "approve" | "deny" | "human" }

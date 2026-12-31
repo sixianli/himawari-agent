@@ -656,10 +656,6 @@ export function isToolFailureCode(code: string): code is ToolFailureCode {
   return Object.hasOwn(TOOL_FAILURES, code);
 }
 
-export function knownToolFailure(code: string, otherwise: ToolFailureCode): ToolFailureCode {
-  return isToolFailureCode(code) ? code : otherwise;
-}
-
 export function reportedToolFailure(
   reported: string,
   otherwise: ToolFailureCode,

@@ -14,6 +14,7 @@ import type {
   GovernedGrantRecord,
   PermissionDecision,
   PermissionDenyDecision,
+  PermissionDenyRule,
   PermissionPolicy,
 } from "../ports/authorization.js";
 import { ACTION_KINDS, ACTION_RISK_LEVELS } from "../ports/authorization.js";
@@ -23,7 +24,7 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-import { knownToolFailure, type ToolFailureCode } from "../ports/tool-failures.js";
+import type { ToolFailureCode } from "../ports/tool-failures.js";
 import {
   approvalMatchesIntent,
   canonicalAuthorizationSnapshot,
@@ -316,7 +317,7 @@ export class ActionPolicyService {
       if (denial) return this.finish(intent, "DENY", denial, now, false);
 
       const deniedRule = this.dependencies.policy.rules.find(
-        (rule) =>
+        (rule): rule is PermissionDenyRule =>
           rule.effect === "DENY" &&
           rule.capabilityRefs.includes(intent.capabilityRef) &&
           rule.operations.includes(intent.operation) &&
@@ -324,14 +325,7 @@ export class ActionPolicyService {
             intent.resourceRefs.some((ref) => ref.startsWith(prefix)),
           ),
       );
-      if (deniedRule)
-        return this.finish(
-          intent,
-          "DENY",
-          knownToolFailure(deniedRule.reasonCode, "policy_rule_denied"),
-          now,
-          false,
-        );
+      if (deniedRule) return this.finish(intent, "DENY", deniedRule.reasonCode, now, false);
 
       const existing = await this.dependencies.store.findApprovalByIntent(intent.id);
       options.signal?.throwIfAborted();
