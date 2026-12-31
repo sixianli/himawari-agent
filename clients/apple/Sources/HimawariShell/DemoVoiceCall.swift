@@ -114,10 +114,16 @@ private final class DemoCallStage: Sendable {
             sight: CallSight(
                 server: DemoEyes(),
                 camera: { DemoCamera(.camera) },
-                screen: moment == .screen ? { DemoCamera(.screen) } : nil,
+                screen: screen,
                 takeFirstTime: { false }
             )
         )
+    }
+
+    @MainActor
+    private var screen: (@MainActor () -> CallCamera)? {
+        guard moment == .screen else { return nil }
+        return { DemoCamera(.screen) }
     }
 
     private func dial() async throws -> VoiceCallChannel {
