@@ -36,7 +36,8 @@ final class VaultModel {
             phase = .ready
             let recent = try await session.usage(itemId: nil)
             var latest: [String: String] = [:]
-            for entry in recent where latest[entry.itemId] == nil { latest[entry.itemId] = entry.at }
+            let files = Set(state.items.filter { $0.kind == .file }.map(\.id))
+            for entry in recent where latest[entry.itemId] == nil && (entry.outcome == .filled || !files.contains(entry.itemId)) { latest[entry.itemId] = entry.at }
             lastUse = latest
         } catch VaultSessionError.keyMissing {
             phase = .keyMissing

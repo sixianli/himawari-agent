@@ -20,7 +20,7 @@ export interface UnlockedFile {
 }
 
 export type UnlockOutcome<T> =
-  | { readonly state: "opened"; readonly value: T }
+  | { readonly state: "opened"; readonly used: number; readonly value: T }
   | { readonly state: UnlockRefusal };
 
 export interface ProductionLockedFiles {
@@ -34,7 +34,7 @@ export interface ProductionLockedFiles {
     input: {
       readonly ownerId: string;
       readonly path: string;
-      readonly password: string;
+      readonly passwords: readonly string[];
       readonly deadlineAt: string;
     },
     use: (file: UnlockedFile) => Promise<T>,
@@ -45,6 +45,7 @@ interface ScriptAnswer {
   readonly state: LockedFileState | "wrong_password" | "opened";
   readonly name?: string;
   readonly bytes?: number;
+  readonly used?: number;
 }
 
 export function createLockedFiles(options: {
@@ -72,13 +73,13 @@ export function createLockedFiles(options: {
     place: Place,
     path: string,
     opened: string,
-    password: string | null,
+    passwords: readonly string[],
   ): Promise<ScriptAnswer> => {
     const done = await exec(
       place,
       ["/usr/bin/python3", "-I", "-c", LOCKED_FILE_SCRIPT, workspace, path, opened],
       STATE_OUTPUT_BYTES,
-      new TextEncoder().encode(JSON.stringify({ password })),
+      new TextEncoder().encode(JSON.stringify({ passwords })),
     );
     if (done.exitCode !== 0 || done.truncated) return { state: "failed" };
     return JSON.parse(new TextDecoder().decode(done.stdout)) as ScriptAnswer;
@@ -109,23 +110,25 @@ export function createLockedFiles(options: {
         { ownerId, draft: await options.draftOf(runId), deadlineAt },
         path,
         "/dev/null",
-        null,
+        [],
       );
       if (answer.state === "opened" || answer.state === "wrong_password") return "failed";
       return answer.state;
     },
-    async unlock({ ownerId, path, password, deadlineAt }, use) {
+    async unlock({ ownerId, path, passwords, deadlineAt }, use) {
       const alone = randomUUID();
       const draft = trialDraft(`password-file:${alone}`);
       const place = { ownerId, draft, deadlineAt };
       const opened = `/tmp/himawari-unlocked-${alone}`;
       try {
-        const { state, name, bytes } = await ask(place, path, opened, password);
+        const { state, name, bytes, used } = await ask(place, path, opened, passwords);
         if (state === "locked") return { state: "wrong_password" };
         if (state !== "opened") return { state };
-        if (name === undefined || bytes === undefined) return { state: "failed" };
+        if (name === undefined || bytes === undefined || used === undefined)
+          return { state: "failed" };
         return {
           state: "opened",
+          used,
           value: await use({ name, bytes, source: pieces(place, opened, bytes) }),
         };
       } finally {

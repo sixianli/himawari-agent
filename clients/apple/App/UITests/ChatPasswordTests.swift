@@ -140,7 +140,8 @@ final class ChatPasswordTests: XCTestCase {
         let field = app.secureTextFields["passwordCard.password"].firstMatch
         XCTAssertTrue(DemoApp.tap(open, until: field), "the card did not open")
         XCTAssertTrue(element("passwordCard.title", in: app).label.contains("12 月工资单.pdf"), "the card does not name the file")
-        for other in ["passwordCard.username", "passwordCard.site", "passwordCard.keep"] {
+        XCTAssertEqual(app.switches["passwordCard.keep"].firstMatch.value as? String, "0", "saving a file password does not start out off")
+        for other in ["passwordCard.username", "passwordCard.site", "passwordCard.useSaved"] {
             XCTAssertFalse(element(other, in: app).exists, "a file password asks for \(other)")
         }
         let go = app.buttons["passwordCard.go"].firstMatch
@@ -156,6 +157,36 @@ final class ChatPasswordTests: XCTestCase {
         go.tap()
         XCTAssertTrue(app.waitFor(5) { !field.exists && !open.exists }, "the card stayed after the file opened")
         XCTAssertFalse(said(password, in: app).exists, "the password was sent")
+    }
+
+    func testASavedPasswordOpensTheNextFileWithoutTyping() {
+        let app = DemoApp.launch("next-31-chat-password-for-file-saved")
+        let open = app.buttons["handOver.signIn"].firstMatch
+        let useSaved = app.buttons["passwordCard.useSaved"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the locked file left no card in the chat")
+        XCTAssertTrue(DemoApp.tap(open, until: useSaved), "the card does not offer the saved password")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard came up although nothing has to be typed")
+        attachScreenshot("file-offers-saved-password", app: app)
+        checkTouchSizes(["passwordCard.useSaved"], in: app)
+        useSaved.tap()
+        XCTAssertTrue(app.waitFor(5) { !useSaved.exists && !open.exists }, "the card stayed after the saved password opened the file")
+    }
+
+    func testWhenNoSavedPasswordFitsTheCardAsksForItOnce() {
+        let app = DemoApp.launch("next-31-chat-password-for-file-unfit")
+        let open = app.buttons["handOver.signIn"].firstMatch
+        let useSaved = app.buttons["passwordCard.useSaved"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the locked file left no card in the chat")
+        XCTAssertTrue(DemoApp.tap(open, until: useSaved), "the card does not offer the saved password")
+        useSaved.tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.manage("passwordCardNoneFit")).firstMatch.waitForExistence(timeout: 5), "nothing says that no saved password fits")
+        XCTAssertFalse(useSaved.exists, "the saved passwords that do not fit are offered again")
+        attachScreenshot("file-no-saved-password-fits", app: app)
+        let field = app.secureTextFields["passwordCard.password"].firstMatch
+        field.tap()
+        field.typeText(password)
+        app.buttons["passwordCard.go"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !field.exists && !open.exists }, "a typed password does not open the file after that")
     }
 
     func testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway() {

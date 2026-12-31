@@ -163,6 +163,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herFileInfo = "next-15-her-file-info"
     case vaultPayments = "next-23-vault-payments"
     case vaultNoPayments = "next-23-vault-no-payments"
+    case vaultFiles = "next-31-vault-files"
+    case vaultNoFiles = "next-31-vault-no-files"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -580,6 +582,10 @@ public struct ManageDemoView: View {
             VaultPaymentsDemo(payments: .demo(DoneActionsStore.demoPayments()))
         case .vaultNoPayments:
             VaultPaymentsDemo(payments: .demo([]))
+        case .vaultFiles:
+            VaultFilesDemo(payments: .demo([]), settings: ManageDemo.settingsStore(), withFile: true)
+        case .vaultNoFiles:
+            VaultFilesDemo(payments: .demo([]), settings: ManageDemo.settingsStore(), withFile: false)
         case .herProjects:
             her([.projects], projects: ProjectsDemo.store())
         case .herWithProjects:

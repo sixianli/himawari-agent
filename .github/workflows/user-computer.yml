@@ -9,6 +9,10 @@ on:
       - test/qualification/draft-saves-qualification.ts
       - test/qualification/project-computer-qualification.ts
       - apps/agent-service/src/production-project-model-relay.ts
+      - apps/agent-service/src/production-project-pi.ts
+      - apps/agent-service/src/production-project-program.ts
+      - apps/agent-service/src/production-projects.ts
+      - apps/agent-service/src/project-acceptance-extension.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/computer-commands.ts
       - apps/agent-service/src/production-computer-tools.ts
@@ -33,6 +37,10 @@ on:
       - test/qualification/draft-saves-qualification.ts
       - test/qualification/project-computer-qualification.ts
       - apps/agent-service/src/production-project-model-relay.ts
+      - apps/agent-service/src/production-project-pi.ts
+      - apps/agent-service/src/production-project-program.ts
+      - apps/agent-service/src/production-projects.ts
+      - apps/agent-service/src/project-acceptance-extension.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/computer-commands.ts
       - apps/agent-service/src/production-computer-tools.ts

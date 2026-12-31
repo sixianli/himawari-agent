@@ -980,6 +980,25 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(empty.buttons["payments-made"].exists, "the vault offers a payments page when nothing was paid")
     }
 
+    func testTheVaultListsFilePasswordsThatCanBeReplacedOrDeletedButNotSeen() throws {
+        let app = DemoApp.launch("next-31-vault-files")
+        let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "11月工资单.pdf")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "the vault does not list the file password")
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("vaultKindFile")].firstMatch.exists, "file passwords have no group of their own")
+        XCTAssertTrue(file.label.contains("用过"), "the row does not say when it was last used: \(file.label)")
+        attachScreenshot("vault files", app: app)
+        file.tap()
+        XCTAssertTrue(app.buttons[AppStrings.manage("vaultDelete")].firstMatch.waitForExistence(timeout: 5), "a file password cannot be deleted")
+        XCTAssertFalse(app.staticTexts[AppStrings.manage("vaultSiteRow")].exists, "a file password names a website")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "second", "second")).firstMatch.exists, "the page shows the password")
+        attachScreenshot("vault file password", app: app)
+        app.terminate()
+
+        let without = DemoApp.launch("next-31-vault-no-files")
+        XCTAssertTrue(without.buttons.matching(NSPredicate(format: "label CONTAINS %@", "bank.example.com")).firstMatch.waitForExistence(timeout: 10), "the vault does not list the website password")
+        XCTAssertFalse(without.staticTexts[AppStrings.manage("vaultKindFile")].exists, "an empty file group is shown")
+    }
+
     func testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage() throws {
         let app = DemoApp.launch("next-3-her-allowances")
         let page = app.collectionViews.firstMatch

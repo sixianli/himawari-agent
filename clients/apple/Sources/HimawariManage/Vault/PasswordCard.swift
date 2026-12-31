@@ -51,12 +51,17 @@ public enum PasswordUse: Equatable, Sendable {
 
 public struct PasswordEntry: Sendable {
     public var origin: String?
+    public var fileName: String?
     public var username: String
     public var password: String
     public var code: String
     public var keeps: Bool
 
     var vaultItem: VaultItemValues? {
+        if let fileName {
+            guard let name = VaultContract.fileName(fileName), !password.isEmpty else { return nil }
+            return VaultItemValues(name: name, kind: .file, origins: [], values: ["password": password], backgroundAllowed: false)
+        }
         guard let origin, !password.isEmpty else { return nil }
         var values = ["password": password]
         if !username.isEmpty { values["username"] = username }
@@ -79,6 +84,17 @@ public enum PasswordRefusal: Sendable, Equatable {
     }
 }
 
+struct SavedPasswords {
+    enum Opened {
+        case opened
+        case noneFit
+        case refused(PasswordRefusal)
+    }
+
+    let waiting: @MainActor () async -> Bool
+    let open: @MainActor () async -> Opened
+}
+
 public struct PasswordCard: View {
     private enum Field: Hashable {
         case site, username, password
@@ -89,11 +105,14 @@ public struct PasswordCard: View {
     private let submit: @MainActor (PasswordEntry) async -> PasswordRefusal?
     private let takeOver: (@MainActor () -> Void)?
     private let close: @MainActor () -> Void
+    private let saved: SavedPasswords?
     @State private var site: String
     @State private var username: String
     @State private var password: String
     @State private var code: String
-    @State private var keeps = true
+    @State private var keeps: Bool
+    @State private var offersSaved = false
+    @State private var noneFit = false
     @State private var busy = false
     @State private var refusal: PasswordRefusal?
     @FocusState private var focused: Field?
@@ -114,10 +133,12 @@ public struct PasswordCard: View {
         prefill: VaultFormPrefill,
         password: String = "",
         takeOver: (@MainActor () -> Void)? = nil,
+        saved: SavedPasswords? = nil,
         close: @escaping @MainActor () -> Void,
         submit: @escaping @MainActor (PasswordEntry) async -> PasswordRefusal?
     ) {
         self.use = use
+        self.saved = saved
         note = prefill.note
         self.takeOver = takeOver
         self.close = close
@@ -126,6 +147,7 @@ public struct PasswordCard: View {
         _username = State(initialValue: prefill.username)
         _password = State(initialValue: password)
         _code = State(initialValue: prefill.totp)
+        if case .file = use { _keeps = State(initialValue: false) } else { _keeps = State(initialValue: true) }
     }
 
     private var origin: String? {
@@ -144,7 +166,11 @@ public struct PasswordCard: View {
     }
 
     private var offersKeeping: Bool {
-        if case .page = use { use.asks(for: .password) } else { false }
+        switch use {
+        case .page: use.asks(for: .password)
+        case .file: true
+        case .vault, .vaultByHand: false
+        }
     }
 
     public var body: some View {
@@ -158,6 +184,15 @@ public struct PasswordCard: View {
                 .accessibilityIdentifier("passwordCard.title")
                 .outsideRowCard()
             VaultNote(note ?? use.note)
+            if offersSaved {
+                SettingsGroup(label: nil) {
+                    Button { useSaved() } label: { SettingsRow(icon: .faceId, title: M.passwordCardUseSaved) }
+                        .rowButton()
+                        .disabled(busy)
+                        .accessibilityIdentifier("passwordCard.useSaved")
+                }
+            }
+            if noneFit { VaultNote(M.passwordCardNoneFit, tone: .danger) }
             SettingsGroup(label: nil) {
                 if use.asksForSite {
                     row(M.vaultSite, note: siteNote) {
@@ -205,7 +240,9 @@ public struct PasswordCard: View {
             }
         }
         .safeAreaInset(edge: .bottom) { choices.pinnedBar("passwordCard") }
-        .onAppear { focused = first }
+        .task {
+            if let saved, await saved.waiting() { offersSaved = true } else { focused = first }
+        }
         .interactiveDismissDisabled(busy)
     }
 
@@ -282,10 +319,34 @@ public struct PasswordCard: View {
         return site.isEmpty ? nil : M.vaultSiteInvalid
     }
 
+    private func useSaved() {
+        guard let saved else { return }
+        busy = true
+        refusal = nil
+        Task {
+            let opened = await saved.open()
+            busy = false
+            switch opened {
+            case .opened:
+                close()
+            case .noneFit:
+                offersSaved = false
+                noneFit = true
+                focused = .password
+            case let .refused(why):
+                refusal = why
+            }
+        }
+    }
+
+    private var fileName: String? {
+        if case let .file(name) = use { name } else { nil }
+    }
+
     private func go() {
         busy = true
         refusal = nil
-        let entry = PasswordEntry(origin: origin, username: username, password: password, code: code, keeps: offersKeeping && keeps)
+        let entry = PasswordEntry(origin: origin, fileName: fileName, username: username, password: password, code: code, keeps: offersKeeping && keeps)
         Task {
             let refused = await submit(entry)
             busy = false
@@ -358,8 +419,32 @@ public struct AskedPasswordCard: View {
         self.close = close
     }
 
+    private var saved: SavedPasswords? {
+        guard case .file = use else { return nil }
+        return SavedPasswords(
+            waiting: { await model.hasFilePasswords() },
+            open: {
+                switch await model.openWithSaved(ask.approval) {
+                case let .filled(said):
+                    filled(said)
+                    return .opened
+                case let .notKept(refusal):
+                    return .refused(refusal)
+                case .refused(code: "wrong_password"):
+                    return .noneFit
+                case .refused(code: "gone"):
+                    return .refused(.failed(M.passwordCardNotOpened("gone")))
+                case .refused:
+                    return .refused(.failed(M.passwordCardSavedFailed))
+                case nil:
+                    return .refused(.failed(M.passwordCardNotReached))
+                }
+            }
+        )
+    }
+
     public var body: some View {
-        PasswordCard(use: use, prefill: prefill, password: password, takeOver: ask.takeOver, close: close) { entry in
+        PasswordCard(use: use, prefill: prefill, password: password, takeOver: ask.takeOver, saved: saved, close: close) { entry in
             switch await model.fill(ask.approval, entry: entry) {
             case let .filled(said):
                 filled(said)
@@ -393,10 +478,23 @@ extension M {
     }
     static var passwordCardFileNote: String {
         text(
-            "只用来打开这份文件，用完就忘。模型看不到，聊天里也不留。",
-            ja: "このファイルを開くためだけに使い、使ったら忘れます。モデルには見えず、チャットにも残りません。",
-            en: "Used only to open this file, then forgotten. The model can't see it, and it isn't kept in the chat."
+            "只用来打开文件。模型看不到，聊天里也不留。",
+            ja: "ファイルを開くためだけに使います。モデルには見えず、チャットにも残りません。",
+            en: "Used only to open files. The model can't see it, and it isn't kept in the chat."
         )
+    }
+    static var passwordCardUseSaved: String {
+        #if os(iOS)
+        return text("刷脸，用存过的密码打开", ja: "Face ID で保存済みのパスワードを使う", en: "Open with a saved password and Face ID")
+        #else
+        return text("批准，用存过的密码打开", ja: "承認して保存済みのパスワードを使う", en: "Approve and open with a saved password")
+        #endif
+    }
+    static var passwordCardNoneFit: String {
+        text("存过的密码打不开这份，填一次吧。", ja: "保存したパスワードでは開けません。一度入力してください。", en: "None of the saved passwords open this file. Type it once.")
+    }
+    static var passwordCardSavedFailed: String {
+        text("这次没打开。再试一次，或者自己填密码。", ja: "今回は開けませんでした。もう一度試すか、パスワードを入力してください。", en: "That didn't open it. Try again, or type the password.")
     }
     static var passwordCardOpen: String { text("打开", ja: "開く", en: "Open") }
     static var passwordCardNotReached: String {

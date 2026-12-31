@@ -29,11 +29,17 @@ const HIDDEN_RANGES: readonly (readonly [number, number])[] = [
   [0xe0000, 0xe007f],
 ];
 
+function hidden(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0;
+  return HIDDEN_RANGES.some(([from, to]) => code >= from && code <= to);
+}
+
 export function vaultTextHasHiddenCharacter(text: string): boolean {
-  return [...text].some((character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return HIDDEN_RANGES.some(([from, to]) => code >= from && code <= to);
-  });
+  return [...text].some(hidden);
+}
+
+export function vaultVisibleText(text: string): string {
+  return [...text].filter((character) => !hidden(character)).join("");
 }
 
 export function vaultName(value: unknown): string | undefined {
@@ -64,6 +70,14 @@ export function vaultKind(value: unknown): VaultItemKind | undefined {
   return typeof value === "string" && (VAULT_ITEM_KINDS as readonly string[]).includes(value)
     ? (value as VaultItemKind)
     : undefined;
+}
+
+export function vaultOriginsValid(kind: VaultItemKind, origins: readonly string[]): boolean {
+  return kind === "file" ? origins.length === 0 : origins.length > 0;
+}
+
+export function vaultFilePlace(approvalId: string): string | undefined {
+  return VAULT_PATTERNS.runId.test(approvalId) ? `himawari-file:${approvalId}` : undefined;
 }
 
 export function vaultFieldsValid(kind: VaultItemKind, fields: readonly string[]): boolean {

@@ -10,6 +10,9 @@ import {
   type HostDirectoryGrant,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
+  type VaultFileRelease,
+  type VaultScope,
+  type VaultService,
 } from "@himawari-agent/application";
 import { APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS } from "@himawari-agent/gateway-contracts";
 import type { DevicePasswordOpening } from "@himawari-agent/platform-node";
@@ -150,9 +153,18 @@ export interface PasswordAsksOptions {
   readonly ownerId: string;
   readonly store: Pick<AuthorizationStorePort, "getApproval">;
   readonly computer?: Pick<ProductionComputerTools, "lockedFiles" | "placeFile">;
+  readonly vault?: {
+    readonly scope: VaultScope;
+    readonly service: Pick<VaultService, "requestFileRelease" | "recordFileOpening">;
+  };
   readonly grant: () => Promise<HostDirectoryGrant | null>;
   readonly locale: () => Promise<Locale>;
   readonly now: () => number;
+}
+
+interface SavedOpening {
+  readonly requestId: string;
+  readonly opening: Promise<DevicePasswordOpening>;
 }
 
 interface PasswordAskThreads {
@@ -192,6 +204,7 @@ function within(root: string, path: string): string {
 export class ProductionPasswordAsks {
   readonly #options: PasswordAsksOptions;
   readonly #opened = new Map<string, readonly string[]>();
+  readonly #saved = new Map<string, SavedOpening>();
   #attached:
     | { readonly inbox: Pick<ProductionInbox, "submit">; readonly threads: PasswordAskThreads }
     | undefined;
@@ -243,18 +256,78 @@ export class ProductionPasswordAsks {
   }
 
   async open(approvalId: string, password: string): Promise<DevicePasswordOpening> {
+    return (await this.#unlock(approvalId, [password])).state;
+  }
+
+  async askSaved(approvalId: string): Promise<{ readonly requestId: string } | null> {
+    const ask = await this.#waiting(approvalId);
+    const { vault } = this.#options;
+    if (!ask || !vault) return null;
+    const release = await vault.service.requestFileRelease({
+      ...vault.scope,
+      approvalId,
+      fileName: ask.name,
+    });
+    if (!release) return null;
+    const { requestId } = release;
+    this.#saved.set(approvalId, {
+      requestId,
+      opening: this.#openReleased(approvalId, release, vault).catch(() => "failed"),
+    });
+    return { requestId };
+  }
+
+  async openSaved(approvalId: string, requestId: string): Promise<DevicePasswordOpening> {
+    const saved = this.#saved.get(approvalId);
+    return saved?.requestId === requestId ? saved.opening : "gone";
+  }
+
+  async #openReleased(
+    approvalId: string,
+    release: VaultFileRelease,
+    { scope, service }: NonNullable<PasswordAsksOptions["vault"]>,
+  ): Promise<DevicePasswordOpening> {
+    const released = await release.outcome;
+    if (released.kind !== "approved") return "failed";
+    const { secrets } = released;
+    try {
+      const given = secrets.items.flatMap(({ itemId, fields }) => {
+        const password = fields.get("password")?.toString("utf8");
+        return password ? [{ itemId, password }] : [];
+      });
+      const { state, used } = await this.#unlock(
+        approvalId,
+        given.map(({ password }) => password),
+      );
+      if (state === "opened" || state === "wrong_password")
+        await service.recordFileOpening(scope, secrets, given[used ?? -1]?.itemId ?? null);
+      return state;
+    } finally {
+      secrets.wipe();
+    }
+  }
+
+  async #waiting(approvalId: string) {
     const approval = await this.#options.store.getApproval(approvalId);
     const ask = passwordAskOf(approval);
-    if (approval?.status !== "pending" || ask?.use !== "file") return "gone";
-    if (this.#opened.has(approvalId)) return "opened";
+    return approval?.status === "pending" && ask?.use === "file" ? ask : undefined;
+  }
+
+  async #unlock(
+    approvalId: string,
+    passwords: readonly string[],
+  ): Promise<{ readonly state: DevicePasswordOpening; readonly used?: number }> {
+    const ask = await this.#waiting(approvalId);
+    if (!ask) return { state: "gone" };
+    if (this.#opened.has(approvalId)) return { state: "opened" };
     const { computer, ownerId } = this.#options;
     const grant = await this.#options.grant();
     const place = computer?.placeFile?.bind(computer);
-    if (!computer?.lockedFiles || !place || !grant) return "failed";
+    if (!computer?.lockedFiles || !place || !grant) return { state: "failed" };
     const deadlineAt = this.#deadline(OPEN_MS);
     const directory = ask.path.includes("/") ? ask.path.slice(0, ask.path.lastIndexOf("/")) : ".";
     const outcome = await computer.lockedFiles.unlock(
-      { ownerId, path: ask.path, password, deadlineAt },
+      { ownerId, path: ask.path, passwords, deadlineAt },
       async ({ name, source }) =>
         place({
           ownerId,
@@ -267,9 +340,9 @@ export class ProductionPasswordAsks {
           deadlineAt,
         }),
     );
-    if (outcome.state === "wrong_password") return "wrong_password";
-    if (outcome.state === "missing") return "gone";
-    if (outcome.state !== "opened") return "failed";
+    if (outcome.state === "wrong_password") return { state: "wrong_password" };
+    if (outcome.state === "missing") return { state: "gone" };
+    if (outcome.state !== "opened") return { state: "failed" };
     const { path, textPath } = outcome.value;
     this.#opened.set(
       approvalId,
@@ -277,7 +350,7 @@ export class ProductionPasswordAsks {
         (one) => `${grant.displayPath.replace(/\/+$/u, "")}/${one}`,
       ),
     );
-    return "opened";
+    return { state: "opened", used: outcome.used };
   }
 
   async answered(approval: ApprovalRequest): Promise<boolean> {
@@ -286,6 +359,7 @@ export class ProductionPasswordAsks {
     if (approval.status !== "approved" && approval.status !== "denied") return true;
     const opened = this.#opened.get(approval.id);
     this.#opened.delete(approval.id);
+    this.#saved.delete(approval.id);
     await this.#submit(
       approval as GovernedApprovalRequest,
       this.#event(ask, approval.status, opened),
