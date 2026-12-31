@@ -32,6 +32,7 @@ struct TranscriptCollection: UIViewRepresentable {
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
         let coordinator = context.coordinator
+        TranscriptCost.shared.listUpdated()
         let bringsOlder = coordinator.isAboutToShowOlderRows(models)
         let built = TranscriptCost.shared.configures
         MainWork.shared.measure(bringsOlder ? "older-rows" : "list-update") {
@@ -137,6 +138,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var look: Look?
     private let heights = TranscriptHeights()
     private var restyles = 0
+    private var waiting: (transcript: TranscriptCollection, environment: EnvironmentValues, from: Int)?
 
     private struct Look: Equatable {
         let colorScheme: ColorScheme
@@ -148,6 +150,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     static let nearTopRatio: CGFloat = 1
+    static let nearScreens: CGFloat = 2
 
     func makeView() -> TranscriptCollectionView {
         let layout = TranscriptStackLayout()
@@ -245,7 +248,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         !order.isEmpty && next.count > order.count && next.last?.row.id == order.last
     }
 
-    func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
+    func update(with transcript: TranscriptCollection, environment: EnvironmentValues, mayWait: Bool = true) {
         guard let view, let source else { return }
         #if DEBUG
         TranscriptBuilds.shared.listUpdated()
@@ -258,7 +261,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             userHasScrolled = false
             nearTopHeight = nil
             holding = false
+            waiting = nil
         }
+        let wasPinned = pinned
         holdWhilePicking(transcript.models, in: view)
         followChatTextSize(of: view, environment: environment)
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
@@ -274,7 +279,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         watched = transcript.watched
         found = transcript.found
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
-        if view.contentInset != insets {
+        let insetsChanged = view.contentInset != insets
+        if insetsChanged {
             view.contentInset = insets
             view.verticalScrollIndicatorInsets = insets
         }
@@ -283,6 +289,14 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         var newModels: [String: ChatRowModel] = [:]
         for model in transcript.models { newModels[model.row.id] = model }
         let changed = newOrder.filter { id in models[id].map { $0 != newModels[id] } ?? false }
+        let difference = TranscriptWaiting.firstDifference(from: order, to: newOrder, changed: Set(changed))
+        waiting = nil
+        if mayWait, let difference, !lookChanged, rowsBelowMayWait(for: transcript),
+           TranscriptWaiting.canWait(firstDifference: difference, nearThrough: lastRowNearTheScreen(in: view)) {
+            waiting = (transcript, environment, difference)
+            return finishUpdate(transcript)
+        }
+        if difference != nil { TranscriptCost.shared.listApplied() }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let stayPinned = pinned || !landed
         let anchor = landed && (prepended || !stayPinned) && (newOrder != order || !changed.isEmpty) ? readingAnchor(in: view, keeping: Set(newOrder)) : nil
@@ -328,10 +342,30 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
         if let anchor {
             MainWork.shared.measure("rows-hold") { keep(anchor, in: view) }
-        } else if stayPinned, !settling, !userMoving {
+        } else if stayPinned, !settling, !userMoving, difference != nil || insetsChanged || lookChanged || !landed || !wasPinned {
             followLatest()
         }
         finishUpdate(transcript)
+    }
+
+    private func rowsBelowMayWait(for transcript: TranscriptCollection) -> Bool {
+        landed && !pinned && !settling && !holding
+            && transcript.jump == lastJump && transcript.latestJumps == lastLatestJumps
+            && transcript.watched.map(order.contains) ?? true
+    }
+
+    private func lastRowNearTheScreen(in view: UICollectionView) -> Int? {
+        let near = CGRect(x: 0, y: view.contentOffset.y, width: view.bounds.width, height: view.bounds.height * Self.nearScreens)
+        return view.collectionViewLayout.layoutAttributesForElements(in: near)?.map(\.indexPath.item).max()
+    }
+
+    private func bringWaitingRowsWhenNear(in view: UICollectionView) {
+        guard let waiting, let last = lastRowNearTheScreen(in: view), !TranscriptWaiting.canWait(firstDifference: waiting.from, nearThrough: last) || last >= order.count - 1 else { return }
+        Task { [weak self] in
+            guard let self, let waiting = self.waiting else { return }
+            self.waiting = nil
+            self.update(with: waiting.transcript, environment: waiting.environment, mayWait: false)
+        }
     }
 
     private func holdWhilePicking(_ rows: [ChatRowModel], in view: UICollectionView) {
@@ -554,6 +588,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let gap = latestOffset(in: view) - view.contentOffset.y
         if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = !holding && gap <= 1 }
         noteWhetherNear(gap)
+        bringWaitingRowsWhenNear(in: view)
         if watched != nil { lookForWatched() }
         let far = gap > view.bounds.height
         if far != wasFar {
@@ -604,7 +639,13 @@ public final class TranscriptCost {
     public private(set) var longestLayoutSeconds: Double = 0
     public private(set) var mostSizingsOfOneRow = 0
     public private(set) var mostRowsBuiltForOlder: Int?
+    public private(set) var listUpdates = 0
+    public private(set) var listChanges = 0
     private var sizingsByRow: [String: Int]?
+
+    func listUpdated() { listUpdates += 1 }
+
+    func listApplied() { listChanges += 1 }
 
     func sized(_ key: String?, since started: CFTimeInterval) {
         sizingSeconds += CACurrentMediaTime() - started

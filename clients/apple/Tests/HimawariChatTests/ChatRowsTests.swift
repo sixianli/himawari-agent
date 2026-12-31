@@ -508,7 +508,7 @@ struct ChatRowsTests {
         #expect(pointer(store) == .writing(runId: "r1"))
 
         try fill(store, messages: asked + [message("a2", 3, .agent, run: "r2"), message("a1", 4, .agent, run: "r1")], runs: [round("r1", of: "old", .done), round("r2", of: "new", .done)])
-        store.streaming = [:]
+        store.streaming.replace(with: [:])
         #expect(ids(store) == ["message:old", "job:old", "message:new", "message:a2", "message:a1"])
         #expect(quoted(store) == ["message:a1": "old"])
         #expect(pointer(store) == .said(messageId: "a1"))

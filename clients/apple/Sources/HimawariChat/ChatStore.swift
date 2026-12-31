@@ -27,21 +27,17 @@ public enum StepImage: Sendable, Equatable {
 @Observable
 public final class ChatStore {
     public internal(set) var threads: [ThreadSummary] = []
-    public internal(set) var texts: [String: String] = [:]
-    public internal(set) var details: [String: ThreadDetail] = [:] {
-        didSet { detailsChanges += 1 }
-    }
+    public let texts = ObservedByKey<String>()
+    public let details = ObservedByKey<ThreadDetail>()
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
     public internal(set) var fileStages: [String: ChatFileStage] = [:]
     public internal(set) var preparingProblems: [String: ChatAttachmentProblem] = [:]
     private var sending: [String: OutgoingMessage] = [:]
-    public internal(set) var streaming: [String: [StreamingReply]] = [:] {
-        didSet { syncStreamingRuns() }
-    }
-    public private(set) var streamingRuns: [String: [String]] = [:]
-    public private(set) var streamingVisibleRuns: [String: [String]] = [:]
+    public let streaming = ObservedByKey<[StreamingReply]>()
+    public let streamingRuns = ObservedByKey<[String]>()
+    public let streamingVisibleRuns = ObservedByKey<[String]>()
     public internal(set) var connection: ChatConnection = .offline {
         didSet {
             notice?.connectionChanged(online: connection == .online)
@@ -53,7 +49,7 @@ public final class ChatStore {
     }
     public internal(set) var written: [String: WrittenText] = [:]
     public private(set) var loadingThreads = false
-    public internal(set) var executions: [String: [ExecutionRecord]] = [:]
+    public let executions = ObservedByKey<[ExecutionRecord]>()
     public internal(set) var backgroundWork: BackgroundWork?
     var stepResults: [String: [String: StepResult]] = [:]
     var writingSteps: [String: Set<String>] = [:]
@@ -61,7 +57,7 @@ public final class ChatStore {
     public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     private(set) var unreadableOnlineComputers: Set<String> = []
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
-    public internal(set) var held: [String: [DoneAction]] = [:]
+    public let held = ObservedByKey<[DoneAction]>()
     public private(set) var withdrawingHeld = false
     private(set) var startedAgain: [String: Date] = [:]
     public var failedWithdraw = false
@@ -71,7 +67,6 @@ public final class ChatStore {
 
     @ObservationIgnored let api: DeviceAPI
     @ObservationIgnored private var stepImages = ImageMemory()
-    @ObservationIgnored private var detailsChanges = 0
     private(set) var wordsNotMoved: Set<String> = []
     @ObservationIgnored private var indexes: [String: (index: TranscriptIndex, checkedAt: Int)] = [:]
     @ObservationIgnored private(set) var indexChecks = 0
@@ -152,8 +147,9 @@ public final class ChatStore {
         self.onDeviceActions = onDeviceActions
         let snapshot = cache.load()
         threads = snapshot.threads
-        texts = snapshot.texts
-        details = snapshot.details
+        texts.replace(with: snapshot.texts)
+        details.replace(with: snapshot.details)
+        streaming.changed = { [weak self] threadId in self?.syncStreamingRuns(in: threadId) }
         notice = OfflineNotice { [weak self] shown in self?.offlineShown = shown }
         restorePreparing()
         pruneShelf()
@@ -293,11 +289,11 @@ public final class ChatStore {
         guard let detail = details[threadId] else { return .empty }
         let writing = streamingVisibleRuns[threadId] ?? []
         let held = indexes[threadId]
-        if let held, held.checkedAt == detailsChanges, held.index.writing == writing { return held.index }
+        if let held, held.checkedAt == details.changes(of: threadId), held.index.writing == writing { return held.index }
         indexChecks += 1
         let index = held.map(\.index).flatMap { $0.covers(messages: detail.messages, runs: detail.runs, writing: writing) ? $0 : nil }
             ?? TranscriptIndex(messages: detail.messages, runs: detail.runs, writing: writing)
-        indexes[threadId] = (index, detailsChanges)
+        indexes[threadId] = (index, details.changes(of: threadId))
         return index
     }
 
@@ -351,14 +347,13 @@ public final class ChatStore {
         preparing.contains { $0.message.threadId == threadId && $0.state == .sending }
     }
 
-    private func syncStreamingRuns() {
-        let all = streaming.mapValues { $0.map(\.runId) }
-        let visible = streaming.compactMapValues { replies -> [String]? in
-            let shown = replies.filter { !$0.text.isEmpty }.map(\.runId)
-            return shown.isEmpty ? nil : shown
-        }
-        if all != streamingRuns { streamingRuns = all }
-        if visible != streamingVisibleRuns { streamingVisibleRuns = visible }
+    private func syncStreamingRuns(in threadId: String) {
+        let replies = streaming[threadId] ?? []
+        let all = streaming[threadId].map { $0.map(\.runId) }
+        let shown = replies.filter { !$0.text.isEmpty }.map(\.runId)
+        let visible = shown.isEmpty ? nil : shown
+        if all != streamingRuns[threadId] { streamingRuns[threadId] = all }
+        if visible != streamingVisibleRuns[threadId] { streamingVisibleRuns[threadId] = visible }
     }
 
     func streamingRows(in threadId: String) -> [String] {
@@ -1266,7 +1261,7 @@ public final class ChatStore {
             readWhole.removeAll()
             Task { [weak self] in
                 guard let self else { return }
-                for threadId in details.keys { await load(threadId) }
+                for threadId in details.all.keys { await load(threadId) }
                 await refreshThreadList()
                 await refreshBackgroundWork()
             }
@@ -1308,7 +1303,7 @@ public final class ChatStore {
     }
 
     private func loadTexts(_ refs: [String]) async {
-        let wanted = Set(refs).subtracting(texts.keys)
+        let wanted = Set(refs).subtracting(texts.all.keys)
         let underway = wanted.compactMap { textLoads[$0] }
         let missing = wanted.filter { textLoads[$0] == nil }.sorted()
         if !missing.isEmpty {
@@ -1325,7 +1320,7 @@ public final class ChatStore {
             let resolved = try await api.texts(for: refs)
             if resolved.contains(where: { texts[$0.key] != $0.value }) {
                 await AnswerText.prepare(Array(resolved.values))
-                texts.merge(resolved) { _, new in new }
+                texts.merge(resolved)
             }
         } catch {
             await handle(error)
@@ -1333,7 +1328,7 @@ public final class ChatStore {
     }
 
     private func persist() {
-        cacheWriter.save(ThreadCacheSnapshot.current(threads: threads, texts: texts, details: details))
+        cacheWriter.save(ThreadCacheSnapshot.current(threads: threads, texts: texts.all, details: details.all))
     }
 
     static func listOrder(_ left: ThreadSummary, _ right: ThreadSummary) -> Bool {

@@ -441,6 +441,9 @@ struct CPUSpan {
     var pageBuilds = 0
     var coveredPageBuilds: Int?
     var chatViewBuilds = 0
+    var listUpdates = 0
+    var listChanges = 0
+    private var listAtStart = (updates: 0, changes: 0)
     private var chatViewsAtStart = 0
     var mostRowsBuiltForOlder: Int?
     var jumpButtonsBuilt = 0
@@ -454,6 +457,7 @@ struct CPUSpan {
     mutating func start() {
         let cost = TranscriptCost.shared
         cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
+        listAtStart = (cost.listUpdates, cost.listChanges)
         cost.resetLongest()
         cost.countSizingsPerRow()
         cost.forgetOlderArrivals()
@@ -478,6 +482,8 @@ struct CPUSpan {
         jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
+            listUpdates = cost.listUpdates - listAtStart.updates
+            listChanges = cost.listChanges - listAtStart.changes
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
             sizings = cost.sizings - cellsAtStart.sizings
             configureSeconds = cost.configureSeconds - cellsAtStart.configure
@@ -516,6 +522,8 @@ struct CPUSpan {
             "cellLayoutMsPerS": per(layoutSeconds),
             "pageBuilds": pageBuilds,
             "chatViewBuilds": chatViewBuilds,
+            "listUpdates": listUpdates,
+            "listChanges": listChanges,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
         if let coveredPageBuilds { counted["coveredPageBuilds"] = coveredPageBuilds }
