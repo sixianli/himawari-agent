@@ -41,7 +41,6 @@ interface ChatBody extends Fields {
 }
 
 interface Heaviest {
-  readonly runId: string;
   readonly segmentId: string;
   readonly length: number;
   readonly promptTokens: number;
@@ -188,12 +187,11 @@ function heaviestLately(
   scope: Fields,
   kept: Kept,
 ): Heaviest | null {
-  const row = database
+  const call = database
     .prepare(
-      `SELECT h.run_id, h.segment_id, h.length, u.input_tokens, u.occurred_at
+      `SELECT u.input_tokens, u.occurred_at
       FROM model_usage_observations u
       JOIN runs r ON r.id = u.run_id AND r.owner_id = u.owner_id AND r.agent_id = u.agent_id
-      JOIN conversation_heads h ON h.run_id = r.id AND h.owner_id = r.owner_id AND h.agent_id = r.agent_id
       WHERE u.owner_id = ? AND u.agent_id = ? AND r.thread_id = ? AND u.purpose = 'chat'
         AND u.input_tokens > ? AND julianday(u.occurred_at) >= julianday(?) - 1
       ORDER BY u.input_tokens DESC LIMIT 1`,
@@ -201,14 +199,30 @@ function heaviestLately(
     .get(scope["ownerId"], scope["agentId"], kept.threadId, kept.promptTokens, kept.sentAt) as
     | Fields
     | undefined;
-  return row === undefined
+  if (call === undefined) return null;
+  const segment = database
+    .prepare(
+      `SELECT s.id, (SELECT max(position) FROM conversation_items WHERE segment_id = s.id) AS length
+      FROM conversation_segments s
+      JOIN runs r ON r.id = s.run_id AND r.owner_id = s.owner_id AND r.agent_id = s.agent_id
+      WHERE s.owner_id = @ownerId AND s.agent_id = @agentId AND r.thread_id = @threadId
+        AND julianday(s.created_at) <= julianday(@sentAt)
+        AND julianday(s.created_at) >= julianday(@sentAt) - 1
+      ORDER BY length DESC, s.created_at DESC LIMIT 1`,
+    )
+    .get({
+      ownerId: scope["ownerId"],
+      agentId: scope["agentId"],
+      threadId: kept.threadId,
+      sentAt: call["occurred_at"],
+    }) as Fields | undefined;
+  return segment === undefined || segment["length"] === null
     ? null
     : {
-        runId: String(row["run_id"]),
-        segmentId: String(row["segment_id"]),
-        length: Number(row["length"]),
-        promptTokens: Number(row["input_tokens"]),
-        sentAt: String(row["occurred_at"]),
+        segmentId: String(segment["id"]),
+        length: Number(segment["length"]),
+        promptTokens: Number(call["input_tokens"]),
+        sentAt: String(call["occurred_at"]),
       };
 }
 
