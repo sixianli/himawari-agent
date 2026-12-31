@@ -2,7 +2,6 @@ import type { ClassifierContext, FetchFunction } from "@earendil-works/pi-ai";
 import { classify } from "@earendil-works/pi-ai/api/typesafe-system-one";
 import {
   EGRESS_PLACEHOLDER_LEGEND,
-  type JudgmentAnswer,
   type JudgmentAnswers,
   type JudgmentAsk,
   type JudgmentChoices,
@@ -13,6 +12,7 @@ import {
   type JudgmentPort,
   type JudgmentQuestion,
   type JudgmentSettings,
+  type JudgmentSpread,
   type JudgmentsConfiguration,
   type JudgmentTogether,
   type ModelEgress,
@@ -53,7 +53,7 @@ export interface PiJudgeOptions {
 }
 
 type Asks<Choice extends string> = Readonly<Record<string, JudgmentAsk<Choice>>>;
-type Answers<Choice extends string> = Readonly<Record<string, JudgmentAnswer<Choice>>>;
+type Answers<Choice extends string> = Readonly<Record<string, JudgmentSpread<Choice>>>;
 type ClassifierAnswers = Awaited<ReturnType<typeof classify>>["answers"];
 
 export class PiJudge implements JudgmentPort {
@@ -70,15 +70,15 @@ export class PiJudge implements JudgmentPort {
   async judge<Choice extends string>(
     question: JudgmentQuestion<Choice>,
     signal?: AbortSignal,
-  ): Promise<JudgmentAnswer<Choice>> {
+  ): Promise<JudgmentSpread<Choice>> {
     const answers = await this.#answered(question, { [ONLY_QUESTION]: question }, signal);
-    return answers[ONLY_QUESTION] as JudgmentAnswer<Choice>;
+    return answers[ONLY_QUESTION] as JudgmentSpread<Choice>;
   }
 
   async judgeEach<Choice extends string>(
     question: JudgmentOfEach<Choice>,
     signal?: AbortSignal,
-  ): Promise<ReadonlyMap<string, JudgmentAnswer<Choice>>> {
+  ): Promise<ReadonlyMap<string, JudgmentSpread<Choice>>> {
     const answers = await this.#answered(
       question,
       Object.fromEntries(

@@ -170,7 +170,11 @@ describe("PiJudge", () => {
     );
     const { judge, outcomes, usages } = judgeOn(service.baseUrl);
 
-    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 950 });
+    expect(await judge.judge(QUESTION)).toEqual({
+      choice: "explicit",
+      confidence: 950,
+      chances: { explicit: 950, not_explicit: 50 },
+    });
 
     expect(service.seen).toEqual([
       {
@@ -234,8 +238,8 @@ describe("PiJudge", () => {
     const { judge } = judgeOn(service.baseUrl);
 
     expect([...(await judge.judgeEach(SEVERAL))]).toEqual([
-      ["c0", { choice: "m1", confidence: 900 }],
-      ["c1", { choice: "none", confidence: 800 }],
+      ["c0", { choice: "m1", confidence: 900, chances: { m0: 50, m1: 900, none: 50 } }],
+      ["c1", { choice: "none", confidence: 800, chances: { m0: 100, m1: 100, none: 800 } }],
     ]);
     expect(service.seen).toHaveLength(1);
     const { questions } = service.seen[0]?.body as {
@@ -264,8 +268,8 @@ describe("PiJudge", () => {
     const { judge } = judgeOn(service.baseUrl);
 
     expect(await judge.judgeTogether(TOGETHER)).toEqual({
-      total: { choice: "final", confidence: 970 },
-      goods: { choice: "moves_money", confidence: 800 },
+      total: { choice: "final", confidence: 970, chances: { final: 970, not_final: 30 } },
+      goods: { choice: "moves_money", confidence: 800, chances: { buys: 200, moves_money: 800 } },
     });
     expect(service.seen).toHaveLength(1);
     expect(service.seen[0]?.body).toMatchObject({
@@ -399,7 +403,11 @@ describe("PiJudge", () => {
     });
     const { judge } = judgeOn(service.baseUrl);
 
-    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 950 });
+    expect(await judge.judge(QUESTION)).toEqual({
+      choice: "explicit",
+      confidence: 950,
+      chances: { explicit: 950, not_explicit: 50 },
+    });
     expect(service.seen).toHaveLength(2);
   });
 

@@ -32,7 +32,30 @@ const answer = (
   confidence = 900,
   proof: RunEndingAnswer["proof"] = { choice: "fine", confidence: 950 },
   claim: RunEndingAnswer["claim"] = { choice: "fine", confidence: 950 },
-): RunEndingAnswer => ({ ending: { choice, confidence }, proof, claim });
+): RunEndingAnswer => ({ ending: spread(choice, { [choice]: confidence }), proof, claim });
+
+const spread = (
+  choice: RunEndingChoice,
+  chances: Partial<Record<RunEndingChoice, number>>,
+): RunEndingAnswer["ending"] => ({
+  choice,
+  confidence: chances[choice] ?? 0,
+  chances: {
+    delivered: 0,
+    needs_user: 0,
+    waiting: 0,
+    cannot: 0,
+    stopped_short: 0,
+    asked_back: 0,
+    promised_later: 0,
+    ...chances,
+  },
+});
+
+const split = (
+  choice: RunEndingChoice,
+  chances: Partial<Record<RunEndingChoice, number>>,
+): RunEndingAnswer => ({ ...answer(choice), ending: spread(choice, chances) });
 
 const review = (input: Partial<RunEndingReview> = {}): RunEndingReview => ({
   request,
@@ -111,6 +134,32 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     expect(records).toMatchObject([
       { ending, confidence: 900, stepsSucceeded: 0, stepsFailed: 1, waiting: 0, wentOn: true },
     ]);
+  });
+
+  it("goes on when it is sure the job is unfinished but torn between two ways of saying so", async () => {
+    const { service, records } = reviewer([
+      split("asked_back", { asked_back: 500, stopped_short: 350, needs_user: 150 }),
+    ]);
+    const verdict = await service.review(review({ reply: "没读到。要我换个来源查吗？" }));
+    expect(verdict.goOn).toContain(RUN_GAP_COULD_START.text);
+    expect(records).toMatchObject([{ ending: "could_start", confidence: 850, wentOn: true }]);
+  });
+
+  it("REVERSE: leaves it alone when the rest of the doubt is that only the owner can go on", async () => {
+    const { service, records } = reviewer([
+      split("asked_back", { asked_back: 500, stopped_short: 100, needs_user: 400 }),
+    ]);
+    expect((await service.review(review())).goOn).toBeNull();
+    expect(records).toMatchObject([{ ending: "could_start", confidence: 600, wentOn: false }]);
+  });
+
+  it("REVERSE: in a call a question back does not count toward an unfinished job", async () => {
+    const { service, records } = reviewer(
+      [split("stopped_short", { stopped_short: 500, asked_back: 450, delivered: 50 })],
+      { spokenInCall: true },
+    );
+    expect((await service.review(review())).goOn).toBeNull();
+    expect(records).toMatchObject([{ ending: "untried", confidence: 500, wentOn: false }]);
   });
 
   it("asks the model to open what it made when it handed it over untested", async () => {
