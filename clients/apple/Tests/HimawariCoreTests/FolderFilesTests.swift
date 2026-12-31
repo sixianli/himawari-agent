@@ -313,6 +313,22 @@ struct FolderChangeTests {
         #expect(!FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("a.txt").path))
     }
 
+    @Test("账号删掉以后，选过的文件夹、读过的字、留底都清掉，你自己的文件不动；没用过也能清")
+    func accountErased() throws {
+        let desk = try Desk()
+        try desk.put("表.txt", "旧")
+        _ = try desk.find(["words": .strings(["旧"])])
+        #expect(matched(try run(desk, "files.save", ["folderId": .string("docs"), "name": .string("表.txt"), "replace": .bool(true)], giving: "新")))
+        let store = desk.base.appendingPathComponent("store")
+        #expect(FileManager.default.fileExists(atPath: FileChangeBook.location(under: store).path))
+        #expect(KeptOnDevice.empty([desk.base.appendingPathComponent("store")]))
+        #expect(try desk.files.book.read() == ChosenFolders())
+        #expect(!FileCatalog.exists(at: FileCatalog.location(under: store)))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: FileChangeBook.location(under: store).path).isEmpty)
+        #expect(desk.text("表.txt") == "新")
+        #expect(KeptOnDevice.empty([desk.base.appendingPathComponent("store")]))
+    }
+
     @Test("留底过了三十天就清掉，撤不回时说找不到")
     func expiry() throws {
         let clock = Clock()

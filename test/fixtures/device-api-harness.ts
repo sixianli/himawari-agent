@@ -63,6 +63,7 @@ import {
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
+  AccountDeletion,
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
@@ -112,6 +113,10 @@ import {
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
+import {
+  type PhoneErrandEye,
+  ProductionPhoneErrands,
+} from "../../apps/agent-service/src/production-phone-errand.ts";
 import {
   type DeviceChatCatalogEntry,
   type DeviceChatModelJobs,
@@ -223,6 +228,7 @@ export async function harness(
   options: {
     readonly origin?: string;
     readonly actionRegistry?: DeviceActionRegistry;
+    readonly phoneEye?: PhoneErrandEye;
     readonly applePush?: ApplePushConfiguration;
     readonly revokeHookFails?: "prepare" | "wipe";
     readonly withoutNotifications?: boolean;
@@ -307,6 +313,7 @@ export async function harness(
     readonly openWithPassword?: DevicePasswordsPort["open"];
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
+    readonly onAccountClosed?: () => void;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -368,6 +375,9 @@ export async function harness(
     now: () => clock.now(),
   });
   running.push(repository);
+  const account = options.onAccountClosed
+    ? new AccountDeletion({ stateRoot, now, onClosed: options.onAccountClosed })
+    : undefined;
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
@@ -870,7 +880,9 @@ export async function harness(
         setupCodes: new FileSetupCodeSource(stateRoot),
         now,
         onSignedIn: (device) => signedIn.push(device.id),
+        ...(account ? { account } : {}),
       }),
+      ...(account ? { account } : {}),
       appleAppIds: () =>
         options.applePush
           ? options.applePush.topics.map((topic) => `${options.applePush?.teamId}.${topic}`)
@@ -962,6 +974,21 @@ export async function harness(
         ? { chatAttachments: () => options.chatAttachments as { readonly images: boolean } }
         : {}),
       actionFiles,
+      ...(options.phoneEye
+        ? {
+            phoneErrands: new ProductionPhoneErrands({
+              actions: actions.service,
+              eye: options.phoneEye,
+              runs: repository.runExecutionSource(ownerId, agentId),
+              configuration: { ownerId, agentId, modelDescriptors: [] },
+              usable: () => true,
+              state: repository,
+              authority: () => authorityLease,
+              clock,
+              onFailure: () => undefined,
+            }),
+          }
+        : {}),
       ...(options.chatFiles
         ? {
             chatFiles: options.chatFiles({

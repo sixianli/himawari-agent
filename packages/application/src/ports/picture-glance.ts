@@ -10,6 +10,12 @@ export interface PictureGlanceRequest {
   readonly pictures: readonly LivePicture[];
 }
 
+export interface PictureGlanceWritten {
+  readonly lead: string;
+  readonly pictures: readonly LivePicture[];
+  readonly tail: string;
+}
+
 export interface PictureGlance {
   readonly text: string;
   readonly cut: boolean;
@@ -19,7 +25,10 @@ export interface PictureGlance {
 }
 
 export interface PictureGlancePort {
-  look(request: PictureGlanceRequest, signal: AbortSignal): Promise<PictureGlance>;
+  look(
+    request: PictureGlanceRequest | PictureGlanceWritten,
+    signal: AbortSignal,
+  ): Promise<PictureGlance>;
 }
 
 export type PictureGlanceFault =

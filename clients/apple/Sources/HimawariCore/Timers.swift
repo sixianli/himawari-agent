@@ -31,12 +31,35 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
+    public enum Repeats: Decodable, Sendable, Equatable {
+        case day
+        case year
+        case minutes(Int)
+        case other
+
+        private enum CodingKeys: String, CodingKey {
+            case every, minutes
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let minutes = try container.decodeIfPresent(Int.self, forKey: .minutes)
+            switch (try container.decode(String.self, forKey: .every), minutes) {
+            case ("day", _): self = .day
+            case ("year", _): self = .year
+            case let ("minutes", minutes?): self = .minutes(minutes)
+            default: self = .other
+            }
+        }
+    }
+
     public let timerId: String
     public let kind: Kind
     public let title: String?
     public let task: String
     public let ownerWords: String?
     public let schedule: String
+    public let repeats: Repeats?
     public let createdBy: CreatedBy
     public var status: Status
     public let nextAt: Date?
@@ -57,6 +80,7 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         task: String,
         ownerWords: String? = nil,
         schedule: String,
+        repeats: Repeats? = nil,
         createdBy: CreatedBy,
         status: Status = .active,
         nextAt: Date? = nil,
@@ -75,6 +99,7 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         self.task = task
         self.ownerWords = ownerWords
         self.schedule = schedule
+        self.repeats = repeats
         self.createdBy = createdBy
         self.status = status
         self.nextAt = nextAt
@@ -88,14 +113,11 @@ public struct OwnerTimer: Decodable, Sendable, Equatable, Identifiable {
         self.checkEveryMinutes = checkEveryMinutes
     }
 
-    public static let nameLimit = 20
-
     public var name: String {
         if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
-        let first = task.split(whereSeparator: \.isNewline).lazy
+        return task.split(whereSeparator: \.isNewline).lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
-        return first.count > Self.nameLimit ? String(first.prefix(Self.nameLimit)) + "…" : first
     }
 
     public var ownerWordLines: [String] {
@@ -141,7 +163,27 @@ public struct TimerGroup: Sendable, Equatable, Identifiable {
     public var id: Stage { stage }
 }
 
+public struct TimerDay: Sendable, Equatable, Identifiable {
+    public let day: Date
+    public let timers: [OwnerTimer]
+    public var id: Date { day }
+}
+
 public enum TimerList {
+    public static func days(_ timers: [OwnerTimer], calendar: Calendar) -> [TimerDay] {
+        var days: [TimerDay] = []
+        for timer in ordered(timers) {
+            guard let next = timer.nextAt else { continue }
+            let day = calendar.startOfDay(for: next)
+            if let last = days.last, last.day == day {
+                days[days.count - 1] = TimerDay(day: day, timers: last.timers + [timer])
+            } else {
+                days.append(TimerDay(day: day, timers: [timer]))
+            }
+        }
+        return days
+    }
+
     public static func groups(_ timers: [OwnerTimer]) -> [TimerGroup] {
         let staged = Dictionary(grouping: timers.filter(\.isShown), by: stage)
         return TimerGroup.Stage.allCases.compactMap { stage in

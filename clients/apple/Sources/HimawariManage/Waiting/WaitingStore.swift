@@ -153,10 +153,8 @@ public final class WaitingStore {
         do {
             _ = try await gateway.command(.v2, type, payload: payload, options: ManageCommandOptions(confirmReason: reason))
             remove(id)
-        } catch ManageGatewayError.rejected(let status, _, _) where status == 404 || status == 409 {
-            notice = DeviceActionsText.changed
         } catch {
-            notice = DeviceActionsText.notSent
+            notice = DeviceActionsText.why(error)
         }
         if let notice {
             notices[id] = notice

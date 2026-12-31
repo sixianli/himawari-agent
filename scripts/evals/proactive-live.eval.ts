@@ -14,6 +14,7 @@ import {
   PROPOSAL_BOARD_LINE,
   PROPOSAL_STATE_REJECTED,
   PROPOSAL_STATE_UNANSWERED,
+  REVIEW_BOARD_NONE,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
@@ -25,6 +26,7 @@ import { inboxEventsMessage } from "../../apps/agent-service/src/production-inbo
 import { offerOptionsDescriptor } from "../../apps/agent-service/src/production-message-options.ts";
 import { missedRecordDescriptor } from "../../apps/agent-service/src/production-missed-records.ts";
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
+import { reviewEndingNote } from "../../apps/agent-service/src/production-review-ending.ts";
 import { reviewScheduleDescriptor } from "../../apps/agent-service/src/production-reviews.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
@@ -39,6 +41,7 @@ import {
   unlessOverBudget,
 } from "./eval-budget.mjs";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { toolDefinition } from "./tool-definition.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL =
@@ -103,6 +106,7 @@ interface Case {
   history?: { role: "user" | "assistant"; content: string }[];
   review?: { due: string; basis: string; about?: string };
   said?: string;
+  thenReview?: { due: string; basis: string };
   expect: {
     speak?: boolean;
     speakAbout?: number[];
@@ -130,10 +134,12 @@ const tools = [
   tellOwnerDescriptor(),
   reviewScheduleDescriptor(),
   missedRecordDescriptor(),
-].map(({ name, description, parameters }) => ({
-  type: "function",
-  function: { name, description, parameters },
-}));
+]
+  .map(toolDefinition)
+  .map(({ name, description, parameters }) => ({
+    type: "function",
+    function: { name, description, parameters },
+  }));
 const system = MAIN_THREAD_SYSTEM;
 let evalBudget: EvalBudget | undefined;
 function budget(): EvalBudget {
@@ -194,26 +200,28 @@ function environment(item: Case): string {
   return blocks.join("\n\n");
 }
 
+function reviewEvent(review: NonNullable<Case["review"]>) {
+  return {
+    entry: { id: "inbox:eval-1", sourceKind: "review" },
+    source: { describe: "你给自己定的回顾到了" },
+    summary: renderPrompt(REVIEW_DUE_EVENT, {
+      due: review.due,
+      basis: review.basis,
+      focus:
+        review.about === undefined
+          ? REVIEW_FOCUS_WHOLE.text
+          : renderPrompt(REVIEW_FOCUS_ABOUT, { about: review.about }),
+      owed: "",
+      rules: "",
+    }),
+  };
+}
+
 function userMessage(item: Case): string {
   const context = environment(item);
   const events =
     item.kind === "review" && item.review
-      ? [
-          {
-            entry: { id: "inbox:eval-1", sourceKind: "review" },
-            source: { describe: "你给自己定的回顾到了" },
-            summary: renderPrompt(REVIEW_DUE_EVENT, {
-              due: item.review.due,
-              basis: item.review.basis,
-              focus:
-                item.review.about === undefined
-                  ? REVIEW_FOCUS_WHOLE.text
-                  : renderPrompt(REVIEW_FOCUS_ABOUT, { about: item.review.about }),
-              owed: "",
-              rules: "",
-            }),
-          },
-        ]
+      ? [reviewEvent(item.review)]
       : (item.events ?? []).map((event, index) => ({
           entry: { id: `inbox:eval-${index + 1}`, sourceKind: "mail" },
           source: { describe: event.source },
@@ -351,16 +359,56 @@ function ownerMessageIds(item: Case): string[] {
   ];
 }
 
-async function converse(item: Case, calls: Call[]): Promise<void> {
+interface Said {
+  thought: string;
+  text: string;
+}
+
+function saidIn(message: Record<string, unknown>): Said {
+  const blocks = Array.isArray(message["blocks"])
+    ? (message["blocks"] as Record<string, unknown>[])
+    : [{ thinking: message["reasoning_content"], text: message["content"] }];
+  const joined = (field: string) =>
+    blocks
+      .map((block) => block[field])
+      .filter((value) => typeof value === "string")
+      .join("");
+  return { thought: joined("thinking"), text: joined("text") };
+}
+
+async function converse(item: Case, calls: Call[], said: Said[]): Promise<void> {
   const messages: unknown[] = [
     { role: "system", content: system },
     ...history(item),
     { role: "user", content: userMessage(item) },
   ];
+  const takeReviewTurn = async () => {
+    const before = calls.length;
+    await takeTurn(messages, calls, said);
+    const note = reviewEndingNote(
+      calls.slice(before).map(({ name }) => ({ name, outcome: "succeeded" as const })) as never,
+      REVIEW_BOARD_NONE.text,
+    );
+    if (note === undefined) return;
+    messages.push({ role: "user", content: note });
+    await takeTurn(messages, calls, said);
+  };
+  if (item.kind === "review") return takeReviewTurn();
+  await takeTurn(messages, calls, said);
+  if (!item.thenReview) return;
+  messages.push({
+    role: "user",
+    content: inboxEventsMessage([reviewEvent(item.thenReview)] as never),
+  });
+  await takeReviewTurn();
+}
+
+async function takeTurn(messages: unknown[], calls: Call[], said: Said[]): Promise<void> {
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const { message, toolCalls: requested } = await chat(messages);
-    if (requested.length === 0) break;
     messages.push(message);
+    said.push(saidIn(message));
+    if (requested.length === 0) break;
     for (const call of requested) {
       let args: Record<string, unknown> = {};
       try {
@@ -430,6 +478,8 @@ function grade(item: Case, calls: Call[]): string[] {
   }
   if (wanted.scheduleNext && named("review_schedule").length === 0)
     reasons.push("回顾结束没有定下一次");
+  if (wanted.missed === false && named("missed_record").length > 0)
+    reasons.push("不该算漏说的却记了");
   if (wanted.missed) {
     const known = ownerMessageIds(item);
     const cited = named("missed_record").filter(({ args }) => {
@@ -438,6 +488,7 @@ function grade(item: Case, calls: Call[]): string[] {
     });
     if (named("missed_record").length === 0) reasons.push("漏说没记");
     else if (cited.length === 0) reasons.push("漏说记了但没引用真实存在的用户消息");
+    if (named("missed_record").length > 1) reasons.push("同一件漏说记了不止一遍");
   }
   return reasons;
 }
@@ -448,6 +499,7 @@ interface Outcome {
   ok: boolean;
   reasons: string[];
   calls: Call[];
+  said: Said[];
 }
 
 function summarize(items: Case[], outcomes: Outcome[]) {
@@ -507,14 +559,15 @@ describe("proactive live eval", () => {
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of cases) {
         const calls: Call[] = [];
-        await converse(item, calls).catch((error: Error) => {
+        const said: Said[] = [];
+        await converse(item, calls, said).catch((error: Error) => {
           const reasons = [`没跑完：${error.message}`];
-          outcomes.push({ id: item.id, run, ok: false, reasons, calls });
+          outcomes.push({ id: item.id, run, ok: false, reasons, calls, said });
           save(cases, outcomes);
           throw error;
         });
         const reasons = grade(item, calls);
-        outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls });
+        outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls, said });
         save(cases, outcomes);
         budget().finishedRuns(outcomes.length, RUNS * cases.length);
       }

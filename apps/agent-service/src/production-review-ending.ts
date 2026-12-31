@@ -6,11 +6,13 @@ import type {
 import {
   REVIEW_BOARD_NONE,
   REVIEW_ENDING_CHECK,
+  REVIEW_ENDING_UNRECORDED,
   REVIEW_ENDING_UNSCHEDULED,
   REVIEW_ENDING_UNTOLD,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { MISSED_RECORD_TOOL } from "./production-missed-records.js";
 import {
   type ProductionReviews,
   REVIEW_EVENT_KIND,
@@ -36,11 +38,13 @@ export function reviewEndingNote(
     steps.some(({ name, outcome }) => name === tool && outcome === "succeeded");
   const told = did(TELL_OWNER_TOOL);
   const scheduled = did(REVIEW_SCHEDULE_TOOL);
-  if (told && scheduled) return undefined;
+  const recorded = did(MISSED_RECORD_TOOL);
+  if (told && scheduled && recorded) return undefined;
   return renderPrompt(REVIEW_ENDING_CHECK, {
     done: stepsDone(steps),
     untold: told ? "" : REVIEW_ENDING_UNTOLD.text,
     unscheduled: scheduled ? "" : renderPrompt(REVIEW_ENDING_UNSCHEDULED, { board }),
+    missed: recorded ? "" : REVIEW_ENDING_UNRECORDED.text,
   });
 }
 

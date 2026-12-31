@@ -21,3 +21,5 @@ __pycache__/
 
 .agents/evidence/memory-list-format/read-eval-raw-*.json
 .agents/evidence/memory-list-format/read-eval-progress-*.jsonl
+
+hardware/phone-hand/.pio/

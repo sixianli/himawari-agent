@@ -17,6 +17,7 @@ public struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatCall) private var call
+    @Environment(\.chatSightPicture) private var sightPicture
     @Environment(\.chatStartsDictating) private var startsDictating
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
@@ -36,6 +37,7 @@ public struct ChatView: View {
     @Environment(\.chatChooseOption) private var chooseOption
     @Environment(\.chatLaunchOption) private var launchOption
     @Environment(\.chatAwaitingOwner) private var awaitingOwner
+    @Environment(\.chatOwedReady) private var owedReady
     @Environment(\.chatApprovalCard) private var approvalCard
     @Environment(\.chatProjectCard) private var projectCard
     @Environment(\.underMessage) private var underMessage
@@ -69,7 +71,6 @@ public struct ChatView: View {
     @State private var attachOpen = false
     @State private var shownWhy: ShownWhy?
     @State private var shownSteps: ShownSteps?
-    @State private var backgroundOpen = false
     @State private var changing: MessageFile?
     @State private var noting: NotedFiles?
     @State private var shownReceipt: ShownReceipt?
@@ -79,6 +80,8 @@ public struct ChatView: View {
     @State private var attachProblemDetail: String?
     @State private var dictating = false
     @State private var microphoneDenied = false
+    @State private var cameraDenied = false
+    @State private var sightEnlarged = false
     @State private var dictation = DictationDraft()
     @State private var typingInCall = false
     @State private var toastCount = 0
@@ -300,6 +303,9 @@ public struct ChatView: View {
                 ComposerFade(covered: transcriptState.picking == nil ? bottomCovered : transcriptState.bottomInset)
                     .ignoresSafeArea(.container, edges: .bottom)
             }
+            #if os(iOS)
+            sightWindow
+            #endif
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
             #if DEBUG
@@ -321,6 +327,48 @@ public struct ChatView: View {
         .simultaneousGesture(TapGesture().onEnded { if !TapTrail.isPicking { transcriptState.selecting = nil } }, including: transcriptState.selecting == nil ? .subviews : .all)
         #endif
     }
+
+    #if os(iOS)
+    @ViewBuilder
+    private var sightWindow: some View {
+        if let sight = call?.sight, let camera = sight.camera, let sightPicture, inCall {
+            CallSightWindow(
+                sight: sight,
+                size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
+                pills: reconnecting ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0,
+                underFlower: !insidePage,
+                picture: sightPicture(camera),
+                resize: showsBrowser && !keyboardUp ? nil : {
+                    if keyboardUp {
+                        inputFocused = false
+                        typingInCall = false
+                    } else {
+                        sightEnlarged.toggle()
+                    }
+                },
+                covers: { transcriptState.sightBottom = $0 }
+            )
+            .id(ObjectIdentifier(camera))
+            .transition(.opacity)
+            .onDisappear {
+                guard sight.camera == nil || sight.camera === camera else { return }
+                transcriptState.sightBottom = 0
+                sightEnlarged = false
+                sight.close()
+            }
+        }
+    }
+
+    private func show(_ notice: CallSight.Notice?) {
+        switch notice {
+        case .cameraDenied: cameraDenied = true
+        case .cameraFailed: attachProblem = L.text("voice.sight.failed")
+        case .notSeen: attachProblem = L.text("voice.sight.unsent")
+        case nil: return
+        }
+        call?.sight?.notice = nil
+    }
+    #endif
 
     private var showsBrowser: Bool { live != nil || phone != nil }
     private var showsBottomBar: Bool { live?.typing != true && phone == nil }
@@ -453,6 +501,18 @@ public struct ChatView: View {
     }
 
     private var composer: some View {
+        #if os(iOS)
+        HStack(alignment: .bottom, spacing: TasksLayout.doorGap) {
+            tasksButton
+            inputBar
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: inputFocused || dictating)
+        #else
+        inputBar
+        #endif
+    }
+
+    private var inputBar: some View {
         ChatInputBar(
             draft: draft,
             focused: $inputFocused,
@@ -622,6 +682,13 @@ public struct ChatView: View {
                 }
                 Button(L.text("common.cancel"), role: .cancel) {}
             }
+            .alert(L.text("voice.sight.denied"), isPresented: $cameraDenied) {
+                Button(L.text("attach.recent.settings")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                Button(L.text("common.cancel"), role: .cancel) {}
+            }
+            .onChange(of: call?.sight?.notice, initial: true) { _, notice in show(notice) }
             .sheet(isPresented: $attachOpen) { attachSheet }
             #else
             .modifier(MacAttaching(limits: attachLimits, source: $attaching, dropping: $dropping, room: attachRoom, add: attach, failed: { show($0) }))
@@ -746,6 +813,7 @@ public struct ChatView: View {
                 showBackground: insidePage || store.ongoing(in: threadId).strip == nil ? nil : { side.toggle(.background) },
                 stop: shownStop
             ))
+            .modifier(ChatTitleBar(isShown: !insidePage))
             .modifier(ChatSideInspector(side: side, coversTheChat: insidePage) { page in sidePage(page) })
             .onChange(of: threadId) { _, _ in side.close() }
             #endif
@@ -1006,39 +1074,24 @@ public struct ChatView: View {
                 if !insidePage {
                     ChatPuck(state: transcriptState, mood: callStatus?.mood ?? avatarMood, step: avatarStep, open: openHerPage)
                 }
-                let strip = insidePage ? nil : store.ongoing(in: threadId).strip
-                if reconnecting || strip != nil {
-                    VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                        if reconnecting {
-                            ConnectionCapsule.reconnecting
-                                .transition(reduceMotion ? .identity : .opacity)
-                        }
-                        if let strip {
-                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0, open: openOngoing)
-                                .transition(reduceMotion ? .identity : .opacity)
-                        }
-                    }
-                    .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
-                    .transition(reduceMotion ? .identity : .opacity)
+                if reconnecting {
+                    ConnectionCapsule.reconnecting
+                        .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }
         .padding(.top, DesignTokens.Chat.puckTop)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .topTrailing) {
-            if let openTasks {
-                TasksButton(waiting: waitingOnTheButton, open: openTasks)
-                    .padding(.top, TasksButton.top)
-                    .padding(.trailing, TasksButton.trailing)
-            }
-        }
     }
 
-    private var openOngoing: () -> Void { { openTasks?() } }
-
-    private var waitingOnTheButton: Int {
-        if case .waiting = store.ongoing(in: threadId).strip { 0 } else { awaitingOwner }
+    @ViewBuilder
+    private var tasksButton: some View {
+        if let openTasks, !inputFocused, !dictating {
+            TasksButton(waiting: awaitingOwner + owedReady, working: store.ongoing(in: threadId).jobs.count, open: openTasks)
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .scale))
+        }
     }
     #endif
 
@@ -1717,7 +1770,7 @@ struct HerBubble: View {
     #endif
 
     var body: some View {
-        content
+        answer
             #if os(iOS)
             .swipesToReply(selecting || streaming ? nil : menu?.reply)
             #endif
@@ -1728,27 +1781,11 @@ struct HerBubble: View {
             .accessibilityLabel(Text(L.text("chat.bubble.her")))
     }
 
-    @ViewBuilder
-    private var content: some View {
-        #if os(iOS)
-        if selecting {
-            quoted(lifted: true) {
-                AnswerSelectionView(text: text, streaming: streaming, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), quote: menu?.quote, end: endSelect)
-            }
-            .bubble(.her)
-        } else {
-            answer
-        }
-        #else
-        answer
-        #endif
-    }
-
     private var answer: some View {
         #if os(iOS)
         let width = AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize)
         return quoted(lifted: false) {
-            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu, pickWord: pickWord ?? menu?.select, pointed: pointed)
+            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu, pickWord: pickWord ?? menu?.select, pointed: pointed, picks: selecting ? AnswerPicks(quote: menu?.quote, end: endSelect) : nil)
         }
         .bubble(.her, menu: menu, lifted: AnyView(quoted(lifted: true) { AnswerBody(text: text, muted: failed, width: width) }))
         #else
@@ -1789,8 +1826,6 @@ struct OwnerBubble: View {
     var pointed: PickedWords?
     var endSelect: () -> Void = {}
     var sentAt: Date?
-    @ChatFace private var face
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let shown = MessageAttachments.shown(text)
@@ -1802,7 +1837,7 @@ struct OwnerBubble: View {
             }
             if quote != nil || skill != nil || !shown.text.isEmpty {
                 words(shown.text, lifted: false)
-                    .bubble(.owner, menu: selecting ? nil : menu, lifted: AnyView(words(shown.text, lifted: true)))
+                    .bubble(.owner, menu: menu, lifted: AnyView(words(shown.text, lifted: true)))
                     .frame(maxWidth: maxWidth, alignment: .trailing)
             }
         }
@@ -1847,16 +1882,15 @@ extension OwnerBubble {
     @ViewBuilder
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
-        if selecting {
-            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, face: face, textSize: dynamicTypeSize), quote: menu?.quote, end: endSelect)
-        } else {
-            let words = ChatWords(shown, DesignTokens.TypeScale.bubble, pointed: pointed.flatMap { $0.shown(in: shown, written: text, body: shown) })
+        let words = ChatWords(shown, DesignTokens.TypeScale.bubble, pointed: pointed.flatMap { $0.shown(in: shown, written: text, body: shown) })
+        Group {
             if let menu {
                 words.gesture(WordTap { if TapTrail.count == 2 { menu.select?() } })
             } else {
                 words
             }
         }
+        .modifier(OwnerPicking(text: shown, selecting: selecting, quote: menu?.quote, end: endSelect))
         #else
         ChatWords(shown, DesignTokens.TypeScale.bubble)
             .textSelection(.enabled)

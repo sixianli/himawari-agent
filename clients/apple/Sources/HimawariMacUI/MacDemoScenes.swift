@@ -72,13 +72,13 @@ enum MacDemo {
         return try! JSONDecoder().decode(HomeSnapshot.self, from: Data(json.utf8))
     }
 
+    static let folders = [
+        MacFolder(id: "w", name: "工作", path: "/Users/andy/Documents/工作", canChange: false),
+        MacFolder(id: "d", name: "下载", path: "/Users/andy/Downloads", canChange: true),
+    ]
+
     static func settings(seesMessages: Bool = false) -> MacAccessSettings {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return MacAccessSettings(
-            folders: [
-                FolderGrant(id: "d", path: home.appendingPathComponent("Downloads").path, access: .readWrite),
-                FolderGrant(id: "w", path: home.appendingPathComponent("Documents").path, access: .read),
-            ],
+        MacAccessSettings(
             apps: [
                 AppGrant(bundleId: "com.apple.finder", name: "访达"),
                 AppGrant(bundleId: "com.apple.iCal", name: "日历"),
@@ -133,7 +133,7 @@ enum MacDemo {
     static func view(for scene: MacDemoScene) -> AnyView {
         let app = AppModel.demo(scene == .pairing ? .signedOut(nil) : .active, host: "himawari.example.com", kind: .mac)
         let messagesOn = scene == .messagesOn || scene == .messagesNoAccess
-        let store = MacSettingsStore(demo: settings(seesMessages: messagesOn), messagesReadable: scene != .messagesNoAccess)
+        let store = MacSettingsStore(demo: settings(seesMessages: messagesOn), folders: folders, messagesReadable: scene != .messagesNoAccess)
         let input = InputBarModel(api: app.api, chat: { nil }, mainThread: { DemoChatFixtures.osakaThreadId }, limits: { nil })
         switch scene {
         case .inputBar, .inputBarAnswer:

@@ -17,6 +17,7 @@ public enum ChatVoiceProblem: Error {
 extension EnvironmentValues {
     @Entry public var chatVoice: (any ChatVoiceInput)? = nil
     @Entry public var chatCall: VoiceConversation? = nil
+    @Entry public var chatSightPicture: (@MainActor (CallCamera) -> AnyView)? = nil
     @Entry public var chatStartsDictating = false
     @Entry public var chatInsidePage = false
     @Entry public var chatPlaceholder: String? = nil
@@ -35,6 +36,7 @@ extension EnvironmentValues {
     @Entry public var chatOpenSentFile: (@MainActor @Sendable (_ attachment: ShownAttachment) async throws -> URL)? = nil
     @Entry public var chatPreparingProblem: (@MainActor (_ messageId: String) -> String?)? = nil
     @Entry public var chatAwaitingOwner = 0
+    @Entry public var chatOwedReady = 0
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatProjectCard: (@MainActor (_ projectId: String) -> AnyView)? = nil
     @Entry public var chatApprovalRuns: Set<String> = []

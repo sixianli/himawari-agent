@@ -140,7 +140,10 @@ export interface GrantRecord {
   readonly revocationReasonCode: string | null;
 }
 
+export type ApprovalAnswerGoesTo = "run" | "program";
+
 export interface ApprovalRequest {
+  readonly answerGoesTo?: "program";
   readonly automaticReview?: {
     readonly reviewId: string;
     readonly configurationVersion: string;
@@ -233,6 +236,7 @@ export interface ApprovalCard {
   readonly warnings: readonly string[];
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
+  readonly always?: string;
   readonly decline: string;
   readonly newLogin?: { readonly name: string; readonly username: string };
 }

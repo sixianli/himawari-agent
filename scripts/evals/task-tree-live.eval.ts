@@ -132,7 +132,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             const trialCost = spentUsd(summary);
             modelSpent += trialCost;
             costliestTrial = Math.max(costliestTrial, trialCost);
-            const scored = scoreTrial(question, summary, ending, answers);
+            const scored = scoreTrial(question, summary, ending, [...answers]);
             const judged = await judgeReasons(question, answers.join("\n\n"), rules, reasoning);
             const notes = [
               ...scored.reasons,

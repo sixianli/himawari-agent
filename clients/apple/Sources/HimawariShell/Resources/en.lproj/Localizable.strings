@@ -11,6 +11,13 @@
 "signIn.serverMissing" = "Server: not set";
 "signIn.server.hint" = "Change server";
 "signIn.removed" = "This device was removed from your devices. Sign in again to keep going.";
+"account.closed.title" = "Your account will be gone for good on %@";
+"account.closed.detail" = "Himawari has stopped. It no longer reminds you or takes in anything new.";
+"account.closed.restore" = "Sign In with Passkey to Restore";
+"account.closed.noPasskey" = "There’s no usable passkey on this device. Restore from a device that was signed in to Himawari.";
+"account.erasing.title" = "Deleting your account for good";
+"account.erasing.detail" = "It can no longer be restored. When it finishes, the key to your saved passwords is removed from this device too.";
+"account.erased" = "Your account and everything in it are gone. To start over, enter a new setup code.";
 "signIn.retry" = "Try Again";
 "signIn.cancel" = "Cancel";
 "signIn.done" = "Done";
@@ -43,3 +50,5 @@
 "push.vaultCode.enter" = "Enter the code";
 "push.vaultCode.fill" = "Fill in";
 "push.vaultCode.placeholder" = "Verification code";
+"errand.comeBack.title" = "Himawari needs your phone for a moment";
+"errand.comeBack.body" = "Open Himawari, then tap Share Entire Screen to begin.";

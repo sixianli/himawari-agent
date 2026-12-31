@@ -99,11 +99,23 @@ enum M {
     static var settingsTitle: String { text("设置", ja: "設定", en: "Settings") }
     static var safetyAndPrivacyTitle: String { text("安全和隐私", ja: "安全とプライバシー", en: "Safety and Privacy") }
     static var safetyTitle: String { text("安全", ja: "安全", en: "Safety") }
-    static var allTasksTitle: String { text("全部任务", ja: "すべてのタスク", en: "All Tasks") }
-    static var allTimersTitle: String { text("全部定时提醒", ja: "すべてのリマインダー", en: "All Reminders") }
+    static var waitingForYou: String { text("等你点头", ja: "あなたの返事待ち", en: "Waiting for You") }
+    static var allAhead: String { text("全部", ja: "すべて", en: "All") }
+    static var nothingSoon: String { text("这两天没有", ja: "この 2 日はありません", en: "Nothing in the next two days") }
+    static var aheadEmpty: String { text("后面没有排着的事", ja: "この先の予定はありません", en: "Nothing Coming Up") }
+    static var doneToday: String { text("今天办完的", ja: "今日できたこと", en: "Done Today") }
+    static var canUndo: String { text("能撤回", ja: "取り消せます", en: "Can be undone") }
+    static func moreChanges(_ count: Int) -> String { text("还改了 \(count) 处", ja: "ほか \(count) 件の変更", en: "\(count) more changes") }
+    static var underWay: String { text("正在做", ja: "進行中", en: "In Progress") }
+    static var handledApprovals: String { text("你答复过的", ja: "返事したもの", en: "What You Answered") }
+    static var pastTitle: String { text("以前的", ja: "これまで", en: "Earlier") }
+    static var pastLink: String { text("以前办的", ja: "これまでにしたこと", en: "What Was Done Before") }
+    static var pastMatters: String { text("交代的事", ja: "頼んだこと", en: "What You Asked") }
+    static var pastChanges: String { text("改动", ja: "変更", en: "Changes") }
+    static var tasksUnread: String { text("有一部分没读出来", ja: "一部を読み込めませんでした", en: "Some of This Couldn't Be Read") }
     static var comingUp: String { text("接下来", ja: "このあと", en: "Coming Up") }
+    static var nothingNowDetail: String { text("说一声“明早 8 点提醒我…”，就会排在这里", ja: "「明日の朝 8 時に知らせて…」と言えば、ここに並びます", en: "Say “Remind me at 8 tomorrow…” and it will show up here") }
     static var nothingNow: String { text("现在没有事", ja: "いまは何もありません", en: "Nothing right now") }
-    static var doneActionsNote: String { text("改过、发过、删过什么，能撤的在这里撤", ja: "変更・送信・削除したこと。取り消せるものはここで", en: "What was changed, sent or deleted. Undo what can be undone here") }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -399,11 +411,6 @@ enum M {
         return allowanceTerm(allowance.term) ?? allowance.allowFor
     }
 
-    static var approvalsWaiting: String { text("等你同意", ja: "あなたの同意待ち", en: "Waiting for you") }
-
-    static func approvalsCount(_ count: Int) -> String {
-        text("\(count) 件", ja: "\(count) 件", en: "\(count)")
-    }
 
     static func inUse(signedIn date: Date?) -> String {
         guard let date else { return text("正在使用", ja: "使用中", en: "In use") }

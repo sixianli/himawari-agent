@@ -17,6 +17,8 @@ public enum IconName: String, CaseIterable, Sendable {
     case appWindow = "app-window"
     case apps
     case arrowBackUp = "arrow-back-up"
+    case arrowsMaximize = "arrows-maximize"
+    case arrowsMinimize = "arrows-minimize"
     case arrowUp = "arrow-up"
     case arrowUpRight = "arrow-up-right"
     case bell
@@ -128,6 +130,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case trash
     case user
     case users
+    case video
     case volume
     case volumeOff = "volume-off"
     case walk
@@ -164,6 +167,8 @@ public enum IconName: String, CaseIterable, Sendable {
         case .appWindow: "macwindow"
         case .apps: "square.grid.2x2"
         case .arrowBackUp: "arrow.uturn.backward"
+        case .arrowsMaximize: "arrow.up.left.and.arrow.down.right"
+        case .arrowsMinimize: "arrow.down.right.and.arrow.up.left"
         case .arrowUp: "arrow.up"
         case .arrowUpRight: "arrow.up.right"
         case .bell: "bell"
@@ -275,6 +280,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .trash: "trash"
         case .user: "person"
         case .users: "person.2"
+        case .video: "video"
         case .volume: "speaker.wave.2"
         case .volumeOff: "speaker.slash"
         case .walk: "figure.walk"

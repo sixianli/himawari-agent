@@ -31,10 +31,12 @@ public final class HerWorkspace {
     let gmail: GmailStore
     let dataExport: DataExportStore
     let chatTrash: ChatTrashStore
+    let accountDeletion: AccountDeletionStore
     let memoryImport: MemoryImportStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     let passkeys: PasskeyStore?
+    let macSources: MacSourcesStore?
     private(set) var vaultCount: HerVaultCount = .unknown
     @ObservationIgnored let server: String?
     @ObservationIgnored let vault: ((VaultRoute, VaultNav) -> AnyView)?
@@ -62,10 +64,16 @@ public final class HerWorkspace {
         gmail = GmailStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) })
         chatTrash = ChatTrashStore(client: ChatDeletionClient(gateway: gateway))
+        accountDeletion = AccountDeletionStore(closer: SignedAccountCloser(http: api.http, confirmKey: confirmKey))
         memoryImport = MemoryImportStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = passkeyCeremony.map { PasskeyStore(api: api, ceremony: $0) }
+        #if os(iOS)
+        macSources = MacSourcesStore(api: api, confirmation: HeldConfirmation(key: confirmKey))
+        #else
+        macSources = nil
+        #endif
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
@@ -112,11 +120,13 @@ public final class HerWorkspace {
         agents: AgentsStore? = nil,
         gmail: GmailStore? = nil,
         personal: PersonalStore? = nil,
+        macSources: MacSourcesStore? = nil,
         files: OwnerFilesStore? = nil,
         projects: ProjectsStore? = nil,
         memoryImport: MemoryImportStore? = nil,
         vault: AnyView? = nil,
-        vaultItems: HerVaultCount = .items(3)
+        vaultItems: HerVaultCount = .items(3),
+        accountCloser: any AccountCloser
     ) {
         self.settings = settings
         self.memory = memory
@@ -138,9 +148,11 @@ public final class HerWorkspace {
         self.memoryImport = memoryImport ?? MemoryImportStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { _, _, length in Data(count: length) })
         chatTrash = ChatTrashStore(client: ChatDeletionClient(gateway: gateway))
+        accountDeletion = AccountDeletionStore(closer: accountCloser)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = nil
+        self.macSources = macSources
         server = "https://himawari.example"
         self.vault = vault.map { shown in { _, _ in shown } }
         countVault = { vaultItems }
@@ -228,6 +240,7 @@ public struct HerDoors {
     let talk: (String) -> Void
     let openChat: () -> Void
     let removedThisDevice: () -> Void
+    let accountClosed: (String) -> Void
     let unsentMessages: () -> Int?
     let opening: HerOpening?
     let work: HerWork?
@@ -246,6 +259,7 @@ public struct HerDoors {
         talk: @escaping (String) -> Void,
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
+        accountClosed: @escaping (String) -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         opening: HerOpening? = nil,
         work: HerWork? = nil,
@@ -262,6 +276,7 @@ public struct HerDoors {
         self.talk = talk
         self.openChat = openChat
         self.removedThisDevice = removedThisDevice
+        self.accountClosed = accountClosed
         self.unsentMessages = unsentMessages
         self.opening = opening
         self.work = work
@@ -278,13 +293,11 @@ extension HerWorkspace {
         case .soul: soul.phase != .unsupported
         case .skills: !skills.skills.isEmpty
         case .projects: !projects.projects.isEmpty
-        case .tasks: doors.work != nil
+        case .ahead: timers.phase != .unsupported || owed.phase != .unsupported
+        case .past: doors.work != nil || doneActions.phase != .unsupported
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
-        case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil
         case .phone: phone.phone != nil
-        case .doneActions: doneActions.phase != .unsupported
-        case .owed: owed.everOwed
         case .voice: doors.listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || doors.actions != nil || doors.senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported

@@ -43,11 +43,13 @@ public protocol DeviceActionHandler: Sendable {
     func readBack(_ delivery: DeviceActionDelivery, made: JSONObject?) async throws -> DeviceActionReading
     var readOnly: Set<String> { get }
     var schemaVersions: Set<Int> { get }
+    var takesMinutes: Set<String> { get }
 }
 
 public extension DeviceActionHandler {
     var readOnly: Set<String> { [] }
     var schemaVersions: Set<Int> { [1] }
+    var takesMinutes: Set<String> { [] }
 
     func handles(_ delivery: DeviceActionDelivery) -> Bool {
         names.contains(delivery.action) && schemaVersions.contains(delivery.schemaVersion)
@@ -125,6 +127,7 @@ public enum DeviceActionReason: Sendable, Equatable {
     case readBackDiffers
     case notDoneOnCheck
     case cannotCheck
+    case cutOff
     case cannotChange(LocalizedLine)
     case system(String)
 
@@ -173,6 +176,8 @@ public enum DeviceActionReason: Sendable, Equatable {
             return Self.pick(locale, "核对过，这件事没有做成", "Checked: this wasn't done", "確認したところ、実行されていません")
         case .cannotCheck:
             return Self.pick(locale, "这台设备核对不出做没做成", "This device couldn't tell whether it was done", "この端末では実行されたか確認できません")
+        case .cutOff:
+            return Self.pick(locale, "做到一半 Himawari 被关掉了，没有做完", "Himawari was closed partway, so this wasn't finished", "途中で Himawari が閉じられたため、最後まで終わっていません")
         case let .cannotChange(part):
             let what = part.localized(locale)
             return Self.pick(locale, "这台设备的系统不让 App 改\(what)，没有做", "This device's system doesn't let apps change \(what), so nothing was done", "この端末のシステムではアプリから\(what)を変更できないため、何もしていません")

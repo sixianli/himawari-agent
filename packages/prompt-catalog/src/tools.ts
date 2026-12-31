@@ -6,7 +6,7 @@ export const TOOL_REMINDER_SET = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-reminder-writer.ts"],
   layer: "tools",
   output: "free-text",
-  text: "给用户设一个提醒。用户要你提醒、别让用户忘记某件事时使用，不要只写进文件或说“记住了”。一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。text 写要提醒的这件事；due 写这件事自己的时间（截止的事写截止时间），用用户当地时间，有钟点写 YYYY-MM-DDTHH:MM，只有日期写 YYYY-MM-DD，按本轮请求里给出的当地时间换算“明天”“周五”；每年都有的日子（生日、纪念日）repeat 填 yearly，due 写下一次的日期，其余填 none。有钟点的提醒默认准点发出，用户说几点就几点；remindBefore 写要提前几分钟提醒，不填就是 0。要不要提前、提前多少由你判断：用户明说了（例如“开会前 10 分钟提醒我”）就照用户说的，事情本身需要准备或路上要时间的可以提前，用户只给了一个时间的就准点。只有日期的在当天早上 9 点发出。提前后的时间已经过去的马上发出。已过去的时间会被拒绝（repeat 为 yearly 的会顺延到下一次），两年以后的时间也会被拒绝。成功后告诉用户结果里的 due（事情的时间）和 remindAt（会在什么时候提醒）。提醒是用户自己的，可以随时取消。提醒默认跟着用户走：用户换了时区，按新地方的同一个钟点提醒（“明早 8 点叫我”到哪儿都是当地 8 点）。事情的时间属于某个地方的（例如“东京时间周五下午 3 点的会”“航班 18:40 从成田起飞”），timeZone 填那个地方的 IANA 时区名（如 Asia/Tokyo），due 写那个地方的当地时间，用户换时区它也不动；不属于某个地方的不要填。",
+  text: "给用户设一个提醒。用户要你提醒、别让用户忘记某件事时使用，不要只写进文件或说“记住了”。一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。title 起一个短名字，最多 20 个字，任务页上靠它认出这件事，不写时间（“给植物浇水”）；text 写要提醒的这件事；due 写这件事自己的时间（截止的事写截止时间），用用户当地时间，有钟点写 YYYY-MM-DDTHH:MM，只有日期写 YYYY-MM-DD，按本轮请求里给出的当地时间换算“明天”“周五”；每年都有的日子（生日、纪念日）repeat 填 yearly，due 写下一次的日期，其余填 none。有钟点的提醒默认准点发出，用户说几点就几点；remindBefore 写要提前几分钟提醒，不填就是 0。要不要提前、提前多少由你判断：用户明说了（例如“开会前 10 分钟提醒我”）就照用户说的，事情本身需要准备或路上要时间的可以提前，用户只给了一个时间的就准点。只有日期的在当天早上 9 点发出。提前后的时间已经过去的马上发出。已过去的时间会被拒绝（repeat 为 yearly 的会顺延到下一次），两年以后的时间也会被拒绝。成功后告诉用户结果里的 due（事情的时间）和 remindAt（会在什么时候提醒）。提醒是用户自己的，可以随时取消。提醒默认跟着用户走：用户换了时区，按新地方的同一个钟点提醒（“明早 8 点叫我”到哪儿都是当地 8 点）。事情的时间属于某个地方的（例如“东京时间周五下午 3 点的会”“航班 18:40 从成田起飞”），timeZone 填那个地方的 IANA 时区名（如 Asia/Tokyo），due 写那个地方的当地时间，用户换时区它也不动；不属于某个地方的不要填。",
 });
 
 export const TOOL_REMINDER_LIST = fixedPrompt({
@@ -100,6 +100,15 @@ export const TOOL_VIEW_LOOK_QUESTION = fixedPrompt({
   layer: "tools",
   output: "free-text",
   text: "要从画面里知道什么。看画面的模型听不到通话，所以照用户的原话写，并把原话里没说清的补上，例如“用户在修水龙头，问先拧哪一个阀门”。",
+});
+
+export const TOOL_VIEW_CLOSE = fixedPrompt({
+  id: "tools.view-close",
+  purpose: "view_close 工具的描述：用户在通话里说别看了，由主模型关掉画面",
+  usedBy: ["apps/agent-service/src/production-view-look.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "关掉用户在通话里给你看的画面，通话继续。用户的意思是不要你再看了时，先调用它、再说话。只是这次不用看、或者说的是通话聊完了，都不调用。关了以后你不能自己再打开，要用户在通话里点“画面”。只有通话里能用。",
 });
 
 export const TOOL_MEMORY_SAVE = fixedPrompt({
@@ -480,6 +489,15 @@ export const TOOL_RESULT_VIEW_NOT_SHOWN = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "现在没有画面：用户没有打开，或者已经关掉了。不要猜画面里有什么，也不要把之前看到的当成现在的。直接告诉用户你现在看不见；用户想给你看的话，在通话里点“画面”。",
+});
+
+export const TOOL_RESULT_VIEW_CLOSED = fixedPrompt({
+  id: "tool-result.view-closed",
+  purpose: "用户说别看了、画面关掉以后工具结果里的说明",
+  usedBy: ["apps/agent-service/src/production-view-look.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "画面关了，通话还在。用几个字告诉用户不看了；用户这句话里还说了别的，接着答那件事。",
 });
 
 export const TOOL_RESULT_VIEW_LOOK_FAILED = fixedPrompt({

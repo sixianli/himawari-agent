@@ -7,6 +7,7 @@ import json
 import os
 import pwd
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -23,6 +24,9 @@ SCHEDULED_TAGS = ("hourly", "daily", "pre-deploy", "manual")
 REPLICA_DATABASE = Path("state") / "data" / "product.sqlite"
 DELETION_LIST = Path("data") / "chat-deletions.json"
 DELETION_LIST_TAG = "chat-deletions"
+LOCK = "backup.lock"
+ERASING = "account-erasing"
+RCLONE_NOT_FOUND = 3
 LOCAL_COPIES = (("data", "pre-migration-*"), ("", ".raw-restore-*-original"), ("", "recovery-points/*"), ("", "data.before-restore-*"), ("..", "*-evidence*/**/*-raw-schema*"))
 PING_URL = re.compile(r"https://hc-ping\.com/[A-Za-z0-9_-]{1,64}(?:/[A-Za-z0-9_-]{1,64})?")
 
@@ -483,6 +487,66 @@ def status(settings, output):
     return rows
 
 
+def replace_password(settings):
+    path = Path(settings["passwordFile"])
+    staged = Path(str(path) + ".new")
+    staged.unlink(missing_ok=True)
+    descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(secrets.token_urlsafe(48))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(staged, path)
+
+
+def rclone(settings, arguments):
+    return run([settings.get("rclonePath", "/usr/local/bin/rclone"), *arguments], {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RCLONE_CONFIG": settings["rcloneConfig"]}, check=False)
+
+
+def repository_files(settings, remote):
+    listing = rclone(settings, ["lsf", "--recursive", "--files-only", remote])
+    if listing.returncode == RCLONE_NOT_FOUND:
+        return []
+    if listing.returncode != 0:
+        raise BackupError("BACKUP_ERASE_UNREADABLE", (listing.stderr or "").strip()[-500:])
+    return listing.stdout.splitlines()
+
+
+def erase_repository(settings):
+    kind, _, remote = settings["repository"].partition(":")
+    if kind != "rclone" or not remote.partition(":")[2].strip("/"):
+        raise BackupError("BACKUP_ERASE_REPOSITORY_UNKNOWN", settings["repository"])
+    files = repository_files(settings, remote)
+    if files:
+        purge = rclone(settings, ["purge", remote])
+        if purge.returncode != 0:
+            raise BackupError("BACKUP_ERASE_FAILED", (purge.stderr or "").strip()[-500:])
+        left = repository_files(settings, remote)
+        if left:
+            raise BackupError("BACKUP_ERASE_INCOMPLETE", str(len(left)) + " files left")
+    return len(files)
+
+
+def erase(settings, output):
+    work = Path(settings["workRoot"])
+    (work / ERASING).touch(mode=0o600)
+    files = erase_repository(settings)
+    for child in work.iterdir():
+        if child.name in (LOCK, ERASING):
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    replace_password(settings)
+    print("BACKUP_ERASED " + json.dumps({"files": files}), file=output)
+
+
+def resume(settings, output):
+    (Path(settings["workRoot"]) / ERASING).unlink(missing_ok=True)
+    print("BACKUP_RESUMED", file=output)
+
+
 def take_lock(lock, wait_seconds, errors):
     deadline = time.monotonic() + max(wait_seconds, 0)
     waiting = False
@@ -510,6 +574,9 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     snapshot_parser = commands.add_parser("snapshot")
     snapshot_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("maintain")
+    erase_parser = commands.add_parser("erase")
+    erase_parser.add_argument("--wait-seconds", type=int, default=0)
+    commands.add_parser("resume")
     commands.add_parser("status")
     deletions_parser = commands.add_parser("deletions")
     deletions_parser.add_argument("--wait-seconds", type=int, default=0)
@@ -523,12 +590,22 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     except BackupError as error:
         print(str(error), file=errors)
         return 2
-    lock_path = Path(settings["workRoot"]) / "backup.lock"
+    lock_path = Path(settings["workRoot"]) / LOCK
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(lock_path, "w") as lock:
         if not take_lock(lock, getattr(arguments, "wait_seconds", 0), errors):
             print("BACKUP_ALREADY_RUNNING", file=errors)
             return 75
+        if arguments.command in ("erase", "resume"):
+            try:
+                (erase if arguments.command == "erase" else resume)(settings, output)
+                return 0
+            except (BackupError, OSError) as error:
+                print("BACKUP_ERASE_FAILED " + str(error), file=errors)
+                return 1
+        if arguments.command != "status" and (lock_path.parent / ERASING).exists():
+            print("BACKUP_ACCOUNT_ERASING nothing is backed up until the deleted account is gone", file=errors)
+            return 0 if arguments.command == "check" else 75
         if arguments.command == "status":
             try:
                 status(settings, output)

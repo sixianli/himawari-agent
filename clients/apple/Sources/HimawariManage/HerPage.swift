@@ -21,6 +21,11 @@ public struct HerNow: Sendable {
     static let quiet = HerNow(mood: { .idle })
 }
 
+enum HerPast: Hashable {
+    case matters
+    case changes
+}
+
 public struct HerPage: View {
     enum Root {
         case himawari
@@ -72,11 +77,13 @@ public struct HerPage: View {
         case devices
         case device(String)
         case approvals
+        case handledApprovals
         case waitingAgent(WaitingAgent)
         case handledBatch(HandledAgentBatch)
         case allowances
         case allowance(String)
-        case timers
+        case ahead
+        case past(HerPast)
         case timer(String)
         case mailbox
         case mailboxReceived
@@ -91,11 +98,10 @@ public struct HerPage: View {
         case phoneCall(String)
         case phoneShops
         case phoneLimit
-        case doneActions
+        case finishedMatter(String)
         case doneAction(String)
         case doneActionBatch(String)
         case doneActionFile(String)
-        case owed
         case owedThing(String)
         case owedPast
         case about
@@ -119,6 +125,7 @@ public struct HerPage: View {
         case chatDays
         case chatTrash
         case trashedChat(TrashedChat)
+        case deleteAccount
         case importData
         case importPaste
         case importPreview
@@ -126,11 +133,12 @@ public struct HerPage: View {
         case projects
         case project(String)
         case projectLine(ProjectLinePlace)
-        case tasks
         case vault(VaultRoute)
         case permission(String)
         case phoneFolders
         case phoneFolder(String)
+        case macMessages
+        case macFolders
 
         var readsOpening: Bool {
             switch self {
@@ -178,11 +186,14 @@ public struct HerPage: View {
             case .devices: "devices"
             case .device: "device"
             case .approvals: "approvals"
+            case .handledApprovals: "handled-approvals"
             case .waitingAgent: "waiting-agent"
             case .handledBatch: "handled-batch"
             case .allowances: "allowances"
             case .allowance: "allowance"
-            case .timers: "timers"
+            case .ahead: "ahead"
+            case .past(.matters): "past-matters"
+            case .past(.changes): "past-changes"
             case .timer: "timer"
             case .mailbox: "mailbox"
             case .mailboxReceived: "mailbox-received"
@@ -197,11 +208,10 @@ public struct HerPage: View {
             case .phoneCall: "phone-call"
             case .phoneShops: "phone-shops"
             case .phoneLimit: "phone-limit"
-            case .doneActions: "done-actions"
+            case .finishedMatter: "finished-matter"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
             case .doneActionFile: "done-action-file"
-            case .owed: "owed"
             case .owedThing: "owed-thing"
             case .owedPast: "owed-past"
             case .about: "about"
@@ -225,6 +235,7 @@ public struct HerPage: View {
             case .chatDays: "chat-days"
             case .chatTrash: "chat-trash"
             case .trashedChat: "trashed-chat"
+            case .deleteAccount: "delete-account"
             case .importData: "import-data"
             case .importPaste: "import-paste"
             case .importPreview: "import-preview"
@@ -232,11 +243,12 @@ public struct HerPage: View {
             case .projects: "projects"
             case .project: "project"
             case .projectLine: "project-line"
-            case .tasks: "tasks"
             case .vault: "vault"
             case .permission: "permission"
             case .phoneFolders: "phone-folders"
             case .phoneFolder: "phone-folder"
+            case .macMessages: "mac-messages"
+            case .macFolders: "mac-folders"
             }
         }
     }
@@ -263,6 +275,7 @@ public struct HerPage: View {
         talk: @escaping (String) -> Void,
         close: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
+        accountClosed: @escaping (String) -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
         opening: HerOpening? = nil,
@@ -283,6 +296,7 @@ public struct HerPage: View {
                 talk: talk,
                 openChat: close,
                 removedThisDevice: removedThisDevice,
+                accountClosed: accountClosed,
                 unsentMessages: unsentMessages,
                 opening: opening,
                 work: work,

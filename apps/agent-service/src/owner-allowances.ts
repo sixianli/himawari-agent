@@ -11,6 +11,7 @@ import {
   type GovernedApprovalRequest,
   type IdempotentAgentCommand,
   type JsonObject,
+  PHONE_APP_TARGET,
   POLICY_FACT_CODES,
   PORT_ERROR_CODES,
   type ProductConfiguration,
@@ -79,7 +80,12 @@ function factCodes(intent: GovernedActionIntent): readonly string[] {
 
 const DEVICE_TARGET = "device";
 const DEVICE_ACTION_TARGET = "device-action";
-const ABILITY_TARGETS: ReadonlySet<string> = new Set(["tool", DEVICE_TARGET, DEVICE_ACTION_TARGET]);
+const ABILITY_TARGETS: ReadonlySet<string> = new Set([
+  "tool",
+  DEVICE_TARGET,
+  DEVICE_ACTION_TARGET,
+  PHONE_APP_TARGET,
+]);
 
 function deviceAbilityOf(intent: GovernedActionIntent): DeviceAbilityRef | null {
   const ref = (wanted: string) => intent.targets.find(({ type }) => type === wanted)?.ref;
@@ -139,10 +145,11 @@ function allowanceId(scopeKey: string, threadId: string | null): string {
   return `${ID_PREFIX}${digest([scopeKey, threadId]).slice(0, 48)}`;
 }
 
-function ownerUsesOwnSignIn(intent: GovernedActionIntent): boolean {
+function ownerUsesOwnThings(intent: GovernedActionIntent): boolean {
   const facts = factCodes(intent);
   return (
-    facts.includes(POLICY_FACT_CODES.signedInSite) &&
+    (facts.includes(POLICY_FACT_CODES.signedInSite) ||
+      intent.targets.some(({ type }) => type === PHONE_APP_TARGET)) &&
     facts.includes(POLICY_FACT_CODES.runSourceUserMessage)
   );
 }
@@ -507,7 +514,7 @@ export class OwnerAllowances {
     const { scopeKey } = call;
     const external = factCodes(intent).includes(POLICY_FACT_CODES.contextExternalContent);
     const now = this.#clock.now();
-    const onlyForGood = external && ownerUsesOwnSignIn(intent);
+    const onlyForGood = external && ownerUsesOwnThings(intent);
     const threads = [
       ...(intent.threadId ? [intent.threadId] : []),
       ...(external && !onlyForGood ? [] : [null]),

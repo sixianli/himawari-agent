@@ -279,6 +279,10 @@ struct MainShell: View {
                 herSheet = nil
                 model.removedThisDevice()
             },
+            accountClosed: { eraseAt in
+                herSheet = nil
+                model.accountClosed(eraseAt: eraseAt)
+            },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
             opening: opening,
@@ -399,6 +403,7 @@ struct MainChat: View {
             .environment(\.chatRoundDeletion, ChatRoundDeletionLink.make(client: ChatDeletionClient(api: model.api, confirmKey: model.confirmKey)))
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatAwaitingOwner, actions?.waitingCount ?? 0)
+            .modifier(CountsOwed(model: model, chat: chat, threadId: threadId, covered: covered, hasButton: doors.tasks != nil))
             .modifier(ActsOnWork(model: model, actions: actions, passwordAsk: $passwordAsk))
             .environment(\.chatProjectCard, projectCard)
             .transformEnvironment(\.underMessage) { under in if under == nil { under = underMessage } }
@@ -435,6 +440,7 @@ struct MainChat: View {
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             .environment(\.chatCall, model.voiceCall)
+            .environment(\.chatSightPicture) { AnyView(SightPicture(camera: $0)) }
             .modifier(E2EShareSheet())
             #if DEBUG
             .modifier(E2EPhotoSaves(model: model))

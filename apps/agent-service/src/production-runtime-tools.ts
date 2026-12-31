@@ -344,7 +344,9 @@ import {
 } from "./production-vault-tools.js";
 import {
   type ProductionViewLook,
+  VIEW_CLOSE_CAPABILITY_REF,
   ViewLookInputError,
+  viewCloseDescriptor,
   viewLookDescriptor,
 } from "./production-view-look.js";
 import { SkillReadingToolError } from "./skill-reading-test.js";
@@ -671,7 +673,7 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
 function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "phone-number", ref: access.number }],
-    askUntil: access.askUntil,
+    ask: { until: access.askUntil, answerGoesTo: "run" },
     display: async () => ({
       displayTitle: `打电话给${access.shop}`,
       bodyPreview: approvalBodyPreview(
@@ -709,7 +711,7 @@ function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
 function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "project", ref: approval.project }],
-    askUntil,
+    ask: { until: askUntil, answerGoesTo: "run" },
     display: async () => ({
       displayTitle: approval.title,
       bodyPreview: approvalBodyPreview(
@@ -877,7 +879,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly talkOnlyRun?: (runId: string) => boolean;
   readonly mayStaySilent?: (runId: string) => Promise<boolean>;
   readonly spokenInCall?: (runId: string) => Promise<boolean>;
-  readonly viewLook?: Pick<ProductionViewLook, "look">;
+  readonly viewLook?: Pick<ProductionViewLook, "look" | "close">;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
@@ -1159,7 +1161,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
     const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
-    if (this.#options.viewLook && kind !== "subthread") descriptors.push(viewLookDescriptor());
+    if (this.#options.viewLook && kind !== "subthread")
+      descriptors.push(viewLookDescriptor(), viewCloseDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
     if (this.#options.phoneCalls && kind !== "subthread")
@@ -2023,7 +2026,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       viewLook
         ? async (call) => ({
-            value: await viewLook.look(call, signal ?? new AbortController().signal),
+            value:
+              call.capabilityRef === VIEW_CLOSE_CAPABILITY_REF
+                ? await viewLook.close(call)
+                : await viewLook.look(call, signal ?? new AbortController().signal),
             contentClassification: "private",
           })
         : undefined,

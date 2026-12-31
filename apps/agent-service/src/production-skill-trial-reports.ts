@@ -146,7 +146,7 @@ export function skillTrialAsker(options: {
       undefined,
       {
         step: `skill:${trial.digest}`,
-        askUntil,
+        ask: { until: askUntil, answerGoesTo: "program" },
         targets: [
           { type: "skill", ref: trial.name },
           { type: SKILL_TRIAL_TARGET, ref: trial.id },

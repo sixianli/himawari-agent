@@ -31,7 +31,12 @@ import {
   PERCEPTION_TEXT_MAXIMUM,
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
+  type PhoneErrandDecision,
+  type PhoneErrandNumbers,
+  type PhoneErrandView,
   PORT_ERROR_CODES,
+  parsePhoneErrandNumbers,
+  parsePhoneErrandView,
   secretsInPicture,
   supportedScreen,
   supportedTimeZone,
@@ -63,6 +68,7 @@ import {
   type VoicePictureWords,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { AccountDeletion } from "./account-deletion.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
 import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
@@ -92,6 +98,7 @@ import {
   parseDeviceSharePart,
 } from "./device-shares.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import { presentPairedDevice, registerSignInRoutes } from "./device-sign-in-routes.js";
 import {
   type AuthenticatedDeviceRequest,
   type DeviceStreamDiagnostic,
@@ -131,9 +138,13 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "sign-in/setup/finish", signed: false },
   { method: "POST", path: "sign-in/options", signed: false },
   { method: "POST", path: "sign-in/finish", signed: false },
+  { method: "GET", path: "account", signed: true },
+  { method: "POST", path: "account/close", signed: true },
   { method: "GET", path: "devices", signed: true },
   { method: "POST", path: "devices/rename", signed: true },
   { method: "POST", path: "devices/revoke", signed: true },
+  { method: "GET", path: "devices/sources", signed: true },
+  { method: "POST", path: "devices/sources", signed: true },
   { method: "GET", path: "passkeys", signed: true },
   { method: "POST", path: "passkeys/options", signed: true },
   { method: "POST", path: "passkeys/finish", signed: true },
@@ -199,6 +210,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "actions/files/begin", signed: true },
   { method: "POST", path: "actions/files/chunk", signed: true },
   { method: "POST", path: "actions/files/complete", signed: true },
+  { method: "POST", path: "actions/phone-errand/step", signed: true },
+  { method: "POST", path: "actions/phone-errand/numbers", signed: true },
   { method: "GET", path: "actions/files/content/{actionId}", signed: true },
   { method: "POST", path: "actions/open", signed: true },
   { method: "POST", path: "presence", signed: true },
@@ -280,7 +293,12 @@ const MESSAGE_TEXT_MAXIMUM = PLAIN_TEXT_MAXIMUM_CHARACTERS;
 const ATTACHMENT_REQUEST_ID = /^[A-Za-z0-9_-]{16,96}$/u;
 const ATTACHMENT_ENVELOPE_BYTES = 1024;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
-const BASE64_CARRYING_PATHS = new Set(["attachments", "files/chunk", "actions/files/chunk"]);
+const BASE64_CARRYING_PATHS = new Set([
+  "attachments",
+  "files/chunk",
+  "actions/files/chunk",
+  "actions/phone-errand/step",
+]);
 const ESCAPED_SLASH_CHARACTERS = 2;
 const DEVICE_PROOF_PREFIX = "device:";
 const SHARE_CONFLICT_ATTEMPTS = 5;
@@ -578,6 +596,7 @@ export interface DeviceApiRouteOptions {
   readonly handover?: AbortSignal;
   readonly home?: DeviceHomePort;
   readonly signIn?: DeviceSignInService;
+  readonly account?: AccountDeletion;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
   readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
   readonly publicOrigin: URL;
@@ -634,6 +653,7 @@ export interface DeviceApiRouteOptions {
   readonly chatAttachments?: () => DeviceChatAttachments;
   readonly chatFiles?: DeviceChatFiles;
   readonly actionFiles?: DeviceActionFiles;
+  readonly phoneErrands?: DevicePhoneErrands;
   readonly chatModels?: DeviceChatModelPort;
   readonly listVoiceTiming?: (limit: number) => Promise<readonly unknown[]>;
   readonly recordVoiceTiming?: (input: {
@@ -782,21 +802,6 @@ function stableSuffix(deviceId: string, messageId: string): string {
   return createHash("sha256").update(`${deviceId}\n${messageId}`).digest("hex").slice(0, 40);
 }
 
-export function presentPairedDevice(device: PairedDevice) {
-  return {
-    id: device.id,
-    revision: device.revision,
-    kind: device.kind,
-    name: device.name,
-    releaseChannel: device.releaseChannel,
-    status: device.status,
-    pairedAt: device.pairedAt,
-    confirmedAt: device.confirmedAt,
-    revokedAt: device.revokedAt,
-    lastSeenAt: device.lastSeenAt,
-  };
-}
-
 export type DevicePayloadContentType =
   | "text/plain"
   | "text/x-himawari-attachment"
@@ -940,6 +945,27 @@ export interface DeviceActionFiles {
     readonly deviceId: string;
     readonly actionId: string;
   }): Promise<{ readonly filePath: string; readonly bytes: number } | undefined>;
+}
+
+export type DevicePhoneErrandStep =
+  | { readonly kind: "decided"; readonly decision: PhoneErrandDecision }
+  | { readonly kind: "not_under_way" }
+  | { readonly kind: "cannot_see" }
+  | { readonly kind: "no_answer" };
+
+export interface DevicePhoneErrands {
+  step(input: {
+    readonly deviceId: string;
+    readonly actionId: string;
+    readonly picture: Uint8Array;
+    readonly view: PhoneErrandView;
+    readonly signal: AbortSignal;
+  }): Promise<DevicePhoneErrandStep>;
+  numbers(input: {
+    readonly deviceId: string;
+    readonly actionId: string;
+    readonly numbers: PhoneErrandNumbers;
+  }): Promise<boolean>;
 }
 
 const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
@@ -1325,29 +1351,22 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
 
       const signIn = (): DeviceSignInService => options.signIn ?? options.rejectNotAllowed();
 
-      device.get("/sign-in", async (_request, reply) =>
-        options.sendJson(reply, 200, signIn().publicInfo()),
-      );
+      registerSignInRoutes(device, { signIn, json, sendJson: options.sendJson });
 
-      device.post("/sign-in/setup/options", async (request, reply) =>
-        options.sendJson(reply, 200, await signIn().setupOptions(json(request))),
-      );
+      const account = (): AccountDeletion => options.account ?? options.rejectNotAllowed();
 
-      device.post("/sign-in/setup/finish", async (request, reply) =>
-        options.sendJson(reply, 201, {
-          device: presentPairedDevice(await signIn().setupFinish(json(request))),
-        }),
-      );
+      device.get("/account", async (request, reply) => {
+        await authenticate(request);
+        return options.sendJson(reply, 200, account().preview());
+      });
 
-      device.post("/sign-in/options", async (request, reply) =>
-        options.sendJson(reply, 200, await signIn().signInOptions(json(request))),
-      );
-
-      device.post("/sign-in/finish", async (request, reply) =>
-        options.sendJson(reply, 200, {
-          device: presentPairedDevice(await signIn().signInFinish(json(request))),
-        }),
-      );
+      device.post("/account/close", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        only(json(request), []);
+        if (!authenticated.confirmed)
+          throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.CONFIRMATION_REQUIRED, 403);
+        return options.sendJson(reply, 200, await account().close());
+      });
 
       const deviceChange = (body: Record<string, unknown>, extra: readonly string[] = []) => {
         only(body, ["deviceId", "expectedRevision", ...extra]);
@@ -1380,6 +1399,23 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             since: options.signIn ? await options.signIn.firstPasskeyAt() : null,
           },
         });
+      });
+
+      device.get("/devices/sources", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const within = scope(authenticated.authentication);
+        const [devices, messagesKept] = await Promise.all([
+          options.devices.sources(within),
+          perception().keptMessages(within),
+        ]);
+        return options.sendJson(reply, 200, { devices, messagesKept });
+      });
+
+      device.post("/devices/sources", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const recorded = await options.devices.recordSources(authenticated.device, json(request));
+        if (!recorded) return options.rejectBody(400);
+        return options.sendJson(reply, 200, {});
       });
 
       device.post("/devices/rename", async (request, reply) => {
@@ -1760,8 +1796,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
 
       device.post("/voice/pictures/words", async (request, reply) => {
         await authenticate(request);
-        if (!options.showInVoiceCall)
-          return options.sendJson(reply, 503, { code: "VOICE_SIGHT_UNAVAILABLE" });
         let words: VoicePictureWords;
         try {
           words = parseVoicePictureWords(json(request));
@@ -3097,6 +3131,61 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         };
       device.post("/files/chunk", chunkFile(chatFiles));
       device.post("/actions/files/chunk", chunkFile(actionFiles));
+
+      const phoneErrands = (): DevicePhoneErrands =>
+        options.phoneErrands ?? options.rejectNotAllowed();
+
+      device.post("/actions/phone-errand/step", async (request, reply) => {
+        const errands = phoneErrands();
+        const { device: paired } = await authenticate(request);
+        const body = json(request);
+        only(body, ["actionId", "picture", "view"]);
+        const { actionId, picture } = body;
+        const view = parsePhoneErrandView(body["view"]);
+        if (
+          typeof actionId !== "string" ||
+          !DEVICE_ACTION_ID_PATTERN.test(actionId) ||
+          typeof picture !== "string" ||
+          !BASE64_BODY.test(picture) ||
+          view === null
+        )
+          return options.rejectBody(400);
+        const bytes = Buffer.from(picture, "base64");
+        if (!isWholeJpeg(bytes)) return options.rejectBody(415);
+        const left = new AbortController();
+        reply.raw.once("close", () => left.abort());
+        const step = await errands.step({
+          deviceId: paired.id,
+          actionId,
+          picture: new Uint8Array(bytes),
+          view,
+          signal: left.signal,
+        });
+        if (step.kind === "decided") return options.sendJson(reply, 200, step.decision);
+        if (step.kind === "not_under_way")
+          return options.sendJson(reply, 409, { code: "PHONE_ERRAND_NOT_UNDER_WAY" });
+        return options.sendJson(reply, 503, {
+          code: step.kind === "cannot_see" ? "PHONE_ERRAND_CANNOT_SEE" : "PHONE_ERRAND_NO_ANSWER",
+        });
+      });
+
+      device.post("/actions/phone-errand/numbers", async (request, reply) => {
+        const errands = phoneErrands();
+        const { device: paired } = await authenticate(request);
+        const body = json(request);
+        only(body, ["actionId", "numbers"]);
+        const { actionId } = body;
+        const numbers = parsePhoneErrandNumbers(body["numbers"]);
+        if (
+          typeof actionId !== "string" ||
+          !DEVICE_ACTION_ID_PATTERN.test(actionId) ||
+          numbers === null
+        )
+          return options.rejectBody(400);
+        const kept = await errands.numbers({ deviceId: paired.id, actionId, numbers });
+        if (!kept) return options.sendJson(reply, 409, { code: "PHONE_ERRAND_NOT_UNDER_WAY" });
+        return options.sendJson(reply, 200, { kept });
+      });
 
       const completeFile =
         (shelf: () => Pick<DeviceChatFiles, "chunk" | "complete">) =>

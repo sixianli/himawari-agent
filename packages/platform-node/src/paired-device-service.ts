@@ -1,11 +1,16 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type {
-  DeviceConfiguration,
-  GatewayAuthenticationContext,
-  PairedDevice,
-  PairedDeviceRequester,
-  PairedDeviceScope,
-  PairedDeviceStorePort,
+import {
+  DEVICE_MESSAGES_STATES,
+  type DeviceConfiguration,
+  type DeviceFolder,
+  type DeviceMessagesState,
+  type DeviceSources,
+  type GatewayAuthenticationContext,
+  type PairedDevice,
+  type PairedDeviceRequester,
+  type PairedDeviceScope,
+  type PairedDeviceStorePort,
+  type SharingDevice,
 } from "@himawari-agent/application";
 import { normalizeDeviceName } from "@himawari-agent/gateway-contracts";
 import { DeviceRequestLedger } from "./device-request-ledger.js";
@@ -19,6 +24,8 @@ import {
 
 export const PAIRED_DEVICE_ERROR_CODES = Object.freeze({
   PAIRING_REQUEST_INVALID: "DEVICE_PAIRING_REQUEST_INVALID",
+  ACCOUNT_CLOSED: "DEVICE_ACCOUNT_CLOSED",
+  ACCOUNT_ERASING: "DEVICE_ACCOUNT_ERASING",
   SETUP_CODE_INVALID: "DEVICE_SETUP_CODE_INVALID",
   SETUP_CODE_EXPIRED: "DEVICE_SETUP_CODE_EXPIRED",
   SETUP_CODE_ATTEMPTS: "DEVICE_SETUP_CODE_ATTEMPTS",
@@ -145,6 +152,37 @@ export function deviceReadProblem(
   };
 }
 
+const FOLDERS_PER_DEVICE = 200;
+const FOLDER_NAME_CHARACTERS = 255;
+
+function deviceFolder(value: unknown): DeviceFolder | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { name, canChange, ...rest } = value as Record<string, unknown>;
+  return typeof name === "string" &&
+    name.trim() !== "" &&
+    [...name].length <= FOLDER_NAME_CHARACTERS &&
+    typeof canChange === "boolean" &&
+    Object.keys(rest).length === 0
+    ? { name, canChange }
+    : undefined;
+}
+
+function deviceSources(value: unknown): DeviceSources | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { messages, folders, ...rest } = value as Record<string, unknown>;
+  if (
+    !(DEVICE_MESSAGES_STATES as readonly unknown[]).includes(messages) ||
+    !Array.isArray(folders) ||
+    folders.length > FOLDERS_PER_DEVICE ||
+    Object.keys(rest).length > 0
+  )
+    return undefined;
+  const kept = folders.flatMap((folder) => deviceFolder(folder) ?? []);
+  return kept.length === folders.length
+    ? { messages: messages as DeviceMessagesState, folders: kept }
+    : undefined;
+}
+
 export interface DeviceStreamDiagnostic {
   readonly event: "device.stream_opened" | "device.stream_closed" | "device.stream_replaced";
   readonly deviceId: string;
@@ -240,6 +278,22 @@ export class PairedDeviceService {
     if (name === null)
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.PAIRING_REQUEST_INVALID, 400);
     return this.#options.store.renameDevice({ ...scope, name });
+  }
+
+  sources(scope: PairedDeviceScope): Promise<readonly SharingDevice[]> {
+    return this.#options.store.listSources(scope);
+  }
+
+  async recordSources(device: PairedDevice, reported: unknown): Promise<boolean> {
+    const sources = deviceSources(reported);
+    if (!sources) return false;
+    await this.#options.store.recordSources({
+      ownerId: device.ownerId,
+      agentId: device.agentId,
+      deviceId: device.id,
+      sources,
+    });
+    return true;
   }
 
   async revoke(

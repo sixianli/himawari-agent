@@ -15,6 +15,7 @@ import {
   ActionPolicyService,
   APPROVAL_HAND_OVER_TARGET,
   APPROVAL_HAND_OVER_UNTIL,
+  type ApprovalAnswerGoesTo,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
   type ApprovalHandOver,
@@ -72,6 +73,7 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
+  readonly answerGoesTo?: ApprovalAnswerGoesTo;
   readonly tellFirst?: () => boolean;
   readonly ownerChoice?: OwnerScopeAbilityChoice;
 }
@@ -92,6 +94,11 @@ export interface OwnerScopeCoveredStep {
   readonly preview: string | null;
 }
 
+export interface OwnerScopeAsk {
+  readonly until: string;
+  readonly answerGoesTo: ApprovalAnswerGoesTo;
+}
+
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
   readonly disclosure?: "same_owner";
@@ -101,7 +108,7 @@ export interface OwnerScopeIntentExtras {
   readonly coveredBy?: string;
   readonly handOver?: ApprovalHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
-  readonly askUntil?: string;
+  readonly ask?: OwnerScopeAsk;
   readonly onceOnly?: boolean;
   readonly ownerChoice?: OwnerScopeAbilityChoice;
   readonly tellFirst?: () => boolean;
@@ -351,7 +358,10 @@ export class OwnerScopeAuthorization {
     if (!source) return denied("run_source_unavailable");
     const now = clock.now();
     const handOver = extras.handOver;
-    const askUntil = handOver ? APPROVAL_HAND_OVER_UNTIL : extras.askUntil;
+    const ask: OwnerScopeAsk | undefined = handOver
+      ? { until: APPROVAL_HAND_OVER_UNTIL, answerGoesTo: "program" }
+      : extras.ask;
+    const askUntil = ask?.until;
     if (
       askUntil !== undefined &&
       (Number.isNaN(Date.parse(askUntil)) || Date.parse(askUntil) <= Date.parse(now))
@@ -413,6 +423,7 @@ export class OwnerScopeAuthorization {
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
       ...(alwaysAsk ? { alwaysAsk } : {}),
+      ...(ask ? { answerGoesTo: ask.answerGoesTo } : {}),
       ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
       ...(extras.ownerChoice ? { ownerChoice: extras.ownerChoice } : {}),
     });
@@ -920,6 +931,7 @@ export class OwnerScopeAuthorization {
     const permission = await this.#policy.evaluate(intent, {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
+      ...(context.answerGoesTo ? { answerGoesTo: context.answerGoesTo } : {}),
       ...(context.display ? { display: context.display } : {}),
       ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),

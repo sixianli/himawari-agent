@@ -152,6 +152,10 @@ describe("every action the workflow offers can be run", () => {
     expect(runStep({ answers: [0], action: "magpie-update", payload: "" }).heard).toBe("\n");
   });
 
+  it("[JUDGE-KEYS] hands judge-keys what to do", () => {
+    expect(runStep({ answers: [0], action: "judge-keys", payload: "share" }).heard).toBe("share\n");
+  });
+
   it("[ADR-0392] hands the browser walk the exam key and nobody else", () => {
     const walked = runStep({ answers: [0], action: "browser-walk" });
     expect(walked.heard).toBe("exam-key\n");

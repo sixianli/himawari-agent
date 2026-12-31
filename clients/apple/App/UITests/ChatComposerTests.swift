@@ -121,32 +121,33 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
-    func testTheBackgroundWorkPillKeepsWordsOffItsEdgesAndHidesNothingBesideHimawari() {
+    func testNothingStandsAtTheTopButHimawariWhileWorkGoesOn() {
         let app = DemoApp.launch("next-8-background-reading-back", appearance: "light")
-        let pill = app.buttons["chat.backgroundWork"].firstMatch
         let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
-        XCTAssertTrue(pill.waitForExistence(timeout: 10) && puck.exists, "the chat does not show Himawari with the background work pill")
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "the chat does not show Himawari")
+        XCTAssertTrue(app.buttons["chat.tasks"].firstMatch.exists, "the chat has no tasks button")
         let window = app.windows.firstMatch
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         Thread.sleep(forTimeInterval: 3)
         var besideHimawari = 0.0
-        var underThePill = 0.0
+        var underHimawari = 0.0
         for distance in [170.0, 110.0, 65.0, 95.0, 45.0] {
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
             guard let image = window.screenshot().image.cgImage else { return XCTFail("could not take a screenshot of the chat") }
             let frame = window.frame
-            let ink = { (rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) in InkSample.share(of: image, in: frame, rows: rows, columns: columns) }
-            let edge = pill.frame
             let mark = puck.frame
+            let ink = { (rows: ClosedRange<CGFloat>, columns: ClosedRange<CGFloat>) in InkSample.share(of: image, in: frame, rows: rows, columns: [columns]) }
             let left = frame.minX + 12
-            XCTAssertLessThan(ink((edge.midY - 6)...(edge.midY + 6), [(edge.minX - 3)...(edge.minX - 1), (edge.maxX + 1)...(edge.maxX + 3)]), 0.01, "words run into the background work pill")
-            besideHimawari = max(besideHimawari, ink(mark.midY...mark.maxY, [left...(mark.minX - mark.width / 2)]))
-            underThePill = max(underThePill, ink((edge.maxY + 10)...(edge.maxY + 32), [left...(frame.maxX - 12)]))
+            besideHimawari = max(besideHimawari, ink(mark.midY...mark.maxY, left...(mark.minX - mark.width / 2)))
+            underHimawari = max(underHimawari, ink((mark.maxY + 14)...(mark.maxY + 40), left...(frame.maxX - 12)))
+            for button in app.buttons.allElementsBoundByIndex where button.isHittable && button.identifier != puck.identifier {
+                XCTAssertFalse(button.frame.maxY < mark.maxY, "\(button.identifier) \(button.label) stands at the top beside Himawari")
+            }
         }
         attachScreenshot("chat-top-with-background-work", app: app)
         XCTAssertGreaterThan(besideHimawari, 0.01, "the words beside Himawari are hidden while something is going on in the background")
-        XCTAssertGreaterThan(underThePill, 0.01, "the words right under the background work pill are hidden")
+        XCTAssertGreaterThan(underHimawari, 0.01, "the words right under Himawari are hidden")
     }
 
     func testHimawariIsLargeAtTheLatestMessageAndMakesRoomForWordsWhileReadingBack() {
@@ -1035,6 +1036,18 @@ final class ChatComposerTests: XCTestCase {
 
 enum InkSample {
     static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) -> Double {
+        share(of: image, in: frame, rows: rows, columns: columns) { red, green, blue in
+            0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.6 * 255
+        }
+    }
+
+    static func redShare(of image: CGImage, in frame: CGRect, area: CGRect) -> Double {
+        share(of: image, in: frame, rows: area.minY...area.maxY, columns: [area.minX...area.maxX]) { red, green, blue in
+            red > 150 && red > green * 1.8 && red > blue * 1.8
+        }
+    }
+
+    private static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>], where counts: (_ red: Double, _ green: Double, _ blue: Double) -> Bool) -> Double {
         let width = image.width
         let height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -1064,8 +1077,7 @@ enum InkSample {
             for y in top..<bottom {
                 for x in left..<right {
                     let index = (y * width + x) * 4
-                    let luminance = 0.2126 * Double(pixels[index]) + 0.7152 * Double(pixels[index + 1]) + 0.0722 * Double(pixels[index + 2])
-                    if luminance < 0.6 * 255 { ink += 1 }
+                    if counts(Double(pixels[index]), Double(pixels[index + 1]), Double(pixels[index + 2])) { ink += 1 }
                     total += 1
                 }
             }

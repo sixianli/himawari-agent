@@ -53,12 +53,37 @@ import Testing
         #expect(groups.first { $0.stage == .waiting }?.timers.map(\.timerId) == ["c-0a1b2c3d4e"])
     }
 
-    @Test func namesFallBackToTheFirstLineOfTheTaskCutAtTwentyCharacters() throws {
+    @Test func aTimerWithoutATitleShowsTheWholeFirstLineOfItsTaskAndIsNotCutByCounting() throws {
         let snapshot = try TimersSnapshot.decode(Data(Self.snapshot.utf8))
         #expect(snapshot.timers[0].name == "交房租")
-        #expect(snapshot.timers[1].name == "每天早上整理一下 AI 新闻，挑三条最重…")
+        #expect(snapshot.timers[1].name == "每天早上整理一下 AI 新闻，挑三条最重要的给我")
         let short = OwnerTimer(timerId: "x", kind: .reminder, title: "  ", task: "\n买牛奶\n别忘了", schedule: "s", createdBy: .her, createdAt: Date())
         #expect(short.name == "买牛奶")
+    }
+
+    @Test func sayingHowOftenIsReadFromTheServerAndUnknownWordsDoNotBreakTheList() throws {
+        func read(_ repeats: String) throws -> OwnerTimer.Repeats? {
+            let json = Self.snapshot.replacingOccurrences(of: "\"schedule\":\"每天 8:00\"", with: "\"schedule\":\"每天 8:00\",\"repeats\":\(repeats)")
+            return try TimersSnapshot.decode(Data(json.utf8)).timers[1].repeats
+        }
+        #expect(try read(#"{"every":"day","minutes":null}"#) == .day)
+        #expect(try read(#"{"every":"year","minutes":null}"#) == .year)
+        #expect(try read(#"{"every":"minutes","minutes":5}"#) == .minutes(5))
+        #expect(try read(#"{"every":"moon","minutes":null}"#) == .other)
+        #expect(try read("null") == nil)
+        #expect(try TimersSnapshot.decode(Data(Self.snapshot.utf8)).timers[1].repeats == nil)
+    }
+
+    @Test func timersAreListedDayByDayInTheOrderTheyHappen() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let days = TimerList.days([
+            timer("next morning", .reminder, .active, next: "2026-11-27T00:00:00Z"),
+            timer("late", .reminder, .active, next: "2026-11-26T14:59:00Z"),
+            timer("past midnight", .reminder, .active, next: "2026-11-26T15:01:00Z"),
+            timer("whenever", .condition, .active),
+        ], calendar: calendar)
+        #expect(days.map { $0.timers.map(\.timerId) } == [["late"], ["past midnight", "next morning"]])
     }
 
     @Test func ownerWordsDropTheListDashAndEmptyLines() throws {

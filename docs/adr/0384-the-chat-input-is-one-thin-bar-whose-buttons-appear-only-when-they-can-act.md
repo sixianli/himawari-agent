@@ -88,6 +88,8 @@ Andy 2026-12-22 14:27 JST 已在语音里同意（原话：“输入框那个设
 
 ## 实现对照
 
+决定 1 的宽度由 [ADR 0434](0434-tasks-page-by-what-happens.md) 改了：没打字时输入框左边放“任务”按钮，输入框窄 54 点；一打字按钮收起，宽度还回来。
+
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「largerTextGrowsTheButtonsUpToTheirLimitAndTheyNeverShrinkBelowTheTouchSize」；`clients/apple/App/UITests/ChatInputLayoutTests.swift`「testAnEmptyInputIsOneLineTallAndEveryButtonCanBeTouched」 | |

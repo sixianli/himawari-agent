@@ -82,12 +82,12 @@ describe("the photos and questions of the live view exam", () => {
 describe("how the live view exam is graded", () => {
   it("gives the judge the question, the facts and the answer", () => {
     const item = cases.find(({ kind }) => kind === "think");
-    const prompt = judgePrompt(item, "先关下面那个。");
+    const prompt = judgePrompt(item, "先关下面那个。", "spoken");
     for (const part of [item.asked, item.shows, item.right, item.wrong, "先关下面那个。"])
       expect(prompt).toContain(part);
     expect(prompt).toContain("念给用户听的口语");
     const note = cases.find(({ kind }) => kind === "note");
-    expect(judgePrompt(note, "牛奶。")).toContain("看不到画面、要去办这件事的人");
+    expect(judgePrompt(note, "牛奶。", "written")).toContain("看不到画面、要去答复用户");
   });
 
   it("reads a verdict and refuses one that leaves something out", () => {
