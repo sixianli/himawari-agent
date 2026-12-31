@@ -2529,7 +2529,8 @@
     "52910998831",
     "52910996687",
     "52913288662",
-    "52914261304"
+    "52914261304",
+    "52916509715"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2969,10 +2970,15 @@
         "units": [
           "build"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52916509715",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "build",
+            "state": "passed"
+          }
+        ]
       },
       {
         "id": "part-1",
