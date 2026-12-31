@@ -17,6 +17,7 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
 const settle = path.join(scripts, "wait-host-settled.sh");
 const spotlightOff = path.join(scripts, "spotlight-off.sh");
+const diskThrottleOff = path.join(scripts, "disk-throttle-off.sh");
 
 const busyAtE2eStart = "117 3.3";
 const busyLater = "80 0";
@@ -286,6 +287,63 @@ describe("开机前关掉 Spotlight 索引", () => {
   });
 });
 
+describe("[I-261227-vok9] 开机前关掉 macOS 对低优先级读盘的限制", () => {
+  function runDiskThrottleOff(environment, { stuck = false } = {}) {
+    const directory = mkdtempSync(path.join(tmpdir(), "disk-throttle-off-"));
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(directory, "limit"), "1\n");
+    writeFileSync(path.join(directory, "calls"), "");
+    writeFileSync(
+      path.join(bin, "sysctl"),
+      [
+        "#!/usr/bin/env bash",
+        `echo "$*" >>${directory}/calls`,
+        `case "$1" in -n) cat ${directory}/limit;; *=0) ${stuck ? "exit 1" : `echo 0 >${directory}/limit`};; esac`,
+      ].join("\n"),
+    );
+    writeFileSync(path.join(bin, "sudo"), '#!/usr/bin/env bash\nexec "$@"\n');
+    chmodSync(path.join(bin, "sysctl"), 0o755);
+    chmodSync(path.join(bin, "sudo"), 0o755);
+    const result = spawnSync("bash", [diskThrottleOff], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...environment },
+    });
+    return {
+      status: result.status,
+      output: result.stdout + result.stderr,
+      calls: readFileSync(path.join(directory, "calls"), "utf8"),
+    };
+  }
+
+  it("关掉，并读回来确认关上了", () => {
+    const result = runDiskThrottleOff({ GITHUB_ACTIONS: "true" });
+    expect(result.status).toBe(0);
+    expect(result.calls).toContain("debug.lowpri_throttle_enabled=0");
+    expect(result.output).toContain("IOS_DISK_THROTTLE_OFF before=1 after=0");
+  });
+
+  it("关不掉就让作业当场失败，不带着限制开测（运行 52898067178 里扩展卡了 40 秒，关掉后 0.85 秒就动）", () => {
+    const result = runDiskThrottleOff({ GITHUB_ACTIONS: "true" }, { stuck: true });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("IOS_DISK_THROTTLE_STILL_ON");
+  });
+
+  it("不在 GitHub Actions 里不动本机设置", () => {
+    const result = runDiskThrottleOff({ GITHUB_ACTIONS: "" });
+    expect(result.status).toBe(0);
+    expect(result.calls).toBe("");
+  });
+
+  it("ready-simulator.sh 在模拟器开机之前就关掉，脚本出错时会停下", () => {
+    const ready = readFileSync(path.join(scripts, "ready-simulator.sh"), "utf8");
+    expect(ready).toContain("set -euo pipefail");
+    const off = ready.indexOf('\n"$here/disk-throttle-off.sh"\n');
+    expect(off).toBeGreaterThan(-1);
+    expect(off).toBeLessThan(ready.indexOf("xcrun simctl boot"));
+  });
+});
+
 describe("[I-261130-ltnr] 每个在模拟器上跑测试的 Mac 作业都先关 Spotlight 索引", () => {
   const directory = path.join(repositoryRoot, ".github/workflows");
   const jobs = readdirSync(directory)
@@ -324,6 +382,18 @@ describe("[I-261130-ltnr] 每个在模拟器上跑测试的 Mac 作业都先关 
       );
       expect(off).toBeGreaterThanOrEqual(0);
       expect(off).toBeLessThan(busy);
+    },
+  );
+
+  it.each(jobs)(
+    "[I-261227-vok9] $job 开测之前用 ready-simulator.sh 准备机器，读盘限制才关得掉",
+    ({ runs }) => {
+      const ready = runs.findIndex((run) => run.includes("ready-simulator.sh"));
+      const tested = runs.findIndex((run) =>
+        /e2e\.sh|iphone-suite\.mjs|main-iphone-locate\.mjs/u.test(run),
+      );
+      expect(ready).toBeGreaterThanOrEqual(0);
+      expect(ready).toBeLessThan(tested);
     },
   );
 

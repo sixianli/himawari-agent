@@ -3,6 +3,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 "$here/spotlight-off.sh"
+"$here/disk-throttle-off.sh"
 "$here/block-trust-store-updates.sh"
 udid="$(xcrun simctl list devices available --json | python3 -c '
 import json, re, sys
