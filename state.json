@@ -2772,7 +2772,8 @@
     "runs": [
       "52950659850",
       "52951618146",
-      "52960018674"
+      "52960018674",
+      "52960647224"
     ],
     "tasks": [
       {
@@ -2855,8 +2856,8 @@
           "ui:HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff",
           "ui:HimawariUITests/WaitBudgetTests/testAStalledMachineAtMostDoublesTheWait"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "52960647224",
         "failures": 0,
         "results": null
       },
