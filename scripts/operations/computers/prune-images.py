@@ -20,14 +20,19 @@ def main(docker, repositories, keep):
     used = {line for container in containers for line in ask('container', 'inspect', '--format', '{{.Image}}', container).stdout.splitlines()}
     needed = set(keep) | used
     for tag, image in images():
-        if tag.rsplit(':', 1)[0] in repositories and image not in needed:
+        if tag.rsplit(':', 1)[0] in repositories and not tag.endswith(':<none>') and image not in needed:
             ask('image', 'rm', '--no-prune', tag)
+    fetched = sorted({image for tag, image in images() if tag.rsplit(':', 1)[0] in repositories and image not in needed})
+    for image in json.loads('\n'.join(listed('image', 'inspect', *fetched))) if fetched else []:
+        for reference in image.get('RepoDigests') or []:
+            if reference.split('@')[0] in repositories:
+                ask('image', 'rm', '--no-prune', reference)
 
     everything = images()
     names = sorted({image for _, image in everything})
     details = json.loads('\n'.join(listed('image', 'inspect', *names))) if names else []
     parents = {image['Id']: image.get('Parent', '') for image in details}
-    wanted = needed | {image for tag, image in everything if not tag.startswith('<none>')}
+    wanted = needed | {image for tag, image in everything if tag != '<none>:<none>'}
     ancestry = set()
     for image in wanted:
         while image and image not in ancestry:

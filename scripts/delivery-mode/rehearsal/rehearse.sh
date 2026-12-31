@@ -238,7 +238,7 @@ prepare_computers_meanwhile() {
     sleep 0.5
   done
   started=$SECONDS
-  if bash "$program" prepare > "$base/computers-prepare.log" 2>&1; then
+  if bash "$program" prepare "${computer_images[@]}" > "$base/computers-prepare.log" 2>&1; then
     echo "REHEARSAL_COMPUTERS_PREPARED $((SECONDS - started))s"
   else
     echo "REHEARSAL_COMPUTERS_PREPARE_FAILED: the computers step below builds the images again and stops here if that fails too"
@@ -288,6 +288,12 @@ case "$mode" in
     old_package="${3:-}"
     [[ -z "$old_package" ]] || old_package="$(realpath -e "$old_package")" || refuse PACKAGE_MISSING "$3"
     old="$(git -C "$checkout" rev-parse --verify "$old^{commit}")" || refuse COMMIT_UNKNOWN "$1"
+    computer_images=()
+    if [[ -n "$old_package" ]] && tar -tf "$old_package" computer-images.json > /dev/null 2>&1; then
+      mkdir -p "$base"
+      tar -xf "$old_package" -C "$base" computer-images.json || refuse IMAGE_LIST_UNREADABLE "$old_package"
+      computer_images=(--images "$base/computer-images.json")
+    fi
     git config --system --replace-all safe.directory '*'
     step publish
     scripts="$base/old-scripts"
@@ -364,7 +370,7 @@ case "$mode" in
     step computers
     wait "$preparing"
     release="$(running_release)" || refuse RELEASE_UNREADABLE "$unit_path"
-    bash "$installed_from/scripts/operations/computers/install-computers.sh" ensure --release "$release" || refuse COMPUTERS_FAILED "$release"
+    bash "$installed_from/scripts/operations/computers/install-computers.sh" ensure --release "$release" "${computer_images[@]}" || refuse COMPUTERS_FAILED "$release"
     step old-state
     leave_check_computer_on_deleted_release "$installed_from/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs" "$release"
     echo "REHEARSAL_HOST_READY commit=$old release=$release"

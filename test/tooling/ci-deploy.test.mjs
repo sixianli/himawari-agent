@@ -217,28 +217,36 @@ describe("ci-deploy.sh", () => {
 
   it("skips when the running release is already this commit", () => {
     const { repo, first, fakeSsh } = workspace();
-    const child = run(repo, {
-      HIMAWARI_PACKET_HOST: "198.51.100.9",
-      HIMAWARI_PACKET_SSH: fakeSsh,
-      HIMAWARI_DEPLOY_COMMIT: first,
-    });
+    const child = run(
+      repo,
+      {
+        HIMAWARI_PACKET_HOST: "198.51.100.9",
+        HIMAWARI_PACKET_SSH: fakeSsh,
+        HIMAWARI_DEPLOY_COMMIT: first,
+      },
+      releasePackage({ tree: treeOf(repo, first) }),
+    );
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
   });
 
   it("[I-120] when this commit already runs, it still installs the computers, so a computers step that failed is retried by running the deploy again", () => {
     const { repo, first, fakeSsh } = workspace();
-    const child = run(repo, {
-      HIMAWARI_PACKET_HOST: "198.51.100.9",
-      HIMAWARI_PACKET_SSH: fakeSsh,
-      HIMAWARI_DEPLOY_COMMIT: first,
-    });
+    const child = run(
+      repo,
+      {
+        HIMAWARI_PACKET_HOST: "198.51.100.9",
+        HIMAWARI_PACKET_SSH: fakeSsh,
+        HIMAWARI_DEPLOY_COMMIT: first,
+      },
+      releasePackage({ tree: treeOf(repo, first) }),
+    );
     const release = `/opt/himawari/releases/2026-11-25-${first.slice(0, 8)}`;
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("CI_DEPLOY_SKIPPED already-running");
     expect(child.stdout).toContain(`CI_DEPLOY_COMPUTERS ${release}`);
     expect(readFileSync(`${repo}-remote.log`, "utf8")).toContain(
-      `install-computers.sh' ensure --release '${release}'`,
+      `install-computers.sh' ensure --release '${release}' --images '`,
     );
   });
 
@@ -812,7 +820,7 @@ describe("ci-deploy.sh", () => {
     );
     expect(deployed.status).toBe(0);
     expect(readFileSync(log, "utf8")).toContain(
-      "install-computers.sh' ensure --release '/opt/himawari/releases/2026-11-29-first'",
+      "install-computers.sh' ensure --release '/opt/himawari/releases/2026-11-29-first' --images '",
     );
     const third = commitFile(repo, "docs/notes.md", "notes");
     const next = run(repo, {
@@ -1034,7 +1042,7 @@ describe("ci-deploy.sh", () => {
     const deploy = lines.indexOf("DEPLOY_SH_RAN");
     const ensure = lines.findIndex((line) =>
       line.includes(
-        "install-computers.sh' ensure --release '/opt/himawari/releases/2026-11-29-first'",
+        "install-computers.sh' ensure --release '/opt/himawari/releases/2026-11-29-first' --images '",
       ),
     );
     expect(ensure).toBeGreaterThan(deploy);
