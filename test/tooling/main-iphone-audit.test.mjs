@@ -19,7 +19,7 @@ import {
   ownersSince,
   planAudit,
 } from "../../scripts/ci/main-iphone-audit.mjs";
-import { emptyState } from "../../scripts/ci/main-iphone-state.mjs";
+import { emptyState, stateFile } from "../../scripts/ci/main-iphone-state.mjs";
 
 const made = [];
 afterEach(() => {
@@ -337,7 +337,7 @@ describe("收尾程序从头跑一遍", () => {
       },
     };
     run("checkout", "--quiet", "--orphan", "rehearsal");
-    commit("state.json", JSON.stringify(state));
+    commit(stateFile("claude/rehearsal"), JSON.stringify(state));
     run("push", "--quiet", "origin", "rehearsal:main-iphone-rehearsal");
     run("checkout", "--quiet", "main");
     const summary = path.join(directory, "summary.md");
@@ -350,6 +350,7 @@ describe("收尾程序从头跑一遍", () => {
         env: {
           ...process.env,
           MAIN_IPHONE_STATE_BRANCH: "main-iphone-rehearsal",
+          MAIN_IPHONE_REHEARSAL: "claude/rehearsal",
           GITHUB_REPOSITORY: "o/r",
           GITHUB_REF: "refs/heads/rehearsal",
           GITHUB_RUN_ID: "900",
@@ -365,7 +366,7 @@ describe("收尾程序从头跑一遍", () => {
     expect(done.stdout).toContain("MAIN_IPHONE_AUDIT red=1 unrun=0");
     expect(readFileSync(summary, "utf8")).toContain("`next-9-timer`");
     const saved = JSON.parse(
-      execFileSync("git", ["show", "main-iphone-rehearsal:state.json"], {
+      execFileSync("git", ["show", `main-iphone-rehearsal:${stateFile("claude/rehearsal")}`], {
         cwd: remote,
         encoding: "utf8",
       }),

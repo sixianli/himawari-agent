@@ -31,6 +31,7 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: 102400
   GIT_HTTP_LOW_SPEED_TIME: 60
   MAIN_IPHONE_STATE_BRANCH: ${{ github.ref == 'refs/heads/main' && 'main-iphone-state' || 'main-iphone-rehearsal' }}
+  MAIN_IPHONE_REHEARSAL: ${{ github.ref != 'refs/heads/main' && github.ref_name || '' }}
   ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
 jobs:
   pick:
