@@ -12,6 +12,8 @@ const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
 const CONNECT_ROUNDS = 5;
 const RESTED_ROUNDS = 3;
+const LESS_THINKING = [EFFORT, "low", "minimal", "none"];
+const THINKING_ROUNDS = 3;
 const REST_MS = Number(restFor || 60_000);
 const SYSTEM = "你在和用户通电话。用一两句口语回答。";
 
@@ -63,14 +65,14 @@ function earlierTalk(characters) {
   return messages;
 }
 
-async function asked(way, messages, session) {
+async function asked(way, messages, session, effort = EFFORT) {
   const body = JSON.stringify({
     model: way.model,
     messages: [{ role: "system", content: SYSTEM }, ...messages],
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: ANSWER_MAX_TOKENS,
-    reasoning_effort: EFFORT,
+    reasoning_effort: effort,
   });
   const started = performance.now();
   const passed = () => Math.round(performance.now() - started);
@@ -232,6 +234,27 @@ for (const characters of dataset.historyCharacters) {
       restedMs,
       headersMs: middle(heard.map(({ headersMs }) => headersMs)),
       firstTextMs: middle(heard.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
+    });
+  const thought = new Map(LESS_THINKING.map((effort) => [effort, []]));
+  for (let turn = 0; turn < THINKING_ROUNDS * LESS_THINKING.length; turn += 1) {
+    const effort = LESS_THINKING[turn % LESS_THINKING.length];
+    const { id, says } = dataset.lines[turn % dataset.lines.length];
+    const { words: _, ...answer } = await asked(
+      throughGateway.way,
+      [...throughGateway.messages, { role: "user", content: says }],
+      throughGateway.session,
+      effort,
+    ).catch((error) => ({ error: plain(String(error)) }));
+    say("first_word_thinking", { effort, characters, line: id, ...answer });
+    if (!answer.error) thought.get(effort).push(answer);
+  }
+  for (const [effort, heard] of thought)
+    say("first_word_thinking_middle", {
+      effort,
+      answered: heard.length,
+      firstTextMs: middle(heard.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
+      doneMs: middle(heard.map(({ doneMs }) => doneMs)),
+      output: middle(heard.flatMap(({ output }) => output ?? [])),
     });
 }
 process.exitCode = failed ? 70 : 0;
