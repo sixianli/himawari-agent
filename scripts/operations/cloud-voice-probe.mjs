@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 
 const [configPath, secretDirectory] = process.argv.slice(2);
 const SPEECH_PATH = "/api/v1/services/aigc/multimodal-generation/generation";
+const NEWCOMERS_PATH = "/api/v1/services/audio/tts/SpeechSynthesizer";
+const NEWCOMERS = [
+  { model: "qwen-audio-4-tts", voice: "longanlingxin_v4" },
+  { model: "qwen-audio-4-tts", voice: "longanlingxin_v4", enable_llm_tn: false },
+];
 const SAMPLE_RATE = 24_000;
 const ANSWER_MS = 20_000;
 const SENTENCES = [
@@ -17,7 +22,7 @@ const SENTENCES = [
   "没问题，回头见。",
 ];
 const say = (name, fields) => console.log(`OPS_SPEECH ${name} ${JSON.stringify(fields)}`);
-const at = (values, share) => {
+const among = (values, share) => {
   const sorted = [...values].sort((left, right) => left - right);
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)] ?? null;
 };
@@ -38,11 +43,26 @@ if (!secret || !address) {
   process.exit(70);
 }
 const key = readFileSync(`${secretDirectory}/${secret.ref}.${secret.version}`, "utf8").trim();
-const url = speech.baseUrl
-  ? `${address.replace(/\/+$/u, "")}${SPEECH_PATH}`
-  : new URL(`/v1/magpie/native/${speech.provider}${SPEECH_PATH}`, address).href;
+const at = (place) =>
+  speech.baseUrl
+    ? `${address.replace(/\/+$/u, "")}${place}`
+    : new URL(`/v1/magpie/native/${speech.provider}${place}`, address).href;
+const serving = {
+  url: at(SPEECH_PATH),
+  request: (text) => ({
+    model: speech.model,
+    input: { text, voice: speech.voice, language_type: speech.languageType },
+  }),
+};
+const newcomer = ({ model, ...voice }) => ({
+  url: at(NEWCOMERS_PATH),
+  request: (text) => ({
+    model,
+    input: { text, format: "pcm", sample_rate: SAMPLE_RATE, language_hints: ["zh"], ...voice },
+  }),
+});
 
-async function spoken(text) {
+async function spoken({ url, request }, text) {
   const started = performance.now();
   const passed = () => Math.round(performance.now() - started);
   const response = await fetch(url, {
@@ -53,10 +73,7 @@ async function spoken(text) {
       accept: "text/event-stream",
       "x-dashscope-sse": "enable",
     },
-    body: JSON.stringify({
-      model: speech.model,
-      input: { text, voice: speech.voice, language_type: speech.languageType },
-    }),
+    body: JSON.stringify(request(text)),
     signal: AbortSignal.timeout(ANSWER_MS),
   });
   if (!response.ok)
@@ -96,18 +113,28 @@ async function spoken(text) {
   };
 }
 
-say("cloud_voice", { model: speech.model, voice: speech.voice, provider: speech.provider });
-const heard = [];
-for (const text of SENTENCES) {
-  const one = await spoken(text).catch((error) => ({ error: plain(String(error)) }));
-  say("cloud_sentence", { letters: [...text].length, ...one });
-  if (one.error) break;
-  heard.push(one);
+async function everySentence(voice, told) {
+  say("cloud_voice", told);
+  const heard = [];
+  for (const text of SENTENCES) {
+    const one = await spoken(voice, text).catch((error) => ({ error: plain(String(error)) }));
+    say("cloud_sentence", { letters: [...text].length, ...one });
+    if (one.error) break;
+    heard.push(one);
+  }
+  const firsts = heard.flatMap(({ firstMs }) => firstMs ?? []);
+  say("cloud_first_sound", {
+    sentences: heard.length,
+    medianMs: among(firsts, 0.5),
+    ninetiethMs: among(firsts, 0.9),
+  });
+  return heard.length === SENTENCES.length && firsts.length === heard.length;
 }
-const firsts = heard.flatMap(({ firstMs }) => firstMs ?? []);
-say("cloud_first_sound", {
-  sentences: heard.length,
-  medianMs: at(firsts, 0.5),
-  ninetiethMs: at(firsts, 0.9),
+
+const said = await everySentence(serving, {
+  model: speech.model,
+  voice: speech.voice,
+  provider: speech.provider,
 });
-process.exitCode = heard.length === SENTENCES.length && firsts.length === heard.length ? 0 : 70;
+if (said) for (const voice of NEWCOMERS) await everySentence(newcomer(voice), voice);
+process.exitCode = said ? 0 : 70;

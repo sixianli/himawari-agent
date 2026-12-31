@@ -49,7 +49,7 @@ async function voiceService(answer) {
         key: request.headers.authorization,
         body: JSON.parse(Buffer.concat(parts).toString("utf8")),
       });
-      answer(response);
+      answer(response, asked.at(-1).body);
     });
   });
   servers.push(server);
@@ -174,12 +174,19 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
     const { stdout, stderr, status } = await run(machine(baseUrl, { withSpeech: true }));
     expect(stderr).toBe("");
     expect(status, stdout).toBe(0);
-    expect(asked.length).toBeGreaterThanOrEqual(10);
-    for (const { url, key, body } of asked) {
+    const serving = asked.filter(({ body }) => body.model === "voice-model");
+    const newcomers = asked.filter(({ body }) => body.model !== "voice-model");
+    expect(serving.length).toBeGreaterThanOrEqual(10);
+    expect(newcomers).toHaveLength(serving.length * 2);
+    for (const { key } of asked) expect(key).toBe(`Bearer ${KEY}`);
+    for (const { url, body } of newcomers) {
+      expect(url).toBe("/v1/magpie/native/voices/api/v1/services/audio/tts/SpeechSynthesizer");
+      expect(body.input).toMatchObject({ format: "pcm", sample_rate: 24_000 });
+    }
+    for (const { url, body } of serving) {
       expect(url).toBe(
         "/v1/magpie/native/voices/api/v1/services/aigc/multimodal-generation/generation",
       );
-      expect(key).toBe(`Bearer ${KEY}`);
       expect(body).toMatchObject({
         model: "voice-model",
         input: { voice: "Someone", language_type: "Chinese" },
@@ -195,14 +202,28 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
         header: false,
         loudest: 0.5,
       });
-    expect(lines(stdout, "cloud_first_sound")).toEqual([
-      {
-        sentences: asked.length,
+    expect(lines(stdout, "cloud_first_sound")).toEqual(
+      Array.from({ length: 3 }, () => ({
+        sentences: serving.length,
         medianMs: expect.any(Number),
         ninetiethMs: expect.any(Number),
-      },
-    ]);
+      })),
+    );
     expect(stdout).not.toContain(KEY);
+  });
+
+  it("新来的声音念不了，照样报出现在这个的成绩，这次算成", async () => {
+    const { baseUrl } = await voiceService((response, body) =>
+      body.model === "voice-model"
+        ? speaks(response)
+        : response.writeHead(400).end('{"code":"ModelNotFound"}'),
+    );
+    const { stdout, status } = await run(machine(baseUrl, { withSpeech: true }));
+    expect(status).toBe(0);
+    expect(lines(stdout, "cloud_first_sound").map(({ sentences }) => sentences)).toEqual([
+      10, 0, 0,
+    ]);
+    expect(stdout).toContain("ModelNotFound");
   });
 
   it("反向：服务方不认钥匙，说出它怎么答的，只问一次，这次算没成", async () => {

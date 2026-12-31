@@ -219,7 +219,7 @@ jobs:
         run: |
           swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"
-          "$tool" call-words --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" --sounds "$RUNNER_TEMP/other" | tee call-words.txt | grep --line-buffered CALL_WORDS | tee -a "$GITHUB_STEP_SUMMARY"
+          "$tool" call-words --speakers "$RUNNER_TEMP/dev" --noise "$RUNNER_TEMP/noise" --sounds "$RUNNER_TEMP/other" --keep "$RUNNER_TEMP/heard" | tee call-words.txt | grep --line-buffered CALL_WORDS | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -227,3 +227,10 @@ jobs:
           path: call-words.txt
           if-no-files-found: warn
           retention-days: 30
+      - name: 留下这批公开录音和苹果听写出来的字，给云端听写比
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-front-heard
+          path: ${{ runner.temp }}/heard
+          if-no-files-found: error
+          retention-days: 14
