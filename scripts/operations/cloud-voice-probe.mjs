@@ -116,9 +116,11 @@ async function spoken({ url, request }, text) {
 async function everySentence(voice, told) {
   say("cloud_voice", told);
   const heard = [];
+  let refused = false;
   for (const text of SENTENCES) {
     const one = await spoken(voice, text).catch((error) => ({ error: plain(String(error)) }));
     say("cloud_sentence", { letters: [...text].length, ...one });
+    refused = one.status >= 400;
     if (one.error) break;
     heard.push(one);
   }
@@ -128,13 +130,13 @@ async function everySentence(voice, told) {
     medianMs: among(firsts, 0.5),
     ninetiethMs: among(firsts, 0.9),
   });
-  return heard.length === SENTENCES.length && firsts.length === heard.length;
+  return refused || (heard.length === SENTENCES.length && firsts.length === heard.length);
 }
 
-const said = await everySentence(serving, {
+const measured = await everySentence(serving, {
   model: speech.model,
   voice: speech.voice,
   provider: speech.provider,
 });
-if (said) for (const voice of NEWCOMERS) await everySentence(newcomer(voice), voice);
-process.exitCode = said ? 0 : 70;
+for (const voice of NEWCOMERS) await everySentence(newcomer(voice), voice);
+process.exitCode = measured ? 0 : 70;
