@@ -384,6 +384,7 @@ export async function harness(
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
+        coveredByPlan: () => true,
         connection: "magpie",
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
