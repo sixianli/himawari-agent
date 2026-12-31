@@ -151,6 +151,32 @@ final class ChatMessageMenuTests: XCTestCase {
         }
     }
 
+    func testLinesWithDivisionSignsAndMixedQuotesDoNotBreakElsewhereWhenSelectingStarts() throws {
+        for textSize in ["UICTContentSizeCategoryM", nil, "UICTContentSizeCategoryXL"] {
+            let size = textSize ?? "default"
+            let app = DemoApp.launch("next-31-chat-mixed-quotes", appearance: "light", textSize: textSize)
+            let tapped = answerLine(endingWith: "手冲咖啡的换算。", in: app)
+            let watched = ["要重新试。", "会发涩。", "不再鼓泡。"].map { answerLine(endingWith: $0, in: app).frame }
+            let before = try watched.map { try ink(in: $0, of: app) }
+            attachScreenshot("mixed-quotes-reading-\(size)", app: app)
+            tapped.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).doubleTap()
+            XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping did not start selecting at \(size)")
+            Thread.sleep(forTimeInterval: 0.6)
+            let menu = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 5), "selecting did not show the edit menu at \(size)")
+            attachScreenshot("mixed-quotes-selecting-\(size)", app: app)
+            var compared = 0
+            for (area, drawn) in zip(watched, before) where menu.frame.insetBy(dx: 0, dy: -24).intersects(area) == false {
+                let moved = try drawn.symmetricDifference(ink(in: area, of: app)).count
+                XCTAssertGreaterThan(drawn.count, 2000, "no words were found at \(area)")
+                XCTAssertLessThan(moved, drawn.count / 100, "\(moved) of \(drawn.count) dark pixels at \(area) changed at \(size) when selecting started, so the lines broke elsewhere")
+                compared += 1
+            }
+            XCTAssertGreaterThanOrEqual(compared, 2, "the edit menu covers most of the paragraphs at \(size), so this checks too little")
+            app.terminate()
+        }
+    }
+
     private func ink(in area: CGRect, of app: XCUIApplication) throws -> Set<Int> {
         let window = app.windows.firstMatch
         let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")

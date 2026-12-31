@@ -34,7 +34,10 @@ describe("scroll bench profile", () => {
     expect(script).toContain("himawari-scroll-bench.started");
     const app = readFileSync("clients/apple/Sources/HimawariShell/ScrollBench.swift", "utf8");
     expect(app).toContain('"himawari-scroll-bench.started"');
-    expect(app.match(/ScrollBench\.markStarted\(\)/g)).toHaveLength(2);
+    const measured = app.split("report.cpu.start()").slice(1);
+    expect(measured.length).toBeGreaterThan(0);
+    for (const afterStart of measured)
+      expect(afterStart.split("\n").slice(0, 3).join("\n")).toContain("ScrollBench.markStarted()");
     expect(script).toContain("sample-summary.py");
     expect(script).not.toContain("xctrace");
   });

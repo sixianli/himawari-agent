@@ -13,7 +13,7 @@ import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
-import { callsHeardIn, LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
+import { heardInCalls, LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
 import {
   createProductionVoice,
   type ProductionVoiceOptions,
@@ -33,12 +33,8 @@ import {
 } from "./device-api-harness.ts";
 
 export const VIEW = {
-  eyeModelRef: "example/quick-eye",
-  timeoutMs: 5000,
-  maxOutputTokens: 200,
   keepSeconds: 5,
   keepPictures: 4,
-  glancePictures: 1,
 };
 const WAIT_MS = 12_000;
 const MIC_BYTES_PER_MS = 32;
@@ -83,6 +79,7 @@ export interface VoiceCallServerOptions {
   readonly ear?: VoiceEarPort;
   readonly ahead?: ProductionVoiceOptions["ahead"];
   readonly sees?: boolean;
+  readonly modelTakesPictures?: boolean;
   readonly wake?: () => void;
   readonly ownerQueued?: () => void;
   readonly readAloud?: ProductionVoiceOptions["readAloud"];
@@ -105,7 +102,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   const live = options.live ?? new ExecutionLiveFeed();
   let started: Harness | undefined;
   const liveCalls = new LiveCalls(async (runId) =>
-    started ? callsHeardIn(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
+    started ? heardInCalls(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
   );
   const failures: string[] = [];
   const reports: VoiceCallReport[] = [];
@@ -141,6 +138,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         gateway: options.missesRunNews ? { watchExecution: noRunNews } : parts.threadGateway,
         live,
         authority: () => authority,
+        modelTakesPictures: async () => options.modelTakesPictures ?? true,
         modelSelection: async () => null,
         payloads: parts.repository.payloadStore(ownerId, agentId),
         protector: parts.protector,

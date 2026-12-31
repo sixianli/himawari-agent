@@ -158,6 +158,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           answers: readonly string[];
           files: readonly string[];
           approvalsPending: readonly string[];
+          effortsSent: Readonly<Record<string, number>>;
           toolLoading: unknown;
           toolSteps: unknown;
           summary: unknown;
@@ -213,6 +214,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               answers: outcome.answers,
               files: Object.keys(outcome.workspace).filter((file) => !seeded.has(file)),
               approvalsPending: outcome.approvalsPending,
+              effortsSent: outcome.effortsSent,
               toolLoading: outcome.toolLoading,
               toolSteps: outcome.toolSteps,
               summary: outcome.summary,
