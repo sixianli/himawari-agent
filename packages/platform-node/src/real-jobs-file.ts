@@ -1,14 +1,12 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
-import type {
-  OwnerRuleScope,
-  PayloadProtectorPort,
-  PayloadRecord,
-  PayloadRef,
-} from "@himawari-agent/application";
+import {
+  readSealedStateFile,
+  removeSealedStateFile,
+  type SealedStateFileOptions,
+  sealedStateFileWaits,
+  writeSealedStateFile,
+} from "./sealed-state-file.js";
 
 export const REAL_JOBS_FILE = "real-jobs.sealed.json";
-const FILE_VERSION = 1;
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const JOBS_LIMIT = 50;
 const NEEDS_LIMIT = 10;
@@ -40,11 +38,7 @@ export class RealJobsFileError extends Error {
   }
 }
 
-export interface RealJobsFileOptions {
-  readonly scope: Pick<OwnerRuleScope, "ownerId" | "agentId">;
-  readonly protector: Pick<PayloadProtectorPort, "protect" | "unprotect">;
-  readonly stateRoot: string;
-}
+export type RealJobsFileOptions = SealedStateFileOptions;
 
 function invalid(): never {
   throw new RealJobsFileError("REAL_JOBS_INVALID");
@@ -98,64 +92,31 @@ export function parseRealJobRound(content: string): RealJobRound {
   };
 }
 
-const fileOf = (stateRoot: string) => path.join(stateRoot, "evals", REAL_JOBS_FILE);
-
-async function stored(file: string): Promise<string | undefined> {
-  try {
-    return await readFile(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
 export async function readRealJobs(
   options: RealJobsFileOptions,
 ): Promise<RealJobRound | undefined> {
-  const content = await stored(fileOf(options.stateRoot));
-  if (content === undefined) return undefined;
-  const { version, payload } = JSON.parse(content) as {
-    readonly version: unknown;
-    readonly payload: Omit<PayloadRecord, "ciphertext"> & { readonly ciphertext: string };
-  };
-  if (version !== FILE_VERSION) invalid();
-  const plaintext = await options.protector.unprotect({
-    ...options.scope,
-    payload: {
-      ...payload,
-      ciphertext: new Uint8Array(Buffer.from(payload.ciphertext, "base64")),
-    },
-  });
-  return parseRealJobRound(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
+  const content = await readSealedStateFile(
+    options,
+    REAL_JOBS_FILE,
+    () => new RealJobsFileError("REAL_JOBS_INVALID"),
+  );
+  return content === undefined ? undefined : parseRealJobRound(content);
 }
 
 export async function writeRealJobs(
   options: RealJobsFileOptions & { readonly now: string },
   round: RealJobRound,
 ): Promise<void> {
-  const file = fileOf(options.stateRoot);
-  if ((await stored(file)) !== undefined) throw new RealJobsFileError("REAL_JOBS_WAITING");
-  const payload = await options.protector.protect({
-    ...options.scope,
-    ref: `real-jobs:${round.id}` as PayloadRef,
-    contentType: "application/json",
-    dataClassification: "private",
-    plaintext: new TextEncoder().encode(JSON.stringify(round)),
-    createdAt: options.now,
-  });
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const opening = `${file}.new`;
-  await writeFile(
-    opening,
-    `${JSON.stringify({
-      version: FILE_VERSION,
-      payload: { ...payload, ciphertext: Buffer.from(payload.ciphertext).toString("base64") },
-    })}\n`,
-    { mode: 0o600 },
+  if (await sealedStateFileWaits(options.stateRoot, REAL_JOBS_FILE))
+    throw new RealJobsFileError("REAL_JOBS_WAITING");
+  await writeSealedStateFile(
+    options,
+    REAL_JOBS_FILE,
+    `real-jobs:${round.id}`,
+    JSON.stringify(round),
   );
-  await rename(opening, file);
 }
 
 export async function removeRealJobs(stateRoot: string): Promise<void> {
-  await rm(fileOf(stateRoot), { force: true });
+  await removeSealedStateFile(stateRoot, REAL_JOBS_FILE);
 }

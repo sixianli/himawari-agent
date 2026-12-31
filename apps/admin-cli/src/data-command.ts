@@ -25,8 +25,10 @@ import {
   createDataExportTextPolicy,
   EnvelopePayloadProtector,
   JsonFileConfigurationPort,
+  parseMemoryCorrections,
   parseRealJobRound,
   RestrictedSecretFileSource,
+  writeMemoryCorrections,
   writeRealJobs,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
@@ -56,6 +58,7 @@ const ACTIONS = [
   "export-owed",
   "export-memory-changes",
   "load-real-jobs",
+  "load-memory-corrections",
   "inspect",
   "import",
 ] as const;
@@ -64,6 +67,7 @@ const LIVE_ONLY_ACTIONS: readonly DataAction[] = [
   "export-owed",
   "export-memory-changes",
   "load-real-jobs",
+  "load-memory-corrections",
 ];
 const LIVE_ACTIONS: readonly DataAction[] = [
   "export-chats",
@@ -259,6 +263,19 @@ export async function runDataCommand(
       command: "data.load-real-jobs",
       operator,
       counts: { jobs: round.jobs.length, limitMicros: round.limitMicros },
+    });
+  }
+  if (action === "load-memory-corrections") {
+    const corrections = parseMemoryCorrections(await readAll(input));
+    await writeMemoryCorrections(
+      { scope, protector, stateRoot: configuration.stateRoot, now: now() },
+      corrections,
+    );
+    return Object.freeze({
+      outputSchemaVersion: 1,
+      command: "data.load-memory-corrections",
+      operator,
+      counts: { undo: corrections.undo.length, reword: corrections.reword.length },
     });
   }
   const passphrase = await readPassphrase(values.get("--passphrase-file"));
