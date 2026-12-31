@@ -331,15 +331,7 @@ jobs:
       - name: 选一台最新系统的 iPhone 模拟器
         id: simulator
         run: |
-          udid="$(xcrun simctl list devices available --json | python3 -c '
-          import json, re, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          def version(key):
-              return [int(part) for part in re.findall(r"\d+", key.rsplit(".", 1)[-1])]
-          ios = sorted((key for key in runtimes if ".SimRuntime.iOS-" in key), key=version)
-          phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("iPhone")]
-          print(phones[0]["udid"])
-          ')"
+          udid="$(clients/apple/scripts/newest-iphone.sh)"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices | grep "$udid"
       - name: 先把模拟器开机并等它完全起来，再开始审计

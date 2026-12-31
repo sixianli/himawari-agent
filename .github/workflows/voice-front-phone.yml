@@ -191,7 +191,7 @@ jobs:
       - name: 同一份测试在 iPhone 模拟器上念一遍
         working-directory: clients/apple
         run: |
-          udid="$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
+          udid="$(scripts/newest-iphone.sh)"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b | tail -1
           xcodebuild test -scheme HimawariKit-Package -destination "platform=iOS Simulator,id=$udid" \
