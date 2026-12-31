@@ -130,7 +130,11 @@
       }
     },
     "voiceCall": {
-      "quietSeconds": 180
+      "quietSeconds": 180,
+      "view": {
+        "keepSeconds": 5,
+        "keepPictures": 4
+      }
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
