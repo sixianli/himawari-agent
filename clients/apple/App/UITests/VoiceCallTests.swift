@@ -70,12 +70,13 @@ final class VoiceCallTests: XCTestCase {
         XCTAssertEqual(wave.label, SourceText.zh(module, "voice.start"))
     }
 
-    func testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot() {
+    func testCuttingInSaysSoOnlyUnderWordsThatStopThere() {
         let app = DemoApp.launch("voice-3-cut")
         let cut = element("voice.cut", in: app)
         XCTAssertTrue(cut.waitForExistence(timeout: 10), "nothing says where the answer stopped")
         let owner = labelled("等一下，是周日", in: app)
         XCTAssertTrue(owner.waitForExistence(timeout: 5), "what was said while cutting in is not shown")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "voice.cut").count, 1, "an answer shown in full also says that it stopped")
         attachScreenshot("voice-cut", app: app)
         XCTAssertGreaterThan(owner.frame.minY, cut.frame.minY, "what was said after the cut is above it")
         app.terminate()
