@@ -34,12 +34,28 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/pr-rerun-merge.mjs
-      - name: 用苹果的认字读考题照片，并跑画面相关的单元测试
+      - name: 编译开了优化的调试版 iPhone App（模拟器）
+        run: >-
+          xcodebuild build
+          -project clients/apple/App/Himawari.xcodeproj
+          -scheme Himawari
+          -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/dd"
+          ARCHS=arm64
+          ONLY_ACTIVE_ARCH=YES
+          SWIFT_OPTIMIZATION_LEVEL=-O
+          COMPILER_INDEX_STORE_ENABLE=NO
+          CODE_SIGNING_ALLOWED=NO
+          -quiet
+      - name: 长对话里发一条消息，量首帧是否空白和主线程卡顿
         env:
-          EXAM_WORDS_OUT: ${{ runner.temp }}/send-bench/words.json
-        run: |
-          mkdir -p "$RUNNER_TEMP/send-bench"
-          swift test --package-path clients/apple --filter 'ExamPhotoWords|LivePictures|CallSight|PhoneErrand|CapturedPicture'
+          TURNS: ${{ inputs.turns || '60,300,600,1500' }}
+        run: >-
+          bash clients/apple/scripts/send-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --turns "$TURNS"
+          --out "$RUNNER_TEMP/send-bench"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
