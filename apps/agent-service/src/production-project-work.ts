@@ -3986,7 +3986,6 @@ export class ProductionProjectWork implements ProjectRunEndings {
       return this.#accepted(line, last.check.id, state.commit, runId, answer);
     if (last && same)
       return desk.handBack(line.threadId, runId, this.#unfinished(last.items, answer));
-    await repository.quiet(line);
     const openKey = digest([line.threadId, runId, "check"]);
     const checkThreadId = subthreadIdOf(openKey);
     await this.#options.acceptance.begin({
