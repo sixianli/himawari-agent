@@ -79,35 +79,29 @@ async function shown(program: string, args: readonly string[]): Promise<string> 
   return stdout;
 }
 
-async function howSoon(name: string, ask: () => Promise<unknown>): Promise<string> {
+async function howSoon(
+  name: string,
+  ask: () => Promise<unknown>,
+  withinMs = 10_000,
+): Promise<string> {
   const askedAt = Date.now();
   const answer = await Promise.race([
     ask().then(
       () => "answered",
       (error: unknown) => String(error).slice(0, 200),
     ),
-    new Promise<string>((resolve) => setTimeout(resolve, 10_000, "silent")),
+    new Promise<string>((resolve) => setTimeout(resolve, withinMs, "silent")),
   ]);
   return `${name}=${answer}+${Date.now() - askedAt}ms`;
 }
 
-async function lookedAt(browser: string | undefined, evidence: string): Promise<void> {
-  if (!browser || process.platform !== "darwin") return;
-  const top = await shown("top", ["-l", "2", "-n", "15", "-o", "cpu"]);
-  await writeFile(`${evidence}-top.txt`, top);
-  await shown("/usr/bin/sample", [browser, "2", "-mayDie", "-file", `${evidence}-sample.txt`]);
-  const spindump = `${evidence}-spindump.txt`;
-  await shown("sudo", [
-    "-n",
-    "/usr/sbin/spindump",
-    browser,
-    "2",
-    "50",
-    "-onlyTarget",
-    "-file",
-    spindump,
-  ]);
-  await shown("sudo", ["-n", "chmod", "a+r", spindump]);
+const IO_THROTTLE = "debug.lowpri_throttle_enabled";
+
+async function ioThrottle(...change: readonly string[]): Promise<string> {
+  if (process.env["GITHUB_ACTIONS"] !== "true" || process.platform !== "darwin")
+    return "left-alone";
+  const said = await shown("sudo", ["-n", "/usr/sbin/sysctl", `${IO_THROTTLE}${change.join("")}`]);
+  return said.trim().replace(/\s+/gu, "") || "no-answer";
 }
 
 type ExtensionWorld = {
@@ -226,6 +220,7 @@ export async function launchMacChrome(options: {
       timeout: 30_000,
     }));
   step("extension-running");
+  step(`io-${await ioThrottle()}`);
   return {
     context,
     extensionId,
@@ -241,15 +236,10 @@ export async function launchMacChrome(options: {
         })
         .join(" "),
     heldUpBy: async (evidence) => {
-      const processes = (await shown("ps", ["-Ao", "pid,ppid,state,etime,time,command"]))
+      const processes = (await shown("ps", ["-Ao", "pid,ppid,pri,nice,state,etime,time,command"]))
         .split("\n")
         .filter((line) => line.includes(root));
       await writeFile(`${evidence}-processes.txt`, processes.join("\n"));
-      const browser = processes
-        .find((line) => line.includes(profile) && !line.includes("--type="))
-        ?.trim()
-        .split(/\s+/u)[0];
-      const looked = lookedAt(browser, evidence);
       const [page] = context.pages();
       const answered = await Promise.all([
         howSoon(
@@ -261,14 +251,20 @@ export async function launchMacChrome(options: {
           howSoon(name, () => worker.evaluate(ask, CHROME_NATIVE_HOST)),
         ),
       ]);
-      await looked;
+      const throttled = await ioThrottle();
+      const unthrottled = await ioThrottle("=0");
+      const freed = await howSoon(
+        "freed",
+        () => worker.evaluate(EXTENSION_QUESTIONS.script),
+        60_000,
+      );
       const traceDue = (launchedAt + TRACE_SECONDS + 20) * 1000;
       while (Date.now() < traceDue && !existsSync(chromeTrace))
         await new Promise((resolve) => setTimeout(resolve, 500));
       await new Promise((resolve) => setTimeout(resolve, 3_000));
       await cp(chromeLog, `${evidence}-chrome.log`).catch(() => undefined);
       await cp(chromeTrace, `${evidence}-trace.json`).catch(() => undefined);
-      return answered.join(" ");
+      return [...answered, throttled, unthrottled, freed].join(" ");
     },
     tabs: () =>
       worker.evaluate(async () => {
