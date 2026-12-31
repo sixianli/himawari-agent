@@ -34,12 +34,16 @@ export function openRound({ plan, nightly = false, run, at, macs = MACS_AT_ONCE 
   );
 }
 
-export function openAudit({ head, shards, run, at, macs = MACS_AT_ONCE }) {
-  const tasks = [
-    task("audit-build", "build", [BUILD_UNIT]),
-    ...shards.map((shard, index) => task(`audit-${index + 1}`, "audit", [`audit:${shard}`])),
-    task(SCROLL_UNIT, "scroll", [SCROLL_UNIT]),
-  ];
+export function openAudit({ head, plan, run, at, macs = MACS_AT_ONCE }) {
+  const count = plan.filter((each) => each !== SCROLL_UNIT).length;
+  let index = 0;
+  const planned = plan.map((each) => {
+    if (each === SCROLL_UNIT) return task(SCROLL_UNIT, "scroll", [SCROLL_UNIT]);
+    index += 1;
+    const unit = `audit:${index - 1}/${count}`;
+    return { ...task(`audit-${index}`, "audit", [unit]), scenes: each };
+  });
+  const tasks = [...(count > 0 ? [task("audit-build", "build", [BUILD_UNIT])] : []), ...planned];
   return {
     id: String(run),
     base: null,
@@ -200,5 +204,6 @@ export function auditOutcome(round) {
     unrun: round.units.filter((unit) => !red.includes(unit) && !passed.includes(unit)),
     scenes: listed("scenes"),
     unfinished: listed("unfinished"),
+    left: listed("left"),
   };
 }

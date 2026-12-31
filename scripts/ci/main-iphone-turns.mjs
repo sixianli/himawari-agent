@@ -6,10 +6,9 @@ import { BUILD_UNIT } from "./iphone-suite.mjs";
 import { macQueue } from "./mac-queue.mjs";
 import { gh } from "./main-green.mjs";
 import { changedFiles, gitIn, onlyDocumentsSince, planRound } from "./main-iphone.mjs";
-import { planAudit } from "./main-iphone-audit.mjs";
+import { closeAudit, planAudit, scenesIn } from "./main-iphone-audit.mjs";
 import { roundClaim } from "./main-iphone-claim.mjs";
 import {
-  auditOutcome,
   buildOf,
   finishTask,
   giveBack,
@@ -142,21 +141,20 @@ export function auditIsDue(state, now) {
   return !last || now - Date.parse(last) >= AUDITS_APART_MS;
 }
 
-async function startAudit({ store, shardsFor, run, head, macs, now }) {
+async function startAudit({ store, auditFor, run, head, git, macs, now }) {
   const before = store.load().state;
   if (!auditIsDue(before, now)) return;
-  const shards = await shardsFor(before);
-  if (shards.length === 0) return;
   const at = new Date(now).toISOString();
+  const closed = (state) =>
+    state.audit ? closeAudit({ state, at, scenesAt: scenesIn(git) }) : state;
+  const plan = await auditFor(closed(before));
+  if (plan.length === 0) return;
   store.change((state) =>
     auditIsDue(state, now)
       ? {
-          ...state,
-          audits: state.audit
-            ? [...state.audits, { ...auditOutcome(state.audit), at }]
-            : state.audits,
+          ...closed(state),
           audit: {
-            ...openAudit({ head, shards, run, at, macs }),
+            ...openAudit({ head, plan, run, at, macs }),
             replacedRuns: runsOf(state.audit),
           },
         }
@@ -172,7 +170,7 @@ export async function pick({
   git,
   plan,
   nightly,
-  shardsFor = null,
+  auditFor = null,
   macs,
   api = ghApi,
   now,
@@ -199,7 +197,7 @@ export async function pick({
       );
     }
   }
-  if (shardsFor) await startAudit({ store, shardsFor, run, head, macs, now });
+  if (auditFor) await startAudit({ store, auditFor, run, head, git, macs, now });
   const { state: standing } = store.load();
   const open = await openRounds({ state: standing, repo, run, api, now });
   if (open.length === 0)
@@ -303,6 +301,7 @@ export function picked({ round, task }, now) {
     kind: task.kind,
     task: task.id,
     units: task.units,
+    scenes: (task.scenes ?? []).join(","),
     head: round.head,
     known: round.known,
     build_run: buildOf(round)?.run ?? "",
@@ -350,12 +349,13 @@ async function main([command, ...rest]) {
       macs: env.GITHUB_REF === "refs/heads/main" ? MACS_AT_ONCE : 1,
       now: Date.now(),
       plan: (state) => planRound({ state, head, git, root, nightly, only: env.ONLY ?? "" }),
-      shardsFor:
+      auditFor:
         env.AUDIT === "true"
           ? (state) => planAudit({ state, head, git, root, only: env.ONLY ?? "" })
           : null,
     });
     if (taken.task) output(picked(taken, Date.now()));
+    output({ tell: store.load().state.audits.some(({ told }) => told === false) });
     say(
       taken.task
         ? `MAIN_IPHONE_PICK ${taken.task.id} head=${taken.round.head.slice(0, 9)} units=${taken.task.units.length} left=${startable(taken.round).length}`
