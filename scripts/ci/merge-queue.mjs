@@ -79,6 +79,15 @@ export const requiredContexts = [
     workflow: "picture-words.yml",
     entryJob: "picture-words/read",
   },
+  {
+    name: "real-iphone/build",
+    kind: "check",
+    passOnSkipped: false,
+    optional: true,
+    queueOnly: true,
+    workflow: "real-iphone-build.yml",
+    entryJob: "real-iphone/build",
+  },
 ];
 export const undecidedLimit = 3;
 export const regenerationLimit = 3;

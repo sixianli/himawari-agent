@@ -700,6 +700,57 @@ describe("iPhone 工作流", () => {
       ),
     ).toEqual([]);
   });
+  it("只有真 iPhone 才编得到的代码一改，就照出包那样编一次正式版，合并队列等它过（事故 I-112 第 16 次）", () => {
+    const real = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/real-iphone-build.yml"), "utf8"),
+    );
+    expect(Object.keys(real.jobs)).toEqual(["build"]);
+    const script = "clients/apple/scripts/iphone-release-build.sh";
+    expect(real.jobs.build.steps.at(-1).run).toBe(
+      `${script} "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"`,
+    );
+    const compile = readFileSync(path.join(repositoryRoot, script), "utf8");
+    const archive = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/testflight.sh"),
+      "utf8",
+    );
+    for (const same of [
+      "-scheme Himawari ",
+      "-configuration Release ",
+      "-destination 'generic/platform=iOS' ",
+    ]) {
+      expect(compile).toContain(same);
+      expect(archive).toContain(same);
+    }
+    expect(requiredContexts).toContainEqual(
+      expect.objectContaining({
+        name: real.jobs.build.name,
+        workflow: "real-iphone-build.yml",
+        entryJob: real.jobs.build.name,
+        optional: true,
+      }),
+    );
+    const paths = real.on.pull_request.paths;
+    const files = execFileSync("git", ["ls-files", "--", "clients/apple", ".github/workflows"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter((file) => file && existsSync(path.join(repositoryRoot, file)));
+    const covers = (entry, file) =>
+      entry.endsWith("/**") ? file.startsWith(entry.slice(0, -2)) : entry === file;
+    const starts = (file) => paths.some((entry) => covers(entry, file));
+    expect(paths.filter((entry) => !files.some((file) => covers(entry, file)))).toEqual([]);
+    const onlyOnAPhone = files.filter(
+      (file) =>
+        /^clients\/apple\/(?:App|Sources)\/.*\.swift$/u.test(file) &&
+        /#(?:if|elseif)\b.*(?:canImport\(ScreenCaptureKit\)|targetEnvironment\(simulator\))/u.test(
+          readFileSync(path.join(repositoryRoot, file), "utf8"),
+        ),
+    );
+    expect(onlyOnAPhone.length).toBeGreaterThan(0);
+    expect(onlyOnAPhone.filter((file) => !starts(file))).toEqual([]);
+  });
   it("真的从图里认字的测试单独在 macos-26 上跑：xcode-27 的虚拟机跑不了苹果的认字（运行 52851849984）；认字代码一改就跑，合并队列等它过", () => {
     const words = parse(
       readFileSync(path.join(repositoryRoot, ".github/workflows/picture-words.yml"), "utf8"),

@@ -647,6 +647,31 @@ it("[I-112] keeps apart an example's nested type and the Apple type of the same 
   ).toEqual([]);
 });
 
+it("[I-112] finds the 2026-12-31 error another module made without a public init (TestFlight 545)", () => {
+  const caught = (init, used = "", kind = "struct") =>
+    found({
+      "Sources/HimawariCore/PhoneErrand.swift": `public ${kind} PhoneErrandOver: Error {
+    public let end: PhoneErrandEnd
+${init}}
+public enum PhoneErrandEnd { case phoneCall }
+func here() -> PhoneErrandOver { PhoneErrandOver(end: .phoneCall) }`,
+      "Sources/HimawariShell/PhoneErrandHost.swift": `#if os(iOS) && canImport(ScreenCaptureKit)
+${used}func run() throws {
+    throw PhoneErrandOver(end: .phoneCall)
+}
+#endif`,
+    });
+  const line = "Sources/HimawariShell/PhoneErrandHost.swift";
+  const written = "init(end: PhoneErrandEnd) { self.end = end }\n";
+  expect(caught("")).toEqual([`hidden ${line}:3 PhoneErrandOver(end:)`]);
+  expect(caught(`    ${written}`)).toEqual([`hidden ${line}:3 PhoneErrandOver(end:)`]);
+  expect(caught(`    ${written}`, "", "final class")).toEqual([
+    `hidden ${line}:3 PhoneErrandOver(end:)`,
+  ]);
+  expect(caught(`    public ${written}`)).toEqual([]);
+  expect(caught("", "@testable import HimawariCore\n")).toEqual([]);
+});
+
 it("[I-112] finds the 2026-12-30 example page another module could not see", () => {
   const caught = (access, used = "") =>
     found({

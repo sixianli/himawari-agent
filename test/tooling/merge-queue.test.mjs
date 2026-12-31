@@ -167,6 +167,7 @@ class FakeGithub {
       others.evaluation,
       others.rehearsal ?? "success",
       others.words ?? "success",
+      others.realPhone ?? "success",
     ];
     return requiredContexts.map((entry, index) => ({
       name: entry.name,
@@ -2133,6 +2134,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "eval-integrity": "success",
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     expect(
       await states({
@@ -2150,6 +2152,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "eval-integrity": "pending",
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     expect(
       await states({
@@ -2165,6 +2168,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "eval-integrity": "failure",
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     expect(
       await states({
@@ -2204,6 +2208,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "eval-integrity": "missing",
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     const rehearsal = async (runs) =>
       (await states({ runs, statuses: [] }))["deploy-rehearsal/old-to-new"];
@@ -2236,9 +2241,16 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(await pictureWords("completed", "failure")).toBe("failure");
     expect(await pictureWords("completed", "cancelled")).toBe("failure");
     expect(await pictureWords("completed", "success")).toBe("success");
+    const realPhone = async (state, conclusion) =>
+      (await states({ runs: [run(6, "real-iphone/build", state, conclusion)], statuses: [] }))[
+        "real-iphone/build"
+      ];
+    expect(await realPhone("queued", null)).toBe("pending");
+    expect(await realPhone("completed", "failure")).toBe("failure");
+    expect(await realPhone("completed", "success")).toBe("success");
   });
 
-  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单；只有认字代码改了才跑的那项由队列单独等", () => {
+  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单；改到那几处代码才跑的两项由队列单独等", () => {
     const script = readFileSync(
       path.join(repositoryRoot, "scripts/delivery-mode/github-ruleset.sh"),
       "utf8",
@@ -2246,7 +2258,10 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     const fast = script.slice(script.indexOf("fast)"), script.indexOf("full)"));
     const names = [...fast.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
     const queueOnly = requiredContexts.filter((entry) => entry.queueOnly);
-    expect(queueOnly.map((entry) => entry.name)).toEqual(["picture-words/read"]);
+    expect(queueOnly.map((entry) => entry.name)).toEqual([
+      "picture-words/read",
+      "real-iphone/build",
+    ]);
     expect(requiredContexts.filter((entry) => !entry.queueOnly).map((entry) => entry.name)).toEqual(
       names,
     );
