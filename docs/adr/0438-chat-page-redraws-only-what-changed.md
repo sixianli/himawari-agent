@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "b7abbd363f19"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJKFqwB9sQhK11YSed5L75r"
+approved_at: "2026-12-31T01:19:36Z"
+approved_choice: "同意，照方案拆"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -61,6 +65,19 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 4. **样子和操作不变。** 改前改后逐页比截图，手机和 Mac 都比。
 5. **用次数把关，不用毫秒。** 滑动测试里固定要求：别的对话有更新时，整页重算 0 次、列表更新 0 次；多一步、进度、后台任务时，整页重算 0 次。超过就报红。
 6. **真机上再看一次。** 新包用满一天后读真机记录，带整页重算记号的晚帧要从 14 次变成 0 次；没做到就继续查，不算完成。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第二个 PR：把 `ChatView` 里读聊天数据的部分拆成各自的小块，外壳不再读。体验审核线程做 | 2027-01-14 |
+| 2 | 没做 | 第一个 PR：`ChatStore` 的对话内容按对话分开通知。体验审核线程做 | 2027-01-14 |
+| 3 | 没做 | 第一个 PR：`TranscriptCollection` 没有行变就不更新；屏幕外的变化滑近时再补。体验审核线程做 | 2027-01-14 |
+| 4 | 没做 | 两个 PR 合并前各比一次手机和 Mac 的截图。体验审核线程做 | 2027-01-14 |
+| 5 | 没做 | 滑动测试加整页重算次数和列表更新次数的上限，随对应的 PR 打开。体验审核线程做 | 2027-01-14 |
+| 6 | 没做 | 第二个 PR 随包装满一天后，读真机记录里带整页重算记号的晚帧。体验审核线程做 | 2027-01-14 |
 
 <a id="expected"></a>
 
