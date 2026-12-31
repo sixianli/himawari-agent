@@ -373,7 +373,12 @@ public final class ChatStore {
 
     public func queuedMessages(in threadId: String) -> [OutboxItem] {
         let listed = Set(queued.map(\.id))
-        return (queued + preparing.filter { !listed.contains($0.id) }).filter { $0.message.threadId == threadId }
+        let uploading = preparing.filter { !listed.contains($0.id) }
+        let leaving = sending.values
+            .filter { message in !listed.contains(message.messageId) && !uploading.contains { $0.id == message.messageId } }
+            .sorted { $0.createdAt < $1.createdAt }
+            .map { OutboxItem(message: $0, state: .waiting, attempts: 0, lastErrorCode: nil) }
+        return (queued + uploading + leaving).filter { $0.message.threadId == threadId }
     }
 
     public func isPreparing(in threadId: String) -> Bool {
@@ -912,12 +917,31 @@ public final class ChatStore {
             #endif
             return
         }
-        onOwnerSent?()
-        let revision = latestRevision(of: threadId)
-        let message = OutgoingMessage(messageId: messageId, serverId: api.serverId(for: messageId), threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
-        sending[messageId] = message
+        show(trimmed, in: threadId, spoken: spoken, messageId: messageId)
+        guard let message = sending[messageId] else { return }
         await outbox.enqueue(message)
         await flush()
+    }
+
+    public func show(_ text: String, attachments: [ChatAttachment] = [], requestId: String = "", in threadId: String, spoken: Bool = false, messageId: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !frozen, sending[messageId] == nil else { return }
+        if attachments.isEmpty {
+            guard !trimmed.isEmpty else { return }
+            sending[messageId] = outgoing(trimmed, in: threadId, spoken: spoken, messageId: messageId)
+        } else {
+            guard preparingWork[messageId] == nil else { return }
+            let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
+            for (ref, data) in early.images { attachmentImages.keep(data, for: ref) }
+            preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
+            preparing.append(OutboxItem(message: outgoing(early.text, in: threadId, spoken: spoken, messageId: messageId), state: .sending, attempts: 0, lastErrorCode: nil))
+            savePreparing()
+        }
+        onOwnerSent?()
+    }
+
+    private func outgoing(_ text: String, in threadId: String, spoken: Bool, messageId: String) -> OutgoingMessage {
+        OutgoingMessage(messageId: messageId, serverId: api.serverId(for: messageId), threadId: threadId, expectedRevision: latestRevision(of: threadId), text: text, createdAt: Date(), spoken: spoken)
     }
 
     public func send(_ text: String, attachments: [ChatAttachment], requestId: String, in threadId: String, spoken: Bool = false, messageId: String = OutgoingMessage.newId()) async throws {
@@ -926,15 +950,7 @@ public final class ChatStore {
             return
         }
         guard !frozen else { return }
-        onOwnerSent?()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
-        for (ref, data) in early.images { attachmentImages.keep(data, for: ref) }
-        let revision = latestRevision(of: threadId)
-        let shown = OutgoingMessage(messageId: messageId, serverId: api.serverId(for: messageId), threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
-        preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
-        preparing.append(OutboxItem(message: shown, state: .sending, attempts: 0, lastErrorCode: nil))
-        savePreparing()
+        show(text, attachments: attachments, requestId: requestId, in: threadId, spoken: spoken, messageId: messageId)
         try await prepare(messageId, firstTry: true)
     }
 
@@ -1165,6 +1181,7 @@ public final class ChatStore {
             return
         }
         await outbox.discard(messageId)
+        sending[messageId] = nil
     }
 
     func flush() async {

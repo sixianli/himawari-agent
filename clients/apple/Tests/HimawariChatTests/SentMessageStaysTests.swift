@@ -107,4 +107,32 @@ struct SentMessageStaysTests {
         await sending.value
         #expect(rows(chat) == waiting)
     }
+
+    @Test func theMessageIsInTheListTheMomentItIsSentAndStaysOneRow() async throws {
+        let server = RealIdsServer()
+        let chat = try chat(server)
+        chat.show("看看这张图", in: "t", messageId: Self.sentId)
+        let shown = rows(chat)
+        #expect(shown.count == 1, "the message waits for work in the background before it is on screen")
+        #expect(chat.queuedMessages(in: "t").map(\.message.text) == ["看看这张图"])
+        await chat.send("看看这张图", in: "t", messageId: Self.sentId)
+        #expect(rows(chat) == shown)
+        #expect(chat.queuedMessages(in: "t").isEmpty)
+    }
+
+    @Test func aPhotoIsInTheListTheMomentItIsSent() throws {
+        let chat = try chat(RealIdsServer())
+        let photo = ChatAttachment(id: "p1", name: "photo", content: .image(data: Data([1, 2, 3]), mimeType: "image/jpeg"))
+        chat.show("看看", attachments: [photo], requestId: "r1", in: "t", messageId: Self.sentId)
+        #expect(rows(chat).count == 1)
+        #expect(chat.isPreparing(in: "t"))
+    }
+
+    @Test func aMessageThrownAwayLeavesTheList() async throws {
+        let chat = try chat(RealIdsServer())
+        chat.show("算了", in: "t", messageId: Self.sentId)
+        await chat.discard(Self.sentId)
+        #expect(rows(chat).isEmpty)
+        #expect(!chat.isAnswering(in: "t"))
+    }
 }

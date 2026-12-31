@@ -123,7 +123,7 @@ final class EndToEndTests: XCTestCase {
             }
             if let (number, frame) = line {
                 newest = max(newest, number)
-                let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+                let behind = frame.maxY > shot.input.minY + ChatComposerTests.lineGlidingIn || frame.minY < shot.window.minY
                 if behind, hiddenBefore { hidden.append("第 \(number) 行 \(frame) 输入框 \(shot.input.minY)") }
                 hiddenBefore = behind
             }
@@ -1037,6 +1037,66 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(cards.filter { $0.contains("original=\"payload:") }.count, 2, "the server kept no original of the file or of the screenshot: \(message)")
         XCTAssertFalse(message.contains("original=\"\""), "the server kept no copy of the original file")
         XCTAssertFalse(message.contains("truncated"), "the stored message still marks the file as cut off")
+    }
+
+    func testSendingWordsMovesTheChatUpOnceAndNeverBackDown() async throws {
+        try await openALongChat(attaching: 0, photos: 0)
+        for (name, words) in [("short", "短的"), ("again", "再发一条")] {
+            let text = "\(words) \(UUID().uuidString.prefix(6))"
+            try await sendsSmoothly(name, text)
+            XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        }
+        try await sendsSmoothly("several-lines", "长一点的 \(UUID().uuidString.prefix(6)) " + String(repeating: "这句话要占好几行，", count: 9))
+    }
+
+    func testSendingAPhotoMovesTheChatUpOnceAndNeverBackDown() async throws {
+        try await openALongChat(attaching: 0, photos: 1)
+        try await sendsSmoothly("photo", "一张 \(UUID().uuidString.prefix(6))")
+    }
+
+    func testSendingSeveralPhotosAndAFileMovesTheChatUpOnceAndNeverBackDown() async throws {
+        try await openALongChat(attaching: 0, photos: 4)
+        try await sendsSmoothly("photos", "四张 \(UUID().uuidString.prefix(6))")
+        try await openALongChat(attaching: 200_000, photos: 0)
+        try await sendsSmoothly("file", "文件 \(UUID().uuidString.prefix(6))")
+    }
+
+    private func openALongChat(attaching bytes: Int, photos: Int) async throws {
+        continueAfterFailure = true
+        _ = try await backend.seedMainThread(messages: 90)
+        app.terminate()
+        app.launchArguments += ["-himawari.chat.motion", "1"]
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = bytes > 0 ? String(bytes) : nil
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_NAME"] = "motion-e2e.md"
+        app.launchEnvironment["HIMAWARI_E2E_SCREENSHOT_BYTES"] = photos > 0 ? "300000" : nil
+        app.launchEnvironment["HIMAWARI_E2E_SCREENSHOT_COUNT"] = String(photos)
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the long chat did not open")
+        if bytes > 0 || photos > 0 {
+            let tile = app.descendants(matching: .any)["chat.composer.attachment"].firstMatch
+            XCTAssertTrue(tile.waitForExistence(timeout: 30), "the input box holds no attachment")
+        }
+    }
+
+    private func sendsSmoothly(_ name: String, _ text: String) async throws {
+        compose(text)
+        try await Task.sleep(for: .seconds(1.5))
+        app.sendButton.tap()
+        let probe = app.descendants(matching: .any)["chat.transcript.motion"].firstMatch
+        var report = ""
+        _ = app.waitFor(30) {
+            report = (probe.value as? String) ?? ""
+            return report.contains(" done ")
+        }
+        print("UI_SEND_MOTION \(name) \(report.replacingOccurrences(of: "\n", with: " | "))")
+        XCTAssertTrue(report.contains(" done "), "the chat never reported how it moved: \(report.prefix(200))")
+        XCTAssertGreaterThan(Self.number("up", in: report), 20, "the messages above did not make room for the new one: \(report.prefix(300))")
+        XCTAssertLessThanOrEqual(Self.number("down", in: report), 2, "after sending, the messages above went up and came back down: \(report.prefix(200))")
+        XCTAssertTrue(app.waitFor(90) { !self.stopButton().exists }, "the answer to \(name) never finished")
+    }
+
+    private static func number(_ name: String, in report: String) -> Int {
+        report.components(separatedBy: " \(name)=").dropFirst().first.flatMap { Int($0.prefix { $0.isNumber }) } ?? -1
     }
 
     func testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent() async throws {

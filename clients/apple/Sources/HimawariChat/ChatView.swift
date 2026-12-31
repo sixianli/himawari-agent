@@ -237,10 +237,13 @@ public struct ChatView: View {
                   let file = try? shelf.keep(Data(page.fileText.utf8), named: page.fileName, id: id)
             else { return show(.fileUnreadable) }
             let attachment = ChatAttachment(id: id, name: page.fileName, content: .file(file), originalBytes: file.count)
+            let messageId = OutgoingMessage.newId()
+            let requestId = OutgoingMessage.newId()
+            store.show(L.text("browser.phone.giveWords"), attachments: [attachment], requestId: requestId, in: threadId, messageId: messageId)
             transcriptState.goToLatest()
             Task {
                 do {
-                    try await store.send(L.text("browser.phone.giveWords"), attachments: [attachment], requestId: OutgoingMessage.newId(), in: threadId)
+                    try await store.send(L.text("browser.phone.giveWords"), attachments: [attachment], requestId: requestId, in: threadId, messageId: messageId)
                 } catch {
                     if let problem = error as? ChatAttachmentProblem { show(problem) }
                 }
@@ -365,6 +368,8 @@ public struct ChatView: View {
             LiftTimingProbe()
                 .allowsHitTesting(false)
             RowHeightProbe()
+                .allowsHitTesting(false)
+            SendMotionProbe()
                 .allowsHitTesting(false)
             PulledAsideProbe()
                 .allowsHitTesting(false)
@@ -1406,6 +1411,9 @@ public struct ChatView: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !carried.isEmpty || naming != nil, !store.isPreparing(in: threadId) else { return false }
         if fromComposer, !checked, holdsBack(text) { return true }
         Haptics.shared.report(.messageSent)
+        #if DEBUG && os(iOS)
+        SendMotionWatch.shared.sent()
+        #endif
         let handingBack = fromComposer ? closeLive() : nil
         let written = text
         let replyTo = fromComposer ? replyingTo?.messageId : nil
@@ -1416,20 +1424,22 @@ public struct ChatView: View {
             draft.skill = nil
             draft.text = ""
         }
+        let messageId = OutgoingMessage.newId()
+        let requestId = draft.requestId
+        store.show(text, attachments: carried, requestId: requestId, in: threadId, messageId: messageId)
         transcriptState.goToLatest()
         if carried.isEmpty {
             Task {
                 await handingBack?.value
-                await store.send(text, in: threadId)
+                await store.send(text, in: threadId, messageId: messageId)
             }
             return true
         }
-        let requestId = draft.requestId
         draft.detach(carried)
         Task {
             await handingBack?.value
             do {
-                try await store.send(text, attachments: carried, requestId: requestId, in: threadId)
+                try await store.send(text, attachments: carried, requestId: requestId, in: threadId, messageId: messageId)
             } catch {
                 draft.putBack(carried)
                 if draft.text.isEmpty {

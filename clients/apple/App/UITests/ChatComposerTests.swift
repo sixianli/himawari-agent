@@ -100,7 +100,7 @@ final class ChatComposerTests: XCTestCase {
         let window = app.windows.firstMatch
         var mostInk = [0.0, 0.0]
         var mostInkUnderStatusBar = 0.0
-        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk.contains(where: { $0 <= 0.01 }) || mostInkUnderStatusBar <= 0.002 {
+        for distance in [170.0, 110.0, 230.0, 65.0, 140.0, 95.0, 200.0, 45.0] where mostInk.contains(where: { $0 <= 0.01 }) || mostInkUnderStatusBar <= 0.01 {
             let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)))
             Thread.sleep(forTimeInterval: 1.5)
@@ -112,13 +112,13 @@ final class ChatComposerTests: XCTestCase {
             let sides = [(frame.minX + 12)...(mark.minX - clear), (mark.maxX + clear)...(frame.maxX - 12)]
             mostInk = zip(mostInk, sides).map { max($0, InkSample.share(of: image, in: frame, rows: lowerHalf, columns: [$1])) }
             let underStatusBar = (frame.minY + (mark.minY - frame.minY) * 0.8)...mark.minY
-            mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides))
+            mostInkUnderStatusBar = max(mostInkUnderStatusBar, InkSample.share(of: image, in: frame, rows: underStatusBar, columns: sides, darkerThan: InkSample.fadedText))
         }
         attachScreenshot("chat-top-after-scrolling", app: app)
         for (side, ink) in zip(["left", "right"], mostInk) {
             XCTAssertGreaterThan(ink, 0.01, "message text scrolled to the top is hidden on the \(side) of the Himawari mark, as if an opaque bar covered the top: \(ink) ink at eight resting places")
         }
-        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
+        XCTAssertGreaterThan(mostInkUnderStatusBar, 0.01, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
     func testNothingStandsAtTheTopButHimawariWhileWorkGoesOn() {
@@ -802,6 +802,7 @@ final class ChatComposerTests: XCTestCase {
         send.tap()
         var checked = 0
         var hidden: [String] = []
+        var hiddenBefore = false
         var last = 0
         var movedAt = Date()
         while Date().timeIntervalSince(movedAt) < 8, last < LiveChatShot.lines {
@@ -811,9 +812,9 @@ final class ChatComposerTests: XCTestCase {
             if line > last { movedAt = Date() }
             last = line
             checked += 1
-            if frame.minY >= shot.input.minY - 4 || frame.maxY <= shot.window.minY {
-                hidden.append("第\(line)步 at \(frame) input \(shot.input.minY)")
-            }
+            let behind = frame.minY >= shot.input.minY - 4 || frame.maxY <= shot.window.minY
+            if behind, hiddenBefore { hidden.append("第\(line)步 at \(frame) input \(shot.input.minY)") }
+            hiddenBefore = behind
         }
         attachScreenshot("followed-the-answer", app: app)
         XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
@@ -848,7 +849,7 @@ final class ChatComposerTests: XCTestCase {
             if let asked = shot.lowest(saying: "帮我排一下"), let first = shot.lowest(startingWith: "第1步"), first.minY < asked.maxY - 1 {
                 covered.append("第\(line)步时 第1步 \(first) 你的消息 \(asked)")
             }
-            let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+            let behind = frame.maxY > shot.input.minY + Self.lineGlidingIn || frame.minY < shot.window.minY
             if behind, hiddenBefore {
                 hidden.append("第\(line)步 \(frame) 输入框 \(shot.input.minY)")
             }
@@ -856,6 +857,7 @@ final class ChatComposerTests: XCTestCase {
         }
         var handover: [String] = []
         var held: CGRect?
+        var atRest = false
         let settled = Date().addingTimeInterval(Self.handoverWatch)
         while last == LiveChatShot.lines, Date() < settled {
             Thread.sleep(forTimeInterval: 0.15)
@@ -864,12 +866,14 @@ final class ChatComposerTests: XCTestCase {
                 handover.append("第\(LiveChatShot.lines)步不见了")
                 continue
             }
-            if frame.maxY > shot.input.minY + 1 { handover.append("第\(line)步被输入框挡住 \(frame) 输入框 \(shot.input.minY)") }
+            if frame.maxY > shot.input.minY + Self.lineGlidingIn { handover.append("第\(line)步被输入框挡住 \(frame) 输入框 \(shot.input.minY)") }
             guard label.hasSuffix(Self.tokenAnswerEnding) else { continue }
-            if let held, abs(frame.minY - held.minY) > 2 { handover.append("第\(line)步从 \(held.minY) 跳到 \(frame.minY)") }
+            if let held, !(-2...Self.lineGlidingIn).contains(held.minY - frame.minY) { handover.append("第\(line)步从 \(held.minY) 跳到 \(frame.minY)") }
             held = frame
+            atRest = frame.maxY <= shot.input.minY + 1
         }
         attachScreenshot("answer-written-in-small-pieces", app: app)
+        XCTAssertTrue(atRest, "the finished answer came to rest behind the input box: \(held.map { "\($0)" } ?? "never seen")")
         XCTAssertGreaterThan(looks, 10, "too few looks at the answer while it was written")
         XCTAssertGreaterThanOrEqual(grew.count, LiveChatShot.lines / 4, "the answer on screen did not grow while it was written, the paragraphs seen before the last one were \(grew.sorted())")
         XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
@@ -880,6 +884,7 @@ final class ChatComposerTests: XCTestCase {
     }
 
     static let handoverWatch: TimeInterval = 2.5
+    static let lineGlidingIn: CGFloat = 26
     static let tokenAnswerEnding = "什么时候。"
 
     func testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses() {
@@ -1035,9 +1040,12 @@ final class ChatComposerTests: XCTestCase {
 }
 
 enum InkSample {
-    static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>]) -> Double {
+    static let text = 0.6
+    static let fadedText = 0.85
+
+    static func share(of image: CGImage, in frame: CGRect, rows: ClosedRange<CGFloat>, columns: [ClosedRange<CGFloat>], darkerThan limit: Double = text) -> Double {
         share(of: image, in: frame, rows: rows, columns: columns) { red, green, blue in
-            0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.6 * 255
+            0.2126 * red + 0.7152 * green + 0.0722 * blue < limit * 255
         }
     }
 

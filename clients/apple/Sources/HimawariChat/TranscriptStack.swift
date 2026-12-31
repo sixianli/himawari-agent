@@ -72,6 +72,10 @@ struct TranscriptStack {
         return frames[index].minY - row.top
     }
 
+    mutating func handOver(_ rows: [String: String]) {
+        for (old, new) in rows where heights[new] == nil { heights[new] = heights[old] }
+    }
+
     mutating func doubtAll() {
         sure.removeAll()
     }

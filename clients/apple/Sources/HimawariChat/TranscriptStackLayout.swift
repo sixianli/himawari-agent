@@ -2,7 +2,6 @@
 import UIKit
 
 final class TranscriptStackLayout: UICollectionViewLayout {
-    var rising: Set<IndexPath> = []
     var rows: () -> [String] = { [] }
     var held: HeldRow?
     private(set) var stack = TranscriptStack()
@@ -64,25 +63,16 @@ final class TranscriptStackLayout: UICollectionViewLayout {
         return true
     }
 
+    func handOver(_ rows: [String: String]) {
+        stack.handOver(rows)
+    }
+
     func doubtAll() {
         stack.doubtAll()
     }
 
     private func row(at path: IndexPath) -> String? {
         stack.order.indices.contains(path.item) ? stack.order[path.item] : nil
-    }
-
-    override func initialLayoutAttributesForAppearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-        guard rising.contains(itemIndexPath), let attributes = layoutAttributesForItem(at: itemIndexPath) else {
-            return super.initialLayoutAttributesForAppearingItem(at: itemIndexPath)
-        }
-        attributes.transform = CGAffineTransform(translationX: 0, y: attributes.size.height)
-        return attributes
-    }
-
-    override func finalizeCollectionViewUpdates() {
-        super.finalizeCollectionViewUpdates()
-        rising = []
     }
 }
 #endif
