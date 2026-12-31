@@ -463,6 +463,18 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
     himawari: { state: "stale" },
   });
 
+  const locked = await event(paths.root, {
+    schemaVersion: 1,
+    state: "stale",
+    copy: "locked",
+    lastSuccessAt: "2026-11-28T03:35:00.000Z",
+    at: "2026-11-29T03:00:00.000Z",
+  });
+  await runBackupPush(backupArguments(paths, locked), { origins: apns.origins });
+  expect(apns.ofType("alert")[6]?.json).toMatchObject({
+    aps: { alert: { body: "Cloudflare 上锁的那份：已经 23 小时没有成功的备份" } },
+  });
+
   const never = await event(paths.root, {
     schemaVersion: 1,
     state: "stale",
@@ -470,13 +482,13 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
     at,
   });
   await runBackupPush(backupArguments(paths, never), { origins: apns.origins });
-  expect(apns.ofType("alert")[6]?.json).toMatchObject({
+  expect(apns.ofType("alert")[8]?.json).toMatchObject({
     aps: { alert: { body: "还没有一次成功的备份" } },
   });
 
   const uncovered = await event(paths.root, { schemaVersion: 1, state: "uncovered", count: 3, at });
   await runBackupPush(backupArguments(paths, uncovered), { origins: apns.origins });
-  expect(apns.ofType("alert")[8]?.json).toMatchObject({
+  expect(apns.ofType("alert")[10]?.json).toMatchObject({
     aps: {
       alert: {
         title: "Himawari 有文件没备份",
@@ -508,6 +520,7 @@ it("[BACKUP-ALERT-2] sends nothing for a broken backup event and says when Apple
     { ...valid, state: "maybe" },
     { ...valid, job: "restore" },
     { ...valid, reason: "weekly" },
+    { schemaVersion: 1, state: "stale", copy: "third", lastSuccessAt: null, at: valid.at },
     { ...valid, code: "the restic password is hunter2" },
     { schemaVersion: 1, state: "stale", lastSuccessAt: "2026-11-30T00:00:00.000Z", at: valid.at },
     { ...valid, at: "yesterday" },

@@ -1,0 +1,16 @@
+{
+  "locked": {
+    "bucket": "himawari-backup-locked",
+    "lockDays": 28,
+    "repositories": 8,
+    "weeklyRepositories": 6,
+    "lockedParts": ["config", "data/", "index/", "keys/", "snapshots/", "probe/"],
+    "everyHours": 20,
+    "staleAfterHours": 30
+  },
+  "follow": {
+    "bucket": "himawari-backup-follow"
+  },
+  "locationHint": "apac",
+  "serverToken": "himawari-backup-server"
+}

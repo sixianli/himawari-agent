@@ -5,6 +5,7 @@ usage() {
 usage: bash install-backup.sh install --namespace <object storage namespace> --bucket <bucket> [--instance andy-production] [--healthcheck-url-file <file>] [--extra-path <path>]...
        bash install-backup.sh refresh
        bash install-backup.sh sqlite-rsync
+       bash install-backup.sh cloudflare < <the key cloudflare-storage.mjs made, on standard input>
        bash install-backup.sh status
 TEXT
   exit 64
@@ -22,6 +23,7 @@ settings_directory="$prefix/etc/himawari-backup"
 settings_path="$settings_directory/settings.json"
 password_path="$settings_directory/restic-password"
 rclone_config="$settings_directory/rclone.conf"
+cloudflare_config="$settings_directory/rclone-cloudflare.conf"
 work_root="$prefix/var/lib/himawari-backup"
 unit_directory="$prefix/etc/systemd/system"
 rclone_path="$prefix/usr/local/bin/rclone"
@@ -65,7 +67,7 @@ ensure_sqlite_rsync() {
 
 sync_policy() {
   /usr/bin/python3 -I -c 'import json, os, sys
-settings_path, pins, sources, computers = sys.argv[1:]
+settings_path, pins, sources, computers, storage, cloudflare_config = sys.argv[1:]
 with open(settings_path, encoding="utf-8") as handle:
     settings = json.load(handle)
 with open(pins, encoding="utf-8") as handle:
@@ -76,12 +78,36 @@ settings["sources"] = listed["sources"]
 settings["notBackedUp"] = [{"path": entry["path"], "reason": entry["reason"]} for entry in listed["notBackedUp"]]
 with open(computers, encoding="utf-8") as handle:
     settings["computersDirectory"] = json.load(handle)["paths"]["stateDirectory"]
+with open(storage, encoding="utf-8") as handle:
+    locked = json.load(handle)["locked"]
+settings["locked"] = {**{key: locked[key] for key in ("bucket", "repositories", "weeklyRepositories", "everyHours", "staleAfterHours")}, "rcloneConfig": cloudflare_config}
 settings.pop("keepLocal", None)
 staged = settings_path + ".new"
 with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent=2, sort_keys=True)
     handle.write("\n")
-os.replace(staged, settings_path)' "$settings_path" "$pins" "$here/sources.json" "$here/../computers/settings.json"
+os.replace(staged, settings_path)' "$settings_path" "$pins" "$here/sources.json" "$here/../computers/settings.json" "$here/cloudflare-storage.json" "${cloudflare_config#$prefix}"
+}
+
+install_cloudflare_key() {
+  /usr/bin/python3 -I -c 'import json, os, re, sys
+target = sys.argv[1]
+try:
+    key = json.loads(sys.stdin.read(4096))
+    parts = [key[name] for name in ("accountId", "accessKeyId", "secretAccessKey")]
+except (ValueError, KeyError, TypeError):
+    sys.exit("BACKUP_INSTALL_REFUSED CLOUDFLARE_KEY_INVALID: standard input is not the key cloudflare-storage.mjs made")
+if not all(isinstance(part, str) and re.fullmatch(r"[0-9a-f]{%d}" % size, part) for part, size in zip(parts, (32, 32, 64))):
+    sys.exit("BACKUP_INSTALL_REFUSED CLOUDFLARE_KEY_INVALID: the key does not look like a Cloudflare storage key")
+account, access, secret = parts
+staged = target + ".new"
+if os.path.lexists(staged):
+    os.unlink(staged)
+with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+    handle.write("[himawari-cloudflare]\ntype = s3\nprovider = Cloudflare\naccess_key_id = %s\nsecret_access_key = %s\nendpoint = https://%s.r2.cloudflarestorage.com\nregion = auto\nno_check_bucket = true\n" % (access, secret, account))
+    handle.flush()
+    os.fsync(handle.fileno())
+os.replace(staged, target)' "$cloudflare_config"
 }
 
 install_script() {
@@ -183,6 +209,13 @@ case "$mode" in
     install_script
     install_units
     echo "BACKUP_REFRESHED"
+    exit 0
+    ;;
+  cloudflare)
+    [[ -f "$settings_path" ]] || refuse NOT_INSTALLED "run install first"
+    install_cloudflare_key
+    sync_policy
+    echo "BACKUP_CLOUDFLARE_KEY_INSTALLED"
     exit 0
     ;;
   sqlite-rsync)

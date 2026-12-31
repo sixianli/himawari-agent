@@ -61,6 +61,19 @@ date: "2026-12-13"
 
 想先看超过 30 天的有哪些，运行 `python3 -I /usr/local/sbin/himawari-backup expiring --max-days 30`，它只列不删；运维入口的 `backup-status` 也会列出来（`OPS_BACKUP_EXPIRING` 开头的几行）。
 
+<a id="locked-copy"></a>
+### Cloudflare 上锁的那份
+
+Oracle 账号没了，或者有人进了服务器把备份也删了，还有这一份（[ADR 0441](../adr/0441-a-second-copy-nobody-can-delete.md) 决定 4、5）。它在另一家公司 Cloudflare 的对象存储（R2）里，内容和 Oracle 那份一样，restic 密码也是同一个。
+
+- 每小时的备份跑完后，满 20 小时没传过就再传一份（打印 `BACKUP_LOCKED_COPY`）。Oracle 和 Cloudflare 有一家连不上，另一家照样备。
+- 每个文件传上去就锁 28 天，到期才自动删。锁由 Cloudflare 执行，服务器上的钥匙删不掉、也改不了锁。
+- restic 会反复用旧数据块，一个仓库用太久，新备份会依赖快到期的旧块。所以每周换一个新仓库：桶里有 `0`～`7` 八个位置，`0`～`5` 按周轮流，`6`、`7` 备用（例如删账号后换了密码，这一周的位置打不开时）。每份备份至少 21 天完整可用，最多 30 天消失。
+- restic 自己的占用标记（`locks/`）不上锁，不然它清不掉标记，备份超过约 22 分钟会被它自己取消。
+- 超过 30 小时没有新的上锁份，推送到 Andy 的 iPhone。
+
+桶名、天数、位置个数都在 `scripts/operations/backup/cloudflare-storage.json`。服务器上的钥匙在 `/etc/himawari-backup/rclone-cloudflare.conf`，没有这个文件时上锁份不跑。
+
 2027-01 以前的快照（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v2`）没有电脑，附件密文、密钥和配置在副本目录里，不在原来的路径下。它们最多 30 天后自然删掉。
 
 2026-12-12 之前的快照是更旧的格式（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）：里面是加密的同机恢复点，不是副本，按[旧格式恢复](#restore-v1)恢复。它们按上面的保留规则在约 4 周内自然删掉。
@@ -71,6 +84,7 @@ date: "2026-12-13"
 - `scripts/operations/backup/himawari-backup.py`：备份、演练、查看。
 - `scripts/operations/backup/install-backup.sh`：安装和更新。
 - `scripts/operations/backup/sources.json`：备份哪些目录，哪些不备、为什么。
+- `scripts/operations/backup/cloudflare-storage.json`、`cloudflare-storage.mjs`：Cloudflare 的两个桶、锁和钥匙。
 - `scripts/operations/backup/pins.json`：rclone 版本和摘要、`sqlite3_rsync` 的 SQLite 源码版本和摘要、保留规则、定时。
 - `scripts/delivery-mode/ci-deploy.sh`：上线前备份。
 - `scripts/delivery-mode/instances/andy-production.json`：服务账号、配置、状态目录等路径。
@@ -117,6 +131,15 @@ python3 -I /usr/local/sbin/himawari-backup drill
 ```
 
 生产机上 Magpie（模型路由程序）的设置和用量记录也要一起备份，安装时加上 `--extra-path /var/lib/magpie/.config/magpie --extra-path /etc/magpie`。区域和区间号由脚本从实例元数据读出，不用手填。如果 `/etc/himawari/config.json` 里还没有“备份加密”用途的钥匙（生产配置模板原本没有），安装脚本会在密钥目录生成 `backup-key.v1`（属主和数据加密钥匙相同，权限 600），并把它登记进配置；已有就不动。安装后把 restic 密码交给 Andy 存进密码管理器。
+
+<a id="install-cloudflare"></a>
+### 接上 Cloudflare（一次；钥匙泄露或要换时重做）
+
+1. Andy 在 Cloudflare 开通 R2，建一把一天后作废的钥匙，权限只勾 `Workers R2 Storage: Edit` 和 `Account API Tokens: Edit`，存成 GitHub 仓库密钥 `CLOUDFLARE_BACKUP_SETUP_TOKEN`。
+2. 在 GitHub 上手动运行 `Cloudflare backup` 工作流（`.github/workflows/cloudflare-backup.yml`），选 `install`。它建两个桶、上锁，做一把只能读写这两个桶的钥匙，用这把钥匙试改锁必须被拒，再装到服务器上，当场试删、试改一个上锁的小文件，都被拒才算过（`OPS_BACKUP_CLOUDFLARE delete=refused overwrite=refused readable=yes`），最后作废旧的服务器钥匙和第 1 步那把。
+3. 运行 `Production ops` 的 `backup-run`，再看 `backup-status` 的 `OPS_BACKUP_LOCKED`，`count` 应该不是 0。
+
+中途失败可以直接重跑：已有的桶和一样的锁不动；锁和配置不一样时停下，不改。
 
 <a id="update"></a>
 ### 更新
@@ -169,6 +192,8 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - `himawari-backup run` 打印 `BACKUP_PASSED`，带快照号、库大小（`databaseBytes`）、这次上传的字节数（`uploadedBytes`）、用时（`seconds`）和行数最多的几张表。
 - 同一行的 `sources`（备了哪几个目录）、`liveDatabases`（小数据库副本个数）、`databasesCopiedAsFiles`、`notCovered`（漏了几个，应为 0）和 `listedButNotHere`（登记了不备、但服务器上没有的，可以考虑从名单删掉）。
 - `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份库通过完整检查，每张表的行数和备份时记下的一致。
+- `himawari-backup prove-locked` 往 Cloudflare 写一个小文件，再试着删掉和改写，都被拒、内容还在，才打印 `BACKUP_LOCK_PROVED`。
+- `himawari-backup status` 的 `locked` 是上锁份：有几份、最老和最新的时间；运维入口里是 `OPS_BACKUP_LOCKED` 一行。
 - `himawari-backup status` 里能看到 hourly、pre-deploy、drill 等快照。
 - 不登录服务器也能查：在 GitHub 上手动运行 `Production ops` 工作流（`.github/workflows/production-ops.yml`，对应服务器上的 `scripts/operations/production-ops.sh`），选 `backup-status` 只读查看两个定时器、上一次备份和演练的结果，以及每种备份最近一次成功的时间（`OPS_BACKUP_LATEST` 一行，例如 `hourly=2026-12-12T03:20:40Z`），`OPS_BACKUP_LAST_RUN` 是最近一次备份的上面那几个数；选 `backup-run` 手动备份一次（上线进行中时拒绝），每 3 秒采样一次磁盘、压力和线上库落盘等待（`OPS_BACKUP_SAMPLE`，`phase=replica` 是更新副本、`phase=upload` 是上传），结尾 `OPS_BACKUP_RUN` 给出上传字节数和用时。运维入口每次都从 `main` 取最新的脚本，合并后马上能用，不用等上线。公开的运行日志里只有快照号、时间、版本目录名和错误码，没有桶名、表名、行数或报错原文。
 
@@ -197,6 +222,8 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 
 | 现象 | 只读排查 | 处理 |
 | --- | --- | --- |
+| `BACKUP_LOCKED_FAILED` | 运维入口 `backup-status` 的 `OPS_BACKUP_LOCKED`；<https://www.cloudflarestatus.com/> | 偶发的不用管，下一个小时会重试；`BACKUP_LOCKED_NO_ROOM` 是这一周的位置和两个备用都被占着，核对桶的到期规则还在不在 |
+| `BACKUP_LOCK_NOT_WORKING` | `Cloudflare backup` 工作流选 `check` | 锁没生效，当事故处理；不要改锁去迁就程序 |
 | `BACKUP_REPOSITORY_UNREACHABLE` | `RCLONE_CONFIG=/etc/himawari-backup/rclone.conf rclone lsd himawari-oci:` | 多半是 Oracle 策略或动态组没包含这台机器；在控制台核对后重试 |
 | `BACKUP_REPLICA_DAMAGED` | `ls -l /var/lib/himawari-backup/replica/state/data/` | 副本没通过完整检查；把副本目录挪开（`mv` 成带时间的名字），下次备份会重新整份同步；线上库本身用 `himawari db status` 查 |
 | `BACKUP_REPLICA_NOT_SETTLED` | 同上，看有没有非空的 `product.sqlite-wal` | `sqlite3_rsync` 中途被打断留下了日志；同上挪开副本目录 |
