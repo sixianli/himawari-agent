@@ -884,6 +884,12 @@ describe("main-iphone.yml 照这个办法接起来", () => {
     expect(on.workflow_dispatch.inputs.nightly.type).toBe("boolean");
   });
 
+  it("每个演练的分支各记各的进度：12-31 两个分支共用一份，后触发的（运行 52888564853）把先触发的（52887950966）顶掉，白编译一次", () => {
+    expect(env.MAIN_IPHONE_STATE_BRANCH).toBe(
+      `\${{ github.ref == 'refs/heads/main' && 'main-iphone-state' || format('main-iphone-rehearsal-{0}', github.ref_name) }}`,
+    );
+  });
+
   it("不管那台 Mac 怎么样，结果都有人记、下一份都有人接；占 Mac 的别的工作跑完也会来接一次", () => {
     expect(jobs.record.if).toContain("always()");
     expect(jobs.record.needs).toEqual(["pick", "build", "tests", "locate", "audit", "scroll"]);
