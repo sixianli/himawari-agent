@@ -150,11 +150,13 @@ struct ScrollBenchView: View {
 struct FeedCost {
     private(set) var processor: [Double] = []
     private(set) var pages: [Int] = []
+    private(set) var parts: [Int] = []
     private(set) var work: [String: Double] = [:]
 
     mutating func add(_ spent: MainWorkTotals) {
         processor.append((spent.processor?.thread ?? 0) * 1000)
         pages.append(spent.notes["chat-view", default: 0])
+        parts.append(spent.notes["chat-part", default: 0])
         work.merge(spent.seconds, uniquingKeysWith: +)
     }
 
@@ -167,6 +169,7 @@ struct FeedCost {
             "mainCpuMsWorst": tenths(sorted.last ?? 0),
             "mainCpuMsEach": processor.map(tenths),
             "chatViewsEach": pages,
+            "chatPartsEach": parts,
             "workMsPerChange": work.mapValues { ($0 * 100_000 / Double(max(1, processor.count))).rounded() / 100 },
         ]
     }
@@ -445,10 +448,12 @@ struct CPUSpan {
     var pageBuilds = 0
     var coveredPageBuilds: Int?
     var chatViewBuilds = 0
+    var chatPartBuilds = 0
     var listUpdates = 0
     var listChanges = 0
     private var listAtStart = (updates: 0, changes: 0)
     private var chatViewsAtStart = 0
+    private var chatPartsAtStart = 0
     var mostRowsBuiltForOlder: Int?
     var jumpButtonsBuilt = 0
     private var jumpButtonsAtStart = 0
@@ -469,6 +474,7 @@ struct CPUSpan {
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         pageBuildsAtStart = PageBuilds.total
         chatViewsAtStart = Self.chatViewsSoFar
+        chatPartsAtStart = Self.chatPartsSoFar
         started = (ProcessorTime.used(), CACurrentMediaTime())
     }
 
@@ -483,6 +489,7 @@ struct CPUSpan {
         self.started = nil
         pageBuilds = PageBuilds.total - pageBuildsAtStart
         chatViewBuilds = Self.chatViewsSoFar - chatViewsAtStart
+        chatPartBuilds = Self.chatPartsSoFar - chatPartsAtStart
         jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
@@ -506,6 +513,10 @@ struct CPUSpan {
     }
 
     @MainActor
+    private static var chatPartsSoFar: Int {
+        MainWork.shared.totals.notes["chat-part", default: 0]
+    }
+
     private static var chatViewsSoFar: Int {
         MainWork.shared.totals.notes["chat-view", default: 0]
     }
@@ -526,6 +537,7 @@ struct CPUSpan {
             "cellLayoutMsPerS": per(layoutSeconds),
             "pageBuilds": pageBuilds,
             "chatViewBuilds": chatViewBuilds,
+            "chatPartBuilds": chatPartBuilds,
             "listUpdates": listUpdates,
             "listChanges": listChanges,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
