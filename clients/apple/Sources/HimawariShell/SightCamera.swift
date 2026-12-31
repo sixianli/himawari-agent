@@ -15,6 +15,7 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
     private static let secondsBetweenPictures: TimeInterval = 0.5
     private static let lenses: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
 
+    let source = SightSource.camera
     let pictures: AsyncStream<LivePicture>
     let session = AVCaptureSession()
     private let lens: AsyncStream<LivePicture>.Continuation

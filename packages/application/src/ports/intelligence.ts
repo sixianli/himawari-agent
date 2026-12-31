@@ -421,6 +421,7 @@ export interface RuntimeProjectionContext {
 export interface RuntimeProjectionImage {
   readonly mimeType: string;
   readonly data: string;
+  readonly ofPhoneScreen?: true;
   readonly words?: string;
 }
 

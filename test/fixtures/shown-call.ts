@@ -73,7 +73,12 @@ export async function callThatShows(
   const protect = vi.spyOn(call.h.protector, "protect");
   const written = () =>
     protect.mock.calls.map(([{ plaintext }]) => new TextDecoder().decode(plaintext)).join("\n");
-  const shows = async (picture: Buffer, at: number, read?: ReadByPhone) => {
+  const shows = async (
+    picture: Buffer,
+    at: number,
+    read?: ReadByPhone,
+    of: "camera" | "screen" = "camera",
+  ) => {
     if (read) {
       const { statusCode } = await send(
         call.h,
@@ -90,7 +95,7 @@ export async function callThatShows(
       signedRequest(call.h, call.client, {
         method: "POST",
         path: "/api/device/v1/voice/pictures",
-        query: `call=${call.callId}&at=${at}&width=1080&height=1920&scale=0.5`,
+        query: `call=${call.callId}&at=${at}&width=1080&height=1920&scale=0.5${of === "screen" ? "&shows=screen" : ""}`,
         body: picture,
         contentType: "image/jpeg",
       }),

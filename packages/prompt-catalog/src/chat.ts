@@ -465,6 +465,16 @@ export const CHAT_PICTURE_WORDS = fixedPrompt({
   text: "<picture-words>",
 });
 
+export const CHAT_SCREEN_PICTURE = fixedPrompt({
+  id: "chat.screen-picture",
+  purpose:
+    "通话里给的是手机屏幕、不是镜头时，附在画面后面：说明这是什么、看不清怎么说；和画面一起从历史里拿掉",
+  usedBy: ["packages/runtime-pi/src/live-picture.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "<screen-picture>这张是用户手机屏幕现在的样子，不是镜头拍的。看不清或要找的东西不在画面里时，请用户放大，或者翻到那里，不说挪手机。通话里你只能看，不能替用户点；要用户点哪里，就说出那个按钮上写的字和在屏幕的哪个位置。</screen-picture>",
+});
+
 export const CHAT_ROUND_TRIED_AGAIN = fixedPrompt({
   id: "chat.round-tried-again",
   purpose:

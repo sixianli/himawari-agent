@@ -3,6 +3,7 @@ import {
   CHAT_CALL_SIGHT_RULES,
   CHAT_LIVE_PICTURE,
   CHAT_PICTURE_WORDS,
+  CHAT_SCREEN_PICTURE,
   TOOL_RESULT_VIEW_CLOSED,
   TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
   TOOL_RESULT_VIEW_NOT_SHOWN,
@@ -154,6 +155,26 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(later).not.toContain("食塩相当量");
     expect(later).not.toContain(`${CHAT_PICTURE_WORDS.text}\\n`);
     expect(written()).not.toContain("食塩相当量");
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D1] [ADR-0401-D12] says when it is the phone's screen, for this round only, REVERSE: a camera picture is never called a screen", async () => {
+    const { call, shows, answers } = await callThatShows([
+      { text: "这栏填客户号。" },
+      { text: "这是水龙头。" },
+    ]);
+    const said = (request: unknown) => JSON.stringify(conversationOf(request as never));
+    await shows(OLDER, 1_000, undefined, "screen");
+    call.phone.says("这栏填什么");
+    const onScreen = said(await answers("客户号"));
+    expect(onScreen).toContain(CHAT_SCREEN_PICTURE.text);
+
+    await shows(NEWEST, 2_000);
+    call.phone.says("这是什么");
+    const onCamera = said(await answers("水龙头"));
+    await call.hangUp();
+    expect(onCamera.split(CHAT_LIVE_PICTURE.text)).toHaveLength(3);
+    expect(onCamera).not.toContain(CHAT_SCREEN_PICTURE.text);
     expect(call.failures()).toEqual([]);
   }, 60_000);
 

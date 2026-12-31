@@ -65,8 +65,33 @@ public protocol LivePicture: Sendable {
     var scale: Double { get }
     var up: PictureSide { get }
     var glimpse: PictureGlimpse { get }
+    var source: SightSource { get }
     func readWords() async throws -> [PictureLine]
     func jpeg(covering areas: [PictureArea]) throws -> Data
+}
+
+extension LivePicture {
+    public var source: SightSource { .camera }
+}
+
+public struct ScreenPicture: LivePicture {
+    public let takenAt: Date
+    public let source = SightSource.screen
+    private let drawn: any LivePicture
+
+    public init(_ drawn: any LivePicture, seenAt: Date) {
+        self.drawn = drawn
+        takenAt = seenAt
+    }
+
+    public var width: Int { drawn.width }
+    public var height: Int { drawn.height }
+    public var scale: Double { drawn.scale }
+    public var up: PictureSide { drawn.up }
+    public var glimpse: PictureGlimpse { drawn.glimpse }
+
+    public func readWords() async throws -> [PictureLine] { try await drawn.readWords() }
+    public func jpeg(covering areas: [PictureArea]) throws -> Data { try drawn.jpeg(covering: areas) }
 }
 
 public struct LivePictureLabel: Sendable, Equatable {
@@ -76,6 +101,7 @@ public struct LivePictureLabel: Sendable, Equatable {
     public let height: Int
     public let scale: Double
     public let up: PictureSide
+    public let source: SightSource
     public let covered: [PictureArea]
 
     public init(callId: String, picture: LivePicture, covered: [PictureArea]) {
@@ -85,6 +111,7 @@ public struct LivePictureLabel: Sendable, Equatable {
         height = picture.height
         scale = picture.scale
         up = picture.up
+        source = picture.source
         self.covered = covered
     }
 
@@ -104,7 +131,7 @@ public struct LivePictureLabel: Sendable, Equatable {
             URLQueryItem(name: "scale", value: parts == Self.scaleParts ? "1" : shrunk),
             URLQueryItem(name: "up", value: up.rawValue),
             URLQueryItem(name: "covered", value: covered.map { "\($0.x),\($0.y),\($0.width),\($0.height)" }.joined(separator: ";")),
-        ]
+        ] + (source == .screen ? [URLQueryItem(name: "shows", value: "screen")] : [])
     }
 }
 

@@ -5294,6 +5294,11 @@
     "changedIn": "ADR 0401 决定 8",
     "reason": "手机从画面认出的字，跟在带图的那句话后面给主模型核对数字，和图一起从历史里拿掉"
   },
+  "chat.screen-picture": {
+    "sha256": "780ab6a84ceae5b24c0b5dee8fe1149ec634f48f43d46b110864d7f47b451217",
+    "changedIn": "ADR 0401 第 4 步",
+    "reason": "ADR 0401 第 4 步：通话里给它看手机屏幕时，要让它知道这不是镜头拍的，看不清该请用户放大或翻页，不说挪手机"
+  },
   "tool-result.view-model-cannot-see": {
     "sha256": "68b4633a99a15019978b3929d14e813ae5044cd304c0e508c0b3e5537afe8bdb",
     "changedIn": "ADR 0401 决定 15",

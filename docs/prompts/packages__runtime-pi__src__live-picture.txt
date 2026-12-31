@@ -13,6 +13,12 @@
 ----
 <picture-words>
 
+== chat.screen-picture ==
+用途：通话里给的是手机屏幕、不是镜头时，附在画面后面：说明这是什么、看不清怎么说；和画面一起从历史里拿掉
+位置：last-user-message　输出：free-text
+----
+<screen-picture>这张是用户手机屏幕现在的样子，不是镜头拍的。看不清或要找的东西不在画面里时，请用户放大，或者翻到那里，不说挪手机。通话里你只能看，不能替用户点；要用户点哪里，就说出那个按钮上写的字和在屏幕的哪个位置。</screen-picture>
+
 == tool-result.view-shown ==
 用途：再看一眼时，跟着新画面一起给主模型的一句；画面从历史里拿掉以后这句还留着
 位置：tool-result　输出：free-text
