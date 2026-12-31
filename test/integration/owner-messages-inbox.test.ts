@@ -60,6 +60,7 @@ import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.t
 import { PiAgentRuntimeAdapter } from "../../packages/runtime-pi/src/index.ts";
 import {
   createScriptedModelFixture,
+  longThought,
   type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import {
@@ -1654,7 +1655,7 @@ describe("the owner's messages go through the inbox", () => {
       return { run, requests };
     };
 
-    const THOUGHT = "先想好关卡、障碍和计分。".repeat(350);
+    const THOUGHT = longThought(350);
 
     const replayOfDecember27 = async (
       options: Parameters<typeof fixture>[0],

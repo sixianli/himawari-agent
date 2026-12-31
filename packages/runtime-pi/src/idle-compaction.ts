@@ -43,16 +43,32 @@ function promptTokensOf(usage: Usage): number {
   return usage.input + usage.cacheRead + usage.cacheWrite;
 }
 
-function answeredRequest(messages: SavedMessages, promptTokens: number) {
-  const answer = messages.at(-1);
-  if (
-    answer?.role !== "assistant" ||
-    answer.stopReason !== "stop" ||
-    promptTokensOf(answer.usage) !== promptTokens
-  )
-    return undefined;
+function atRest(messages: SavedMessages): boolean {
+  const at = messages.findLastIndex(({ role }) => role === "assistant");
+  const last = messages[at];
+  if (last?.role !== "assistant" || (last.stopReason !== "stop" && last.stopReason !== "toolUse"))
+    return false;
+  const calls = last.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []));
+  const results = messages.slice(at + 1);
+  return (
+    results.length === calls.length &&
+    results.every((result) => result.role === "toolResult" && calls.includes(result.toolCallId))
+  );
+}
+
+function saidSinceRequest(
+  messages: SavedMessages,
+  promptTokens: number,
+): SavedMessages | undefined {
+  const at = messages.findLastIndex(
+    (message) => message.role === "assistant" && promptTokensOf(message.usage) === promptTokens,
+  );
+  const answer = messages[at];
+  if (answer === undefined || !atRest(messages)) return undefined;
   const summary = messages.findLast((message) => summaryPoint(message) !== undefined);
-  return summary !== undefined && summary.timestamp > answer.timestamp ? undefined : answer;
+  return summary !== undefined && summary.timestamp > answer.timestamp
+    ? undefined
+    : messages.slice(at);
 }
 
 export function sentMessages(
@@ -79,15 +95,15 @@ export function planIdleCompaction(input: {
     : idleCompactionTokens(input.contextWindow);
   if (line === undefined || input.promptTokens < line) return undefined;
   const messages = nativeHistoryMessages(input.history);
-  const answer = answeredRequest(messages, input.promptTokens);
-  if (answer === undefined) return undefined;
+  const since = saidSinceRequest(messages, input.promptTokens);
+  if (since === undefined) return undefined;
   const branch = sessionWith(messages, input.cwd).getBranch();
   const cut = findCutPoint(branch, 0, branch.length, input.keepRecentTokens).firstKeptEntryIndex;
   const firstKept = branch[cut];
   if (cut === 0 || firstKept === undefined) return undefined;
   const summaryRequest = fullSummaryContext({
     lastRequest: input.lastRequest,
-    since: sentMessages([answer], input.keepRecentTokens),
+    since: sentMessages(since, input.keepRecentTokens),
     keptMessages: keptMessageCount(branch, firstKept.id),
     measuredTokens: input.promptTokens,
     contextWindow: input.contextWindow,

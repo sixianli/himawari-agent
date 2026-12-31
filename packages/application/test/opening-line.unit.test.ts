@@ -122,6 +122,17 @@ describe("[ADR-0429] the sentence before the first tool goes on the progress lin
     expect(feed.isWithdrawn({ runId, itemId: itemId(1) })).toBe(true);
   });
 
+  it("[I-261231-h6ak] taken back while it is still held, it never reaches the screen", () => {
+    const { line, shown, says } = talk();
+    says(1, "Now Tool Now Go");
+    line.withdraw({ threadId, runId, timestamp: 1 });
+    vi.advanceTimersByTime(5_000);
+    expect(shown()).toEqual([]);
+    says(2, "写好了。");
+    vi.advanceTimersByTime(500);
+    expect(shown()).toEqual(["写好了。"]);
+  });
+
   it("[I-261231-ik1j] a later sentence taken back does not bring the first one back, nor the other way round", () => {
     const { feed, line, shown, says, calls } = talk();
     says(1, OPENING);

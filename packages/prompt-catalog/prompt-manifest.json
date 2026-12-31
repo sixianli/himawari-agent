@@ -759,6 +759,11 @@
     "changedIn": "ADR 0335 决定 4",
     "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
   },
+  "chat.went-round-in-circles": {
+    "sha256": "cbbedcfb94e2adbab3fed0d1b6b3f8c79087bfbe61f924bce6dbbd73c72fcd80",
+    "changedIn": "I-261231-h6ak",
+    "reason": "新增：模型写着写着原地重复、停不下来时，整段丢掉让它重来一次"
+  },
   "conditions.board.header": {
     "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
     "changedIn": "提示词改版 PR②",
