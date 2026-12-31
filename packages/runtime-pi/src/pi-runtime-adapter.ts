@@ -262,7 +262,7 @@ import {
   type ProviderResponse,
   servedModelFromHeaders,
 } from "./provider-response-observation.js";
-import { type ModelRoute, quickerRoute } from "./quicker-route.js";
+import { type ModelRoute, quickerRoute, whenItReacts } from "./quicker-route.js";
 import { quotedToolResults } from "./quoted-tool-results.js";
 import { fitRebuiltHistory } from "./rebuilt-history.js";
 import { FIRST_LOOK, RepeatingOutput, SECOND_LOOK } from "./repeating-output.js";
@@ -3965,6 +3965,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               options,
               redactionRuleset: bundle?.redactionRuleset,
             }));
+          const askedAt = performance.now() - ((already || undefined)?.askedMsAgo ?? 0);
+          const chatReacted = () => {
+            if (inTime && substitute === undefined)
+              this.#usualFirstReaction.heard(
+                binding.descriptor?.ref ?? "",
+                performance.now() - askedAt,
+              );
+          };
           const first = inCall
             ? unlessSentAway({
                 sentAway: this.#dependencies.calls?.sentAway?.(request.runId) ?? NEVER_SENT_AWAY,
@@ -3977,10 +3985,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 hangsUp: () => hangsUpMessage(model),
               })
             : already
-              ? await admit(binding, model, options, forward, undefined, already)
+              ? whenItReacts(
+                  await admit(binding, model, options, forward, undefined, already),
+                  chatReacted,
+                )
               : inTime && other
                 ? quickerRoute({
-                    first: routeThrough(binding, options, forward, false),
+                    first: {
+                      ...routeThrough(binding, options, forward, false),
+                      reacted: chatReacted,
+                    },
                     other: () => {
                       if (options?.signal?.aborted || askedOtherRoute) return undefined;
                       askedOtherRoute = true;
@@ -3995,7 +4009,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                     otherAfterMs: limits.otherRouteAfterMs,
                     failed: () => piErrorEvent(model, "Model request failed"),
                   })
-                : await admit(binding, model, options, forward);
+                : whenItReacts(await admit(binding, model, options, forward), chatReacted);
           if (fallback === undefined || startOn !== undefined) return shownToPi(first);
           const refusedOnce = (errorMessage: string | undefined) =>
             modelRefusalOf(errorMessage, lastModelResponse) !== null ||
