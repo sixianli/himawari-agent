@@ -10,6 +10,7 @@ import {
   PROCESS_ACTIVITY_ICONS,
 } from "@himawari-agent/prompt-catalog";
 import { expect, it } from "vitest";
+import { PROJECT_PI_TOOLS } from "../src/production-project-pi.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 
 const MODEL_LABEL_KEYS = new Set(["activity", "activityIcon"]);
@@ -38,11 +39,14 @@ function offeredTools(value: unknown): { name: string; parameters: unknown }[] {
 }
 
 it("[ICON-5] every tool Himawari can be offered has its own step name and icon, and no entry outlives its tool", () => {
-  const offered = PRODUCTION_TOOL_ACTION_ROWS.map(({ tool }) => tool).sort();
+  const offered = [
+    ...new Set([...PRODUCTION_TOOL_ACTION_ROWS.map(({ tool }) => tool), ...PROJECT_PI_TOOLS]),
+  ].sort();
   expect([...PROCESS_STEP_TOOLS].sort()).toEqual(offered);
-  expect(
-    PRODUCTION_TOOL_ACTION_ROWS.filter((row) => row.toolIsPrefix).map(({ tool }) => tool),
-  ).toEqual([...PROCESS_STEP_TOOL_PREFIXES]);
+  expect([
+    ...PRODUCTION_TOOL_ACTION_ROWS.filter((row) => row.toolIsPrefix).map(({ tool }) => tool),
+    ...PROJECT_PI_TOOLS.filter((tool) => tool.endsWith("__")),
+  ]).toEqual([...PROCESS_STEP_TOOL_PREFIXES]);
   for (const icon of PROCESS_STEP_ICONS_USED) {
     expect(PROCESS_ACTIVITY_ICONS as readonly string[]).toContain(icon);
     expect(icon).not.toBe(PROCESS_ACTIVITY_FALLBACK_ICON);

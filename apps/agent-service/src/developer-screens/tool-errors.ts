@@ -1,7 +1,7 @@
 import type { DeveloperToolFact } from "@himawari-agent/application/developer-metrics";
 import { type ToolFailure, toolFailure } from "@himawari-agent/application/tool-failures";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
-import { runsIn, type ScreenContext } from "./context.js";
+import { runsIn, type ScreenContext, toolKind } from "./context.js";
 import { howRunEnded } from "./endings.js";
 import { row, stamp } from "./format.js";
 import { noneRow, runTitle } from "./runs.js";
@@ -58,7 +58,7 @@ export function failureWords(
 }
 
 function reasonTarget({ outcome, errorCode, tool }: DeveloperToolFact): string {
-  return `${outcome}|${toolFailure(errorCode) ? errorCode : `${OF_TOOL}${tool}`}`;
+  return `${outcome}|${toolFailure(errorCode) ? errorCode : `${OF_TOOL}${toolKind(tool)}`}`;
 }
 
 function wantedCalls(context: ScreenContext): DeveloperToolFact[] {
@@ -125,7 +125,7 @@ function reasonRow(context: ScreenContext, target: string, own: Calls): Develope
 export function toolErrorSections(context: ScreenContext): DeveloperBlock[] {
   const missed = missedCalls(context);
   const total = runsIn(context).reduce((sum, run) => sum + run.toolCalls, 0);
-  const tools = groupedBy(missed, (call) => call.tool);
+  const tools = groupedBy(missed, (call) => toolKind(call.tool));
   const most = tools[0]?.[1].length ?? 1;
   const reasons = KINDS.flatMap(({ outcome, name }) =>
     section(
