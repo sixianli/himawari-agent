@@ -2533,6 +2533,15 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
+line = sys.stdin.readline()
+try:
+    summary = json.loads(line.split(" ", 1)[1])
+    counts = " ".join("%s=%d" % (name, len(summary[name]) if isinstance(summary[name], list) else int(summary[name])) for name in ("sources", "liveDatabases", "databasesCopiedAsFiles", "notCovered", "uploadedBytes", "seconds") if name in summary)
+    gone = ",".join(re.sub(r"[^A-Za-z0-9/._*-]", "", str(item))[:120] for item in summary.get("listedButNotHere", []))
+    print("OPS_BACKUP_LAST_RUN %s listedButNotHere=%s" % (counts, gone or "none"))
+except (IndexError, KeyError, TypeError, ValueError):
+    print("OPS_BACKUP_LAST_RUN unavailable")'
   "$python_bin" -I - "$backup_settings" <<'PY'
 import json, re, subprocess, sys
 from pathlib import Path
@@ -2542,7 +2551,7 @@ except (OSError, ValueError) as error:
     print("OPS_BACKUP_SCOPE unavailable %s" % type(error).__name__)
     sys.exit(0)
 safe = lambda value: re.sub(r"[^A-Za-z0-9/._-]", "", str(value))[:120]
-print("OPS_BACKUP_SCOPE stateRoot=%s extraPaths=%s" % (safe(settings.get("stateRoot")), ",".join(safe(item) for item in settings.get("extraPaths", [])) or "none"))
+print("OPS_BACKUP_SCOPE stateRoot=%s extraPaths=%s sources=%s notBackedUp=%d" % (safe(settings.get("stateRoot")), ",".join(safe(item) for item in settings.get("extraPaths", [])) or "none", ",".join(re.sub(r"[^A-Za-z0-9/._*-]", "", str(item))[:120] for item in settings.get("sources", [])) or "none", len(settings.get("notBackedUp", []))))
 environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RESTIC_REPOSITORY": str(settings.get("repository", "")), "RESTIC_PASSWORD_FILE": str(settings.get("passwordFile", "")), "RCLONE_CONFIG": str(settings.get("rcloneConfig", "")), "RESTIC_CACHE_DIR": str(Path(str(settings.get("workRoot", "/tmp"))) / "cache")}
 for mode in ("raw-data", "restore-size"):
     try:

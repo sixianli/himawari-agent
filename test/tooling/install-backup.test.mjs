@@ -17,6 +17,9 @@ const installer = path.resolve(
   "../../scripts/operations/backup/install-backup.sh",
 );
 const pins = JSON.parse(readFileSync(path.resolve(path.dirname(installer), "pins.json"), "utf8"));
+const listed = JSON.parse(
+  readFileSync(path.resolve(path.dirname(installer), "sources.json"), "utf8"),
+);
 const directories = [];
 
 afterEach(() => {
@@ -171,6 +174,9 @@ describe("install-backup.sh", () => {
       repository: "kept",
       stateRoot: "/var/lib/himawari/state",
       retention: pins.retention,
+      sources: listed.sources,
+      notBackedUp: listed.notBackedUp.map(({ path: place, reason }) => ({ path: place, reason })),
+      computersDirectory: "/var/lib/himawari-computers",
     });
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect(readFileSync(path.join(settingsDirectory, "restic-password"), "utf8")).toBe("kept");

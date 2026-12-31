@@ -239,6 +239,8 @@ async function machine({ closing, progress, ready = true } = {}) {
       rcloneConfig: at("backup-rclone.conf"),
       rclonePath: at("bin/rclone"),
       retention: {},
+      sources: [],
+      notBackedUp: [],
     }),
   );
   const settings = {

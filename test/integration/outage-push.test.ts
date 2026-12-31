@@ -264,6 +264,8 @@ it("[OUTAGE-2] reports a retryable failure so systemd tries again, and sends not
     { ...valid, failedChecks: 0 },
     { ...valid, since: "2026-11-27T03:00:00.000Z" },
     { ...valid, at: "yesterday" },
+    { schemaVersion: 1, state: "uncovered", count: 0, at: valid.at },
+    { schemaVersion: 1, state: "uncovered", count: "/home/someone/secret.txt", at: valid.at },
   ])
     await expect(
       runOutagePush(outageArguments(paths, await event(paths.root, broken)), {
@@ -470,6 +472,18 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
   await runBackupPush(backupArguments(paths, never), { origins: apns.origins });
   expect(apns.ofType("alert")[6]?.json).toMatchObject({
     aps: { alert: { body: "还没有一次成功的备份" } },
+  });
+
+  const uncovered = await event(paths.root, { schemaVersion: 1, state: "uncovered", count: 3, at });
+  await runBackupPush(backupArguments(paths, uncovered), { origins: apns.origins });
+  expect(apns.ofType("alert")[8]?.json).toMatchObject({
+    aps: {
+      alert: {
+        title: "Himawari 有文件没备份",
+        body: "3 个文件既没进备份，也没登记为不用备，需要检查。其他数据已经备好",
+      },
+    },
+    himawari: { kind: "backup_alert", state: "uncovered" },
   });
 });
 

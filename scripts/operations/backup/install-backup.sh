@@ -65,17 +65,23 @@ ensure_sqlite_rsync() {
 
 sync_policy() {
   /usr/bin/python3 -I -c 'import json, os, sys
-settings_path, pins = sys.argv[1:]
+settings_path, pins, sources, computers = sys.argv[1:]
 with open(settings_path, encoding="utf-8") as handle:
     settings = json.load(handle)
 with open(pins, encoding="utf-8") as handle:
     settings["retention"] = json.load(handle)["retention"]
+with open(sources, encoding="utf-8") as handle:
+    listed = json.load(handle)
+settings["sources"] = listed["sources"]
+settings["notBackedUp"] = [{"path": entry["path"], "reason": entry["reason"]} for entry in listed["notBackedUp"]]
+with open(computers, encoding="utf-8") as handle:
+    settings["computersDirectory"] = json.load(handle)["paths"]["stateDirectory"]
 settings.pop("keepLocal", None)
 staged = settings_path + ".new"
 with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent=2, sort_keys=True)
     handle.write("\n")
-os.replace(staged, settings_path)' "$settings_path" "$pins"
+os.replace(staged, settings_path)' "$settings_path" "$pins" "$here/sources.json" "$here/../computers/settings.json"
 }
 
 install_script() {
@@ -289,6 +295,7 @@ with open(settings_path, "w") as handle:
     handle.write("\n")
 PY
 chmod 0600 "$settings_path"
+sync_policy
 /usr/bin/python3 -I - "$settings_path" "$prefix" <<'PY'
 import json, os, pwd, secrets, sys
 settings_path, prefix = sys.argv[1:]

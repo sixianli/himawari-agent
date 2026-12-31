@@ -15,7 +15,8 @@ off-site backup included, with a local directory standing in for the object stor
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
 for production, and with a package the machine is given that package and a commit of its own that holds the same content,
 because main gets a merge commit of its own too; without one the commit is from before packages and builds on the machine;
-rollback restores the release that ran before the last deploy; erase-account pretends the owner deleted the
+rollback restores the release that ran before the last deploy; erase-account proves that a backup holds a folder nobody
+registered and a computer whose disk is not mounted, and leaves out what is registered (ADR 0441), then pretends the owner deleted the
 account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
 timer-started backup ran while they were changing the database.
 TEXT
@@ -23,7 +24,7 @@ TEXT
 }
 
 here="$(cd "$(dirname "$0")" && pwd)"
-base="${HIMAWARI_REHEARSAL_ROOT:-/var/lib/himawari-rehearsal}"
+base="${HIMAWARI_REHEARSAL_ROOT:-/var/lib/rehearsal-of-himawari}"
 origin="$base/origin.git"
 entry_library=/usr/local/lib/himawari-deploy
 deploy_base=/var/lib/himawari-deploy
@@ -200,6 +201,34 @@ same_content_as() {
 
 running_release() {
   grep -o -m1 -E "$release_pattern" "$unit_path"
+}
+
+leave_an_unmounted_computer() {
+  local folder="$1" word="$2" inside
+  inside="$(mktemp -d)"
+  printf '%s\n' "$word" > "$inside/$word.txt"
+  install -d -m 0700 "$folder/home"
+  truncate -s 32M "$folder/disk.img"
+  mkfs.ext4 -q -F -d "$inside" "$folder/disk.img" || refuse COMPUTER_DISK_FAILED "$folder"
+  rm -rf "$inside"
+}
+
+everything_is_backed_up() {
+  local word="$1" data_root="$2" state_root="$3" computers_root="$4" listed place problems=()
+  listed="$(mktemp)"
+  RCLONE_CONFIG=/etc/himawari-backup/rclone.conf RESTIC_PASSWORD_FILE=/etc/himawari-backup/restic-password \
+    RESTIC_REPOSITORY="$(python3 -I -c 'import json; print(json.load(open("/etc/himawari-backup/settings.json"))["repository"])')" \
+    restic ls --no-lock --tag manual latest > "$listed" || refuse BACKUP_LIST_FAILED "$backup_store"
+  for place in "$state_root/added-later" "$data_root/workspace/files" "$state_root/data/device-uploads" "$computers_root/computers/rehearsal" "$computers_root/computers/rehearsal-disk/home"; do
+    grep -qxF "$place/$word.txt" "$listed" || problems+=("missing:$place")
+  done
+  for place in "$data_root/rehearsal-evidence" "$computers_root/computers/rehearsal-disk/disk.img" "$state_root/data/product.sqlite"; do
+    grep -qxF "$place" "$listed" && problems+=("should-be-left-out:$place")
+  done
+  mountpoint -q "$computers_root/computers/rehearsal-disk/home" && problems+=(disk-left-mounted)
+  rm -f "$listed"
+  echo "REHEARSAL_EVERYTHING_BACKED_UP problems=${problems[*]:-none}"
+  [[ "${#problems[@]}" -eq 0 ]]
 }
 
 backup_contents() {
@@ -445,7 +474,9 @@ case "$mode" in
       printf '%s\n' "$word" > "$place/$word.txt"
     done
     chown -R himawari-prod:himawari-prod "$state_root/data/device-uploads" "$state_root/added-later" "$data_root/workspace/files" "$data_root/rehearsal-evidence"
+    leave_an_unmounted_computer "$computers_root/computers/rehearsal-disk" "$word"
     /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || refuse BACKUP_FAILED "the backup before erasing"
+    everything_is_backed_up "$word" "$data_root" "$state_root" "$computers_root" || refuse BACKUP_LEFT_SOMETHING_OUT "see REHEARSAL_EVERYTHING_BACKED_UP"
     before_files="$(mktemp)"
     backup_contents > "$before_files"
     [[ -s "$before_files" ]] || refuse BACKUP_EMPTY "$backup_store"

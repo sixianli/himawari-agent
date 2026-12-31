@@ -1,8 +1,10 @@
 #!/usr/bin/python3
 import argparse
 import datetime
+import errno
 import fcntl
 import filecmp
+import glob
 import json
 import os
 import pwd
@@ -10,6 +12,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -21,12 +24,29 @@ from pathlib import Path
 
 DEFAULT_SETTINGS = "/etc/himawari-backup/settings.json"
 SCHEDULED_TAGS = ("hourly", "daily", "pre-deploy", "manual")
+LIVE_DATABASES = "live-databases"
 REPLICA_DATABASE = Path("state") / "data" / "product.sqlite"
 DELETION_LIST = Path("data") / "chat-deletions.json"
 DELETION_LIST_TAG = "chat-deletions"
 LOCK = "backup.lock"
 ERASING = "account-erasing"
 RCLONE_NOT_FOUND = 3
+SQLITE_HEADER = b"SQLite format 3\0"
+SQLITE_SMALLEST_PAGE = 512
+SQLITE_COMPANIONS = ("-wal", "-journal")
+SETTLED_FOR_SECONDS = 0.05
+SETTLE_WITHIN_SECONDS = 20
+FILES_CHANGED_UNDER_RESTIC = 3
+ONLINE_COPY = """import sqlite3, sys, urllib.parse
+source = sqlite3.connect("file:" + urllib.parse.quote(sys.argv[1]) + "?mode=rw", uri=True, timeout=30)
+source.execute("PRAGMA query_only = ON")
+copy = sqlite3.connect(sys.argv[2])
+copy.execute("PRAGMA journal_mode = OFF")
+source.backup(copy)
+copy.close()
+source.close()
+"""
+DISK_IMAGES = (("disk.img", "home"), ("drafts.img", "drafts"))
 LOCAL_COPIES = (("data", "pre-migration-*"), ("", ".raw-restore-*-original"), ("", "recovery-points/*"), ("", "data.before-restore-*"), ("..", "*-evidence*/**/*-raw-schema*"))
 PING_URL = re.compile(r"https://hc-ping\.com/[A-Za-z0-9_-]{1,64}(?:/[A-Za-z0-9_-]{1,64})?")
 
@@ -43,7 +63,7 @@ def load_settings(path):
             settings = json.load(handle)
     except (OSError, ValueError) as error:
         raise BackupError("BACKUP_SETTINGS_UNREADABLE", path) from error
-    required = ("repository", "serviceAccount", "config", "stateRoot", "unitPath", "releasesRoot", "workRoot", "passwordFile", "rcloneConfig", "retention")
+    required = ("repository", "serviceAccount", "config", "stateRoot", "unitPath", "releasesRoot", "workRoot", "passwordFile", "rcloneConfig", "retention", "sources", "notBackedUp")
     missing = [key for key in required if key not in settings]
     if missing:
         raise BackupError("BACKUP_SETTINGS_INCOMPLETE", ",".join(missing))
@@ -187,44 +207,167 @@ def inspect_database(database, check):
         connection.close()
 
 
-def copy_tree(source, destination):
-    if not source.exists():
+def source_roots(settings):
+    found = {path for pattern in settings["sources"] for path in glob.glob(pattern)}
+    found.update(path for path in settings.get("extraPaths", []) if os.path.lexists(path))
+    left_out = left_out_matcher(settings)
+    found = {path for path in found if not left_out(path)}
+    return sorted(path for path in found if not any(path != other and path.startswith(other + "/") for other in found))
+
+
+def left_out_matcher(settings):
+    patterns = [entry["path"] for entry in settings["notBackedUp"]]
+    expression = re.compile("|".join("(?:" + re.escape(pattern).replace(r"\*", "[^/]*") + ")" for pattern in patterns) or r"(?!)")
+    return lambda path: expression.fullmatch(path) is not None
+
+
+def walk_sources(settings):
+    left_out = left_out_matcher(settings)
+    pending = source_roots(settings)
+    while pending:
+        path = pending.pop()
+        try:
+            details = os.lstat(path)
+        except FileNotFoundError:
+            continue
+        yield path, details
+        if not stat.S_ISDIR(details.st_mode):
+            continue
+        try:
+            names = os.listdir(path)
+        except FileNotFoundError:
+            continue
+        pending.extend(child for child in (os.path.join(path, name) for name in names) if not left_out(child))
+
+
+def mount_computer_disks(settings):
+    directory = settings.get("computersDirectory")
+    if not directory:
+        return []
+    images = [(image, image.with_name(folder)) for name, folder in DISK_IMAGES for image in sorted(Path(directory).glob("computers/*/" + name))]
+    if not images:
+        return []
+    try:
+        os.unshare(os.CLONE_NEWNS)
+    except OSError as error:
+        raise BackupError("BACKUP_COMPUTER_DISKS_UNREADABLE", "no separate mount view: " + str(error)) from error
+    run(["/usr/bin/mount", "--make-rprivate", "/"])
+    mounted = []
+    for image, folder in images:
+        if os.path.ismount(folder):
+            continue
+        if not image.exists():
+            continue
+        folder.mkdir(mode=0o700, exist_ok=True)
+        result = run(["/usr/bin/mount", "-o", "loop,nosuid,nodev", str(image), str(folder)], check=False)
+        if result.returncode != 0 and image.exists():
+            raise BackupError("BACKUP_COMPUTER_DISKS_UNREADABLE", image.parent.name + " " + (result.stderr or "").strip()[-500:])
+        mounted.append(str(folder))
+    return mounted
+
+
+def file_stamp(path):
+    try:
+        details = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    return (details.st_ino, details.st_size, details.st_mtime_ns, details.st_ctime_ns) if stat.S_ISREG(details.st_mode) else None
+
+
+def holds_sqlite(path, details):
+    if not stat.S_ISREG(details.st_mode) or details.st_size < SQLITE_SMALLEST_PAGE or details.st_size % SQLITE_SMALLEST_PAGE:
         return False
-    if source.is_dir():
-        shutil.copytree(source, destination, symlinks=True)
-    else:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+            return handle.read(len(SQLITE_HEADER)) == SQLITE_HEADER
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ELOOP):
+            return False
+        raise
+
+
+def copy_regular_file(source, destination):
+    details = os.lstat(source)
+    with open(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as reader, open(destination, "wb") as writer:
+        shutil.copyfileobj(reader, writer, 1024 * 1024)
+    os.chmod(destination, stat.S_IMODE(details.st_mode) & 0o777)
+    if os.getuid() == 0:
+        os.chown(destination, details.st_uid, details.st_gid)
+
+
+def copy_settled_database(source, destination, sleep=time.sleep):
+    family = [source, *(source + companion for companion in SQLITE_COMPANIONS)]
+    deadline = time.monotonic() + SETTLE_WITHIN_SECONDS
+    while time.monotonic() < deadline:
+        before = [file_stamp(path) for path in family]
+        if before[0] is None:
+            return None
+        newest = max(max(stamp[2], stamp[3]) for stamp in before if stamp)
+        if time.time() - newest / 1e9 < SETTLED_FOR_SECONDS:
+            sleep(SETTLED_FOR_SECONDS)
+            continue
+        try:
+            for path, stamp in zip(family, before):
+                copy = destination + path[len(source):]
+                if stamp is None:
+                    Path(copy).unlink(missing_ok=True)
+                else:
+                    copy_regular_file(path, copy)
+        except FileNotFoundError:
+            continue
+        if [file_stamp(path) for path in family] == before:
+            return True
+    for path in family:
+        Path(destination + path[len(source):]).unlink(missing_ok=True)
+    return False
+
+
+def copy_open_database(source, details, destination):
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    os.close(descriptor)
+    account = {}
+    if os.getuid() == 0:
+        os.chown(destination, details.st_uid, details.st_gid)
+        account = {"user": details.st_uid, "group": details.st_gid, "extra_groups": []}
+    result = subprocess.run(["/usr/bin/python3", "-I", "-c", ONLINE_COPY, source, destination], capture_output=True, text=True, cwd="/", env={"PATH": "/usr/bin:/bin"}, **account)
+    if result.returncode != 0:
+        Path(destination).unlink()
+        return False if os.path.lexists(source) else None
+    os.chmod(destination, stat.S_IMODE(details.st_mode) & 0o777)
     return True
 
 
-def link_or_copy(source, destination):
-    try:
-        os.link(source, destination)
-    except OSError:
-        shutil.copy2(source, destination)
+def stage_live_databases(settings, root):
+    computers = settings.get("computersDirectory")
+    target = str(root / LIVE_DATABASES)
+    copied, as_they_are = [], []
+    os.umask(0o066)
+    for path, details in walk_sources(settings):
+        if not holds_sqlite(path, details):
+            continue
+        destination = target + path
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        inside_computer = computers and path.startswith(computers.rstrip("/") + "/")
+        done = copy_settled_database(path, destination) if inside_computer else copy_open_database(path, details, destination)
+        if done is not None:
+            (copied if done else as_they_are).append(path)
+    return copied, as_they_are
 
 
-def refresh_files(settings, root):
-    state = Path(settings["stateRoot"])
-    ciphertext = root / "state" / "data" / "payload-ciphertext"
-    for leftover in (ciphertext, root / "state" / DELETION_LIST, root / "state" / "authority.json", root / "state" / "configuration.json", root / "state" / "secrets", root / "config", root / "extra"):
-        if leftover.is_dir():
-            shutil.rmtree(leftover)
-        elif leftover.exists():
-            leftover.unlink()
-    if (state / "data" / "payload-ciphertext").is_dir():
-        shutil.copytree(state / "data" / "payload-ciphertext", ciphertext, symlinks=True, copy_function=link_or_copy)
-    copy_tree(state / DELETION_LIST, root / "state" / DELETION_LIST)
-    copy_tree(state / "authority.json", root / "state" / "authority.json")
-    copy_tree(state / "configuration.json", root / "state" / "configuration.json")
-    copy_tree(Path(secret_directory(settings)), root / "state" / "secrets")
-    copy_tree(Path(settings["config"]), root / "config" / "config.json")
-    extras = []
-    for index, extra in enumerate(settings.get("extraPaths", [])):
-        if copy_tree(Path(extra), root / "extra" / str(index) / Path(extra).name):
-            extras.append(extra)
-    return extras
+def clear_staging(root):
+    keep = root / REPLICA_DATABASE
+    for child in (*root.iterdir(), *(root / "state").iterdir(), *keep.parent.iterdir()):
+        if child == keep or child in keep.parents or child.name.startswith(keep.name + "-"):
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def restic_excludes(settings, bundle):
+    holds_bundle = [str(parent) for parent in (bundle, *bundle.parents)]
+    return [part for entry in settings["notBackedUp"] if not any(left_out_matcher({"notBackedUp": [entry]})(folder) for folder in holds_bundle) for part in ("--exclude", entry["path"])]
 
 
 def stage_bundle(settings, reason, clock):
@@ -232,9 +375,11 @@ def stage_bundle(settings, reason, clock):
     replica = refresh_replica(settings)
     inspected = inspect_database(replica, "quick_check")
     root = replica_root(settings)
-    extras = refresh_files(settings, root)
+    clear_staging(root)
+    mount_computer_disks(settings)
+    copied, as_they_are = stage_live_databases(settings, root)
     info = {
-        "schema": "himawari.offsite-backup.v2",
+        "schema": "himawari.offsite-backup.v3",
         "backupId": backup_id,
         "reason": reason,
         "createdAt": clock().isoformat(),
@@ -242,7 +387,9 @@ def stage_bundle(settings, reason, clock):
         "stateRoot": settings["stateRoot"],
         "config": settings["config"],
         "serviceAccount": settings["serviceAccount"],
-        "extraPaths": extras,
+        "sources": source_roots(settings),
+        "liveDatabases": copied,
+        "databasesCopiedAsFiles": as_they_are,
         "databaseBytes": inspected["sizeBytes"],
         "rowCounts": inspected["rowCounts"],
     }
@@ -250,8 +397,52 @@ def stage_bundle(settings, reason, clock):
     return root, info
 
 
+def newest_snapshot(settings):
+    snapshots = json.loads(restic(settings, ["snapshots", "--json"]).stdout or "[]")
+    dated = [(item["time"], item["id"]) for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or [])]
+    return max(dated)[1] if dated else None
+
+
+def json_lines(text):
+    for line in (text or "").splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            yield item
+
+
+def refuse_unread_files(result):
+    if result.returncode == 0:
+        return
+    if result.returncode != FILES_CHANGED_UNDER_RESTIC:
+        raise BackupError("BACKUP_COMMAND_FAILED", "restic backup exit=" + str(result.returncode) + " " + (result.stderr or "").strip()[-2000:])
+    failed = [item.get("item") for item in json_lines(result.stdout + "\n" + result.stderr) if item.get("message_type") == "error"]
+    unread = [path for path in failed if not path or os.path.lexists(path)]
+    if unread or not failed:
+        raise BackupError("BACKUP_FILES_UNREADABLE", str(len(unread)) + " of " + str(len(failed)) + " still there " + ",".join(str(path) for path in unread[:5]))
+
+
+def comparable(path):
+    return os.fsencode(path).decode("utf-8", "replace").replace("\ufffd", "")
+
+
+def not_covered(settings, snapshot, began):
+    listed = restic(settings, ["ls", "--json", snapshot]).stdout
+    covered = {comparable(item["path"]) for item in json_lines(listed) if "path" in item}
+    missing = [path for path, details in walk_sources(settings) if not stat.S_ISSOCK(details.st_mode) and comparable(path) not in covered and max(details.st_ctime, details.st_mtime) < began]
+    return [path for path in missing if os.path.lexists(path)]
+
+
+def stale_entries(settings):
+    return [entry["path"] for entry in settings["notBackedUp"] if not glob.glob(entry["path"], include_hidden=True)]
+
+
 def upload(settings, bundle, reason, backup_id):
-    result = restic(settings, ["backup", "--json", "--host", settings.get("host", "himawari-production"), "--tag", reason, "--tag", backup_id, str(bundle)])
+    parent = newest_snapshot(settings)
+    result = restic(settings, ["backup", "--json", "--host", settings.get("host", "himawari-production"), "--tag", reason, "--tag", backup_id, *(["--parent", parent] if parent else []), *restic_excludes(settings, bundle), str(bundle), *source_roots(settings)], check=False)
+    refuse_unread_files(result)
     summary = None
     for line in result.stdout.splitlines():
         try:
@@ -426,13 +617,28 @@ def largest_tables(row_counts, limit=8):
     return {"totalRows": sum(row_counts.values()), "tables": len(row_counts), "largest": dict(ranked[:limit])}
 
 
-def backup(settings, reason, clock, output):
+def tell_not_covered(settings, missed, clock, errors):
+    told = Path(settings["workRoot"]) / "not-covered.json"
+    if not missed:
+        told.unlink(missing_ok=True)
+        return 0
+    print("BACKUP_NOT_COVERED " + json.dumps({"count": len(missed), "paths": missed[:20]}), file=errors)
+    if told.is_file() and set(missed) <= set(json.loads(told.read_text(encoding="utf-8"))):
+        return len(missed)
+    if alert(settings, {"state": "uncovered", "count": len(missed), "at": iso_now(clock)}, errors):
+        told.write_text(json.dumps(missed), encoding="utf-8")
+    return len(missed)
+
+
+def backup(settings, reason, clock, output, errors):
     ensure_repository(settings)
     started = time.monotonic()
+    began = time.time()
     bundle, info = stage_bundle(settings, reason, clock)
     snapshot, added = upload(settings, bundle, reason, info["backupId"])
     save_deletion_list(settings)
-    summary = {"result": "passed", "reason": reason, "backupId": info["backupId"], "snapshot": snapshot, "release": info["release"], "databaseBytes": info["databaseBytes"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1), "rows": largest_tables(info["rowCounts"])}
+    missed = tell_not_covered(settings, not_covered(settings, snapshot, began), clock, errors)
+    summary = {"result": "passed", "reason": reason, "backupId": info["backupId"], "snapshot": snapshot, "release": info["release"], "databaseBytes": info["databaseBytes"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1), "sources": info["sources"], "liveDatabases": len(info["liveDatabases"]), "databasesCopiedAsFiles": len(info["databasesCopiedAsFiles"]), "notCovered": missed, "listedButNotHere": stale_entries(settings), "rows": largest_tables(info["rowCounts"])}
     print("BACKUP_PASSED " + json.dumps(summary, sort_keys=True), file=output)
     return summary
 
@@ -443,8 +649,8 @@ def maintain(settings, clock, output):
     return 0
 
 
-def drill(settings, clock, output):
-    summary = backup(settings, "drill", clock, output)
+def drill(settings, clock, output, errors):
+    summary = backup(settings, "drill", clock, output, errors)
     work = Path(settings["workRoot"])
     target = work / ("drill-" + now_compact(clock))
     target.mkdir(mode=0o700, parents=True)
@@ -465,11 +671,12 @@ def drill(settings, clock, output):
             raise BackupError("DRILL_ROW_COUNTS_DIFFER", info["backupId"])
         if sum(restored["rowCounts"].values()) == 0:
             raise BackupError("DRILL_EMPTY_DATABASE")
-        lists = [bundle / "state" / DELETION_LIST] if (Path(settings["stateRoot"]) / DELETION_LIST).is_file() else []
-        for required in (bundle / "state" / "secrets", bundle / "config" / "config.json", *lists):
+        lists = [Path(str(target) + settings["stateRoot"]) / DELETION_LIST] if (Path(settings["stateRoot"]) / DELETION_LIST).is_file() else []
+        config = Path(str(target) + settings["config"])
+        for required in (Path(str(target) + secret_directory(settings)), config, *lists, *(bundle / (LIVE_DATABASES + path) for path in info["liveDatabases"])):
             if not required.exists():
-                raise BackupError("DRILL_FILE_MISSING", str(required.relative_to(bundle)))
-        json.loads((bundle / "config" / "config.json").read_text(encoding="utf-8"))
+                raise BackupError("DRILL_FILE_MISSING", str(required.relative_to(target)))
+        json.loads(config.read_text(encoding="utf-8"))
         restic(settings, ["check", "--read-data-subset", settings.get("checkSubset", "10%")])
         result_summary = {"result": "passed", "backupId": info["backupId"], "snapshot": summary["snapshot"], "release": info["release"], "rows": largest_tables(restored["rowCounts"])}
         print("DRILL_PASSED " + json.dumps(result_summary, sort_keys=True), file=output)
@@ -645,9 +852,9 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
         ping(settings, "/start", opener=opener)
         try:
             if arguments.command == "run":
-                summary = backup(settings, arguments.reason, clock, output)
+                summary = backup(settings, arguments.reason, clock, output, errors)
             else:
-                summary = drill(settings, clock, output)
+                summary = drill(settings, clock, output, errors)
         except (BackupError, OSError, ValueError, KeyError) as error:
             message = ("DRILL_FAILED " if arguments.command == "drill" else "BACKUP_FAILED ") + str(error)
             print(message, file=errors)

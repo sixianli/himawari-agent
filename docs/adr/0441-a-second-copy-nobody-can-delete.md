@@ -6,7 +6,7 @@ approved_version: "7a04b4d20e0f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrHPBXMjg29Dssy2UFXxLtdY"
 approved_at: "2026-12-31T17:50:20Z"
 approved_choice: "三样都做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0375-take-everything-with-you-and-delete-chats-or-the-whole-account.md"
@@ -184,13 +184,13 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 已有每小时备份，默认全备后要重新核对 | 2027-01-15 |
+| 1 | 已做 | `test/tooling/install-backup.test.mjs`「refresh puts the deployed backup tool in place, runs it every hour and takes the retention policy from the pins without touching anything else」；`test/tooling/himawari-backup-replica.test.mjs`「deletes older backups and copies on the machine under the shipped limits, and the app says the same number of days」 | |
 | 2 | 没做 | 等写代码的线程 | 2027-01-15 |
 | 3 | 没做 | 等写代码的线程 | 2027-01-15 |
 | 4 | 没做 | 等写代码的线程 | 2027-01-15 |
 | 5 | 没做 | 等写代码的线程 | 2027-01-15 |
-| 6 | 没做 | 等写代码的线程 | 2027-01-15 |
-| 7 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 6 | 已做 | `test/tooling/himawari-backup-everything.test.mjs`「takes a folder nobody registered, a whole new Himawari folder, and a computer's files as they are」；`test/tooling/himawari-backup-everything.test.mjs`「REVERSE: leaves out what is listed, and says which listed places are not here」；`test/tooling/himawari-backup-everything.test.mjs`「says so when a file is neither in the backup nor listed, and tells it once」；`npm run check:backup-sources` | |
+| 7 | 已做 | `test/tooling/himawari-backup-everything.test.mjs`「copies small databases whole while they are being written, on the server and inside a computer」；`test/tooling/himawari-backup-everything.test.mjs`「does not follow a link out of a computer」。没挂上的电脑硬盘由上线演练的 erase-account 一步在真机器上核对（`REHEARSAL_EVERYTHING_BACKED_UP`） | |
 | 8 | 没做 | 等写代码的线程 | 2027-01-15 |
 | 9 | 没做 | 等写代码的线程，含一页取回手册 | 2027-01-15 |
 | 10 | 没做 | 等写代码的线程，含删账号页的文字 | 2027-01-15 |
