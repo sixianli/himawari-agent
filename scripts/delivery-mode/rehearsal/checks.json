@@ -418,6 +418,12 @@
       "line": "^REHEARSAL_NO_BACKUP_DURING_DEPLOY "
     },
     {
+      "id": "follow-after-deploy",
+      "log": "deploy-new.log",
+      "what": "上线后跟写到 Cloudflare 的那份自己追上，恢复出来是现在的库",
+      "line": "^REHEARSAL_FOLLOW_RESTORED when=deploy "
+    },
+    {
       "id": "rollback-storm-alive",
       "log": "rollback.log",
       "what": "退回期间定时备份真的在不停触发",
@@ -452,6 +458,12 @@
       "log": "rollback.log",
       "what": "退回后旧版能答话",
       "line": "^REHEARSAL_ROLLBACK_RESULT \\{\"exit\":0,.*\"ready\":\"yes\"\\}$"
+    },
+    {
+      "id": "follow-after-rollback",
+      "log": "rollback.log",
+      "what": "退回换了数据库以后，跟写份重新存一份整的，恢复出来是退回后的库",
+      "line": "^REHEARSAL_FOLLOW_RESTORED when=rollback "
     }
   ]
 }

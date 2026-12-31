@@ -165,6 +165,19 @@ export async function startFakeR2({ accessKeys = null } = {}) {
         `<?xml version="1.0"?><CompleteMultipartUploadResult><Bucket>${name}</Bucket><Key>${xml(key)}</Key><ETag>${xml(etag)}</ETag></CompleteMultipartUploadResult>`,
       );
     }
+    const source = request.headers["x-amz-copy-source"];
+    if (request.method === "PUT" && source) {
+      const [, from] = /^\/?[^/]+\/(.*)$/u.exec(decodeURIComponent(source));
+      const original = store.objects.get(from);
+      if (!original) return refuse(404, "NoSuchKey");
+      const replaced = request.headers["x-amz-metadata-directive"] === "REPLACE";
+      const etag = save(original.content, replaced ? metadata : original.metadata);
+      return answer(
+        200,
+        { "content-type": "application/xml" },
+        `<?xml version="1.0"?><CopyObjectResult><ETag>${xml(etag)}</ETag><LastModified>${new Date(now()).toISOString()}</LastModified></CopyObjectResult>`,
+      );
+    }
     if (request.method === "PUT") return answer(200, { etag: save(body, metadata) });
     if (request.method === "DELETE") {
       store.objects.delete(key);

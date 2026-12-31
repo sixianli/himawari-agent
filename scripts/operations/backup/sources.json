@@ -178,6 +178,14 @@
       }
     },
     {
+      "path": "/var/lib/himawari-follow",
+      "reason": "跟写程序记自己传到哪里的地方，里面是等着上传的数据库改动；丢了它会重新传一份完整的。",
+      "madeBy": {
+        "file": "scripts/operations/backup/cloudflare-storage.json",
+        "text": "/var/lib/himawari-follow"
+      }
+    },
+    {
       "path": "/var/lib/himawari-restore",
       "reason": "取回备份时放下载内容的地方，就是备份本身。",
       "madeBy": {

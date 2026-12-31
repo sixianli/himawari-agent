@@ -74,6 +74,20 @@ Oracle 账号没了，或者有人进了服务器把备份也删了，还有这�
 
 桶名、天数、位置个数都在 `scripts/operations/backup/cloudflare-storage.json`。服务器上的钥匙在 `/etc/himawari-backup/rclone-cloudflare.conf`，没有这个文件时上锁份不跑。
 
+<a id="follow-copy"></a>
+### Cloudflare 上跟着写的那份
+
+服务器突然没了时，每小时一次的备份最多会丢一小时；这一份通常只丢几秒，最多约 15 秒（[ADR 0441](../adr/0441-a-second-copy-nobody-can-delete.md) 决定 2、3）。它只有数据库和聊天删除名单，附件和电脑文件看另外两份。
+
+- 常驻服务 `himawari-follow.service` 用 Litestream（边写边备 SQLite 数据库的程序）每 4 秒读一次写入日志，每 10 秒传一次；每天另存一份整的，留 3 天。
+- 传出去之前先在服务器上加密（rclone 的 `crypt`），密码就是 restic 那个。Litestream 0.5 起自己不会加密，所以不能让它直接连 Cloudflare。
+- 文件先传到 `/unfinished/`，传完整了才改名放到正式位置，断在一半的文件不会混进来。
+- 它不跟写入抢数据库：不许强行清空写入日志（`npm run check:database-log` 拦），存整份时也不挡住聊天写入。后一条靠我们给 Litestream 加的一处小修改，见[更新](#update)。
+- 上线和退回停 `himawari-backup.timer` 时，它跟着停；定时器打开时跟着开。退回换了数据库文件，它认得出来，会重新存一份整的再接着跟。
+- 每分钟查一次进度（`himawari-follow-check.timer`）：开着却落后超过 5 分钟，或者停了超过 1 小时，推送到 Andy 的 iPhone；同一次落后只推一条。连不上 Cloudflare 时聊天照常，恢复后自己补传。
+
+各个时间都在 `scripts/operations/backup/cloudflare-storage.json` 的 `follow`。没有 Cloudflare 钥匙时服务不启动。
+
 2027-01 以前的快照（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v2`）没有电脑，附件密文、密钥和配置在副本目录里，不在原来的路径下。它们最多 30 天后自然删掉。
 
 2026-12-12 之前的快照是更旧的格式（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）：里面是加密的同机恢复点，不是副本，按[旧格式恢复](#restore-v1)恢复。它们按上面的保留规则在约 4 周内自然删掉。
@@ -148,7 +162,10 @@ python3 -I /usr/local/sbin/himawari-backup drill
 - 没有 `pins.json` 指定版本的 `/usr/local/bin/sqlite3_rsync` 时，下载 SQLite 官方源码包、核对 SHA-256 摘要后在本机编译（第一次约 30 秒；没有 C 编译器时先 `apt-get install gcc libc6-dev`）。
 - 把 `himawari-backup.py` 装到 `/usr/local/sbin/himawari-backup`。
 - 把 `pins.json` 的保留规则、`sources.json` 的名单和电脑目录写进 `/etc/himawari-backup/settings.json`，其余设置、密码和密钥不动。
-- 按 `pins.json` 的定时重写四个定时器。
+- 按 `pins.json` 的定时重写四个定时器，以及跟写份的服务和检查。
+- 接上了 Cloudflare、但没有 `pins.json` 指定版本的 `/usr/local/bin/litestream` 时，从本仓库的 GitHub release 下载并核对摘要。
+
+Litestream 用的是官方源码加一处修改（`scripts/operations/backup/litestream/short-write-lock.patch`）：官方 0.5.20 起，存整份时从头到尾锁住数据库，650 MB 的库会让聊天写入停 2.5 秒；改成只在记下起点的一瞬间锁。0.5.19 不锁，但有悄悄丢数据的毛病，不能退回去。升级步骤：改 `pins.json` 的 `litestream.upstream`、`version`，运行 `bash scripts/operations/backup/litestream/build.sh <空目录>`（会跑它自带的测试和我们加的那条），把打印的摘要填回 `pins.json` 推上去，`Litestream package` 工作流重新编一遍，一字不差才发布。官方哪天改好了，就删掉补丁换回官方安装包。
 
 只单独编译 `sqlite3_rsync`：`bash scripts/operations/backup/install-backup.sh sqlite-rsync`。改 rclone 版本时重新运行上面的 `install` 命令（不会换密码）。
 
@@ -193,6 +210,8 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - 同一行的 `sources`（备了哪几个目录）、`liveDatabases`（小数据库副本个数）、`databasesCopiedAsFiles`、`notCovered`（漏了几个，应为 0）和 `listedButNotHere`（登记了不备、但服务器上没有的，可以考虑从名单删掉）。
 - `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份库通过完整检查，每张表的行数和备份时记下的一致。
 - `himawari-backup prove-locked` 往 Cloudflare 写一个小文件，再试着删掉和改写，都被拒、内容还在，才打印 `BACKUP_LOCK_PROVED`。
+- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行。
+- `himawari-follow restore --target <空目录>` 从 Cloudflare 取回跟写份，做完整检查后打印 `BACKUP_FOLLOW_RESTORED`；它不碰正在用的数据库。
 - `himawari-backup status` 的 `locked` 是上锁份：有几份、最老和最新的时间；运维入口里是 `OPS_BACKUP_LOCKED` 一行。
 - `himawari-backup status` 里能看到 hourly、pre-deploy、drill 等快照。
 - 不登录服务器也能查：在 GitHub 上手动运行 `Production ops` 工作流（`.github/workflows/production-ops.yml`，对应服务器上的 `scripts/operations/production-ops.sh`），选 `backup-status` 只读查看两个定时器、上一次备份和演练的结果，以及每种备份最近一次成功的时间（`OPS_BACKUP_LATEST` 一行，例如 `hourly=2026-12-12T03:20:40Z`），`OPS_BACKUP_LAST_RUN` 是最近一次备份的上面那几个数；选 `backup-run` 手动备份一次（上线进行中时拒绝），每 3 秒采样一次磁盘、压力和线上库落盘等待（`OPS_BACKUP_SAMPLE`，`phase=replica` 是更新副本、`phase=upload` 是上传），结尾 `OPS_BACKUP_RUN` 给出上传字节数和用时。运维入口每次都从 `main` 取最新的脚本，合并后马上能用，不用等上线。公开的运行日志里只有快照号、时间、版本目录名和错误码，没有桶名、表名、行数或报错原文。
@@ -207,7 +226,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 <a id="rollback"></a>
 ## Rollback
 
-- 安装出错：`systemctl disable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer`，删掉 `/etc/systemd/system/himawari-backup*` 和 `/usr/local/sbin/himawari-backup`。不删 `/etc/himawari-backup/restic-password`，否则已有快照打不开。
+- 安装出错：`systemctl disable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-follow-check.timer himawari-follow.service`，删掉 `/etc/systemd/system/himawari-backup*`、`/etc/systemd/system/himawari-follow*`、`/usr/local/sbin/himawari-follow` 和 `/usr/local/sbin/himawari-backup`。不删 `/etc/himawari-backup/restic-password`，否则已有快照打不开。
 - 恢复到生产出错：停服务，删掉换上的 `<stateRoot>/data`，把第 6 步挪开的 `data.before-restore-*` 改名回 `data`，再启动服务。旧格式恢复时 `himawari backup restore` 失败会自己把原 `data` 目录换回去（`sqlite-recovery-point.ts` 的 `restore`）。
 
 <a id="stop-conditions"></a>
@@ -224,6 +243,8 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 | --- | --- | --- |
 | `BACKUP_LOCKED_FAILED` | 运维入口 `backup-status` 的 `OPS_BACKUP_LOCKED`；<https://www.cloudflarestatus.com/> | 偶发的不用管，下一个小时会重试；`BACKUP_LOCKED_NO_ROOM` 是这一周的位置和两个备用都被占着，核对桶的到期规则还在不在 |
 | `BACKUP_LOCK_NOT_WORKING` | `Cloudflare backup` 工作流选 `check` | 锁没生效，当事故处理；不要改锁去迁就程序 |
+| 推送“Himawari 的跟写备份落后了” | `journalctl -u himawari-follow.service -n 50`；<https://www.cloudflarestatus.com/> | 多半是连不上，恢复后自己补；服务反复重启时看日志里的 `BACKUP_FOLLOW_` 错误码。`BACKUP_FOLLOW_PILED_UP` 是积压得比重存一份还大，它会自己重存 |
+| `LITESTREAM_DOWNLOAD_FAILED` / `LITESTREAM_DIGEST_MISMATCH` | `curl -sIL <pins.json 里 litestream 的 url>` | release 还没发布时先跑 `Litestream package` 工作流；摘要对不上时不要改摘要绕过 |
 | `BACKUP_REPOSITORY_UNREACHABLE` | `RCLONE_CONFIG=/etc/himawari-backup/rclone.conf rclone lsd himawari-oci:` | 多半是 Oracle 策略或动态组没包含这台机器；在控制台核对后重试 |
 | `BACKUP_REPLICA_DAMAGED` | `ls -l /var/lib/himawari-backup/replica/state/data/` | 副本没通过完整检查；把副本目录挪开（`mv` 成带时间的名字），下次备份会重新整份同步；线上库本身用 `himawari db status` 查 |
 | `BACKUP_REPLICA_NOT_SETTLED` | 同上，看有没有非空的 `product.sqlite-wal` | `sqlite3_rsync` 中途被打断留下了日志；同上挪开副本目录 |

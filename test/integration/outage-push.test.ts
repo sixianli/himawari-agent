@@ -475,6 +475,23 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
     aps: { alert: { body: "Cloudflare 上锁的那份：已经 23 小时没有成功的备份" } },
   });
 
+  const behind = await event(paths.root, {
+    schemaVersion: 1,
+    state: "stale",
+    copy: "follow",
+    lastSuccessAt: "2026-11-29T02:53:00.000Z",
+    at: "2026-11-29T03:00:00.000Z",
+  });
+  await runBackupPush(backupArguments(paths, behind), { origins: apns.origins });
+  expect(apns.ofType("alert")[8]?.json).toMatchObject({
+    aps: {
+      alert: {
+        title: "Himawari 的跟写备份落后了",
+        body: "Cloudflare 跟写的那份已经 7 分钟没跟上。聊天不受影响，连上后会自己补齐，其他备份照常",
+      },
+    },
+  });
+
   const never = await event(paths.root, {
     schemaVersion: 1,
     state: "stale",
@@ -482,13 +499,13 @@ it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot 
     at,
   });
   await runBackupPush(backupArguments(paths, never), { origins: apns.origins });
-  expect(apns.ofType("alert")[8]?.json).toMatchObject({
+  expect(apns.ofType("alert")[10]?.json).toMatchObject({
     aps: { alert: { body: "还没有一次成功的备份" } },
   });
 
   const uncovered = await event(paths.root, { schemaVersion: 1, state: "uncovered", count: 3, at });
   await runBackupPush(backupArguments(paths, uncovered), { origins: apns.origins });
-  expect(apns.ofType("alert")[10]?.json).toMatchObject({
+  expect(apns.ofType("alert")[12]?.json).toMatchObject({
     aps: {
       alert: {
         title: "Himawari 有文件没备份",
