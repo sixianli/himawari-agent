@@ -21,6 +21,15 @@ const questions = "test/fixtures/call-first-word-eval/dataset.json";
 const dataset = JSON.parse(readFileSync(path.join(repository, questions), "utf8"));
 const GATEWAY_KEY = "gateway-key-for-this-test";
 const PLAN_KEY = "plan-key-for-this-test";
+const LINES_PER_MODEL = 4;
+const CANDIDATES = [
+  { provider: "plan", model: "quick", thinkingLevels: ["off", "low"], cost: { input: 0.1 } },
+  { provider: "plan", model: "never-thinks", thinkingLevels: [], cost: { input: 0.1 } },
+  { provider: "plan", model: "dear", thinkingLevels: ["low"], cost: { input: 90 } },
+  { provider: "plan", model: "short", thinkingLevels: ["low"], cost: { input: 0.1 }, room: 1_000 },
+  { provider: "per-token", model: "quick", thinkingLevels: ["low"], cost: { input: 0.1 } },
+  { provider: null, model: "a-group", thinkingLevels: ["low"], cost: { input: 0.1 } },
+].map(({ room = 1_000_000, ...one }) => ({ ...one, contextWindow: room }));
 const directories = [];
 const servers = [];
 
@@ -53,7 +62,7 @@ async function modelService(answer) {
         body: JSON.parse(Buffer.concat(parts).toString("utf8")),
         url: request.url,
       });
-      answer(response);
+      answer(response, asked.at(-1).body);
     });
   });
   servers.push(server);
@@ -75,6 +84,9 @@ function machine(gateway, plan) {
   const secrets = path.join(directory, "data/state/secrets");
   mkdirSync(secrets, { recursive: true });
   writeFileSync(path.join(secrets, "gateway-key.v1"), `${GATEWAY_KEY}\n`);
+  const evals = path.join(directory, "data/state/evals");
+  mkdirSync(evals, { recursive: true });
+  writeFileSync(path.join(evals, "candidates.json"), JSON.stringify({ models: CANDIDATES }));
   const config = path.join(directory, "config.json");
   writeFileSync(
     config,
@@ -170,13 +182,14 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
       [gateway, GATEWAY_KEY, "plan/chosen", "x-magpie-session"],
       [plan, PLAN_KEY, "chosen", "x-opencode-session"],
     ]) {
-      expect(service.asked).toHaveLength(each);
-      for (const one of service.asked) {
+      const talk = service.asked.slice(0, each);
+      expect(talk).toHaveLength(each);
+      for (const one of talk) {
         expect(one.url).toBe("/v1/chat/completions");
         expect(one.key).toBe(`Bearer ${key}`);
         expect(one.body).toMatchObject({ model, stream: true });
       }
-      const talks = service.asked.map(({ headers }) => headers[session]);
+      const talks = talk.map(({ headers }) => headers[session]);
       expect(talks).not.toContain(undefined);
       expect(new Set(talks).size).toBe(dataset.historyCharacters.length);
       expect(service.asked[1].body.messages.slice(-2)).toEqual([
@@ -184,6 +197,30 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
         { role: "user", content: dataset.lines[1].says },
       ]);
     }
+    expect(plan.asked).toHaveLength(each);
+    const compared = gateway.asked.slice(each).map(({ body }) => body);
+    expect(compared.map(({ model, reasoning_effort }) => [model, reasoning_effort])).toEqual([
+      ...Array(LINES_PER_MODEL).fill(["plan/quick", "low"]),
+      ...Array(LINES_PER_MODEL).fill(["plan/never-thinks", undefined]),
+    ]);
+    expect(lines(stdout, "first_word_models")).toEqual([
+      { listed: CANDIDATES.length, asked: ["quick", "never-thinks"] },
+    ]);
+    expect(lines(stdout, "first_word_model")).toEqual(
+      [
+        ["quick", "low"],
+        ["never-thinks", null],
+      ].map(([model, effort]) => ({
+        model,
+        effort,
+        firstTextMs: expect.any(Number),
+        each: Array(LINES_PER_MODEL - 1).fill(expect.any(Number)),
+        coldMs: expect.any(Number),
+        input: 900,
+        cached: Array(LINES_PER_MODEL - 1).fill(800),
+        output: Array(LINES_PER_MODEL - 1).fill(12),
+      })),
+    );
     expect(lines(stdout, "first_word")).toHaveLength(each * 2);
     for (const one of lines(stdout, "first_word"))
       expect(one).toMatchObject({
@@ -221,5 +258,25 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
       })),
     );
     expect(stderr).toContain("OPS_REFUSED FIRST_WORD_UNANSWERED");
+  });
+
+  it("反向：名单里有的型号答不了，写出理由接着比下一个；额度用完就不再问别的", async () => {
+    const plan = await modelService(answers);
+    for (const [status, compared] of [
+      [400, ["quick", "never-thinks"]],
+      [429, ["quick"]],
+    ]) {
+      const gateway = await modelService((response, { model }) =>
+        model === "plan/quick" ? response.writeHead(status).end("not this one") : answers(response),
+      );
+      const result = await run(machine(gateway.address, plan.address));
+      expect(result.status, result.stdout).toBe(0);
+      const told = lines(result.stdout, "first_word_model");
+      expect(told.map(({ model }) => model)).toEqual(compared);
+      expect(told[0]).toMatchObject({
+        firstTextMs: null,
+        refused: { status, error: "not this one" },
+      });
+    }
   });
 });

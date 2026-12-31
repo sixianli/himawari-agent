@@ -126,6 +126,7 @@ struct VaultListPage: View {
             case .ready:
                 items(.login, label: M.vaultKindLogin)
                 items(.apiKey, label: M.vaultKindKey)
+                items(.file, label: M.vaultKindFile)
             }
             PaymentsSection(store: payments)
             BrowserSitesSection(model: sites)
@@ -163,13 +164,18 @@ struct VaultListPage: View {
                         SettingsRow(
                             icon: nil,
                             title: item.name,
-                            detail: M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id)),
+                            detail: detail(item),
                             chevron: true)
                     }
                     .rowButton()
                 }
             }
         }
+    }
+
+    private func detail(_ item: VaultStoredItem) -> String {
+        if item.kind == .file { return lastUse(item.id).map(M.vaultFileUsed) ?? M.vaultUsageEmpty }
+        return M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id))
     }
 
     private func lastUse(_ itemId: String) -> String? {
@@ -360,7 +366,9 @@ struct VaultItemPage: View {
                     ForEach(stored(item), id: \.self) { field in
                         DetailFact(name(field, of: item), M.vaultStoredHidden)
                     }
-                    SettingsRow(icon: nil, title: M.vaultSiteRow, detail: item.origins.joined(separator: "\n"))
+                    if !item.origins.isEmpty {
+                        SettingsRow(icon: nil, title: M.vaultSiteRow, detail: item.origins.joined(separator: "\n"))
+                    }
                 }
                 SettingsGroup(label: M.vaultUsageTitle) {
                     let entries = model.usage[item.id] ?? []
@@ -368,7 +376,7 @@ struct VaultItemPage: View {
                         SettingsRow(icon: nil, title: M.vaultUsageEmpty)
                     } else {
                         ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-                            SettingsRow(icon: nil, title: entry.purpose ?? VaultAssembly.host(entry.origin), detail: usageLine(entry))
+                            SettingsRow(icon: nil, title: entry.purpose ?? VaultAssembly.host(entry.origin), detail: usageLine(entry, of: item.kind))
                         }
                     }
                 }
@@ -403,9 +411,9 @@ struct VaultItemPage: View {
         }
     }
 
-    private func usageLine(_ entry: VaultUsageEntry) -> String {
+    private func usageLine(_ entry: VaultUsageEntry, of kind: VaultItemKind) -> String {
         let when = Timestamp.parse(entry.at).map { M.dayAndTime($0, now: Date(), calendar: .current) } ?? ""
-        return "\(when) · \(M.vaultUsageOutcome(entry.outcome))"
+        return "\(when) · \(kind == .file ? M.vaultFileOutcome(entry.outcome) : M.vaultUsageOutcome(entry.outcome))"
     }
 
     private func delete() {

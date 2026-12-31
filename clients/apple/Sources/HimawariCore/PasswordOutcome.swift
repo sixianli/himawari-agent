@@ -5,11 +5,13 @@ public enum PasswordOutcome: String, Codable, Sendable, Equatable {
     case filledAndSaved = "filled_and_saved"
     case saved
     case opened
+    case openedAndSaved = "opened_and_saved"
+    case openedWithSaved = "opened_with_saved"
 
     public var isInVault: Bool {
         switch self {
-        case .filledAndSaved, .saved: true
-        case .filled, .opened: false
+        case .filledAndSaved, .saved, .openedAndSaved: true
+        case .filled, .opened, .openedWithSaved: false
         }
     }
 }
@@ -37,8 +39,31 @@ extension DeviceAPI {
             let approvalRequestId: String
             let password: String
         }
+        return try await opening(path: "passwords/open", Body(approvalRequestId: approvalRequestId, password: typed))
+    }
+
+    public func askSavedPasswords(for approvalRequestId: String) async throws -> String? {
+        struct Body: Encodable { let approvalRequestId: String }
+        struct Reply: Decodable { let requestId: String }
         do {
-            _ = try await http.send(DeviceRequest(method: "POST", path: "passwords/open", body: try JSONEncoder().encode(Body(approvalRequestId: approvalRequestId, password: typed)), idleTimeout: Self.openingTimeout))
+            let data = try await http.send(DeviceRequest(method: "POST", path: "passwords/saved", body: try JSONEncoder().encode(Body(approvalRequestId: approvalRequestId))))
+            return try decode(Reply.self, data).requestId
+        } catch let DeviceAPIError.server(status, _, _) where status == 409 {
+            return nil
+        }
+    }
+
+    public func openWithSavedPasswords(approvalRequestId: String, requestId: String) async throws -> PasswordOpening {
+        struct Body: Encodable {
+            let approvalRequestId: String
+            let requestId: String
+        }
+        return try await opening(path: "passwords/saved/open", Body(approvalRequestId: approvalRequestId, requestId: requestId))
+    }
+
+    private func opening(path: String, _ body: some Encodable) async throws -> PasswordOpening {
+        do {
+            _ = try await http.send(DeviceRequest(method: "POST", path: path, body: try JSONEncoder().encode(body), idleTimeout: Self.openingTimeout))
             return .opened
         } catch let DeviceAPIError.server(status, code, _) where status == 409 {
             return .refused(code: code ?? "failed")

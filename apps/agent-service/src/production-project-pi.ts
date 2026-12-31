@@ -153,7 +153,7 @@ case "$command" in
     mkdir -p "$agent"
     cat > "$agent/models.json"
     [ -e "$agent/settings.json" ] || printf '%s' '${PI_SETTINGS}' > "$agent/settings.json"
-    if [ -x "${BROWSER_SERVER}" ] && [ ! -e "$agent/mcp.json" ]; then printf '%s' "$browser" > "$agent/mcp.json"; fi
+    if [ -x "${BROWSER_COMMAND}" ] && [ ! -e "$agent/mcp.json" ]; then printf '%s' "$browser" > "$agent/mcp.json"; fi
     printf '%s' "$instructions" > "$state/instructions.md"
     rm -f "$live/pi.in"
     mkfifo "$live/pi.in"

@@ -134,6 +134,95 @@ describe("[vault-approval] one approval releases exactly the requested items onc
     return { outcome, request };
   }
 
+  it("keeps file passwords apart from website ones, both ways", async () => {
+    const context = await setup();
+    const { phone, service } = context;
+    const file = phone.add({
+      name: "工资单.pdf",
+      kind: "file",
+      origins: [],
+      values: { password: bankPw },
+    });
+    await service.applyDeviceChange(scope, file.change);
+    const login = await withItem(context);
+    expect((await service.listForModel(scope)).map(({ id }) => id)).toEqual([login]);
+    await expect(
+      service.requestRelease({
+        ...scope,
+        runId: null,
+        itemIds: [file.id],
+        origin: BANK,
+        pageVersion: null,
+        purpose: "登录",
+        background: false,
+      }),
+    ).rejects.toMatchObject({ code: "VAULT_ORIGIN_NOT_ALLOWED" });
+    const release = await service.requestFileRelease({
+      ...scope,
+      approvalId: "approval:1",
+      fileName: "工资单.pdf",
+    });
+    const [request] = (await service.snapshot(scope)).pending;
+    expect(request).toMatchObject({ id: release?.requestId, itemIds: [file.id] });
+    for (const wrong of [
+      { origins: [BANK] },
+      { backgroundAllowed: true },
+      { kind: "login" as const },
+    ]) {
+      const other = new VaultTestPhone().add({
+        name: "x",
+        kind: "file",
+        origins: [],
+        values: { password: bankPw },
+        ...wrong,
+      });
+      await expect(async () =>
+        service.applyDeviceChange(scope, other.change),
+      ).rejects.toMatchObject({
+        code: "VAULT_INPUT_INVALID",
+      });
+    }
+  });
+
+  it("asks for at most eight file passwords, the ones that opened something last first", async () => {
+    const context = await setup();
+    const { phone, service, advance } = context;
+    const ids: string[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const { id, change } = phone.add({
+        name: `${index}.pdf`,
+        kind: "file",
+        origins: [],
+        values: { password: `${bankPw}${index}` },
+      });
+      await service.applyDeviceChange(scope, change);
+      ids.push(id);
+      advance(1_000);
+    }
+    const ask = async (approvalId: string) => {
+      const release = await service.requestFileRelease({ ...scope, approvalId, fileName: "a.pdf" });
+      const request = (await service.snapshot(scope)).pending.find(
+        ({ id }) => id === release?.requestId,
+      );
+      if (!release || !request) throw new Error("NOT_ASKED");
+      return { release, request };
+    };
+    const first = await ask("approval:1");
+    expect(first.request.itemIds).toEqual(ids.slice(2).reverse());
+    await service.approve(
+      scope,
+      { deviceId: DEVICE, confirmed: true },
+      await phone.approval({ request: first.request, deviceId: DEVICE }),
+    );
+    const outcome = await first.release.outcome;
+    if (outcome.kind !== "approved") throw new Error(outcome.kind);
+    await service.recordFileOpening(scope, outcome.secrets, ids[3] as string);
+    outcome.secrets.wipe();
+    advance(1_000);
+    expect((await ask("approval:2")).request.itemIds.slice(0, 2)).toEqual([ids[3], ids[9]]);
+    expect(context.notified).toEqual([]);
+  });
+
   it("releases the values once after a confirmed approval and never twice", async () => {
     const context = await setup();
     const itemId = await withItem(context);

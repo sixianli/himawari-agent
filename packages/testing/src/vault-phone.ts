@@ -5,7 +5,7 @@ const FORMAT = "himawari-vault-v1";
 
 export interface VaultPhoneItemSpec {
   readonly name: string;
-  readonly kind: "login" | "api_key";
+  readonly kind: "login" | "api_key" | "file";
   readonly origins: readonly string[];
   readonly values: Readonly<Record<string, string>>;
   readonly backgroundAllowed?: boolean;
@@ -14,7 +14,7 @@ export interface VaultPhoneItemSpec {
 export interface VaultPhoneUploadedItem {
   readonly id: string;
   readonly name: string;
-  readonly kind: "login" | "api_key";
+  readonly kind: "login" | "api_key" | "file";
   readonly origins: readonly string[];
   readonly fields: readonly string[];
   readonly version: number;
@@ -267,8 +267,11 @@ export class VaultTestPhone {
     for (const [index, itemId] of request.itemIds.entries()) {
       const entry = this.#items.get(itemId);
       if (!entry) throw new Error("VAULT_TEST_PHONE_UNKNOWN_ITEM");
-      if (!entry.upload.origins.includes(request.origin))
-        throw new Error("VAULT_TEST_PHONE_ORIGIN");
+      const allowed =
+        entry.upload.kind === "file"
+          ? request.origin.startsWith("himawari-file:")
+          : entry.upload.origins.includes(request.origin);
+      if (!allowed) throw new Error("VAULT_TEST_PHONE_ORIGIN");
       const version = request.itemVersions[index] as number;
       const at = Math.floor((input.now ?? Date.now()) / 30_000) * 30;
       const seed = entry.values["totp"];

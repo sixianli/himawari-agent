@@ -199,8 +199,10 @@ async function world(
     },
   });
   const listed = [...MODELS];
+  const billedPerToken = new Set<string>();
   availability = new ModelAvailability({
     connection: "magpie",
+    coveredByPlan: (provider) => !billedPerToken.has(provider),
     scope: { ownerId: "o", agentId: "a" },
     store: repository.modelAvailability(),
     catalog: () =>
@@ -220,6 +222,7 @@ async function world(
   return {
     server,
     listed,
+    billedPerToken,
     repository,
     availability,
     close: async () => {
@@ -494,6 +497,30 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
       await w.availability.checkUnseen();
       await w.availability.idle();
       expect(w.server.seen.map(({ model }) => model)).toEqual(["opencode-go/deepseek-v4.1-flash"]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: never asks a provider that bills per token on its own, yet greys a model out when the owner's own question is refused", async () => {
+    const w = await world((model) => model.startsWith("per-token/"));
+    try {
+      w.billedPerToken.add("per-token");
+      w.listed.splice(0, w.listed.length, "per-token/one", "per-token/two", "opencode-go/glm-5.3");
+      await w.availability.checkUnseen();
+      await w.availability.idle();
+      expect(w.server.seen.map(({ model }) => model)).toEqual(["opencode-go/glm-5.3"]);
+      await w.availability.observe({
+        modelRef: "magpie:per-token/one",
+        status: 403,
+        provider: "per-token",
+        refusal: { reason: "quota_exceeded", words: "the free quota is used up" },
+      });
+      await w.availability.idle();
+      expect(w.server.seen).toHaveLength(1);
+      expect(w.availability.list().map(({ modelRef }) => modelRef)).toEqual([
+        "magpie:per-token/one",
+      ]);
     } finally {
       await w.close();
     }

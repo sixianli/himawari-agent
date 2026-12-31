@@ -32,6 +32,19 @@ public struct VaultStoredItem: Codable, Sendable, Equatable, Identifiable {
     public let ciphertexts: [String: String]
     public let updatedAt: String
 
+    public init(_ item: VaultSealedItem, updatedAt: String) {
+        id = item.id
+        name = item.name
+        kind = item.kind
+        origins = item.origins
+        fields = item.fields
+        version = item.version
+        backgroundAllowed = item.backgroundAllowed
+        wrappedKey = item.wrappedKey
+        ciphertexts = item.ciphertexts
+        self.updatedAt = updatedAt
+    }
+
     public var sealed: VaultSealedItem {
         VaultSealedItem(id: id, name: name, kind: kind, origins: origins, fields: fields, version: version, backgroundAllowed: backgroundAllowed, wrappedKey: wrappedKey, ciphertexts: ciphertexts)
     }
@@ -41,6 +54,12 @@ public struct VaultSnapshot: Codable, Sendable, Equatable {
     public let manifest: VaultManifestSignature?
     public let items: [VaultStoredItem]
     public let pending: [VaultPendingRequest]
+
+    public init(manifest: VaultManifestSignature?, items: [VaultStoredItem], pending: [VaultPendingRequest]) {
+        self.manifest = manifest
+        self.items = items
+        self.pending = pending
+    }
 }
 
 public enum VaultUsageOutcome: String, Codable, Sendable {
@@ -58,6 +77,15 @@ public struct VaultUsageEntry: Codable, Sendable, Equatable {
     public let outcome: VaultUsageOutcome
     public let at: String
     public let purpose: String?
+
+    public init(requestId: String, itemId: String, origin: String, outcome: VaultUsageOutcome, at: String, purpose: String?) {
+        self.requestId = requestId
+        self.itemId = itemId
+        self.origin = origin
+        self.outcome = outcome
+        self.at = at
+        self.purpose = purpose
+    }
 }
 
 public struct VaultChange: Codable, Sendable, Equatable {

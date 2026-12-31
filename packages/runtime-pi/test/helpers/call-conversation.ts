@@ -131,6 +131,7 @@ export async function conversation(
   options: {
     readonly limits?: Partial<CallLimits>;
     readonly fastFirst?: boolean;
+    readonly onlyChosen?: boolean;
     readonly tokensPerSecond?: number;
     readonly sentAway?: (runId: string) => Promise<boolean>;
   } = {},
@@ -166,7 +167,7 @@ export async function conversation(
     },
     answersInTime: {
       applies: async () => true,
-      otherRoute: () => FAST,
+      otherRoute: () => (options.onlyChosen ? undefined : FAST),
       onOtherRouteAsked: (_request, ref) => otherRoutes.push(ref),
       inCalls: {
         firstRoute: () => (options.fastFirst ? FAST : undefined),

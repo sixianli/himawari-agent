@@ -1,6 +1,8 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -88,7 +90,8 @@ vi.mock("../src/production-memory-recall.js", async (original) => {
     },
   };
 });
-vi.mock("../src/production-model-composition.js", () => ({
+vi.mock("../src/production-model-composition.js", async (original) => ({
+  ...(await original<object>()),
   createProductionModelCompositionFromConfiguration: boundary.modelComposition,
 }));
 vi.mock("../src/production-memory-composition.js", () => ({
@@ -969,6 +972,78 @@ describe("web service composition and readiness", () => {
       await settle();
       expect(await exit).toBe(0);
     } finally {
+      await rm(stateRoot, { recursive: true, force: true });
+    }
+  });
+  it("[ADR-0396] chooses by itself only among providers with a plan, so a key that is billed per token is never used unasked", async () => {
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-plan-providers-"));
+    const listed = (id: string) => ({
+      id,
+      owned_by: id.split("/")[0],
+      context_window: 1_000_000,
+      max_output_tokens: 8_192,
+      tool_call: true,
+      modalities: { input: ["text"] },
+    });
+    const gateway = createServer((request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify({
+          data: request.url?.startsWith("/v1/magpie/quotas")
+            ? [{ provider: "in-a-plan", windows: [{ name: "Month", used: 15 }] }]
+            : [listed("per-token/same-name"), listed("in-a-plan/same-name")],
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    try {
+      configuration.stateRoot = stateRoot;
+      repository["developerMetrics"] = vi.fn(() => ({
+        readFacts: vi.fn(async () => ({ spend: [], calls: [] })),
+        recordReleaseStart: vi.fn(async () => {}),
+      }));
+      repository["ownerPreferences"] = vi.fn(() => ({
+        read: async () => ({ modelRef: null, thinkingLevel: "low" }),
+      }));
+      const f = web();
+      configuration.modelDescriptors = configuration.modelDescriptors.map((descriptor) =>
+        descriptor.role === "primary"
+          ? {
+              ...descriptor,
+              provider: "magpie",
+              model: "group/main",
+              baseUrl: `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1`,
+              secretRef: "model-key",
+            }
+          : descriptor,
+      );
+      configuration.secretReferences.push({
+        ref: "model-key",
+        version: "v1",
+        purpose: "model-provider",
+      });
+      await mkdir(path.join(stateRoot, "secrets"), { mode: 0o700 });
+      await writeFile(path.join(stateRoot, "secrets/model-key.v1"), "key", { mode: 0o600 });
+      const checkModel = vi.fn(async (_ref: string) => {});
+      Object.assign(f.model.composition, { checkModel });
+      start();
+      const candidates = path.join(stateRoot, "evals", "candidates.json");
+      await until(() => existsSync(candidates) && checkModel.mock.calls.length > 0);
+      const { models } = JSON.parse(await readFile(candidates, "utf8"));
+      expect(
+        models.map(({ provider, model }: { provider: string | null; model: string }) => [
+          provider,
+          model,
+        ]),
+      ).toContainEqual(["in-a-plan", "same-name"]);
+      expect(JSON.stringify(models)).not.toContain("per-token");
+      expect(checkModel.mock.calls.map(([ref]) => ref)).toEqual(["magpie:in-a-plan/same-name"]);
+      signal?.();
+      await settle();
+      expect(await exit).toBe(0);
+    } finally {
+      gateway.closeAllConnections();
+      await new Promise((resolve) => gateway.close(resolve));
       await rm(stateRoot, { recursive: true, force: true });
     }
   });

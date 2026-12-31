@@ -353,6 +353,14 @@
       ]
     },
     {
+      "feature": "保险箱里存过的文件密码（ADR 0409）",
+      "scenes": ["next-31-vault-files", "next-31-vault-no-files"],
+      "checks": "存过文件密码时多一组“文件”，每行写文件名和什么时候用过；点进去能换、能删，没有网站，看不到密码；一个都没存过时没有这一组",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheVaultListsFilePasswordsThatCanBeReplacedOrDeletedButNotSeen"
+      ]
+    },
+    {
       "feature": "改了文件之后没说话：聊天里补一行灰色小字，点开看差异、撤回（ADR 0338 第 5 步、ADR 0422）",
       "scenes": ["next-20-chat-file-note", "next-20-chat-file-notes"],
       "checks": "中途停下的那一轮下面只有一行灰字“顺手改了 sunflower-garden.html”，没有“系统补充”、没有行数；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行后面写“已撤回”；改了三个文件的写“顺手改了 3 个文件”，点开先列文件名，只撤回一个时那一行不写“已撤回”；改完说过话的那一轮（next-18）没有这一行",
@@ -1676,9 +1684,11 @@
         "next-24-chat-password-card",
         "next-24-password-card-page",
         "next-24-chat-password-for-file",
+        "next-31-chat-password-for-file-saved",
+        "next-31-chat-password-for-file-unfit",
         "next-24-chat-password-for-vault"
       ],
-      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“去网页自己弄”，点了打开浏览器画面；加了密码的文件出一张只有密码一栏的卡，没有保存开关，填错留在卡上请你再填，填对卡就没了；想先存一个密码时卡上已经填好网站，点“先不给”卡就没了；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
+      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”和没有卡在等时的“sunflower”直接发出；有登录卡在等时“sunflower”也停住，按钮写“填进上面那张卡”，弹出的卡写着在等的那个网站、“存进保险箱”开着，填好后卡没了、什么都没发；点“取消”卡还在聊天里，登录页变了填不进去才多出“去网页自己弄”，点了打开浏览器画面；加了密码的文件出一张只有密码一栏的卡，“存进保险箱”关着，没存过时没有刷脸那一行，填错留在卡上请你再填，填对卡就没了；存过的话多一行“刷脸，用存过的密码打开”、键盘不弹，点了直接打开；存过的都不对就收起那一行、请你填一次；想先存一个密码时卡上已经填好网站，点“先不给”卡就没了；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
       "tests": [
         "HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
         "HimawariUITests/ChatPasswordTests/testAPasswordInsideASentenceIsTakenOutAndTheRestIsSent",
@@ -1687,6 +1697,8 @@
         "HimawariUITests/ChatPasswordTests/testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard",
         "HimawariUITests/ChatPasswordTests/testCancellingTheCardKeepsItWaitingAndAChangedPageOffersToTakeOver",
         "HimawariUITests/ChatPasswordTests/testALockedFileAsksForItsPasswordOnlyAndAWrongOneIsAskedAgain",
+        "HimawariUITests/ChatPasswordTests/testASavedPasswordOpensTheNextFileWithoutTyping",
+        "HimawariUITests/ChatPasswordTests/testWhenNoSavedPasswordFitsTheCardAsksForItOnce",
         "HimawariUITests/ChatPasswordTests/testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway",
         "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
         "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"

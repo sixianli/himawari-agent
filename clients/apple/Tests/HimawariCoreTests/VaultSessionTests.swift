@@ -48,7 +48,7 @@ final class FakeVaultServer: VaultTransport, @unchecked Sendable {
             let (manifest, items) = replayManifest ?? (self.manifest, self.items)
             return VaultSnapshot(
                 manifest: manifest,
-                items: items.values.map { VaultStoredItem(id: $0.id, name: $0.name, kind: $0.kind, origins: $0.origins, fields: $0.fields, version: $0.version, backgroundAllowed: $0.backgroundAllowed, wrappedKey: $0.wrappedKey, ciphertexts: $0.ciphertexts, updatedAt: "2026-11-25T00:00:00.000Z") },
+                items: items.values.map { VaultStoredItem($0, updatedAt: "2026-11-25T00:00:00.000Z") },
                 pending: pending
             )
         }
@@ -240,6 +240,40 @@ final class FakeVaultServer: VaultTransport, @unchecked Sendable {
         try await vault.replace(itemId: item.id, field: .secret, with: "second")
         #expect(try await vault.load().pending.isEmpty)
         await #expect(throws: VaultSessionError.requestGone) { try await vault.approve(requestId: "vr_AAAAAAAAAAAAAAAAAAAAAA", reason: "批准") }
+    }
+
+    @Test func aFilePasswordIsKeptOnceAndOnlyOpensFiles() async throws {
+        let server = FakeVaultServer()
+        let vault = session(server)
+        let statement = VaultItemValues(name: "statement.pdf", kind: .file, origins: [], values: ["password": "first"], backgroundAllowed: false)
+        try await vault.add(statement)
+        try await vault.add(VaultItemValues(name: "november.pdf", kind: .file, origins: [], values: ["password": "first"], backgroundAllowed: false))
+        #expect(try await vault.load().items.map(\.name) == ["statement.pdf"])
+        try await vault.add(VaultItemValues(name: "other.pdf", kind: .file, origins: [], values: ["password": "second"], backgroundAllowed: false))
+        try await vault.add(login)
+        let items = try await vault.load().items
+        #expect(items.filter { $0.kind == .file }.count == 2)
+        let file = try #require(items.first { $0.name == "statement.pdf" })
+        let site = try #require(items.first { $0.kind == .login })
+        let ephemeral = P256.KeyAgreement.PrivateKey()
+        for (item, place) in [(file, "https://ebank.example.com"), (site, "himawari-file:approval-1")] {
+            server.pending = [request(for: item, origin: place, ephemeral: ephemeral)]
+            await #expect(throws: VaultSessionError.requestMismatch) { try await vault.approve(requestId: "vr_AAAAAAAAAAAAAAAAAAAAAA", reason: "批准") }
+        }
+        #expect(server.approvals.isEmpty)
+        server.pending = [request(for: file, origin: "himawari-file:approval-1", ephemeral: ephemeral)]
+        try await vault.approve(requestId: "vr_AAAAAAAAAAAAAAAAAAAAAA", reason: "批准")
+        #expect(server.approvals.count == 1)
+    }
+
+    @Test func aSiteOnAFilePasswordOrNoSiteOnALoginIsRefused() async throws {
+        let vault = session(FakeVaultServer())
+        await #expect(throws: VaultSessionError.invalidValue) {
+            try await vault.add(VaultItemValues(name: "a.pdf", kind: .file, origins: ["https://ebank.example.com"], values: ["password": "first"], backgroundAllowed: false))
+        }
+        await #expect(throws: VaultSessionError.invalidValue) {
+            try await vault.add(VaultItemValues(name: "a", kind: .login, origins: [], values: ["password": "first"], backgroundAllowed: false))
+        }
     }
 
     @Test func rotationReencryptsEverythingAndSurvivesALostKeyWrite() async throws {

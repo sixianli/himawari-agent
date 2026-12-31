@@ -20,12 +20,15 @@ import {
   vaultBase64,
   vaultFieldAad,
   vaultFieldsValid,
+  vaultFilePlace,
   vaultKind,
   vaultName,
   vaultOrigin,
+  vaultOriginsValid,
   vaultReleaseAad,
   vaultTextHasHiddenCharacter,
   vaultVersion,
+  vaultVisibleText,
 } from "./vault-contract.js";
 
 export const VAULT_ERROR_CODES = Object.freeze({
@@ -95,6 +98,11 @@ export type VaultReleaseOutcome =
   | { readonly kind: "expired" }
   | { readonly kind: "ask_again" };
 
+export interface VaultFileRelease {
+  readonly requestId: string;
+  readonly outcome: Promise<VaultReleaseOutcome>;
+}
+
 export interface VaultServiceOptions {
   readonly store: VaultStorePort;
   readonly crypto: VaultCryptoPort;
@@ -107,6 +115,16 @@ type VaultChangeInput = Pick<
   Parameters<VaultStorePort["applyChange"]>[0],
   "deletes" | "expectedManifestVersion" | "manifest" | "rotation" | "upserts"
 >;
+
+interface VaultOpening {
+  readonly scope: VaultScope;
+  readonly runId: string | null;
+  readonly pageVersion: string | null;
+  readonly purpose: string;
+  readonly origin: string;
+  readonly items: readonly { readonly id: string; readonly version: number }[];
+  readonly newLogin: VaultNewLogin | null;
+}
 
 interface CodeWaiter {
   readonly scope: VaultScope;
@@ -180,11 +198,12 @@ function parseItem(value: unknown): VaultItemInput {
   const kind = vaultKind(item["kind"]) ?? invalid();
   const originsInput = stringArray(item["origins"], VAULT_LIMITS.originsPerItem);
   const origins = originsInput.map((origin) => vaultOrigin(origin) ?? invalid());
-  if (origins.length === 0 || new Set(origins).size !== origins.length) invalid();
+  if (!vaultOriginsValid(kind, origins) || new Set(origins).size !== origins.length) invalid();
   const fields = stringArray(item["fields"], 8);
   if (!vaultFieldsValid(kind, fields)) invalid();
   const version = vaultVersion(item["version"]) ?? invalid();
   if (typeof item["backgroundAllowed"] !== "boolean") invalid();
+  if (kind === "file" && item["backgroundAllowed"]) invalid();
   const wrappedKey = vaultBase64(item["wrappedKey"], 60, 60) ?? invalid();
   const ciphertextsInput = record(item["ciphertexts"]);
   exactKeys(ciphertextsInput, fields);
@@ -233,7 +252,8 @@ function parseChange(body: unknown): VaultChangeInput {
 
 export function listedVaultItems(items: readonly VaultItemRecord[]): readonly VaultListedItem[] {
   return Object.freeze(
-    [...items]
+    items
+      .filter(({ kind }) => kind !== "file")
       .sort((left, right) =>
         left.name < right.name ? -1 : left.name > right.name ? 1 : left.id < right.id ? -1 : 1,
       )
@@ -349,6 +369,44 @@ export class VaultService {
     return this.#openRequest({ ...asked, origin, items: chosen, newLogin: null });
   }
 
+  async requestFileRelease(
+    input: VaultScope & { readonly approvalId: string; readonly fileName: string },
+  ): Promise<VaultFileRelease | null> {
+    const origin = vaultFilePlace(input.approvalId) ?? invalid();
+    const asked = this.#asked({
+      ...input,
+      runId: null,
+      pageVersion: null,
+      purpose: vaultVisibleText(input.fileName),
+    });
+    const items = await this.#recentFiles(asked.scope);
+    if (items.length === 0) return null;
+    return this.#begin({ ...asked, origin, items, newLogin: null });
+  }
+
+  async #recentFiles(scope: VaultScope): Promise<readonly VaultItemRecord[]> {
+    const files = (await this.#options.store.listItems(scope)).filter(
+      ({ kind }) => kind === "file",
+    );
+    const used = await Promise.all(
+      files.map(async (item) => {
+        const entries = await this.#options.store.listUsage({
+          ...scope,
+          itemId: item.id,
+          limit: VAULT_LIMITS.usageListed,
+        });
+        const last = entries
+          .filter(({ outcome }) => outcome === "filled")
+          .reduce((latest, { at }) => (at > latest ? at : latest), item.updatedAt);
+        return { item, last };
+      }),
+    );
+    return used
+      .sort((left, right) => (left.last < right.last ? 1 : left.last > right.last ? -1 : 0))
+      .slice(0, VAULT_LIMITS.itemsPerRequest)
+      .map(({ item }) => item);
+  }
+
   newLoginId(input: VaultScope & { readonly origin: string; readonly username: string }): string {
     const { ownerId, agentId, origin, username } = input;
     return `vi_${this.#options.crypto.digest(JSON.stringify([ownerId, agentId, origin, username]), 16)}`;
@@ -430,16 +488,23 @@ export class VaultService {
     return { scope, runId: input.runId, pageVersion: input.pageVersion, purpose };
   }
 
-  async #openRequest(input: {
-    readonly scope: VaultScope;
-    readonly runId: string | null;
-    readonly pageVersion: string | null;
-    readonly purpose: string;
-    readonly origin: string;
-    readonly items: readonly { readonly id: string; readonly version: number }[];
-    readonly newLogin: VaultNewLogin | null;
-  }): Promise<VaultReleaseOutcome> {
-    if (this.#handingOver) return { kind: "ask_again" };
+  async #openRequest(input: VaultOpening): Promise<VaultReleaseOutcome> {
+    const { scope } = input;
+    const begun = await this.#begin(input);
+    if (!begun) return { kind: "ask_again" };
+    if (!this.#handingOver)
+      await this.#options.notifier.approvalNeeded({
+        ...scope,
+        requestId: begun.requestId,
+        expiresAt: begun.expiresAt,
+      });
+    return begun.outcome;
+  }
+
+  async #begin(
+    input: VaultOpening,
+  ): Promise<(VaultFileRelease & { readonly expiresAt: string }) | null> {
+    if (this.#handingOver) return null;
     const { scope, items, ...asked } = input;
     const now = this.#now();
     const id = `vr_${this.#options.crypto.randomToken(16)}`;
@@ -469,8 +534,7 @@ export class VaultService {
       this.#waiters.set(id, { scope, nonce, ephemeral, resolve, timer });
     });
     if (this.#handingOver) await this.#expire(scope, id, nonce, { kind: "ask_again" });
-    else await this.#options.notifier.approvalNeeded({ ...scope, requestId: id, expiresAt });
-    return outcome;
+    return { requestId: id, expiresAt, outcome };
   }
 
   async handOver(): Promise<void> {
@@ -841,6 +905,22 @@ export class VaultService {
     secrets: ReleasedVaultSecrets,
     outcome: "filled" | "failed",
   ): Promise<void> {
+    await this.#record(scope, secrets, () => outcome);
+  }
+
+  async recordFileOpening(
+    scope: VaultScope,
+    secrets: ReleasedVaultSecrets,
+    openedBy: string | null,
+  ): Promise<void> {
+    await this.#record(scope, secrets, (itemId) => (itemId === openedBy ? "filled" : "failed"));
+  }
+
+  async #record(
+    scope: VaultScope,
+    secrets: ReleasedVaultSecrets,
+    outcomeOf: (itemId: string) => "filled" | "failed",
+  ): Promise<void> {
     const at = this.#now().toISOString();
     await this.#options.store.recordUsage({
       ...scope,
@@ -848,7 +928,7 @@ export class VaultService {
         requestId: secrets.requestId,
         itemId: item.itemId,
         origin: secrets.origin,
-        outcome,
+        outcome: outcomeOf(item.itemId),
         at,
       })),
     });

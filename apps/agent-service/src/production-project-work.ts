@@ -1347,7 +1347,18 @@ export class ProductionProjectWork implements ProjectRunEndings {
         now: this.#options.clock.now(),
       });
     if (everyProject) await this.#setLimit(null);
-    return { value: { said: true } };
+    return {
+      value: {
+        said: true,
+        ...(budgetMicros === undefined
+          ? {}
+          : {
+              stops_at_dollars_until_user_answers: dollars(
+                project.order?.budgetMicros ?? (await this.#freeBudgetMicros()),
+              ),
+            }),
+      },
+    };
   }
 
   async ownerCame(): Promise<void> {
@@ -1882,6 +1893,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
         : new Date(Date.parse(run.modelRefusedAt) + ASK_MODEL_AGAIN_MS).toISOString();
     const until = known ?? again;
     if (until === null || until <= clock.now()) return false;
+    desk.lookAgainAt(until);
     const news =
       !waits?.told || (known !== null && Date.parse(known) - Date.parse(waits.until) > NEW_WAIT_MS);
     if (!news && waits.until === until && waits.runs.includes(run.runId)) return true;
@@ -1902,7 +1914,6 @@ export class ProductionProjectWork implements ProjectRunEndings {
         told: true,
       },
     }));
-    desk.lookAgainAt(until);
     return true;
   }
 

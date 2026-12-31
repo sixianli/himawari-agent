@@ -183,7 +183,7 @@ public struct VaultPrompt: ViewModifier {
     private func look() async -> Bool {
         guard approval == nil, code == nil, !answering else { return true }
         let snapshot = try? await api.vaultSnapshot()
-        let waiting = (snapshot?.pending ?? []).filter { live($0.id, $0.expiresAt) }
+        let waiting = (snapshot?.pending ?? []).filter { live($0.id, $0.expiresAt) && !VaultContract.isFilePlace($0.origin) }
         guard approval == nil, code == nil, !answering else { return true }
         if let agreed = actions?.takeAgreedLogin(waiting) {
             answer(agreed)

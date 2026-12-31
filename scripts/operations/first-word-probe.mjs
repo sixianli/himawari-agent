@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-const [configPath, secretDirectory, databasePath, datasetPath, planAddress] = process.argv.slice(2);
+const [configPath, secretDirectory, databasePath, datasetPath, planAddress, candidatesPath] =
+  process.argv.slice(2);
 const EFFORT = "medium";
 const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
+const MOST_USD_TO_READ = 0.03;
+const LINES_PER_MODEL = 4;
+const TOO_MANY = 429;
 const SYSTEM = "你在和用户通电话。用一两句口语回答。";
 
 let bodySent = () => {};
@@ -57,14 +61,14 @@ function earlierTalk(characters) {
   return messages;
 }
 
-async function asked(way, messages, session) {
+async function asked(way, messages, session, effort = EFFORT) {
   const body = JSON.stringify({
     model: way.model,
     messages: [{ role: "system", content: SYSTEM }, ...messages],
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: ANSWER_MAX_TOKENS,
-    reasoning_effort: EFFORT,
+    ...(effort === null ? {} : { reasoning_effort: effort }),
   });
   const started = performance.now();
   const passed = () => Math.round(performance.now() - started);
@@ -141,6 +145,8 @@ const ways = [
 
 say("first_word_probe", { model, ways: ways.map(({ name }) => name) });
 let failed = false;
+let longestInput = 0;
+const longest = Math.max(...dataset.historyCharacters);
 for (const characters of dataset.historyCharacters) {
   const talks = ways.map((way) => ({
     way,
@@ -162,6 +168,7 @@ for (const characters of dataset.historyCharacters) {
         continue;
       }
       talk.heard.push(answer);
+      longestInput = Math.max(longestInput, answer.input ?? 0);
       talk.messages.push({ role: "assistant", content: words || "嗯。" });
     }
   for (const { way, heard } of talks) {
@@ -176,5 +183,54 @@ for (const characters of dataset.historyCharacters) {
       output: middle(warm.flatMap(({ output }) => output ?? [])),
     });
   }
+}
+
+const listed = existsSync(candidatesPath)
+  ? JSON.parse(readFileSync(candidatesPath, "utf8")).models
+  : [];
+const inUse = model.slice(0, model.lastIndexOf("/"));
+const affordable = listed.filter(
+  ({ provider, contextWindow, cost }) =>
+    provider === inUse &&
+    contextWindow > longestInput + ANSWER_MAX_TOKENS &&
+    (cost.input * longestInput) / 1_000_000 <= MOST_USD_TO_READ,
+);
+say("first_word_models", { listed: listed.length, asked: affordable.map((one) => one.model) });
+const [gateway] = ways;
+for (const { provider, model: name, thinkingLevels } of failed ? [] : affordable) {
+  const level = thinkingLevels.includes("low") ? "low" : (thinkingLevels[0] ?? null);
+  const effort = level === "off" ? "none" : level;
+  const messages = earlierTalk(longest);
+  const session = randomUUID();
+  const heard = [];
+  let refused = null;
+  for (const { says } of dataset.lines.slice(0, LINES_PER_MODEL)) {
+    messages.push({ role: "user", content: says });
+    const { words, ...answer } = await asked(
+      { ...gateway, model: `${provider}/${name}` },
+      messages,
+      session,
+      effort,
+    ).catch((error) => ({ error: plain(String(error)) }));
+    if (answer.error) {
+      refused = { status: answer.status ?? null, error: answer.error };
+      break;
+    }
+    heard.push(answer);
+    messages.push({ role: "assistant", content: words || "嗯。" });
+  }
+  const warm = heard.slice(1);
+  say("first_word_model", {
+    model: name,
+    effort,
+    firstTextMs: middle(warm.flatMap(({ firstTextMs }) => firstTextMs ?? [])),
+    each: warm.map(({ firstTextMs }) => firstTextMs),
+    coldMs: heard[0]?.firstTextMs ?? null,
+    input: heard[0]?.input ?? null,
+    cached: warm.map(({ cached }) => cached),
+    output: warm.map(({ output }) => output),
+    ...(refused ? { refused } : {}),
+  });
+  if (refused?.status === TOO_MANY) break;
 }
 process.exitCode = failed ? 70 : 0;

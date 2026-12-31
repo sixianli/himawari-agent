@@ -211,6 +211,7 @@ export class ProductionTellOwner {
       dataClassification,
       resultRef: contentRef as Post["resultRef"],
     });
+    this.#options.registry.noteTold(invocation.runId);
     const now = clock.now();
     await this.#options.urgency.recordUrgency({
       ownerId: ownerId as Post["ownerId"],

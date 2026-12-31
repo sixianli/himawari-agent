@@ -188,6 +188,8 @@ enum DemoScene: String, CaseIterable {
     case herFileInfo = "next-15-her-file-info"
     case vaultPayments = "next-23-vault-payments"
     case vaultNoPayments = "next-23-vault-no-payments"
+    case vaultFiles = "next-31-vault-files"
+    case vaultNoFiles = "next-31-vault-no-files"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -371,6 +373,8 @@ enum DemoScene: String, CaseIterable {
     case passwordCardPage = "next-24-password-card-page"
     case passwordCardByHand = "next-24-password-card-by-hand"
     case chatPasswordForFile = "next-24-chat-password-for-file"
+    case chatPasswordForFileSaved = "next-31-chat-password-for-file-saved"
+    case chatPasswordForFileUnfit = "next-31-chat-password-for-file-unfit"
     case chatPasswordForVault = "next-24-chat-password-for-vault"
     case chatPhotoSending = "next-19-chat-photo-sending"
     case chatPhotoOffline = "next-19-chat-photo-offline"
@@ -918,6 +922,10 @@ struct DemoSceneView: View {
             DemoPasswordChat.card(password: "Blue7River", kept: { _ in }, close: {})
         case .chatPasswordForFile:
             DemoPasswordForChat(use: PendingApproval.PasswordFor.file, asked: "看看这份工资单，这个月比上个月多了什么")
+        case .chatPasswordForFileSaved:
+            DemoPasswordForChat(use: PendingApproval.PasswordFor.file, asked: "这个月到手多少？", savedFits: true)
+        case .chatPasswordForFileUnfit:
+            DemoPasswordForChat(use: PendingApproval.PasswordFor.file, asked: "这个月到手多少？", savedFits: false)
         case .chatPasswordForVault:
             DemoPasswordForChat(use: PendingApproval.PasswordFor.vault, asked: "我想把图书馆网站的密码给你")
         case .passwordCardPage:
@@ -1035,7 +1043,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .days, episode: nil)
         case .deletePerceptionEpisode:
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
-        case .vaultPayments, .vaultNoPayments:
+        case .vaultPayments, .vaultNoPayments, .vaultFiles, .vaultNoFiles:
             EmptyView()
         case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient:
             EmptyView()

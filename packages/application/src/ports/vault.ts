@@ -2,12 +2,13 @@ import type { AgentId, OwnerId } from "@himawari-agent/domain";
 
 export const VAULT_FORMAT = "himawari-vault-v1" as const;
 
-export const VAULT_ITEM_KINDS = ["login", "api_key"] as const;
+export const VAULT_ITEM_KINDS = ["login", "api_key", "file"] as const;
 export type VaultItemKind = (typeof VAULT_ITEM_KINDS)[number];
 
 export const VAULT_FIELDS = {
   login: { required: ["password"], optional: ["username", "totp"] },
   api_key: { required: ["api_key"], optional: [] },
+  file: { required: ["password"], optional: [] },
 } as const satisfies Record<
   VaultItemKind,
   { readonly required: readonly string[]; readonly optional: readonly string[] }

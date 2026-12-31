@@ -53,7 +53,14 @@ describe("[ADR-0409] the one line left in the chat after a password went into th
       text: "帮我订票",
     });
     expect(await lines(h, client, threadId)).toEqual([]);
-    for (const outcome of ["filled_and_saved", "saved", "filled", "opened"]) {
+    for (const outcome of [
+      "filled_and_saved",
+      "saved",
+      "filled",
+      "opened",
+      "opened_and_saved",
+      "opened_with_saved",
+    ]) {
       const said = await call(h, client, "passwords/said", { threadId, outcome });
       expect(said.statusCode, said.body).toBe(200);
       expect(said.json()).toEqual({ said: true });
@@ -63,6 +70,8 @@ describe("[ADR-0409] the one line left in the chat after a password went into th
       "已经存进保险箱",
       "已经填好，没有保存",
       "已经打开，密码没有保存",
+      "已经打开，密码存进了保险箱",
+      "已经用存过的密码打开",
     ]);
     await h.repository.close();
   });
@@ -111,6 +120,49 @@ describe("[ADR-0409] the one line left in the chat after a password went into th
     ])
       expect((await open(body)).statusCode).toBe(400);
     expect(given).toEqual(["approval-1", "approval-1"]);
+    await h.repository.close();
+  });
+
+  it("asks for the saved ones by card and opens only what that card asked for", async () => {
+    const seen: unknown[] = [];
+    const h = await harness({
+      savedPasswords: {
+        askSaved: async (approvalRequestId) => {
+          seen.push(approvalRequestId);
+          return approvalRequestId === "approval-1" ? { requestId: "vr_1" } : null;
+        },
+        openSaved: async (input) => {
+          seen.push(input);
+          return input.requestId === "vr_1" ? "opened" : "wrong_password";
+        },
+      },
+    });
+    const client = await pairAndConfirm(h);
+    const post = async (path: string, body: unknown) => {
+      const { statusCode, ...reply } = await call(h, client, path, body);
+      return [statusCode, reply.json()];
+    };
+    const asked = { approvalRequestId: "approval-1" };
+    expect(await post("passwords/saved", asked)).toEqual([200, { requestId: "vr_1" }]);
+    expect(await post("passwords/saved", { approvalRequestId: "approval-2" })).toEqual([
+      409,
+      { code: "failed" },
+    ]);
+    const opening = { ...asked, requestId: "vr_1" };
+    expect(await post("passwords/saved/open", opening)).toEqual([200, { opened: true }]);
+    expect(await post("passwords/saved/open", { ...asked, requestId: "vr_2" })).toEqual([
+      409,
+      { code: "wrong_password" },
+    ]);
+    const before = seen.length;
+    for (const [path, body] of [
+      ["passwords/saved", { ...asked, password: rightOne }],
+      ["passwords/saved", { approvalRequestId: "approval 1" }],
+      ["passwords/saved/open", asked],
+      ["passwords/saved/open", { ...opening, password: rightOne }],
+    ] as const)
+      expect((await call(h, client, path, body)).statusCode, path).toBe(400);
+    expect(seen).toHaveLength(before);
     await h.repository.close();
   });
 });

@@ -19,6 +19,7 @@ enum DeviceActionsText {
     static var needsFace: String { L.text("actions.needsFace") }
     static var allowanceNotSaved: String { L.text("allowance.notSaved") }
     static var loginNotSaved: String { L.text("handOver.loginNotSaved") }
+    static var filePasswordNotSaved: String { L.text("handOver.filePasswordNotSaved") }
 
     static func why(_ error: Error) -> String {
         switch error {
