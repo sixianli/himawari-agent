@@ -1,7 +1,10 @@
 import {
+  type ClockPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
   DEFAULT_MODEL_GATEWAY,
   type ProductConfiguration,
+  SpeechAllowance,
+  type SpeechAllowanceStorePort,
   type SpeechConfiguration,
 } from "@himawari-agent/application";
 import {
@@ -41,6 +44,7 @@ function speechRoute(
 export function createProductionSpeech(
   configuration: ProductConfiguration,
   resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>,
+  allowance: { readonly store: SpeechAllowanceStorePort; readonly clock: ClockPort },
   fetchImplementation?: typeof fetch,
 ): SpeechSynthesisPort | undefined {
   const speech = configuration.speech;
@@ -51,6 +55,7 @@ export function createProductionSpeech(
   return new DashScopeSpeech({
     configuration: speech,
     url: route.url,
+    allowance: new SpeechAllowance({ ...allowance, limit: speech.monthly }),
     key: async () => (await resolveSecret(secret.secretRef, secret.secretVersion)).trim(),
     ...(fetchImplementation ? { fetch: fetchImplementation } : {}),
   });

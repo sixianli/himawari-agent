@@ -8,6 +8,7 @@
     }
   },
   "image": {
+    "registry": "ghcr.io/sixianli/himawari-agent",
     "repository": "himawari-computer",
     "projectRepository": "himawari-project-computer"
   },

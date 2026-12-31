@@ -30,7 +30,8 @@ scratch="$(mktemp -d /tmp/hXXXX)"
 chmod 700 "$scratch"
 report=".ci-output/release-package-$$"
 collecting=
-trap '[[ -z "$collecting" ]] || { kill "$collecting"; wait "$collecting"; } 2> /dev/null; rm -rf "$out" "$scratch" "$source/$report"' EXIT
+images=
+trap 'for part in $collecting $images; do { kill -- "-$part"; wait "$part"; } 2> /dev/null; done; rm -rf "$out" "$scratch" "$source/$report"' EXIT
 since=$SECONDS
 checks=()
 passed() {
@@ -47,12 +48,15 @@ passed git-modes
 
 sed -e "s/__PKT_COMMIT__/$revision/" -e "s/__PKT_NODE_ARCH__/$arch/" "$here/../packet-template/acceptance/helpers/collect-installer-dependencies.mjs" > "$out/collect-installer-dependencies.mjs"
 ! grep -q "__PKT_" "$out/collect-installer-dependencies.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
+set -m
 (
-  trap '[[ -z "$!" ]] || { kill "$!"; wait "$!"; } 2> /dev/null; exit 143' TERM
-  node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.log" 2>&1 &
-  wait "$!"
+  trap 'exit 143' TERM
+  node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.log" 2>&1
 ) &
 collecting=$!
+bash "$here/computer-images.sh" "$out/materials/computer-images.json" > "$out/images.log" 2>&1 &
+images=$!
+set +m
 
 TMPDIR="$scratch" HIMAWARI_TEST_TEMP_ROOT="$scratch" node scripts/ci/local.mjs --check build --tools "$tools" --output "$report" > "$out/build.log" 2>&1
 code=$?
@@ -110,6 +114,11 @@ read -r python_version python_file python_sha < <(/usr/bin/python3 -I -c 'import
 cp "$tools/downloads/$python_file" "$out/materials/python-$python_version.tar.gz" || fail "PYTHON_MATERIAL_MISSING $python_file" 4
 [[ "$(sha256sum "$out/materials/python-$python_version.tar.gz" | cut -d' ' -f1)" == "$python_sha" ]] || fail PYTHON_MATERIAL_DIGEST 4
 passed python-material
+
+wait "$images" || { cat "$out/images.log"; fail COMPUTER_IMAGES_FAILED 4; }
+images=
+grep "^COMPUTER_IMAGE " "$out/images.log"
+passed computer-images
 
 git bundle create -q "$out/materials/source.bundle" HEAD "^$base" || fail SOURCE_BUNDLE_FAILED 4
 /usr/bin/python3 -I "$here/package.py" pack "$out/materials" "$package" --commit "$revision" --tree "$tree" --base "$base" --arch "$arch" "${checks[@]}" || fail PACK_FAILED 4

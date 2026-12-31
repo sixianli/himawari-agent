@@ -93,7 +93,7 @@ verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 | 1 | 已做 | `scripts/delivery-mode/test_collect_dependencies.py`「test_one_build_makes_one_package_that_says_which_content_it_holds_and_which_checks_passed」；`test/tooling/merge-queue.test.mjs`「[ADR-0436] 不演练的候选也只做一份安装包，做成了才合；要演练的候选由演练自己做，不做两份」 | |
 | 2 | 已做 | `test/tooling/fetch-package.test.mjs`「提交号不同、内容相同的候选演练过，就取它那份，并核对是谁从哪个提交做的」；`test/tooling/fetch-package.test.mjs`「来历对不上就停下」；`scripts/delivery-mode/test_deploy.py`「test_a_package_built_from_a_merge_queue_candidate_must_hold_exactly_what_main_holds」 | |
 | 3 | 已做 | `test/tooling/fetch-package.test.mjs`「演练装旧版时，在别的分支上做的同内容的包也能用」 | |
-| 4 | 没做 | 分两步里的第二步：电脑镜像放进 GitHub 的镜像库，演练和生产按校验值取 | 2027-01-14 |
+| 4 | 已做 | `scripts/delivery-mode/test_collect_dependencies.py`「test_the_computer_images_are_made_once_and_made_again_only_when_their_content_changes」；`test/tooling/install-computers.test.mjs`「[ADR-0436] ensure 按安装包写明的校验值取镜像，不在这台机器上做」 | |
 | 5 | 没做 | 不再编译已经做到：`scripts/delivery-mode/test_make_packet.py`「test_the_checks_use_the_program_inside_the_package_and_every_check_is_named」。还差删掉生产机上只用来编译的旧文件，上线满一周没有问题后再删 | 2027-01-14 |
 | 6 | 已做 | `scripts/delivery-mode/test_rehearsal.py`「test_a_check_that_left_no_result_line_fails_and_is_named」；`scripts/delivery-mode/test_rehearsal.py`「test_a_check_the_old_release_had_cannot_vanish_without_a_reason」 | |
 | 7 | 已做 | `test/tooling/fetch-package.test.mjs`「包过了保存期就重做，重做失败就停下并给出链接」 | |

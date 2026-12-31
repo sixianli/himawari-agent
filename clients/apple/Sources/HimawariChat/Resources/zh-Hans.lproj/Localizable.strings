@@ -422,7 +422,6 @@
 "voice.status.muted" = "已静音";
 "voice.status.reconnecting" = "连不上，正在重连";
 "voice.cut" = "说到这里停下了";
-"voice.cut.reading" = "念到一半停下了";
 "voice.ignored" = "听到别人说话，没理";
 "voice.ignored.mine" = "是我说的";
 "voice.problem.microphone" = "麦克风没开起来，再点一次试试";

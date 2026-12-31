@@ -67,6 +67,7 @@ import {
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
+  type SpeechMonthlyLimit,
   supportedTimeZone,
   type ToolRefusalConfiguration,
   type ToolRouteConfiguration,
@@ -493,7 +494,25 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
 }
 
 export const SPEECH_FIRST_AUDIO_TIMEOUT_RANGE = Object.freeze({ minimum: 200, maximum: 10_000 });
+export const SPEECH_NEXT_AUDIO_TIMEOUT_RANGE = Object.freeze({ minimum: 500, maximum: 30_000 });
 export const SPEECH_MAXIMUM_CHARACTERS_RANGE = Object.freeze({ minimum: 1, maximum: 600 });
+
+function parseSpeechMonthlyLimit(value: unknown, field: string): SpeechMonthlyLimit {
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    ["mostUsdCents", "keptForOneCallUsdCents", "usdCentsPerTenThousandCharacters"],
+    field,
+  );
+  const cents = (name: string, maximum: number) =>
+    integer(input[name], `${field}.${name}`, 1, maximum);
+  const mostUsdCents = cents("mostUsdCents", 100_000);
+  return Object.freeze({
+    mostUsdCents,
+    keptForOneCallUsdCents: cents("keptForOneCallUsdCents", mostUsdCents),
+    usdCentsPerTenThousandCharacters: cents("usdCentsPerTenThousandCharacters", 10_000),
+  });
+}
 
 function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
   const field = "configuration.speech";
@@ -510,7 +529,9 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
       "voice",
       "languageType",
       "firstAudioTimeoutMs",
+      "nextAudioTimeoutMs",
       "maximumCharacters",
+      "monthly",
     ],
     field,
   );
@@ -543,6 +564,13 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
       SPEECH_FIRST_AUDIO_TIMEOUT_RANGE.minimum,
       SPEECH_FIRST_AUDIO_TIMEOUT_RANGE.maximum,
     ),
+    nextAudioTimeoutMs: integer(
+      input["nextAudioTimeoutMs"],
+      `${field}.nextAudioTimeoutMs`,
+      SPEECH_NEXT_AUDIO_TIMEOUT_RANGE.minimum,
+      SPEECH_NEXT_AUDIO_TIMEOUT_RANGE.maximum,
+    ),
+    monthly: parseSpeechMonthlyLimit(input["monthly"], `${field}.monthly`),
     maximumCharacters: integer(
       input["maximumCharacters"],
       `${field}.maximumCharacters`,

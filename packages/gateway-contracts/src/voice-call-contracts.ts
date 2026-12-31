@@ -9,6 +9,7 @@ import {
   literal,
   machineString,
   object,
+  optional,
   parseJson,
   type Schema,
 } from "./validation.js";
@@ -129,6 +130,7 @@ const PICTURE_LINE_LETTERS = 2000;
 const pictureWordsSchema = object({
   width: integer(1, PICTURE_SIDE),
   height: integer(1, PICTURE_SIDE),
+  shownIn: optional(object({ call: machineString, at: integer(0) })),
   lines: array(
     object({
       text: codePointString(PICTURE_LINE_LETTERS, { allowLineBreaks: true }),
@@ -145,5 +147,7 @@ export function parseVoicePictureWords(input: unknown): VoicePictureWords {
   const words = pictureWordsSchema.parse(input);
   if (words.lines.length > PICTURE_LINES)
     throw new ContractValidationError("$.lines", "has too many lines");
+  if (words.shownIn && !VOICE_CALL_ID_PATTERN.test(words.shownIn.call))
+    throw new ContractValidationError("$.shownIn.call", "is not a voice call number");
   return words;
 }

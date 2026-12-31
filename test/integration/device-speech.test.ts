@@ -1,6 +1,15 @@
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { SpeechConfiguration } from "@himawari-agent/application";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  billedCharacters,
+  SpeechAllowance,
+  type SpeechConfiguration,
+} from "@himawari-agent/application";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { DASHSCOPE_QWEN_TTS_PATH, DashScopeSpeech } from "@himawari-agent/platform-node";
 import { modelGateway } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,9 +32,12 @@ interface MagpieCall {
   readonly body: Record<string, unknown>;
 }
 
-type Behaviour = "audio" | "silent" | "upstream-error" | "status-401";
+type Behaviour = "audio" | "stalls" | "silent" | "upstream-error" | "status-401";
 
+const NOW = "2026-12-31T03:00:00.000Z";
 const servers: Server[] = [];
+const repositories: SqliteProductStateRepository[] = [];
+const directories: string[] = [];
 
 afterEach(async () => {
   await Promise.all(
@@ -37,6 +49,8 @@ afterEach(async () => {
         }),
     ),
   );
+  await Promise.all(repositories.splice(0).map((repository) => repository.close()));
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   await removeDeviceHarnessDirectories();
 });
 
@@ -68,6 +82,7 @@ async function loopbackMagpie(behaviour: { current: Behaviour }) {
       }
       for (const part of PCM_PARTS)
         response.write(event({ output: { audio: { data: part.toString("base64") } } }));
+      if (behaviour.current === "stalls") return;
       response.end(
         event({ output: { finish_reason: "stop", audio: { data: "", url: "https://x" } } }),
       );
@@ -86,8 +101,29 @@ const speechConfiguration: SpeechConfiguration = {
   voice: "Serena",
   languageType: "Chinese",
   firstAudioTimeoutMs: 300,
+  nextAudioTimeoutMs: 500,
   maximumCharacters: 600,
+  monthly: { mostUsdCents: 2, keptForOneCallUsdCents: 1, usdCentsPerTenThousandCharacters: 10 },
 };
+
+async function allowance() {
+  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-speech-month-"));
+  directories.push(stateRoot);
+  const databasePath = path.join(stateRoot, "product.sqlite");
+  (await openMigratedDatabase(databasePath)).close();
+  const repository = await SqliteProductStateRepository.open({
+    stateRoot,
+    databasePath,
+    minimumFreeBytes: 0,
+    now: () => NOW,
+  });
+  repositories.push(repository);
+  return new SpeechAllowance({
+    store: repository.speechAllowance(),
+    clock: { now: () => NOW },
+    limit: speechConfiguration.monthly,
+  });
+}
 
 async function setup(behaviour: Behaviour, withSpeech = true) {
   const state = { current: behaviour };
@@ -104,6 +140,7 @@ async function setup(behaviour: Behaviour, withSpeech = true) {
                 DASHSCOPE_QWEN_TTS_PATH,
               ) ?? "",
             key: async () => GATEWAY_KEY,
+            allowance: await allowance(),
           }),
         }
       : {},
@@ -122,6 +159,62 @@ function speak(h: Harness, client: PairedClient, body: unknown) {
     }),
   );
 }
+
+function ready(h: Harness, client: PairedClient) {
+  return send(h, signedRequest(h, client, { method: "GET", path: "/api/device/v1/speech" }));
+}
+
+describe("[ADR-0439-D1] 云端声音每月有上限", () => {
+  it.each([
+    ["明天见。", 7],
+    ["OK, 3 点见", 10],
+    ["さくらは桜", 6],
+  ])("%s 算 %i 个字符：汉字算两个，别的算一个", (text, billed) => {
+    expect(billedCharacters(text)).toBe(billed);
+  });
+
+  it("剩下的不够再打一通，就说用不了和哪天恢复；正在念的接着念，真到上限才不念，也不再发出去", async () => {
+    const { h, client, magpie } = await setup("audio");
+    expect((await ready(h, client)).json()).toEqual({ ready: true });
+    expect((await speak(h, client, { text: "好".repeat(500) })).statusCode).toBe(200);
+    expect((await ready(h, client)).json()).toEqual({ ready: true });
+    expect((await speak(h, client, { text: "好" })).statusCode).toBe(200);
+    expect((await ready(h, client)).json()).toEqual({
+      ready: false,
+      reason: "month_used_up",
+      again: "2027-01-01T00:00:00.000Z",
+    });
+    expect((await speak(h, client, { text: "好".repeat(499) })).statusCode).toBe(200);
+    expect(magpie.calls).toHaveLength(3);
+    const refused = await speak(h, client, { text: "好" });
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json()).toEqual({ code: "SPEECH_MONTH_USED_UP" });
+    expect(magpie.calls).toHaveLength(3);
+  });
+
+  it("反向：没配声音，说没接上，不说这个月用完了", async () => {
+    const { h, client } = await setup("audio", false);
+    expect((await ready(h, client)).json()).toEqual({ ready: false, reason: "not_connected" });
+  });
+
+  it("念到一半没有声音再来，就断开报错，不让手机一直干等", async () => {
+    const magpie = await loopbackMagpie({ current: "stalls" });
+    const speech = new DashScopeSpeech({
+      configuration: speechConfiguration,
+      url: `http://127.0.0.1:${magpie.port}/speech`,
+      key: async () => GATEWAY_KEY,
+      allowance: await allowance(),
+    });
+    const audio = await speech.synthesize({ text: "好，记下了。" });
+    const heard: Buffer[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of audio.chunks) heard.push(Buffer.from(chunk));
+      })(),
+    ).rejects.toThrow();
+    expect(Buffer.concat(heard).equals(Buffer.concat(PCM_PARTS))).toBe(true);
+  });
+});
 
 describe("device speech goes through Magpie to the configured voice", () => {
   it("streams the voice's PCM audio and sends the configured model, voice and language through Magpie", async () => {

@@ -23,6 +23,7 @@ import { productionRunEndings } from "../../apps/agent-service/src/production-ru
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
+import { endingsReview } from "../fixtures/run-endings.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -115,27 +116,11 @@ async function turn(
               modelContent: "晴",
             },
       observe: true,
-      endings: ({ ownerId, agentId, repository, protector, now }) =>
-        productionRunEndings({
-          configuration: { ownerId, agentId, runPolicy: { runEndings: { goOn } } } as never,
+      endings: (given) =>
+        endingsReview({
+          ...given,
           judge,
-          threads: repository.threadRepository(),
-          runs: repository.threadRepository(),
-          payloads: repository.payloadStore(ownerId, agentId),
-          protector,
-          source: repository.runExecutionSource(ownerId, agentId),
-          inboxRuns: { get: () => undefined },
-          subthreads: {
-            taskOf: async () => undefined,
-            tasksReportedIn: async () => [],
-            waitingFor: async () => [],
-          },
-          account: async () => ({ steps: [] }),
-          reminders: async () => [],
-          commands: () => [],
-          recoveries: async () => [],
-          store: repository.runObservations(),
-          now,
+          goOn,
           onFailure: (error) => failures.push(error),
         }),
     },

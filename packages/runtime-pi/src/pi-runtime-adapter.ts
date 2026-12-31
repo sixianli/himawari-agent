@@ -227,6 +227,7 @@ import {
   picturesSeenBy,
   withoutLivePicture,
   withoutPassingPictures,
+  withPictureWords,
 } from "./live-picture.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import {
@@ -1044,7 +1045,9 @@ function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
             {
               type: "text" as const,
               text: note.livePicture
-                ? `${note.modelContent}\n\n${CHAT_LIVE_PICTURE.text}`
+                ? withPictureWords(`${note.modelContent}\n\n${CHAT_LIVE_PICTURE.text}`, [
+                    note.livePicture,
+                  ])
                 : note.modelContent,
             },
             ...(note.images ?? []).map(imageBlock),
@@ -1410,7 +1413,7 @@ function turnPrompt(
     ...(from === "outside"
       ? ["<outside-events>", localizeUtcInstants(words, timeZone), "</outside-events>"]
       : ["<owner-message>", words, "</owner-message>"]),
-    ...(livePicture ? ["", CHAT_LIVE_PICTURE.text] : []),
+    ...(livePicture ? ["", withPictureWords(CHAT_LIVE_PICTURE.text, [livePicture])] : []),
   ].join("\n");
 }
 
@@ -5027,7 +5030,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       if (result.contentClassification) this.#assertModelVisible(result.contentClassification);
       return {
         content: [
-          { type: "text", text: result.modelContent },
+          { type: "text", text: withPictureWords(result.modelContent, result.modelImages ?? []) },
           ...(result.modelImages ?? []).map(imageBlock),
         ],
         details: {

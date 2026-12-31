@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "85015ad66fd6"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5WpxzZpMA449JjynQgNY43"
-approved_at: "2026-12-31T00:54:07Z"
-approved_choice: "同意，图跟着我的话给它"
+approved_version: "5c935572bd1b"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrQEqTESujw1MKWQLDsmDZCw"
+approved_at: "2026-12-31T05:11:47Z"
+approved_choice: "同意，改说法，加 0.2 美元"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -17,7 +17,9 @@ verified_at: "f4f7ac583"
 
 # ADR 0401：语音通话时，Himawari 边看你给它看的画面边帮忙
 
-Andy 2026-12-23 同意过上一版（版本 `d59e8ce5ce2f`，选的是“同意，镜头和屏幕都做”）。这一版改的是“谁来看图”：不再由看图模型写成文字转告，改成主对话自己看。改到的是决定 5、6、7、8、11、12、13、15、16，其余照旧。
+Andy 2026-12-31 09:54 JST 同意过第 3 版（版本 `85015ad66fd6`）。第 4 版只改决定 8 的最后一句：原来写“只说看到了什么”，和“教你动手要给出安全的下一步”（[怎么算做成](#acceptance)）抢一句话，重考时教动手 12/20；分开写清后小考 17/20。其中 1 道仍说错：告诉用户断了的链条销能按回去，所以这一句也写明断了的零件不说装回去就能接着用。OpenAI 的 [Model Spec（2026-10-29）](https://model-spec.openai.com/2026-10-29.html)对要专业资格的事也是这样定的：给有用的信息，不下只有专业人士才该下的定论，该找人时说出来。
+
+第 3 版相对第 2 版（版本 `d59e8ce5ce2f`，2026-12-23 同意）改的是“谁来看图”：不再由看图模型写成文字转告，改成主对话自己看。改到的是决定 5、6、7、8、11、12、13、15、16，其余照旧。
 
 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 之后，通话由主对话自己接，没有“前台”；“盯着”用的判断模型 Jev 走 OpenCode Go 套餐（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)）。
 
@@ -134,7 +136,7 @@ flowchart LR
 
 **看错了怎么办**
 
-8. **关系到吃药、钱、日期的，念原文，再核一遍。** 手机自带的认字和主对话各读一次，对不上就说两次读的不一样，请你拿近。煤气、电、药这类安全的事，只说看到了什么，不说“没问题了”。
+8. **关系到吃药、钱、日期的，念原文，再核一遍。** 手机自带的认字和主对话各读一次，对不上就说两次读的不一样，请你拿近。煤气、电、药、车这类会伤人的事，说看到了哪里不对、哪些不能碰、什么时候要找懂行的人；断了或掉了的零件，不说装回去就能接着用；不说“没问题了”。
 
 **密码**
 
@@ -239,7 +241,7 @@ DeepSeek 没答出来的 5 题都写满了 1500 个 token（模型写字的计�
 | 5 | 没做 | 服务器已改好：每句话带着手机最新的一张进主对话，先悄悄问的那次带同一张，办着事时插进来的话也带自己的一张（`apps/agent-service/src/live-calls.ts`、`packages/runtime-pi/src/pi-runtime-adapter.ts`），`view_look` 只给图不给字（`apps/agent-service/src/production-view-look.ts`），走真的通话测过（`test/integration/view-look.test.ts`）；还差整套重考、真机量秒数。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 6 | 没做 | 规矩已写进通话里第一次带图时附的那段（`packages/prompt-catalog/src/chat.ts` 的 `chat.call-sight-rules`），考题加了 10 道和画面无关的话（`test/fixtures/live-view-eval/dataset.json`）；还差重考和真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 7 | 没做 | 还差连着几张的判断（套餐里的 Jev 能不能收图还没核实，要重考）、屏幕上的“在盯”和危险提醒。线程“照方案让 Himawari 边看画面边帮我”，第 3 步；排在镜头后面，所以晚三周 | 2027-02-14 |
-| 8 | 没做 | 还差手机认字和主对话各读一次、对不上就请你拿近。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 8 | 没做 | 手机认出的字跟着那张画面一起给主对话，涂黑的不给，和画面一起从历史里拿掉（`packages/runtime-pi/src/live-picture.ts`、`packages/sensitive-capture/src/picture-secrets.ts`），规矩里写明两次读的不一样就请你拿近；还差带着手机认字重考、真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 9 | 没做 | 服务器找密码已写好，40 种带密码的排版一处没漏（`packages/sensitive-capture/src/picture-secrets.ts`，只是摆出来的字，不是真照片）；手机认完字、涂黑了才发也已写好（`clients/apple/Sources/HimawariCore/CapturedPicture.swift`，用苹果认字的精确档，快速档不认中文）；还差接上镜头，和 40 张真画面的验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 10 | 没做 | 第一次打开时的那句提醒已写好（`packages/application/src/services/voice-call.ts`）；还差输密码、付款页面不看，在第 4 步接手机屏幕时做。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 11 | 没做 | 服务器只在内存里放几秒，已有测试查过不落盘（`test/integration/voice-call-sight.test.ts`）；还差“留下这张”存成照片。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |

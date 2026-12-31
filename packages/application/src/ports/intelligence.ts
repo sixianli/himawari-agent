@@ -422,6 +422,7 @@ export interface RuntimeProjectionContext {
 export interface RuntimeProjectionImage {
   readonly mimeType: string;
   readonly data: string;
+  readonly words?: string;
 }
 
 export interface RuntimeProjectionContextBlock {
@@ -597,7 +598,7 @@ export interface RuntimeToolSettledResult {
   readonly errorCode: ToolFailureCode | null;
   readonly externalActionId: string | null;
   readonly modelContent: string;
-  readonly modelImages?: readonly { readonly mimeType: string; readonly data: string }[];
+  readonly modelImages?: readonly RuntimeProjectionImage[];
   readonly displayImageRef?: PayloadRef;
   readonly contentClassification?: DataClassification;
   readonly refused?: true;

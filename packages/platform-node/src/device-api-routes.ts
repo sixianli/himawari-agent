@@ -38,6 +38,7 @@ import {
   parsePhoneErrandNumbers,
   parsePhoneErrandView,
   secretsInPicture,
+  wordsLeftToRead,
   supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
@@ -237,6 +238,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
   { method: "GET", path: "browser/chrome/socket", signed: false },
+  { method: "GET", path: "speech", signed: true },
   { method: "POST", path: "speech", signed: true },
   { method: "POST", path: "connections/list", signed: true },
   { method: "POST", path: "connections/authorization", signed: true },
@@ -636,6 +638,7 @@ export interface DeviceApiRouteOptions {
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
   readonly showInVoiceCall?: ShowInVoiceCall;
+  readonly readInVoiceCall?: ReadInVoiceCall;
   readonly voiceCalls?: boolean;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
@@ -975,14 +978,14 @@ const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
 const BASE64_GROUP_CHARACTERS = 4;
 
-export type ShowInVoiceCall = (
-  from: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly deviceId: string;
-    readonly callId: string;
-  },
-  picture: CallPicture,
-) => boolean;
+interface ShownInVoiceCall {
+  readonly authentication: GatewayAuthenticationContext;
+  readonly deviceId: string;
+  readonly callId: string;
+}
+
+export type ShowInVoiceCall = (from: ShownInVoiceCall, picture: CallPicture) => boolean;
+export type ReadInVoiceCall = (from: ShownInVoiceCall, takenAtMs: number, words: string) => void;
 
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
 const JPEG_END = Buffer.from([0xff, 0xd9]);
@@ -1795,14 +1798,36 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       });
 
       device.post("/voice/pictures/words", async (request, reply) => {
-        await authenticate(request);
+        const { authentication, device: shownBy } = await authenticate(request);
         let words: VoicePictureWords;
         try {
           words = parseVoicePictureWords(json(request));
         } catch {
           return options.rejectBody(400);
         }
-        return options.sendJson(reply, 200, { covered: secretsInPicture(words.lines, words) });
+        const { lines, shownIn } = words;
+        const covered = secretsInPicture(lines, words);
+        if (shownIn)
+          options.readInVoiceCall?.(
+            { authentication, deviceId: shownBy.id, callId: shownIn.call },
+            shownIn.at,
+            wordsLeftToRead(lines, covered),
+          );
+        return options.sendJson(reply, 200, { covered });
+      });
+
+      device.get("/speech", async (request, reply) => {
+        await authenticate(request);
+        if (!options.speech)
+          return options.sendJson(reply, 200, { ready: false, reason: "not_connected" });
+        const answer = await options.speech.forOneMoreCall();
+        return options.sendJson(
+          reply,
+          200,
+          answer.kind === "enough"
+            ? { ready: true }
+            : { ready: false, reason: "month_used_up", again: answer.again },
+        );
       });
 
       device.post("/speech", async (request, reply) => {
@@ -1833,9 +1858,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           const status =
             code === SPEECH_ERROR_CODES.INPUT_INVALID || code === SPEECH_ERROR_CODES.SENSITIVE_TEXT
               ? 422
-              : code === SPEECH_ERROR_CODES.FIRST_AUDIO_TIMEOUT
-                ? 504
-                : 502;
+              : code === SPEECH_ERROR_CODES.MONTH_USED_UP
+                ? 429
+                : code === SPEECH_ERROR_CODES.FIRST_AUDIO_TIMEOUT
+                  ? 504
+                  : 502;
           return options.sendJson(reply, status, { code });
         }
         const started = performance.now();

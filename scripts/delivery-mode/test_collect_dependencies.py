@@ -130,6 +130,7 @@ case "$*" in
     echo build-started > "$root/build.started"
     for _ in $(seq 100); do [[ -e "$root/collect.started" ]] && break; sleep 0.05; done
     [[ -e "$root/collect.started" ]] || { echo "dependencies were not being packed while the build ran" >&2; exit 9; }
+    [[ ! -e "$root/slow-image" ]] || for _ in $(seq 100); do [[ -s "$root/image.started" ]] && break; sleep 0.05; done
     [[ ! -e "$root/break-build" ]] || exit 1
     output="${@: -1}"
     [[ ! -e "$root/other-build" ]] || { exec /usr/bin/python3 -I "$root/fake-build.py" "$output" "$(git rev-parse HEAD)" "another archive"; }
@@ -160,8 +161,40 @@ context = {'testedSha': revision}
 """
 
 
+FAKE_REGISTRY = '''#!/usr/bin/python3 -I
+import hashlib, json, os, pathlib, sys, time
+root = pathlib.Path(__file__).resolve().parents[2]
+pushed_file = root / 'registry.json'
+pushed = json.loads(pushed_file.read_text()) if pushed_file.is_file() else {}
+command = sys.argv[1:]
+if command[:3] == ['buildx', 'imagetools', 'inspect']:
+    anonymous = 'DOCKER_CONFIG' in os.environ
+    known = pushed.get(command[-1]) or (command[-1].split('@')[-1] in pushed.values() and command[-1].split('@')[-1])
+    if not known or (anonymous and (root / 'registry-private').exists()):
+        sys.exit('denied')
+    print(known)
+elif command[:2] == ['buildx', 'build']:
+    if (root / 'break-image').exists():
+        sys.exit('the image does not build')
+    if (root / 'slow-image').exists():
+        (root / 'image.started').write_text(str(os.getpid()))
+        time.sleep(30)
+    stage = command[command.index('--target') + 1]
+    with open(root / 'images-built', 'a') as built:
+        built.write(stage + '\\n')
+    for index, word in enumerate(command):
+        if word == '--tag':
+            pushed[command[index + 1]] = 'sha256:' + hashlib.sha256(command[command.index('--tag') + 1].encode()).hexdigest()
+    pushed_file.write_text(json.dumps(pushed))
+elif command[:2] == ['buildx', 'inspect']:
+    sys.exit(1)
+elif command[:2] not in (['buildx', 'create'], ['buildx', 'rm']):
+    sys.exit('unexpected ' + ' '.join(command))
+'''
+
+
 class BuildPackageTest(unittest.TestCase):
-    CHECKS = ['source-clean', 'git-modes', 'build', 'build-record', 'source-inputs', 'installed-dependencies', 'python-material']
+    CHECKS = ['source-clean', 'git-modes', 'build', 'build-record', 'source-inputs', 'installed-dependencies', 'python-material', 'computer-images']
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -180,6 +213,12 @@ class BuildPackageTest(unittest.TestCase):
         collector = here / COLLECTOR.relative_to(HERE)
         collector.parent.mkdir(parents=True)
         shutil.copy(COLLECTOR, collector)
+        self.image = self.source / 'packages/runtime-sandbox/computer-image/Dockerfile'
+        self.image.parent.mkdir(parents=True)
+        self.image.write_text('FROM scratch AS computer\n')
+        settings = self.source / 'scripts/operations/computers/settings.json'
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({'image': {'registry': 'registry.example/owner', 'repository': 'computer', 'projectRepository': 'project-computer'}}))
         git(self.source, 'init', '-q')
         git(self.source, 'add', '.')
         git(self.source, 'commit', '-q', '-m', 'the commit on main')
@@ -194,6 +233,9 @@ class BuildPackageTest(unittest.TestCase):
         node.parent.mkdir(parents=True)
         node.write_text(FAKE_NODE)
         node.chmod(0o755)
+        docker = node.with_name('docker')
+        docker.write_text(FAKE_REGISTRY)
+        docker.chmod(0o755)
         (self.root / 'tools/downloads').mkdir()
         (self.root / 'tools/downloads/cpython.tar.gz').write_text('python')
         (self.root / 'fake-build.py').write_text(FAKE_BUILD)
@@ -219,7 +261,7 @@ class BuildPackageTest(unittest.TestCase):
         self.assertEqual([line for line in unpacked.stdout.splitlines() if line.startswith('RELEASE_PACKAGE_CHECK ')], ['RELEASE_PACKAGE_CHECK ' + check + ' passed' for check in self.CHECKS])
         manifest = json.loads((self.root / 'unpacked/package.json').read_text())
         self.assertEqual((manifest['commit'], manifest['tree'], manifest['base'], manifest['arch']), (self.head, tree, self.base, 'arm64'))
-        self.assertEqual(sorted(manifest['files']), ['context.json', 'linux-arm64-abi127-' + self.head + '-local-1.tar.gz', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'python-' + LOCKED_PYTHON + '.tar.gz', 'source-build-inputs.json', 'source.bundle'])
+        self.assertEqual(sorted(manifest['files']), ['computer-images.json', 'context.json', 'linux-arm64-abi127-' + self.head + '-local-1.tar.gz', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'python-' + LOCKED_PYTHON + '.tar.gz', 'source-build-inputs.json', 'source.bundle'])
         self.assertEqual(git(self.source, 'status', '--porcelain'), '')
 
     def test_a_receiver_that_only_has_main_gets_the_commit_from_the_package(self):
@@ -230,6 +272,35 @@ class BuildPackageTest(unittest.TestCase):
         git(receiver, 'fetch', '-q', str(self.source), self.base)
         git(receiver, 'fetch', '-q', str(self.root / 'unpacked/source.bundle'), 'HEAD:refs/heads/built')
         self.assertEqual(git(receiver, 'rev-parse', 'built'), self.head)
+
+    def images_of(self, name):
+        self.package.unlink(missing_ok=True)
+        child = self.build()
+        self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
+        self.assertEqual(self.unpack(name).returncode, 0)
+        return json.loads((self.root / name / 'computer-images.json').read_text()), [line.split()[1:3] for line in child.stdout.splitlines() if line.startswith('COMPUTER_IMAGE ')]
+
+    def test_the_computer_images_are_made_once_and_made_again_only_when_their_content_changes(self):
+        first, how = self.images_of('first')
+        self.assertEqual(how, [['made', 'computer'], ['made', 'project']])
+        self.assertRegex(first['computer'], '^registry\\.example/owner/computer@sha256:[0-9a-f]{64}$')
+        self.assertRegex(first['project'], '^registry\\.example/owner/project-computer@sha256:[0-9a-f]{64}$')
+        (self.source / 'change.txt').write_text('another change of the program\n')
+        git(self.source, 'commit', '-q', '-a', '-m', 'the program only')
+        second, how = self.images_of('second')
+        self.assertEqual(how, [['reused', 'computer'], ['reused', 'project']])
+        self.assertEqual(second, first)
+        self.image.write_text('FROM scratch AS computer\nRUN true\n')
+        git(self.source, 'commit', '-q', '-a', '-m', 'the image')
+        third, how = self.images_of('third')
+        self.assertEqual(how, [['made', 'computer'], ['made', 'project']])
+        self.assertNotEqual(third['computer'], first['computer'])
+
+    def test_images_that_do_not_build_or_need_an_account_to_fetch_make_no_package(self):
+        for name in ('break-image', 'registry-private'):
+            (self.root / name).write_text('')
+            self.refused('COMPUTER_IMAGES_FAILED', 4)
+            (self.root / name).unlink()
 
     def refused(self, code, exit):
         child = self.build(timeout=15)
@@ -259,6 +330,13 @@ class BuildPackageTest(unittest.TestCase):
         self.refused('BUILD_NOT_PASSED', 8)
         packing = (self.root / 'collect.started').read_text().strip()
         self.assertFalse(Path('/proc/' + packing).exists())
+
+    def test_a_failed_build_stops_the_image_being_built_beside_it(self):
+        for name in ('break-build', 'slow-image'):
+            (self.root / name).write_text('')
+        self.refused('BUILD_NOT_PASSED', 8)
+        building = (self.root / 'image.started').read_text()
+        self.assertFalse(Path('/proc/' + building).exists())
 
 
 class GitModesTest(unittest.TestCase):
@@ -292,7 +370,7 @@ class ReceivedPackageTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
-        self.files = {name: name.encode() for name in ('context.json', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'source-build-inputs.json', 'source.bundle', 'python-3.12.1.tar.gz', 'linux-arm64-abi127-' + self.COMMIT + '-0.1.0-1.tar.gz')}
+        self.files = {name: name.encode() for name in ('computer-images.json', 'context.json', 'node-modules.json', 'node-modules.tar.gz', 'npm-ls.json', 'source-build-inputs.json', 'source.bundle', 'python-3.12.1.tar.gz', 'linux-arm64-abi127-' + self.COMMIT + '-0.1.0-1.tar.gz')}
         self.manifest = {'schemaVersion': 1, 'commit': self.COMMIT, 'tree': self.TREE, 'base': 'b' * 40, 'arch': 'arm64', 'checks': list(BuildPackageTest.CHECKS), 'files': {name: {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)} for name, data in self.files.items()}}
 
     def tearDown(self):

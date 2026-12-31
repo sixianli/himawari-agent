@@ -130,6 +130,7 @@ import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifac
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
 import { SqliteSkillTrialOperations } from "./sqlite-skill-trial-operations.ts";
 import { SqliteSoulOperations } from "./sqlite-soul-operations.ts";
+import { SqliteSpeechAllowanceOperations } from "./sqlite-speech-allowance-operations.ts";
 import { SqliteStepResultOperations } from "./sqlite-step-result-operations.ts";
 import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
@@ -416,6 +417,7 @@ export class SqliteDurableOperations {
   private readonly ownMailbox: SqliteOwnMailboxOperations;
   private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
+  private readonly speechAllowance: SqliteSpeechAllowanceOperations;
   private readonly owed: SqliteOwedOperations;
   private readonly toolRecovery: SqliteToolRecoveryOperations;
   private readonly projects: SqliteProjectOperations;
@@ -539,6 +541,7 @@ export class SqliteDurableOperations {
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
     this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
+    this.speechAllowance = new SqliteSpeechAllowanceOperations(database, fail);
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
     this.toolRecovery = new SqliteToolRecoveryOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
@@ -789,6 +792,8 @@ export class SqliteDurableOperations {
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
     if (operation.startsWith("ownerSkill.")) return this.ownerSkills.execute(operation, payload);
+    if (operation.startsWith("speechAllowance."))
+      return this.speechAllowance.execute(operation, payload);
     if (operation.startsWith("mailAllowance."))
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);

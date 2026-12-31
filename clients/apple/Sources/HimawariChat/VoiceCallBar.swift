@@ -38,20 +38,9 @@ extension VoiceStatus {
     }
 }
 
-extension MessageCall.Ending {
-    var text: String {
-        switch self {
-        case .saidHere: L.text("voice.cut")
-        case .stoppedReading: L.text("voice.cut.reading")
-        }
-    }
-}
-
 struct VoiceCutLine: View {
-    let ending: MessageCall.Ending
-
     var body: some View {
-        Text(ending.text)
+        Text(L.text("voice.cut"))
             .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
             .padding(.horizontal, DesignTokens.Chat.callCutEdge)
@@ -105,7 +94,7 @@ struct VoiceCaptionBubble: View {
                 OwnerBubble(text: text, maxWidth: ownerWidth)
             } else {
                 HerBubble(text: text, maxWidth: herWidth)
-                if spot.cut { VoiceCutLine(ending: .saidHere) }
+                if spot.cut { VoiceCutLine() }
             }
         }
     }
