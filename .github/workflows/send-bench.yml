@@ -22,52 +22,44 @@ env:
 jobs:
   send-bench:
     name: apple/send-bench
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'send-bench' }}
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - name: 比关掉哪些后台服务以后 iOS 27 模拟器开机多久安静
-        run: |
-          set +e
-          csrutil status; sudo mdutil -a -i off >/dev/null
-          kind="$(xcrun simctl list devicetypes | grep -o 'com.apple.CoreSimulator.SimDeviceType.iPhone-17$\|com.apple.CoreSimulator.SimDeviceType.iPhone-17)' | head -1 | tr -d ')')"
-          runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
-          measure() {
-            local name="$1" udid="$2" since="$3" quiet=0
-            while [ $((SECONDS - since)) -lt 660 ]; do
-              idle="$(top -l 2 -s 2 -n 0 | grep '^CPU usage' | tail -1 | sed -n 's/.* \([0-9.]*\)% idle.*/\1/p')"
-              busy="$(ps -A -o stat= | awk '/^[RU]/{n++} END{print n+0}')"
-              render="$(top -l 1 -o mem -stats command,mem | awk '/SimRenderServer/{print $2; exit}')"
-              wired="$(top -l 1 -n 0 | sed -n 's/.*(\(.*\) wired.*/\1/p')"
-              echo "PROBE $name@$((SECONDS - since)) idle=$idle busy=$busy render=$render wired=$wired posters=$(ps -A -o comm= | grep -c Poster) widgets=$(ps -A -o comm= | grep -ci widget)"
-              if [ "${idle%.*}" -ge 40 ] && [ "$busy" -le 8 ]; then quiet=$((quiet + 1)); else quiet=0; fi
-              [ "$quiet" -ge 4 ] && { echo "PROBE $name SETTLED $((SECONDS - since))"; return; }
-              sleep 8
-            done
-            echo "PROBE $name NOT_SETTLED"; top -l 2 -s 2 -n 8 -o cpu -stats pid,command,cpu,mem | tail -8 | sed "s/^/PROBE $name busiest /"
-          }
-          off() {
-            local udid="$1"; shift
-            for service in "$@"; do
-              for domain in system user/501; do xcrun simctl spawn "$udid" launchctl disable "$domain/$service" 2>/dev/null; done
-              xcrun simctl spawn "$udid" launchctl bootout "system/$service" >/dev/null 2>&1 || xcrun simctl spawn "$udid" launchctl bootout "user/501/$service" >/dev/null 2>&1; echo "PROBE off $service rc=$?"
-            done
-          }
-          for name in quiet posters plain; do
-            udid="$(xcrun simctl create "probe-$name" "$kind" "$runtime")"; echo "PROBE new $name $udid"
-            since=$SECONDS; xcrun simctl boot "$udid"
-            case "$name" in
-              quiet) sleep 5; off "$udid" com.apple.PosterBoard com.apple.chronod com.apple.diagnosticd com.apple.apsd com.apple.gamed com.apple.suggestd com.apple.homed com.apple.duetexpertd com.apple.intelligenceplatformd com.apple.searchd com.apple.linkd com.apple.mobileassetd ;;
-              posters) sleep 5; off "$udid" com.apple.PosterBoard ;;
-            esac
-            xcrun simctl bootstatus "$udid" -b >/dev/null; echo "PROBE booted $name $((SECONDS - since))"
-            [ "$name" = quiet ] && xcrun simctl spawn "$udid" launchctl list | awk '$1 != "-"{print "PROBE service " $3}' | head -150
-            measure "$name" "$udid" "$since"
-            xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/$name.png" >/dev/null 2>&1; echo "PROBE shot $name $(stat -f %z "$RUNNER_TEMP/$name.png")"
-            xcrun simctl launch "$udid" com.apple.Preferences 2>&1 | sed "s/^/PROBE launch $name /"
-            xcrun simctl shutdown "$udid"; xcrun simctl delete "$udid"; sleep 20
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          name: simulator-shots
-          path: ${{ runner.temp }}/*.png
-          retention-days: 3
+          persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
+      - name: 编译开了优化的调试版 iPhone App（模拟器）
+        run: >-
+          xcodebuild build
+          -project clients/apple/App/Himawari.xcodeproj
+          -scheme Himawari
+          -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/dd"
+          ARCHS=arm64
+          ONLY_ACTIVE_ARCH=YES
+          SWIFT_OPTIMIZATION_LEVEL=-O
+          COMPILER_INDEX_STORE_ENABLE=NO
+          CODE_SIGNING_ALLOWED=NO
+          -quiet
+      - name: 长对话里发一条消息，量首帧是否空白和主线程卡顿
+        env:
+          TURNS: ${{ inputs.turns || '60,300,600,1500' }}
+        run: >-
+          bash clients/apple/scripts/send-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --turns "$TURNS"
+          --out "$RUNNER_TEMP/send-bench"
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: send-bench
+          path: ${{ runner.temp }}/send-bench/*.json
+          if-no-files-found: ignore
+          retention-days: 14

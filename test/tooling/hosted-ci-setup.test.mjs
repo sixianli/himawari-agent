@@ -333,11 +333,17 @@ describe("iPhone 工作流", () => {
     expect(workflow.jobs.iphone.env.UNITS).toBe(
       githubExpression("needs.changes.outputs.units || '[]'"),
     );
+    const room = steps.find((each) => each.id === "room");
+    expect(room.if).toBe(githubExpression("env.UNITS != '[]' || env.SCENES != ''"));
+    expect(room.run).toBe("node scripts/ci/simulator-room.mjs");
+    expect(steps.indexOf(room)).toBe(steps.indexOf(run("ready-simulator.sh")) - 1);
     expect(run("ready-simulator.sh").if).toBe(
-      githubExpression("env.UNITS != '[]' || env.SCENES != ''"),
+      githubExpression("steps.room.outputs.room == 'true'"),
     );
     for (const text of ["suite-machine.sh", "iphone-suite.mjs"])
-      expect(run(text).if).toBe(githubExpression("env.UNITS != '[]'"));
+      expect(run(text).if).toBe(
+        githubExpression("env.UNITS != '[]' && steps.room.outputs.room == 'true'"),
+      );
     expect(run("iphone-suite.mjs").run).toContain('--pull-request-until "$TESTS_UNTIL"');
     for (const text of ["mac-app-and-unit-tests.sh", "suite-build.sh"])
       expect(run(text).if).toBeUndefined();
