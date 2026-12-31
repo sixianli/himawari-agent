@@ -29,6 +29,7 @@ import {
   INBOX_MAC_BACK_PREFACE,
   INBOX_OWN_WORK_ASK,
   INBOX_OWN_WORK_SOURCE,
+  INBOX_OWNER_ACTION_PREFACE,
   INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_PHONE_CALL_PREFACE,
@@ -117,6 +118,7 @@ export interface InboxRun {
 
 export class InboxRunRegistry {
   readonly #runs = new Map<string, InboxRun>();
+  readonly #told = new Set<string>();
 
   open(run: InboxRun): void {
     this.#runs.set(run.runId, Object.freeze({ ...run, events: Object.freeze([...run.events]) }));
@@ -124,6 +126,11 @@ export class InboxRunRegistry {
 
   close(runId: string): void {
     this.#runs.delete(runId);
+    this.#told.delete(runId);
+  }
+
+  noteTold(runId: string): void {
+    if (this.#runs.has(runId)) this.#told.add(runId);
   }
 
   get(runId: string): InboxRun | undefined {
@@ -140,6 +147,7 @@ export class InboxRunRegistry {
     return (
       run !== undefined &&
       (run.answering !== true ||
+        this.#told.has(runId) ||
         run.events.every(({ sourceKind }) => sourceKind === DEVICE_LATE_READ_EVENT_KIND))
     );
   }
@@ -201,9 +209,14 @@ function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): 
   const asked = new Set(
     events.filter(({ entry }) => !own.has(entry.id)).map(({ entry }) => entry.sourceKind),
   );
-  return [
-    ...new Set(ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface)),
-  ];
+  const named = new Set(
+    ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface),
+  );
+  const unnamedFromOwner = events.some(
+    ({ entry, source }) =>
+      source.fromOwner && !ANSWERED_KINDS.some(({ kind }) => kind === entry.sourceKind),
+  );
+  return [...named, ...(unnamedFromOwner ? [INBOX_OWNER_ACTION_PREFACE.text] : [])];
 }
 
 const isOwnerLetter = ({ entry }: InboxDeliveryEvent): boolean =>
@@ -405,8 +418,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     }
     const { key, runId, contentRef } = names(events, earlier);
     const own = await this.#ownWork(events);
-    const results = answersOwner(events, own);
-    const answering = results || input.fromOwner;
+    const answering = answersOwner(events, own);
     const run: InboxRun = {
       threadId: main,
       runId,
@@ -425,7 +437,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       if (earlier === undefined) {
         const classification = await this.#writeMessage(
           contentRef,
-          inboxEventsMessage(events, results, own),
+          inboxEventsMessage(events, answering, own),
         );
         await noteRun(runId);
         await this.#continueHandOver(runId, events);

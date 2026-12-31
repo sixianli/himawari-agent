@@ -994,6 +994,11 @@
     "changedIn": "I-261229-zavg",
     "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
+  "inbox.events.preface.owner-action": {
+    "sha256": "e46df0845176ecdb80294f81926586aab958cf16f99ebd9f44453738a60b3d20",
+    "changedIn": "I-261229-zavg",
+    "reason": "用户填了密码卡或点了试着撤回以后的那一轮，开头说清最后写的回答直接显示给用户，免得同一句答两遍"
+  },
   "inbox.events.preface.owner-mail": {
     "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
     "changedIn": "ADR 0382",
