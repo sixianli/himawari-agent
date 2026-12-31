@@ -19,7 +19,7 @@ import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 const NOW = "2026-12-29T07:43:00.000Z";
-const LONG = longThought(400);
+const LONG = longThought(550);
 const OTHER = "pi-local-test-fast";
 const LIMITS = {
   otherRouteAfterMs: 150,

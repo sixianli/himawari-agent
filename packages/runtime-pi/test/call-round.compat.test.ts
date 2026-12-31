@@ -1,6 +1,7 @@
 import { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "@himawari-agent/application/runtime-port";
 import { CHAT_CALL_RULES, END_CALL_NOT_IN_CALL } from "@himawari-agent/prompt-catalog";
 import { expect, it } from "vitest";
+import { planIdleCompaction } from "../src/idle-compaction.js";
 import { conversation, inCall } from "./helpers/call-conversation.js";
 
 const RULES = CHAT_CALL_RULES.text;
@@ -103,3 +104,33 @@ it("[ADR-0428-D8] 没办过事就选安静，记成“没接这句”；办过�
   expect(await c.says(inCall("m1", "妈妈我要吃饭"))).toBe(PASSED_OVER);
   expect(await c.says(inCall("m2", "看看天气，不用告诉我"))).toBe(NOTHING_SAID);
 });
+
+it.each([
+  ["a tool that ends the round", { tools: [call("reply_skip")] }],
+  ["words", { text: "在三楼。" }],
+])(
+  "[I-261231-poem] the conversation a round leaves behind can be compacted later: ended by %s",
+  async (_how, last) => {
+    const c = await conversation([{ text: "旧回答".repeat(50) }, last]);
+    await c.says("旧问题");
+    await c.says(inCall("m1", "妈妈我要吃饭"));
+    const input = 200_000;
+    const history = (c.projection.history as { role: string; usage?: object }[]).map((message) =>
+      message.usage ? { ...message, usage: { ...message.usage, input } } : message,
+    );
+    const { usage } = history.findLast(({ role }) => role === "assistant") as unknown as {
+      usage: { cacheRead: number; cacheWrite: number };
+    };
+    const plan = planIdleCompaction({
+      ahead: false,
+      lastRequest: { messages: [] },
+      history,
+      promptTokens: input + usage.cacheRead + usage.cacheWrite,
+      keepRecentTokens: 10,
+      contextWindow: 1_000_000,
+      maxTokens: 8_000,
+      cwd: process.cwd(),
+    });
+    expect(plan).toBeDefined();
+  },
+);

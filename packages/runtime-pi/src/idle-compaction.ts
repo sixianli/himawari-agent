@@ -43,16 +43,25 @@ function promptTokensOf(usage: Usage): number {
   return usage.input + usage.cacheRead + usage.cacheWrite;
 }
 
-function answeredRequest(messages: SavedMessages, promptTokens: number) {
-  const answer = messages.at(-1);
+function finishedTurn(messages: SavedMessages, promptTokens: number): SavedMessages | undefined {
+  const at = messages.findLastIndex(({ role }) => role === "assistant");
+  const answer = messages[at];
   if (
     answer?.role !== "assistant" ||
-    answer.stopReason !== "stop" ||
+    (answer.stopReason !== "stop" && answer.stopReason !== "toolUse") ||
     promptTokensOf(answer.usage) !== promptTokens
   )
     return undefined;
+  const calls = answer.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []));
+  const results = messages.slice(at + 1);
+  const settled =
+    results.length === calls.length &&
+    results.every((result) => result.role === "toolResult" && calls.includes(result.toolCallId));
+  if (!settled) return undefined;
   const summary = messages.findLast((message) => summaryPoint(message) !== undefined);
-  return summary !== undefined && summary.timestamp > answer.timestamp ? undefined : answer;
+  return summary !== undefined && summary.timestamp > answer.timestamp
+    ? undefined
+    : [answer, ...results];
 }
 
 export function sentMessages(
@@ -79,15 +88,15 @@ export function planIdleCompaction(input: {
     : idleCompactionTokens(input.contextWindow);
   if (line === undefined || input.promptTokens < line) return undefined;
   const messages = nativeHistoryMessages(input.history);
-  const answer = answeredRequest(messages, input.promptTokens);
-  if (answer === undefined) return undefined;
+  const answered = finishedTurn(messages, input.promptTokens);
+  if (answered === undefined) return undefined;
   const branch = sessionWith(messages, input.cwd).getBranch();
   const cut = findCutPoint(branch, 0, branch.length, input.keepRecentTokens).firstKeptEntryIndex;
   const firstKept = branch[cut];
   if (cut === 0 || firstKept === undefined) return undefined;
   const summaryRequest = fullSummaryContext({
     lastRequest: input.lastRequest,
-    since: sentMessages([answer], input.keepRecentTokens),
+    since: sentMessages(answered, input.keepRecentTokens),
     keptMessages: keptMessageCount(branch, firstKept.id),
     measuredTokens: input.promptTokens,
     contextWindow: input.contextWindow,
