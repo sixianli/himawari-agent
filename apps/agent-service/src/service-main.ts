@@ -5827,7 +5827,6 @@ export async function startTenantRuntime(
       const serving = health;
       await http.listen(() => {
         if (authorityLost) throw authorityLossError;
-        if (http !== undefined) throw new Error("REHEARSAL_DELIBERATE_START_FAILURE");
         serving.setLive(true);
         for (const name of [
           ...REQUIRED_HEALTH_DEPENDENCIES,
