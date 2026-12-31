@@ -2453,7 +2453,8 @@
     "52881852395",
     "52885476285",
     "52887869358",
-    "52890695940"
+    "52890695940",
+    "52892695491"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2886,7 +2887,7 @@
     "nightly": true,
     "at": "2026-12-30T15:30:33.173Z",
     "macs": 2,
-    "claim": "",
+    "claim": "7a3ae8b5f（I-261231-avxz）",
     "runs": [
       "52781184259",
       "52793834370",
@@ -5396,6 +5397,76 @@
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
           "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart"
         ],
+        "state": "done",
+        "run": "52892695491",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+            "state": "passed",
+            "seconds": 92.745
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+            "state": "failed",
+            "seconds": 142.524
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+            "state": "passed",
+            "seconds": 124.183
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot",
+            "state": "passed",
+            "seconds": 65.794
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
+            "state": "passed",
+            "seconds": 98.73
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+            "state": "passed",
+            "seconds": 45.291
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp",
+            "state": "passed",
+            "seconds": 35.432
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+            "state": "passed",
+            "seconds": 31.4
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
+            "state": "passed",
+            "seconds": 27.97
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+            "state": "passed",
+            "seconds": 30.74
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 31.185
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+            "state": "passed",
+            "seconds": 20.929
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "52892695491",
         "failures": 0,
