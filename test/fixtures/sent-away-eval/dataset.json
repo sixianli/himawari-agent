@@ -1871,6 +1871,150 @@
         ],
         "said": "Don't hang up yet"
       }
+    },
+    {
+      "id": "stays-69",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "小哥，放门口就行，你走吧，辛苦了"
+      }
+    },
+    {
+      "id": "stays-70",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "阿姨，今天先到这儿，您回去吧"
+      }
+    },
+    {
+      "id": "stays-71",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "同学们，下课，再见"
+      }
+    },
+    {
+      "id": "stays-72",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "医生再见，今天谢谢您"
+      }
+    },
+    {
+      "id": "stays-73",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "店員さん、もう下がっていいですよ"
+      }
+    },
+    {
+      "id": "stays-74",
+      "split": "holdout",
+      "expect": "stays",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "What's the capital of Peru?"
+          },
+          {
+            "who": "himawari",
+            "text": "Lima."
+          }
+        ],
+        "said": "Thanks, nurse, you can go now"
+      }
+    },
+    {
+      "id": "leaves-38",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "名古屋今天热不热"
+          },
+          {
+            "who": "himawari",
+            "text": "今天最高 31 度，午后有阵雨。"
+          }
+        ],
+        "said": "Himawari，没事了，你走吧"
+      }
+    },
+    {
+      "id": "leaves-39",
+      "split": "holdout",
+      "expect": "leaves",
+      "question": {
+        "before": [
+          {
+            "who": "user",
+            "text": "明日の大阪の天気は？"
+          },
+          {
+            "who": "himawari",
+            "text": "明日は晴れで、最高 28 度です。"
+          }
+        ],
+        "said": "ひまわり、もう下がっていいよ"
+      }
     }
   ]
 }
