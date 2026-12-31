@@ -81,6 +81,7 @@ enum EvalFailure: Error, CustomStringConvertible {
     case missingFile(String)
     case noVoices(String)
     case synthesisFailed(String)
+    case neverFinished(String)
     case noEnrollment
 
     var description: String {
@@ -89,6 +90,7 @@ enum EvalFailure: Error, CustomStringConvertible {
         case let .missingFile(path): "file not found: \(path)"
         case let .noVoices(language): "no installed system voice for \(language); add one in System Settings → Accessibility → Spoken Content"
         case let .synthesisFailed(text): "say failed for: \(text)"
+        case let .neverFinished(name): "dictation never finished \(name)"
         case .noEnrollment: "the phone folder has no voiceprint recordings (enroll-001 … enroll-003)"
         }
     }
