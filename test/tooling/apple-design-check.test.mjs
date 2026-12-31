@@ -193,15 +193,26 @@ it("rejects a main button whose words keep the color for the filled state while 
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
   ).toEqual([
-    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
-    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
+    "light onText on a disabled iOS 26 button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled iOS 26 button over systemGroupedBackground 1.08:1 < 4.5:1",
+    "light onText on a disabled iOS 27 button over systemGroupedBackground 2.01:1 < 4.5:1",
+    "dark onText on a disabled iOS 27 button over systemGroupedBackground 3.09:1 < 4.5:1",
   ]);
   expect(
     findDisabledLabelProblems(follows("hmMuted"), tokens)
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
-  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
-  expect(codes(follows("hmText"))).toEqual([]);
+  ).toEqual([
+    "light muted on a disabled iOS 26 button over systemGroupedBackground 3.25:1 < 4.5:1",
+    "light muted on a disabled iOS 27 button over systemGroupedBackground 3.38:1 < 4.5:1",
+    "dark muted on a disabled iOS 27 button over systemGroupedBackground 2.59:1 < 4.5:1",
+  ]);
+  expect(
+    findDisabledLabelProblems(follows("hmText"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["dark text on a disabled iOS 27 button over systemGroupedBackground 4.24:1 < 4.5:1"]);
+  expect(codes(follows("primary"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
