@@ -2339,7 +2339,8 @@
     "52951527853",
     "52951618146",
     "52953770650",
-    "52960018674"
+    "52960018674",
+    "52960647224"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2864,10 +2865,171 @@
           "ui:HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff",
           "ui:HimawariUITests/WaitBudgetTests/testAStalledMachineAtMostDoublesTheWait"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52960647224",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
+            "state": "passed",
+            "seconds": 242.696
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault",
+            "state": "passed",
+            "seconds": 35.834
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testDoubleTappingYourOwnMessageSelectsAWordAndATripleTapSelectsTheParagraph",
+            "state": "passed",
+            "seconds": 36.254
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testARoundSaysWhatEachStepDidAndHowItEndedWithoutOpeningAnyOfThem",
+            "state": "passed",
+            "seconds": 12.239
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside",
+            "state": "passed",
+            "seconds": 28.714
+          },
+          {
+            "unit": "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerThatStartedFirstStaysUnderItsOwnQuestionAndNothingPointsAtItWhileItIsVisible",
+            "state": "passed",
+            "seconds": 26.914
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
+            "state": "passed",
+            "seconds": 25.729
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+            "state": "passed",
+            "seconds": 28.772
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
+            "state": "passed",
+            "seconds": 22.757
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
+            "state": "passed",
+            "seconds": 20.561
+          },
+          {
+            "unit": "ui:HimawariUITests/WordsReceiptTests/testAChangeSaidMidJobSaysItWasHeardAndTheMenuSaysWhereItWentAndSetsItApart",
+            "state": "passed",
+            "seconds": 24.629
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeScrollingToTheTopBringsEveryAttachmentOutFromUnderHimawari",
+            "state": "passed",
+            "seconds": 25.463
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheTasksButtonCountsIt",
+            "state": "passed",
+            "seconds": 12.968
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDeletingTheAccountSaysWhatGoesWhenAndLetsYouExportFirst",
+            "state": "passed",
+            "seconds": 13.825
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testShowingThePhoneScreenIsChosenFromTheSameButtonAndNeedsNoWindow",
+            "state": "passed",
+            "seconds": 21.638
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
+            "state": "passed",
+            "seconds": 25.584
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testCopyingAnAnswerPutsItWhereYouCanPasteIt",
+            "state": "passed",
+            "seconds": 23.205
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize",
+            "state": "passed",
+            "seconds": 13.728
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAnEmptyTrashSaysSoAndOffersNothingToPutBack",
+            "state": "passed",
+            "seconds": 19.795
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatRoundDeletionTests/testARealLengthSheetListsEverythingThatGoesAndKeepsItsButtonsInReach",
+            "state": "passed",
+            "seconds": 17.797
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testThePhotosPageSaysHowFarItReadAndForgetsItWhenTurnedOff",
+            "state": "passed",
+            "seconds": 14.772
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList",
+            "state": "passed",
+            "seconds": 24.447
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysThePhoneIsOffAndHidesItWhereThereIsNone",
+            "state": "passed",
+            "seconds": 21.517
+          },
+          {
+            "unit": "ui:HimawariUITests/PhoneCallTests/testTheCardBeforeACallSaysEverythingAndDialsStraightIntoTheCall",
+            "state": "passed",
+            "seconds": 15.785
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
+            "state": "passed",
+            "seconds": 11.832
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testBeingToldToLeaveHangsUpWithoutEverSayingItIsAtWork",
+            "state": "passed",
+            "seconds": 12.789
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked",
+            "state": "passed",
+            "seconds": 10.486
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+            "state": "passed",
+            "seconds": 9.438
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected",
+            "state": "passed",
+            "seconds": 12.745
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testTappingAQuoteOfAFewWordsGoesToThoseWordsInALongAnswer",
+            "state": "passed",
+            "seconds": 14.151
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff",
+            "state": "passed",
+            "seconds": 10.562
+          },
+          {
+            "unit": "ui:HimawariUITests/WaitBudgetTests/testAStalledMachineAtMostDoublesTheWait",
+            "state": "passed",
+            "seconds": 0.103
+          }
+        ]
       },
       {
         "id": "part-4",
