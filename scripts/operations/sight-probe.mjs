@@ -4,7 +4,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { asked, chatConnection, earlierTalk, middle, plain, refuse, say } from "./gateway-talk.mjs";
 
-const [configPath, secretDirectory, databasePath, wordsPath, fixtures] = process.argv.slice(2);
+const [configPath, secretDirectory, databasePath, wordsPath, fixtures, candidatesPath] =
+  process.argv.slice(2);
 const SHOWN = ["read-12", "think-16", "unclear-01"];
 const NOT_SHOWN = "read-12";
 const TIMES = 3;
@@ -18,15 +19,20 @@ const { CHAT_CALL_RULES, CHAT_CALL_SIGHT_RULES, CHAT_LIVE_PICTURE } = await impo
 );
 const view = config.voiceCall?.view;
 if (!view) refuse("SIGHT_PROBE_OFF", "the running configuration has no voiceCall.view");
-const { baseUrl, gatewayKey, model } = chatConnection(
+const { model, ...gateway } = chatConnection(
   config,
   secretDirectory,
   databasePath,
   "SIGHT_PROBE_CONNECTION_MISSING",
 );
-say("sight_probe", { model, view });
+const answering = read(candidatesPath).models.find(
+  (one) => `${one.provider}/${one.model}` === model,
+);
+if (!answering)
+  refuse("SIGHT_PROBE_CHOSEN_UNLISTED", "the service's list lacks the model that answers the chat");
+const effort = answering.mainThinkingLevel ?? answering.thinkingLevels[0] ?? null;
+say("sight_probe", { model, effort, view });
 
-const way = { address: baseUrl, key: gatewayKey, model, sessionHeader: "x-magpie-session" };
 const named = (id) => cases.find((one) => one.id === id);
 const spoken = (question, photo) =>
   photo === null
@@ -51,7 +57,13 @@ const rules = (photo) =>
     : `${CHAT_CALL_RULES.text}\n\n${CHAT_CALL_SIGHT_RULES.text}`;
 let failed = false;
 async function ask(name, fields, messages, session, system) {
-  const { words, ...answer } = await asked(way, messages, session, { system }).catch((error) => ({
+  const { words, ...answer } = await asked(
+    { ...gateway, system },
+    model,
+    effort,
+    messages,
+    session,
+  ).catch((error) => ({
     error: plain(String(error)),
   }));
   failed ||= !words;

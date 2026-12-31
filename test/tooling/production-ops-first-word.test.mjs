@@ -2,7 +2,6 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -32,13 +31,18 @@ const sharedWithSight = [
 const photos = "test/fixtures/live-view-eval/photos";
 const dataset = JSON.parse(readFileSync(path.join(repository, questions), "utf8"));
 const GATEWAY_KEY = "gateway-key-for-this-test";
-const PLAN_KEY = "plan-key-for-this-test";
-const LINES_PER_MODEL = 4;
 const CANDIDATES = [
   { provider: "plan", model: "quick", thinkingLevels: ["off", "low"], cost: { input: 0.1 } },
   { provider: "plan", model: "never-thinks", thinkingLevels: [], cost: { input: 0.1 } },
   { provider: "plan", model: "dear", thinkingLevels: ["low"], cost: { input: 90 } },
   { provider: "plan", model: "short", thinkingLevels: ["low"], cost: { input: 0.1 }, room: 1_000 },
+  {
+    provider: "plan",
+    model: "chosen",
+    thinkingLevels: ["low", "medium"],
+    mainThinkingLevel: "medium",
+    cost: { input: 90 },
+  },
   { provider: "per-token", model: "quick", thinkingLevels: ["low"], cost: { input: 0.1 } },
   { provider: null, model: "a-group", thinkingLevels: ["low"], cost: { input: 0.1 } },
 ].map(({ room = 1_000_000, ...one }) => ({ ...one, contextWindow: room }));
@@ -82,7 +86,7 @@ async function modelService(answer) {
   return { asked, address: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-function machine(gateway, plan, voiceCall = {}) {
+function machine(gateway, candidates = CANDIDATES, voiceCall = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "first-word-"));
   directories.push(directory);
   const mirror = path.join(directory, "mirror");
@@ -92,7 +96,7 @@ function machine(gateway, plan, voiceCall = {}) {
   }
   mkdirSync(path.join(mirror, photos), { recursive: true });
   for (const photo of ["read-12.jpg", "think-16.jpg", "unclear-01.jpg"])
-    cpSync(path.join(repository, photos, photo), path.join(mirror, photos, photo));
+    copyFileSync(path.join(repository, photos, photo), path.join(mirror, photos, photo));
   git(mirror, "init", "-q", "-b", "main");
   git(mirror, "add", ".");
   git(mirror, "commit", "-q", "-m", "main");
@@ -101,7 +105,7 @@ function machine(gateway, plan, voiceCall = {}) {
   writeFileSync(path.join(secrets, "gateway-key.v1"), `${GATEWAY_KEY}\n`);
   const evals = path.join(directory, "data/state/evals");
   mkdirSync(evals, { recursive: true });
-  writeFileSync(path.join(evals, "candidates.json"), JSON.stringify({ models: CANDIDATES }));
+  writeFileSync(path.join(evals, "candidates.json"), JSON.stringify({ models: candidates }));
   const config = path.join(directory, "config.json");
   writeFileSync(
     config,
@@ -153,7 +157,6 @@ function machine(gateway, plan, voiceCall = {}) {
     HIMAWARI_OPS_CONFIG: config,
     HIMAWARI_OPS_DATABASE: database,
     HIMAWARI_OPS_STATE_ROOT: path.join(directory, "data"),
-    HIMAWARI_OPS_PLAN_ADDRESS: plan,
   };
 }
 
@@ -161,7 +164,7 @@ async function run(environment, action = "first-word-probe") {
   const child = spawn(
     "bash",
     [path.join(repository, "scripts/operations/production-ops.sh"), action],
-    { env: environment, stdio: ["pipe", "pipe", "pipe"] },
+    { env: environment, stdio: ["ignore", "pipe", "pipe"] },
   );
   let stdout = "";
   let stderr = "";
@@ -171,8 +174,6 @@ async function run(environment, action = "first-word-probe") {
   child.stderr.on("data", (chunk) => {
     stderr += chunk;
   });
-  child.stdin.on("error", () => {});
-  child.stdin.end(`${PLAN_KEY}\n`);
   const status = await new Promise((resolve) => child.on("close", resolve));
   return { stdout, stderr, status };
 }
@@ -201,114 +202,100 @@ function answers(response) {
   response.end("data: [DONE]\n\n");
 }
 
-describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", () => {
-  it("经中转和直接问各问一遍长短两段历史，报出每段的毫秒数，不打印钥匙和答话", async () => {
+describe("[ADR-0428] 在生产机上比套餐里哪个型号先开口", () => {
+  const eachLine = dataset.lines.length;
+
+  it("只在聊天用的那份套餐里，和聊天在用的型号轮流问同样的话，不打印钥匙和答话", async () => {
     const gateway = await modelService(answers);
-    const plan = await modelService(answers);
-    const { stdout, stderr, status } = await run(machine(gateway.address, plan.address));
+    const { stdout, stderr, status } = await run(machine(gateway.address));
     expect(stderr).toBe("");
     expect(status, stdout).toBe(0);
-    const each = dataset.lines.length * dataset.historyCharacters.length;
-    for (const [service, key, model, session] of [
-      [gateway, GATEWAY_KEY, "plan/chosen", "x-magpie-session"],
-      [plan, PLAN_KEY, "chosen", "x-opencode-session"],
-    ]) {
-      const talk = service.asked.slice(0, each);
-      expect(talk).toHaveLength(each);
-      for (const one of talk) {
-        expect(one.url).toBe("/v1/chat/completions");
-        expect(one.key).toBe(`Bearer ${key}`);
-        expect(one.body).toMatchObject({ model, stream: true });
-      }
-      const talks = talk.map(({ headers }) => headers[session]);
-      expect(talks).not.toContain(undefined);
-      expect(new Set(talks).size).toBe(dataset.historyCharacters.length);
-      expect(service.asked[1].body.messages.slice(-2)).toEqual([
+    const inTurn = [
+      ["plan/chosen", "medium"],
+      ["plan/quick", "low"],
+      ["plan/never-thinks", undefined],
+    ];
+    expect(gateway.asked.map(({ body }) => [body.model, body.reasoning_effort])).toEqual(
+      dataset.lines.flatMap(() => inTurn),
+    );
+    for (const { url, key, body } of gateway.asked) {
+      expect(url).toBe("/v1/chat/completions");
+      expect(key).toBe(`Bearer ${GATEWAY_KEY}`);
+      expect(body.stream).toBe(true);
+    }
+    const talks = gateway.asked.map(({ headers }) => headers["x-magpie-session"]);
+    expect(talks).not.toContain(undefined);
+    expect(new Set(talks).size).toBe(inTurn.length);
+    for (const { body } of gateway.asked.slice(inTurn.length, inTurn.length * 2))
+      expect(body.messages.slice(-2)).toEqual([
         { role: "assistant", content: "星期六。" },
         { role: "user", content: dataset.lines[1].says },
       ]);
-    }
-    expect(plan.asked).toHaveLength(each);
-    const compared = gateway.asked.slice(each).map(({ body }) => body);
-    expect(compared.map(({ model, reasoning_effort }) => [model, reasoning_effort])).toEqual([
-      ...Array(LINES_PER_MODEL).fill(["plan/quick", "low"]),
-      ...Array(LINES_PER_MODEL).fill(["plan/never-thinks", undefined]),
-    ]);
     expect(lines(stdout, "first_word_models")).toEqual([
-      { listed: CANDIDATES.length, asked: ["quick", "never-thinks"] },
+      { listed: CANDIDATES.length, asked: ["chosen", "quick", "never-thinks"] },
     ]);
+    const warm = (value) => Array(eachLine - 1).fill(value);
     expect(lines(stdout, "first_word_model")).toEqual(
       [
-        ["quick", "low"],
-        ["never-thinks", null],
-      ].map(([model, effort]) => ({
-        model,
-        effort,
+        { model: "chosen", answering: true, effort: "medium" },
+        { model: "quick", effort: "low" },
+        { model: "never-thinks", effort: null },
+      ].map((one) => ({
+        ...one,
         firstTextMs: expect.any(Number),
-        each: Array(LINES_PER_MODEL - 1).fill(expect.any(Number)),
+        each: warm(expect.any(Number)),
         coldMs: expect.any(Number),
-        input: 900,
-        cached: Array(LINES_PER_MODEL - 1).fill(800),
-        output: Array(LINES_PER_MODEL - 1).fill(12),
-      })),
-    );
-    expect(lines(stdout, "first_word")).toHaveLength(each * 2);
-    for (const one of lines(stdout, "first_word"))
-      expect(one).toMatchObject({
-        status: 200,
-        sentMs: expect.any(Number),
-        headersMs: expect.any(Number),
-        firstTextMs: expect.any(Number),
         doneMs: expect.any(Number),
         input: 900,
-        cached: 800,
-        output: 12,
-      });
-    expect(lines(stdout, "first_word_middle").map(({ way }) => way)).toEqual([
-      "gateway",
-      "straight",
-      "gateway",
-      "straight",
-    ]);
-    for (const hidden of [GATEWAY_KEY, PLAN_KEY, "星期"]) expect(stdout).not.toContain(hidden);
-  });
-
-  it("反向：直接问被拒绝，照实说是哪条路、怎么答的，这次算没成", async () => {
-    const gateway = await modelService(answers);
-    const plan = await modelService((response) => response.writeHead(429).end("quota used up"));
-    const { stdout, stderr, status } = await run(machine(gateway.address, plan.address));
-    expect(status).toBe(70);
-    expect(lines(stdout, "first_word").filter(({ error }) => error)).toEqual(
-      dataset.historyCharacters.map((characters) => ({
-        way: "straight",
-        characters,
-        line: dataset.lines[0].id,
-        status: 429,
-        headersMs: expect.any(Number),
-        error: "quota used up",
+        cached: warm(800),
+        output: warm(12),
       })),
     );
+    for (const hidden of [GATEWAY_KEY, "星期"]) expect(stdout).not.toContain(hidden);
+  });
+
+  it("反向：别的型号答不了，写出理由、不再问它，其余的照比", async () => {
+    const gateway = await modelService((response, { model }) =>
+      model === "plan/quick" ? response.writeHead(429).end("not this one") : answers(response),
+    );
+    const { stdout, status } = await run(machine(gateway.address));
+    expect(status, stdout).toBe(0);
+    expect(gateway.asked.filter(({ body }) => body.model === "plan/quick")).toHaveLength(1);
+    const told = lines(stdout, "first_word_model");
+    expect(told.map(({ model, each }) => [model, each.length])).toEqual([
+      ["chosen", eachLine - 1],
+      ["quick", 0],
+      ["never-thinks", eachLine - 1],
+    ]);
+    expect(told[1]).toMatchObject({
+      firstTextMs: null,
+      refused: { status: 429, error: "not this one" },
+    });
+  });
+
+  it("反向：聊天在用的型号答不了，一个都不再问，这次算没成", async () => {
+    const gateway = await modelService((response) => response.writeHead(429).end("quota used up"));
+    const { stdout, stderr, status } = await run(machine(gateway.address));
+    expect(status).toBe(70);
+    expect(gateway.asked).toHaveLength(1);
+    expect(lines(stdout, "first_word_model")[0]).toMatchObject({
+      model: "chosen",
+      refused: { status: 429, error: "quota used up" },
+    });
     expect(stderr).toContain("OPS_REFUSED FIRST_WORD_UNANSWERED");
   });
 
-  it("反向：名单里有的型号答不了，写出理由接着比下一个；额度用完就不再问别的", async () => {
-    const plan = await modelService(answers);
-    for (const [status, compared] of [
-      [400, ["quick", "never-thinks"]],
-      [429, ["quick"]],
-    ]) {
-      const gateway = await modelService((response, { model }) =>
-        model === "plan/quick" ? response.writeHead(status).end("not this one") : answers(response),
-      );
-      const result = await run(machine(gateway.address, plan.address));
-      expect(result.status, result.stdout).toBe(0);
-      const told = lines(result.stdout, "first_word_model");
-      expect(told.map(({ model }) => model)).toEqual(compared);
-      expect(told[0]).toMatchObject({
-        firstTextMs: null,
-        refused: { status, error: "not this one" },
-      });
-    }
+  it("反向：名单里没有聊天在用的型号，没有可比的底，不问", async () => {
+    const gateway = await modelService(answers);
+    const { stderr, status } = await run(
+      machine(
+        gateway.address,
+        CANDIDATES.filter(({ model }) => model !== "chosen"),
+      ),
+    );
+    expect(status).toBe(70);
+    expect(gateway.asked).toHaveLength(0);
+    expect(stderr).toContain("OPS_REFUSED FIRST_WORD_CHOSEN_UNLISTED");
   });
 });
 
@@ -319,12 +306,14 @@ describe("[ADR-0401] 在生产机上验看画面：该看见的看见，没给�
   it("用正在跑的规矩和模型各问一句，照片和规矩一起到，没给照片的那句什么图都不带", async () => {
     const gateway = await modelService(answers);
     const { stdout, stderr, status } = await run(
-      machine(gateway.address, gateway.address, { view }),
+      machine(gateway.address, CANDIDATES, { view }),
       "sight-probe",
     );
     expect(stderr).toBe("");
     expect(status, stdout).toBe(0);
-    expect(lines(stdout, "sight_probe")).toEqual([{ model: "plan/chosen", view }]);
+    expect(lines(stdout, "sight_probe")).toEqual([
+      { model: "plan/chosen", effort: "medium", view },
+    ]);
     const [seen, food, unclear, unseen] = gateway.asked;
     for (const one of [seen, food, unclear]) {
       const [words, picture] = one.body.messages.at(-1).content;
@@ -351,12 +340,12 @@ describe("[ADR-0401] 在生产机上验看画面：该看见的看见，没给�
 
   it("反向：没打开看画面就不问，照实说关着；有一句没答上来就算没成", async () => {
     const gateway = await modelService(answers);
-    const off = await run(machine(gateway.address, gateway.address), "sight-probe");
+    const off = await run(machine(gateway.address), "sight-probe");
     expect(off.status).toBe(70);
     expect(off.stderr).toContain("SIGHT_PROBE_OFF");
     expect(gateway.asked).toEqual([]);
     const refusing = await modelService((response) => response.writeHead(400).end("no pictures"));
-    const failed = await run(machine(refusing.address, refusing.address, { view }), "sight-probe");
+    const failed = await run(machine(refusing.address, CANDIDATES, { view }), "sight-probe");
     expect(failed.status).toBe(70);
     expect(failed.stderr).toContain("OPS_REFUSED SIGHT_PROBE_UNANSWERED");
   });

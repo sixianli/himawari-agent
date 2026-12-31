@@ -1,13 +1,8 @@
-import { subscribe } from "node:diagnostics_channel";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-const EFFORT = "medium";
 export const ANSWER_MAX_TOKENS = 2_048;
 const ANSWER_MS = 60_000;
-
-let bodySent = () => {};
-subscribe("undici:request:bodySent", () => bodySent());
 
 export const say = (name, fields) => console.log(`OPS_MODEL ${name} ${JSON.stringify(fields)}`);
 export const plain = (text) => text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300);
@@ -54,9 +49,9 @@ export function earlierTalk(dataset, characters) {
   return messages;
 }
 
-export async function asked(way, messages, session, { effort = EFFORT, system } = {}) {
+export async function asked({ baseUrl, gatewayKey, system }, name, effort, messages, session) {
   const body = JSON.stringify({
-    model: way.model,
+    model: name,
     messages: [{ role: "system", content: system }, ...messages],
     stream: true,
     stream_options: { include_usage: true },
@@ -65,31 +60,23 @@ export async function asked(way, messages, session, { effort = EFFORT, system } 
   });
   const started = performance.now();
   const passed = () => Math.round(performance.now() - started);
-  let sentMs = null;
-  bodySent = () => {
-    sentMs ??= passed();
-  };
-  const response = await fetch(`${way.address.replace(/\/+$/u, "")}/chat/completions`, {
+  const response = await fetch(`${baseUrl.replace(/\/+$/u, "")}/chat/completions`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${way.key}`,
+      authorization: `Bearer ${gatewayKey}`,
       "content-type": "application/json",
-      [way.sessionHeader]: session,
+      "x-magpie-session": session,
     },
     body,
     signal: AbortSignal.timeout(ANSWER_MS),
   });
-  const headersMs = passed();
-  if (!response.ok)
-    return { status: response.status, headersMs, error: plain(await response.text()) };
+  if (!response.ok) return { status: response.status, error: plain(await response.text()) };
   const decoder = new TextDecoder();
   let waiting = "";
-  let firstBytesMs = null;
   let firstTextMs = null;
   let words = "";
   let usage = {};
   for await (const chunk of response.body) {
-    firstBytesMs ??= passed();
     waiting += decoder.decode(chunk, { stream: true });
     const lines = waiting.split("\n");
     waiting = lines.pop() ?? "";
@@ -106,11 +93,6 @@ export async function asked(way, messages, session, { effort = EFFORT, system } 
   }
   return {
     words,
-    status: response.status,
-    kilobytes: Math.round(Buffer.byteLength(body) / 1_024),
-    sentMs,
-    headersMs,
-    firstBytesMs,
     firstTextMs,
     doneMs: passed(),
     input: usage.prompt_tokens ?? null,
