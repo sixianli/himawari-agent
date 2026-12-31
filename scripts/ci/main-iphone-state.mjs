@@ -21,6 +21,7 @@ export function emptyState() {
     current: null,
     audits: [],
     audit: null,
+    audited: {},
   };
 }
 
@@ -32,7 +33,7 @@ export function checkedState(value) {
     typeof value.seconds !== "object"
   )
     throw new Error("MAIN_IPHONE_STATE_INVALID");
-  return { audits: [], audit: null, ...value };
+  return { audits: [], audit: null, audited: {}, ...value };
 }
 
 export function trimmedState(state, now) {
@@ -52,10 +53,14 @@ export function recentFlaky(state, unit, now) {
 
 const TRIES = 6;
 
+export const stateFile = (rehearsedOn) =>
+  rehearsedOn ? `${encodeURIComponent(rehearsedOn)}.json` : "state.json";
+
 export function createStateStore({
   cwd = process.cwd(),
   remote = "origin",
   branch = process.env.MAIN_IPHONE_STATE_BRANCH || STATE_BRANCH,
+  file = stateFile(process.env.MAIN_IPHONE_REHEARSAL),
   empty = emptyState,
   check = checkedState,
   message = "main iPhone suite state",
@@ -92,16 +97,25 @@ export function createStateStore({
           throw new Error(`MAIN_IPHONE_STATE_FETCH ${fetched.stderr.trim().slice(0, 300)}`);
         return { state: empty(), parent: null };
       }
+      const parent = git(["rev-parse", reference]);
+      const written = git(["ls-tree", parent, "--", file]) !== "";
       return {
-        state: check(JSON.parse(git(["show", `${reference}:state.json`]))),
-        parent: git(["rev-parse", reference]),
+        state: written ? check(JSON.parse(git(["show", `${parent}:${file}`]))) : empty(),
+        parent,
       };
     },
     save(state, parent) {
       const blob = git(["hash-object", "-w", "--stdin"], {
         input: `${JSON.stringify(check(state), null, 2)}\n`,
       });
-      const tree = git(["mktree"], { input: `100644 blob ${blob}\tstate.json\n` });
+      const others = parent
+        ? git(["ls-tree", parent])
+            .split("\n")
+            .filter((line) => line && !line.endsWith(`\t${file}`))
+        : [];
+      const tree = git(["mktree"], {
+        input: [...others, `100644 blob ${blob}\t${file}`, ""].join("\n"),
+      });
       const commit = git(["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message]);
       git(["push", "--quiet", remote, `${commit}:refs/heads/${branch}`]);
       return commit;

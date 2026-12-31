@@ -32,6 +32,7 @@ const SLOWEST_SHOWN = 5;
 export function auditReport(log, planned) {
   const seconds = new Map();
   const judged = new Set();
+  const left = new Set();
   let running = [];
   for (const line of log.split("\n")) {
     const time = /A11Y_AUDIT_TIME (\S+) total=(\d+)/u.exec(line);
@@ -43,20 +44,24 @@ export function auditReport(log, planned) {
       running = [];
     } else if (line.includes("** TEST EXECUTE FAILED **")) {
       running = [];
+    } else if (line.startsWith("A11Y_AUDIT_LEFT ")) {
+      for (const scene of line.split(" ")[1].split(",")) left.add(scene);
     }
   }
   const slowest = [...seconds].sort((a, b) => b[1] - a[1]);
   return {
-    unfinished: planned.filter((scene) => !judged.has(scene)),
+    unfinished: planned.filter((scene) => !judged.has(scene) && !left.has(scene)),
+    left: [...left],
+    seconds: Object.fromEntries([...seconds].filter(([scene]) => judged.has(scene))),
     slowest: slowest.slice(0, SLOWEST_SHOWN),
     tooSlow: slowest.filter(([, total]) => total > SLOW_SCENE_SECONDS),
   };
 }
 
-export function auditResult(unit, log, { unfinished, tooSlow }) {
+export function auditResult(unit, log, { unfinished, tooSlow, left, seconds }) {
   const scenes = scenesOverBaseline(log);
   const clean = scenes.length + unfinished.length + tooSlow.length === 0;
-  return { unit, state: clean ? "passed" : "failed", scenes, unfinished };
+  return { unit, state: clean ? "passed" : "failed", scenes, unfinished, left, seconds };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -67,7 +72,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       log,
       readFileSync(chunksFile, "utf8").split(/[\n,]/u).filter(Boolean),
     );
-    const { unfinished, slowest, tooSlow } = report;
+    const { unfinished, slowest, tooSlow, left } = report;
     if (resultsFile)
       writeFileSync(resultsFile, `${JSON.stringify([auditResult(unit, log, report)])}\n`);
     console.log(
@@ -77,6 +82,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       console.log(
         `::error::A11Y_AUDIT_SCENE_TOO_SLOW ${scene} 审了 ${total} 秒，超过 ${SLOW_SCENE_SECONDS} 秒；看它的 A11Y_AUDIT_TIME 哪一段最慢`,
       );
+    if (left.length > 0)
+      console.log(`A11Y_AUDIT_NEXT_TIME ${left.length} 个场景时间到了没审，下一轮最先审`);
     if (unfinished.length > 0)
       console.log(
         `::error::A11Y_AUDIT_UNFINISHED ${unfinished.length} 个场景没审完：${unfinished.join(",")}`,
@@ -85,14 +92,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   let scenes;
   if (process.argv[2] === "--shard") {
-    const [shard, only = ""] = process.argv.slice(3);
-    const all = auditSceneNames(readFileSync(path.join(repositoryRoot, DEMO_SCENES), "utf8"));
     scenes = shardScenes(
-      all.filter((scene) => scene.includes(only)),
-      shard,
+      auditSceneNames(readFileSync(path.join(repositoryRoot, DEMO_SCENES), "utf8")),
+      process.argv[3],
     );
   } else {
     scenes = (process.argv[2] ?? "").split(",").filter(Boolean);
   }
+  if (scenes.length === 0) throw new Error("A11Y_AUDIT_NO_SCENES");
   for (const chunk of chunkScenes(scenes)) console.log(chunk.join(","));
 }

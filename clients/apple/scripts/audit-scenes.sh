@@ -8,9 +8,15 @@ xctestrun="$(find "$1/Build/Products" -maxdepth 1 -name 'Himawari_*.xctestrun' |
 [ -n "$xctestrun" ] || { echo "A11Y_AUDIT_NO_BUILD $1" >&2; exit 1; }
 failed=0
 index=0
+longest=0
 : >accessibility-audit.log
 while IFS= read -r chunk; do
   index=$((index + 1))
+  if [ -n "${AUDIT_MINUTES:-}" ] && [ "$index" -gt 1 ] && [ $((SECONDS + longest)) -gt $((AUDIT_MINUTES * 60)) ]; then
+    echo "A11Y_AUDIT_LEFT $chunk" | tee -a accessibility-audit.log
+    continue
+  fi
+  began=$SECONDS
   for attempt in 1 2; do
     echo "第 $index 批（第 $attempt 次）：$chunk"
     TEST_RUNNER_HIMAWARI_AUDIT_ONLY="$chunk" xcodebuild test-without-building \
@@ -35,5 +41,6 @@ while IFS= read -r chunk; do
     xcrun simctl bootstatus "$udid" -b
     "$here/pause-simulator-push-daemon.sh" "$udid"
   done
+  if [ $((SECONDS - began)) -gt "$longest" ]; then longest=$((SECONDS - began)); fi
 done <"$3"
 exit "$failed"
