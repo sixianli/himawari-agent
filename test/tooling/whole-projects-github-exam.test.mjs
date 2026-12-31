@@ -553,6 +553,16 @@ describe("公开的考试工作流", () => {
   });
 });
 
+it("[I-261231-rzo8] 用管理员身份跑过测试的那一步，把留下的文件都还给考试程序，不然考试起不来", () => {
+  const { jobs } = parse(readFileSync(".github/workflows/project-github-exam.yml", "utf8"));
+  const asRoot = jobs.exam.steps.filter(({ run }) => /sudo[^\n]*(?:\\\n[^\n]*)*vitest/u.test(run));
+  expect(asRoot).toHaveLength(1);
+  for (const { run } of asRoot)
+    expect(run.trimEnd().split("\n").at(-1)).toBe(
+      'sudo find "$PWD" -xdev -user root -exec chown -h "$(id -u):$(id -g)" {} +',
+    );
+});
+
 it("[I-261231-itry] 开考花钱以前，先让代理在考场的电脑里真打开一次网页；挑的那一条测试真的在，不会一条都没跑就算过", () => {
   const { jobs } = parse(readFileSync(".github/workflows/project-github-exam.yml", "utf8"));
   const { steps } = jobs.exam;
