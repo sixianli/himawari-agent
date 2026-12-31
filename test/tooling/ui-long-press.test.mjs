@@ -61,3 +61,27 @@ describe("界面测试里长按后等菜单，必须走会重按的辅助函数�
     expect(support).toMatch(/for _ in 0\.\.<attempts \{\s*target\.press\(forDuration: duration\)/);
   });
 });
+
+const pressesLineUnderHimawari = (source) =>
+  source
+    .split(/\n(?= {4}(?:private |static |@MainActor )*func )/)
+    .filter((body) => body.includes('"next-17-chat-long-answer"') && /第2\d站/.test(body))
+    .filter((body) => /longPress\(|singlePresses\(/.test(body));
+
+describe("[I-261230-9uk5] 长回答停在最新时，头像盖着“第 20 站”那几行，长按要按别的行", () => {
+  it("1 月 1 日红的写法会被查出来", () => {
+    const old = `
+    func testOneOrdinaryLongPress() {
+        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第20站")
+    }
+`;
+    expect(pressesLineUnderHimawari(old)).toHaveLength(1);
+    expect(pressesLineUnderHimawari(old.replace("第20站", "第30站"))).toEqual([]);
+  });
+
+  it("仓库里的界面测试都没有这样按", () => {
+    const sources = readUiTestFiles().map((file) => file.source);
+    expect(sources.some((source) => source.includes("next-17-chat-long-answer"))).toBe(true);
+    expect(sources.flatMap(pressesLineUnderHimawari)).toEqual([]);
+  });
+});
