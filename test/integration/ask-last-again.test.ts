@@ -131,6 +131,7 @@ async function keepHistory(
   databasePath: string,
   protector: EnvelopePayloadProtector,
   { ownerId, agentId }: { readonly ownerId: string; readonly agentId: string },
+  heavierAt: string,
 ) {
   const kept = await Promise.all(
     BEFORE_SHORTENING.map((message, index) =>
@@ -150,8 +151,9 @@ async function keepHistory(
     `INSERT INTO conversation_segments (id, owner_id, agent_id, run_id, parent_segment_id,
        parent_length, created_at) VALUES (?, ?, ?, 'run-heavier', ?, ?, ?)`,
   );
-  segment.run("segment-first", ownerId, agentId, null, 0, NOW);
-  segment.run("segment-second", ownerId, agentId, "segment-first", 2, NOW);
+  segment.run("segment-first", ownerId, agentId, null, 0, heavierAt);
+  segment.run("segment-second", ownerId, agentId, "segment-first", 2, heavierAt);
+  segment.run("segment-shortened", ownerId, agentId, null, 0, NOW);
   for (const [index, payload] of kept.entries()) {
     database
       .prepare(
@@ -193,14 +195,15 @@ async function keepHistory(
     );
     if (index < 3) item.run("segment-first", index + 1, ownerId, agentId, `message:${index}`);
     if (index >= 2) item.run("segment-second", index + 1, ownerId, agentId, `message:${index}`);
+    if (index === 3) item.run("segment-shortened", 1, ownerId, agentId, `message:${index}`);
   }
   database
     .prepare(
       `INSERT INTO conversation_heads (owner_id, agent_id, run_id, segment_id, length,
          classification, updated_at)
-       VALUES (?, ?, 'run-heavier', 'segment-second', ?, 'private', ?)`,
+       VALUES (?, ?, 'run-heavier', 'segment-shortened', 1, 'private', ?)`,
     )
-    .run(ownerId, agentId, kept.length, NOW);
+    .run(ownerId, agentId, NOW);
   database.close();
 }
 
@@ -336,7 +339,8 @@ async function askedAgain({
       payload,
     } as never);
     await repository.close();
-    if (heavierAt !== undefined) await keepHistory(databasePath, protector, { ownerId, agentId });
+    if (heavierAt !== undefined)
+      await keepHistory(databasePath, protector, { ownerId, agentId }, heavierAt);
   }
   let printed = "";
   const code = await runAskLastAgain(["--config", file, "--secret-dir", directory], {
@@ -398,7 +402,7 @@ describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的�
       expect(printed).not.toContain(hidden);
   });
 
-  it("这一天里更长的那次，照整理之前的历史原样拼回来再问，再去掉工具往来问", async () => {
+  it("这一天里更长的那次，哪怕同一轮后来把对话整理短了，也照整理之前的历史原样拼回来再问，再去掉工具往来问", async () => {
     const { code, printed, lines, asked } = await askedAgain({
       kept: true,
       heavierAt: "2026-12-31T01:00:00.000Z",
