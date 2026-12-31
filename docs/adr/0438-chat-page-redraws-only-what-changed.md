@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-31"
-covers: "clients/apple/Sources/HimawariChat/ChatView.swift, clients/apple/Sources/HimawariChat/ChatPagePart.swift, clients/apple/Sources/HimawariChat/ChatTranscript.swift, clients/apple/Sources/HimawariChat/ChatStore.swift, clients/apple/Sources/HimawariChat/TranscriptCollection.swift"
+covers: "clients/apple/Sources/HimawariCore/ChatOutline.swift, clients/apple/Sources/HimawariChat/ChatView.swift, clients/apple/Sources/HimawariChat/ChatPagePart.swift, clients/apple/Sources/HimawariChat/ChatTranscript.swift, clients/apple/Sources/HimawariChat/ChatStore.swift, clients/apple/Sources/HimawariChat/TranscriptCollection.swift"
 verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 ---
 
@@ -78,13 +78,14 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「theSameRowsHaveNoDifference」；`clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「onlyWhatIsBelowTheRowsNearTheScreenWaits」 | |
 | 4 | 没做 | 两个 PR 合并前各比一次手机和 Mac 的截图。体验审核线程做 | 2027-01-14 |
 | 5 | 已做 | 上限写在 `scripts/ci/iphone-suite.mjs`，`test/tooling/iphone-suite.test.mjs`「滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）」 | |
-| 6 | 没做 | 第二个 PR 随包装满一天后，读真机记录里带整页重算记号的晚帧。体验审核线程做 | 2027-01-14 |
+| 6 | 没做 | 拆块和对话概要都进包、用满一天后，读真机记录里带整页重算（chat-view）和各块重算（chat-part）记号的晚帧。体验审核线程做 | 2027-01-14 |
 
 <a id="expected"></a>
 
 ## 预期和范围
 
-- 别的对话有更新：20 毫秒降到接近 0。多一步、进度：26～43 毫秒降到约 6 毫秒，和多几个字时一样。这是推算，做完再量。
+- 别的对话有更新：20 毫秒降到接近 0。多一步、进度：26～43 毫秒降到约 6 毫秒，和多几个字时一样。这是推算。
+- 做完实际量到的（模拟器，停在旧消息处，每场景 3 遍，[运行 52924860961](https://github.com/sixianli/himawari-agent/actions/runs/52924860961)）：多一步 3.9～4.4 毫秒，进度 3.2～4.2 毫秒，后台任务 0.4～0.6 毫秒，整页和各块重算都是 0 次。改场景后、拆块前是 23～38、32～38、9～19 毫秒。真机未验，看决定 6。
 - 能去掉的是真机 33 次里的 14 次。剩下 19 次不是这个原因：多数是新消息滑进屏幕时现排版，还有 2 次主线程在等、原因没查到。做完这件接着查。
 
 <a id="options"></a>
