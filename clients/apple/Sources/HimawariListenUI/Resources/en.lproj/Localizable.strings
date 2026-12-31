@@ -107,3 +107,6 @@
 "live.phone.yours" = "You're talking";
 "live.phone.over" = "Call ended";
 "live.phone.hangUp" = "Hang up";
+"live.errand.working" = "Using your phone";
+"live.errand.stop" = "Stop";
+"live.errand.over" = "Done with your phone";

@@ -96,6 +96,7 @@ export interface ReviewTimerRow {
   readonly task: string;
   readonly ownerWords: string;
   readonly schedule: string;
+  readonly repeats: null;
   readonly createdBy: "self";
   readonly status: "active" | "paused";
   readonly nextAt: string;
@@ -383,6 +384,7 @@ export class ProductionReviews {
         schedule: renderPrompt(TIMER_SCHEDULE_ONCE, {
           at: localTime(review.dueAt, this.#options.timeZone.current()),
         }),
+        repeats: null,
         createdBy: "self",
         status: review.status === "paused" ? "paused" : "active",
         nextAt: review.dueAt,

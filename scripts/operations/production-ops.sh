@@ -3870,6 +3870,35 @@ JS
   ) 2>&1 | cut -c1-4000
 }
 
+phone_errands_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_PHONE_ERRANDS unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const known = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'product_state_records'").get();
+const row = known && database.prepare("SELECT value_json FROM product_state_records WHERE key = 'phone-errands:numbers'").get();
+const errands = row ? JSON.parse(row.value_json).errands : [];
+const enough = { taps: 50, hits: 48, slowest_tap_ms: 4000 };
+const recent = [];
+let taps = 0;
+for (const errand of errands.toReversed()) {
+  if (taps >= enough.taps) break;
+  recent.push(errand);
+  taps += errand.taps;
+}
+const hits = recent.reduce((sum, errand) => sum + errand.hits, 0);
+const slowest = Math.max(0, ...recent.map((errand) => errand.slowestTapMs));
+const proven = taps >= enough.taps && hits / taps >= enough.hits / enough.taps && slowest <= enough.slowest_tap_ms;
+console.log(`OPS_PHONE_ERRANDS ${JSON.stringify({ kept: errands.length, recent: recent.length, taps, hits, slowest_tap_ms: slowest, proven_on_the_phone: proven })}`);
+for (const { at, end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals } of errands.slice(-20))
+  console.log(`OPS_PHONE_ERRAND ${JSON.stringify({ at, end, app: appVersion, board: boardVersion, looks, taps, hits, unheard, slowest_tap_ms: slowestTapMs, slowest_look_ms: slowestLookMs, longest_gap_ms: longestPictureGapMs, refusals })}`);
+JS
+  ) || echo "OPS_PHONE_ERRANDS failed"
+}
+
 app_health_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_APP_HEALTH unavailable node=$node_bin database=$database"
@@ -4333,6 +4362,7 @@ fi
 if [[ "$action" == developer-numbers ]]; then
   developer_numbers_report
   app_health_report
+  phone_errands_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

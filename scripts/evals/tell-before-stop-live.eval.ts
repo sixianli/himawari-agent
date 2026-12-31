@@ -24,6 +24,7 @@ import {
   unlessOverBudget,
 } from "./eval-budget.mjs";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { toolDefinition } from "./tool-definition.ts";
 
 const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
@@ -94,7 +95,9 @@ const tools = [
       additionalProperties: false,
     },
   },
-].map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }));
+]
+  .map(toolDefinition)
+  .map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }));
 
 function price(): EvalPrice {
   const parsed = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
@@ -130,7 +133,10 @@ async function send(
       lastError = response.message;
       continue;
     }
-    const body = await response.json().catch(() => ({}));
+    const body = (await response.json().catch(() => ({}))) as {
+      content?: unknown;
+      stop_reason?: string;
+    };
     if (response.ok)
       return {
         content: (body.content ?? []) as Block[],

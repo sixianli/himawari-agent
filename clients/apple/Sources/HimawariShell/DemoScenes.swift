@@ -108,6 +108,8 @@ enum DemoScene: String, CaseIterable {
     case chatBrowserStarts = "next-20-chat-browser-starts"
     case chatMacCard = "next-21-chat-mac-card"
     case chatMacAwayCard = "next-21-chat-mac-away-card"
+    case chatPhoneAppCard = "next-27-chat-phone-app-card"
+    case phoneAppLockScreen = "next-27-phone-app-lock-screen"
     case herAbout = "next-6-her-about"
     case herAboutRecallPickSlow = "next-23-her-about-recall-pick-slow"
     case herAboutProcessorBusy = "next-23-her-about-processor-busy"
@@ -414,7 +416,16 @@ enum DemoScene: String, CaseIterable {
     case twoQuestions = "next-26-two-questions"
     case answerOutOfSight = "next-26-answer-out-of-sight"
     case answeredBelow = "next-26-answered-below"
-    case tasksQuiet = "next-25-tasks-quiet"
+    case busyDay = "next-31-chat-busy"
+    case busyDayTasks = "next-31-tasks-busy"
+    case waitingDay = "next-31-chat-waiting"
+    case waitingDayTasks = "next-31-tasks-waiting"
+    case quietDay = "next-31-chat-quiet"
+    case quietDayTasks = "next-31-tasks-quiet"
+    case manyDay = "next-31-chat-many"
+    case manyDayTasks = "next-31-tasks-many"
+    case emptyDay = "next-31-chat-empty"
+    case emptyDayTasks = "next-31-tasks-empty"
     case handoverTyping = "19-senses-6-share-sheet"
     case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverEntryOff = "19-senses-6d-share-entry-off"
@@ -660,8 +671,26 @@ struct DemoSceneView: View {
             DemoTwoQuestionsChat(.firstOutOfSight)
         case .answeredBelow:
             DemoTwoQuestionsChat(.secondAnsweredFirst)
-        case .tasksQuiet:
-            DemoTasksPage(state: DemoChatFixtures.backgroundWork(empty: true), quiet: true)
+        case .busyDay:
+            DemoJobsChat(day: .busy)
+        case .busyDayTasks:
+            DemoTasksPage(.busy)
+        case .waitingDay:
+            DemoJobsChat(day: .waiting)
+        case .waitingDayTasks:
+            DemoTasksPage(.waiting)
+        case .quietDay:
+            DemoJobsChat(day: .quiet)
+        case .quietDayTasks:
+            DemoTasksPage(.quiet)
+        case .manyDay:
+            DemoJobsChat(day: .many)
+        case .manyDayTasks:
+            DemoTasksPage(.many)
+        case .emptyDay:
+            DemoJobsChat(day: .empty)
+        case .emptyDayTasks:
+            DemoTasksPage(.empty)
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverTakeOver:
@@ -674,6 +703,10 @@ struct DemoSceneView: View {
             DemoMacChromeChat(away: false)
         case .chatMacAwayCard:
             DemoMacChromeChat(away: true)
+        case .chatPhoneAppCard:
+            DemoPhoneAppChat()
+        case .phoneAppLockScreen:
+            DemoPhoneAppLockScreen(clock: DemoChatFixtures.now)
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -751,7 +784,9 @@ struct DemoSceneView: View {
             }
         case .taskRounds:
             NavigationStack {
-                TasksPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId)
+                GroupedPage("") {
+                    RoundDaySections(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId)
+                }
             }
         case .taskRoundSplit:
             NavigationStack {
@@ -1258,12 +1293,18 @@ struct DemoJobsChat: View {
     @State private var store: ChatStore
     @State private var actions: DeviceActionsModel
     @State private var sheet: HerSheet?
+    private let day: DemoDay
+
+    init(day: DemoDay) {
+        self.init(DemoChatFixtures.day(day), actions: day.actions, day: day)
+    }
 
     init(_ scene: DemoChatFixtures.Jobs) {
         self.init(DemoChatFixtures.jobs(scene), actions: .demoOpensSite(runId: DemoChatFixtures.sitesRunId, waiting: scene == .waiting || scene == .several))
     }
 
-    init(_ state: DemoChatState, actions: DeviceActionsModel) {
+    init(_ state: DemoChatState, actions: DeviceActionsModel, day: DemoDay = .full) {
+        self.day = day
         let store = ChatStore.demo(state)
         store.demoNow = DemoChatFixtures.now
         _store = State(initialValue: store)
@@ -1273,13 +1314,16 @@ struct DemoJobsChat: View {
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: { sheet = HerSheet(opening: nil) }, openTasks: { sheet = HerSheet(opening: HerOpening(.tasks)) })
             .environment(\.chatAwaitingOwner, actions.waitingCount)
+            .environment(\.chatOwedReady, day.readyToAsk)
             .modifier(DemoApprovalCards(actions: actions))
             .environment(\.chatApprovalRuns, waiting)
             .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
+            .environment(\.chatStopBackground, { [store] threadId, matter in store.demoStopBackground(threadId, matter: matter) })
             .sheet(item: $sheet) { asked in
-                ManageDemoView(opening: asked.opening, work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) { sheet = nil }, actions: actions) { sheet = nil }
+                ManageDemoView(opening: asked.opening, work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) { sheet = nil }, actions: actions, day: day) { sheet = nil }
                     .modifier(DemoApprovalCards(actions: actions))
                     .environment(\.chatStopRun, { [store] _, run in store.demoStop(run.runId) })
+                    .environment(\.chatStopBackground, { [store] threadId, matter in store.demoStopBackground(threadId, matter: matter) })
             }
             .environment(\.chatTryAgain, { [store] _, runId in await store.demoTryAgain(runId) })
     }
@@ -1355,6 +1399,18 @@ struct DemoMacChromeChat: View {
 
     var body: some View {
         ChatView(store: .demo(DemoChatFixtures.macChrome(away: away)), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
+struct DemoPhoneAppChat: View {
+    @State private var actions = DeviceActionsModel.demoPhoneApp()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.phoneApp()), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })
@@ -1572,23 +1628,39 @@ struct ListenDemoScene: View {
 }
 
 private struct DemoTasksPage: View {
-    let quiet: Bool
+    private let day: DemoDay
     @State private var store: ChatStore
     @State private var actions: DeviceActionsModel
 
-    init(state: DemoChatState, quiet: Bool = false) {
-        self.quiet = quiet
+    init(_ day: DemoDay) {
+        self.init(state: DemoChatFixtures.day(day), day: day)
+    }
+
+    init(state: DemoChatState, day: DemoDay = .full) {
+        self.day = day
         let store = ChatStore.demo(state)
         store.demoNow = DemoChatFixtures.now
         _store = State(initialValue: store)
-        _actions = State(initialValue: .demo(empty: quiet))
+        _actions = State(initialValue: day.actions)
     }
 
     var body: some View {
-        ManageDemoView(opening: HerOpening(.tasks), work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) {}, actions: actions, quiet: quiet)
+        ManageDemoView(opening: HerOpening(.tasks), work: .inChat(store, threadId: DemoChatFixtures.osakaThreadId) {}, actions: actions, day: day)
             .environment(\.chatStopBackground, { [store] threadId, matter in
                 store.demoStopBackground(threadId, matter: matter)
             })
+    }
+}
+
+private extension DemoChatFixtures {
+    static func day(_ kind: DemoDay) -> DemoChatState {
+        switch kind {
+        case .full: backgroundWork()
+        case .busy: day(jobs: 2, finished: true)
+        case .waiting: day(jobs: 1, finished: true)
+        case .many: day(jobs: 0, finished: true)
+        case .quiet, .empty: day(jobs: 0, finished: false)
+        }
     }
 }
 

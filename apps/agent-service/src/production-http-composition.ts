@@ -87,6 +87,7 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePasswordsPort,
+  type DevicePhoneErrands,
   type DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -417,7 +418,7 @@ export interface ProductionHttpCompositionOptions {
     | "routeSwitchedAt"
     | "revisionOf"
     | "toolContents"
-    | "withdrawnItem"
+    | "isWithdrawn"
   >;
   readonly openingLine?: Pick<OpeningLine, "readAloud">;
   readonly appFieldTitles?: AppFieldTitles;
@@ -447,6 +448,7 @@ export interface ProductionHttpCompositionOptions {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
     readonly files?: ProductionDeviceActionFiles;
+    readonly phoneErrands?: DevicePhoneErrands;
     readonly lateReads?: Pick<ProductionDeviceLateReads, "registerSources" | "attach">;
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
@@ -2506,6 +2508,9 @@ export async function createProductionHttpComposition(
       chatAttachments: () => chatAttachments,
       chatFiles,
       ...(options.deviceActions?.files ? { actionFiles: options.deviceActions.files } : {}),
+      ...(options.deviceActions?.phoneErrands
+        ? { phoneErrands: options.deviceActions.phoneErrands }
+        : {}),
       ...(deviceModels ? { chatModels: deviceModels } : {}),
       recordVoiceTiming: (input) => recordVoiceTiming(input),
       listVoiceTiming: (limit) => listVoiceTiming(limit),

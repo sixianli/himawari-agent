@@ -67,6 +67,7 @@ export * from "./phone-call-run.js";
 export * from "./phone-call-scope.js";
 export * from "./phone-call-turns.js";
 export * from "./phone-calls-live.js";
+export * from "./phone-errand.js";
 export * from "./phone-messages.js";
 export * from "./phone-recordings.js";
 export * from "./phone-voice-credit.js";

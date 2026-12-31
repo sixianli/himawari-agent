@@ -230,7 +230,7 @@ public struct ManageDemoView: View {
         let opening: HerOpening?
         let work: HerWork
         let actions: DeviceActionsModel
-        let quiet: Bool
+        let day: DemoDay
         let close: () -> Void
     }
 
@@ -258,11 +258,11 @@ public struct ManageDemoView: View {
         opened = nil
     }
 
-    public init(opening: HerOpening?, work: HerWork, actions: DeviceActionsModel, quiet: Bool = false, close: @escaping () -> Void = {}) {
+    public init(opening: HerOpening?, work: HerWork, actions: DeviceActionsModel, day: DemoDay = .full, close: @escaping () -> Void = {}) {
         screen = .her
         senses = nil
         self.opening = nil
-        opened = DemoOpened(opening: opening, work: work, actions: actions, quiet: quiet, close: close)
+        opened = DemoOpened(opening: opening, work: work, actions: actions, day: day, close: close)
     }
 
     public var body: some View {
@@ -279,7 +279,7 @@ public struct ManageDemoView: View {
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
             if let opened {
-                her([], owed: OwedStore(items: []), timers: opened.quiet ? .demo([]) : .demo(), fileStore: ManageDemo.latestFileStore(), work: opened.work, doing: doing, actions: opened.actions, opening: opened.opening, close: opened.close)
+                her([], owed: opened.day.owed, timers: opened.day.timers, doneActions: opened.day.doneActions, fileStore: ManageDemo.latestFileStore(), work: opened.work, doing: doing, actions: opened.actions, opening: opened.opening, close: opened.close)
             } else {
                 her([], owed: OwedStore(items: []), fileStore: ManageDemo.latestFileStore(), doing: doing)
             }
@@ -381,21 +381,21 @@ public struct ManageDemoView: View {
         case .memoryRecheck:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(sources: true), opening: .batch(["recheck:demo"])) }
         case .herTimers:
-            her([.timers])
+            her([.ahead])
         case .herTimersEmpty:
-            her([.timers], timers: .demo([]))
+            her([.ahead], timers: .demo([]))
         case .herTimersReminders:
-            her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .reminder }))
+            her([.ahead], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .reminder }))
         case .herTimerRecurring:
-            her([.timers, .timer(TimersStore.demoNewsId)])
+            her([.ahead, .timer(TimersStore.demoNewsId)])
         case .herTimerReminder:
-            her([.timers, .timer(TimersStore.demoRentId)])
+            her([.ahead, .timer(TimersStore.demoRentId)])
         case .herTimerPaused:
-            her([.timers, .timer(TimersStore.demoTanakaId)])
+            her([.ahead, .timer(TimersStore.demoTanakaId)])
         case .herTimerCondition:
-            her([.timers, .timer(TimersStore.demoFareId)])
+            her([.ahead, .timer(TimersStore.demoFareId)])
         case .herTimersConditionDone:
-            her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
+            her([.ahead], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
         case .herPhone:
@@ -605,21 +605,21 @@ public struct ManageDemoView: View {
         case .herProjectChanges:
             NavigationStack { ProjectsDemo.changesPage() }
         case .herDoneActions:
-            her([.doneActions], fileStore: FileChangesDemo.store())
+            her([.past(.changes)], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
-            her([.doneActions], doneActions: .demo([]))
+            her([.past(.changes)], doneActions: .demo([]))
         case .herDoneActionUndo:
-            her([.doneActions, .doneAction(DoneActionsStore.demoReminderId)])
+            her([.past(.changes), .doneAction(DoneActionsStore.demoReminderId)])
         case .herDoneActionTry:
-            her([.doneActions, .doneAction(DoneActionsStore.demoIssueId)])
+            her([.past(.changes), .doneAction(DoneActionsStore.demoIssueId)])
         case .herDoneActionSent:
-            her([.doneActions, .doneAction(DoneActionsStore.demoMailId)])
+            her([.past(.changes), .doneAction(DoneActionsStore.demoMailId)])
         case .herDoneActionChanged:
-            her([.doneActions, .doneAction(DoneActionsStore.demoMemoryCreateId)])
+            her([.past(.changes), .doneAction(DoneActionsStore.demoMemoryCreateId)])
         case .herDoneActionBatch:
-            her([.doneActions, .doneActionBatch(DoneActionsStore.demoTidyRunId)])
+            her([.past(.changes), .doneActionBatch(DoneActionsStore.demoTidyRunId)])
         case .herDoneActionMemory:
-            her([.doneActions, .doneAction(DoneActionsStore.demoMemoryUpdateId)])
+            her([.past(.changes), .doneAction(DoneActionsStore.demoMemoryUpdateId)])
         case .herSkills:
             her([.skills], opening: deeper)
         case .herSkill:
@@ -649,21 +649,21 @@ public struct ManageDemoView: View {
         case .herSoulVersion:
             her([.soul, .soulVersions, .soulVersion(1)])
         case .herDoneActionFile:
-            her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
+            her([.past(.changes), .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herOwed:
-            her([.owed], owed: .demo())
+            her([.ahead], owed: .demo(), timers: .demo([]))
         case .herOwedReady:
-            her([.owed], owed: .demo(ready: true))
+            her([.ahead], owed: .demo(ready: true), timers: .demo([]))
         case .herOwedThing:
-            her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo())
+            her([.ahead, .owedThing(OwedStore.demoDinnerId)], owed: .demo())
         case .herOwedThingReady:
-            her([.owed, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
+            her([.ahead, .owedThing(OwedStore.demoDinnerId)], owed: .demo(ready: true))
         case .herOwedPast:
-            her([.owed, .owedPast], owed: .demo())
+            her([.past(.matters), .owedPast], owed: .demo())
         case .herOwedWaiting:
-            her([.owed], owed: .demoWaiting())
+            her([.ahead], owed: .demoWaiting(), timers: .demo([]))
         case .herWithOwed:
-            her([], owed: .demo(), opening: HerOpening(.tasks))
+            her([], owed: .demo(ready: true), opening: HerOpening(.tasks))
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
@@ -1056,8 +1056,8 @@ extension TimersStore {
             OwnerTimer(timerId: "timer-gone", kind: .followUp, title: "问房东修空调", task: "问房东修空调", schedule: "周四", createdBy: .her, status: .cancelled, runBudgetMicros: 50_000, createdAt: at(days: -10, 9)),
             OwnerTimer(timerId: "timer-done", kind: .reminder, title: "拿快递", task: "拿快递", schedule: "昨天 18:00", createdBy: .owner, status: .finished, lastAt: at(days: -1, 18), runCount: 1, createdAt: at(days: -2, 9)),
             OwnerTimer(timerId: demoTanakaId, kind: .followUp, title: nil, task: "周五前没收到田中的报价单就提醒我追一下，顺便问交期", schedule: "周五 10:00", createdBy: .her, status: .paused, runBudgetMicros: 50_000, createdAt: at(days: -3, 11)),
-            OwnerTimer(timerId: demoNewsId, kind: .recurring, title: "AI 新闻简报", task: "每天早上整理 AI 新闻，挑三条最重要的，每条两句话说清楚。只看英文一手来源。", ownerWords: "- 以后每天早上给我看看 AI 新闻\n- 只要英文的一手来源\n- 别超过三条\n- 每条两句话就够了\n- 周末也要", schedule: "每天 8:00", createdBy: .agreed, nextAt: at(days: 1, 8), lastAt: at(days: 0, 8), runCount: 12, spentMicros: 61_000, runBudgetMicros: 20_000, lastResult: OwnerTimer.LastResult(text: "挑了三条：一家实验室发了新的开源模型；一份报告说推理成本半年降了一半；一个编程助手加了后台运行。", at: at(days: 0, 8, 2)), createdAt: at(days: -13, 21)),
-            OwnerTimer(timerId: "timer-week", kind: .recurring, title: "周报草稿", task: "每周五晚上把这周的事整理成周报草稿", schedule: "每周五 21:00", createdBy: .owner, nextAt: at(days: 3, 21), runCount: 2, spentMicros: 4_000, runBudgetMicros: 30_000, createdAt: at(days: -15, 20)),
+            OwnerTimer(timerId: demoNewsId, kind: .recurring, title: "AI 新闻简报", task: "每天早上整理 AI 新闻，挑三条最重要的，每条两句话说清楚。只看英文一手来源。", ownerWords: "- 以后每天早上给我看看 AI 新闻\n- 只要英文的一手来源\n- 别超过三条\n- 每条两句话就够了\n- 周末也要", schedule: "每天 8:00", repeats: .day, createdBy: .agreed, nextAt: at(days: 1, 8), lastAt: at(days: 0, 8), runCount: 12, spentMicros: 61_000, runBudgetMicros: 20_000, lastResult: OwnerTimer.LastResult(text: "挑了三条：一家实验室发了新的开源模型；一份报告说推理成本半年降了一半；一个编程助手加了后台运行。", at: at(days: 0, 8, 2)), createdAt: at(days: -13, 21)),
+            OwnerTimer(timerId: "timer-stretch", kind: .recurring, title: "起来活动一下", task: "提醒我站起来活动两分钟", schedule: "每 90 分钟", repeats: .minutes(90), createdBy: .owner, nextAt: at(days: 3, 21), runCount: 2, spentMicros: 4_000, runBudgetMicros: 30_000, createdAt: at(days: -15, 20)),
             OwnerTimer(timerId: demoRentId, kind: .reminder, title: "交房租", task: "提醒我交房租", schedule: "下月 1 日 9:00", createdBy: .owner, nextAt: at(days: 6, 9), createdAt: at(days: -1, 22)),
             OwnerTimer(timerId: "timer-call", kind: .reminder, title: "给妈妈打电话", task: "提醒我给妈妈打电话", schedule: "今晚 20:00", createdBy: .agreed, nextAt: at(days: 0, 20), createdAt: at(days: 0, 9)),
             OwnerTimer(timerId: demoYamadaId, kind: .condition, title: "等山田回信", task: "告诉我山田回信了，用一句话说信里讲了什么", ownerWords: "- 山田回报价的信了就告诉我", schedule: "-", createdBy: .owner, lastAt: at(days: 0, 9, 40), createdAt: at(days: -1, 15), condition: "山田回了关于报价的那封信"),

@@ -183,6 +183,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
     await writer.create({
       key: "dentist",
       createdBy: "owner",
+      title: null,
       text: DENTIST,
       due: "2026-11-12T10:00",
       repeat: "none",
@@ -199,12 +200,20 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           createdAt: clock.now(),
         }),
       );
-      await writer.create({ key, createdBy: "owner", contentRef, due, repeat: "none" });
+      await writer.create({
+        key,
+        createdBy: "owner",
+        title: null,
+        contentRef,
+        due,
+        repeat: "none",
+      });
     };
     await sensitiveReminder("wifi", WIFI, "2026-11-12T20:00");
     await writer.create({
       key: "trip",
       createdBy: "owner",
+      title: null,
       text: TRIP,
       due: "2026-11-13T13:00",
       repeat: "none",
@@ -944,6 +953,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       await f.writer.create({
         key: "extra",
         createdBy: "owner",
+        title: null,
         text: "明天下午三点开会",
         due: "2026-11-12T15:00",
         repeat: "none",
@@ -985,6 +995,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         await f.writer.create({
           key: `crowd-${index}`,
           createdBy: "owner",
+          title: null,
           text: `家里 Wi-Fi 密码：Crowd-${index}-abc`,
           due: `2026-11-12T${String(Math.floor(index / 60) + 4).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}`,
           repeat: "none",
@@ -1075,6 +1086,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         await f.writer.create({
           key: "login-code",
           createdBy: "owner",
+          title: null,
           text: named ? `登录验证码是 ${code}` : "明天登录一下网银",
           due: "2026-11-12T09:00",
           repeat: "none",
@@ -1092,6 +1104,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       await f.writer.create({
         key: "login-code",
         createdBy: "owner",
+        title: null,
         text: "登录验证码是 482913",
         due: "2026-11-12T09:00",
         repeat: "none",
@@ -1110,6 +1123,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         await f.writer.create({
           key: `dentist-extra-${index}`,
           createdBy: "owner",
+          title: null,
           text: `牙医第${index}次复诊的注意事项`,
           due: "2026-11-20T10:00",
           repeat: "none",

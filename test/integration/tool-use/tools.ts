@@ -406,6 +406,7 @@ export async function openToolUseWorld(input: {
     await writer.create({
       key: `seed-${index}`,
       createdBy: "owner",
+      title: null,
       text: seed.text,
       due: seed.due,
       repeat: "none",

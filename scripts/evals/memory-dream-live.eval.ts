@@ -10,7 +10,7 @@ import {
   parseDream,
 } from "../../apps/agent-service/src/production-memory-dream.ts";
 import { textHoldsQuote } from "../../packages/application/src/services/quoted-words.ts";
-import { measuredQuestion, sittingOf } from "./exam-sitting.ts";
+import { measuredQuestion, type ScoredTrials, sittingOf } from "./exam-sitting.ts";
 import { type Examinee, openExaminee } from "./examinee.ts";
 import { scoreDreamTrials } from "./memory-dream-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
@@ -116,7 +116,7 @@ describe.skipIf(!(CAP_USD > 0))("做梦的评测（真实模型，会花钱）",
     }
     const { model } = examinee;
     const { spentUsd } = examinee.budget;
-    const scored = scoreDreamTrials(dataset, runs);
+    const scored: ScoredTrials = scoreDreamTrials(dataset, runs);
     const byId = new Map(dataset.items.map((item) => [item.id, item]));
     const summary = scored.runs.map(({ items: _items, ...metrics }) => metrics);
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });

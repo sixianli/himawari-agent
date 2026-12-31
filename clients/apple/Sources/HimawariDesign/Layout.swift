@@ -28,6 +28,26 @@ public enum PageLayout {
     public static let mapDotEdge: CGFloat = 2
 }
 
+public enum TasksLayout {
+    public static let headingTop: CGFloat = 12
+    public static let columnGap: CGFloat = 8
+    public static let lineGap: CGFloat = 2
+    public static let kindGap: CGFloat = 5
+    public static let rowInset: CGFloat = 8
+    public static let dayTop: CGFloat = 6
+    public static let kindIconShare: CGFloat = 1
+    public static let doneIconShare: CGFloat = 1.1
+    public static let doneGap: CGFloat = 12
+    public static let liveDot: CGFloat = 8
+    public static let stopDot: CGFloat = 30
+    public static let doorGap: CGFloat = 10
+    public static let ringWidth: CGFloat = 2
+    public static let ringOut: CGFloat = 2
+    public static let ringShare: CGFloat = 0.5
+    public static let ringSeconds: Double = 1.5
+    public static let nameLines = 2
+}
+
 public enum HerLayout {
     public static let portraitSide: CGFloat = 64
     public static let portraitGap: CGFloat = 6

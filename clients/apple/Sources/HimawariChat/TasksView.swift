@@ -2,7 +2,7 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-public struct TasksPage: View {
+public struct RoundDaySections: View {
     let store: ChatStore
     let threadId: String
 
@@ -12,22 +12,17 @@ public struct TasksPage: View {
     }
 
     public var body: some View {
-        GroupedPage(L.text("tasks.title")) {
-            if rounds.isEmpty {
-                UnavailableState(L.text("tasks.empty"), systemImage: "list.bullet")
-                    .listRowBackground(Color.clear)
-            } else {
-                ForEach(days) { day in
-                    Section {
-                        ForEach(day.rounds, id: \.messageId) { row($0) }
-                    } header: {
-                        Text(day.title).foregroundStyle(Color.hmMuted)
-                    }
-                }
-            }
+        let days = store.roundDays(in: threadId)
+        if days.isEmpty {
+            UnavailableState(L.text("tasks.empty"), systemImage: "list.bullet")
+                .listRowBackground(Color.clear)
         }
-        .task(id: rounds.compactMap(\.runId)) {
-            await store.loadRoundSummaries(rounds.compactMap(\.runId))
+        ForEach(days) { day in
+            Section {
+                ForEach(day.rounds, id: \.messageId) { row($0) }
+            } header: {
+                Text(day.title).foregroundStyle(Color.hmMuted)
+            }
         }
     }
 
@@ -37,7 +32,7 @@ public struct TasksPage: View {
                 RoundPage(store: store, threadId: threadId, runId: runId)
             } label: {
                 RoundRow(
-                    words: title(message, runId: runId),
+                    words: store.roundTitle(message, runId: runId),
                     at: BubbleDates.date(message.committedAt),
                     working: store.run(runId, in: threadId)?.isWorking == true,
                     subthreads: store.roundSummaries[runId]?.subthreadCount ?? 0
@@ -46,14 +41,6 @@ public struct TasksPage: View {
             .accessibilityIdentifier("tasks.round")
         }
     }
-
-    private var days: [RoundDay] { store.roundDays(in: threadId) }
-
-    private func title(_ message: ThreadMessage, runId: String) -> String {
-        store.roundTitle(message, runId: runId)
-    }
-
-    private var rounds: [ThreadMessage] { store.rounds(in: threadId) }
 }
 
 struct RoundDay: Identifiable {
@@ -63,6 +50,8 @@ struct RoundDay: Identifiable {
 }
 
 extension ChatStore {
+    public func roundRuns(in threadId: String) -> [String] { rounds(in: threadId).compactMap(\.runId) }
+
     func rounds(in threadId: String) -> [ThreadMessage] {
         messages(in: threadId).filter { $0.role == .owner && $0.runId != nil }.reversed()
     }
