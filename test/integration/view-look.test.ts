@@ -64,6 +64,7 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(CHAT_CALL_SIGHT_RULES.text).toContain("没说到眼前的东西时，照常答，就当没有这张画面");
     expect(CHAT_CALL_SIGHT_RULES.text).toContain("第一句就直说看不清或没拍到");
     expect(CHAT_CALL_SIGHT_RULES.text).toContain("不再补一句画面里像是有什么");
+    expect(CHAT_CALL_SIGHT_RULES.text).toContain("不能只答结论，同一次回答里还要说下一步");
     expect(marked).toEqual(["view_look"]);
 
     call.phone.tell({ type: "view", state: "closed" });
