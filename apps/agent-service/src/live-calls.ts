@@ -20,8 +20,9 @@ export interface HeardInCall {
   readonly messageId: string;
 }
 
-export function pictureForModel({ mimeType, bytes }: CallPicture): RuntimeProjectionImage {
-  return { mimeType, data: Buffer.from(bytes).toString("base64") };
+export function pictureForModel({ mimeType, bytes, words }: CallPicture): RuntimeProjectionImage {
+  const data = Buffer.from(bytes).toString("base64");
+  return words === undefined ? { mimeType, data } : { mimeType, data, words };
 }
 
 export async function heardInCalls(

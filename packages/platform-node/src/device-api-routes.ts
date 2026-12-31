@@ -38,6 +38,7 @@ import {
   parsePhoneErrandNumbers,
   parsePhoneErrandView,
   secretsInPicture,
+  wordsLeftToRead,
   supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
@@ -636,6 +637,7 @@ export interface DeviceApiRouteOptions {
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
   readonly showInVoiceCall?: ShowInVoiceCall;
+  readonly readInVoiceCall?: ReadInVoiceCall;
   readonly voiceCalls?: boolean;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
@@ -975,14 +977,14 @@ const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
 const BASE64_GROUP_CHARACTERS = 4;
 
-export type ShowInVoiceCall = (
-  from: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly deviceId: string;
-    readonly callId: string;
-  },
-  picture: CallPicture,
-) => boolean;
+interface ShownInVoiceCall {
+  readonly authentication: GatewayAuthenticationContext;
+  readonly deviceId: string;
+  readonly callId: string;
+}
+
+export type ShowInVoiceCall = (from: ShownInVoiceCall, picture: CallPicture) => boolean;
+export type ReadInVoiceCall = (from: ShownInVoiceCall, takenAtMs: number, words: string) => void;
 
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
 const JPEG_END = Buffer.from([0xff, 0xd9]);
@@ -1795,14 +1797,22 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       });
 
       device.post("/voice/pictures/words", async (request, reply) => {
-        await authenticate(request);
+        const { authentication, device: shownBy } = await authenticate(request);
         let words: VoicePictureWords;
         try {
           words = parseVoicePictureWords(json(request));
         } catch {
           return options.rejectBody(400);
         }
-        return options.sendJson(reply, 200, { covered: secretsInPicture(words.lines, words) });
+        const { lines, shownIn } = words;
+        const covered = secretsInPicture(lines, words);
+        if (shownIn)
+          options.readInVoiceCall?.(
+            { authentication, deviceId: shownBy.id, callId: shownIn.call },
+            shownIn.at,
+            wordsLeftToRead(lines, covered),
+          );
+        return options.sendJson(reply, 200, { covered });
       });
 
       device.post("/speech", async (request, reply) => {

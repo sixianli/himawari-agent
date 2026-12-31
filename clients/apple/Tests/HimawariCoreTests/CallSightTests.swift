@@ -43,7 +43,7 @@ private actor Eyes: LivePictureServer {
     private(set) var calls: [String] = []
     private var refusing: Int?
 
-    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] { [] }
+    func secrets(in lines: [PictureLine], of picture: LivePicture, callId: String) async throws -> [PictureArea] { [] }
     func show(_ jpeg: Data, label: LivePictureLabel) async throws {
         if let refusing { throw DeviceAPIError.server(status: refusing, code: nil) }
         calls.append(label.callId)

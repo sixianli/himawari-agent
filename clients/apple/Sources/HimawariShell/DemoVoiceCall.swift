@@ -193,7 +193,7 @@ private struct DemoSight: View {
 }
 
 private struct DemoEyes: LivePictureServer {
-    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] { [] }
+    func secrets(in lines: [PictureLine], of picture: LivePicture, callId: String) async throws -> [PictureArea] { [] }
     func show(_ jpeg: Data, label: LivePictureLabel) async throws {}
 }
 

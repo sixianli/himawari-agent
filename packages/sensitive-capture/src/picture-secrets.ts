@@ -70,6 +70,17 @@ function around(area: PictureArea, picture: PictureSize, margin: number): Pictur
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
+function rowsOf(words: readonly PictureWords[]): PictureWords[][] {
+  const rows: PictureWords[][] = [];
+  for (const line of [...words].sort((one, other) => one.y - other.y || one.x - other.x)) {
+    const row = rows.find(([first]) => first !== undefined && inRow(first, line));
+    if (row) row.push(line);
+    else rows.push([line]);
+  }
+  for (const row of rows) row.sort((one, other) => one.x - other.x);
+  return rows;
+}
+
 function besideAndBelow(
   label: PictureWords,
   words: readonly PictureWords[],
@@ -119,13 +130,7 @@ export function secretsInPicture(
     const inside = around(area, picture, margin);
     if (inside) covered.push(inside);
   };
-  const rows: PictureWords[][] = [];
-  for (const line of [...words].sort((one, other) => one.y - other.y || one.x - other.x)) {
-    const row = rows.find(([first]) => first !== undefined && inRow(first, line));
-    if (row) row.push(line);
-    else rows.push([line]);
-  }
-  for (const row of rows) row.sort((one, other) => one.x - other.x);
+  const rows = rowsOf(words);
   const textOf = (lines: readonly PictureWords[]) => lines.map(({ text }) => text).join(" ");
   for (const line of words) {
     if (holdsSecret(line.text)) cover(line);
@@ -147,6 +152,21 @@ export function secretsInPicture(
   }
   if (covered.length > PICTURE_AREAS_AT_MOST) return [{ x: 0, y: 0, ...sizeOnly(picture) }];
   return covered;
+}
+
+export function wordsLeftToRead(
+  words: readonly PictureWords[],
+  covered: readonly PictureArea[],
+): string {
+  const left = words.filter(
+    (line) =>
+      !covered.some(
+        (area) => overlapsAcross(line, area) && line.y < bottom(area) && area.y < bottom(line),
+      ),
+  );
+  return rowsOf(left)
+    .map((row) => row.map(({ text }) => text.replace(/\s+/gu, " ").trim()).join(" "))
+    .join("\n");
 }
 
 function sizeOnly({ width, height }: PictureSize): PictureSize {

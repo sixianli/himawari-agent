@@ -25,6 +25,18 @@ const STILL_MS = 1_500;
 const SHOWS_EVERY_MS = 1_000;
 const GREETING = "喂，听得到吗？";
 
+export interface ReadByPhone {
+  readonly width: number;
+  readonly height: number;
+  readonly lines: readonly {
+    readonly text: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
+}
+
 export async function callThatShows(
   replies: Replies,
   options: CallOptions & { readonly acceptsImages?: boolean } = {},
@@ -61,7 +73,18 @@ export async function callThatShows(
   const protect = vi.spyOn(call.h.protector, "protect");
   const written = () =>
     protect.mock.calls.map(([{ plaintext }]) => new TextDecoder().decode(plaintext)).join("\n");
-  const shows = async (picture: Buffer, at: number) => {
+  const shows = async (picture: Buffer, at: number, read?: ReadByPhone) => {
+    if (read) {
+      const { statusCode } = await send(
+        call.h,
+        signedRequest(call.h, call.client, {
+          method: "POST",
+          path: "/api/device/v1/voice/pictures/words",
+          body: JSON.stringify({ ...read, shownIn: { call: call.callId, at } }),
+        }),
+      );
+      if (statusCode !== 200) throw new Error(`WORDS_NOT_TAKEN ${statusCode}`);
+    }
     const { statusCode } = await send(
       call.h,
       signedRequest(call.h, call.client, {
@@ -82,6 +105,7 @@ export async function callThatShows(
 export interface ShownQuestion {
   readonly asked: string;
   readonly picture: Buffer;
+  readonly read?: ReadByPhone | undefined;
   readonly tools: readonly RuntimeToolDescriptor[];
   readonly elsewhere: (tool: string, given: RuntimeToolInvocation["arguments"]) => string;
 }
@@ -96,7 +120,7 @@ export interface ShownAnswer {
 }
 
 export async function answerWhileShown(
-  { asked, picture, tools, elsewhere }: ShownQuestion,
+  { asked, picture, read, tools, elsewhere }: ShownQuestion,
   { replies = [], ...options }: CallOptions & { readonly replies?: Replies },
 ): Promise<ShownAnswer> {
   const names = new Map(tools.map(({ capabilityRef, name }) => [capabilityRef, name]));
@@ -132,10 +156,10 @@ export async function answerWhileShown(
   const didBefore = did.length;
   const ranBefore = call.ran.length;
   let takenAt = 1_000;
-  await shows(picture, takenAt);
+  await shows(picture, takenAt, read);
   const showing = setInterval(() => {
     takenAt += SHOWS_EVERY_MS;
-    void shows(picture, takenAt).catch(() => undefined);
+    void shows(picture, takenAt, read).catch(() => undefined);
   }, SHOWS_EVERY_MS);
   try {
     const saidAt = performance.now();
