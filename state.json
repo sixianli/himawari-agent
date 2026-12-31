@@ -512,5 +512,45 @@
     "52869814823",
     "52870777771"
   ],
-  "current": null
+  "current": {
+    "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+    "head": "85368681d56e80a090df805931d7297520d594c8",
+    "units": [
+      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+    ],
+    "known": [],
+    "id": "52873347479",
+    "nightly": false,
+    "at": "2026-12-31T00:49:09.444Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
 }
