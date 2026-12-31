@@ -114,8 +114,8 @@ on:
           - action-ledger
           - task-tree
           - rule-book
-          - memory-tentative
           - memory-changes
+          - memory-tentative
           - developer-facts
           - owed-things
           - developer-pages
