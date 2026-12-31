@@ -10,7 +10,8 @@ import {
   scan,
   WATCHED_WORKFLOWS,
 } from "../../scripts/ci/capacity-retry.mjs";
-import { macRunnerLabel, repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import { isMacRunner } from "../../scripts/ci/platforms.mjs";
 
 const SHA = "a".repeat(40);
 const NOT_ACQUIRED =
@@ -340,7 +341,7 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     const directory = path.join(repositoryRoot, ".github/workflows");
     const usesMac = (file) =>
       Object.values(parse(readFileSync(path.join(directory, file), "utf8")).jobs).some((job) =>
-        [job["runs-on"]].flat().includes(macRunnerLabel),
+        [job["runs-on"]].flat().some((label) => isMacRunner(String(label))),
       );
     expect([...WATCHED_WORKFLOWS, SUITE_WORKFLOW].sort()).toEqual(
       readdirSync(directory)

@@ -14,7 +14,7 @@ import {
 const APPLE_CLIENT = [
   /^clients\/apple\//u,
   /^\.github\/workflows\/apple\.yml$/u,
-  /^scripts\/ci\/(?:apple-scope|apple-ui-tests|iphone-suite|main-green)\.mjs$/u,
+  /^scripts\/ci\/(?:apple-scope|apple-ui-tests|iphone-suite|main-green|simulator-room)\.mjs$/u,
 ];
 
 export const PULL_REQUEST_CHECK = "apple/iphone";

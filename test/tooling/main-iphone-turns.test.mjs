@@ -10,7 +10,7 @@ import {
   hostedRunnerLabels,
   isMacRunner,
   macRunnerLabel,
-  nextXcodeRunnerLabel,
+  pictureWordsRunnerLabel,
   repositoryRoot,
 } from "../../scripts/ci/contracts.mjs";
 import { macQueue } from "../../scripts/ci/mac-queue.mjs";
@@ -96,7 +96,7 @@ function github() {
   const mac = (name, status, conclusion = null) => ({
     id: 1,
     name,
-    labels: ["macos-26"],
+    labels: ["xcode-27"],
     status,
     conclusion,
   });
@@ -438,7 +438,10 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
   });
 
   it("仓库里准用的每种机器都分得清是 Mac 还是 Linux", () => {
-    expect(hostedRunnerLabels.filter(isMacRunner)).toEqual([macRunnerLabel, nextXcodeRunnerLabel]);
+    expect([...hostedRunnerLabels, pictureWordsRunnerLabel].filter(isMacRunner)).toEqual([
+      macRunnerLabel,
+      pictureWordsRunnerLabel,
+    ]);
   });
 
   it("已经派出去、还没开始领的运行算在内，不重复派", async () => {
@@ -922,7 +925,7 @@ describe("main-iphone.yml 照这个办法接起来", () => {
   const { jobs, concurrency, env, on } = read(SUITE_WORKFLOW);
 
   it("一次运行最多占一台 Mac：编译、测试、定位、审计、测速选一个", () => {
-    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26");
+    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "xcode-27");
     expect(macs.map(([id, job]) => [id, job.if, job.needs])).toEqual(
       ["build", "tests", "locate", "audit", "scroll"].map((id) => [
         id,

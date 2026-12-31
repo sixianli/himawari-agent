@@ -23,7 +23,7 @@ jobs:
   send-bench:
     name: apple/send-bench
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'send-bench' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
