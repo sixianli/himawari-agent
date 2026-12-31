@@ -36,6 +36,19 @@ struct TranscriptStackTests {
         #expect(stack.frames.map(\.height) == [60, 300])
     }
 
+    @Test func aLongAnswerThatFinishesKeepsItsRoomSoTheListIsNotPulledAwayFromTheReader() {
+        var stack = stack([("q", 60), ("streaming", 2600)])
+        let reading = HeldRow(id: "answer", top: stack.frames[1].minY - 2100)
+        stack.handOver(["streaming": "answer"])
+        stack.arrange(["q", "answer"], width: 400)
+        #expect(stack.contentHeight == 2660)
+        #expect(stack.offset(holding: reading) == 2100)
+        #expect(stack.differs(2600, from: "answer"))
+        #expect(stack.measured(2620, of: "answer", visibleTop: 2100) == 20)
+        stack.handOver(["streaming": "answer"])
+        #expect(stack.height(of: "answer") == 2620)
+    }
+
     @Test func anyMixOfComingGoingAndGrowingLeavesRowsStackedOneUnderTheOther() {
         var random = SystemRandomNumberGenerator()
         var stack = TranscriptStack()

@@ -37,6 +37,16 @@ struct SendKeepsRowsTests {
         #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "streaming:r1", "streaming:r2"], to: ["a", "q", "streaming:r2", "message:answer"]) == nil)
     }
 
+    @Test func theFinishedAnswerIsKnownAsTheAnswerThatWasBeingWritten() throws {
+        let json = #"{"messageId":"answer","sequence":2,"role":"agent","runId":"r","contentRef":"text:answer","status":"committed","committedAt":"2026-12-09T01:00:00Z"}"#
+        let finished = ChatRow.message(try JSONDecoder().decode(ThreadMessage.self, from: Data(json.utf8)))
+        let question = ChatRow.message(try committed("q"))
+        #expect(TranscriptArrivals.handedOver(from: ["message:q", "streaming:r"], to: [question, finished]) == ["streaming:r": "message:answer"])
+        #expect(TranscriptArrivals.handedOver(from: ["message:q", "streaming:other"], to: [question, finished]) == [:])
+        #expect(TranscriptArrivals.handedOver(from: ["message:q", "message:answer", "streaming:r"], to: [question, finished]) == [:])
+        #expect(TranscriptArrivals.handedOver(from: ["message:q", "streaming:r"], to: [question, .streaming(runId: "r")]) == [:])
+    }
+
     @Test func nothingRisesWhenOlderMessagesArePrependedOrTheOrderIsReshuffled() {
         #expect(TranscriptArrivals.atTheEnd(from: ["b", "c"], to: ["a", "b", "c"]) == nil)
         #expect(TranscriptArrivals.atTheEnd(from: ["a", "b", "c"], to: ["c", "b", "a"]) == nil)

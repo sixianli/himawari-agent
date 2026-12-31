@@ -11,4 +11,18 @@ enum TranscriptArrivals {
     static func handsOverTheAnswer(from old: [String], to new: [String]) -> Bool {
         !Set(old.filter { ChatRow.isStreaming($0) || $0.hasPrefix(ChatRow.captionPrefix) }).isSubset(of: new)
     }
+
+    static func handedOver(from old: [String], to rows: [ChatRow]) -> [String: String] {
+        let present = Set(rows.map(\.id))
+        let before = Set(old)
+        let ended = Set(old.filter { ChatRow.isStreaming($0) && !present.contains($0) })
+        guard !ended.isEmpty else { return [:] }
+        var taken: [String: String] = [:]
+        for row in rows {
+            guard case let .message(message) = row, message.role == .agent, let runId = message.runId, !before.contains(row.id) else { continue }
+            let written = ChatRow.id(ofStreaming: runId)
+            if ended.contains(written), taken[written] == nil { taken[written] = row.id }
+        }
+        return taken
+    }
 }

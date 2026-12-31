@@ -63,6 +63,10 @@ final class TranscriptStackLayout: UICollectionViewLayout {
         return true
     }
 
+    func handOver(_ rows: [String: String]) {
+        stack.handOver(rows)
+    }
+
     func doubtAll() {
         stack.doubtAll()
     }

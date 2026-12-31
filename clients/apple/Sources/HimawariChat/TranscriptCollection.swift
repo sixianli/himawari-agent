@@ -309,7 +309,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let stayPinned = pinned || !landed
         let rowsChanged = newOrder != order || !changed.isEmpty
-        let anchor = landed && rowsChanged ? readingAnchor(in: view, keeping: Set(newOrder)) : nil
+        let handedOver = newOrder != order ? TranscriptArrivals.handedOver(from: order, to: transcript.models.map(\.row)) : [:]
+        let anchor = landed && rowsChanged ? readingAnchor(in: view, keeping: Set(newOrder), handedOver: handedOver) : nil
         models = newModels
         useAnswerStyle(transcript.models, environment: environment)
         if lookChanged { restyle() }
@@ -326,6 +327,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
             let layout = view.collectionViewLayout as? TranscriptStackLayout
+            layout?.handOver(handedOver)
             layout?.held = anchor
             MainWork.shared.measure("rows-apply") {
                 source.apply(snapshot, animatingDifferences: false)
@@ -396,11 +398,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         pinned = !holds && latestOffset(in: view) - view.contentOffset.y <= 1
     }
 
-    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> HeldRow? {
+    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>, handedOver: [String: String]) -> HeldRow? {
         let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
         let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
-            guard path.item < order.count, ids.contains(order[path.item]), let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
-            return (order[path.item], frame)
+            guard path.item < order.count, let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
+            let id = handedOver[order[path.item]] ?? order[path.item]
+            return ids.contains(id) ? (id, frame) : nil
         }
         guard let held = candidates.first(where: { $0.frame.maxY > visibleTop }) ?? candidates.last else { return nil }
         return HeldRow(id: held.id, top: held.frame.minY - view.contentOffset.y)
