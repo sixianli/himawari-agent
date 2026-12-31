@@ -21,6 +21,7 @@ import { initializeStateRoot, writeAuthorityFile } from "@himawari-agent/platfor
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+const PRODUCTION_STATE_ROOT = "/var/lib/himawari/state";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 async function bundledMigrationCount() {
@@ -571,6 +572,9 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       `Environment=PATH=${path.dirname(process.execPath)}:/usr/bin:/bin\nEnvironment=HOME=${work}\nEnvironment=LANG=C.UTF-8\nExecStart=/bin/true --prefix ${release} --config x\n`,
     );
     const passwordFile = path.join(work, "restic-password");
+    const listed = JSON.parse(
+      await readFile(path.join(repositoryRoot, "scripts/operations/backup/sources.json"), "utf8"),
+    ) as { readonly notBackedUp: readonly { readonly path: string; readonly reason: string }[] };
     await writeFile(passwordFile, "offsite-backup-test-password", { mode: 0o600 });
     const settings = {
       repository: path.join(work, "repository"),
@@ -584,6 +588,10 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       passwordFile,
       rcloneConfig: path.join(work, "rclone.conf"),
       retention: pins.retention,
+      sources: [stateRoot, secretDirectory, configurationPath],
+      notBackedUp: listed.notBackedUp
+        .filter((entry) => entry.path.startsWith(`${PRODUCTION_STATE_ROOT}/`))
+        .map((entry) => ({ ...entry, path: entry.path.replace(PRODUCTION_STATE_ROOT, stateRoot) })),
       sqliteRsyncPath: path.join(sqliteRsyncRoot, "usr/local/bin/sqlite3_rsync"),
     };
     const settingsPath = path.join(work, "settings.json");
@@ -619,9 +627,9 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     expect(drillSummary).toMatchObject({ result: "passed", release: "2026-11-26-abcdef1" });
     expect(drillSummary.backupId).toMatch(/^auto-drill-/);
 
-    const listed = runBackup("status");
-    expect(listed.status, listed.stderr).toBe(0);
-    const status = JSON.parse(listed.stdout.split("BACKUP_STATUS ")[1] ?? "{}");
+    const reported = runBackup("status");
+    expect(reported.status, reported.stderr).toBe(0);
+    const status = JSON.parse(reported.stdout.split("BACKUP_STATUS ")[1] ?? "{}");
     expect(status.count).toBe(3);
     expect(status.snapshots.map((item: { tags: string[] }) => item.tags[0]).sort()).toEqual([
       "drill",

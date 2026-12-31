@@ -5113,13 +5113,32 @@ esac
         resticPath: restic,
         stateRoot: "/var/lib/himawari",
         extraPaths: ["/var/lib/extra"],
+        sources: ["/var/lib/himawari*", "/etc/himawari*"],
+        notBackedUp: [{ path: "/var/lib/himawari/state/models", reason: "a public download" }],
       }),
     );
+    const summary = {
+      sources: ["/var/lib/himawari", "/etc/himawari"],
+      liveDatabases: 4,
+      databasesCopiedAsFiles: 0,
+      notCovered: 2,
+      uploadedBytes: 4096,
+      seconds: 12.5,
+      listedButNotHere: ["/var/lib/himawari/release-cleanup"],
+      backupId: "secret dinner",
+    };
+    const journalctl = path.join(directory, "journalctl-with-backup");
+    writeFileSync(
+      journalctl,
+      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nTEXT\n`,
+    );
+    chmodSync(journalctl, 0o755);
     const { child } = run("backup-status", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
       HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_JOURNALCTL: journalctl,
       HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
     });
     expect(child.status, child.stderr).toBe(0);
@@ -5137,7 +5156,10 @@ esac
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
     expect(child.stdout).toContain(
-      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra",
+      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LAST_RUN sources=2 liveDatabases=4 databasesCopiedAsFiles=0 notCovered=2 uploadedBytes=4096 seconds=12 listedButNotHere=/var/lib/himawari/release-cleanup",
     );
     expect(child.stdout).toContain(
       "OPS_BACKUP_REPOSITORY mode=raw-data totalMB=3072 files=120 snapshots=40",
