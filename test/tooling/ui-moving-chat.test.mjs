@@ -50,3 +50,35 @@ describe("回答还在写时聊天会一直动，界面测试不能只读一次�
     expect(sources.flatMap(readOnceWhileMoving)).toEqual([]);
   });
 });
+
+function keyboardAwayRightAfterSending(source) {
+  return [...source.matchAll(/^ +send\([^\n]*\)\n(?: +let [^\n]+\n)* +dismissKeyboard\(\)$/gm)].map(
+    ([lines]) => lines.trim(),
+  );
+}
+
+describe("[I-261231-ud20] 刚发出一句时聊天正在变，先收好键盘再发", () => {
+  it("发完马上收键盘会被查出来，中间隔着几行 let 也一样", () => {
+    const card = "        let card = app.buttons.firstMatch\n";
+    for (const between of ["", card, card + card])
+      expect(
+        keyboardAwayRightAfterSending(`        send(text)\n${between}        dismissKeyboard()\n`),
+      ).toHaveLength(1);
+  });
+
+  it("先收再发、或等回答写完再收，都放行", () => {
+    const waits = '        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "x")\n';
+    for (const source of [
+      "        sendWithKeyboardAway(text)\n",
+      `        send(text)\n${waits}        dismissKeyboard()\n`,
+    ])
+      expect(keyboardAwayRightAfterSending(source)).toEqual([]);
+  });
+
+  it("仓库里的界面测试都没有这样写", () => {
+    const files = readdirSync(directory).filter((name) => name.endsWith(".swift"));
+    const sources = files.map((name) => readFileSync(new URL(name, directory), "utf8"));
+    expect(sources.some((source) => source.includes("sendWithKeyboardAway("))).toBe(true);
+    expect(sources.flatMap(keyboardAwayRightAfterSending)).toEqual([]);
+  });
+});
