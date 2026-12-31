@@ -23,6 +23,8 @@ const GATEWAY_KEY = "gateway-key-for-this-test";
 const PLAN_KEY = "plan-key-for-this-test";
 const SHORT_REST_MS = 300;
 const RESTED_TURNS = 6;
+const EFFORTS = ["medium", "low", "minimal", "none"];
+const THINKING_TURNS = EFFORTS.length * 3;
 const directories = [];
 const servers = [];
 
@@ -176,7 +178,9 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
       [gateway, GATEWAY_KEY, "plan/chosen", "x-magpie-session"],
       [plan, PLAN_KEY, "chosen", "x-opencode-session"],
     ]) {
-      expect(service.asked).toHaveLength(service === gateway ? each + RESTED_TURNS : each);
+      expect(service.asked).toHaveLength(
+        service === gateway ? each + RESTED_TURNS + THINKING_TURNS : each,
+      );
       for (const one of service.asked) {
         expect(one.url).toBe("/v1/chat/completions");
         expect(one.key).toBe(`Bearer ${key}`);
@@ -190,7 +194,7 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
         { role: "user", content: dataset.lines[1].says },
       ]);
     }
-    const restedTurns = gapsBetween(gateway.asked.slice(-RESTED_TURNS - 1));
+    const restedTurns = gapsBetween(gateway.asked.slice(each - 1, each + RESTED_TURNS));
     expect(lines(stdout, "first_word_rested").map(({ restedMs }) => restedMs)).toEqual(
       restedTurns.map((_, turn) => (turn % 2 === 0 ? 0 : SHORT_REST_MS)),
     );
@@ -201,6 +205,20 @@ describe("[ADR-0428] 在生产机上量通话的第一个字慢在哪一段", ()
         restedMs,
         headersMs: expect.any(Number),
         firstTextMs: expect.any(Number),
+      })),
+    );
+    expect(gateway.asked.slice(-THINKING_TURNS).map(({ body }) => body.reasoning_effort)).toEqual([
+      ...EFFORTS,
+      ...EFFORTS,
+      ...EFFORTS,
+    ]);
+    expect(lines(stdout, "first_word_thinking_middle")).toEqual(
+      EFFORTS.map((effort) => ({
+        effort,
+        answered: 3,
+        firstTextMs: expect.any(Number),
+        doneMs: expect.any(Number),
+        output: 12,
       })),
     );
     expect(lines(stdout, "first_word_connect")).toEqual([
