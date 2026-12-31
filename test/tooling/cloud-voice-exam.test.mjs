@@ -233,4 +233,39 @@ describe("the exam for the cloud's ears and mouths", () => {
     );
     expect(LISTEN_RATE).toBe(16_000);
   });
+
+  it("asks for the way of listening it was told to use, and refuses one it does not know", async () => {
+    const clips = mkdtempSync(path.join(tmpdir(), "cloud-voice-exam-"));
+    closing.push(() => rmSync(clips, { recursive: true }));
+    writeFileSync(path.join(clips, "1.pcm"), Buffer.alloc(640));
+    writeFileSync(
+      path.join(clips, "heard.jsonl"),
+      `${JSON.stringify({ file: "1.pcm", kind: "shortWord", said: "停", heard: "停" })}\n`,
+    );
+    const asked = [];
+    const at = await service({
+      onRequest() {},
+      onSocket(socket) {
+        socket.on("message", (data, binary) => {
+          if (!binary) asked.push(JSON.parse(String(data)));
+        });
+        recogniser("停")(socket);
+      },
+    });
+    const examine = (listener) =>
+      sit("listening", {
+        at,
+        mostUsd: 1,
+        out: path.join(clips, "out"),
+        clips,
+        listener,
+        log() {},
+      });
+    await examine("room-keen");
+    expect(asked[0].payload.parameters).toMatchObject({
+      vad_model: "far_field_meeting_16k",
+      speech_noise_threshold: -0.5,
+    });
+    await expect(examine("elsewhere")).rejects.toThrow("unknown listener elsewhere");
+  });
 });

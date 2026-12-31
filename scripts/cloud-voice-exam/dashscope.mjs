@@ -155,7 +155,14 @@ export const joined = (...sounds) => ({
   rate: sounds[0].rate,
 });
 
-export async function listen(at, purse, sound) {
+export const LISTENERS = Object.freeze({
+  headset: { vad_model: "near_meeting_16k" },
+  room: { vad_model: "far_field_meeting_16k" },
+  "headset-keen": { vad_model: "near_meeting_16k", speech_noise_threshold: -0.5 },
+  "room-keen": { vad_model: "far_field_meeting_16k", speech_noise_threshold: -0.5 },
+});
+
+export async function listen(at, purse, sound, listener = LISTENERS.headset) {
   const model = "qwen-audio-4-asr-streaming";
   const id = randomUUID();
   purse.take(model, sound.pcm.length / 2 / sound.rate);
@@ -196,7 +203,7 @@ export async function listen(at, purse, sound) {
       parameters: {
         format: "pcm",
         sample_rate: sound.rate,
-        vad_model: "near_meeting_16k",
+        ...listener,
         max_sentence_silence: 400,
         language_hints: ["zh"],
       },

@@ -6,6 +6,7 @@ import {
   account,
   joined,
   LISTEN_RATE,
+  LISTENERS,
   listen,
   liveCall,
   Purse,
@@ -84,17 +85,35 @@ async function speech({ at, purse, out, say }) {
   return totals.map((one) => ({ ...one, passed: one.wrong <= now }));
 }
 
-async function listening({ at, purse, clips, say }) {
+const LISTENING_AT_ONCE = 4;
+
+async function inOrder(items, ask) {
+  const answers = [];
+  const waiting = [...items.entries()];
+  await Promise.all(
+    Array.from({ length: LISTENING_AT_ONCE }, async () => {
+      for (let next = waiting.shift(); next; next = waiting.shift())
+        answers[next[0]] = await ask(next[1]);
+    }),
+  );
+  return answers;
+}
+
+async function listening({ at, purse, clips, say, listener }) {
+  const settings = LISTENERS[listener];
+  if (!settings)
+    throw new Error(`unknown listener ${listener}: ${Object.keys(LISTENERS).join(", ")}`);
   const heard = readFileSync(path.join(clips, "heard.jsonl"), "utf8")
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line));
-  const results = [];
-  for (const clip of heard) {
-    const cloud = await listen(at, purse, {
-      pcm: readFileSync(path.join(clips, clip.file)),
-      rate: LISTEN_RATE,
-    });
+  const results = await inOrder(heard, async (clip) => {
+    const cloud = await listen(
+      at,
+      purse,
+      { pcm: readFileSync(path.join(clips, clip.file)), rate: LISTEN_RATE },
+      settings,
+    );
     const one = {
       kind: clip.kind,
       apple: clip.said === "" ? null : wrongLetters(clip.said, clip.heard),
@@ -103,7 +122,6 @@ async function listening({ at, purse, clips, say }) {
       cloudWrote: cloud.text !== "",
       wordsMs: cloud.wordsMs,
     };
-    results.push(one);
     say("listening", {
       file: clip.file,
       ...one,
@@ -111,7 +129,8 @@ async function listening({ at, purse, clips, say }) {
       heardByApple: clip.heard,
       heardByCloud: cloud.text,
     });
-  }
+    return one;
+  });
   const kinds = [...new Set(results.map(({ kind }) => kind))];
   const rows = kinds.map((kind) => {
     const of = results.filter((one) => one.kind === kind);
@@ -224,7 +243,10 @@ function table(rows) {
   ].join("\n");
 }
 
-export async function sit(name, { at, mostUsd, out, clips, log = console.log }) {
+export async function sit(
+  name,
+  { at, mostUsd, out, clips, listener = "headset", log = console.log },
+) {
   const exam = EXAMS[name];
   if (!exam) throw new Error(`unknown exam ${name}: ${Object.keys(EXAMS).join(", ")}`);
   mkdirSync(out, { recursive: true });
@@ -235,7 +257,7 @@ export async function sit(name, { at, mostUsd, out, clips, log = console.log }) 
     log(`CLOUD_VOICE ${kind} ${JSON.stringify(fields)}`);
   };
   try {
-    const totals = await exam({ at, purse, out, clips, say });
+    const totals = await exam({ at, purse, out, clips, listener, say });
     return { totals, spentUsd: purse.spentUsd };
   } finally {
     writeFileSync(
@@ -252,6 +274,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     mostUsd: Number(process.env.MOST_USD ?? "0.5"),
     out,
     clips,
+    listener: process.env.LISTENER || "headset",
   });
   const report = `## ${name}\n\n${table(totals)}\n\n照价目算 ${spentUsd.toFixed(3)} 美元（送的额度没有扣掉）\n`;
   console.log(report);
