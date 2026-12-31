@@ -193,100 +193,20 @@
         "19-senses-share-entry"
       ],
       "at": "2026-12-25T04:19:46.403Z"
+    },
+    {
+      "sha": "02195c714ffb0e551be8d02355be54fcdaaeee83",
+      "startedAt": "2026-12-31T00:21:42.235Z",
+      "red": [],
+      "unrun": [
+        "scroll"
+      ],
+      "scenes": [],
+      "unfinished": [],
+      "at": "2026-12-31T01:04:55.258Z"
     }
   ],
-  "audit": {
-    "id": "52869594415",
-    "base": null,
-    "head": "02195c714ffb0e551be8d02355be54fcdaaeee83",
-    "units": [
-      "build",
-      "audit:0/1",
-      "scroll"
-    ],
-    "known": [],
-    "nightly": true,
-    "onlyReports": true,
-    "at": "2026-12-31T00:21:42.235Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "52869814823",
-      "52870777771",
-      "52872505450",
-      "52875233318"
-    ],
-    "tasks": [
-      {
-        "id": "audit-build",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "52869814823",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "audit-1",
-        "kind": "audit",
-        "units": [
-          "audit:0/1"
-        ],
-        "state": "done",
-        "run": "52870777771",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:0/1",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-9-timers": 43,
-              "next-9-timers-empty": 26,
-              "next-9-timers-reminders": 47,
-              "next-9-timers-condition-done": 23
-            }
-          }
-        ],
-        "scenes": [
-          "next-9-timers",
-          "next-9-timers-empty",
-          "next-9-timers-reminders",
-          "next-9-timers-condition-done"
-        ]
-      },
-      {
-        "id": "scroll",
-        "kind": "scroll",
-        "units": [
-          "scroll"
-        ],
-        "state": "dropped",
-        "run": null,
-        "failures": 2,
-        "results": null
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "52875233318",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  },
+  "audit": null,
   "audited": {},
   "version": 1,
   "rounds": [
