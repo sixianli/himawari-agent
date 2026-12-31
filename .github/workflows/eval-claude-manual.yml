@@ -342,6 +342,8 @@ jobs:
     if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite == 'scripts/evals/live-view-live.eval.ts' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CI_NODE: 22.22.3
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -350,8 +352,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
-      - name: 安装依赖
-        run: npm ci --ignore-scripts
+      - name: 安装并核验固定工具
+        run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
+      - name: 隔离安装依赖及 SQLite 探针
+        run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
       - name: 套餐额度用到一半就不考，剩下的留给生产
         env:
           EVAL_QUOTA_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
@@ -374,7 +378,7 @@ jobs:
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
-          npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts
+          .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts
       - name: 考完再读一次套餐，写明这场占了多少额度
         if: ${{ always() && env.EVAL_QUOTA_BEFORE }}
         env:
