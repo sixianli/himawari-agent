@@ -23,11 +23,15 @@ function closedHere(before: string): boolean {
   return line.lastIndexOf("[") <= line.lastIndexOf("]") && !/\]\([^)]*$/u.test(line);
 }
 
-function endOfSentences(text: string, from: number): number {
+function endOfSentences(text: string, from: number, over: boolean): number {
   const ends = [...text.slice(from).matchAll(SENTENCE)].map(
     ({ index, 0: mark }) => from + index + mark.length,
   );
-  return ends.findLast((end) => closedHere(text.slice(0, end))) ?? from;
+  return (
+    ends.findLast(
+      (end) => (over || saidLetters(text.slice(end)) !== "") && closedHere(text.slice(0, end)),
+    ) ?? from
+  );
 }
 
 function after(words: string, said: string): number | null {
@@ -58,12 +62,12 @@ export class VoiceAnswerReader {
     return this.#endsIn?.stopped ?? false;
   }
 
-  writing(partId: string, soFar: string): string {
+  writing(partId: string, soFar: string, over: boolean): string {
     const part = this.#part(partId);
     const changed = !soFar.startsWith(part.raw.slice(0, part.read));
     part.raw = soFar;
     if (part.stopped || part.full || changed) return "";
-    const end = endOfSentences(soFar, part.read);
+    const end = endOfSentences(soFar, part.read, over);
     const written = soFar.slice(part.read, end);
     const words = plainSpokenText(written);
     if (saidLetters(words) === "") return "";
