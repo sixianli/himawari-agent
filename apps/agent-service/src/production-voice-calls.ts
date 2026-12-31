@@ -48,7 +48,7 @@ export interface ProductionVoiceCallsOptions {
     readonly reading: VoiceReadingPort;
   };
   readonly ear?: VoiceEarPort | undefined;
-  readonly view?: (() => CallView) | undefined;
+  readonly view?: (() => Promise<CallView | null>) | undefined;
   readonly stillAllowed: (deviceId: string) => Promise<boolean>;
   readonly checkAllowedMs: number;
   readonly onPhoneCondition?:
@@ -166,6 +166,7 @@ export class ProductionVoiceCalls {
     });
     if (!fresh)
       return endedLine(endReason === null || endReason === "restarted" ? "closing" : endReason);
+    const shown = (await view?.()) ?? null;
     live?.call?.end("elsewhere");
     const next: LiveCall = {
       place: {
@@ -175,7 +176,7 @@ export class ProductionVoiceCalls {
         deviceId,
         authentication,
       },
-      view: view?.() ?? null,
+      view: shown,
       call: null,
       line: null,
       record: Promise.resolve(),

@@ -619,12 +619,8 @@ describe("strict product configuration", () => {
     });
 
     const view = {
-      eyeModelRef: "magpie:example/quick-eye",
-      timeoutMs: 8000,
-      maxOutputTokens: 300,
       keepSeconds: 5,
       keepPictures: 4,
-      glancePictures: 1,
     };
 
     it("[ADR-0401] reads how Himawari looks at the picture during a call", () => {
@@ -633,10 +629,9 @@ describe("strict product configuration", () => {
 
     it.each([
       { name: "a key written into the file", change: { apiKey: "x" } },
-      { name: "no model to look with", change: { eyeModelRef: "" } },
+      { name: "a model of its own to look with", change: { eyeModelRef: "magpie:example/eye" } },
       { name: "pictures kept for minutes", change: { keepSeconds: 300 } },
-      { name: "more pictures shown than are kept", change: { glancePictures: 5 } },
-      { name: "no picture to look at", change: { glancePictures: 0 } },
+      { name: "no picture kept to look at", change: { keepPictures: 0 } },
     ])("refuses $name", ({ change }) => {
       expect(() => parse(withVoiceCall({ view: { ...view, ...change } }))).toThrow();
     });

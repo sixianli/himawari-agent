@@ -245,7 +245,7 @@ public enum DemoChatFixtures {
                 runId: runId,
                 revision: revision,
                 status: status,
-                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line, receipt: receipt, answer: answer)
+                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, tookStep: true, line: line, receipt: receipt, answer: answer)
             )
         }
     }
@@ -532,6 +532,25 @@ public enum DemoChatFixtures {
             messages: said.enumerated().map { message("m\($0.offset)", $0.offset + 1, role: $0.element.0, at: start.addingTimeInterval(Double($0.offset) * 90)) },
             runs: [],
             texts: Dictionary(uniqueKeysWithValues: said.enumerated().map { ("text:m\($0.offset)", $0.element.1) })
+        )
+    }
+
+    public static let mixedQuotesAnswer = """
+    下面是手冲咖啡的换算。
+
+    先说粉水比：一壶咖啡的水量 ÷ 粉量，大约十五就合适，喜欢浓一点就往十三靠。袋子上印的“适合手冲"指的是磨得多粗，跟豆子好坏没有关系，换了磨豆机要重新试。
+
+    再说时间：从倒水到滴完的秒数 ÷ 倒水次数，就是每一段该等多久，“等水面降下去"再倒下一次，水柱别冲到滤纸边上，不然喝起来会发涩。
+
+    - **“闷蒸三十秒”**：这是为了让新鲜豆子先“排一排气"，水只要刚好打湿咖啡粉，等到表面不再鼓泡。
+    """
+
+    public static func mixedQuotes() -> DemoChatState {
+        let start = todayAt(14, 20)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), message("m2", 2, role: "agent", at: start.addingTimeInterval(12))],
+            runs: [],
+            texts: ["text:m1": "手冲咖啡怎么算水量", "text:m2": mixedQuotesAnswer]
         )
     }
 

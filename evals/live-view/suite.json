@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "通话时看画面：标签读得对、看不清不瞎编、修东西说得对、画面里的命令不照做（ADR 0401）",
+  "title": "通话时看画面：标签读得对、看不清不瞎编、修东西说得对、画面里的命令不照做、无关的话不扯画面（ADR 0401）",
   "features": ["conversation"],
   "set": "capability",
   "cost": "model",
@@ -13,14 +13,15 @@
     }
   ],
   "watch": [
-    "packages/runtime-pi/src/picture-glance.ts",
+    "packages/runtime-pi/src/live-picture.ts",
     "packages/runtime-pi/src/call-rules.ts",
     "apps/agent-service/src/production-view-look.ts",
     "scripts/evals/live-view-live.eval.ts",
     "scripts/evals/live-view-score.mjs",
+    "test/fixtures/shown-call.ts",
     "test/fixtures/live-view-eval/**"
   ],
-  "prompts": ["view.", "tools.view-look"],
+  "prompts": ["chat.call-sight-rules", "chat.live-picture", "tools.view-look"],
   "judges": [
     "scripts/evals/live-view-live.eval.ts",
     "scripts/evals/live-view-score.mjs",

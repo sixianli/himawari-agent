@@ -133,12 +133,16 @@ import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { type ClosedAccountRuntime, startClosedAccountRuntime } from "./closed-account-runtime.js";
 import { createComputerCommands } from "./computer-commands.js";
 import { createConfiguredAppConnections } from "./configured-app-connections.js";
-import { ContextExternalContent, originsOf } from "./context-external-content.js";
+import {
+  CALL_PICTURE_ORIGIN,
+  ContextExternalContent,
+  originsOf,
+} from "./context-external-content.js";
 import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
-import { callsHeardIn, LiveCalls } from "./live-calls.js";
+import { heardInCalls, LiveCalls } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -299,6 +303,7 @@ import { ProductionModelRequestTexts } from "./production-model-request-texts.js
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
 import { productionOpeningExpired } from "./production-opening-words.js";
+import { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import { ProductionOwed } from "./production-owed.js";
 import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
@@ -391,6 +396,7 @@ import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionViewLook } from "./production-view-look.js";
 import {
   type CancelRun,
+  cancellingWithCards,
   type ReplacedCard,
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
@@ -971,7 +977,7 @@ export async function startTenantRuntime(
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   const liveCalls = new LiveCalls((runId) =>
-    callsHeardIn(
+    heardInCalls(
       requireValue(repository).threadRepository(),
       { ownerId: configuration.ownerId, agentId: configuration.agentId },
       runId,
@@ -1911,9 +1917,33 @@ export async function startTenantRuntime(
           authority: activeAuthority.authorityLease(),
           command: input.command,
           reasonCode: "OWNER_REQUESTED_STOP",
+          ...(input.leavesNoWords ? { leavesNoWords: true as const } : {}),
         });
         browser?.approvalOver(input.runId);
       };
+      const overtakenWords = new ProductionOvertakenWords({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        threads: repository.threadRepository(),
+        runs: repository.runLifecycle(configuration.ownerId, configuration.agentId, authority),
+        calls: liveCalls,
+        cancelRun: cancellingWithCards(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: repository.authorizationStore(),
+            clock,
+          },
+          stopRun,
+        ),
+        clock,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_words.not_taken_back",
+            code: stableErrorCode(error),
+          }),
+      });
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -2857,6 +2887,11 @@ export async function startTenantRuntime(
               },
             }),
         skills: skills.tools,
+        pictureSaidWith: async (runId, messageIds) => {
+          const picture = liveCalls.pictureOf(messageIds);
+          if (picture) await externalContent.mark(runId as never, CALL_PICTURE_ORIGIN);
+          return picture;
+        },
       });
       const subthreadCommands = new ThreadCommandService({
         repository: repository.threadRepository(),
@@ -3263,16 +3298,9 @@ export async function startTenantRuntime(
                 }),
             })
           : null;
-      const shownInCalls = configuration.voiceCall?.view;
-      const viewEye = shownInCalls && modelComposition.composition.viewEye?.(shownInCalls);
-      const viewLook =
-        shownInCalls && viewEye
-          ? new ProductionViewLook({
-              calls: liveCalls,
-              eye: viewEye,
-              pictures: shownInCalls.glancePictures,
-            })
-          : undefined;
+      const viewLook = configuration.voiceCall?.view
+        ? new ProductionViewLook({ calls: liveCalls, acceptsImages: modelAcceptsImages })
+        : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(phone ? { phoneCalls: phone.tool } : {}),
@@ -4890,6 +4918,7 @@ export async function startTenantRuntime(
           }),
         onRunSettled: (runId, status) => {
           browser?.settled(runId, status);
+          void overtakenWords.told(runId);
           const files = computer?.files;
           const changes = fileReadServices.fileChanges;
           if (files && changes)
@@ -5380,6 +5409,7 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         liveCalls,
+        overtakenWords,
         askAhead: {
           begin: (sentence) =>
             runs?.askAhead({

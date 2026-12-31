@@ -1,3 +1,5 @@
+import type { RuntimeProjectionImage } from "./intelligence.js";
+
 export const VOICE_CALL_SOURCE_ATTRIBUTE = 'source="voice-call"';
 
 export type VoiceCallEndReason =
@@ -72,6 +74,9 @@ export type VoiceBrainNews =
       readonly soFar: string;
     }
   | { readonly type: "doing"; readonly runId: string; readonly what: string }
+  | { readonly type: "steps"; readonly runId: string; readonly allOver: boolean }
+  | { readonly type: "urges"; readonly runId: string; readonly jobRunId: string }
+  | { readonly type: "takes_back"; readonly runId: string }
   | { readonly type: "trying_again"; readonly runId: string }
   | {
       readonly type: "answered";
@@ -98,6 +103,7 @@ export interface VoiceBrainPort {
     readonly runId: string;
     readonly kept: Promise<{ readonly messageId: string }>;
   };
+  speaks(runId: string): void;
   listen(listener: (news: VoiceBrainNews) => void): () => void;
 }
 
@@ -134,6 +140,7 @@ export interface VoiceCallReport {
 
 export interface RunInCallPort {
   spokenInCall(runId: string): Promise<boolean>;
+  pictureSaidWith?(runId: string): Promise<RuntimeProjectionImage | undefined>;
   hangUp(runId: string): void;
   tryingAgain(runId: string): void;
 }

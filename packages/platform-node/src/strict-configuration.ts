@@ -557,26 +557,10 @@ export const PHONE_LINE_SECRET_PURPOSE = "phone-line";
 
 function parseVoiceCallView(value: unknown, field: string): VoiceCallViewConfiguration {
   const input = record(value, field);
-  rejectUnknown(
-    input,
-    [
-      "eyeModelRef",
-      "timeoutMs",
-      "maxOutputTokens",
-      "keepSeconds",
-      "keepPictures",
-      "glancePictures",
-    ],
-    field,
-  );
-  const keepPictures = integer(input["keepPictures"], `${field}.keepPictures`, 1, 16);
+  rejectUnknown(input, ["keepSeconds", "keepPictures"], field);
   return Object.freeze({
-    eyeModelRef: safeReference(input["eyeModelRef"], `${field}.eyeModelRef`),
-    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 500, 60_000),
-    maxOutputTokens: integer(input["maxOutputTokens"], `${field}.maxOutputTokens`, 1, 4_000),
     keepSeconds: integer(input["keepSeconds"], `${field}.keepSeconds`, 1, 30),
-    keepPictures,
-    glancePictures: integer(input["glancePictures"], `${field}.glancePictures`, 1, keepPictures),
+    keepPictures: integer(input["keepPictures"], `${field}.keepPictures`, 1, 16),
   });
 }
 

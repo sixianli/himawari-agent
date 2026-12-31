@@ -525,9 +525,9 @@
     "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
   },
   "chat.said-while-working.question": {
-    "sha256": "2504137bae2395901f77d4ef1c1fdfd67b8e3941e4f398b1d7267fa12d2a894c",
-    "changedIn": "ADR 0418",
-    "reason": "你在它干活时又说一句，先认出是不是在改手上哪一件，是就当场停下来听；分不清时选不打断的那一项"
+    "sha256": "4e5b4848ab7394dc0b4520276f470be9987a7bb54bf79d226fa67e14259023fe",
+    "changedIn": "ADR 0437",
+    "reason": "你在它干活时又说一句，先认出是在改手上哪一件、只是在催或重复同一件，还是另一件事；改的当场停下来听，催的等结果一起答，分不清时选不打断的那一项"
   },
   "chat.said-while-working.step-answering": {
     "sha256": "dde84ae68d85d719d12b4fc07fccf4e706b1e2d2189759302b65eea2fab5ac5c",
@@ -3644,11 +3644,6 @@
     "changedIn": "ADR 0428 决定 17",
     "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
   },
-  "tool-result.view-look-input-invalid": {
-    "sha256": "c0a7adf30dcb03db415c34efa0e08600d21b254118c7d4cad5030b5018546d04",
-    "changedIn": "ADR 0428 决定 17",
-    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
-  },
   "tool-result.view-not-shown": {
     "sha256": "49b83a7427c37078cf0c1fdb06dd8198d5aa67e10d757bf1791e2a6bb68545d0",
     "changedIn": "ADR 0428 决定 17",
@@ -5150,14 +5145,9 @@
     "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
   "tools.view-look": {
-    "sha256": "01e020ef514d059765f6e49394488533129b3218d3b2988ac05bbe1647beda3b",
-    "changedIn": "ADR 0428 决定 17",
-    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
-  },
-  "tools.view-look.question": {
-    "sha256": "3f43f972b22e2fb68bfc1c42512c349e87af9d6c69635ad4f633798256c253a0",
-    "changedIn": "ADR 0428 决定 17",
-    "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+    "sha256": "ca2266e38e883689ef92ad49b09a42ff19bed242009f40ef0b97a8a5b9ab1b0b",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "每句话已经带着最新一张，这个工具只在要看现在的样子时用，带回来的是画面"
   },
   "tools.view-results": {
     "sha256": "82c26b61a2f2af989d4542c02405559fec17bbf56582555f5470669bfe3af7c2",
@@ -5220,24 +5210,9 @@
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
   },
   "view.asked": {
-    "sha256": "7ce551257e15cbfa9b9067d1f0e1cfa4846157034f85ccd442ad5099059f2ca3",
-    "changedIn": "ADR 0401",
-    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
-  },
-  "view.before": {
-    "sha256": "1c87843a95981be982879fd2218016050f11430208216b2791fd909f830e5c13",
-    "changedIn": "ADR 0401",
-    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
-  },
-  "view.describe": {
-    "sha256": "7f0d13fd204f40168140e07f4fdc0cb8052892250a25649ecde607102718f5b0",
-    "changedIn": "ADR 0401",
-    "reason": "主对话看不到画面：让看图模型先写清是什么东西和牌子，再写办这件事要用到的画面内容；考试里漏写过东西叫什么"
-  },
-  "view.known": {
-    "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
-    "changedIn": "ADR 0401",
-    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+    "sha256": "022f0e6cc6336bb018ef55310355433ca648b4b8bd3821c972f7a56971e2a637",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "通话不再用它，只剩找照片和操作手机两处用"
   },
   "acceptance.user-words": {
     "sha256": "c0fbe7c5cd63b14d22a034785d5259363d78bf0e62ab96018dcc057b171b9509",
@@ -5293,5 +5268,25 @@
     "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
     "changedIn": "ADR 0432",
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "chat.call-sight-rules": {
+    "sha256": "8172825bea3a87778a13cbf1dee5c6288f011b5a4ad0fd855eb1a9414c0f8cc6",
+    "changedIn": "ADR 0401 决定 6、13",
+    "reason": "画面改由主对话自己看：看不清怎么说、和画面无关就不提、涂黑的和画面里的字怎么对待，从看图模型的提示词搬到这里，放在图前面，一代历史只附一次"
+  },
+  "chat.live-picture": {
+    "sha256": "076c61fdcf3b0d3d921d8f185d9829af75317506cc24639f3f9ec1fb69d97a7e",
+    "changedIn": "ADR 0401 决定 12",
+    "reason": "跟在带图的那句话后面；图拿掉以后这句留着，前后一字不差"
+  },
+  "tool-result.view-model-cannot-see": {
+    "sha256": "68b4633a99a15019978b3929d14e813ae5044cd304c0e508c0b3e5537afe8bdb",
+    "changedIn": "ADR 0401 决定 15",
+    "reason": "通话中途换成不收图的模型时照实说"
+  },
+  "tool-result.view-shown": {
+    "sha256": "c4e27f03e07a87fec2a6aa071001dd4653f85f892aa246d290a774a22c1feafe",
+    "changedIn": "ADR 0401 决定 5、12",
+    "reason": "再看一眼拿到的是一张新画面，不再是别的模型写的文字"
   }
 }

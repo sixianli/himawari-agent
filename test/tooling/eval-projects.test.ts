@@ -13,6 +13,7 @@ import {
   runInProject,
   unsettledLineEndings,
 } from "../../scripts/evals/eval-projects.ts";
+import { waitingToBuild } from "../../scripts/evals/project-github-exam.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const AT = "2026-12-23T00:00:00.000Z";
@@ -83,6 +84,16 @@ describe("what the whole project evaluation reads", () => {
       started_at: AT,
       ended_at: AT,
     });
+    insert("acceptance_checks", {
+      id: "whole",
+      ...scope,
+      subject_kind: "project_line",
+      subject_id: "p",
+      maker_run_id: "run",
+      requirements_ref: "ref",
+      status: "open",
+      started_at: AT,
+    });
     for (const [ordinal, requirement] of ["one", "two"].entries())
       insert("acceptance_requirements", {
         check_id: "c",
@@ -106,8 +117,31 @@ describe("what the whole project evaluation reads", () => {
         orders: 0,
         versions: 0,
         checks: [{ status: "finished", outcomes: ["met", "missing"] }],
+        finalChecks: [{ status: "open", outcomes: [] }],
       },
     ]);
+  });
+
+  it("最后一件合进主分支、主分支的检查还在跑，考试就还不能收场；反向：检查跑完了才能", async () => {
+    const file = path.join(root, "product.sqlite");
+    await copyMigratedDatabase(file);
+    expect(waitingToBuild(file)).toBe(false);
+    const database = new Database(file);
+    database.pragma("foreign_keys = OFF");
+    try {
+      database
+        .prepare(
+          `INSERT INTO project_merges (thread_id, number, state, accepted_commit, merged_commit,
+             check_id, version, approved_by_owner, run_id, result_ref, accepted_at, merged_at)
+           VALUES ('make', 86, 'merged', 'aaaaaaa', 'bbbbbbb', 'c', 6, 0, 'run', 'ref', @at, @at)`,
+        )
+        .run({ at: AT });
+      expect(waitingToBuild(file)).toBe(true);
+      database.prepare("UPDATE project_merges SET main_checked_at = ?").run(AT);
+      expect(waitingToBuild(file)).toBe(false);
+    } finally {
+      database.close();
+    }
   });
 
   it("counts a line whose latest run ended before anyone took it further, and nothing else", async () => {

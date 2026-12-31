@@ -246,6 +246,7 @@ import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import { movedWordsReader } from "./production-moved-words.js";
+import type { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import type { ProductionOwed } from "./production-owed.js";
 import {
   PRODUCTION_OWED_OPERATIONS,
@@ -435,6 +436,7 @@ export interface ProductionHttpCompositionOptions {
   readonly judge?: JudgmentPort | undefined;
   readonly liveCalls?: ProductionVoiceOptions["calls"];
   readonly askAhead?: ProductionVoiceOptions["ahead"];
+  readonly overtakenWords?: Pick<ProductionOvertakenWords, "urged">;
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontLines?: VoiceFrontLines;
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
@@ -1054,12 +1056,15 @@ export async function createProductionHttpComposition(
   const chatModel = configuration.modelDescriptors.find(
     (descriptor) => descriptor.role === "primary",
   );
-  const chatAttachments = Object.freeze({
-    images:
-      options.modelCatalog?.entries().find((entry) => entry.ref === chatModel?.ref)?.images ??
-      chatModel?.input.includes("image") ??
-      false,
-  });
+  const takesPictures = (modelRef: string | undefined) =>
+    options.modelCatalog?.entries().find(({ ref }) => ref === modelRef)?.images ??
+    configuration.modelDescriptors.some(
+      (descriptor) =>
+        descriptor.ref === modelRef &&
+        descriptor.role === "primary" &&
+        descriptor.input.includes("image"),
+    );
+  const chatAttachments = Object.freeze({ images: takesPictures(chatModel?.ref) });
   const deviceModels = deviceChatModels({
     catalog: options.modelCatalog,
     configuration,
@@ -1397,6 +1402,7 @@ export async function createProductionHttpComposition(
                 onFailure: (error) => options.onWordsNotJudged?.(error),
               }),
             }),
+        overtaken: options.overtakenWords,
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1841,6 +1847,10 @@ export async function createProductionHttpComposition(
       authorityEpoch: authority.authorityEpoch,
       fencingToken: authority.fencingToken,
     }),
+    modelTakesPictures: async () =>
+      takesPictures(
+        (await deviceModels?.ownerChoice({ ownerId, agentId }))?.modelRef ?? chatModel?.ref,
+      ),
     modelSelection: async () => {
       const choice = await deviceModels?.ownerChoice({ ownerId, agentId });
       const thinkingLevel = RUN_THINKING_LEVELS.find((level) => level === choice?.thinkingLevel);

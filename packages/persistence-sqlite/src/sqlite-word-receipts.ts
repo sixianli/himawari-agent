@@ -139,7 +139,7 @@ export function markOwnerWords(
     .prepare(
       `UPDATE owner_word_receipts SET ${column} = @now
       WHERE owner_id = @ownerId AND agent_id = @agentId AND heard_at IS NULL AND ${column} IS NULL
-        AND meant IN ('this_job', 'job_done')
+        AND meant IN ('this_job', 'job_done', 'same_job')
         AND message_id IN (SELECT value FROM json_each(@messageIds))
       RETURNING message_id AS messageId, job_run_id AS jobRunId, meant, said_at AS saidAt,
         held_at AS heldAt, heard_at AS heardAt`,

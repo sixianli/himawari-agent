@@ -618,6 +618,7 @@ export const threadRoundProgressSchema = object({
   startedAt: nullable(timestamp),
   waitedForRunId: nullable(machineString),
   inBackground: booleanValue,
+  tookStep: booleanValue,
   line: roundLineSchema,
   receipt: nullable(ownerWordsReceiptSchema),
   foldedInto: nullable(machineString),

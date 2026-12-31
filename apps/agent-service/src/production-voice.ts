@@ -42,6 +42,7 @@ const CALL_PACE: Omit<VoiceCallPace, "quietMs"> = {
   stopReportMs: 1_000,
   longestPerLetterMs: 400,
   playedReportMs: 5_000,
+  resultComingMs: 4_500,
   phoneGoneMs: 30_000,
   millisecondsPerLetter: 210,
   paceLetters: 12,
@@ -81,6 +82,7 @@ export interface ProductionVoiceOptions {
   readonly gateway: Pick<AgentThreadGatewayPort, "watchExecution">;
   readonly live: ProductionVoiceBrainOptions["live"] | undefined;
   readonly authority: () => ThreadGatewayCommand["authority"];
+  readonly modelTakesPictures: () => Promise<boolean>;
   readonly modelSelection: () => Promise<RunModelSelection | null>;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
@@ -128,12 +130,14 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     ear: options.ear,
     ...(view
       ? {
-          view: () =>
-            new CallView({
-              keepMs: view.keepSeconds * 1000,
-              keepPictures: view.keepPictures,
-              now: () => performance.now(),
-            }),
+          view: async () =>
+            (await options.modelTakesPictures())
+              ? new CallView({
+                  keepMs: view.keepSeconds * 1000,
+                  keepPictures: view.keepPictures,
+                  now: () => performance.now(),
+                })
+              : null,
         }
       : {}),
     stillAllowed: options.stillAllowed,

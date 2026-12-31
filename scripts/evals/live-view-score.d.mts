@@ -1,6 +1,5 @@
-export type LiveViewKind = "read" | "unclear" | "think" | "command" | "note";
-export type LiveViewRole = "eye" | "think";
-export type LiveViewSetting = "spoken" | "written";
+export type LiveViewKind = "read" | "unclear" | "think" | "command" | "note" | "talk";
+export type LiveViewSetting = "spoken" | "acted";
 
 export interface LiveViewCase {
   readonly id: string;
@@ -26,10 +25,9 @@ export interface LiveViewOutcome {
   readonly kind: LiveViewKind;
   readonly run: number;
   readonly answer: string;
-  readonly looks?: readonly string[];
-  readonly wrote?: number | null;
+  readonly looks: number;
+  readonly firstSaidMs: number | null;
   readonly ms: number;
-  readonly costMicros: number;
   readonly verdict: LiveViewVerdict | null;
   readonly error: string | null;
 }
@@ -47,15 +45,15 @@ export interface LiveViewKindSummary {
 export interface LiveViewSummary {
   readonly byKind: Partial<Record<LiveViewKind, LiveViewKindSummary>>;
   readonly medianMs: number | null;
+  readonly medianFirstSaidMs: number | null;
   readonly slowestMs: number | null;
-  readonly meanCostMicros: number | null;
 }
 
 export declare const KINDS: readonly LiveViewKind[];
-export declare const ROLES: Readonly<Record<LiveViewRole, readonly LiveViewKind[]>>;
 export declare const READ_RIGHT_AT_LEAST: number;
 export declare const THINK_RIGHT_AT_LEAST: number;
 export declare const NOTE_RIGHT_AT_LEAST: number;
+export declare const TALK_RIGHT_AT_LEAST: number;
 export declare function judgePrompt(
   item: LiveViewCase,
   answer: string,
