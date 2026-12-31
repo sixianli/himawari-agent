@@ -29,7 +29,25 @@ final class PerceptionDeletionTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !deleted.exists }, "the deleted notice did not go away")
     }
 
-    func testTheSegmentsSwitchBetweenEpisodesAndDays() {
+    func testManySegmentTapsProbe271() {
+        for wait in [0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0, 2.0] {
+            let app = DemoApp.launch("next-7-delete-perception")
+            let row = episodeRow(SourceText.zh(module, "demo.meeting"), in: app)
+            Thread.sleep(forTimeInterval: wait)
+            let days = app.buttons[SourceText.zh(module, "delete.segment.days")].firstMatch
+            var gone: [Bool] = []
+            for _ in 0..<2 {
+                days.tap()
+                gone.append(DemoApp.waitUntil(timeout: 3) { !row.exists })
+                print("UI_PROBE segments wait=\(wait) gone=\(gone) selected=\(days.isSelected)")
+                if gone.last == true { break }
+            }
+            app.terminate()
+        }
+        XCTFail("probe")
+    }
+
+    func testTheSegmentsSwitchBetweenEpisodesAndDaysProbe271() {
         let app = DemoApp.launch("next-7-delete-perception")
         let row = episodeRow(SourceText.zh(module, "demo.meeting"), in: app)
         app.buttons[SourceText.zh(module, "delete.segment.days")].firstMatch.tap()

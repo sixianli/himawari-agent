@@ -283,7 +283,7 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(onePress(on: signIn, opens: app.textFields["passwordCard.username"].firstMatch), "the step left waiting under the finger and the press was lost")
     }
 
-    func testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty() {
+    func testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmptyProbe271() {
         for appearance in ["light", "dark"] {
             let app = DemoApp.launch("next-20-chat-hand-over-live", appearance: appearance)
             let fill = app.buttons["passwordCard.go"].firstMatch

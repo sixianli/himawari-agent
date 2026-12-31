@@ -69,7 +69,20 @@ final class SettingsPagesTests: XCTestCase {
         }
     }
 
-    func testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt() throws {
+    func testTheChatAppSetupProbe271() throws {
+        let app = DemoApp.launch("next-20-her-chat-app-setup", textSize: DemoApp.largestText)
+        Thread.sleep(forTimeInterval: 1)
+        let target = app.staticTexts["Channel secret"].firstMatch
+        for step in 0..<8 {
+            attachScreenshot("setup step \(step)", app: app)
+            print("UI_PROBE setup \(step) \(target.frame) hittable=\(target.isHittable) keyboard=\(app.keyboards.firstMatch.exists)")
+            DemoApp.drag(app, contentUp: true)
+        }
+        print(app.debugDescription)
+        XCTFail("probe")
+    }
+
+    func testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithItProbe271() throws {
         let app = DemoApp.launch("19-senses-1-overview")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "Data and Apps has no list")
@@ -1746,9 +1759,10 @@ final class SettingsPagesTests: XCTestCase {
             let reached = last.frame.height > window.height
                 ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
                 : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)
+            if !reached { attachScreenshot("\(scene) after swiping", app: app) }
             XCTAssertTrue(
                 reached,
-                "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
+                "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view: it is at \(target.frame) in \(window), can be touched: \(target.isHittable)"
             )
             print("UI_SCROLL_REACHED \(scene)")
             app.terminate()
