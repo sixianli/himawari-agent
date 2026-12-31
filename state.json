@@ -368,10 +368,50 @@
         "units": [
           "audit:1/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53040889447",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:1/15",
+            "state": "passed",
+            "scenes": [],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-15-her-mac-messages": 76,
+              "next-15-her-mac-folders": 51,
+              "next-15-her-reminders": 34,
+              "next-3-her-devices": 55,
+              "next-3-her-notifications": 37,
+              "next-3-her-allowances": 55,
+              "next-3-her-allowances-empty": 51,
+              "next-3-her-allowance": 48,
+              "next-4-memory-versions": 33,
+              "next-4-memory-trash": 34,
+              "next-13-memory-tidy-ups": 39,
+              "next-13-memory-batch": 52,
+              "next-22-memory-sources": 51,
+              "next-22-memory-from-file": 33,
+              "next-22-memory-from-mail": 31,
+              "next-22-memory-file": 44,
+              "next-22-memory-recheck": 46,
+              "next-13-chat-memory-notice": 41,
+              "next-21-chat-owed": 57,
+              "next-27-chat-real-length": 43,
+              "next-21-her-owed": 53,
+              "next-21-her-owed-ready": 43,
+              "next-21-her-owed-thing": 48,
+              "next-21-her-owed-thing-ready": 32,
+              "next-21-her-owed-past": 36,
+              "next-21-her-with-owed": 77,
+              "next-30-chat-waiting": 58,
+              "next-30-her-owed-waiting": 34,
+              "next-19-chat-project-done": 44,
+              "next-19-chat-project-lacking": 45
+            }
+          }
+        ],
         "scenes": [
           "next-15-her-mac-messages",
           "next-15-her-mac-folders",
@@ -3115,7 +3155,8 @@
     "53032304606",
     "53036844596",
     "53035846952",
-    "53038973361"
+    "53038973361",
+    "53040889447"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
