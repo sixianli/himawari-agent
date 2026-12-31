@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
 import { createScriptedModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { answeredCall } from "../fixtures/answered-call.ts";
+import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { answerWhileShown, callThatShows } from "../fixtures/shown-call.ts";
 import { closeVoiceCallServers, until } from "../fixtures/voice-call-server.ts";
 
@@ -307,5 +308,51 @@ describe("the main conversation sees what the owner shows it during a call", () 
       firstSaidMs: expect.any(Number),
       failures: [],
     });
+  }, 60_000);
+
+  it("[ADR-0400] said it wrote something down without doing it, does it before the round ends", async () => {
+    const service = await startJudgmentService({
+      kinds: ["runEnding", "runProof"],
+      answer: ({ system, data }) => ({
+        choice: system.includes("选 only_said")
+          ? JSON.stringify(data).includes("note_down")
+            ? "fine"
+            : "only_said"
+          : system.includes("选 untested")
+            ? "fine"
+            : "delivered",
+        confidence: 95,
+      }),
+    });
+    const answer = await answerWhileShown(
+      {
+        asked: "帮我记到今天的饮食里",
+        picture: NEWEST,
+        tools: [
+          {
+            name: "note_down",
+            capabilityRef: "test.note_down",
+            description: "记一条",
+            parameters: { type: "object", properties: { text: { type: "string" } } },
+          },
+        ],
+        elsewhere: () => "记好了",
+      },
+      {
+        endingJudge: service.judge,
+        model: await createScriptedModelFixture(
+          [
+            { text: "听得到。" },
+            { text: "记到饮食里了。" },
+            { tools: [{ name: "note_down", id: "note", arguments: { text: "大豆零食 42g" } }] },
+            { text: "这回真的记好了。" },
+          ],
+          undefined,
+          { input: ["text", "image"] },
+        ),
+      },
+    ).finally(service.close);
+    expect(answer.failures).toEqual([]);
+    expect(answer.did).toEqual(['note_down {"text":"大豆零食 42g"}']);
   }, 60_000);
 });

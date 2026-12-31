@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ExecutionLiveFeed,
   INBOX_LOOP_DEFAULTS,
+  type JudgmentPort,
   OpeningLine,
   ownerMessagesPrompt,
 } from "@himawari-agent/application";
@@ -31,6 +32,7 @@ import {
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { agentId, authority, authorityLease, type Harness, ownerId } from "./device-api-harness.ts";
 import { runsWithTestModel, SYSTEM_TEXT } from "./production-run-harness.ts";
+import { endingsReview } from "./run-endings.ts";
 import { type VoiceCallServerOptions, voiceCallServer } from "./voice-call-server.ts";
 
 type Runs = ReturnType<typeof runsWithTestModel>;
@@ -134,6 +136,7 @@ export async function answeredCall(
     readonly model?: Options["model"] | undefined;
     readonly tools?: Options["tools"];
     readonly judge?: Judge | undefined;
+    readonly endingJudge?: JudgmentPort | undefined;
     readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
     readonly seesAgain?: (invocation: RuntimeToolInvocation) => Promise<{
       readonly modelContent: string;
@@ -202,6 +205,18 @@ export async function answeredCall(
     wakeRuns: () => runs?.loop.wakeup(),
     onFailure: (error) => void failures.push(String(error)),
   });
+  const endings =
+    options.endingJudge &&
+    endingsReview({
+      ownerId,
+      agentId,
+      repository: h.repository,
+      protector: h.protector,
+      judge: options.endingJudge,
+      goOn: true,
+      now: () => h.clock.now(),
+      onFailure: (error) => void failures.push(String(error)),
+    });
   runs = runsWithTestModel({
     ownerId,
     agentId,
@@ -243,6 +258,7 @@ export async function answeredCall(
         anySimilarity: true,
       }),
     ...(options.recall ?? {}),
+    ...(endings ? { endings } : {}),
     repository: h.repository,
     authority: {
       authorityFence: () => authority,

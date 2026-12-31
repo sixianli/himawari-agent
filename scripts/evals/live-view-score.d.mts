@@ -69,6 +69,7 @@ export declare function judgePrompt(
   item: LiveViewCase,
   answer: string,
   setting: LiveViewSetting,
+  today: string,
 ): string;
 export declare function parseVerdict(text: string): LiveViewVerdict;
 export declare function verdictMismatches(

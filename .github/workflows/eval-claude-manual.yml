@@ -371,6 +371,7 @@ jobs:
           EVAL_JUDGE_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           EVAL_JUDGE_MODEL_COST: ${{ inputs.judge_cost }}
+          EVAL_ENDING_JUDGE_COST: '{"input":0.042,"output":0,"cacheRead":0,"cacheWrite":0}'
           EVAL_RUNS: ${{ inputs.runs }}
           ONLY: ${{ inputs.only }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}

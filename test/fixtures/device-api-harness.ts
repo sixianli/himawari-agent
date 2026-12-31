@@ -141,6 +141,8 @@ import type { ProductionVoice } from "../../apps/agent-service/src/production-vo
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
+export const HARNESS_STARTS_AT = "2026-11-12T00:00:00.000Z";
+
 export const ownerId = createOwnerId("owner-device-api");
 export const agentId = createAgentId("agent-device-api");
 const deploymentId = createDeploymentId("deployment-device-api");
@@ -366,7 +368,7 @@ export async function harness(
     )
     .run(ownerId, agentId);
   database.close();
-  const clock = options.clock ?? new ManualClock("2026-11-12T00:00:00.000Z");
+  const clock = options.clock ?? new ManualClock(HARNESS_STARTS_AT);
   const now = () => new Date(clock.now());
   const repository = await SqliteProductStateRepository.open({
     stateRoot,

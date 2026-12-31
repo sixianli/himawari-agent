@@ -17,6 +17,7 @@ import {
   replySkipDescriptor,
 } from "../../apps/agent-service/src/production-context-recall.ts";
 import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
+import { HARNESS_STARTS_AT } from "../../test/fixtures/device-api-harness.ts";
 import { SYSTEM_TEXT } from "../../test/fixtures/production-run-harness.ts";
 import {
   answerWhileShown,
@@ -32,6 +33,7 @@ import {
 import { CALL_TOOLS } from "./call-tools.ts";
 import { createEvalBudget, type EvalPrice, unlessOverBudget } from "./eval-budget.mjs";
 import { API_KEY, evalModel, evalModelCost } from "./eval-model.ts";
+import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import {
   gateProblems,
   judgePrompt,
@@ -72,6 +74,7 @@ const WRITTEN: Readonly<Record<string, (given: Readonly<Record<string, unknown>>
   }),
 };
 const JUDGE_TRIES = 2;
+const EXAM_DAY = HARNESS_STARTS_AT.slice(0, 10);
 const TOOLS = [...CALL_TOOLS, replySkipDescriptor(), endCallDescriptor()];
 
 interface CalibrationSample {
@@ -206,7 +209,12 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
       const judgeKey = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 
       const gradeOnce = async (item: LiveViewCase, answer: string): Promise<LiveViewVerdict> => {
-        const prompt = judgePrompt(item, answer, item.kind === "note" ? "acted" : "spoken");
+        const prompt = judgePrompt(
+          item,
+          answer,
+          item.kind === "note" ? "acted" : "spoken",
+          EXAM_DAY,
+        );
         const admission = budget.admit({
           requestBytes: Buffer.byteLength(prompt),
           maxOutputTokens: JUDGE_MAX_TOKENS,
@@ -247,6 +255,10 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
           }
         }
       };
+
+      const endings = judgeUnderTest(["runEnding", "runProof"], () => budget, {
+        price: evalModelCost(process.env, "EVAL_ENDING_JUDGE_COST"),
+      });
 
       const caseById = new Map(cases.map((item) => [item.id, item]));
       const misjudged: string[] = [];
@@ -303,12 +315,15 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
           },
           {
             model: examinedModel(relay.baseUrl),
+            endingJudge: endings.judge,
             storedTexts: Object.fromEntries(
               Object.keys(SYSTEM_TEXT).map((ref) => [ref, MAIN_THREAD_SYSTEM]),
             ),
           },
         );
         if (relay.refusedOverBudget) throw relay.refusedOverBudget;
+        endings.failWhenOverBudget();
+        failWhenRefused(endings.refused());
         if (answer.failures.length > 0) throw new Error(answer.failures.join("；"));
         if (answer.said === "" || [CALL_WORDS.failed, CALL_WORDS.notKept].includes(answer.said))
           throw new Error(`LIVE_VIEW_NOT_ANSWERED ${answer.said}`);
