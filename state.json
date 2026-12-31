@@ -513,6 +513,20 @@
         "units": [
           "scroll"
         ],
+        "state": "done",
+        "run": "52953770650",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "scroll",
+            "state": "failed"
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "52953770650",
         "failures": 0,
@@ -2623,7 +2637,8 @@
     "52947740363",
     "52950659850",
     "52951527853",
-    "52951618146"
+    "52951618146",
+    "52953770650"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
