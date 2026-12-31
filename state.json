@@ -269,9 +269,9 @@
         "units": [
           "scroll"
         ],
-        "state": "running",
-        "run": "52872505450",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       }
     ],
@@ -510,7 +510,8 @@
     "52859082345",
     "52869594415",
     "52869814823",
-    "52870777771"
+    "52870777771",
+    "52872505450"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
