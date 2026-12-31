@@ -34,6 +34,7 @@ backup_store="$base/object-store"
 cloudflare_store="$base/cloudflare"
 follow_program=/usr/local/sbin/himawari-follow
 backup_storm=/etc/systemd/system/himawari-backup.timer.d/rehearsal-every-few-seconds.conf
+storm_answers_within="${HIMAWARI_REHEARSAL_STORM_SECONDS:-120}"
 backup_units=(-u himawari-backup.service -u himawari-backup-drill.service)
 
 refuse() {
@@ -174,10 +175,14 @@ backup_starts() {
 
 require_storm_alive() {
   [[ -f "$backup_storm" ]] || return 0
-  local now
-  sleep 6
-  now="$(date +%s)"
-  [[ -n "$(backup_starts "$((now - 6))" "$now")" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not fire in the last 6 seconds, so this run could not show whether backups stay away from the database"
+  local since now
+  since="$(($(date +%s) + 1))"
+  while :; do
+    sleep 1
+    now="$(date +%s)"
+    [[ -z "$(backup_starts "$since" "$now")" ]] || break
+    [[ "$((now - since))" -lt "$storm_answers_within" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not start a new backup in $storm_answers_within seconds, so this run could not show whether backups stay away from the database"
+  done
   echo "REHEARSAL_BACKUP_STORM_ALIVE"
 }
 
