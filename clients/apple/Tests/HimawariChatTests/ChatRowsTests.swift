@@ -100,7 +100,7 @@ struct ChatRowsTests {
             try talk(store, rounds: rounds)
             _ = draw(store, limit: screenful)
             _ = draw(store, limit: screenful)
-            #expect(store.indexChecks == 2, "\(rounds) rounds: a chat read again unchanged was gone through \(store.indexChecks - 1) times")
+            #expect(store.indexChecks == 1, "\(rounds) rounds: a chat read again unchanged was gone through \(store.indexChecks - 1) times")
         }
     }
 

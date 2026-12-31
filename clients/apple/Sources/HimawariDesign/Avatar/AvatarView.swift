@@ -114,7 +114,15 @@ final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
 }
 
 @MainActor
-enum AvatarPlayback {
+public enum AvatarPlayback {
+    private static var waitingForAStillFrame: Set<ObjectIdentifier> = []
+
+    public static var everyStillAvatarIsDrawn: Bool { waitingForAStillFrame.isEmpty }
+
+    static func waitsForAStillFrame(_ driver: AvatarDriver) -> Bool {
+        waitingForAStillFrame.contains(ObjectIdentifier(driver))
+    }
+
     static func prepare(_ view: SCNView, driver: AvatarDriver) {
         driver.view = view
         view.delegate = driver
@@ -127,12 +135,24 @@ enum AvatarPlayback {
 
     static func run(_ view: SCNView, driver: AvatarDriver, still: Bool, shown: Bool) {
         driver.want(still: still, shown: shown)
+        if still, shown {
+            waitingForAStillFrame.insert(ObjectIdentifier(driver))
+        } else {
+            waitingForAStillFrame.remove(ObjectIdentifier(driver))
+        }
         play(view, shown)
     }
 
     static func rest(_ view: SCNView, driver: AvatarDriver) {
         guard driver.stillFrameIsDrawn else { return }
+        waitingForAStillFrame.remove(ObjectIdentifier(driver))
         play(view, false)
+    }
+
+    static func end(_ view: SCNView, driver: AvatarDriver) {
+        waitingForAStillFrame.remove(ObjectIdentifier(driver))
+        view.isPlaying = false
+        view.delegate = nil
     }
 
     private static func play(_ view: SCNView, _ playing: Bool) {
@@ -206,8 +226,7 @@ struct AvatarCanvas: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: AvatarSurface, coordinator: AvatarDriver) {
-        view.isPlaying = false
-        view.delegate = nil
+        AvatarPlayback.end(view, driver: coordinator)
     }
 }
 #else
@@ -256,8 +275,7 @@ struct AvatarCanvas: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: AvatarSurface, coordinator: AvatarDriver) {
-        view.isPlaying = false
-        view.delegate = nil
+        AvatarPlayback.end(view, driver: coordinator)
     }
 }
 #endif

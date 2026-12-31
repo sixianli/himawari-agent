@@ -11,6 +11,7 @@ public final class ObservedByKey<Value> {
     @Observable
     final class Slot {
         var value: Value?
+        var peeked: Value? { _value }
 
         init(_ value: Value? = nil) {
             self.value = value
@@ -32,6 +33,10 @@ public final class ObservedByKey<Value> {
     }
 
     var all: [String: Value] { slots.compactMapValues(\.value) }
+
+    var peekedAll: [String: Value] { slots.compactMapValues(\.peeked) }
+
+    func peek(_ key: String) -> Value? { slots[key]?.peeked }
 
     func changes(of key: String) -> Int { times[key, default: 0] }
 
@@ -55,5 +60,9 @@ public final class ObservedByKey<Value> {
 extension ObservedByKey where Value: Equatable {
     func merge(_ values: [String: Value]) {
         for (key, value) in values where self[key] != value { self[key] = value }
+    }
+
+    func tell(_ value: Value?, for key: String) {
+        if peek(key) != value { self[key] = value }
     }
 }

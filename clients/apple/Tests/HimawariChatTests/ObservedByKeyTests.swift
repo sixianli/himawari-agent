@@ -88,4 +88,72 @@ struct ObservedByKeyTests {
         readTheShownChat(store)
         #expect(store.indexChecks == checks)
     }
+
+    private func working(_ text: String, revision: Int, activity: ProcessLine.Doing.Activity = .step) -> ThreadRunSummary {
+        let doing = ProcessLine.Doing(activity: activity, text: text, icon: "train", startedAt: Date(timeIntervalSince1970: Double(revision)))
+        return ThreadRunSummary(runId: "run", revision: revision, status: "running", progress: RoundProgress(messageId: "\(shown)-m0", forMessageId: "\(shown)-m0", receivedAt: .distantPast, line: .working(doing)))
+    }
+
+    private func step(_ index: Int, icon: String = "train") -> ExecutionRecord {
+        ExecutionRecord(id: "step-\(index)", sequence: index, itemId: "step-\(index)", kind: .tool, phase: .started, name: "route", occurredAt: Date(timeIntervalSince1970: Double(index)), activity: "第 \(index) 步", activityIcon: icon)
+    }
+
+    private func readTheParts(_ store: ChatStore) {
+        _ = store.isAnswering(in: shown)
+        _ = store.isEmptyChat(shown)
+        _ = store.canStop(in: shown)
+        _ = store.workingRunId(in: shown)
+        _ = store.newestState(in: shown)
+        _ = store.newestMotion(in: shown)
+        _ = store.roundsUnderWay(in: shown)
+        _ = store.ongoingOutline(in: shown)
+        _ = store.answers(ofRounds: [], in: shown)
+        _ = store.messages(in: shown)
+        _ = store.message("\(shown)-m0", in: shown)
+        _ = store.status(ofRun: "run", in: shown)
+        _ = store.pageToShow(in: shown, since: .distantPast)
+    }
+
+    private func wakesTheParts(_ store: ChatStore, when change: () throws -> Void) rethrows -> Bool {
+        let woke = Woke()
+        withObservationTracking { readTheParts(store) } onChange: { woke.value = true }
+        try change()
+        return woke.value
+    }
+
+    @Test func newWordsOfTheSameStepWakeOnlyTheList() throws {
+        let store = try store()
+        store.details[shown] = try detail(shown, runs: [working("第一条路线", revision: 1)])
+        store.executions["run"] = [step(1)]
+        #expect(try !wakesTheParts(store) { store.details[shown] = try detail(shown, runs: [working("第二条路线", revision: 2)]) })
+        #expect(!wakesTheParts(store) { store.executions["run"] = [step(1), step(2)] })
+        #expect(store.newestLine(in: shown) == working("第二条路线", revision: 2).progress?.line)
+        #expect(try wakes(store) { store.details[shown] = try detail(shown, runs: [working("第三条路线", revision: 3)]) })
+    }
+
+    @Test func whoeverMakesTheStoreIsNotWokenByIt() throws {
+        let woke = Woke()
+        var state = DemoChatState()
+        state.details = [shown: try detail(shown, runs: [working("第一条路线", revision: 1)])]
+        state.executions = ["run": [step(1)]]
+        let store = withObservationTracking { ChatStore.demo(state) } onChange: { woke.value = true }
+        store.details[shown] = try detail(shown, messages: 2)
+        store.executions["run"] = [step(1)]
+        store.backgroundWork = BackgroundWork(matters: [])
+        #expect(!woke.value)
+    }
+
+    @Test func whatThePartsShowStillWakesThem() throws {
+        let store = try store()
+        store.details[shown] = try detail(shown, runs: [working("第一条路线", revision: 1)])
+        #expect(store.workingRunId(in: shown) == "run")
+        #expect(try wakesTheParts(store) { store.details[shown] = try detail(shown, runs: [working("想一想", revision: 2, activity: .thinking)]) })
+        #expect(try wakesTheParts(store) { store.details[shown] = try detail(shown, runs: [ThreadRunSummary(runId: "run", revision: 3, status: "completed")]) })
+        #expect(!store.isAnswering(in: shown))
+        #expect(store.roundsUnderWay(in: shown).isEmpty)
+        #expect(try wakesTheParts(store) { store.details[shown] = try detail(shown, messages: 2) })
+        #expect(store.messages(in: shown).count == 2)
+        store.details[shown] = nil
+        #expect(store.isEmptyChat(shown))
+    }
 }

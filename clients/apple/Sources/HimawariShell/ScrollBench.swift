@@ -11,6 +11,7 @@ enum ScrollBench {
     static let secondsKey = "HimawariScrollSeconds"
     static let resultFile = "himawari-scroll-bench.json"
     static let startedFile = "himawari-scroll-bench.started"
+    static let sampledFile = "himawari-scroll-bench.sampled"
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
     static let settleChecks = 15
@@ -22,6 +23,7 @@ enum ScrollBench {
     static let idleSeconds = 6.0
     static let baselineRows = 400
     static let feedChanges = 40
+    static let feedChangesWhileSampled = 1000
     static let feedWaitSeconds = 0.15
     static let feedMovingSeconds = 0.25
     static let feedReadsAt = 0.6
@@ -113,6 +115,12 @@ enum ScrollBench {
     static func markStarted() {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(startedFile)
         try? Data().write(to: file, options: .atomic)
+    }
+
+    static func needsChange(after made: Int) -> Bool {
+        if made < feedChanges { return true }
+        guard UserDefaults.standard.double(forKey: secondsKey) > 0, made < feedChangesWhileSampled else { return false }
+        return !FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory.appendingPathComponent(sampledFile).path)
     }
 
     static func write(_ report: ScrollReport, load: String) {
@@ -226,7 +234,9 @@ private struct FeedBench: View {
         var cost = FeedCost()
         report.cpu.start()
         ScrollBench.markStarted()
-        for index in 1 ... ScrollBench.feedChanges {
+        var index = 0
+        while ScrollBench.needsChange(after: index) {
+            index += 1
             let before = MainWork.shared.reading()
             change(index)
             try? await Task.sleep(for: .seconds(ScrollBench.feedWaitSeconds))

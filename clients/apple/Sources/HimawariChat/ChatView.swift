@@ -568,7 +568,7 @@ public struct ChatView: View {
             draft: draft,
             focused: $inputFocused,
             sending: store.isPreparing(in: threadId),
-            answering: store.isAnswering(in: threadId) || (live != nil && store.stoppableRun(in: threadId) != nil),
+            answering: store.isAnswering(in: threadId) || (live != nil && store.canStop(in: threadId)),
             quote: replyingTo.map { store.quote(of: $0, picked: draft.picked) },
             voice: voice,
             placeholder: live == nil ? pagePlaceholder ?? L.text("chat.input.placeholder") : L.text("browser.live.say"),
@@ -638,7 +638,7 @@ public struct ChatView: View {
 
     private var avatarMood: AvatarMood {
         .chat(
-            line: store.newestLine(in: threadId),
+            line: store.newestState(in: threadId),
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
             composing: inputFocused && draft.hasWords,
@@ -649,7 +649,7 @@ public struct ChatView: View {
     private var shownStop: (() -> Void)? { live == nil ? stopAction : stopFromPicture }
 
     private var avatarStep: AvatarStep {
-        .chat(line: store.newestLine(in: threadId), motion: store.newestMotion(in: threadId))
+        .chat(line: store.newestState(in: threadId), motion: store.newestMotion(in: threadId))
     }
 
     private var attachAction: (() -> Void)? {
@@ -731,7 +731,7 @@ public struct ChatView: View {
             .onChange(of: store.messages(in: threadId).count) { _, _ in
                 transcriptState.picking?.keep(Set(store.messages(in: threadId).map(ChatRounds.id)))
             }
-            .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
+            .onChange(of: store.workingRunId(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .onChange(of: pageAskedFor?.id) { _, asked in
                 if asked != nil { showPageAskedFor() }
@@ -748,7 +748,7 @@ public struct ChatView: View {
             }
             .focusedSceneValue(\.chatCommands, ChatCommands(
                 addAttachment: attachAction,
-                showBackground: insidePage || store.ongoing(in: threadId).strip == nil ? nil : { side.toggle(.background) },
+                showBackground: insidePage || store.ongoingOutline(in: threadId).strip == nil ? nil : { side.toggle(.background) },
                 stop: shownStop
             ))
     }
@@ -1159,7 +1159,7 @@ public struct ChatView: View {
     private var tasksButton: some View {
         if let openTasks, !inputFocused, !dictating {
             ChatPagePart(name: "chat-tasks", look: ChatTasksLook(page: pageLook, waiting: awaitingOwner + owedReady)) {
-                TasksButton(waiting: awaitingOwner + owedReady, working: store.ongoing(in: threadId).jobs.count, open: openTasks)
+                TasksButton(waiting: awaitingOwner + owedReady, working: store.ongoingOutline(in: threadId).jobs, open: openTasks)
             }
             .transition(reduceMotion ? .identity : .opacity.combined(with: .scale))
         }
