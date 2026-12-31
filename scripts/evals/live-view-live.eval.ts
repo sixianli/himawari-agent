@@ -1,8 +1,9 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { normalizeContext } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, normalizeContext } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { TOOL_RESULT_REMINDER_SET } from "@himawari-agent/prompt-catalog";
 import {
   admissionCostForConfiguredPiModel,
@@ -42,7 +43,7 @@ import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
 
 const FIXTURES = "test/fixtures/live-view-eval";
 const PLAN = "https://opencode.ai/inference/go/anthropic/v1";
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? PLAN;
+const PLAN_PROVIDER = "opencode-go";
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const PARALLEL = Number(process.env["EVAL_PARALLEL"] ?? "4");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -54,7 +55,6 @@ const ONLY = process.env["EVAL_ONLY"]
 const JUDGE_MAX_TOKENS = 4_000;
 const ANSWER_MAX_TOKENS = 8_192;
 const EXAM_TIMEOUT_MS = 40 * 60_000;
-const DEEPSEEK_THINKING_LEVELS = ["low", "high", "max"];
 const NOT_IN_THIS_EXAM = "这个工具现在用不了。";
 const WRITTEN: Readonly<Record<string, (given: Readonly<Record<string, unknown>>) => object>> = {
   memory_create: () => ({ saved: true, number: 21 }),
@@ -83,8 +83,26 @@ const { samples } = JSON.parse(
   readFileSync(path.join(FIXTURES, "judge-calibration.json"), "utf8"),
 ) as { readonly samples: readonly CalibrationSample[] };
 
+function modelInThePlan(): Model<Api> {
+  const { model } = evalModel(process.env);
+  const offered = (getBuiltinModels(PLAN_PROVIDER) as readonly Model<Api>[]).find(
+    ({ id }) => id === model,
+  );
+  if (!offered) throw new Error(`LIVE_VIEW_MODEL_NOT_IN_PLAN ${model}`);
+  if (!offered.input.includes("image")) throw new Error(`LIVE_VIEW_MODEL_CANNOT_SEE ${model}`);
+  return offered;
+}
+
+const asksThroughMessages = ({ api }: Model<Api>) => api === "openai-completions";
+
+function upstreamOf(model: Model<Api>): string {
+  return asksThroughMessages(model) ? (process.env["EVAL_BASE_URL"] ?? PLAN) : model.baseUrl;
+}
+
 function examinedModel(baseUrl: string) {
-  const { model, cost, contextWindow, maxTokens, thinkingLevels } = evalModel(process.env);
+  const { cost } = evalModel(process.env);
+  const offered = modelInThePlan();
+  const { id: model, contextWindow, maxTokens } = offered;
   const descriptor: ConfiguredPiModelDescriptor = {
     ref: `magpie:${model}`,
     routingClass: "primary",
@@ -94,10 +112,10 @@ function examinedModel(baseUrl: string) {
     version: "eval",
     name: model,
     api: "openai-completions",
-    nativeApi: "anthropic-messages",
+    ...(asksThroughMessages(offered) ? { nativeApi: "anthropic-messages" as const } : {}),
     baseUrl,
     reasoning: true,
-    thinkingLevels: [...(thinkingLevels.length > 0 ? thinkingLevels : DEEPSEEK_THINKING_LEVELS)],
+    thinkingLevels: getSupportedThinkingLevels(offered),
     input: ["text", "image"],
     cost,
     contextWindow,
@@ -249,7 +267,7 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
       };
       const relayFor = async (heard: (exchange: RelayExchange) => void) => {
         const relay = await startModelRelay({
-          upstream: UPSTREAM,
+          upstream: upstreamOf(modelInThePlan()),
           apiKey: API_KEY,
           budget,
           fetch: (url, init) => fetch(url, init),
