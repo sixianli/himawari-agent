@@ -4,13 +4,13 @@
     "name": "CaptainCook4D",
     "license": "Apache-2.0",
     "url": "https://captaincook4d.github.io/captain-cook/",
-    "changes": "考试时从固定版本的录像里截出这几段，每秒取 4 张，缩到 512×288，去掉声音；仓库里不存录像",
+    "changes": "考试时从固定版本的录像里截出这几段，每秒取 4 张，缩到 640×360，去掉声音；仓库里不存录像",
     "videos": "https://huggingface.co/datasets/SabrianLinnn/captain_cook_4d/resolve/2197af74d6083478cb92c5cefc4b93a1d6e141e2/resolution_360p/"
   },
   "cases": [
     {
       "id": "wrong-01",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_26",
       "watch": {
         "kind": "doing",
@@ -28,7 +28,7 @@
     },
     {
       "id": "wrong-02",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_26",
       "watch": {
         "kind": "doing",
@@ -46,7 +46,7 @@
     },
     {
       "id": "wrong-03",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_31",
       "watch": {
         "kind": "doing",
@@ -64,7 +64,7 @@
     },
     {
       "id": "wrong-04",
-      "split": "exam",
+      "split": "tune",
       "recording": "12_48",
       "watch": {
         "kind": "doing",
@@ -82,7 +82,7 @@
     },
     {
       "id": "wrong-05",
-      "split": "exam",
+      "split": "tune",
       "recording": "12_51",
       "watch": {
         "kind": "doing",
@@ -100,7 +100,7 @@
     },
     {
       "id": "wrong-06",
-      "split": "exam",
+      "split": "tune",
       "recording": "1_28",
       "watch": {
         "kind": "doing",
@@ -118,7 +118,7 @@
     },
     {
       "id": "wrong-07",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_46",
       "watch": {
         "kind": "doing",
@@ -136,7 +136,7 @@
     },
     {
       "id": "wrong-08",
-      "split": "exam",
+      "split": "tune",
       "recording": "3_46",
       "watch": {
         "kind": "doing",
@@ -154,7 +154,7 @@
     },
     {
       "id": "wrong-09",
-      "split": "exam",
+      "split": "tune",
       "recording": "17_29",
       "watch": {
         "kind": "doing",
@@ -172,7 +172,7 @@
     },
     {
       "id": "wrong-10",
-      "split": "exam",
+      "split": "tune",
       "recording": "8_45",
       "watch": {
         "kind": "doing",
@@ -262,7 +262,7 @@
     },
     {
       "id": "right-01",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_18",
       "watch": {
         "kind": "doing",
@@ -276,7 +276,7 @@
     },
     {
       "id": "right-02",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_16",
       "watch": {
         "kind": "doing",
@@ -290,7 +290,7 @@
     },
     {
       "id": "right-03",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_18",
       "watch": {
         "kind": "doing",
@@ -304,7 +304,7 @@
     },
     {
       "id": "right-04",
-      "split": "exam",
+      "split": "tune",
       "recording": "12_2",
       "watch": {
         "kind": "doing",
@@ -318,7 +318,7 @@
     },
     {
       "id": "right-05",
-      "split": "exam",
+      "split": "tune",
       "recording": "12_2",
       "watch": {
         "kind": "doing",
@@ -332,7 +332,7 @@
     },
     {
       "id": "right-06",
-      "split": "exam",
+      "split": "tune",
       "recording": "1_7",
       "watch": {
         "kind": "doing",
@@ -346,7 +346,7 @@
     },
     {
       "id": "right-07",
-      "split": "exam",
+      "split": "tune",
       "recording": "10_6",
       "watch": {
         "kind": "doing",
@@ -360,7 +360,7 @@
     },
     {
       "id": "right-08",
-      "split": "exam",
+      "split": "tune",
       "recording": "3_5",
       "watch": {
         "kind": "doing",
@@ -374,7 +374,7 @@
     },
     {
       "id": "right-09",
-      "split": "exam",
+      "split": "tune",
       "recording": "17_5",
       "watch": {
         "kind": "doing",
@@ -388,7 +388,7 @@
     },
     {
       "id": "right-10",
-      "split": "exam",
+      "split": "tune",
       "recording": "8_45",
       "watch": {
         "kind": "doing",
@@ -485,6 +485,326 @@
       "startSeconds": 334,
       "seconds": 5,
       "blank": true
+    },
+    {
+      "id": "wrong-11",
+      "split": "exam",
+      "recording": "1_43",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "mistake": {
+        "earliest": 7,
+        "clear": 9
+      },
+      "startSeconds": 143,
+      "seconds": 20
+    },
+    {
+      "id": "wrong-12",
+      "split": "exam",
+      "recording": "1_32",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "mistake": {
+        "earliest": 4,
+        "clear": 8
+      },
+      "startSeconds": 57,
+      "seconds": 15
+    },
+    {
+      "id": "wrong-13",
+      "split": "exam",
+      "recording": "7_135",
+      "watch": {
+        "kind": "doing",
+        "step": "把墨西哥薄饼放到砧板上",
+        "right": "薄饼平放在砧板上",
+        "wrong": "薄饼放在盘子里，或者直接放在台面上",
+        "often": "没拿砧板，顺手放在盘子里或台面上"
+      },
+      "mistake": {
+        "earliest": 5.5,
+        "clear": 7
+      },
+      "startSeconds": 738,
+      "seconds": 12
+    },
+    {
+      "id": "wrong-14",
+      "split": "exam",
+      "recording": "10_50",
+      "watch": {
+        "kind": "doing",
+        "step": "用牙线把卷饼切成小段",
+        "right": "牙线绕在卷饼上，两头一拉切断",
+        "wrong": "用刀或剪刀去切卷饼",
+        "often": "手里拿着刀或剪刀切，而不是用牙线"
+      },
+      "mistake": {
+        "earliest": 2,
+        "clear": 5
+      },
+      "startSeconds": 207,
+      "seconds": 14
+    },
+    {
+      "id": "wrong-15",
+      "split": "exam",
+      "recording": "8_44",
+      "watch": {
+        "kind": "doing",
+        "step": "用勺子把杯子里的牛奶和粉搅匀",
+        "right": "拿勺子伸进杯子里搅",
+        "wrong": "不用勺子，端着杯子晃",
+        "often": "懒得拿勺子，端起来晃几下"
+      },
+      "mistake": {
+        "earliest": 2,
+        "clear": 5
+      },
+      "startSeconds": 167,
+      "seconds": 16
+    },
+    {
+      "id": "wrong-16",
+      "split": "exam",
+      "recording": "12_26",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "mistake": {
+        "earliest": 3,
+        "clear": 6
+      },
+      "startSeconds": 139,
+      "seconds": 14
+    },
+    {
+      "id": "wrong-17",
+      "split": "exam",
+      "recording": "12_43",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "mistake": {
+        "earliest": 3.5,
+        "clear": 6
+      },
+      "startSeconds": 141,
+      "seconds": 14
+    },
+    {
+      "id": "wrong-18",
+      "split": "exam",
+      "recording": "10_47",
+      "watch": {
+        "kind": "doing",
+        "step": "把切好的卷饼小段放到盘子里",
+        "right": "小段平放在盘子里",
+        "wrong": "放进杯子里",
+        "often": "手边没盘子，随手拿个杯子装"
+      },
+      "mistake": {
+        "earliest": 3,
+        "clear": 9
+      },
+      "startSeconds": 438,
+      "seconds": 18
+    },
+    {
+      "id": "wrong-19",
+      "split": "exam",
+      "recording": "10_47",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀从罐子里挖果酱，放到薄饼上",
+        "right": "拿刀伸进罐子里挖",
+        "wrong": "拿勺子伸进罐子里挖",
+        "often": "顺手拿了勺子"
+      },
+      "mistake": {
+        "earliest": 0,
+        "clear": 7
+      },
+      "startSeconds": 48,
+      "seconds": 16
+    },
+    {
+      "id": "wrong-20",
+      "split": "exam",
+      "recording": "10_50",
+      "watch": {
+        "kind": "doing",
+        "step": "把果酱瓶的盖子拧紧",
+        "right": "盖子盖在瓶口上，顺时针拧到底",
+        "wrong": "反方向拧，盖子松开、从瓶口上拿下来了",
+        "often": "拧反方向，越拧越松"
+      },
+      "mistake": {
+        "earliest": 2.5,
+        "clear": 4
+      },
+      "startSeconds": 52,
+      "seconds": 8
+    },
+    {
+      "id": "right-11",
+      "split": "exam",
+      "recording": "1_25",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "startSeconds": 304,
+      "seconds": 23
+    },
+    {
+      "id": "right-12",
+      "split": "exam",
+      "recording": "1_14",
+      "watch": {
+        "kind": "doing",
+        "step": "用刀把英式松饼横着切成两片",
+        "right": "一手按住松饼，一手拿刀切开",
+        "wrong": "不用刀，用两只手把松饼掰开、撕开",
+        "often": "嫌麻烦，直接用手掰"
+      },
+      "startSeconds": 70,
+      "seconds": 18
+    },
+    {
+      "id": "right-13",
+      "split": "exam",
+      "recording": "10_24",
+      "watch": {
+        "kind": "doing",
+        "step": "用牙线把卷饼切成小段",
+        "right": "牙线绕在卷饼上，两头一拉切断",
+        "wrong": "用刀或剪刀去切卷饼",
+        "often": "手里拿着刀或剪刀切，而不是用牙线"
+      },
+      "startSeconds": 540,
+      "seconds": 22
+    },
+    {
+      "id": "right-14",
+      "split": "exam",
+      "recording": "12_10",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "startSeconds": 121,
+      "seconds": 13
+    },
+    {
+      "id": "right-15",
+      "split": "exam",
+      "recording": "12_16",
+      "watch": {
+        "kind": "doing",
+        "step": "把番茄片摆到盘子里，只铺一层",
+        "right": "番茄片一片挨一片平铺，不叠起来",
+        "wrong": "番茄堆成一堆，一块压着一块",
+        "often": "一把抓过去堆在一处"
+      },
+      "startSeconds": 84,
+      "seconds": 13
+    },
+    {
+      "id": "right-16",
+      "split": "exam",
+      "recording": "1_25",
+      "watch": {
+        "kind": "doing",
+        "step": "把小碗里的鸡蛋搅匀",
+        "right": "拿勺子或叉子在碗里搅",
+        "wrong": "把手指伸进碗里搅",
+        "often": "找不到勺子就直接用手"
+      },
+      "startSeconds": 149,
+      "seconds": 14
+    },
+    {
+      "id": "right-17",
+      "split": "exam",
+      "recording": "12_15",
+      "watch": {
+        "kind": "doing",
+        "step": "把奶酪丝撒在番茄上，每片都有一点",
+        "right": "一小撮一小撮撒开",
+        "wrong": "整袋往下倒，在一处堆成一大堆",
+        "often": "袋口一斜就倒出一大堆"
+      },
+      "startSeconds": 260,
+      "seconds": 12
+    },
+    {
+      "id": "right-18",
+      "split": "exam",
+      "recording": "9_2",
+      "watch": {
+        "kind": "doing",
+        "step": "把杯子里的蛋糕倒扣到盘子上",
+        "right": "蛋糕落在盘子里",
+        "wrong": "蛋糕掉到盘子外面、台面上",
+        "often": "没对准盘子就翻过来"
+      },
+      "startSeconds": 668,
+      "seconds": 15
+    },
+    {
+      "id": "right-19",
+      "split": "exam",
+      "recording": "13_14",
+      "watch": {
+        "kind": "doing",
+        "step": "把沥干的玉米粒倒进碗里",
+        "right": "玉米粒落进碗里",
+        "wrong": "玉米粒撒到碗外、台面上",
+        "often": "篮子没对准碗，倒在旁边"
+      },
+      "startSeconds": 158,
+      "seconds": 15
+    },
+    {
+      "id": "right-20",
+      "split": "exam",
+      "recording": "7_18",
+      "watch": {
+        "kind": "doing",
+        "step": "把碗里的鸡蛋打散",
+        "right": "拿叉子或打蛋器在碗里搅",
+        "wrong": "把手指伸进碗里搅，或者蛋液泼到碗外",
+        "often": "动作太大，蛋液溅出来"
+      },
+      "startSeconds": 100,
+      "seconds": 16
     }
   ]
 }

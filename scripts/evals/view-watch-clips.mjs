@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 export const PICTURES_A_SECOND = 4;
-const SIZE = "512:288";
+const SIZE = "640:360";
 const run = promisify(execFile);
 
 export async function secondsOfPictures(item, videos) {
