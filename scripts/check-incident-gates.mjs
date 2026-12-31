@@ -34,6 +34,8 @@ const AMEND_VALUE =
   /^([0-9a-f]{7,40})[ \t]+((?:Incident|Incident-follow-up|Incident-run|Premise):.*)$/;
 const REPLACED_LINE = /^(?:Incident|Incident-follow-up):/;
 const RUN_CLAIM_LINE = /^Incident-run:/;
+const CLAIM_LINE = /^Incident-run:[ \t]*(.*?)[ \t]*$/gm;
+const RUN_ID = /^\d+$/;
 const GITHUB_COMMITTER = "noreply@github.com";
 const TEST_FILE = /(^|\/)test_[^/]+\.py$|\.test\.[cm]?[jt]sx?$|Tests\.swift$/;
 const RUNNER_FILES = ["package.json"];
@@ -300,6 +302,24 @@ export function readCommitIncidents(message) {
   };
 }
 
+export function readRunClaims(message) {
+  const claims = [];
+  const invalid = [];
+  for (const match of message.matchAll(CLAIM_LINE)) {
+    const words = match[1].split(/[\s,]+/).filter(Boolean);
+    const incident = words.at(-1);
+    const runs = words.slice(0, -1);
+    if (
+      !INCIDENT_ID.test(incident ?? "") ||
+      runs.length === 0 ||
+      !runs.every((run) => RUN_ID.test(run))
+    )
+      invalid.push(match[1]);
+    else for (const run of runs) claims.push({ run, incident });
+  }
+  return { claims, invalid };
+}
+
 export function readAmendments(message) {
   const amendments = [];
   const invalid = [];
@@ -334,6 +354,10 @@ export function checkCommitMessage(message, counts) {
   const errors = [];
   if (!declared) errors.push(`${RULE_MARK} commit-msg`);
   for (const value of invalid) errors.push(`INCIDENT_TRAILER_INVALID commit-msg ${value}`);
+  for (const value of readRunClaims(message).invalid)
+    errors.push(
+      `INCIDENT_RUN_CLAIM_INVALID commit-msg ${value}; write Incident-run: <run> <incident>`,
+    );
   for (const id of [...occurrences, ...followUps, ...renumbered.map(({ to }) => to)])
     if (!counts.has(id)) errors.push(`INCIDENT_TRAILER_UNKNOWN commit-msg ${id}`);
   for (const id of repeatsWithoutPremise(occurrences, premise, counts))

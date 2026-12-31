@@ -17,6 +17,7 @@ import * as owed from "./owed.js";
 import * as passwordAsks from "./password-asks.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
+import * as phoneApps from "./phone-apps.js";
 import * as proactive from "./proactive.js";
 import * as projectCoordinator from "./project-coordinator.js";
 import * as projects from "./projects.js";
@@ -33,7 +34,6 @@ import * as toolRecovery from "./tool-recovery.js";
 import * as tools from "./tools.js";
 import * as trials from "./trials.js";
 import * as view from "./view.js";
-import * as voice from "./voice.js";
 
 export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
   [
@@ -41,7 +41,6 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     activity,
     apps,
     authorization,
-    voice,
     background,
     chat,
     chatDeletion,
@@ -56,6 +55,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     owed,
     passwordAsks,
     phone,
+    phoneApps,
     proactive,
     projectCoordinator,
     projects,

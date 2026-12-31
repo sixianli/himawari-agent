@@ -10,8 +10,14 @@ private actor AbilitiesServer: DeviceTransport {
     private var holding = false
     private var arrived: CheckedContinuation<Void, Never>?
     private let status: Int
+    private var readStatus: Int
 
-    init(status: Int = 200) { self.status = status }
+    init(status: Int = 200, readStatus: Int = 200) {
+        self.status = status
+        self.readStatus = readStatus
+    }
+
+    func answerReads() { readStatus = 200 }
 
     func hold() { holding = true }
 
@@ -53,7 +59,7 @@ private actor AbilitiesServer: DeviceTransport {
         let rows = [("mine", choice), ("other", "ask")].map { device, choice in
             #"{"abilityId":"\#(device):calendar.create","deviceId":"\#(device)","deviceName":"x","action":"calendar.create","title":{"zh-CN":"在日历里加事"},"choice":"\#(choice)","choices":["do","ask","never"],"until":null}"#
         }
-        return DeviceResponse(status: 200, body: Data(#"{"payload":{"abilities":[\#(rows.joined(separator: ","))]}}"#.utf8))
+        return DeviceResponse(status: readStatus, body: Data(#"{"payload":{"abilities":[\#(rows.joined(separator: ","))]}}"#.utf8))
     }
 }
 
@@ -86,12 +92,31 @@ final class AbilitiesStoreTests: XCTestCase {
         XCTAssertNil(store.problem)
     }
 
+    func testAFailedReadIsSaidAndGoesAwayOnceItIsReadAgain() async {
+        let server = AbilitiesServer(readStatus: 503)
+        let store = AbilitiesStore(gateway: ManageGateway(transport: server)) { "mine" }
+        await store.load()
+        XCTAssertNil(store.abilities)
+        XCTAssertEqual(store.phase, .failed)
+        await server.answerReads()
+        await store.tryAgain()
+        XCTAssertEqual(store.abilities?.map(\.id), ["mine:calendar.create"])
+        XCTAssertEqual(store.phase, .loaded)
+    }
+
     func testARefusedChoiceKeepsTheServersAnswerAndSaysSo() async throws {
         let server = AbilitiesServer(status: 409)
         let (store, ability) = try await loaded(server)
         await store.choose(ability, .never)
         XCTAssertEqual(store.abilities?.first?.choice, .act)
         XCTAssertEqual(store.problem, DeviceActionsText.changed)
+    }
+
+    func testAChoiceTheServerCouldNotSaveIsNotCalledANetworkProblem() async throws {
+        let (store, ability) = try await loaded(AbilitiesServer(status: 500))
+        await store.choose(ability, .never)
+        XCTAssertEqual(store.abilities?.first?.choice, .act)
+        XCTAssertEqual(store.problem, DeviceActionsText.refused)
     }
 
     func testTheNewAnswerShowsWhileItIsBeingSentAndGoesBackOnlyWhenRefused() async throws {
@@ -136,6 +161,12 @@ final class AbilitiesStoreTests: XCTestCase {
         await waiting.refresh()
         XCTAssertEqual(waiting.usableAbilities(under: "calendar"), [])
         XCTAssertEqual(waiting.abilities(under: "calendar").count, 4)
-        XCTAssertEqual(waiting.abilitiesWithoutPermission, [])
+    }
+
+    func testAnAbilityTheSystemHasNoSwitchForIsListedOnItsOwn() async {
+        let model = DeviceActionsModel.demo()
+        await model.refresh()
+        XCTAssertFalse(model.permissions.contains { $0.id == "files" })
+        XCTAssertEqual(model.abilitiesWithoutPermission.map(\.action), ["files.find"])
     }
 }

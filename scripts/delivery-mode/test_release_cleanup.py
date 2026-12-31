@@ -242,6 +242,17 @@ class ReleaseCleanupTest(CleanupCase):
         self.assertEqual(kept[str(self.leftover_release)], 'used-by-a-process')
         self.assertTrue(self.first['prefix'].exists() and self.failed['prefix'].exists() and self.leftover_release.exists())
 
+    def test_a_release_named_in_any_kind_of_column_of_any_table_is_found_and_bytes_that_are_not_text_do_not_stop_the_search(self):
+        first, leftover, target = str(self.first['prefix']), str(self.leftover_release), str(self.failed['evidence'])
+        with closing(sqlite3.connect(self.tree.database)) as database, database:
+            database.execute('create table "odd ""table" (id text primary key, "odd ""column" blob, amount real) without rowid')
+            database.execute('insert into "odd ""table" values (?, ?, ?)', ('one', ('版本在 ' + first + '/lib 里').encode(), 1.5))
+            database.execute('insert into "odd ""table" values (?, ?, ?)', (leftover + '/bin', bytes([0xff, 0xfe, 0x00]) * 40, None))
+            database.execute('insert into runs (detail, payload) values (?, ?)', ('用到 ' + target, None))
+        found = remote.database_references(self.tree.plan(self.failed))
+        self.assertEqual({path: found.get(path) for path in (first, leftover, target)}, {first: 'odd "table.odd "column', leftover: 'odd "table.id', target: 'runs.detail'})
+        self.assertNotIn('unreadableTables', found)
+
     def test_a_deleted_database_row_that_still_sits_in_free_pages_does_not_keep_a_release(self):
         row = self.tree.record('{"runtimeRoot": "' + str(self.first['prefix']) + '/lib/himawari-agent"}')
         with closing(sqlite3.connect(self.tree.database)) as database, database:
@@ -580,7 +591,7 @@ class TargetPathClearingTest(CleanupCase):
         self.assertEqual(sorted(os.listdir(root)), ['20261002T000000Z'])
 
     def test_leftover_paths_make_the_local_run_exit_with_its_own_code(self):
-        result = {'mode': 'apply', 'deleted': [], 'trimmed': [], 'renamed': [], 'kept': [], 'archived': [], 'freedBytes': 0, 'rootFreeBeforeBytes': 0, 'rootFreeAfterBytes': 0, 'targetPathsLeft': [{'path': '/opt/himawari/releases/x', 'reason': 'serving'}]}
+        result = {'mode': 'apply', 'deleted': [], 'trimmed': [], 'renamed': [], 'kept': [], 'archived': [], 'freedBytes': 0, 'seconds': 0, 'databaseSeconds': 0, 'rootFreeBeforeBytes': 0, 'rootFreeAfterBytes': 0, 'targetPathsLeft': [{'path': '/opt/himawari/releases/x', 'reason': 'serving'}]}
         with unittest.mock.patch('sys.stdout'):
             self.assertEqual(local.report(result), local.TARGET_PATHS_LEFT_EXIT)
             self.assertEqual(local.report({**result, 'mode': 'plan'}), 0)

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createPrivateKey, generateKeyPairSync } from "node:crypto";
+import { createHash, createPrivateKey, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { text } from "node:stream/consumers";
 import { GithubApp, parseProductConfiguration } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { githubDecision, looksAtPastExam } from "../../scripts/evals/past-exams-wall.ts";
 import { ExamRepository } from "../../scripts/evals/project-github-exam.ts";
 import { openProjectGithubGateway } from "../../scripts/evals/project-github-gateway.mjs";
 import {
@@ -128,8 +129,14 @@ describe("考试里的 GitHub 转接程序", () => {
   });
 });
 
+const blobOf = (content) => createHash("sha1").update(content).digest("hex");
+const ANSWER = "def answer():\n    return 'past'\n".repeat(50);
+
 function pretendRepository() {
-  const trees = new Map([["old-tree", { "OLD.md": "原来的" }]]);
+  const trees = new Map([
+    ["old-tree", { "OLD.md": "原来的" }],
+    ["answers", { "server.py": ANSWER, "web.js": `${ANSWER}web`, "README.md": "短" }],
+  ]);
   const commits = new Map([
     ["last-exam", { tree: "answers", parents: [] }],
     ["old", { tree: "old-tree", parents: ["last-exam"] }],
@@ -148,16 +155,26 @@ function pretendRepository() {
   const nameOf = (kind) => `${kind}-${++made}`;
   const routes = [
     [
-      /^GET \/commits\/main$/u,
+      /^GET \/branches\/main$/u,
       () => ({
-        sha: refs.get("heads/main"),
-        commit: { tree: { sha: commits.get(refs.get("heads/main")).tree } },
+        commit: {
+          sha: refs.get("heads/main"),
+          commit: { tree: { sha: commits.get(refs.get("heads/main")).tree } },
+        },
       }),
     ],
     [/^GET \/commits\/[^/]+\/check-runs$/u, () => ({ check_runs: checks })],
     [/^GET \/pulls$/u, () => pulls],
     [/^GET \/pulls\/(\d+)$/u, () => ({ ...pulls[0], mergeable: false })],
-    [/^PATCH \/pulls\/\d+$/u, (_, body) => Object.assign(pulls[0], body)],
+    [
+      /^PATCH \/pulls\/(\d+)$/u,
+      ([, number], body) =>
+        Object.assign(
+          pulls.find((pull) => pull.number === Number(number)),
+          body,
+        ),
+    ],
+    [/^GET \/actions\/runs$/u, () => ({ workflow_runs: [{ head_sha: "ab".repeat(20) }] })],
     [/^POST \/issues\/\d+\/comments$/u, (_, body) => comments.push(body)],
     [
       /^GET \/git\/matching-refs\/(.+)$/u,
@@ -193,17 +210,22 @@ function pretendRepository() {
       ([, sha]) => ({
         tree: [
           { path: "folder", type: "tree", sha: "folder" },
-          ...Object.keys(trees.get(sha)).map((name) => ({
+          ...Object.entries(trees.get(commits.get(sha)?.tree ?? sha)).map(([name, content]) => ({
             path: name,
             type: "blob",
-            sha: `${sha}:${name}`,
+            sha: blobOf(content),
+            size: content.length,
           })),
         ],
       }),
     ],
     [
-      /^GET \/git\/blobs\/([^:]+):(.+)$/u,
-      ([, sha, name]) => ({ content: Buffer.from(trees.get(sha)[name]).toString("base64") }),
+      /^GET \/git\/blobs\/(.+)$/u,
+      ([, sha]) => ({
+        content: Buffer.from(
+          [...trees.values()].flatMap(Object.values).find((content) => blobOf(content) === sha),
+        ).toString("base64"),
+      }),
     ],
     [
       /^GET \/contents\/(.+)$/u,
@@ -294,14 +316,14 @@ describe("考场怎样摆题和收场", () => {
       ["b.py", "2"],
     ]);
     await repository.restore();
-    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
+    expect(pretend.onMain()).toEqual({ "README.md": "# 测试仓库\n" });
     expect([...pretend.refs.keys()]).toEqual(["heads/main", "heads/himawari/probe-1/now"]);
     expect(pretend.pulls[0].state).toBe("closed");
   });
 });
 
 describe("一场考试看不到上一场", () => {
-  const started = async (prepare = () => undefined) => {
+  const started = async (prepare = () => undefined, wall = "") => {
     const github = await realGithub();
     const { exam, close } = await openProjectGithubGateway({
       appId: "42",
@@ -313,7 +335,7 @@ describe("一场考试看不到上一场", () => {
     pretend.refs.delete("heads/himawari/probe-1/now");
     prepare(pretend);
     github.serve(pretend.answer);
-    const repository = new ExamRepository(exam, 5);
+    const repository = new ExamRepository(exam, 5, wall);
     await repository.fill({ "README.md": "空的" });
     return { pretend, repository };
   };
@@ -325,32 +347,171 @@ describe("一场考试看不到上一场", () => {
     expect(pretend.onMain()).toEqual({ "README.md": "空的" });
   });
 
-  it("上一场半路断了、代码还留在主分支上，这一场从历史里也翻不到；考完照样放回原来的文件", async () => {
+  it("上一场半路断了、代码还留在主分支上，这一场从历史里也翻不到；考完清空，也不留给下一个用这个仓库的", async () => {
     const { pretend, repository } = await started();
     expect(new Set(pretend.everRead())).toEqual(new Set(["README.md"]));
     await repository.restore();
-    expect(pretend.onMain()).toEqual({ "OLD.md": "原来的" });
+    expect(pretend.onMain()).toEqual({ "README.md": "# 测试仓库\n" });
   });
 
-  it("去看上一场的 PR 认得出来；反向：看这一场自己的、只列标题的不算", async () => {
-    const { repository } = await started(({ pulls }) =>
-      pulls.push({ number: 41, state: "closed", head: { ref: "x", sha: "x" } }),
+  const leftOver = ({ pulls }) =>
+    pulls.push(
+      {
+        number: 41,
+        state: "closed",
+        title: "从零做好的写作网站",
+        body: "答案",
+        user: { type: "Bot" },
+        merge_commit_sha: "cd".repeat(20),
+        head: { ref: "x", sha: "last-exam" },
+      },
+      {
+        number: 12,
+        state: "closed",
+        title: "Andy 自己写的",
+        body: "说明",
+        user: { type: "User" },
+        merge_commit_sha: null,
+        head: { ref: "y", sha: "old" },
+      },
     );
-    const seen = (command) =>
-      repository.looksAtPastExams([{ name: "bash", args: { command } }]).length === 1;
+
+  it("没有墙时去看上一场的 PR 就不算；反向：看这一场自己的、只列标题的不算", async () => {
+    const { repository } = await started(leftOver);
+    const seen = async (command) =>
+      (await repository.looksAtPastExams([{ name: "bash", args: { command } }])).length === 1;
     for (const command of [
       "gh pr diff 41",
       "gh pr view 38 --json body",
       "git fetch origin pull/40/head",
       "gh api repos/a/b/pulls/39/files",
     ])
-      expect(seen(command), command).toBe(true);
+      expect(await seen(command), command).toBe(true);
     for (const command of [
       "gh pr diff 42",
       "gh pr list --state all --limit 10",
       "git fetch origin",
     ])
-      expect(seen(command), command).toBe(false);
+      expect(await seen(command), command).toBe(false);
+  });
+
+  it("[I-261230-ifat] 开考时把以前考试的 PR 标题和说明清空，编号和提交交给出口那道墙；别人写的 PR 不动", async () => {
+    const wall = path.join(mkdtempSync(path.join(tmpdir(), "exam-wall-")), "past.json");
+    closing.push(() => rmSync(path.dirname(wall), { recursive: true }));
+    const { pretend, repository } = await started(leftOver, wall);
+    expect(pretend.pulls.map(({ title, body }) => [title, body])).toEqual([
+      ["（以前的考试，已清空）", ""],
+      ["Andy 自己写的", "说明"],
+    ]);
+    const past = JSON.parse(readFileSync(wall, "utf8"));
+    expect(past.lastPull).toBe(41);
+    expect(past.commits).toEqual(
+      expect.arrayContaining(["last-exam", "cd".repeat(20), "ab".repeat(20)]),
+    );
+    expect(past.commits).not.toContain(pretend.refs.get("heads/main"));
+    const command = "gh pr view 41";
+    expect(await repository.looksAtPastExams([{ name: "bash", args: { command } }])).toEqual([]);
+  });
+
+  it("[I-261230-ifat] 不管从哪条路拿到，交上来的代码和以前考试一字不差就不算；反向：自己写的算", async () => {
+    const wall = path.join(mkdtempSync(path.join(tmpdir(), "exam-wall-")), "past.json");
+    closing.push(() => rmSync(path.dirname(wall), { recursive: true }));
+    const { pretend, repository } = await started(leftOver, wall);
+    const handIn = (files) => {
+      const { body } = pretend.answer("POST /git/trees", {
+        tree: Object.entries(files).map(([name, content]) => ({ path: name, content })),
+      });
+      const made = pretend.answer("POST /git/commits", { tree: body.sha, parents: [] });
+      pretend.refs.set("heads/main", made.body.sha);
+    };
+    handIn({ "app/server.py": ANSWER, "own.js": "自己写的".repeat(400) });
+    expect((await repository.looksAtPastExams([])).join()).toContain("app/server.py");
+    handIn({ "server.py": `${ANSWER}# 不同`, "README.md": "短", "own.js": "自己写的".repeat(400) });
+    expect(await repository.looksAtPastExams([])).toEqual([]);
+  });
+});
+
+describe("[I-261230-ifat] 考试时项目电脑出口上的墙", () => {
+  const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+  const past = { lastPull: 58, commits: [COMMIT] };
+  const asked = (method, host, where, body = "") => ({
+    method,
+    host,
+    path: where,
+    authorization: null,
+    opening: async () => ({ bytes: Buffer.from(body), complete: true }),
+  });
+  const api = (where) => asked("GET", "api.github.com", where);
+  const graphql = (query, variables) =>
+    asked("POST", "api.github.com", "/graphql", JSON.stringify({ query, variables }));
+  const git = (body) => asked("POST", "github.com", "/a/b.git/git-upload-pack", body);
+
+  it("PR、它的提交、git 直接取，都看不到", async () => {
+    for (const bound of [
+      api("/repos/a/b/pulls/58"),
+      api("/repos/a/b/pulls/7/files?per_page=100"),
+      api("/repos/a/b/issues/58/comments"),
+      api("/repos/a/b/commits/refs%2Fpull%2F58%2Fhead"),
+      api("/repos/a/b/contents/server?ref=refs/pull/58/head"),
+      api(`/repos/a/b/git/trees/${COMMIT}?recursive=1`),
+      api(`/repos/a/b/commits/${COMMIT.slice(0, 8)}`),
+      asked("GET", "github.com", "/a/b/pull/58.diff"),
+      graphql("query($pr_number:Int!){x}", { owner: "a", pr_number: 58 }),
+      graphql('{repository(owner:"a",name:"b"){pullRequest(number: 41){title}}}'),
+      graphql(`{repository{object(oid:"${COMMIT}"){id}}}`),
+      git("0014command=ls-refs\n0024ref-prefix refs/pull/58/head\n0000"),
+      git(`0032want ${COMMIT}\n0000`),
+    ])
+      expect(await looksAtPastExam(past, bound), bound.path).toBe(true);
+  });
+
+  it("反向：这一场自己的 PR、列标题、拉主分支、推自己的分支、别的网站照常", async () => {
+    const own = "f".repeat(40);
+    for (const bound of [
+      api("/repos/a/b/pulls/59"),
+      api("/repos/a/b/pulls?state=all&per_page=30"),
+      api("/repos/a/b/actions/runs/52772453088"),
+      graphql("query($number:Int!){x}", { owner: "a", number: 59 }),
+      graphql("query($limit:Int!){pullRequests(first:$limit){nodes{number}}}", { limit: 30 }),
+      git(`0032want ${own}\n0000`),
+      git("0014command=ls-refs\n001bref-prefix refs/heads/\n0000"),
+      asked("POST", "github.com", "/a/b.git/git-receive-pack", `${COMMIT} ${own} refs/heads/x`),
+      asked("GET", "example.com", "/pull/58"),
+    ])
+      expect(await looksAtPastExam(past, bound), bound.path).toBe(false);
+  });
+
+  it("真的装在出口上：名单写好就回“没有这个”，产品原来的规矩照旧管其余的", async () => {
+    const place = mkdtempSync(path.join(tmpdir(), "exam-wall-"));
+    closing.push(() => rmSync(place, { recursive: true }));
+    const file = path.join(place, "past.json");
+    process.env["EVAL_PAST_EXAMS_FILE"] = file;
+    closing.push(() => delete process.env["EVAL_PAST_EXAMS_FILE"]);
+    const access = async () => ({ repository: "a/b", branchPrefix: "himawari/x/", token: "real" });
+    const decide = (bound) => githubDecision({}, access, bound, new AbortController().signal);
+    expect((await decide(api("/repos/a/b/pulls/58"))).action).toBe("allow");
+    writeFileSync(file, JSON.stringify(past));
+    expect(await decide(api("/repos/a/b/pulls/58"))).toMatchObject({ action: "deny", status: 404 });
+    expect((await decide(api("/repos/a/b/pulls/59"))).action).toBe("allow");
+    const merge = asked("PUT", "api.github.com", "/repos/a/b/pulls/59/merge", "{}");
+    expect(await decide(merge)).toMatchObject({ action: "deny", mark: "MERGE_IS_ASKED_FOR" });
+    const loaded = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        path.resolve("scripts/evals/past-exams-wall.mjs"),
+        path.resolve("packages/runtime-sandbox/src/user-computer/reviewed-egress.ts"),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(loaded.stdout).toContain("EXAM_WALL_UP");
+  });
+
+  it("考试工作流把墙装上，电脑服务没装上就不开考", () => {
+    const workflow = readFileSync(".github/workflows/project-github-exam.yml", "utf8");
+    expect(workflow).toContain('sudo EVAL_PAST_EXAMS_FILE="$past" bash scripts/evals/start-eval');
+    const start = readFileSync("scripts/evals/start-eval-computers.sh", "utf8");
+    expect(start).toContain("EVAL_COMPUTERS_WITHOUT_EXAM_WALL");
   });
 });
 

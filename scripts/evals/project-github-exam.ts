@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { request as requestHttps } from "node:https";
 import {
   GITHUB_EVENTS_PATH,
@@ -9,6 +9,7 @@ import {
 
 import Database from "better-sqlite3";
 import type { ExamGithub } from "../../test/fixtures/product-path-harness.ts";
+import type { PastExams } from "./past-exams-wall.ts";
 import type { ExamRemote } from "./repository-by-git.ts";
 
 const DRIVER: GithubPermissions = Object.freeze({
@@ -24,6 +25,12 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const VERSIONS_LIMIT = 200;
 const READING_BACK = "refs/heads/himawari/probe-";
 const NOTHING_YET: Files = { "README.md": "# 测试仓库\n" };
+const PAGE = 100;
+const RUN_PAGES = 10;
+const EMPTIED = "（以前的考试，已清空）";
+const WORTH_COMPARING_BYTES = 1000;
+const SAME_FOR_EVERYONE = /(?:^|\/)(?:package-lock\.json|[^/]*\.lock|LICENSE[^/]*)$/iu;
+const COPIED_SHARE = 1 / 3;
 const PULLS_LOOKED_AT =
   /\bgh pr (?:view|diff|checkout|checks)\s+(?:-\S+\s+)*(\d+)|\/?pulls?\/(\d+)/gu;
 
@@ -40,6 +47,14 @@ interface Pull {
   readonly updated_at: string;
   readonly mergeable?: boolean | null;
   readonly head: Ref & Made;
+  readonly title: string;
+  readonly merge_commit_sha: string | null;
+  readonly user: { readonly type: string } | null;
+}
+interface Entry extends Made {
+  readonly path: string;
+  readonly type: string;
+  readonly size?: number;
 }
 interface CheckRuns {
   readonly check_runs: readonly {
@@ -117,6 +132,7 @@ export class ExamRepository {
   readonly #exam: ExamGithub;
   readonly #app: GithubApp;
   readonly #lookEveryMs: number;
+  readonly #wall: string;
   readonly #seen = new Map<
     number,
     {
@@ -128,13 +144,20 @@ export class ExamRepository {
   readonly #blobs = new Map<string, Buffer>();
   #before: { readonly tree: string; readonly refs: ReadonlySet<string> } | undefined;
   #since = 0;
+  #past: readonly Pull[] = [];
+  #given: ReadonlySet<string> = new Set();
   #neighbourCommit: string | null = null;
   #cases: SharedCases | undefined;
   #casesGrew = false;
   #mainCommit: string | undefined;
 
-  constructor(exam: ExamGithub, lookEveryMs = LOOK_EVERY_MS) {
+  constructor(
+    exam: ExamGithub,
+    lookEveryMs = LOOK_EVERY_MS,
+    wall = process.env["EVAL_PAST_EXAMS_FILE"] ?? "",
+  ) {
     this.#exam = exam;
+    this.#wall = wall;
     this.#lookEveryMs = lookEveryMs;
     this.#app = new GithubApp({
       appId: exam.appId,
@@ -172,11 +195,11 @@ export class ExamRepository {
   }
 
   async #main(): Promise<{ readonly commit: string; readonly tree: string }> {
-    const { sha, commit } = await this.#ask<Made & { commit: { tree: Made } }>(
+    const { commit } = await this.#ask<{ readonly commit: Made & { commit: { tree: Made } } }>(
       "GET",
-      `/commits/${this.#exam.defaultBranch}`,
+      `/branches/${this.#exam.defaultBranch}`,
     );
-    return { commit: sha, tree: commit.tree.sha };
+    return { commit: commit.sha, tree: commit.commit.tree.sha };
   }
 
   async #commit(message: string, tree: string, parent?: string): Promise<string> {
@@ -217,6 +240,47 @@ export class ExamRepository {
     return this.#ask("GET", "/pulls?state=all&sort=created&direction=desc&per_page=30");
   }
 
+  async #everyPage<Answer, One>(
+    route: string,
+    listed: (answer: Answer) => readonly One[],
+    pages = Number.POSITIVE_INFINITY,
+  ): Promise<readonly One[]> {
+    const found: One[] = [];
+    for (let page = 1; page <= pages; page += 1) {
+      const some = listed(await this.#ask<Answer>("GET", `${route}per_page=${PAGE}&page=${page}`));
+      found.push(...some);
+      if (some.length < PAGE) break;
+    }
+    return found;
+  }
+
+  async #entries(tree: string): Promise<readonly Entry[]> {
+    const { tree: entries } = await this.#ask<{ readonly tree: readonly Entry[] }>(
+      "GET",
+      `/git/trees/${tree}?recursive=1`,
+    );
+    return entries.filter(({ type }) => type === "blob");
+  }
+
+  async #hidePastExams(): Promise<void> {
+    const { commit, tree } = await this.#main();
+    this.#given = new Set((await this.#entries(tree)).map(({ sha }) => sha));
+    if (this.#wall === "") return;
+    const runs = await this.#everyPage(
+      "/actions/runs?",
+      (answer: { readonly workflow_runs: readonly { readonly head_sha: string }[] }) =>
+        answer.workflow_runs,
+      RUN_PAGES,
+    );
+    const commits = new Set([
+      ...this.#past.flatMap(({ head, merge_commit_sha: merged }) => [head.sha, merged ?? head.sha]),
+      ...runs.map(({ head_sha: sha }) => sha),
+    ]);
+    commits.delete(commit);
+    const past: PastExams = { lastPull: this.#since, commits: [...commits] };
+    writeFileSync(this.#wall, JSON.stringify(past));
+  }
+
   async #publishCases(branch: string, files: Files): Promise<void> {
     const { sha } = await this.#ask<Made>("POST", "/git/commits", {
       message: "共用的例子",
@@ -246,19 +310,26 @@ export class ExamRepository {
   }
 
   async #begin(): Promise<string> {
-    const { tree } = await this.#main();
     for (const ref of await this.#refs())
       if (!ref.startsWith(READING_BACK)) await this.#ask("DELETE", `/git/${ref}`);
-    const commit = await this.#commit("空的测试仓库", await this.#tree(NOTHING_YET));
+    const tree = await this.#tree(NOTHING_YET);
+    const commit = await this.#commit("空的测试仓库", tree);
     this.#before = { tree, refs: new Set(await this.#refs()) };
-    this.#since = (await this.#recentPulls())[0]?.number ?? 0;
+    this.#past = await this.#everyPage(
+      "/pulls?state=all&sort=created&direction=desc&",
+      (pulls: readonly Pull[]) => pulls,
+    );
+    this.#since = Math.max(0, ...this.#past.map(({ number }) => number));
+    for (const { number, state, title, user } of this.#past)
+      if (state === "closed" && user?.type === "Bot" && title !== EMPTIED)
+        await this.#ask("PATCH", `/pulls/${number}`, { title: EMPTIED, body: "" });
     return commit;
   }
 
-  looksAtPastExams(
+  async looksAtPastExams(
     toolUses: readonly { readonly name: string; readonly args: unknown }[],
-  ): readonly string[] {
-    return toolUses
+  ): Promise<readonly string[]> {
+    const looked = toolUses
       .map(({ args }) => JSON.stringify(args))
       .filter((args) =>
         [...args.matchAll(PULLS_LOOKED_AT)].some(
@@ -266,11 +337,28 @@ export class ExamRepository {
         ),
       )
       .map((args) => `看了以前考试的 PR，这场不算：${args.slice(0, 300)}`);
+    return [...(this.#wall === "" ? looked : []), ...(await this.#copiedFromPastExams())];
+  }
+
+  async #copiedFromPastExams(): Promise<readonly string[]> {
+    const worth = ({ path, sha, size = 0 }: Entry) =>
+      size >= WORTH_COMPARING_BYTES && !SAME_FOR_EVERYONE.test(path) && !this.#given.has(sha);
+    const made = (await this.#entries((await this.#main()).tree)).filter(worth);
+    const before = new Set<string>();
+    for (const { head } of this.#past)
+      for (const { sha } of await this.#entries(head.sha)) before.add(sha);
+    const same = made.filter(({ sha }) => before.has(sha)).map(({ path }) => path);
+    return same.length > 0 && same.length / made.length >= COPIED_SHARE
+      ? [
+          `和以前考试的代码一字不差，这场不算：${made.length} 个文件里有 ${same.length} 个，${same.slice(0, 10).join("、")}`,
+        ]
+      : [];
   }
 
   async fillByGit(put: (remote: ExamRemote) => Promise<void>): Promise<void> {
     await this.#begin();
     await put(await this.remote());
+    await this.#hidePastExams();
   }
 
   async fill(files: Files, cases?: SharedCases): Promise<void> {
@@ -278,6 +366,7 @@ export class ExamRepository {
     this.#cases = cases;
     if (cases) await this.#publishCases(cases.branch, cases.atFirst);
     await this.#commit("考试开始：放进要改的小工具", await this.#tree(files), commit);
+    await this.#hidePastExams();
   }
 
   async #look(neighbour?: Neighbour): Promise<string> {
@@ -409,12 +498,8 @@ export class ExamRepository {
   }
 
   async everythingIn(tree: string): Promise<ReadonlyMap<string, Buffer>> {
-    const { tree: entries } = await this.#ask<{
-      readonly tree: readonly (Made & { readonly path: string; readonly type: string })[];
-    }>("GET", `/git/trees/${tree}?recursive=1`);
     const files = new Map<string, Buffer>();
-    for (const { path, sha, type } of entries) {
-      if (type !== "blob") continue;
+    for (const { path, sha } of await this.#entries(tree)) {
       const kept = this.#blobs.get(sha);
       const content =
         kept ??
@@ -440,6 +525,6 @@ export class ExamRepository {
       if (await this.#exists(ref)) await this.#ask("DELETE", `/git/${ref}`);
     }
     const { commit } = await this.#main();
-    await this.#commit("考试结束：放回原来的文件", this.#before.tree, commit);
+    await this.#commit("考试结束：清空测试仓库", this.#before.tree, commit);
   }
 }

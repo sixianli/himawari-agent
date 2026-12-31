@@ -32,13 +32,16 @@ final class VoiceCallTests: XCTestCase {
         let app = DemoApp.launch("voice-1-entry")
         let wave = app.buttons["voice.start"].firstMatch
         XCTAssertTrue(wave.waitForExistence(timeout: 10), "nothing offers to talk")
+        let himawari = puck(in: app)
+        XCTAssertTrue(himawari.waitForExistence(timeout: 5), "Himawari is not at the top before the call")
+        let place = himawari.frame
         wave.tap()
         expect("voice.status.listening", in: app)
-        expect("voice.note.betterComing", in: app)
         XCTAssertFalse(element("chat.input", in: app).exists, "the text field stayed under the call")
-        attachScreenshot("voice-phone-first", app: app)
-        expect("voice.note.better", in: app)
         checkTouchSizes(["voice.type", "voice.mute", "voice.end"], in: app)
+        XCTAssertTrue(element("chat.avatar.listening", in: app).waitForExistence(timeout: 5), "Himawari does not listen with its face")
+        checkStays(at: place, in: app, during: "the call")
+        XCTAssertGreaterThanOrEqual(status(in: app).frame.minX, app.buttons["voice.type"].firstMatch.frame.maxX - slack, "the call bar says things under its own buttons")
         attachScreenshot("voice-listening", app: app)
 
         let mute = app.buttons["voice.mute"].firstMatch
@@ -62,6 +65,8 @@ final class VoiceCallTests: XCTestCase {
         app.buttons["voice.end"].firstMatch.tap()
         XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 5), "ending the call did not bring the input bar back")
         XCTAssertFalse(status(in: app).exists, "the call bar stayed after ending the call")
+        checkStays(at: place, in: app, during: "the end of the call")
+        XCTAssertFalse(element("chat.avatar.listening", in: app).exists, "Himawari still listens after the call")
         XCTAssertEqual(wave.label, SourceText.zh(module, "voice.start"))
     }
 
@@ -76,7 +81,7 @@ final class VoiceCallTests: XCTestCase {
         app.terminate()
 
         let calm = DemoApp.launch("voice-4-working")
-        expect("voice.status.working", in: calm)
+        expect("写大阪两天的行程", in: calm)
         attachScreenshot("voice-working", app: calm)
         XCTAssertFalse(element("voice.cut", in: calm).exists, "an answer nobody cut says it stopped")
     }
@@ -97,37 +102,102 @@ final class VoiceCallTests: XCTestCase {
         XCTAssertFalse(element("voice.ignored", in: calm).exists, "the owner's own words are called someone else's")
     }
 
-    func testWithoutTheBetterVoiceTheCallGoesOnAndSaysWhichVoiceItUsesAndNeverSaysConnecting() {
-        let app = DemoApp.launch("voice-9-phone-only")
-        expect("voice.status.listening", in: app)
-        expect("voice.note.phone", in: app)
-        XCTAssertFalse(status(in: app).label.contains(SourceText.zh(module, "voice.status.connecting")), "a call without the better voice claims to be connecting")
-        attachScreenshot("voice-phone-only", app: app)
+    func testBeingToldToLeaveHangsUpWithoutEverSayingItIsAtWork() {
+        let app = DemoApp.launch("voice-9-told-to-leave")
+        XCTAssertTrue(labelled("没事了，你退下吧", in: app).waitForExistence(timeout: 10), "what was said is not shown")
+        let atWork = [SourceText.zh(module, "voice.status.working"), "在办", "在准备"].map { labelled($0, in: app) }
+        XCTAssertTrue(app.waitFor(10) {
+            XCTAssertFalse(atWork.contains(where: \.exists), "being told to leave was taken for something to do")
+            return !self.status(in: app).exists
+        }, "the call goes on after Himawari was told to leave")
+        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 5), "the input bar did not come back")
+        XCTAssertTrue(puck(in: app).waitForExistence(timeout: 5), "Himawari is not at the top")
+        attachScreenshot("voice-told-to-leave", app: app)
+    }
 
-        let better = DemoApp.launch("voice-4-working")
-        expect("voice.status.working", in: better)
-        XCTAssertFalse(status(in: better).label.contains(SourceText.zh(module, "voice.note.phone")), "the better voice is called the phone's voice")
+    func testAQuestionIsThoughtAboutAndNotCalledWork() {
+        let app = DemoApp.launch("voice-8-thinking")
+        expect(SourceText.zh(module, "voice.status.thinking"), in: app)
+        XCTAssertFalse(status(in: app).label.contains("在办"), "thinking about an answer is called work")
+        XCTAssertTrue(element("chat.avatar.thinking", in: app).exists, "Himawari does not think with its face")
+        attachScreenshot("voice-thinking", app: app)
+    }
+
+    func testALongCallKeepsTheLatestWordsAboveTheBarWhileItLooksSomethingUp() {
+        let app = DemoApp.launch("voice-11-long-call")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { self.status(in: app).label.contains("特急") }, "the call never says what it is looking up")
+        let last = labelled("十点开门", in: app)
+        XCTAssertTrue(last.waitForExistence(timeout: 5), "the latest answer is not on the screen")
+        XCTAssertLessThanOrEqual(last.frame.maxY, app.buttons["voice.type"].firstMatch.frame.minY + slack, "the call bar covers the latest words")
+        attachScreenshot("voice-long-call", app: app)
+    }
+
+    func testShowingTheCameraOpensAWindowThatGrowsShrinksAndClosesWithOneTap() {
+        let app = DemoApp.launch("voice-12-camera")
+        let sight = app.buttons["voice.sight"].firstMatch
+        XCTAssertTrue(sight.waitForExistence(timeout: 10), "a call that can see offers no camera")
+        XCTAssertEqual(sight.label, SourceText.zh(module, "voice.sight.open"))
+        checkTouchSizes(["voice.type", "voice.sight", "voice.mute", "voice.end"], in: app)
+        let picture = element("voice.sight.picture", in: app)
+        XCTAssertFalse(picture.exists, "the camera opened by itself")
+        let place = puck(in: app).frame
+        attachScreenshot("voice-camera-offered", app: app)
+
+        sight.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 5), "one tap did not show what the camera sees")
+        expect("voice.status.looking", in: app)
+        XCTAssertEqual(sight.label, SourceText.zh(module, "voice.sight.close"))
+        checkTouchSizes(["voice.sight.light", "voice.sight.size"], in: app)
+        let said = labelled("水龙头漏水", in: app)
+        XCTAssertTrue(said.waitForExistence(timeout: 5), "the words are gone while the camera is open")
+        XCTAssertGreaterThanOrEqual(said.frame.minY, picture.frame.maxY - slack, "the camera window covers the latest words")
+        checkStays(at: place, in: app, during: "showing the camera")
+        XCTAssertGreaterThanOrEqual(picture.frame.minY, place.maxY - slack, "the camera window covers Himawari")
+        attachScreenshot("voice-camera-open", app: app)
+
+        let small = picture.frame.height
+        app.buttons["voice.sight.size"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { picture.frame.height > small * 1.5 }, "the picture did not grow")
+        XCTAssertTrue(sight.isHittable, "the enlarged picture covers the button that stops it")
+        checkTouchSizes(["voice.sight.light", "voice.sight.size"], in: app)
+        attachScreenshot("voice-camera-large", app: app)
+        app.buttons["voice.sight.size"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(picture.frame.height - small) <= 1 }, "the picture did not shrink back")
+
+        app.buttons["voice.type"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { picture.exists && picture.frame.height < small }, "typing hides the camera or leaves no room")
+        checkStays(at: place, in: app, during: "typing beside the camera")
+        XCTAssertFalse(picture.frame.intersects(puck(in: app).frame), "the small picture covers Himawari")
+        attachScreenshot("voice-camera-typing", app: app)
+        app.buttons["voice.sight.size"].firstMatch.tap()
+        XCTAssertTrue(sight.waitForExistence(timeout: 5), "tapping the small picture did not go back to the call")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { abs(picture.frame.height - small) <= 1 }, "going back to the call did not bring the window back")
+
+        sight.tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 5), "one more tap did not close the camera")
+        expect("voice.status.listening", in: app)
+    }
+
+    func testACallThatCannotSeeOffersNoCamera() {
+        let app = DemoApp.launch("voice-4-working")
+        expect("写大阪两天的行程", in: app)
+        XCTAssertFalse(app.buttons["voice.sight"].exists, "a call whose server cannot see offers the camera")
+        attachScreenshot("voice-no-camera", app: app)
     }
 
     func testTheCallSaysItIsConnectingWaitingForAnOKOrTryingAgain() {
         for (scene, words) in [("voice-2-connecting", "voice.status.connecting"), ("voice-5-asking", "voice.status.asking"), ("voice-6-reconnecting", "voice.status.reconnecting")] {
             let app = DemoApp.launch(scene)
             expect(words, in: app)
-            XCTAssertEqual(element("chat.connection", in: app).exists, scene == "voice-6-reconnecting", "\(scene) is wrong about the connection")
+            XCTAssertFalse(element("chat.connection", in: app).exists, "\(scene) says what the call bar says a second time")
             attachScreenshot(scene, app: app)
+            if scene == "voice-6-reconnecting" {
+                app.buttons["voice.type"].firstMatch.tap()
+                XCTAssertTrue(element("chat.connection", in: app).waitForExistence(timeout: 5), "with the call bar away, nothing says the call is trying again")
+            }
             app.terminate()
         }
-    }
-
-    func testRunningOutOfVoiceTimeSaysSoOnceAndTypingStillWorks() {
-        let app = DemoApp.launch("voice-8-used-up")
-        let title = labelled(SourceText.zh(module, "voice.usedUp.title"), in: app)
-        XCTAssertTrue(title.waitForExistence(timeout: 10), "running out of voice time says nothing")
-        attachScreenshot("voice-used-up", app: app)
-        app.buttons["voice.usedUp.ok"].firstMatch.tap()
-        XCTAssertTrue(app.waitFor(5) { !title.exists }, "the notice did not close")
-        XCTAssertTrue(app.buttons["chat.microphone"].firstMatch.waitForExistence(timeout: 5), "typing and dictation are gone")
-        XCTAssertFalse(status(in: app).exists, "a call that has no time left stays open")
     }
 
     func testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt() {
@@ -139,7 +209,7 @@ final class VoiceCallTests: XCTestCase {
 
     func testAtTheLargestTextSizeTheCallWordsSitAboveTheButtonsAndNothingIsCutOff() {
         let app = DemoApp.launch("voice-4-working", textSize: DemoApp.largestText)
-        expect("voice.status.working", in: app)
+        expect("写大阪两天的行程", in: app)
         attachScreenshot("voice-largest-text", app: app)
         let window = app.windows.firstMatch.frame
         for id in ["voice.type", "voice.mute", "voice.end"] {
@@ -151,8 +221,21 @@ final class VoiceCallTests: XCTestCase {
 
     private func status(in app: XCUIApplication) -> XCUIElement { element("voice.status", in: app) }
 
+    private func checkStays(at place: CGRect, in app: XCUIApplication, during moment: String, line: UInt = #line) {
+        let frame = puck(in: app).frame
+        XCTAssertEqual(frame.midX, place.midX, accuracy: 1, "Himawari moved sideways during \(moment)", line: line)
+        XCTAssertEqual(frame.midY, place.midY, accuracy: 1, "Himawari moved up or down during \(moment)", line: line)
+        XCTAssertEqual(frame.width, place.width, accuracy: 1, "Himawari changed size during \(moment)", line: line)
+    }
+
+    private func puck(in app: XCUIApplication) -> XCUIElement { named("chat.avatar.", in: app) }
+
+    private func named(_ start: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", start)).firstMatch
+    }
+
     private func expect(_ key: String, in app: XCUIApplication, line: UInt = #line) {
-        let words = SourceText.zh(module, key)
+        let words = key.hasPrefix("voice.") ? SourceText.zh(module, key) : key
         let status = status(in: app)
         XCTAssertTrue(app.waitFor(10) { status.exists && status.label.contains(words) }, "the call says \(status.exists ? status.label : "nothing") instead of \(words)", line: line)
     }

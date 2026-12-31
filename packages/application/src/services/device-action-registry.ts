@@ -8,10 +8,17 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER_COMPLETE,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_STATUS,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_CHANGE,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_DELETE,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_FIND,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_OPEN,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_SAVE,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_CONTROL,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MESSAGES_FIND,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_FIND,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_OPEN,
 } from "@himawari-agent/prompt-catalog";
@@ -21,6 +28,13 @@ import type { ActionKind } from "../ports/authorization.js";
 import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devices.js";
 import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
+import {
+  PHONE_APP_TARGET,
+  PHONE_ERRAND_ACTION,
+  PHONE_ERRAND_APP_CHARACTERS,
+  PHONE_ERRAND_GOAL_CHARACTERS,
+  PHONE_ERRAND_MINUTES_AT_MOST,
+} from "./phone-errand.js";
 
 export const HEALTH_READ_STEPS = ["total", "day", "hour", "sample"] as const;
 export const HEALTH_READ_KINDS_MAXIMUM = 50;
@@ -29,9 +43,31 @@ export const PHOTO_KINDS = ["photo", "screenshot", "video"] as const;
 export const PHOTO_SEARCH_TERMS_MAXIMUM = 20;
 export const PHOTO_SEARCH_TERM_MAXIMUM = 64;
 export const PHOTO_SKIP_MAXIMUM = 1_000_000;
+export const MESSAGE_SEARCH_TERMS_MAXIMUM = 20;
+export const MESSAGE_SEARCH_TERM_MAXIMUM = 128;
+export const MESSAGE_CHAT_ID_MAXIMUM = 256;
+export const MESSAGE_WAIT_SECONDS = 259_200;
+export const MESSAGE_SKIP_MAXIMUM = 1_000_000;
+export const FILE_SEARCH_TERMS_MAXIMUM = 20;
+export const FILE_SEARCH_TERM_MAXIMUM = 64;
+export const FILE_SKIP_MAXIMUM = 1_000_000;
+export const FILE_ID_MAXIMUM = 1200;
+export const FILE_PATH_MAXIMUM = 1024;
+export const FILE_NAME_MAXIMUM = 255;
 export const DEVICE_ACTION_LOCALES = WEB_PUSH_LOCALES;
 export type DeviceActionLocale = (typeof DEVICE_ACTION_LOCALES)[number];
 export type DeviceActionDetail = Readonly<Record<DeviceActionLocale, string>>;
+
+export type DeviceActionLabel =
+  | DeviceActionDetail
+  | ((args: DeviceActionArguments) => DeviceActionDetail);
+
+export function deviceActionLabel(
+  label: DeviceActionLabel,
+  args: DeviceActionArguments,
+): DeviceActionDetail {
+  return typeof label === "function" ? label(args) : label;
+}
 
 export const DEVICE_ACTION_NAME_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
 
@@ -92,9 +128,15 @@ export type DeviceActionUndo = (
 ) => DeviceActionUndoPlan | null;
 
 export interface DeviceActionTarget {
-  readonly mirrorKind: DeviceMirrorKind;
+  readonly mirrorKind: DeviceMirrorKind | null;
   readonly idKey: string;
   readonly listedBy?: { readonly action: string; readonly list: string };
+}
+
+export interface DeviceActionFirstUse {
+  readonly type: string;
+  readonly named: string;
+  readonly permission: (name: string) => DeviceActionDetail;
 }
 
 export interface DeviceActionRegistration {
@@ -108,6 +150,9 @@ export interface DeviceActionRegistration {
     | ((args: DeviceActionArguments, context: DeviceActionContext) => ActionKind | null)
     | null;
   readonly ownerPresence: (args: DeviceActionArguments, context: DeviceActionContext) => boolean;
+  readonly asksEachTime?: (args: DeviceActionArguments) => boolean;
+  readonly asksFirst?: DeviceActionFirstUse;
+  readonly takesMinutes?: string;
   readonly recipients: ((args: DeviceActionArguments) => readonly string[]) | null;
   readonly resultOrigin: "owner" | "external";
   readonly readBack: DeviceActionReadBack;
@@ -116,17 +161,28 @@ export interface DeviceActionRegistration {
   readonly undo?: DeviceActionUndo;
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
-  readonly answersWithoutDevice?: boolean;
+  readonly answersWithoutDevice?: boolean | ((args: DeviceActionArguments) => boolean);
+  readonly waitsSeconds?: (args: DeviceActionArguments) => number | null;
   readonly bringsFiles?: boolean;
+  readonly sendsFile?: string;
+  readonly undoOnly?: boolean;
   readonly abilityTitle?: DeviceActionDetail;
   readonly followsAbility?: string;
   readonly title: DeviceActionDetail;
-  readonly confirmLabel: DeviceActionDetail;
+  readonly confirmLabel: DeviceActionLabel;
   readonly declineLabel: DeviceActionDetail;
   readonly detail: (
     args: DeviceActionArguments,
     context: DeviceActionContext,
   ) => DeviceActionDetail;
+}
+
+export function answersWithoutDevice(
+  registration: DeviceActionRegistration,
+  args: DeviceActionArguments,
+): boolean {
+  const { answersWithoutDevice: answers } = registration;
+  return typeof answers === "function" ? answers(args) : answers === true;
 }
 
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u;
@@ -315,7 +371,11 @@ export class DeviceActionRegistry {
         registration.deviceKinds.some((kind) => !PAIRED_DEVICE_KINDS.includes(kind)) ||
         DEVICE_ACTION_LOCALES.some(
           (locale) =>
-            (registration.confirmLabel?.[locale] ?? "").trim().length === 0 ||
+            (
+              (registration.confirmLabel && deviceActionLabel(registration.confirmLabel, {}))?.[
+                locale
+              ] ?? ""
+            ).trim().length === 0 ||
             (registration.title?.[locale] ?? "").trim().length === 0 ||
             (registration.declineLabel?.[locale] ?? "").trim().length === 0,
         ) ||
@@ -325,6 +385,9 @@ export class DeviceActionRegistry {
       byName.set(registration.name, Object.freeze({ ...registration }));
     }
     for (const registration of byName.values()) {
+      const sent = registration.sendsFile;
+      if (sent !== undefined && registration.parameters[sent]?.type !== "string")
+        throw new Error(`DEVICE_ACTION_REGISTRATION_INVALID ${registration.name}`);
       const lister = registration.target?.listedBy;
       if (lister && byName.get(lister.action)?.actionKind !== "READ")
         throw new Error(`DEVICE_ACTION_REGISTRATION_INVALID ${registration.name}`);
@@ -376,6 +439,14 @@ const searchTerms = () =>
     maxItems: PHOTO_SEARCH_TERMS_MAXIMUM,
     maxLength: PHOTO_SEARCH_TERM_MAXIMUM,
   }) as const;
+const messageTerms = () =>
+  ({
+    type: "string_list",
+    required: false,
+    maxItems: MESSAGE_SEARCH_TERMS_MAXIMUM,
+    maxLength: MESSAGE_SEARCH_TERM_MAXIMUM,
+  }) as const;
+const listed = (value: unknown) => (value as readonly string[] | undefined) ?? [];
 const never = () => false;
 
 export const HOME_ROUTINE_CATEGORIES: readonly string[] = Object.freeze([
@@ -511,6 +582,53 @@ const HOME_TARGET: DeviceActionTarget = {
   idKey: "accessoryId",
   listedBy: { action: "home.read", list: "accessories" },
 };
+const FILE_FIELDS = Object.freeze({
+  listedBy: { action: "files.find", list: "files" },
+  mirrorKind: null,
+  idKey: "fileId",
+}) satisfies DeviceActionTarget;
+const FOLDER_FIELDS = Object.freeze({
+  listedBy: { action: "files.find", list: "folders" },
+  mirrorKind: null,
+  idKey: "folderId",
+}) satisfies DeviceActionTarget;
+
+const undoFileChange =
+  (kind: "saved" | "changed" | "deleted"): DeviceActionUndo =>
+  (args, evidence) => {
+    const before = recordOf(evidence["before"]);
+    const changeId = before?.["changeId"];
+    const name = before?.["name"] ?? args["name"];
+    if (typeof changeId !== "string" || typeof name !== "string") return null;
+    return { action: "files.undo", arguments: { changeId, name, kind } };
+  };
+
+function openingFolder(
+  args: DeviceActionArguments,
+  plain: DeviceActionDetail,
+  opening: DeviceActionDetail,
+): DeviceActionDetail {
+  return args["allowChange"] === true ? opening : plain;
+}
+
+function folderAsked(
+  args: DeviceActionArguments,
+  folder: string,
+  wish: DeviceActionDetail,
+  plain: DeviceActionDetail,
+): DeviceActionDetail {
+  if (args["allowChange"] !== true) return plain;
+  return label(
+    `“${folder}”现在“只能看”。${wish["zh-CN"]}`,
+    `"${folder}" is view only now. ${wish.en}`,
+    `「${folder}」は今「見るだけ」です。${wish.ja}`,
+  );
+}
+
+function savedPlace(args: DeviceActionArguments, context: DeviceActionContext): string {
+  return joined([named(context, "name"), args["path"] as string | undefined], "/");
+}
+
 export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = Object.freeze([
   {
     name: "alarm.list",
@@ -639,6 +757,58 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
       }),
   },
   {
+    name: PHONE_ERRAND_ACTION,
+    schemaVersion: 1,
+    deviceKinds: ["iphone"],
+    parameters: {
+      app: text(PHONE_ERRAND_APP_CHARACTERS),
+      goal: text(PHONE_ERRAND_GOAL_CHARACTERS),
+      minutes: {
+        type: "integer",
+        required: true,
+        minimum: 1,
+        maximum: PHONE_ERRAND_MINUTES_AT_MOST,
+      },
+      again: { type: "boolean", required: false },
+    },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    asksFirst: {
+      type: PHONE_APP_TARGET,
+      named: "app",
+      permission: (app) =>
+        label(
+          `用你的手机操作“${app}”，只看只查`,
+          `Use “${app}” on your phone, only to look things up`,
+          `iPhone の「${app}」を操作して調べる（見るだけ）`,
+        ),
+    },
+    takesMinutes: "minutes",
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP.text,
+    title: label("用手机里的 App 查", "Look it up in a phone app", "iPhone のアプリで調べる"),
+    abilityTitle: label(
+      "用手机里的 App 看和查",
+      "Look things up in your phone apps",
+      "iPhone のアプリで見る・調べる",
+    ),
+    confirmLabel: label("只这一次", "Just This Once", "今回だけ"),
+    declineLabel: label("不用", "Not Now", "使わない"),
+    detail: (args) =>
+      detail((locale) => {
+        const { app, goal } = args;
+        if (locale === "en") return `In “${app}” on this iPhone: ${goal}`;
+        if (locale === "ja") return `この iPhone の「${app}」で調べる：${goal}`;
+        return `在这台 iPhone 的“${app}”里查：${goal}`;
+      }),
+  },
+  {
     name: "photos.open",
     schemaVersion: 1,
     deviceKinds: ["iphone"],
@@ -665,6 +835,326 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         "Get the original of one chosen photo on this iPhone",
         "この iPhone で選んだ写真1枚の元の画像を取り出す",
       ),
+  },
+  {
+    name: "messages.find",
+    schemaVersion: 1,
+    deviceKinds: ["mac"],
+    parameters: {
+      words: messageTerms(),
+      people: messageTerms(),
+      from: localTime(false),
+      to: localTime(false),
+      chatId: text(MESSAGE_CHAT_ID_MAXIMUM, false),
+      skip: { type: "integer", required: false, minimum: 0, maximum: MESSAGE_SKIP_MAXIMUM },
+      waitForMac: { type: "boolean", required: false },
+    },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MESSAGES_FIND.text,
+    answersWithoutDevice: (args) => args["waitForMac"] !== true,
+    waitsSeconds: (args) => (args["waitForMac"] === true ? MESSAGE_WAIT_SECONDS : null),
+    title: label("找信息", "Find messages", "メッセージを探す"),
+    confirmLabel: label("找", "Find", "探す"),
+    declineLabel: label("不找", "Don't find", "探さない"),
+    detail: (args) =>
+      detail((locale) => {
+        const sought = [...listed(args["people"]), ...listed(args["words"])].join(
+          locale === "en" ? ", " : "、",
+        );
+        if (locale === "en") return joined(["Look in Messages on this Mac", sought], ": ");
+        if (locale === "ja") return joined(["この Mac の“メッセージ”の中を探す", sought], "：");
+        return joined(["在这台 Mac 的“信息”里找", sought], "：");
+      }),
+  },
+  {
+    name: "files.find",
+    schemaVersion: 1,
+    deviceKinds: APPLE_DEVICES,
+    parameters: {
+      words: {
+        type: "string_list",
+        required: false,
+        maxItems: FILE_SEARCH_TERMS_MAXIMUM,
+        maxLength: FILE_SEARCH_TERM_MAXIMUM,
+      },
+      types: {
+        type: "string_list",
+        required: false,
+        maxItems: FILE_SEARCH_TERMS_MAXIMUM,
+        maxLength: FILE_SEARCH_TERM_MAXIMUM,
+      },
+      from: localTime(false),
+      to: localTime(false),
+      folderId: text(128, false),
+      skip: { type: "integer", required: false, minimum: 0, maximum: FILE_SKIP_MAXIMUM },
+    },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_FIND.text,
+    title: label("找文件", "Find files", "ファイルを探す"),
+    abilityTitle: label("找文件、看文件", "Find and read files", "ファイルを探す・見る"),
+    confirmLabel: label("找", "Find", "探す"),
+    declineLabel: label("不找", "Don't find", "探さない"),
+    detail: (args) =>
+      detail((locale) => {
+        const words = (args["words"] as readonly string[] | undefined) ?? [];
+        const sought = words.join(locale === "en" ? ", " : "、");
+        if (locale === "en")
+          return joined(["Look in the folders you chose on this device", sought], ": ");
+        if (locale === "ja") return joined(["この端末で選んだフォルダの中を探す", sought], "：");
+        return joined(["在你给这台设备选过的文件夹里找", sought], "：");
+      }),
+  },
+  {
+    name: "files.open",
+    schemaVersion: 1,
+    deviceKinds: APPLE_DEVICES,
+    parameters: { fileId: text(FILE_ID_MAXIMUM) },
+    target: FILE_FIELDS,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_OPEN.text,
+    bringsFiles: true,
+    title: label("看文件", "Read a file", "ファイルを見る"),
+    followsAbility: "files.find",
+    confirmLabel: label("看", "Read", "見る"),
+    declineLabel: label("不看", "Don't read", "見ない"),
+    detail: (_args, context) => {
+      const name = named(context, "name");
+      const folder = named(context, "folder");
+      return label(
+        `取“${folder}”里的“${name}”`,
+        `Get "${name}" from "${folder}"`,
+        `「${folder}」の「${name}」を取り出す`,
+      );
+    },
+  },
+  {
+    name: "files.save",
+    schemaVersion: 1,
+    deviceKinds: APPLE_DEVICES,
+    parameters: {
+      folderId: text(128),
+      path: text(FILE_PATH_MAXIMUM, false),
+      name: text(FILE_NAME_MAXIMUM),
+      file: text(FILE_PATH_MAXIMUM),
+      replace: flag(),
+      allowChange: flag(),
+    },
+    target: FOLDER_FIELDS,
+    actionKind: "CREATE_OR_UPDATE",
+    escalation: null,
+    ownerPresence: never,
+    asksEachTime: (args) => args["replace"] === true || args["allowChange"] === true,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "read_item",
+    snapshotBefore: true,
+    reversible: true,
+    undo: undoFileChange("saved"),
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_SAVE.text,
+    sendsFile: "file",
+    title: label("存文件", "Save a file", "ファイルを保存"),
+    followsAbility: "files.find",
+    confirmLabel: (args) =>
+      openingFolder(
+        args,
+        args["replace"] === true
+          ? label("盖掉", "Replace", "置き換える")
+          : label("存进去", "Save", "保存"),
+        label("改成“能看能改”，存进去", "Allow changes and save", "「見る・変更」にして保存"),
+      ),
+    declineLabel: label("不存", "Don't save", "保存しない"),
+    detail: (args, context) => {
+      const name = String(args["name"]);
+      const place = savedPlace(args, context);
+      const replacing = args["replace"] === true;
+      return folderAsked(
+        args,
+        named(context, "name"),
+        replacing
+          ? label(
+              `要让我用新的盖掉里面的“${name}”吗？原来的先留一份。`,
+              `Can I replace "${name}" in it with the new one? I'll keep a copy of the old one first.`,
+              `中の「${name}」を新しいもので置き換えてもいいですか？元のものは先に控えを残します。`,
+            )
+          : label(
+              `要让我把“${name}”存进去吗？`,
+              `Can I save "${name}" there?`,
+              `「${name}」を保存してもいいですか？`,
+            ),
+        replacing
+          ? label(
+              `用新的盖掉“${place}”里的“${name}”，原来的先留一份`,
+              `Replace "${name}" in "${place}" with the new one, keeping a copy of the old one first`,
+              `「${place}」の「${name}」を新しいもので置き換える。元のものは先に控えを残す`,
+            )
+          : label(
+              `把“${name}”存进“${place}”`,
+              `Save "${name}" to "${place}"`,
+              `「${name}」を「${place}」に保存`,
+            ),
+      );
+    },
+  },
+  {
+    name: "files.change",
+    schemaVersion: 1,
+    deviceKinds: APPLE_DEVICES,
+    parameters: {
+      fileId: text(FILE_ID_MAXIMUM),
+      version: text(64),
+      file: text(FILE_PATH_MAXIMUM),
+      allowChange: flag(),
+    },
+    target: FILE_FIELDS,
+    actionKind: "CREATE_OR_UPDATE",
+    escalation: null,
+    ownerPresence: never,
+    asksEachTime: (args) => args["allowChange"] === true,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "read_item",
+    snapshotBefore: true,
+    reversible: true,
+    undo: undoFileChange("changed"),
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_CHANGE.text,
+    sendsFile: "file",
+    title: label("改文件", "Change a file", "ファイルを変更"),
+    followsAbility: "files.find",
+    confirmLabel: (args) =>
+      openingFolder(
+        args,
+        label("改", "Change", "変更"),
+        label("改成“能看能改”，照改", "Allow changes and go ahead", "「見る・変更」にして変更"),
+      ),
+    declineLabel: label("不改", "Don't change", "変更しない"),
+    detail: (args, context) => {
+      const name = named(context, "name");
+      const folder = named(context, "folder");
+      return folderAsked(
+        args,
+        folder,
+        label(
+          `要让我改里面的“${name}”吗？原来的先留一份。`,
+          `Can I change "${name}" in it? I'll keep a copy of the old one first.`,
+          `中の「${name}」を変更してもいいですか？元のものは先に控えを残します。`,
+        ),
+        label(
+          `改“${folder}”里的“${name}”，原来的先留一份`,
+          `Change "${name}" in "${folder}", keeping a copy of the old one first`,
+          `「${folder}」の「${name}」を変更。元のものは先に控えを残す`,
+        ),
+      );
+    },
+  },
+  {
+    name: "files.delete",
+    schemaVersion: 1,
+    deviceKinds: APPLE_DEVICES,
+    parameters: { fileId: text(FILE_ID_MAXIMUM), allowChange: flag() },
+    target: FILE_FIELDS,
+    actionKind: "DELETE",
+    escalation: null,
+    ownerPresence: never,
+    asksEachTime: () => true,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "confirm_absent",
+    snapshotBefore: true,
+    reversible: true,
+    undo: undoFileChange("deleted"),
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_FILES_DELETE.text,
+    title: label("删文件", "Delete a file", "ファイルを削除"),
+    followsAbility: "files.find",
+    confirmLabel: (args) =>
+      openingFolder(
+        args,
+        label("删掉", "Delete", "削除"),
+        label("改成“能看能改”，删掉", "Allow changes and delete", "「見る・変更」にして削除"),
+      ),
+    declineLabel: label("不删", "Don't delete", "削除しない"),
+    detail: (args, context) => {
+      const name = named(context, "name");
+      const folder = named(context, "folder");
+      return folderAsked(
+        args,
+        folder,
+        label(
+          `要让我删掉里面的“${name}”吗？`,
+          `Can I delete "${name}" in it?`,
+          `中の「${name}」を削除してもいいですか？`,
+        ),
+        label(
+          `删掉“${folder}”里的“${name}”`,
+          `Delete "${name}" from "${folder}"`,
+          `「${folder}」の「${name}」を削除`,
+        ),
+      );
+    },
+  },
+  {
+    name: "files.undo",
+    schemaVersion: 1,
+    deviceKinds: APPLE_DEVICES,
+    parameters: {
+      changeId: text(128),
+      name: text(FILE_NAME_MAXIMUM),
+      kind: choice(["saved", "changed", "deleted"], true),
+    },
+    target: null,
+    actionKind: "CREATE_OR_UPDATE",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "read_state",
+    snapshotBefore: false,
+    reversible: true,
+    undoOnly: true,
+    title: label("撤回对文件的改动", "Undo a file change", "ファイルの変更を元に戻す"),
+    followsAbility: "files.find",
+    confirmLabel: label("撤回", "Undo", "元に戻す"),
+    declineLabel: label("不撤回", "Don't undo", "元に戻さない"),
+    detail: ({ name, kind }) =>
+      kind === "saved"
+        ? label(
+            `拿掉刚存进去的“${name}”`,
+            `Take back "${name}", which was just saved`,
+            `保存したばかりの「${name}」を取り除く`,
+          )
+        : kind === "deleted"
+          ? label(
+              `把删掉的“${name}”放回去`,
+              `Put back the deleted "${name}"`,
+              `削除した「${name}」を戻す`,
+            )
+          : label(
+              `把“${name}”换回原来的`,
+              `Put back the old "${name}"`,
+              `「${name}」を元の内容に戻す`,
+            ),
   },
   {
     name: "device.status",

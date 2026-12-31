@@ -44,6 +44,7 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
+import type { AppConfirmation } from "@himawari-agent/platform-node";
 import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
@@ -99,6 +100,8 @@ import {
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_TRIAL_TOOL_FAILED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
+  TOOL_RESULT_VIEW_LOOK_FAILED,
+  TOOL_RESULT_VIEW_LOOK_INPUT_INVALID,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
   TOOL_WEB_SEARCH,
@@ -159,6 +162,8 @@ import {
   resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
 import {
+  END_CALL_CAPABILITY_REF,
+  endCallDescriptor,
   OWNER_TELL_CAPABILITY_REF,
   ownerTellDescriptor,
   REPLY_SKIP_CAPABILITY_REF,
@@ -337,6 +342,13 @@ import {
   VaultToolInputError,
   vaultToolDescriptors,
 } from "./production-vault-tools.js";
+import {
+  type ProductionViewLook,
+  VIEW_CLOSE_CAPABILITY_REF,
+  ViewLookInputError,
+  viewCloseDescriptor,
+  viewLookDescriptor,
+} from "./production-view-look.js";
 import { SkillReadingToolError } from "./skill-reading-test.js";
 import { SkillPlanningToolError } from "./skill-trial-planner.js";
 import { saveToolDisplayImage } from "./tool-display-images.js";
@@ -352,6 +364,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-memory": { prefix: "memory-recall", reasonCode: "MEMORY_RECALL_OWNER_SCOPE" },
   "owner-conversation": { prefix: "conversation", reasonCode: "CONVERSATION_OWNER_SCOPE" },
   "owner-memory-record": { prefix: "memory-open", reasonCode: "MEMORY_OPEN_OWNER_SCOPE" },
+  "owner-view": { prefix: "view-look", reasonCode: "VIEW_LOOK_OWNER_SCOPE" },
   "owner-reminder": { prefix: "reminder", reasonCode: "REMINDER_OWNER_SCOPE" },
   "owner-memory-write": { prefix: "memory-write", reasonCode: "MEMORY_WRITE_OWNER_SCOPE" },
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
@@ -587,6 +600,24 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
   };
 }
 
+function appConfirmationApproval(
+  access: AppCallAccess,
+  confirmation: AppConfirmation,
+  step: string,
+): OwnerScopeIntentExtras {
+  const { message, question } = confirmation;
+  return {
+    step: `${step}:${digest([message, question])}`,
+    targets: appCallTargets(access),
+    alwaysAsk: true,
+    display: async () => ({
+      displayTitle: question || `${access.title} · ${access.tool}`,
+      bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      origin: null,
+    }),
+  };
+}
+
 function appCallPreview(access: AppCallAccess): string | null {
   return approvalBodyPreview(
     JSON.stringify(access.arguments),
@@ -642,7 +673,7 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
 function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "phone-number", ref: access.number }],
-    askUntil: access.askUntil,
+    ask: { until: access.askUntil, answerGoesTo: "run" },
     display: async () => ({
       displayTitle: `打电话给${access.shop}`,
       bodyPreview: approvalBodyPreview(
@@ -680,7 +711,7 @@ function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
 function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScopeIntentExtras {
   return {
     targets: [{ type: "project", ref: approval.project }],
-    askUntil,
+    ask: { until: askUntil, answerGoesTo: "run" },
     display: async () => ({
       displayTitle: approval.title,
       bodyPreview: approvalBodyPreview(
@@ -847,6 +878,8 @@ export interface ProductionRuntimeToolsOptions {
   readonly quietRun?: (runId: string) => boolean;
   readonly talkOnlyRun?: (runId: string) => boolean;
   readonly mayStaySilent?: (runId: string) => Promise<boolean>;
+  readonly spokenInCall?: (runId: string) => Promise<boolean>;
+  readonly viewLook?: Pick<ProductionViewLook, "look" | "close">;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
@@ -1128,6 +1161,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...memoryWriteToolDescriptors(this.#options.memoryWrite.limits));
     const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
+    if (this.#options.viewLook && kind !== "subthread")
+      descriptors.push(viewLookDescriptor(), viewCloseDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
     if (this.#options.phoneCalls && kind !== "subthread")
@@ -1185,7 +1220,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 toolSearchDescriptor(),
                 ...(readOnly || kind === "subthread"
                   ? []
-                  : [ownerTellDescriptor(), replySkipDescriptor()]),
+                  : [ownerTellDescriptor(), replySkipDescriptor(), endCallDescriptor()]),
                 ...conversations,
               ],
               {
@@ -1285,6 +1320,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#conversation(invocation, gate);
     if (row.targetType === "owner-memory-record" && this.#options.memoryOpen)
       return (invocation, gate) => this.#memoryOpen(invocation, gate);
+    if (row.targetType === "owner-view" && this.#options.viewLook)
+      return (invocation, gate, _gateFor, signal) => this.#viewLook(invocation, gate, signal);
     if (row.targetType === "owner-reminder" && this.#options.reminders)
       return (invocation, gate) => this.#reminder(invocation, gate);
     if (row.targetType === "owner-memory-write" && this.#options.memoryWrite)
@@ -1335,7 +1372,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, row, gate);
+      return (invocation, gate, gateFor) =>
+        this.#app(invocation, row, gate, gateFor?.({ ...row, undo: "not_listed" }));
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1476,6 +1514,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
               saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
+              readFile: async (file) => {
+                if (!this.#options.workspaceFiles)
+                  throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
+                return (await this.#options.workspaceFiles.read(call, file)).bytes;
+              },
             })
         : undefined,
       (error) =>
@@ -1493,6 +1536,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     row: ToolActionRow,
     gate: OwnerScopeGate,
+    confirmGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
     return this.#ownerScoped(
@@ -1510,6 +1554,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 });
                 if (stopped && batch !== undefined && stopped.errorCode === OWNER_WITHDREW_REASON)
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              confirm: async (access, confirmation, step, declined) => {
+                if (!confirmGate) reject();
+                const stopped = await confirmGate(
+                  appConfirmationApproval(access, confirmation, step),
+                );
+                if (stopped && stopped.outcome !== "awaiting_approval") await declined();
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
               coveredByAllowance: async (access, step) =>
@@ -1962,6 +2014,34 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             },
     );
   }
+  async #viewLook(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+    signal: AbortSignal | undefined,
+  ): Promise<RuntimeToolExecutionResult> {
+    const viewLook = this.#options.viewLook;
+    return this.#ownerScoped(
+      invocation,
+      "view",
+      gate,
+      viewLook
+        ? async (call) => ({
+            value:
+              call.capabilityRef === VIEW_CLOSE_CAPABILITY_REF
+                ? await viewLook.close(call)
+                : await viewLook.look(call, signal ?? new AbortController().signal),
+            contentClassification: "private",
+          })
+        : undefined,
+      (error) =>
+        error instanceof ViewLookInputError
+          ? {
+              errorCode: "VIEW_LOOK_INPUT_INVALID",
+              note: TOOL_RESULT_VIEW_LOOK_INPUT_INVALID.text,
+            }
+          : { errorCode: "VIEW_LOOK_FAILED", note: TOOL_RESULT_VIEW_LOOK_FAILED.text },
+    );
+  }
   async #reminder(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -2362,6 +2442,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "recall"
       | "conversation"
       | "memory"
+      | "view"
       | "reminder"
       | "rule"
       | "perception"
@@ -2420,6 +2501,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "recall"
       | "conversation"
       | "memory"
+      | "view"
       | "reminder"
       | "rule"
       | "perception"
@@ -2666,6 +2748,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `reply-skip:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "REPLY_SKIP_OWNER_WAITS",
+        };
+      if (
+        row.capabilityRef === END_CALL_CAPABILITY_REF &&
+        !(await this.#options.spokenInCall?.(invocation.runId))
+      )
+        return {
+          allowed: false,
+          permissionDecisionRef: `end-call:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: "END_CALL_NOT_IN_CALL",
         };
       const legacy = BUILTIN_PREFLIGHT[row.targetType] ?? {
         prefix: "owner-scope",

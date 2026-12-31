@@ -200,6 +200,7 @@ async function world(
   });
   const listed = [...MODELS];
   availability = new ModelAvailability({
+    connection: "magpie",
     scope: { ownerId: "o", agentId: "a" },
     store: repository.modelAvailability(),
     catalog: () =>

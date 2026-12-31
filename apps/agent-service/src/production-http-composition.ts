@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -38,6 +37,7 @@ import {
   GMAIL_SOURCE,
   INBOX_LOOP_DEFAULTS,
   isModelVisible,
+  type JudgmentPort,
   MAIL_INBOX_SOURCE_KIND,
   type McpMemorySyncStorePort,
   type OpeningLine,
@@ -72,6 +72,7 @@ import {
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  type AccountDeletion,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   type AppConnectionProfiles,
@@ -86,6 +87,7 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePasswordsPort,
+  type DevicePhoneErrands,
   type DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
@@ -105,16 +107,10 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   type ProductionAppConnections,
-  prepareUnixSocketPath,
   RuntimeHealthModel,
   readWebManifestIcons,
-  removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
-  sealUnixSocket,
-  ThreadSearchBackgroundIndexer,
-  ThreadSearchProjector,
   type ThreadSignalHub,
-  type UnixSocketIdentity,
   type UtterancePrefetchPort,
   type VoiceFrontLines,
 } from "@himawari-agent/platform-node";
@@ -124,6 +120,7 @@ import { chatDeletionListFile } from "./chat-deletion-list-file.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import { DomainExpiry } from "./domain-expiry.js";
+import { httpListener } from "./http-listener.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
@@ -401,6 +398,7 @@ export interface ProductionHttpCompositionSecretSources {
 }
 
 export interface ProductionHttpCompositionOptions {
+  readonly account?: AccountDeletion;
   readonly ownerTimeZone: OwnerTimeZoneBook;
   readonly ownerScreens?: OwnerScreenBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
@@ -420,7 +418,7 @@ export interface ProductionHttpCompositionOptions {
     | "routeSwitchedAt"
     | "revisionOf"
     | "toolContents"
-    | "withdrawnItem"
+    | "isWithdrawn"
   >;
   readonly openingLine?: Pick<OpeningLine, "readAloud">;
   readonly appFieldTitles?: AppFieldTitles;
@@ -434,24 +432,23 @@ export interface ProductionHttpCompositionOptions {
   readonly pauseCompaction?: () => CompactionPause;
   readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
-  readonly judge?: ProductionVoiceOptions["judge"];
-  readonly voiceTalk?: ProductionVoiceOptions["voiceTalk"];
+  readonly judge?: JudgmentPort | undefined;
+  readonly liveCalls?: ProductionVoiceOptions["calls"];
+  readonly askAhead?: ProductionVoiceOptions["ahead"];
   readonly onWordsNotJudged?: (error: unknown) => void;
-  readonly voiceFrontHost?: ProductionVoiceOptions["host"];
   readonly voiceFrontLines?: VoiceFrontLines;
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
-  readonly voicePictures?: ProductionVoiceOptions["voicePictures"];
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
-  readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
   readonly deviceActions?: {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
     readonly files?: ProductionDeviceActionFiles;
+    readonly phoneErrands?: DevicePhoneErrands;
     readonly lateReads?: Pick<ProductionDeviceLateReads, "registerSources" | "attach">;
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
@@ -1030,7 +1027,6 @@ export async function createProductionHttpComposition(
 ): Promise<ProductionHttpComposition> {
   const { configuration, repository, secretSources } = options;
   const unixSocketPath = options.listenUnixSocketPath ?? configuration.http?.listenSocketPath;
-  let unixSocketIdentity: UnixSocketIdentity | undefined;
   if (unixSocketPath !== undefined) {
     if (!path.isAbsolute(unixSocketPath) || path.normalize(unixSocketPath) !== unixSocketPath)
       compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
@@ -1336,39 +1332,6 @@ export async function createProductionHttpComposition(
     keys: { resolve: async () => searchKey },
     projectionVersion: `thread-search-v2:${createHash("sha256").update(searchKey).digest("hex").slice(0, 24)}`,
   });
-  const reportSearchIndex = (event: string, error: unknown, extra: Record<string, string> = {}) =>
-    options.onSearchIndexDiagnostic?.({
-      event,
-      ...extra,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  const searchProjector = new ThreadSearchProjector({
-    sources: repository.threadSearchProjectionSource(),
-    threads,
-    reader: payloadRead,
-    tokenizer: searchTokenizer,
-    onSourceSkipped: (source, error) =>
-      reportSearchIndex("thread_search.source_skipped", error, {
-        threadId: source.threadId,
-        kind: source.kind,
-      }),
-  });
-
-  const searchIndexer = new ThreadSearchBackgroundIndexer({
-    synchronize: () =>
-      searchProjector.synchronize({
-        authentication: {
-          subjectId: "thread-search-indexer",
-          ownerId,
-          deviceId: "thread-search-indexer",
-          authenticatedAt: clock(),
-          authenticationRef: "thread-search-indexer",
-        },
-        agentId,
-      }),
-    onError: (error) => reportSearchIndex("thread_search.background_failed", error),
-    intervalMs: 5_000,
-  });
   const health = options.health ?? new RuntimeHealthModel({ publicMode: true, now: clock });
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
   const retentionDeletion = () =>
@@ -1446,6 +1409,7 @@ export async function createProductionHttpComposition(
         agentId,
         mainThread,
         threads,
+        changes: repository.storedChanges(),
         commands: threadCommands,
         runs: repository.runLifecycle(ownerId, agentId, authority),
         ledger: repository.decisionLedger(),
@@ -1566,7 +1530,6 @@ export async function createProductionHttpComposition(
             ownerChoice: async () =>
               ((await deviceModels?.ownerChoice?.({ ownerId, agentId })) ??
                 null) as RunModelSelection | null,
-            admitted: () => searchIndexer.kick(),
           },
           replies: {
             fileNames: async (turn, answer) =>
@@ -1864,15 +1827,15 @@ export async function createProductionHttpComposition(
   });
   const voice = createProductionVoice({
     configuration,
-    judge: options.judge,
-    voiceTalk: options.voiceTalk,
-    resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
-    ...(options.soul ? { soul: async () => (await options.soul?.book.current())?.text } : {}),
+    calls: options.liveCalls,
+    ahead: options.askAhead,
     store: repository.voiceCalls(),
     threads,
+    runs: approvalRuns,
     commands: threadCommands,
     approvals: repository.authorizationStore(),
     gateway: threadGateway,
+    live: options.live,
     authority: () => ({
       deploymentId: configuration.deploymentId,
       authorityEpoch: authority.authorityEpoch,
@@ -1893,9 +1856,6 @@ export async function createProductionHttpComposition(
     onReport: options.onVoiceReport,
     onPhoneCondition: options.onVoicePhoneCondition,
     ear: options.voiceEar,
-    voicePictures: options.voicePictures,
-    ...(options.voiceFrontHost ? { host: options.voiceFrontHost } : {}),
-    ...(options.voiceFrontLines ? { frontLines: options.voiceFrontLines } : {}),
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();
   const applePush = options.webPush?.applePush;
@@ -2408,7 +2368,6 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
-            ...(voice ? { voiceUsage: () => voice.calls.month() } : {}),
             models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
@@ -2549,6 +2508,9 @@ export async function createProductionHttpComposition(
       chatAttachments: () => chatAttachments,
       chatFiles,
       ...(options.deviceActions?.files ? { actionFiles: options.deviceActions.files } : {}),
+      ...(options.deviceActions?.phoneErrands
+        ? { phoneErrands: options.deviceActions.phoneErrands }
+        : {}),
       ...(deviceModels ? { chatModels: deviceModels } : {}),
       recordVoiceTiming: (input) => recordVoiceTiming(input),
       listVoiceTiming: (limit) => listVoiceTiming(limit),
@@ -2564,7 +2526,9 @@ export async function createProductionHttpComposition(
         onSignedIn: (device) => {
           void applePush?.announceSignedIn(device);
         },
+        ...(options.account ? { account: options.account } : {}),
       }),
+      ...(options.account ? { account: options.account } : {}),
       appleAppIds: () => {
         const apple = configuration.runPolicy?.applePush;
         return apple ? apple.topics.map((topic) => `${apple.teamId}.${topic}`) : [];
@@ -2685,13 +2649,12 @@ export async function createProductionHttpComposition(
         ? {
             voice: {
               open: (request) => voice.calls.open(request),
-              usage: (authentication) => voice.calls.usage(authentication),
               show: (from, picture) => voice.calls.show(from, picture),
-              fronts: voice.fronts,
               close: () => voice.calls.close(),
             },
           }
         : {}),
+      ...(options.voiceFrontLines ? { voiceFronts: options.voiceFrontLines } : {}),
       ...(options.queryPrefetch
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
@@ -2728,11 +2691,12 @@ export async function createProductionHttpComposition(
       if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
         onCommandAccepted(path);
     });
-  app.addHook("onResponse", async (request, reply) => {
-    const path = request.url.split("?", 1)[0] ?? "";
-    if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
-      searchIndexer.kick();
-  });
+  const listener = httpListener(
+    app,
+    unixSocketPath === undefined
+      ? { host: httpConfiguration.listenHost, port: httpConfiguration.listenPort }
+      : { path: unixSocketPath },
+  );
   const prepareToServe = async () => {
     await voice?.calls.start();
     await ensureMainThread();
@@ -2765,37 +2729,11 @@ export async function createProductionHttpComposition(
     }),
     listen: async (opening?: () => void) => {
       await chatDeletion?.redoListed();
-      if (unixSocketPath === undefined) {
-        if (httpConfiguration.listenSocketPath !== undefined)
-          compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-        await prepareToServe();
-        opening?.();
-        const address = await app.listen({
-          host: httpConfiguration.listenHost,
-          port: httpConfiguration.listenPort,
-        });
-        searchIndexer.start();
-        await options.phone?.open();
-        inbox.loop?.start();
-        memoryInbox?.start();
-        chatApps?.start();
-        threadDeletionRetry.start();
-        dataExportJobs.resume();
-        chatDeletion?.start();
-        return address;
-      }
-      await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
+      if (unixSocketPath === undefined && httpConfiguration.listenSocketPath !== undefined)
+        compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
       await prepareToServe();
       opening?.();
-      await app.listen({ path: unixSocketPath });
-      try {
-        unixSocketIdentity = await sealUnixSocket(unixSocketPath);
-      } catch (error) {
-        await app.close().catch(() => undefined);
-        await removeUnixSocketFile(unixSocketPath).catch(() => undefined);
-        throw error;
-      }
-      searchIndexer.start();
+      const address = await listener.listen();
       await options.phone?.open();
       inbox.loop?.start();
       memoryInbox?.start();
@@ -2803,27 +2741,19 @@ export async function createProductionHttpComposition(
       threadDeletionRetry.start();
       dataExportJobs.resume();
       chatDeletion?.start();
-      return unixSocketPath;
+      return address;
     },
     stopInbox,
     close: async () => {
-      searchIndexer.stop();
       app.server.close();
       const stopped = await Promise.allSettled([
-        app.close(),
+        listener.close(),
         Promise.resolve(chatApps?.stop()).finally(stopInbox),
         threadDeletionRetry.stop(),
         dataExportJobs.close(),
         ...(chatDeletion ? [chatDeletion.stop()] : []),
       ]);
       await pairedDevices.settled();
-      if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
-        const identity = unixSocketIdentity;
-        unixSocketIdentity = undefined;
-        const current = await lstat(unixSocketPath).catch(() => undefined);
-        if (current && current.dev === identity.dev && current.ino === identity.ino)
-          await removeUnixSocketFile(unixSocketPath);
-      }
       const failed = stopped.find((part) => part.status === "rejected");
       if (failed) throw failed.reason;
     },

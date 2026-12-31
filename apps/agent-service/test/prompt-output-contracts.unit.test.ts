@@ -30,6 +30,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseFileLabels,
   parseStepResults,
   parsePhoneDraft: application.parsePhoneDraft,
+  readPhoneErrandDecision: application.readPhoneErrandDecision,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -100,13 +101,11 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.confirmation-question",
         "phone.facts-question",
         "phone.talk-rules",
+        "phone-errand.eye",
+        "run-ending.claim-question",
         "run-ending.proof-question",
         "run-ending.question",
         "chat.said-while-working.question",
-        "voice.sight-question",
-        "voice.addressee-question",
-        "voice.claims-question",
-        "voice.turn-question",
       ].sort(),
     );
   });
@@ -119,6 +118,27 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     ]);
     expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
     expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+  });
+
+  it("phone errand: accepts the example JSON the prompt shows and rejects plain text", () => {
+    const example = catalog.PHONE_ERRAND_EYE.text.split("\n")[2] ?? "";
+    const word = { text: "通用", x: 10, y: 20, width: 40, height: 20 };
+    const view = {
+      width: 100,
+      height: 200,
+      words: Array.from({ length: 12 }, () => word),
+      done: [],
+    };
+    expect(application.readPhoneErrandDecision(`\`\`\`json\n${example}\n\`\`\``, view)).toEqual({
+      kind: "steps",
+      last: "worked",
+      risky: [[0.1, 0.1, 0.5, 0.2]],
+      steps: [{ do: "tap", at: [0.3, 0.15] }],
+      note: "点了“通用”",
+    });
+    expect(() => application.readPhoneErrandDecision("点一下通用。", view)).toThrow(
+      "PHONE_ERRAND_UNREADABLE",
+    );
   });
 
   it("step results: accepts the example JSON the prompt shows, keeps only steps it was asked about, and rejects plain text", () => {

@@ -42,6 +42,7 @@ struct RoundMarkedRow<Content: View>: View {
     }
 }
 
+#if os(iOS)
 struct RoundPickHeader: View {
     let count: Int
     let cancel: () -> Void
@@ -66,11 +67,39 @@ struct RoundPickHeader: View {
         .padding(.horizontal, DesignTokens.Size.composerInsetX)
     }
 }
+#endif
 
 struct RoundPickBar: View {
     let count: Int
     let delete: () -> Void
+    let cancel: () -> Void
 
+    #if os(macOS)
+    var body: some View {
+        HStack(spacing: DesignTokens.Chat.replyQuoteGap) {
+            Text(L.format("chat.pick.count", count))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmText)
+                .accessibilityIdentifier("chat.pick.count")
+            Spacer(minLength: 0)
+            Button(L.text("chat.pick.cancel"), action: cancel)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("chat.pick.cancel")
+            Button(role: .destructive, action: delete) {
+                Text(L.format("chat.pick.delete", count))
+                    .foregroundStyle(Color.hmDanger)
+                    .opacity(count == 0 ? DesignTokens.Options.staleOpacity : 1)
+            }
+            .disabled(count == 0)
+            .accessibilityIdentifier("chat.pick.delete")
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .padding(.horizontal, DesignTokens.Size.composerInsetX)
+        .frame(height: DesignTokens.Size.composerHeight)
+        .glassEffect(.regular, in: Capsule())
+    }
+    #else
     var body: some View {
         Button(role: .destructive, action: delete) {
             Text(L.format("chat.pick.delete", count))
@@ -85,6 +114,7 @@ struct RoundPickBar: View {
         .disabled(count == 0)
         .accessibilityIdentifier("chat.pick.delete")
     }
+    #endif
 }
 
 struct DeletedRoundsLine: View {

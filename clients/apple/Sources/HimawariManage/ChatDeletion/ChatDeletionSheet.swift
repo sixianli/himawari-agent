@@ -40,7 +40,7 @@ public struct ChatDeletionSheet: View {
         .alert(M.deletionStillRunning, isPresented: shows(.stillRunning)) {}
         .alert(M.deletionNotCounted, isPresented: shows(.notCounted)) {}
         .interactiveDismissDisabled(store.deleting)
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 
@@ -93,6 +93,7 @@ public struct ChatDeletionSheet: View {
                             .foregroundStyle(Color.hmMuted)
                     }
                 }
+                .rowButton()
             }
         case .found(let found):
             if found.count == 1, let only = found.first {
@@ -237,6 +238,7 @@ private struct ChatMentionRow: View {
             }
             .contentShape(Rectangle())
         }
+        .rowButton()
         .accessibilityAddTraits(picked ? .isSelected : [])
         .accessibilityIdentifier("chat.deletion.mention")
     }

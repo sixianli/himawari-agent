@@ -10,6 +10,7 @@ import {
   type DeviceActionRegistration,
   DeviceActionRegistry,
   type DeviceActionResolution,
+  deviceActionLabel,
   fixedTimeZone,
   PERCEPTION_CONFIGURATION_DEFAULTS,
 } from "@himawari-agent/application";
@@ -113,6 +114,7 @@ function setup(h: Harness) {
         {
           authorize: async () => undefined,
           holdInTrial: async () => undefined,
+          readFile: async () => new TextEncoder().encode("一份文件"),
           saveFile: async () => "",
           markExternalContent: () => h.externalContent.mark(createRunId(runId), "perception_read"),
         },
@@ -2008,7 +2010,10 @@ describe("[iOS-9A] every action carries the words for its confirm button", () =>
         "DEVICE_ACTION_REGISTRATION_INVALID",
       );
     for (const registration of DEVICE_ACTION_REGISTRATIONS)
-      for (const words of [registration.confirmLabel, registration.declineLabel])
+      for (const words of [
+        deviceActionLabel(registration.confirmLabel, {}),
+        registration.declineLabel,
+      ])
         expect(Object.keys(words).sort()).toEqual(["en", "ja", "zh-CN"]);
     for (const title of [undefined, { "zh-CN": "删除日程", en: "", ja: "予定を削除" }])
       expect(() => new DeviceActionRegistry([{ ...base, title } as typeof base])).toThrow(
@@ -2647,6 +2652,34 @@ function sampleArguments(registration: DeviceActionRegistration): Record<string,
   return args;
 }
 
+const LISTED_ID = "listed-1";
+
+function listing(registration: DeviceActionRegistration) {
+  const lister = registration.target?.listedBy;
+  const read = lister && DEVICE_ACTION_REGISTRY.get(lister.action);
+  if (!registration.target || !lister || !read) return undefined;
+  const item = {
+    [registration.target.idKey]: LISTED_ID,
+    name: "读到的那一项",
+    title: "读到的那一项",
+  };
+  return {
+    read,
+    item,
+    answer: {
+      outcome: "succeeded",
+      readBack: false,
+      evidence: { done: { [lister.list]: [item], truncated: false } },
+    },
+    arguments: { ...sampleArguments(registration), [registration.target.idKey]: LISTED_ID },
+  };
+}
+
+function listedElsewhere(read: DeviceActionRegistration) {
+  const first = listing(read);
+  return first?.read.name === read.name ? undefined : first;
+}
+
 describe("[I-130] every device read goes through to the device and back, and what it lists can be acted on", () => {
   const reads = DEVICE_ACTION_REGISTRATIONS.filter(({ actionKind }) => actionKind === "READ");
   const listed = DEVICE_ACTION_REGISTRATIONS.filter(({ target }) => target?.listedBy);
@@ -2655,27 +2688,55 @@ describe("[I-130] every device read goes through to the device and back, and wha
     expect(reads.length).toBeGreaterThan(0);
   });
 
-  it.each(reads.map((read) => [read.name, read] as const))(
+  it.each(reads.filter(({ asksFirst }) => !asksFirst).map((read) => [read.name, read] as const))(
     "%s reaches the device without asking the owner and hands the model what the device read",
     async (_name, read) => {
       const h = await harness();
-      const client = await pairAndConfirm(h);
-      await supports(h, client, [read.name]);
+      const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
+      const first = listedElsewhere(read);
+      await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
       const item = { itemId: "item-1", name: "读到的那一项" };
-      const device = await connectDevice(h, client, () => ({
-        outcome: "succeeded",
-        readBack: false,
-        evidence: { done: { items: [item], truncated: false } },
-      }));
+      const device = await connectDevice(h, client, (delivery) =>
+        first && delivery["action"] === first.read.name
+          ? first.answer
+          : {
+              outcome: "succeeded",
+              readBack: false,
+              evidence: { done: { items: [item], truncated: false } },
+            },
+      );
       const { act } = setup(h);
       await addRun(h, "run-1");
-      const result = await act("run-1", { action: read.name, arguments: sampleArguments(read) });
+      if (first)
+        await act("run-1", { action: first.read.name, arguments: sampleArguments(first.read) });
+      const result = await act("run-1", {
+        action: read.name,
+        arguments: first?.arguments ?? sampleArguments(read),
+      });
       expect(result).toMatchObject({
         done: true,
         state: "succeeded",
         evidence: { done: { items: [item], truncated: false } },
       });
-      expect(device.claimed[0]).toMatchObject({ action: read.name, ownerPresence: false });
+      expect(device.claimed.at(-1)).toMatchObject({ action: read.name, ownerPresence: false });
+      await device.close();
+      await h.repository.close();
+    },
+  );
+
+  it.each(reads.filter(({ asksFirst }) => asksFirst).map((read) => [read.name, read] as const))(
+    "%s stays off the device until the owner has allowed it once",
+    async (_name, read) => {
+      const h = await harness();
+      const client = await pairAndConfirm(h);
+      await supports(h, client, [read.name]);
+      const device = await connectDevice(h, client);
+      const { act } = setup(h);
+      await addRun(h, "run-1");
+      expect(
+        await act("run-1", { action: read.name, arguments: sampleArguments(read) }),
+      ).toMatchObject({ done: false, state: "rejected" });
+      expect(device.claimed).toEqual([]);
       await device.close();
       await h.repository.close();
     },
@@ -2685,18 +2746,23 @@ describe("[I-130] every device read goes through to the device and back, and wha
     "%s that the device could not do is written to the service log for developers",
     async (_name, read) => {
       const h = await harness();
-      const client = await pairAndConfirm(h);
-      await supports(h, client, [read.name]);
-      const device = await connectDevice(h, client, () => ({
-        outcome: "failed",
-        readBack: false,
-        reason: "读失败",
-      }));
+      if (read.asksFirst) h.actions.authorization.current = ownerAllows(false);
+      const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
+      const first = listedElsewhere(read);
+      await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
+      const device = await connectDevice(h, client, (delivery) =>
+        first && delivery["action"] === first.read.name
+          ? first.answer
+          : { outcome: "failed", readBack: false, reason: "读失败" },
+      );
       const { act } = setup(h);
       await addRun(h, "run-1");
-      await act("run-1", { action: read.name, arguments: sampleArguments(read) }).catch(
-        () => undefined,
-      );
+      if (first)
+        await act("run-1", { action: first.read.name, arguments: sampleArguments(first.read) });
+      await act("run-1", {
+        action: read.name,
+        arguments: first?.arguments ?? sampleArguments(read),
+      }).catch(() => undefined);
       expect(h.actionReadFailures).toEqual([
         {
           event: "device_action.read_failed",
@@ -2740,41 +2806,34 @@ describe("[I-130] every device read goes through to the device and back, and wha
     "%s accepts the id its read listed and refuses one it did not",
     async (_name, registration) => {
       const target = registration.target;
-      const lister = target?.listedBy;
-      if (!target || !lister) throw new Error("listedBy missing");
-      const read = DEVICE_ACTION_REGISTRY.get(lister.action);
-      if (!read) throw new Error(`${lister.action} missing`);
+      const first = listing(registration);
+      if (!target || !first) throw new Error("listedBy missing");
       const h = await harness();
       const client = await pairAndConfirm(h);
-      await supports(h, client, [read.name, registration.name]);
-      const item = { [target.idKey]: "listed-1", name: "读到的那一项", title: "读到的那一项" };
+      await supports(h, client, [first.read.name, registration.name]);
       const device = await connectDevice(h, client, (delivery) =>
-        delivery["action"] === read.name
-          ? {
-              outcome: "succeeded",
-              readBack: false,
-              evidence: { done: { [lister.list]: [item], truncated: false } },
-            }
-          : { outcome: "succeeded", readBack: true, evidence: { before: item } },
+        delivery["action"] === first.read.name
+          ? first.answer
+          : { outcome: "succeeded", readBack: true, evidence: { before: first.item } },
       );
       const { act } = setup(h);
       await addRun(h, "run-1");
-      await act("run-1", { action: read.name, arguments: sampleArguments(read) });
+      await act("run-1", { action: first.read.name, arguments: sampleArguments(first.read) });
       h.actions.authorization.current = ownerAllows(true);
       await expect(
         act("run-1", {
           action: registration.name,
-          arguments: { ...sampleArguments(registration), [target.idKey]: "never-listed" },
+          arguments: { ...first.arguments, [target.idKey]: "never-listed" },
         }),
       ).rejects.toMatchObject({ note: TOOL_RESULT_DEVICE_ACTION_REASON_TARGET_UNKNOWN.text });
       const acted = await act("run-1", {
         action: registration.name,
-        arguments: { ...sampleArguments(registration), [target.idKey]: "listed-1" },
+        arguments: first.arguments,
       });
       expect(acted).toMatchObject({ done: true });
       expect(device.claimed.at(-1)).toMatchObject({
         action: registration.name,
-        arguments: { [target.idKey]: "listed-1" },
+        arguments: { [target.idKey]: LISTED_ID },
       });
       await device.close();
       await h.repository.close();
@@ -2892,8 +2951,11 @@ describe("[I-261222-gmc4] a read the device answers slowly or across a short dis
       ...h.perceptionConfiguration.current,
       actionWaitSeconds: 5,
     };
+    const nudges = h.actions.hub.listen(client.deviceId);
+    await nudges.next();
     const again = act("run-1", where);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await nudges.next();
+    nudges.close();
     await devicePost(h, client, "actions/result", { id: device.claimed[0]?.["id"], ...answered() });
     expect(await again).toMatchObject({ done: true, state: "succeeded", evidence: PLACE });
     expect(await rows(h)).toHaveLength(1);

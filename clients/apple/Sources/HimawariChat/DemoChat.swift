@@ -801,6 +801,16 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let phoneAppRunId = "run:own:demo-phone-app"
+
+    public static func phoneApp() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: phoneAppRunId, at: todayAt(18, 2))],
+            runs: [.waiting(phoneAppRunId, for: "m1")],
+            texts: ["text:m1": "我手机还剩多少空间？"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {
@@ -1010,6 +1020,41 @@ public enum DemoChatFixtures {
             runs: [],
             texts: ["text:m1": question, "text:m2": answerFormatted]
         )
+    }
+
+    static let tableQuestion = "用刚才说的中冰合作做个表格，再把表格的写法给我"
+    static let tableAnswer = """
+    用刚才说的中冰合作做例子，下面就是 Markdown 表格的样子：
+
+    | 领域 | 内容 | 时间 |
+    | --- | --- | --- |
+    | 自贸协定 | 中国与欧洲国家签的第一个 FTA | 2013 年签署，2014 年 7 月生效 |
+    | 贸易额 | 4.8 亿美元，同比增 20.8% | 2025 年 |
+    | 地热合作 | 冰岛给中国做地热技术培训 | 1979 年起 |
+    | 直航 | 北京—哥本哈根—雷克雅未克 | 2026 年 10 月 26 日 |
+    | 高层往来 | 冰岛总理正式访华 | 2027 年 1 月 5–11 日 |
+
+    下面是我写这个表格时用的原始写法，你可以照着改：
+
+    ```
+    | 领域 | 内容 | 时间 |
+    |---|---|---|
+    | 自贸协定 | 中国与欧洲国家签的第一个 FTA | 2013 年签署，2014 年 7 月生效 |
+    | 贸易额 | 4.8 亿美元，同比增 20.8% | 2025 年 |
+    ```
+
+    用程序拼也行：
+
+    ```python
+    rows = [["贸易额", "4.8 亿美元"], ["直航", "2026 年 10 月 26 日"]]
+    print("\\n".join(f"| {a} | {b} |" for a, b in rows))
+    ```
+
+    第一行是表头，第二行是分隔线（竖线和减号），从第三行开始是数据；每列之间用竖线隔开，两边不一定要加空格。
+    """
+
+    public static func tableWithCode() -> DemoChatState {
+        table(tableQuestion, tableAnswer)
     }
 
     public static func phraseTable() -> DemoChatState {
@@ -1496,6 +1541,12 @@ public extension DemoChatFixtures {
     static let backgroundOwnQuietId = "thread-sub-0000000000000000000000000000001b"
     static let backgroundFlightsId = "thread-sub-0000000000000000000000000000000b"
 
+    static func backgroundWorkReadingBack() -> DemoChatState {
+        var state = longConversation()
+        state.backgroundWork = backgroundWork().backgroundWork
+        return state
+    }
+
     static func backgroundWork(empty: Bool = false) -> DemoChatState {
         var state = answered()
         guard !empty else {
@@ -1777,6 +1828,46 @@ public extension DemoChatFixtures {
             let summary = run.summary()
             return summary.progress.map { BackgroundWork.Round(runId: run.runId, threadId: osakaThreadId, revision: summary.revision, status: summary.status, title: nil, progress: $0) }
         })
+        return state
+    }
+
+    static func day(jobs: Int, finished: Bool) -> DemoChatState {
+        typealias Sub = BackgroundWork.Subthread
+        func job(_ id: String, _ step: String, icon: String, number: Int, of count: Int, spent: Int) -> Sub {
+            let steps = (1 ... count).map { index -> BackgroundWork.TaskItem in
+                let status: BackgroundWork.TaskItem.Status = index < number ? .completed : index == number ? .inProgress : .pending
+                return BackgroundWork.TaskItem(number: index, status: status, subject: step)
+            }
+            return Sub(
+                subthreadId: "thread-sub-day-\(id)",
+                status: .open,
+                activity: .running,
+                openedAt: todayAt(14, 20),
+                updatedAt: todayAt(14, 40),
+                spentMicros: spent,
+                budgetMicros: 300_000,
+                tasks: steps,
+                layer: 2,
+                doing: .init(text: step, icon: icon)
+            )
+        }
+        let underWay = [
+            BackgroundWork.Matter(matter: "找羽田附近的酒店", subthreads: [job("hotel", "在比 6 家的价格", icon: "map-pin", number: 2, of: 3, spent: 40_000)]),
+            BackgroundWork.Matter(matter: "整理上周的照片", subthreads: [job("photos", "在按地点分开", icon: "photo", number: 1, of: 2, spent: 20_000)]),
+        ]
+        let parcel = BackgroundWork.Matter(matter: "查快递到哪了", subthreads: [Sub(
+            subthreadId: "thread-sub-day-parcel",
+            status: .returned,
+            activity: .finished,
+            openedAt: todayAt(11, 30),
+            updatedAt: todayAt(11, 32),
+            spentMicros: 10_000,
+            budgetMicros: 300_000,
+            exchanges: [.init(direction: .toMain, kind: .result, text: "明天上午送到", at: todayAt(11, 32))],
+            layer: 2
+        )])
+        var state = answered()
+        state.backgroundWork = BackgroundWork(matters: Array(underWay.prefix(jobs)) + (finished ? [parcel] : []))
         return state
     }
 

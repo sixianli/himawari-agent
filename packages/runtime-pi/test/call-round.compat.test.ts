@@ -1,0 +1,105 @@
+import { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "@himawari-agent/application/runtime-port";
+import { CHAT_CALL_RULES, END_CALL_NOT_IN_CALL } from "@himawari-agent/prompt-catalog";
+import { expect, it } from "vitest";
+import { conversation, inCall } from "./helpers/call-conversation.js";
+
+const RULES = CHAT_CALL_RULES.text;
+
+const rulesIn = (transcript: readonly unknown[] | undefined) =>
+  JSON.stringify(transcript).split(JSON.stringify(RULES).slice(1, -1)).length - 1;
+const call = (name: string) => ({ name, id: name, arguments: {} });
+
+it("[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句只往后加", async () => {
+  const c = await conversation([{ text: "晴。" }, { text: "十点。" }, { text: "在三楼。" }]);
+  await c.says("今天天气怎么样");
+  await c.says(inCall("m1", "明天几点开会"));
+  await c.says(inCall("m2", "在哪开"));
+
+  const [typed, first, second] = c.sent();
+  expect([typed, first, second].map(rulesIn)).toEqual([0, 1, 1]);
+  expect(second?.slice(0, first?.length)).toEqual(first);
+  const said = JSON.stringify(first?.at(-1));
+  expect(said.indexOf(JSON.stringify(RULES).slice(1, -1))).toBeLessThan(said.indexOf("m1"));
+});
+
+it("[ADR-0428-D13] 反向：打的字里提到通话，不加通话的规矩", async () => {
+  const c = await conversation([{ text: "好。" }]);
+  await c.says('讲讲 source="voice-call" 是什么意思');
+  expect(rulesIn(c.sent()[0])).toBe(0);
+});
+
+it("[ADR-0428-D12][ADR-0428-D13] 正在办事时在通话里插的一句，也带上规矩，只带一次", async () => {
+  const joins = (ref: string, words: string) => () =>
+    void c.tools.listener?.({ ref, modelContent: inCall(ref, words) });
+  const c = await conversation([
+    { tools: [call("weather_read")], before: () => joins("n1", "只要周六的")() },
+    { tools: [{ ...call("weather_read"), id: "again" }], before: () => joins("n2", "快一点")() },
+    { text: "周六晴。" },
+  ]);
+  await c.says("这周末天气怎么样");
+
+  expect(c.sent().map(rulesIn)).toEqual([0, 1, 1]);
+});
+
+it("[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示", async () => {
+  const c = await conversation([{ text: "好的，拜拜。", tools: [call("end_call")] }]);
+  expect(await c.says(inCall("m1", "好吧你退下"))).toBe(CALL_HUNG_UP);
+
+  expect(c.hungUp).toEqual(["run-1"]);
+  expect(c.shown()).toEqual([]);
+  expect(c.sent()).toHaveLength(1);
+});
+
+it("[ADR-0428-D7] 正聊着别的，只说一声“退下”：发给模型的规矩写明叫它走的话再短也挂断，不归进听不清的一两个字", async () => {
+  const c = await conversation([
+    { text: "京都做过一千多年的都城。" },
+    { tools: [call("end_call")] },
+  ]);
+  await c.says(inCall("m1", "给我讲讲京都"));
+  expect(await c.says(inCall("m2", "退下"))).toBe(CALL_HUNG_UP);
+
+  expect(c.hungUp).toEqual(["run-2"]);
+  const asked = JSON.stringify(c.sent()[1]);
+  const [silence, hangUp] = ["3. 不出声", "4. 挂断"].map((rule) =>
+    asked.slice(asked.indexOf(rule), asked.indexOf("\\n", asked.indexOf(rule))),
+  );
+  expect(silence).toContain("也不是在叫你走");
+  expect(hangUp).toContain("哪怕只有一两个字");
+  expect(asked).toContain("又没有喊别人的，就是对你说的，直接照第 4 件做");
+  expect(asked).toContain("叫人别再做某个动作，不是叫人离开");
+});
+
+it("[ADR-0428-D13] 发给模型的规矩写明：说了去记、去查就要在同一次回复里真的调工具；叫停一件没在做的事不出声；只是告诉它一个情况，应一句短的", async () => {
+  const c = await conversation([{ text: "好。" }]);
+  await c.says(inCall("m1", "下个礼拜我都在外地出差"));
+
+  const asked = JSON.stringify(c.sent()[0]);
+  const [answer, work, silence] = ["1. 直接答", "2. 去办", "3. 不出声"].map((rule) =>
+    asked.slice(asked.indexOf(rule), asked.indexOf("\\n", asked.indexOf(rule))),
+  );
+  expect(answer).toContain("只是接着你的话告诉你一个情况，就顺着应一句短的");
+  expect(work).toContain("就要真的调那个工具；不打算调，就不说");
+  expect(asked).toContain(
+    "先分清是不是用户在对你说：一开口喊的是别人（称呼或名字），就是在跟那个人说话",
+  );
+  expect(silence).toContain("要是你并没有在做，那也不是对你说的");
+});
+
+it("[ADR-0428-D7] 反向：不在通话里却选挂断，什么都没挂，接着把回答写出来", async () => {
+  const c = await conversation([{ tools: [call("end_call")] }, { text: "好，有事再叫我。" }]);
+  c.tools.live = false;
+  expect(await c.says("退下吧")).toBe("好，有事再叫我。");
+
+  expect(c.hungUp).toEqual([]);
+  expect(JSON.stringify(c.sent()[1])).toContain(END_CALL_NOT_IN_CALL.text);
+});
+
+it("[ADR-0428-D8] 没办过事就选安静，记成“没接这句”；办过事的只记成“没说话”", async () => {
+  const c = await conversation([
+    { tools: [call("reply_skip")] },
+    { tools: [call("weather_read")] },
+    { tools: [call("reply_skip")] },
+  ]);
+  expect(await c.says(inCall("m1", "妈妈我要吃饭"))).toBe(PASSED_OVER);
+  expect(await c.says(inCall("m2", "看看天气，不用告诉我"))).toBe(NOTHING_SAID);
+});

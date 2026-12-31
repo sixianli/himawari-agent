@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import {
   amendedMessage,
   checkIncidentGates,
-  INCIDENT_ID,
   REPEAT_LIMIT,
   readAmendments,
   readIncidentsAt,
+  readRunClaims,
 } from "./check-incident-gates.mjs";
 import { githubReader } from "./github-reader.mjs";
 import { pullRequestBase } from "./pull-request-base.mjs";
@@ -20,8 +20,6 @@ export const SUITE_WORKFLOW = ".github/workflows/main-iphone.yml";
 export const SUITE_STATE_BRANCH = "main-iphone-state";
 export const RUN_RULE_MARK = "INCIDENT_RUNS_UNCLAIMED";
 const PAGE_SIZE = 100;
-const CLAIM_LINE = /^Incident-run:[ \t]*(.*?)[ \t]*$/gm;
-const RUN_ID = /^\d+$/;
 const REPOSITORY_TOKEN =
   /(?<![A-Za-z0-9_./-])((?:\.?[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)+[A-Za-z0-9_.-]+)/g;
 
@@ -34,23 +32,7 @@ function git(root, args) {
   });
 }
 
-export function readRunClaims(message) {
-  const claims = [];
-  const invalid = [];
-  for (const match of message.matchAll(CLAIM_LINE)) {
-    const words = match[1].split(/[\s,]+/).filter(Boolean);
-    const incident = words.at(-1);
-    const runs = words.slice(0, -1);
-    if (
-      !INCIDENT_ID.test(incident ?? "") ||
-      runs.length === 0 ||
-      !runs.every((run) => RUN_ID.test(run))
-    )
-      invalid.push(match[1]);
-    else for (const run of runs) claims.push({ run, incident });
-  }
-  return { claims, invalid };
-}
+export { readRunClaims };
 
 export function readHistory(root) {
   if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() === "true")

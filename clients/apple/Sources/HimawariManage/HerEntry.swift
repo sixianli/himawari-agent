@@ -1,4 +1,5 @@
 import HimawariDesign
+import SwiftUI
 
 enum HerEntryGroup: String, CaseIterable, Sendable {
     case matters
@@ -19,10 +20,8 @@ enum HerEntryGroup: String, CaseIterable, Sendable {
 }
 
 enum HerEntry: String, CaseIterable, Sendable {
-    case timers
-    case tasks
-    case doneActions
-    case owed
+    case ahead
+    case past
     case soul
     case memory
     case skills
@@ -44,7 +43,7 @@ enum HerEntry: String, CaseIterable, Sendable {
 
     var group: HerEntryGroup {
         switch self {
-        case .timers, .tasks, .doneActions, .owed: .matters
+        case .ahead, .past: .matters
         case .soul, .memory, .skills: .own
         case .files, .projects, .mailbox, .phone: .kept
         case .settings: .more
@@ -61,10 +60,8 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .skills: M.skillsTitle
         case .files: M.filesTitle
         case .projects: M.projectsTitle
-        case .tasks: M.allTasksTitle
-        case .doneActions: M.doneActionsTitle
-        case .owed: M.owedTitle
-        case .timers: M.timersTitle
+        case .ahead: M.comingUp
+        case .past: M.pastTitle
         case .mailbox: M.mailboxTitle
         case .phone: M.phoneTitle
         case .settings: M.settingsTitle
@@ -88,14 +85,12 @@ enum HerEntry: String, CaseIterable, Sendable {
         case .skills: .book
         case .files: .photo
         case .projects: .code
-        case .tasks: .listCheck
-        case .doneActions: .history
-        case .owed: .receipt
-        case .timers: .alarm
+        case .ahead: .alarm
+        case .past: .history
         case .mailbox: .mail
         case .phone: .phone
         case .settings: .settings
-        case .developer: .code
+        case .developer: .terminal2
         case .personalization: .user
         case .notifications: .bell
         case .voice: .microphone
@@ -115,4 +110,8 @@ enum HerEntry: String, CaseIterable, Sendable {
     static func entries(in group: HerEntryGroup) -> [HerEntry] {
         allCases.filter { $0.group == group }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var herInSidebar = false
 }

@@ -29,12 +29,11 @@ on:
           - scripts/evals/reply-options-live.eval.ts
           - scripts/evals/phone-call-live.eval.ts
           - scripts/evals/phone-judge-live.eval.ts
-          - scripts/evals/voice-hearing-live.eval.ts
           - scripts/evals/owed-live.eval.ts
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts
-          - scripts/evals/voice-turn-live.eval.ts
-          - scripts/evals/voice-stand-in-live.eval.ts
+          - scripts/evals/call-round-live.eval.ts
+          - scripts/evals/call-replay-live.eval.ts
           - scripts/evals/signed-in-site-live.eval.ts
           - scripts/evals/browser-step-live.eval.ts
           - scripts/evals/browser-submission-live.eval.ts
@@ -47,7 +46,6 @@ on:
           - scripts/evals/step-results-live.eval.ts
           - scripts/evals/run-ending-live.eval.ts
           - scripts/evals/standing-request-live.eval.ts
-          - scripts/evals/voice-sight-live.eval.ts
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
           - scripts/evals/message-effort-live.eval.ts
@@ -85,7 +83,7 @@ on:
           - long-task-eval
           - hard-task-eval
       effort:
-        description: 答题的模型想多深（low、medium、high 等，照模型支持的填；留空：主对话不设，看画面的 eye 不想、think 用 low）
+        description: 答题的模型想多深（low、medium、high 等，照模型支持的填；留空：主对话不设，看画面的不想）
         required: false
         type: string
         default: ""
@@ -107,7 +105,7 @@ on:
         required: true
         type: string
       role:
-        description: 只给看画面的题集用：eye 考一眼能答的，think 考要想一想的
+        description: 只给看画面的题集用：eye 只考看图模型写下的话，think 考主对话先看一眼再答用户（要填 main_model、main_cost）
         required: false
         type: choice
         default: eye
@@ -121,6 +119,16 @@ on:
         default: ""
       judge_cost:
         description: 判分模型或打电话题集里做判断的模型每百万 token 的美元价格 JSON，写法同 cost
+        required: false
+        type: string
+        default: ""
+      main_model:
+        description: 只给看画面的 think 用：接电话的主对话用哪个模型（OpenCode Go 套餐里的，照生产填）
+        required: false
+        type: string
+        default: ""
+      main_cost:
+        description: 主对话模型每百万 token 的美元价格 JSON，写法同 cost
         required: false
         type: string
         default: ""
@@ -176,7 +184,7 @@ jobs:
           retention-days: 30
   judgments:
     name: eval/judgments
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts","scripts/evals/call-round-live.eval.ts","scripts/evals/call-replay-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -225,7 +233,7 @@ jobs:
           SUITE: ${{ inputs.suite }}
         run: |
           case "$SUITE" in
-            */phone-call-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
+            */phone-call-live.eval.ts | */call-round-live.eval.ts | */call-replay-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
           esac
           [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
@@ -380,6 +388,11 @@ jobs:
           EVAL_JUDGE_MODEL_API: anthropic-messages
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           EVAL_JUDGE_MODEL_COST: ${{ inputs.judge_cost }}
+          EVAL_MAIN_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_MAIN_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
+          EVAL_MAIN_MODEL_API: anthropic-messages
+          EVAL_MAIN_MODEL: ${{ inputs.main_model }}
+          EVAL_MAIN_MODEL_COST: ${{ inputs.main_cost }}
           EVAL_RUNS: ${{ inputs.runs }}
           ONLY: ${{ inputs.only }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
@@ -452,7 +465,7 @@ jobs:
           retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/voice-turn-live.eval.ts","scripts/evals/voice-stand-in-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/message-effort-live.eval.ts","scripts/evals/task-brief-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/memory-evidence-live.eval.ts","scripts/evals/step-results-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/owed-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/standing-request-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts","scripts/evals/browser-mac-live.eval.ts","scripts/evals/memory-use-live.eval.ts","scripts/evals/recall-pick-live.eval.ts","scripts/evals/recall-use-live.eval.ts","scripts/evals/said-while-working-live.eval.ts","scripts/evals/quiet-words-live.eval.ts","scripts/evals/interrupted-draft-live.eval.ts","scripts/evals/call-round-live.eval.ts","scripts/evals/call-replay-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

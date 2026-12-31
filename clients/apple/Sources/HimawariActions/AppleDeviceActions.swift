@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import HimawariFiles
 #if os(iOS)
 import HimawariPhotos
 #endif
@@ -9,7 +10,12 @@ import EventKit
 
 public enum AppleDeviceActions {
     @MainActor
-    public static func handlers(isOn: @escaping @Sendable (SenseItem) -> Bool?, files: DeviceActionFileSending) -> [DeviceActionHandler] {
+    public static func handlers(
+        isOn: @escaping @Sendable (SenseItem) -> Bool?,
+        findsMessages: @escaping @Sendable () -> Bool,
+        files: any DeviceActionFileSending & DeviceActionFileFetching,
+        lookingInApps: DeviceActionHandler? = nil
+    ) -> [DeviceActionHandler] {
         var handlers: [DeviceActionHandler] = []
         #if canImport(EventKit)
         let events = EKEventStore()
@@ -37,6 +43,13 @@ public enum AppleDeviceActions {
             handlers.append(PhotoActions(isOn: { isOn(.photos) }, finder: PhotoFinder(catalog: catalog, sender: files)))
         }
         #endif
+        #if os(macOS)
+        handlers.append(MessageActions(isOn: findsMessages))
+        #endif
+        if let folders = DeviceFiles.shared {
+            handlers.append(FileActions(files: folders, server: files))
+        }
+        if let lookingInApps { handlers.append(lookingInApps) }
         return handlers
     }
 }

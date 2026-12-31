@@ -158,6 +158,7 @@ function completion(value: unknown): RunCompletionInput {
     dataClassification: classification(raw["dataClassification"]),
     ...(raw["background"] === undefined ? {} : { background: backgroundHolds(raw["background"]) }),
     ...(raw["unshown"] === true ? { unshown: true as const } : {}),
+    ...(raw["passedOver"] === true ? { passedOver: true as const } : {}),
     ...(raw["recoveryCheckpointRevision"] === undefined
       ? {}
       : { recoveryCheckpointRevision: integer(raw["recoveryCheckpointRevision"]) }),
@@ -863,7 +864,11 @@ export class SqliteRunLifecycleOperations {
               committedAt: now,
               authority,
             },
-            { keepRunOpen: input.background !== undefined, unshown: input.unshown === true },
+            {
+              keepRunOpen: input.background !== undefined,
+              unshown: input.unshown === true,
+              passedOver: input.passedOver === true,
+            },
           );
           for (const hold of input.background?.holds ?? [])
             this.database

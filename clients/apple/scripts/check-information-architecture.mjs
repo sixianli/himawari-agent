@@ -8,16 +8,13 @@ const repositoryRoot = path.resolve(appleRoot, "../..");
 export const TABLE_PATH = "clients/apple/information-architecture.json";
 export const ENTRY_PATH = "clients/apple/Sources/HimawariManage/HerEntry.swift";
 export const PAGE_PATH = "clients/apple/Sources/HimawariManage/HerPage.swift";
+export const MAC_PATH = "clients/apple/Sources/HimawariManage/Mac/HerSections.swift";
 export const TASKS_PAGE_PATH = "clients/apple/Sources/HimawariManage/HerTasksPage.swift";
 const OWN_SOURCES = [/github\.com\/sixianli\//iu, /himawari/iu, /localhost/iu, /127\.0\.0\.1/u];
 const ALLOWED_LINKS = ["NavigationLink(value: page)"];
 const ALLOWED_TASKS_LINKS = [
-  "NavigationLink(value: HerPage.Page.approvals)",
-  "NavigationLink(value: HerPage.Page.timer(timer.timerId)",
-  "NavigationLink(value: HerPage.Page.timers)",
-  "NavigationLink(value: HerPage.Page.tasks)",
-  "NavigationLink(value: HerPage.Page.doneActions)",
-  "NavigationLink(value: HerPage.Page.owed)",
+  "NavigationLink(value: HerPage.Page.owedThing(item.itemId)",
+  "NavigationLink(value: done.page)",
 ];
 
 function enumBody(source, name) {
@@ -73,7 +70,21 @@ export function entriesInCode(source) {
 export function handWrittenRows(pageSource, allowed = ALLOWED_LINKS) {
   return [...pageSource.matchAll(/NavigationLink\s*\([^)]*\)/gu)]
     .map((match) => match[0].replace(/\s+/gu, " "))
-    .filter((link) => !allowed.includes(link));
+    .filter(
+      (link) => !allowed.some((one) => link === one || (one.endsWith("(") && link.startsWith(one))),
+    );
+}
+
+function tasksPageLinks(code) {
+  const onPage = code.pages.find(({ page }) => page === "onTasksPage")?.groups ?? [];
+  const entries = [...code.groupOf].filter(([, group]) => onPage.includes(group));
+  return [
+    ...ALLOWED_TASKS_LINKS,
+    ...entries.flatMap(([entry]) => [
+      `NavigationLink(value: HerPage.Page.${entry})`,
+      `NavigationLink(value: HerPage.Page.${entry}(`,
+    ]),
+  ];
 }
 
 function twice(ids) {
@@ -112,6 +123,49 @@ function checkQuestions({ table, code }) {
   for (const group of code.groups) {
     if (!placed.includes(group))
       errors.push(`IA_GROUP_ON_NO_PAGE ${group}: put it in one of the page lists in ${ENTRY_PATH}`);
+  }
+  return errors;
+}
+
+export function macPlaces(source) {
+  const sections = enumBody(source, "HerSection");
+  const tabs = enumBody(source, "HerSettingsTab");
+  if (!sections || !tabs)
+    return { error: `IA_CODE_UNREADABLE no HerSection or HerSettingsTab enum in ${MAC_PATH}` };
+  const entryOf =
+    sections.match(/var\s+entry\s*:\s*HerEntry\?\s*\{([\s\S]*?)\n\s{4}\}/u)?.[1] ?? "";
+  return {
+    sidebar: [...entryOf.matchAll(/case +\.(\w+): *\.(\w+)/gu)].map((match) => ({
+      section: match[1],
+      entry: match[2],
+    })),
+    tabs: plainCases(tabs),
+  };
+}
+
+export function checkMacPlaces({ table, mac }) {
+  if (mac.error) return [mac.error];
+  const errors = [];
+  const entries = table.entries ?? [];
+  for (const { id, mac: at } of entries) {
+    const shown = mac.sidebar.filter(({ entry }) => entry === id).map(({ section }) => section);
+    const promised = at?.place === "sidebar" ? (at.sections ?? [id]) : [];
+    if (shown.length !== promised.length || promised.some((section) => !shown.includes(section)))
+      errors.push(
+        `IA_MAC_SIDEBAR_MISMATCH ${id}: ${MAC_PATH} shows it in the sidebar as ${shown.join(", ") || "nothing"}, the table says ${promised.join(", ") || (at?.place ?? "nothing")}`,
+      );
+    else if (at?.place === "settings" && !mac.tabs.includes(at.tab))
+      errors.push(`IA_MAC_TAB_GONE ${id}: the settings window has no ${at.tab ?? "(none)"} page`);
+    else if (at?.place === "none" && !at.why?.trim())
+      errors.push(`IA_MAC_LEFT_OUT ${id}: say in ${TABLE_PATH} why the Mac does not have it`);
+    else if (!["sidebar", "settings", "none"].includes(at?.place))
+      errors.push(
+        `IA_MAC_PLACE_MISSING ${id}: say in ${TABLE_PATH} whether the Mac has it in the sidebar, on a settings page, or not at all and why`,
+      );
+  }
+  for (const tab of mac.tabs) {
+    if (!entries.some((entry) => entry.mac?.place === "settings" && entry.mac.tab === tab))
+      errors.push(`IA_MAC_TAB_EMPTY ${tab}: no entry in ${TABLE_PATH} is on this settings page`);
   }
   return errors;
 }
@@ -178,7 +232,7 @@ export function checkTable({ table, code, pageSource, tasksPageSource = "" }) {
   for (const link of handWrittenRows(pageSource)) {
     errors.push(`IA_HAND_WRITTEN_ROW ${PAGE_PATH}: ${link}; Himawari page rows come from HerEntry`);
   }
-  for (const link of handWrittenRows(tasksPageSource, ALLOWED_TASKS_LINKS)) {
+  for (const link of handWrittenRows(tasksPageSource, tasksPageLinks(code))) {
     errors.push(
       `IA_HAND_WRITTEN_ROW ${TASKS_PAGE_PATH}: ${link}; tasks page rows come from HerEntry`,
     );
@@ -191,12 +245,16 @@ function read(relative) {
 }
 
 export function checkRepository() {
-  return checkTable({
-    table: JSON.parse(read(TABLE_PATH)),
-    code: entriesInCode(read(ENTRY_PATH)),
-    pageSource: read(PAGE_PATH).split(/\n\s*private func destination/u)[0],
-    tasksPageSource: read(TASKS_PAGE_PATH),
-  });
+  const table = JSON.parse(read(TABLE_PATH));
+  return [
+    ...checkTable({
+      table,
+      code: entriesInCode(read(ENTRY_PATH)),
+      pageSource: read(PAGE_PATH).split(/\n\s*private func destination/u)[0],
+      tasksPageSource: read(TASKS_PAGE_PATH),
+    }),
+    ...checkMacPlaces({ table, mac: macPlaces(read(MAC_PATH)) }),
+  ];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

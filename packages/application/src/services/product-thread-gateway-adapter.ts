@@ -276,10 +276,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly mainThread?: { ensure(): Promise<string> };
   readonly clock: ClockPort;
   readonly changes: StoredChangesPort;
-  readonly live?: Pick<
-    ExecutionLiveFeed,
-    "subscribe" | "current" | "toolContents" | "withdrawnItem"
-  >;
+  readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents" | "isWithdrawn">;
   readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
 
@@ -333,6 +330,36 @@ const BETWEEN_LOOKS_MILLISECONDS = 100;
 const LATE_STAMP_MILLISECONDS = 60_000;
 
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
+
+type ExecutionPage = Awaited<
+  ReturnType<NonNullable<ProductThreadGatewayAdapterDependencies["execution"]>["read"]>
+>;
+
+async function recordsUpTo(
+  read: (afterSequence: number) => Promise<ExecutionPage>,
+  { afterSequence, through }: { readonly afterSequence: number; readonly through: number },
+): Promise<ExecutionPage["records"] | null> {
+  const records: ExecutionPage["records"][number][] = [];
+  let from = afterSequence;
+  for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
+    const page = await read(from).catch((error: unknown) => {
+      const leftTheChat =
+        error instanceof ApplicationPortError && error.code === PORT_ERROR_CODES.NOT_FOUND;
+      if (!leftTheChat) throw error;
+      return null;
+    });
+    if (!page) return null;
+    records.push(
+      ...page.records.filter(
+        (record) => isLiveExecutionRecord(record) || record.sequence <= through,
+      ),
+    );
+    if (page.nextSequence === null || page.nextSequence >= through || page.nextSequence <= from)
+      break;
+    from = page.nextSequence;
+  }
+  return records;
+}
 const MAX_ROUNDS_PER_QUERY = 200;
 
 interface ThreadCommandOutcome {
@@ -885,35 +912,6 @@ export class ProductThreadGatewayAdapter
           },
         });
       }
-      case "thread.search": {
-        const threads = await this.#dependencies.queries.search({
-          ownerId,
-          agentId,
-          tokenRefs: query.payload.tokenRefs,
-          projectionVersion: query.payload.projectionVersion,
-          statuses: query.payload.statuses,
-          jobStatuses: query.payload.jobStatuses,
-          updatedAfter: query.payload.updatedAfter,
-          updatedBefore: query.payload.updatedBefore,
-          afterThreadId:
-            query.payload.afterCursor === null ? null : createThreadId(query.payload.afterCursor),
-          limit: query.payload.limit,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.search_snapshot"),
-          payload: {
-            queryRef: query.payload.queryRef,
-            projectionVersion: query.payload.projectionVersion,
-            threads: threads.map(threadSummary),
-            nextCursor:
-              threads.length === query.payload.limit ? (threads.at(-1)?.id ?? null) : null,
-            degraded: false,
-            reasonCode: null,
-            snapshotRef,
-            generatedAt,
-          },
-        });
-      }
       case "thread.lineage": {
         const detail = await this.#dependencies.queries.detail(
           ownerId,
@@ -1030,7 +1028,7 @@ export class ProductThreadGatewayAdapter
       const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
         const { answer } = splitRecallCitations(text);
         const itemId = executionMessageItemId(runId, timestamp);
-        return answer && itemId !== this.#dependencies.live?.withdrawnItem(runId)
+        return answer && !this.#dependencies.live?.isWithdrawn({ runId, itemId })
           ? [{ runId, itemId, offset: 0, text: answer }]
           : [];
       });
@@ -1241,6 +1239,7 @@ export class ProductThreadGatewayAdapter
           const listedAt = this.#dependencies.clock.now();
           const runs = await repository.listRuns(ownerId, agentId, threadId, {
             unfinished: true,
+            takenBack: true,
             changedSince: new Date(
               Date.parse(changedSince) - LATE_STAMP_MILLISECONDS,
             ).toISOString(),
@@ -1300,31 +1299,20 @@ export class ProductThreadGatewayAdapter
             watched.set(run.runId, watching);
             if (prior ? prior.steps !== steps || fellSilent : !terminal) {
               const afterSequence = prior?.observation.traceSequence ?? 0;
-              const records = [];
-              let from = afterSequence;
-              for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
-                const page = await execution.read({
-                  ownerId,
-                  agentId,
-                  threadId,
-                  runId: run.runId,
-                  afterSequence: from,
-                  limit: 1000,
-                });
-                records.push(
-                  ...page.records.filter(
-                    (record) =>
-                      isLiveExecutionRecord(record) || record.sequence <= observation.traceSequence,
-                  ),
-                );
-                if (
-                  page.nextSequence === null ||
-                  page.nextSequence >= observation.traceSequence ||
-                  page.nextSequence <= from
-                )
-                  break;
-                from = page.nextSequence;
-              }
+              const readable = await recordsUpTo(
+                (from) =>
+                  execution.read({
+                    ownerId,
+                    agentId,
+                    threadId,
+                    runId: run.runId,
+                    afterSequence: from,
+                    limit: 1000,
+                  }),
+                { afterSequence, through: observation.traceSequence },
+              );
+              if (!readable && !terminal) continue;
+              const records = readable ?? [];
               const progress = (await this.#progress(ownerId, agentId, thread, [run])).get(
                 run.runId,
               );

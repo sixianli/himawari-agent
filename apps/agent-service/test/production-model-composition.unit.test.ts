@@ -390,10 +390,10 @@ describe("production model composition", () => {
     });
   });
 
-  it("fails closed instead of inventing a Pi route for an unregistered generation provider", () => {
+  it("fails closed instead of inventing an address for a connection that has none", () => {
     const configuration = {
       modelDescriptors: [
-        { ...primaryModel, role: "primary" as const, provider: "unknown-provider" },
+        { ...primaryModel, role: "primary" as const, baseUrl: undefined },
         {
           ref: "model-embedding",
           role: "embedding" as const,
@@ -413,7 +413,7 @@ describe("production model composition", () => {
         : [],
     } as never;
     expect(() => resolveConfiguredModelDescriptorSet(configuration)).toThrow(
-      "MODEL_PI_PROVIDER_UNSUPPORTED",
+      "MODEL_PI_BASE_URL_REQUIRED",
     );
   });
 

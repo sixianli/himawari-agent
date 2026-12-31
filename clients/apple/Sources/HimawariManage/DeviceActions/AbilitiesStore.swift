@@ -11,6 +11,7 @@ public final class AbilitiesStore {
 
     public private(set) var abilities: [DeviceAbility]?
     public private(set) var choosing: [String: DeviceAbilityChoice] = [:]
+    private(set) var phase = ReadPhase.loading
     private var problems: [String: String] = [:]
 
     @ObservationIgnored private let gateway: ManageGateway
@@ -31,14 +32,21 @@ public final class AbilitiesStore {
         choosing[ability.id] ?? ability.choice
     }
 
+    func tryAgain() async {
+        phase.tryAgain()
+        await load()
+    }
+
     public func load() async {
         let started = changes
-        guard
-            let deviceId = thisDevice(),
-            let read = try? await gateway.snapshot(.v2, Self.readType, as: DeviceAbilityList.self),
-            started == changes
-        else { return }
+        guard let deviceId = thisDevice() else { return }
+        guard let read = try? await gateway.snapshot(.v2, Self.readType, as: DeviceAbilityList.self) else {
+            phase.finish(false)
+            return
+        }
+        guard started == changes else { return }
         abilities = read.abilities.filter { $0.deviceId == deviceId }
+        phase.finish(true)
     }
 
     public func choose(_ ability: DeviceAbility, _ choice: DeviceAbilityChoice) async {
@@ -52,13 +60,9 @@ public final class AbilitiesStore {
             changes += 1
             abilities = abilities?.map { $0.id == ability.id ? $0.choosing(choice) : $0 }
             if asksFace { Haptics.shared.report(.faceIDSucceeded) }
-        } catch ManageGatewayError.rejected(let status, _, _) where status == 403 {
-            problems[ability.id] = DeviceActionsText.needsFace
-        } catch ManageGatewayError.rejected(let status, _, _) where status == 404 || status == 409 {
-            problems[ability.id] = DeviceActionsText.changed
         } catch {
             if asksFace { Haptics.shared.report(.faceIDFailed) }
-            problems[ability.id] = DeviceActionsText.notSent
+            problems[ability.id] = DeviceActionsText.why(error)
         }
         choosing[ability.id] = nil
         reading = Task { await load() }

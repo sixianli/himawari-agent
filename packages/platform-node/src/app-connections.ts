@@ -10,6 +10,7 @@ import {
   auth,
   Client,
   type FetchLike,
+  isInputRequiredResult,
   LATEST_PROTOCOL_VERSION,
   type OAuthClientInformationMixed,
   type OAuthClientMetadata,
@@ -19,12 +20,18 @@ import {
   type StoredOAuthTokens,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import {
+  type AppConfirmation,
+  appConfirmationRequest,
+  sameConfirmation,
+} from "./app-confirmation.js";
 import type { AppConnectionProfiles } from "./app-connection-profiles.js";
 import {
   type DeviceConnection,
   type DeviceConnectionAddOutcome,
   type DeviceConnectionAuthorizationStart,
   type DeviceConnectionOutcome,
+  type DeviceConnectionTitles,
   deviceCallbackSchemeOf,
   deviceCallbackState,
 } from "./device-api-routes.js";
@@ -42,6 +49,7 @@ const ADDED_NAME_PREFIX = "app_";
 const TITLE_MAXIMUM = 80;
 const SERVER_URL_MAXIMUM = 2048;
 const PROBE_TIMEOUT_MS = 15_000;
+const REVOKE_TIMEOUT_MS = 15_000;
 const PUBLIC_CLIENT_AUTH = "none";
 
 export function connectionMark(
@@ -109,6 +117,17 @@ export interface AppToolResult {
   readonly isError: boolean;
 }
 
+export interface AppToolConfirmation {
+  readonly confirmation: AppConfirmation;
+}
+
+export class AppConfirmationUnsupportedError extends Error {
+  constructor() {
+    super("APP_CONFIRMATION_UNSUPPORTED");
+    this.name = "AppConfirmationUnsupportedError";
+  }
+}
+
 export interface AppConnectionDefinition {
   readonly name: string;
   readonly title: string;
@@ -116,6 +135,14 @@ export interface AppConnectionDefinition {
   readonly clientId?: string;
   readonly clientSecret?: string;
   readonly trustsReadOnlyLabels: boolean;
+  readonly titles?: DeviceConnectionTitles;
+  readonly signIn?: AppConnectionSignIn;
+}
+
+export interface AppConnectionSignIn {
+  readonly scope: string;
+  readonly parameters: Readonly<Record<string, string>>;
+  readonly clientSetupUrl: string;
 }
 
 export interface AppConnectionApp {
@@ -153,6 +180,12 @@ interface SavedGrant {
   readonly discovery?: OAuthDiscoveryState;
 }
 
+interface RevocationMetadata {
+  readonly revocation_endpoint?: string | undefined;
+  readonly revocation_endpoint_auth_methods_supported?: readonly string[] | undefined;
+  readonly token_endpoint_auth_methods_supported?: readonly string[] | undefined;
+}
+
 interface ResolvedApp {
   readonly definition: AppConnectionDefinition;
   readonly added: boolean;
@@ -182,6 +215,7 @@ export class ProductionAppConnections {
   readonly #definitions: ReadonlyMap<string, AppConnectionDefinition>;
   readonly #states = new Map<string, Pending>();
   readonly #fieldTitles = new Map<string, ReadonlyMap<string, Readonly<Record<string, string>>>>();
+  readonly #withoutForms = new Set<string>();
   #writes: Promise<void> = Promise.resolve();
 
   constructor(options: ProductionAppConnectionsOptions) {
@@ -261,6 +295,7 @@ export class ProductionAppConnections {
       return {
         name: definition.name,
         title: definition.title,
+        ...(definition.titles === undefined ? {} : { titles: definition.titles }),
         status: record?.status ?? "disconnected",
         account: null,
         connectedAt: record?.connectedAt ?? null,
@@ -286,6 +321,10 @@ export class ProductionAppConnections {
     const allowed = this.#options.serverUrlAllowed ?? isAllowedAppServerUrl;
     if (input.serverUrl.length > SERVER_URL_MAXIMUM || !allowed(url))
       return { outcome: "invalid_address" };
+    const ready = this.#options.definitions.find(
+      ({ clientId, serverUrl }) => clientId === undefined && serverUrl === url.href,
+    );
+    if (ready) return this.#addReady(ready, input.clientId, input.clientSecret);
     const probe = await this.#probe(url);
     if (probe.kind === "unreachable") return { outcome: "unreachable" };
     const { scope, store, now } = this.#options;
@@ -301,6 +340,16 @@ export class ProductionAppConnections {
     if (probe.kind === "open") await this.#saveGrant(name, {}, "connect");
     const listed = (await this.list()).find((entry) => entry.name === name);
     return listed ? { outcome: "added", connection: listed } : { outcome: "unreachable" };
+  }
+
+  async #addReady(
+    { name }: AppConnectionDefinition,
+    clientId: string | undefined,
+    secret: string | undefined,
+  ): Promise<DeviceConnectionAddOutcome> {
+    if (clientId !== undefined) await this.#saveClient(name, typedClient(clientId, secret));
+    const connection = (await this.list()).find((entry) => entry.name === name);
+    return connection ? { outcome: "added", connection } : { outcome: "unreachable" };
   }
 
   async remove(name: string): Promise<boolean | undefined> {
@@ -332,6 +381,8 @@ export class ProductionAppConnections {
       state,
       pending,
       redirect: (url) => {
+        for (const [key, value] of Object.entries(definition.signIn?.parameters ?? {}))
+          url.searchParams.set(key, value);
         authorizationUrl = url;
       },
     });
@@ -339,12 +390,22 @@ export class ProductionAppConnections {
     try {
       result = await auth(provider, {
         serverUrl: definition.serverUrl,
+        ...(definition.signIn === undefined ? {} : { scope: definition.signIn.scope }),
         ...(this.#options.fetch === undefined ? {} : { fetchFn: this.#options.fetch }),
       });
     } catch (error) {
       this.#states.delete(state);
       if (isRegistrationUnavailable(error))
-        return { kind: "client_required", redirectUri: this.callbackUrl };
+        return {
+          kind: "client_required",
+          redirectUri: this.callbackUrl,
+          ...(resolved.added || definition.clientId !== undefined
+            ? {}
+            : {
+                serverUrl: definition.serverUrl,
+                setupUrl: definition.signIn?.clientSetupUrl ?? null,
+              }),
+        };
       return undefined;
     }
     if (result !== "REDIRECT" || authorizationUrl === undefined) {
@@ -439,6 +500,64 @@ export class ProductionAppConnections {
     return refs.length > 0;
   }
 
+  async revokeAll(): Promise<readonly string[]> {
+    const { scope, store, seal } = this.#options;
+    const unreachable: string[] = [];
+    for (const record of await store.list(scope)) {
+      const resolved = await this.#resolve(record.name);
+      const text = await seal.open({ ...scope, ref: record.tokensRef });
+      if (resolved && text !== undefined) {
+        const client = await this.#client(resolved.definition);
+        if (!(await this.#revokeGrant(JSON.parse(text) as SavedGrant, client.information))) {
+          unreachable.push(record.name);
+          continue;
+        }
+      }
+      await this.disconnect(record.name);
+    }
+    return unreachable;
+  }
+
+  async #revokeGrant(
+    grant: SavedGrant,
+    client: StoredOAuthClientInformation | undefined,
+  ): Promise<boolean> {
+    const metadata: RevocationMetadata | undefined = grant.discovery?.authorizationServerMetadata;
+    const endpoint = metadata?.revocation_endpoint;
+    if (!metadata || !endpoint) return true;
+    const methods = metadata.revocation_endpoint_auth_methods_supported ??
+      metadata.token_endpoint_auth_methods_supported ?? ["client_secret_basic"];
+    const secret = client?.client_secret;
+    const basic = secret !== undefined && methods.includes("client_secret_basic");
+    const send = this.#options.fetch ?? fetch;
+    for (const kind of ["refresh_token", "access_token"] as const) {
+      const token = grant.tokens?.[kind];
+      if (token === undefined) continue;
+      const response = await send(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          ...(basic
+            ? {
+                authorization: `Basic ${Buffer.from(
+                  `${encodeURIComponent(client?.client_id ?? "")}:${encodeURIComponent(secret)}`,
+                ).toString("base64")}`,
+              }
+            : {}),
+        },
+        body: new URLSearchParams({
+          token,
+          token_type_hint: kind,
+          ...(client && !basic ? { client_id: client.client_id } : {}),
+          ...(secret !== undefined && !basic ? { client_secret: secret } : {}),
+        }).toString(),
+        signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+      }).catch(() => undefined);
+      if (!response || response.status >= 500 || response.status === 429) return false;
+    }
+    return true;
+  }
+
   async open(name: string): Promise<Client | undefined> {
     const resolved = await this.#resolve(name);
     if (!resolved) return undefined;
@@ -459,14 +578,31 @@ export class ProductionAppConnections {
         await store.mark({ ...scope, name, status: "needs_reconnect", now: this.#options.now() });
       },
     });
-    const client = new Client({ name: CLIENT_NAME, version: "1.0.0" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(definition.serverUrl), {
-        authProvider: provider,
-        ...(this.#options.fetch === undefined ? {} : { fetch: this.#options.fetch }),
-      }),
-    );
-    return client;
+    const connected = async (client: Client) => {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(definition.serverUrl), {
+          authProvider: provider,
+          ...(this.#options.fetch === undefined ? {} : { fetch: this.#options.fetch }),
+        }),
+      );
+      return client;
+    };
+    if (!this.#withoutForms.has(definition.serverUrl)) {
+      const client = await connected(
+        new Client(
+          { name: CLIENT_NAME, version: "1.0.0" },
+          {
+            capabilities: { elicitation: { form: {} } },
+            versionNegotiation: { mode: "auto" },
+            inputRequired: { autoFulfill: false },
+          },
+        ),
+      );
+      if (client.getProtocolEra() === "modern") return client;
+      this.#withoutForms.add(definition.serverUrl);
+      await client.close();
+    }
+    return connected(new Client({ name: CLIENT_NAME, version: "1.0.0" }));
   }
 
   async #readProfile(name: string) {
@@ -527,11 +663,29 @@ export class ProductionAppConnections {
     name: string,
     tool: string,
     input: Readonly<Record<string, unknown>>,
-  ): Promise<AppToolResult | undefined> {
+    confirmed?: AppConfirmation,
+  ): Promise<AppToolResult | AppToolConfirmation | undefined> {
     const client = await this.open(name);
     if (!client) return undefined;
     try {
-      const result = await client.callTool({ name: tool, arguments: { ...input } });
+      const params = { name: tool, arguments: { ...input } };
+      const options = { allowInputRequired: true };
+      let result = await client.callTool(params, options);
+      if (isInputRequiredResult(result)) {
+        const asked = appConfirmationRequest(result);
+        if (!asked) throw new AppConfirmationUnsupportedError();
+        const { message, question, allowed } = asked;
+        if (!confirmed || !sameConfirmation(confirmed, asked))
+          return { confirmation: { message, question } };
+        const { requestState } = result;
+        const answered = {
+          ...params,
+          inputResponses: allowed,
+          ...(requestState === undefined ? {} : { requestState }),
+        };
+        result = await client.callTool(answered, options);
+        if (isInputRequiredResult(result)) throw new AppConfirmationUnsupportedError();
+      }
       return {
         content: Array.isArray(result.content) ? result.content : [],
         isError: result.isError === true,

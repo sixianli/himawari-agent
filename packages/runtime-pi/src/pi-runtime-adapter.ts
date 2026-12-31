@@ -58,6 +58,7 @@ import type {
   OwnerTimeZoneReader,
   PayloadRef,
   RunEndingReviewPort,
+  RunInCallPort,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
   RuntimeCancelReason,
@@ -80,11 +81,13 @@ import type {
   SaidWords,
 } from "@himawari-agent/application/runtime-port";
 import {
+  CALL_HUNG_UP,
   closestThinkingLevel,
+  END_CALL_TOOL_NAME,
   failureCause,
   isModelVisible,
   isOwnerTellCall,
-  isReplySkipCall,
+  isQuietEndingCall,
   joinedWords,
   localizeUtcInstants,
   ModelEgressRefusedError,
@@ -92,11 +95,13 @@ import {
   NOTHING_SAID,
   OWNER_TELL_TOOL_NAME,
   ownerLocalTimestamp,
+  PASSED_OVER,
   REPLY_SKIP_TOOL_NAME,
   RESULTS_NOT_TOLD,
   RunAccount,
   saidInMessage,
   splitSoul,
+  stepsWithoutResult,
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
@@ -118,6 +123,9 @@ import {
   CHAT_TURN_MATERIAL_RULES,
   CHAT_TURN_TIME,
   CHAT_TURN_TIME_ZONE_UNKNOWN,
+  END_CALL,
+  END_CALL_DONE,
+  END_CALL_NOT_IN_CALL,
   OWNER_TELL,
   OWNER_TELL_DONE,
   OWNER_TELL_QUIET_RUN,
@@ -126,6 +134,7 @@ import {
   REPLY_SKIP_DONE,
   REPLY_SKIP_OWNER_WAITS,
   renderPrompt,
+  STEP_GOES_ON_ASIDE,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
   TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION,
@@ -145,6 +154,13 @@ import {
   TOOL_TALK_ONLY_RUN,
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
+import { answeredWithin } from "./answered-within.js";
+import {
+  type AheadOutcome,
+  AskedAhead,
+  type RoundRequest,
+  type SentenceAhead,
+} from "./ask-ahead.js";
 import {
   CACHE_KEEPALIVE_REQUEST_VERSION,
   type CacheKeepaliveRequest,
@@ -161,6 +177,7 @@ import {
   sameCacheKeepaliveModel,
 } from "./cache-keepalive.js";
 import { type CacheFieldObservation, observeCacheFields } from "./cache-usage-observation.js";
+import { callRulesToAttach, noteSaidInCall, saidInCall, withCallRules } from "./call-rules.js";
 import {
   aheadCompactionTokens,
   approximateTokens,
@@ -179,6 +196,7 @@ import {
   lineFailureOf,
   lineFailureWords,
   resentOnceWhenCut,
+  STAYED_SILENT,
   STREAM_FAILED,
   STREAM_WITHOUT_ENDING,
 } from "./dropped-model-line.js";
@@ -187,7 +205,7 @@ import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { heldUntil } from "./held-answer.js";
 import { lastSummaryId } from "./history-kept-since.js";
-import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
+import { planIdleCompaction, requestAfterCompaction, sentMessages } from "./idle-compaction.js";
 import {
   callWrittenInThoughtNote,
   type InterruptedDraft,
@@ -239,7 +257,13 @@ import {
 } from "./runtime-environment-block.js";
 import { skillChangesToAttach } from "./skill-changes.js";
 import { soulToAttach } from "./soul-changes.js";
-import { THINKING_LIMITS, type ThinkingLimits, ThinkingPace } from "./thinking-pace.js";
+import {
+  CALL_LIMITS,
+  type CallLimits,
+  THINKING_LIMITS,
+  type ThinkingLimits,
+  ThinkingPace,
+} from "./thinking-pace.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -274,6 +298,7 @@ import {
   speakFirstReminder,
 } from "./turn-material.js";
 import { textSummary, turnStartSummaryContext } from "./turn-start-compaction.js";
+import { UsualFirstReaction } from "./usual-first-reaction.js";
 import { webHistoryOf } from "./web-history.js";
 
 function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
@@ -293,6 +318,19 @@ function toolBatchRef(
 }
 
 type RuntimeTurnId = Extract<RuntimeEvent, { readonly type: "runtime.turn_completed" }>["turnId"];
+interface ReadyRound {
+  readonly threadId: string;
+  readonly request: RuntimeRequest;
+  readonly modelRef: string;
+  readonly projection: RuntimeProjection;
+  readonly systemPrompt: string;
+  readonly tools: Context["tools"];
+  readonly options: SimpleStreamOptions | undefined;
+  readonly messages: readonly unknown[];
+  readonly resultCapTokens: number;
+  readonly redactionRuleset: number | undefined;
+}
+
 interface KeptRequest {
   readonly binding: PiModelBinding;
   readonly context: Context;
@@ -351,6 +389,7 @@ export interface PiModelBinding {
     readonly pricing: ModelInvocationPricing;
     readonly estimatedCostMicros: number;
   };
+  readonly answersAs?: string;
   readonly pricingOfAnswer?: (answeredBy: string) => ModelInvocationPricing | null;
   readonly resolveSecret?: () => Promise<string>;
 }
@@ -404,7 +443,7 @@ function writesWords(
     ["text_start", "text_delta", "text_end"].includes(event.type) ||
     (["toolcall_start", "toolcall_delta", "toolcall_end"].includes(event.type) &&
       (isOwnerTellCall(content[event.contentIndex ?? -1]) ||
-        isReplySkipCall(content[event.contentIndex ?? -1])))
+        isQuietEndingCall(content[event.contentIndex ?? -1])))
   );
 }
 
@@ -419,6 +458,22 @@ export interface AnswersInTime {
   readonly onOtherRouteAsked?: (request: RuntimeRequest, modelRef: string) => void;
   readonly onThinkingStopped?: (request: RuntimeRequest) => void;
   readonly limits?: ThinkingLimits;
+  readonly inCalls?: {
+    readonly firstRoute: (modelRef: string) => string | undefined;
+    readonly onAskedAgain?: (request: RuntimeRequest, modelRef: string) => void;
+    readonly limits?: CallLimits;
+  };
+}
+
+export interface AsksAhead {
+  readonly admission: (
+    asked: Pick<RuntimeRequest, "ownerId" | "agentId" | "runId" | "threadId">,
+  ) => {
+    readonly executionLease: RuntimeRequest["executionLease"];
+    readonly admission: ModelInvocationAdmissionResolver;
+  };
+  readonly madeWay?: (request: RuntimeRequest) => Promise<boolean>;
+  readonly onSettled?: (runId: string, outcome: AheadOutcome) => void;
 }
 
 export interface PiAgentRuntimeAdapterDependencies {
@@ -470,6 +525,8 @@ export interface PiAgentRuntimeAdapterDependencies {
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
+  readonly calls?: RunInCallPort;
+  readonly asksAhead?: AsksAhead;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
   readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onModelStreamResent?: (
@@ -771,6 +828,7 @@ const POLICY_BLOCKED_TEXT: Readonly<Record<string, string>> = {
   GOVERNED_HANDLE_INVALID: TOOL_POLICY_BLOCKED_HANDLE.text,
   OWNER_TELL_QUIET_RUN: OWNER_TELL_QUIET_RUN.text,
   REPLY_SKIP_OWNER_WAITS: REPLY_SKIP_OWNER_WAITS.text,
+  END_CALL_NOT_IN_CALL: END_CALL_NOT_IN_CALL.text,
   TALK_ONLY_RUN: TOOL_TALK_ONLY_RUN.text,
 };
 
@@ -779,6 +837,12 @@ function policyBlockedText(reasonCode: string): string {
     ? (POLICY_BLOCKED_TEXT[reasonCode] as string)
     : TOOL_POLICY_BLOCKED_OTHER.text;
 }
+
+const SAID_OR_QUIET_DONE = {
+  "owner-tell": OWNER_TELL_DONE.text,
+  "reply-skip": REPLY_SKIP_DONE.text,
+  "end-call": END_CALL_DONE.text,
+} as const;
 
 const ROUND_MESSAGE_TYPE = "himawari.round.finished";
 const REPLIES_AFTER_TOOLS_REFUSED = 3;
@@ -840,17 +904,29 @@ function callsTool(message: AssistantMessage): boolean {
   return message.content.some((part) => part.type === "toolCall");
 }
 
-function onlySkipsReply(message: AssistantMessage): boolean {
+function onlyEndsQuietly(message: AssistantMessage): boolean {
   return (
     callsTool(message) &&
-    message.content.every((part) => part.type !== "toolCall" || isReplySkipCall(part))
+    message.content.every((part) => part.type !== "toolCall" || isQuietEndingCall(part))
   );
 }
 
 type EndedByTool =
   | { readonly how: "closed"; readonly words: string }
   | { readonly how: "answered" }
-  | { readonly how: "skipped" };
+  | { readonly how: "skipped" }
+  | { readonly how: "hung_up" };
+
+type QuietEnding = Extract<EndedByTool, { readonly how: "skipped" | "hung_up" }>;
+
+function endsQuietly(ending: EndedByTool | undefined): ending is QuietEnding {
+  return ending?.how === "skipped" || ending?.how === "hung_up";
+}
+
+function quietAnswer(how: QuietEnding["how"], worked: boolean): string {
+  if (how === "hung_up") return CALL_HUNG_UP;
+  return worked ? NOTHING_SAID : PASSED_OVER;
+}
 
 function beforeLastGoOn(messages: AgentSession["messages"]): AgentSession["messages"] {
   const note = messages.findLastIndex(
@@ -1274,10 +1350,13 @@ function turnPrompt(
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
   });
+  const { content: words, from } = projection.prompt;
+  const history = projection.nativeHistory?.messages ?? [];
   const reminder =
-    projection.prompt.from !== "outside" && systemPrompt.includes(CHAT_SPEAK_BEFORE_TOOLS)
-      ? speakFirstReminder(projection.nativeHistory?.messages ?? [])
+    from !== "outside" && systemPrompt.includes(CHAT_SPEAK_BEFORE_TOOLS) && !saidInCall(words)
+      ? speakFirstReminder(history)
       : undefined;
+  const callRules = from === "outside" ? undefined : callRulesToAttach(words, history);
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
@@ -1291,13 +1370,10 @@ function turnPrompt(
     ...(reminder === undefined ? [] : [reminder]),
     "</himawari-context>",
     "",
-    ...(projection.prompt.from === "outside"
-      ? [
-          "<outside-events>",
-          localizeUtcInstants(projection.prompt.content, timeZone),
-          "</outside-events>",
-        ]
-      : ["<owner-message>", projection.prompt.content, "</owner-message>"]),
+    ...(callRules === undefined ? [] : [callRules, ""]),
+    ...(from === "outside"
+      ? ["<outside-events>", localizeUtcInstants(words, timeZone), "</outside-events>"]
+      : ["<owner-message>", words, "</owner-message>"]),
   ].join("\n");
 }
 
@@ -1339,6 +1415,8 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
     messages: rest.filter((message) => message.role !== "system"),
   };
 }
+
+const THINKING_IN_CALL = "low";
 
 const NOTHING_USED: AssistantMessage["usage"] = {
   input: 0,
@@ -1401,6 +1479,16 @@ function prehydrateSession(
       nativeHistoryMessages(projection.nativeHistory.messages),
     ))
       sessionManager.appendMessage(message);
+    if (projection.stepsGoOnAside)
+      for (const { id, name, askedAt } of stepsWithoutResult(projection.nativeHistory.messages))
+        sessionManager.appendMessage({
+          role: "toolResult",
+          toolCallId: id,
+          toolName: name,
+          content: [{ type: "text", text: STEP_GOES_ON_ASIDE.text }],
+          isError: false,
+          timestamp: askedAt,
+        });
   }
   if (projection.interruptedRunId)
     sessionManager.appendCustomMessageEntry("himawari.turn_aborted", CHAT_TURN_ABORTED.text, false);
@@ -1580,6 +1668,10 @@ async function fallbackAtStart(
   return { modelRef: fallbackRef, refused };
 }
 
+type AskedAnswer = NonNullable<
+  Awaited<ReturnType<AskedAhead<PiModelBinding, ModelResponse>["take"]>>
+>;
+
 interface AnsweringRoute {
   readonly isOther: boolean;
   readonly left: AbortController;
@@ -1606,6 +1698,16 @@ function fittedStreamOptions(
     else fitted.reasoning = level as NonNullable<SimpleStreamOptions["reasoning"]>;
   }
   return fitted;
+}
+
+function withThinkingInCall(
+  model: Model<Api>,
+  options: SimpleStreamOptions | undefined,
+): SimpleStreamOptions | undefined {
+  const level = options?.reasoning ?? "off";
+  return levelHeldByRequestHead(model, level) === level
+    ? options
+    : fittedStreamOptions(model, { ...options, reasoning: THINKING_IN_CALL });
 }
 
 function withLeastThinking(
@@ -2141,9 +2243,134 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   >();
 
   readonly #keptRetention = new Map<string, number>();
+  readonly #threadsAtWork = new Map<string, number>();
+  readonly #askedAhead: AskedAhead<PiModelBinding, ModelResponse>;
+  readonly #usualFirstReaction = new UsualFirstReaction();
+  #ready: ReadyRound | undefined;
 
   constructor(dependencies: PiAgentRuntimeAdapterDependencies) {
     this.#dependencies = dependencies;
+    this.#askedAhead = new AskedAhead({
+      now: () => performance.now(),
+      settled: (runId, outcome) => dependencies.asksAhead?.onSettled?.(runId, outcome),
+    });
+  }
+
+  askAhead(sentence: SentenceAhead): { readonly after: readonly unknown[] } | undefined {
+    this.#askedAhead.drop();
+    const ready = this.#ready;
+    if (
+      !this.#dependencies.asksAhead ||
+      ready?.threadId !== sentence.threadId ||
+      this.#threadsAtWork.has(sentence.threadId)
+    )
+      return undefined;
+    this.#askedAhead.begin(sentence.runId, (signal) =>
+      this.#askBeforeTheRun(ready, sentence, signal),
+    );
+    return { after: ready.messages };
+  }
+
+  dropAhead(): void {
+    this.#askedAhead.drop();
+  }
+
+  async #askBeforeTheRun(ready: ReadyRound, sentence: SentenceAhead, signal: AbortSignal) {
+    const { asksAhead, answersInTime, modelFallback, models } = this.#dependencies;
+    if (!asksAhead) return undefined;
+    const fastRef = answersInTime?.inCalls?.firstRoute(ready.modelRef);
+    const [chosen, target] = await Promise.all([
+      models.resolve(ready.modelRef),
+      models.resolve(fastRef ?? ready.modelRef),
+    ]);
+    if ((await modelFallback?.unavailable(target.descriptor?.ref ?? ready.modelRef)) !== undefined)
+      return undefined;
+    const saved = nativeHistoryMessages(ready.messages);
+    const { images: _images, ...prompt } = ready.projection.prompt;
+    const { nativeHistory } = ready.projection;
+    const turn = turnPrompt(
+      {
+        ...ready.projection,
+        nativeHistory: { ...nativeHistory, messages: ready.messages } as NonNullable<
+          RuntimeProjection["nativeHistory"]
+        >,
+        prompt: {
+          ...prompt,
+          id: sentence.messageId,
+          content: sentence.words,
+          occurredAt: sentence.occurredAt,
+        },
+      },
+      this.#dependencies.timeZone,
+      ready.systemPrompt,
+    );
+    const request: RoundRequest = {
+      modelRef: ready.modelRef,
+      context: {
+        systemPrompt: ready.systemPrompt,
+        ...(ready.tools ? { tools: ready.tools } : {}),
+        messages: [
+          ...sentMessages(saved, ready.resultCapTokens),
+          {
+            role: "user",
+            content: [{ type: "text", text: turn }],
+            timestamp: Date.parse(sentence.occurredAt),
+          },
+        ],
+      },
+      options: withThinkingInCall(chosen.model, ready.options),
+      redactionRuleset: ready.redactionRuleset,
+    };
+    const runId = sentence.runId as RuntimeRequest["runId"];
+    const { ownerId, agentId, threadId } = ready.request;
+    const { executionLease, admission } = asksAhead.admission({
+      ownerId,
+      agentId,
+      runId,
+      threadId,
+    });
+    const asked: RuntimeRequest = {
+      ...ready.request,
+      runId,
+      executionLease,
+      dataClassification: this.#visibleOf(ready.request),
+    };
+    let response: ModelResponse | undefined;
+    const stream = await admitPiStream(
+      asked,
+      target,
+      admission,
+      target.model,
+      request.context,
+      { ...fittedStreamOptions(target.model, request.options), signal },
+      1,
+      this.#toolChangeSupport.forward(forwardThrough(target)),
+      () => "asked-ahead:1",
+      this.#dependencies.egress,
+      this.#dependencies.onModelAdmissionFailed,
+      this.#dependencies.usage,
+      ready.redactionRuleset,
+      "chat",
+      (answered, heard) => {
+        response = heard;
+        this.#dependencies.onModelResponse?.(answered, heard);
+      },
+      () => signal.aborted,
+      "settle_estimate",
+      () => undefined,
+    );
+    return { request, target, stream, response: () => response };
+  }
+
+  #threadAtWork(threadId: RuntimeRequest["threadId"]): () => void {
+    if (threadId === null) return () => undefined;
+    const working = this.#threadsAtWork;
+    working.set(threadId, (working.get(threadId) ?? 0) + 1);
+    return () => {
+      const left = (working.get(threadId) ?? 1) - 1;
+      if (left > 0) working.set(threadId, left);
+      else working.delete(threadId);
+    };
   }
 
   #keptSnapshot(
@@ -2304,6 +2531,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const outcome = summaryReply(reply);
     if ("failure" in outcome)
       return { outcome: "failed", reason: loggableModelFailure(outcome.failure) };
+    if (this.#ready?.threadId === input.threadId) this.#ready = undefined;
     return compacted(outcome.summary, reply.usage);
   }
 
@@ -2335,6 +2563,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
 
   async *run(request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
     const turnEnded = this.#dependencies.cacheKeepalive?.turnStarted(request);
+    const threadLeft = this.#threadAtWork(request.threadId);
     const queue = new RuntimeEventQueue();
     this.#rounds.set(request.runId, { activeAt: performance.now(), repliesAfterRefusal: 0 });
     const producer = this.produce(request, (event) => queue.push(event)).finally(() =>
@@ -2354,6 +2583,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#cancelledRuns.delete(request.runId);
       this.#runsCancelledForGood.delete(request.runId);
       this.#rounds.delete(request.runId);
+      if (this.#askedAhead.has(request.runId)) this.#askedAhead.drop();
+      threadLeft();
       turnEnded?.();
     }
   }
@@ -2441,6 +2672,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     deliver: (event: RuntimeEvent) => Promise<void>,
   ): Promise<void> {
     let streamOrdinal = request.modelCallsBefore ?? 0;
+    const readyBefore = this.#ready?.threadId === request.threadId ? this.#ready : undefined;
+    if (readyBefore) this.#ready = undefined;
     const emit = (event: RuntimeEvent): Promise<void> =>
       deliver(
         event.type === "runtime.failed" && streamOrdinal > 0
@@ -2524,7 +2757,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const [{ binding, authorized, authorizedDefinitions, residentNames }, resolved, resources] =
         await Promise.all([
           offering,
-          this.#dependencies.projection.resolveProjection(request),
+          this.#dependencies.projection.resolveProjection(
+            this.#askedAhead.has(request.runId) ? { ...request, askedAhead: true } : request,
+          ),
           this.#dependencies.resources?.resolveAuthorized(request.runId) ??
             Promise.resolve(EMPTY_RESOURCES),
         ]);
@@ -2772,7 +3007,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             tools: descriptors.map(({ name }) => name),
             stepsAtNote,
             unshownReply: unshown ? saidInMessage(unshown.content) : null,
-            ...(endedByTool?.how === "skipped" ? { skipped: true as const } : {}),
+            ...(endsQuietly(endedByTool) ? { skipped: true as const } : {}),
           }),
         );
         if (!stillWorking()) return undefined;
@@ -3166,6 +3401,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       let restored: ReturnType<typeof restorePiToolBatch> | undefined;
       if (!getSupportedThinkingLevels(binding.model).includes(request.thinkingLevel ?? "off"))
         throw new Error("PI_THINKING_LEVEL_UNSUPPORTED");
+      let spokenInCall =
+        projection.prompt.from !== "outside" && saidInCall(projection.prompt.content);
       const toolCheckpoints = new Map<string, string>();
       let undelivered: readonly SteeredMessage[] = [];
       let steeredCount = 0;
@@ -3187,9 +3424,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         if (heardNotes.has(key)) return true;
         if (!(session.isStreaming || session.agent.state.isStreaming) || suspended) return false;
         heardNotes.add(key);
-        undelivered = [...undelivered, message];
+        const told = withCallRules(message, [
+          ...session.messages,
+          ...undelivered.map((waiting) => ({ ...waiting, role: "custom" })),
+        ]);
+        spokenInCall ||= noteSaidInCall(message);
+        undelivered = [...undelivered, told];
         steeredCount += 1;
-        steerIntoRound(session, message);
+        steerIntoRound(session, told);
         return true;
       };
       const saveToolCheckpoint = async (invocation: RuntimeToolInvocation) => {
@@ -3259,6 +3501,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             readonly messageCount: number;
           }
         | undefined;
+      let openingOptions: SimpleStreamOptions | undefined;
       let answerInHand: AnswerInHand | null = null;
       const cutIn = (note: RuntimeSteerNote): boolean => {
         const active = this.#activeSessions.get(request.runId);
@@ -3270,6 +3513,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         cut?.letGo();
         return told;
       };
+      if (spokenInCall && request.modelCallsBefore !== undefined)
+        this.#dependencies.calls?.tryingAgain(request.runId);
       let answerNow = false;
       let askedWithoutThinking = false;
       let askedOtherRoute = false;
@@ -3278,7 +3523,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         answersInTime !== undefined && (await answersInTime.applies(request))
           ? answersInTime
           : undefined;
-      const limits = inTime?.limits ?? THINKING_LIMITS;
+      const callLimits = inTime?.inCalls?.limits ?? CALL_LIMITS;
+      const limits = spokenInCall ? callLimits : (inTime?.limits ?? THINKING_LIMITS);
       const goOnWithoutThinking = (note: (draft: InterruptedDraft) => SteeredMessage): boolean => {
         const active = this.#activeSessions.get(request.runId);
         if (!active || compacting || suspended || unknownTool) return false;
@@ -3355,6 +3601,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               keepWarm = this.#dependencies.cacheKeepalive !== undefined;
             }
           }
+          const inCall =
+            inHand !== null &&
+            spokenInCall &&
+            (await this.#dependencies.calls?.spokenInCall(request.runId)) === true;
+          if (inCall && !askedWithoutThinking) options = withThinkingInCall(model, options);
           await this.#historyWrites.get(request.runId);
           const replay = restored?.takeReplay();
           if (replay) {
@@ -3377,13 +3628,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             round.repliesAfterRefusal++ >= REPLIES_AFTER_TOOLS_REFUSED
           )
             return failedPiStream(model, "PI_TOOL_LOOP_DETECTED");
-          if (!summaryContext)
+          if (!summaryContext) {
+            openingOptions ??= options ?? {};
             lastRequest = {
               context,
               options,
               messageCount: this.#activeSessions.get(request.runId)?.messages?.length ?? 0,
             };
-          else
+          } else
             this.#dependencies.onCompactionSummaryRequest?.(request, {
               sharedHead: shared !== undefined,
             });
@@ -3404,7 +3656,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             resentOnceWhenCut(
               await send(...sent),
               (errorMessage) => cutMidway(errorMessage, sent[2]?.signal),
-              () => send(...sent),
+              () => send(sent[0], sent[1], sent[2], sent[3], sent[4]),
             );
           const shownToPi = (stream: AssistantMessageEventStream) =>
             inHand
@@ -3425,38 +3677,51 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             targetOptions: SimpleStreamOptions | undefined,
             targetForward: PiStreamFunction,
             route?: AnsweringRoute,
+            already?: AskedAnswer,
           ) => {
             const sentAt = this.now();
             if (route) route.response = undefined;
             if (!route?.isOther) lastModelResponse = undefined;
             const told = summaryContext ? [] : toldNext;
-            const stream = await admitPiStream(
-              { ...request, dataClassification: this.#visibleOf(request) },
-              target,
-              this.#dependencies.admission,
-              targetModel,
-              context,
-              targetOptions,
-              ++streamOrdinal,
-              this.#toolChangeSupport.forward(targetForward),
-              this.#dependencies.logicalSlot,
-              this.#dependencies.egress,
-              this.#dependencies.onModelAdmissionFailed,
-              this.#dependencies.usage,
-              bundle?.redactionRuleset,
-              summaryContext ? "compaction" : "chat",
-              (answeredRequest, response) => {
-                if (route) route.response = response;
-                if (!route?.isOther) lastModelResponse = response;
-                this.#dependencies.onModelResponse?.(answeredRequest, response);
-              },
-              () =>
-                this.#runsCancelledForGood.has(request.runId) ||
-                inHand?.hungUp === true ||
-                route?.left.signal.aborted === true,
-              "settle_estimate",
-              toolLoadingOf,
-            );
+            const ordinal = ++streamOrdinal;
+            if (already) {
+              const heard = already.response();
+              if (route) route.response = heard;
+              if (!route?.isOther) lastModelResponse = heard;
+              if (targetOptions?.signal?.aborted) already.leave();
+              targetOptions?.signal?.addEventListener("abort", () => already.leave(), {
+                once: true,
+              });
+            }
+            const stream =
+              already?.stream ??
+              (await admitPiStream(
+                { ...request, dataClassification: this.#visibleOf(request) },
+                target,
+                this.#dependencies.admission,
+                targetModel,
+                context,
+                targetOptions,
+                ordinal,
+                this.#toolChangeSupport.forward(targetForward),
+                this.#dependencies.logicalSlot,
+                this.#dependencies.egress,
+                this.#dependencies.onModelAdmissionFailed,
+                this.#dependencies.usage,
+                bundle?.redactionRuleset,
+                summaryContext ? "compaction" : "chat",
+                (answeredRequest, response) => {
+                  if (route) route.response = response;
+                  if (!route?.isOther) lastModelResponse = response;
+                  this.#dependencies.onModelResponse?.(answeredRequest, response);
+                },
+                () =>
+                  this.#runsCancelledForGood.has(request.runId) ||
+                  inHand?.hungUp === true ||
+                  route?.left.signal.aborted === true,
+                "settle_estimate",
+                toolLoadingOf,
+              ));
             if (inHand && !inHand.hungUp) {
               if (!toldThePrompt) this.#dependencies.tools.wordsHeard?.(request.runId, [], sentAt);
               toldThePrompt = true;
@@ -3496,12 +3761,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               return undefined;
             return this.#dependencies.models.resolve(ref).catch(() => undefined);
           };
-          const other = inTime && inHand && !askedOtherRoute ? await otherBinding() : undefined;
+          const other =
+            inTime && inHand && !inCall && !askedOtherRoute ? await otherBinding() : undefined;
           const routeThrough = (
             target: PiModelBinding,
             targetOptions: SimpleStreamOptions | undefined,
             targetForward: PiStreamFunction,
             isOther: boolean,
+            already?: AskedAnswer,
           ): ModelRoute => {
             const route: AnsweringRoute = { isOther, left: new AbortController() };
             const { signal, onResponse } = targetOptions ?? {};
@@ -3519,6 +3786,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 },
                 targetForward,
                 route,
+                already,
               ),
               won: () => {
                 lastModelResponse = route.response;
@@ -3527,25 +3795,100 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               lost: () => route.left.abort(),
             };
           };
-          const first =
-            inTime && other
-              ? quickerRoute({
-                  first: routeThrough(binding, options, forward, false),
-                  other: () => {
-                    if (options?.signal?.aborted || askedOtherRoute) return undefined;
-                    askedOtherRoute = true;
-                    inTime.onOtherRouteAsked?.(request, other.descriptor?.ref ?? "");
-                    return routeThrough(
-                      other,
-                      fittedStreamOptions(other.model, options),
-                      forwardThrough(other),
-                      true,
-                    );
+          const askInCall = async (
+            already: AskedAnswer | undefined,
+          ): Promise<AssistantMessageEventStream> => {
+            const gaveUp = new AbortController();
+            const signal = options?.signal
+              ? AbortSignal.any([options.signal, gaveUp.signal])
+              : gaveUp.signal;
+            const fastRef =
+              binding.descriptor && inTime?.inCalls?.firstRoute(binding.descriptor.ref);
+            const target =
+              already?.target ??
+              (fastRef === undefined
+                ? binding
+                : await this.#dependencies.models.resolve(fastRef).catch(() => binding));
+            const isChosen = target.descriptor?.ref === binding.descriptor?.ref;
+            const through = (
+              asked: PiModelBinding,
+              isOther: boolean,
+              answered?: AskedAnswer,
+            ): ModelRoute =>
+              routeThrough(
+                asked,
+                { ...fittedStreamOptions(asked.model, options), signal },
+                asked === binding ? forward : forwardThrough(asked),
+                isOther,
+                answered,
+              );
+            const waited = already?.askedMsAgo ?? 0;
+            const askedAt = performance.now() - waited;
+            const askedRef = target.descriptor?.ref ?? "";
+            const askAgainAfterMs = this.#usualFirstReaction.askAgainAfterMs(askedRef, callLimits);
+            const first = through(target, false, already);
+            const silentFor = () => performance.now() - askedAt;
+            return answeredWithin({
+              stream: quickerRoute({
+                first: {
+                  ...first,
+                  reacted: () => this.#usualFirstReaction.heard(askedRef, silentFor()),
+                  lost: () => {
+                    if (silentFor() >= askAgainAfterMs)
+                      this.#usualFirstReaction.heard(askedRef, silentFor());
+                    first.lost();
                   },
-                  otherAfterMs: limits.otherRouteAfterMs,
-                  failed: () => piErrorEvent(model, "Model request failed"),
-                })
-              : await admit(binding, model, options, forward);
+                },
+                other: () => {
+                  if (signal.aborted) return undefined;
+                  const ref = binding.descriptor?.ref ?? "";
+                  if (isChosen) inTime?.inCalls?.onAskedAgain?.(request, ref);
+                  else inTime?.onOtherRouteAsked?.(request, ref);
+                  return through(binding, true);
+                },
+                otherAfterMs: Math.max(0, askAgainAfterMs - waited),
+                otherOnceFirstFails: true,
+                failed: () => piErrorEvent(model, "Model request failed"),
+              }),
+              withinMs: Math.max(0, callLimits.noAnswerAfterMs - waited),
+              leave: () => gaveUp.abort(),
+              failed: () => piErrorEvent(model, STAYED_SILENT),
+            });
+          };
+          const already =
+            inHand &&
+            (await this.#askedAhead.take(request.runId, {
+              modelRef: request.modelRef,
+              context,
+              options,
+              redactionRuleset: bundle?.redactionRuleset,
+            }));
+          const first = inCall
+            ? resentOnceWhenCut(
+                await askInCall(already ?? undefined),
+                (errorMessage) => cutMidway(errorMessage, options?.signal),
+                () => askInCall(undefined),
+              )
+            : already
+              ? await admit(binding, model, options, forward, undefined, already)
+              : inTime && other
+                ? quickerRoute({
+                    first: routeThrough(binding, options, forward, false),
+                    other: () => {
+                      if (options?.signal?.aborted || askedOtherRoute) return undefined;
+                      askedOtherRoute = true;
+                      inTime.onOtherRouteAsked?.(request, other.descriptor?.ref ?? "");
+                      return routeThrough(
+                        other,
+                        fittedStreamOptions(other.model, options),
+                        forwardThrough(other),
+                        true,
+                      );
+                    },
+                    otherAfterMs: limits.otherRouteAfterMs,
+                    failed: () => piErrorEvent(model, "Model request failed"),
+                  })
+                : await admit(binding, model, options, forward);
           if (fallback === undefined || startOn !== undefined) return shownToPi(first);
           const refusedOnce = (errorMessage: string | undefined) =>
             modelRefusalOf(errorMessage, lastModelResponse) !== null ||
@@ -3654,7 +3997,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             },
             close: (ending) => {
               endedByTool = ending;
-              if (ending.how !== "skipped") ownerAnswered = true;
+              if (!endsQuietly(ending)) ownerAnswered = true;
             },
             checkpoint: (invocation) =>
               this.#dependencies.continuations
@@ -3757,11 +4100,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           })
         : undefined;
 
+      let savedMessages: readonly unknown[] = [];
       const captureHistory = (
         messages: AgentSession["messages"],
       ): Promise<RuntimeHistoryReference | undefined> | undefined => {
         if (!this.#dependencies.projection.captureHistory) return undefined;
         const kept = structuredClone(persistedHistory(messages));
+        savedMessages = kept;
         const pending = (this.#historyWrites.get(request.runId) ?? Promise.resolve()).then(() =>
           this.#dependencies.projection.captureHistory?.({
             runId: request.runId,
@@ -3862,7 +4207,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           (event.type === "message_update" || event.type === "message_end") &&
           event.message.role === "assistant"
         ) {
-          if (callsTool(event.message) && !onlySkipsReply(event.message)) {
+          if (callsTool(event.message) && !onlyEndsQuietly(event.message)) {
             goingOn = undefined;
             show(event.message);
           } else if (event.type === "message_end") goingOn.unshownReply = event.message;
@@ -3883,6 +4228,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             timestamp: event.message.timestamp,
             text: saidInMessage(event.message.content),
           };
+        if (event.type === "message_end" && event.message.role === "assistant" && !unshown)
+          endedByTool = undefined;
         if (event.type === "message_end" && !suspended && !unshown) {
           shown.account.observe(event.message);
           opening.judge();
@@ -3930,7 +4277,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant" && !unshown) {
             finalAssistant = event.message;
-            endedByTool = undefined;
           }
           const mapped = await this.mapEvent(
             request,
@@ -4057,9 +4403,27 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         const text =
           endedByTool?.how === "closed"
             ? endedByTool.words
-            : endedByTool?.how === "skipped" && request.threadId !== null && !answered.trim()
-              ? NOTHING_SAID
+            : endsQuietly(endedByTool) && request.threadId !== null && !answered.trim()
+              ? quietAnswer(endedByTool.how, shown.account.steps.length > 0)
               : answered;
+        if (await this.#dependencies.asksAhead?.madeWay?.(request)) {
+          if (this.#ready?.threadId === request.threadId) this.#ready = undefined;
+        } else if (request.threadId !== null && inTime && startOn === undefined && !substitute)
+          this.#ready =
+            text === PASSED_OVER
+              ? readyBefore
+              : {
+                  threadId: request.threadId,
+                  request,
+                  modelRef: request.modelRef,
+                  projection,
+                  systemPrompt,
+                  tools: head.toolsAdded,
+                  options: openingOptions,
+                  messages: savedMessages,
+                  resultCapTokens,
+                  redactionRuleset: bundle?.redactionRuleset,
+                };
         if (!text.trim()) {
           emit(
             request.threadId !== null
@@ -4195,11 +4559,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           additionalProperties: false,
         } as unknown as ToolDefinition["parameters"],
       };
-    if (descriptor.definition === "reply-skip")
+    if (descriptor.definition === "reply-skip" || descriptor.definition === "end-call")
       return {
-        name: REPLY_SKIP_TOOL_NAME,
-        label: REPLY_SKIP_TOOL_NAME,
-        description: REPLY_SKIP.text,
+        name: descriptor.name,
+        label: descriptor.name,
+        description: descriptor.definition === "end-call" ? END_CALL.text : REPLY_SKIP.text,
         parameters: {
           type: "object",
           properties: {},
@@ -4298,7 +4662,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     for (const name of calledRecently) if (offered.has(name)) resident.add(name);
     if (definitions.some(({ name }) => name !== TOOL_SEARCH_TOOL_NAME && !resident.has(name)))
       resident.add(TOOL_SEARCH_TOOL_NAME);
-    for (const name of [OWNER_TELL_TOOL_NAME, REPLY_SKIP_TOOL_NAME])
+    for (const name of [OWNER_TELL_TOOL_NAME, REPLY_SKIP_TOOL_NAME, END_CALL_TOOL_NAME])
       if (offered.has(name)) resident.add(name);
     return resident;
   }
@@ -4447,17 +4811,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         };
       }
       if (descriptor.definition === "reply-skip") reconciliation.close({ how: "skipped" });
-      if (descriptor.definition === "owner-tell" || descriptor.definition === "reply-skip")
+      if (descriptor.definition === "end-call") {
+        reconciliation.close({ how: "hung_up" });
+        this.#dependencies.calls?.hangUp(request.runId);
+      }
+      if (
+        descriptor.definition === "owner-tell" ||
+        descriptor.definition === "reply-skip" ||
+        descriptor.definition === "end-call"
+      )
         return {
-          content: [
-            {
-              type: "text",
-              text:
-                descriptor.definition === "reply-skip"
-                  ? REPLY_SKIP_DONE.text
-                  : OWNER_TELL_DONE.text,
-            },
-          ],
+          content: [{ type: "text", text: SAID_OR_QUIET_DONE[descriptor.definition] }],
           details: {
             productOutcome: "succeeded",
             dispatchState: "accepted",
@@ -4467,7 +4831,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             externalActionId: null,
           },
           isError: false,
-          ...(descriptor.definition === "reply-skip" ? { terminate: true } : {}),
+          ...(descriptor.definition === "owner-tell" ? {} : { terminate: true }),
         };
       if (descriptor.definition === "tool-result-recall") {
         const recalled = recallToolResult(

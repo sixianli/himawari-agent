@@ -21,14 +21,16 @@ public enum ProjectsDemo {
     private static let key = ProjectCheckKey(checkId: "check-demo", number: 1)
     private static let missedKey = ProjectCheckKey(checkId: "check-demo", number: 3)
 
-    static func store() -> ProjectsStore {
+    public static let calmLine = "thread:demo-dark"
+
+    static func store(listsLed: Bool = false) -> ProjectsStore {
         let current = Lines()
         return ProjectsStore(
             projects: [
                 ProjectSummary(projectId: done, name: "家庭账本", state: .done, updatedAt: ago(1)),
                 ProjectSummary(projectId: working, name: "旅行地图", state: .working, updatedAt: ago(0.2)),
                 ProjectSummary(projectId: lacking, name: "照片整理工具", state: .unfinished, updatedAt: ago(26)),
-            ],
+            ] + (listsLed ? [ProjectSummary(projectId: led, name: "团队任务板", state: .asking, updatedAt: ago(0.1))] : []),
             pages: [done: donePage, lacking: lackingPage, working: workingPage, several: severalPage, led: ledPage, planning: planningPage],
             proofs: [
                 key: ProjectProof(
@@ -114,7 +116,7 @@ public enum ProjectsDemo {
         ProjectLineTalkPage(store: store(), project: ledPage, threadId: threadId, title: "", links: ProjectLinks(say: { _ in }, chat: chat, tell: { _, _ in }))
     }
 
-    static func planPage(_ projectId: String) -> some View {
+    public static func planPage(_ projectId: String) -> some View {
         ProjectPlanPage(store: store(), projectId: projectId, links: ProjectLinks(say: { _ in }, tell: { _, _ in }))
     }
 
@@ -125,6 +127,12 @@ public enum ProjectsDemo {
     static func changesPage() -> some View {
         ProjectChangesPage(store: store(), projectId: done, projectName: donePage.name, source: .version(2), links: ProjectLinks(say: { _ in }))
     }
+
+    #if os(macOS)
+    public static func reading() -> some View {
+        PaneStack(close: {}) { changesPage() }
+    }
+    #endif
 
     private static let lookedAt = Date(timeIntervalSince1970: 1_797_841_200)
     private static func ago(_ hours: Double) -> Date { Date(timeIntervalSinceNow: -hours * 3_600) }
@@ -241,7 +249,7 @@ public enum ProjectsDemo {
         requirements: [],
         lines: [
             ProjectLine(threadId: askingLine, title: "邀请同事", state: .asking, updatedAt: ago(0.1)),
-            ProjectLine(threadId: "thread:demo-dark", title: "拖动卡片", state: .working, updatedAt: ago(0.1)),
+            ProjectLine(threadId: calmLine, title: "拖动卡片", state: .working, updatedAt: ago(0.1)),
             ProjectLine(threadId: solvedLine, title: "导出表格", state: .merging, updatedAt: ago(0.1)),
             ProjectLine(threadId: nil, title: "手机上也好用", state: .waiting, after: "拖动卡片", updatedAt: ago(0.1)),
             ProjectLine(threadId: "thread:demo-category", title: "登录", state: .done, updatedAt: ago(0.4)),

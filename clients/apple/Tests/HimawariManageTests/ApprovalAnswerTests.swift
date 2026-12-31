@@ -4,7 +4,7 @@ import XCTest
 @testable import HimawariManage
 
 private final class ApprovalServer: HTTPExchange, @unchecked Sendable {
-    enum Answer { case recorded, changed, offline }
+    enum Answer { case recorded, changed, offline, refused(Int, String), faceTurnedDown }
 
     private let lock = NSLock()
     private var answer: Answer
@@ -48,6 +48,8 @@ private final class ApprovalServer: HTTPExchange, @unchecked Sendable {
             case .recorded: return reply(#"{"payload":{}}"#)
             case .changed: return HTTPExchangeResponse(status: 409, body: Data(#"{"error":{"code":"CONFLICT"}}"#.utf8))
             case .offline: throw URLError(.notConnectedToInternet)
+            case let .refused(status, code): return HTTPExchangeResponse(status: status, body: Data(#"{"error":{"code":"\#(code)"}}"#.utf8))
+            case .faceTurnedDown: throw NSError(domain: "com.apple.LocalAuthentication", code: -2)
             }
         }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -143,6 +145,24 @@ final class ApprovalAnswerTests: XCTestCase {
         XCTAssertNil(model.notices["apr_1"])
         XCTAssertEqual(model.pending, [])
         XCTAssertEqual(model.runsToShow, [])
+    }
+
+    func testAnAnswerThatGotThroughAndFailedNeverBlamesTheNetwork() async throws {
+        let cases: [(ApprovalServer.Answer, String)] = [
+            (.refused(403, "PORT_NOT_AUTHORITATIVE"), DeviceActionsText.refused),
+            (.refused(500, "INTERNAL"), DeviceActionsText.refused),
+            (.refused(403, "DEVICE_GATEWAY_CONFIRM_REQUIRED"), DeviceActionsText.needsFace),
+            (.refused(404, "PORT_NOT_FOUND"), DeviceActionsText.changed),
+            (.faceTurnedDown, DeviceActionsText.needsFace),
+        ]
+        for (answer, words) in cases {
+            let (model, approval) = try await loaded(ApprovalServer(answer))
+            let sent = await model.respond(approval, approved: true)
+            XCTAssertFalse(sent)
+            XCTAssertEqual(model.notices["apr_1"]?.text, words, "\(answer)")
+            XCTAssertNotEqual(words, DeviceActionsText.notSent)
+        }
+        XCTAssertEqual(DeviceActionsText.why(CocoaError(.coderInvalidValue)), DeviceActionsText.failed)
     }
 
     func testAnAnswerLetsGoOfTheButtonsBeforeTheListsAreReadAgain() async throws {

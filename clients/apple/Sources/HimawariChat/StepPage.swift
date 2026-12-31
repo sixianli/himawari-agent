@@ -48,6 +48,8 @@ struct StepPage: View {
         let search = PhotoSearchStep(step)
         GroupedPage(step.heading(result)) {
             if let search { PhotoSearchRows(search: search) }
+            if let files = FileSearchStep(step) { FileSearchRows(search: files, opened: files.opened(by: round)) }
+            if let messages = MessageSearchStep(step) { MessageSearchRows(search: messages) }
             if let result {
                 Section {
                     Text(result.result)
@@ -91,7 +93,7 @@ struct StepPage: View {
             }
             if StepRecordPage.hasContent(step) {
                 Section {
-                    NavigationLink {
+                    PageLink {
                         StepRecordPage(step: step)
                     } label: {
                         Text(L.text("tasks.step.record"))
@@ -151,28 +153,121 @@ private struct PhotoSearchRows: View {
             if !search.words.isEmpty { row("tasks.photos.words", list(search.words)) }
             if !search.scenes.isEmpty { row("tasks.photos.scenes", list(search.scenes)) }
             if let near = search.near { row("tasks.photos.near", near) }
-            if let taken { row("tasks.photos.taken", taken) }
+            if let taken = SearchFact.time(from: search.from, to: search.to) { row("tasks.photos.taken", taken) }
         }
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
+    private func row(_ label: String, _ value: String) -> some View { SearchFact(label: L.text(label), value: value) }
+
+    private func list(_ items: [String]) -> String { SearchFact.list(items) }
+}
+
+private struct FileSearchRows: View {
+    let search: FileSearchStep
+    let opened: Set<String>
+
+    var body: some View {
+        Section {
+            if !search.folders.isEmpty { SearchFact(label: L.text("tasks.photos.where"), value: SearchFact.list(search.folders)) }
+            if !search.words.isEmpty { SearchFact(label: L.text("tasks.files.words"), value: SearchFact.list(search.words)) }
+            if !search.types.isEmpty { SearchFact(label: L.text("tasks.files.types"), value: SearchFact.list(search.types)) }
+            if let changed = SearchFact.time(from: search.from, to: search.to) { SearchFact(label: L.text("tasks.files.changed"), value: changed) }
+        } footer: {
+            if search.files.isEmpty { Text(L.text("tasks.files.note")).foregroundStyle(Color.hmMuted) }
+        }
+        if !search.files.isEmpty {
+            Section {
+                ForEach(search.files) { file in
+                    LabeledContent {
+                        Text(L.text(opened.contains(file.id) ? "tasks.files.read" : "tasks.files.notOpened")).foregroundStyle(Color.hmMuted)
+                    } label: {
+                        Label {
+                            Text(file.name).foregroundStyle(Color.hmText)
+                        } icon: {
+                            RowIcon(FileType.icon(forName: file.name))
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tasks.files.found")
+                }
+            } header: {
+                Text(L.text("tasks.files.list")).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+}
+
+private struct MessageSearchRows: View {
+    let search: MessageSearchStep
+
+    var body: some View {
+        if hasFacts {
+            Section {
+                switch search.place {
+                case .mac:
+                    SearchFact(label: L.text("tasks.photos.where"), value: L.text("tasks.messages.mac"))
+                case let .recentOnly(days):
+                    SearchFact(label: L.text("tasks.messages.mac"), value: L.text("tasks.messages.macAway"))
+                    SearchFact(label: days.map { L.format("tasks.messages.recentDays", $0) } ?? L.text("tasks.messages.recent"), value: L.text(search.lines.isEmpty ? "tasks.messages.recentNone" : "tasks.messages.recentUsed"))
+                case .nowhere:
+                    EmptyView()
+                }
+                if !search.people.isEmpty { SearchFact(label: L.text("tasks.messages.people"), value: SearchFact.list(search.people)) }
+                if !search.words.isEmpty { SearchFact(label: L.text("tasks.messages.words"), value: SearchFact.list(search.words)) }
+                if let sent = SearchFact.time(from: search.from, to: search.to) { SearchFact(label: L.text("tasks.messages.sent"), value: sent) }
+            }
+        }
+        if !search.lines.isEmpty {
+            Section {
+                ForEach(search.lines.indices, id: \.self) { index in
+                    let line = search.lines[index]
+                    VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                        Text(line.text).hmType(DesignTokens.TypeScale.body).foregroundStyle(Color.hmText)
+                        Text(origin(of: line)).hmType(DesignTokens.TypeScale.secondary).foregroundStyle(Color.hmMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tasks.messages.line")
+                }
+            } header: {
+                Text(L.format("tasks.messages.list", search.lines.count)).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+
+    private var hasFacts: Bool {
+        search.place != .nowhere || !search.people.isEmpty || !search.words.isEmpty || SearchFact.time(from: search.from, to: search.to) != nil
+    }
+
+    private func origin(of line: MessageSearchStep.Line) -> String {
+        let sender = line.sender ?? L.text("tasks.messages.you")
+        let time = line.at?.formatted(date: .abbreviated, time: .shortened)
+        return [sender, line.group ?? "", time ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+private struct SearchFact: View {
+    let label: String
+    let value: String
+
+    var body: some View {
         LabeledContent {
             Text(value)
                 .foregroundStyle(Color.hmMuted)
                 .multilineTextAlignment(.trailing)
         } label: {
-            Text(L.text(label)).foregroundStyle(Color.hmText)
+            Text(label).foregroundStyle(Color.hmText)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func list(_ items: [String]) -> String {
+    static func list(_ items: [String]) -> String {
         items.joined(separator: L.text("tasks.photos.separator"))
     }
 
-    private var taken: String? {
+    static func time(from: Date?, to: Date?) -> String? {
         func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
-        return switch (search.from, search.to) {
+        return switch (from, to) {
         case let (from?, to?): from <= to ? (from ..< to).formatted(date: .abbreviated, time: .omitted) : nil
         case let (from?, nil): L.format("tasks.photos.since", day(from))
         case let (nil, to?): L.format("tasks.photos.before", day(to))
@@ -232,7 +327,11 @@ struct StepPicture: View {
     var drawn: Binding<Bool> = .constant(false)
     @State private var image: Image?
     @State private var failure: String?
+    #if os(macOS)
+    @State private var data = Data()
+    #else
     @State private var zoomed = false
+    #endif
 
     var body: some View {
         Group {
@@ -241,13 +340,18 @@ struct StepPicture: View {
                     framed(image)
                         .accessibilityHidden(true)
                 } else {
-                    Button { zoomed = true } label: { framed(image) }
+                    Button(action: enlarge) { framed(image) }
                         .buttonStyle(.pressable)
                         .accessibilityLabel(Text(L.text(name)))
                         .accessibilityIdentifier("tasks.step.picture")
                         #if os(iOS)
                         .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: title) }
                         #endif
+                    if let failure {
+                        Text(L.text(failure))
+                            .hmType(DesignTokens.TypeScale.secondary)
+                            .foregroundStyle(Color.hmDanger)
+                    }
                 }
             } else if let failure {
                 if !thumbnail {
@@ -265,6 +369,9 @@ struct StepPicture: View {
             guard image == nil else { return }
             switch await load(sequence) {
             case let .shown(data):
+                #if os(macOS)
+                self.data = data
+                #endif
                 if let decoded = Self.decode(data) { image = decoded; drawn.wrappedValue = true } else { failure = "tasks.step.pictureUnreadable" }
             case .gone:
                 failure = gone
@@ -272,6 +379,14 @@ struct StepPicture: View {
                 failure = "tasks.step.pictureUnreadable"
             }
         }
+    }
+
+    private func enlarge() {
+        #if os(macOS)
+        do { try MacFiles.open(data, named: title) } catch { failure = "tasks.step.pictureUnreadable" }
+        #else
+        zoomed = true
+        #endif
     }
 
     @ViewBuilder

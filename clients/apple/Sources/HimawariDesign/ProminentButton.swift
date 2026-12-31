@@ -25,6 +25,14 @@ private extension View {
         #endif
     }
 
+    func filled(_ fill: Color) -> some View {
+        #if os(macOS)
+        buttonStyle(.bordered)
+        #else
+        buttonStyle(.borderedProminent).tint(fill).labelColor(.hmText)
+        #endif
+    }
+
     func labelColor(_ enabled: Color) -> some View {
         modifier(ButtonLabelColor(enabled: enabled))
     }
@@ -39,9 +47,9 @@ public extension View {
         case .bordered:
             buttonStyle(.borderedProminent).tint(Color.hmText).labelOnTextFill()
         case .secondary:
-            buttonStyle(.borderedProminent).tint(Color.hmFill).labelColor(.hmText)
+            filled(.hmFill)
         case let .secondaryOn(fill):
-            buttonStyle(.borderedProminent).tint(fill).labelColor(.hmText)
+            filled(fill)
         }
     }
 }

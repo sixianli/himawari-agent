@@ -75,8 +75,13 @@ enum M {
     static func chatTextValue(_ choice: ChatFontChoice, step: Int) -> String {
         "\(chatFontName(choice)) · \(chatSizeName(step))"
     }
+    #if os(iOS)
     static var chatSizeCompared: String { text("比 iPhone 系统字号", ja: "iPhone のシステム文字サイズより", en: "Compared with iPhone text size") }
     static var chatSizeFooter: String { text("滑杆的填色从默认大小那一档起算。每换一档轻震一下，回到默认震得重一点。在 iPhone“设置 → 显示与亮度 → 文字大小”的基础上调，系统字号变了，聊天也跟着变。", ja: "塗りの起点がデフォルトの大きさです。1 段階ごとに軽く振動し、デフォルトに戻ると少し強く振動します。iPhone の「設定 → 画面表示と明るさ → テキストサイズ」を基準に調整するので、システムの文字サイズを変えるとチャットも変わります。", en: "The fill starts at the default size. Each step gives a light tap, and returning to the default gives a firmer one. It adjusts on top of iPhone Settings → Display & Brightness → Text Size, so the chat still follows the system size.") }
+    #else
+    static var chatSizeCompared: String { text("比默认字号", ja: "デフォルトの文字サイズより", en: "Compared with the default size") }
+    static var chatSizeFooter: String { text("在聊天窗口按 ⌘+ 放大，⌘− 缩小，⌘0 回到默认。", ja: "チャットのウインドウで ⌘+ で拡大、⌘− で縮小、⌘0 でデフォルトに戻ります。", en: "In the chat window, press ⌘+ to zoom in, ⌘− to zoom out and ⌘0 for the default size.") }
+    #endif
     static var chatPreviewZh: String { "明天下午 3 点左右开始下雨，傍晚 6 点前停。出门记得带伞。" }
     static var chatPreviewJa: String { "雨を避けるなら、14時半に出発すれば間に合います。" }
     static var chatPreviewEn: String { "Hi Ken, running about 10 minutes behind. See you soon!" }
@@ -93,11 +98,24 @@ enum M {
     }
     static var settingsTitle: String { text("设置", ja: "設定", en: "Settings") }
     static var safetyAndPrivacyTitle: String { text("安全和隐私", ja: "安全とプライバシー", en: "Safety and Privacy") }
-    static var allTasksTitle: String { text("全部任务", ja: "すべてのタスク", en: "All Tasks") }
-    static var allTimersTitle: String { text("全部定时提醒", ja: "すべてのリマインダー", en: "All Reminders") }
+    static var safetyTitle: String { text("安全", ja: "安全", en: "Safety") }
+    static var waitingForYou: String { text("等你点头", ja: "あなたの返事待ち", en: "Waiting for You") }
+    static var allAhead: String { text("全部", ja: "すべて", en: "All") }
+    static var nothingSoon: String { text("这两天没有", ja: "この 2 日はありません", en: "Nothing in the next two days") }
+    static var aheadEmpty: String { text("后面没有排着的事", ja: "この先の予定はありません", en: "Nothing Coming Up") }
+    static var doneToday: String { text("今天办完的", ja: "今日できたこと", en: "Done Today") }
+    static var canUndo: String { text("能撤回", ja: "取り消せます", en: "Can be undone") }
+    static func moreChanges(_ count: Int) -> String { text("还改了 \(count) 处", ja: "ほか \(count) 件の変更", en: "\(count) more changes") }
+    static var underWay: String { text("正在做", ja: "進行中", en: "In Progress") }
+    static var handledApprovals: String { text("你答复过的", ja: "返事したもの", en: "What You Answered") }
+    static var pastTitle: String { text("以前的", ja: "これまで", en: "Earlier") }
+    static var pastLink: String { text("以前办的", ja: "これまでにしたこと", en: "What Was Done Before") }
+    static var pastMatters: String { text("交代的事", ja: "頼んだこと", en: "What You Asked") }
+    static var pastChanges: String { text("改动", ja: "変更", en: "Changes") }
+    static var tasksUnread: String { text("有一部分没读出来", ja: "一部を読み込めませんでした", en: "Some of This Couldn't Be Read") }
     static var comingUp: String { text("接下来", ja: "このあと", en: "Coming Up") }
+    static var nothingNowDetail: String { text("说一声“明早 8 点提醒我…”，就会排在这里", ja: "「明日の朝 8 時に知らせて…」と言えば、ここに並びます", en: "Say “Remind me at 8 tomorrow…” and it will show up here") }
     static var nothingNow: String { text("现在没有事", ja: "いまは何もありません", en: "Nothing right now") }
-    static var doneActionsNote: String { text("改过、发过、删过什么，能撤的在这里撤", ja: "変更・送信・削除したこと。取り消せるものはここで", en: "What was changed, sent or deleted. Undo what can be undone here") }
     static var personalizationTitle: String { text("个性化", ja: "パーソナライズ", en: "Personalization") }
     static var voiceTitle: String { text("语音", ja: "音声", en: "Voice") }
     static var dataAndAppsTitle: String { text("数据和应用", ja: "データとアプリ", en: "Data and Apps") }
@@ -120,6 +138,31 @@ enum M {
     static var modelRow: String { text("模型", ja: "モデル", en: "Model") }
     static var onThisIPhone: String { text("这台 iPhone 上的", ja: "この iPhone", en: "On This iPhone") }
     static var accountsAndApps: String { text("账号和应用", ja: "アカウントとアプリ", en: "Accounts and Apps") }
+    static var phoneFilesTitle: String { text("文件", ja: "ファイル", en: "Files") }
+    static var phoneFilesSwitch: String { text("让 Himawari 找你的文件", ja: "Himawari にファイルを探させる", en: "Let Himawari Find Your Files") }
+    static var phoneFilesOff: String { text("关着时它看不到任何文件，手机里读过的字也不留。文件本身不动。", ja: "オフの間はどのファイルも見えず、読み取った文字も残しません。ファイルはそのままです。", en: "While this is off it can't see any file, and words already read on this iPhone are deleted. The files themselves are untouched.") }
+    static var phoneFolders: String { text("能找的文件夹", ja: "探せるフォルダ", en: "Folders It Can Look In") }
+    static var phoneFoldersNote: String { text("没列出来的，它看不到。", ja: "ここにないものは見えません。", en: "It can't see anything that isn't listed.") }
+    static var phoneFolderAdd: String { text("添加文件夹", ja: "フォルダを追加", en: "Add Folder") }
+    static var phoneFolderChangesNote: String { text("存新文件不问。改原来的会先留一份，能撤回。删文件每次都问。", ja: "新しいファイルの保存は確認しません。元のファイルを変えるときは控えを残し、元に戻せます。削除は毎回確認します。", en: "Saves new files without asking. Before changing a file it keeps a copy, so you can undo. Always asks before deleting.") }
+    static var phoneFolderDrop: String { text("不再让 Himawari 看", ja: "Himawari に見せるのをやめる", en: "Stop Letting Himawari See It") }
+    static var phoneFolderDropNote: String { text("文件本身不动。", ja: "ファイルはそのままです。", en: "The files themselves are untouched.") }
+    static func phoneFolderCount(_ count: Int) -> String { text("\(count) 个文件夹", ja: "フォルダ \(count) 件", en: count == 1 ? "1 folder" : "\(count) folders") }
+    static var phoneFilesValueOff: String { text("关着", ja: "オフ", en: "Off") }
+    @Sendable static func phoneFolderName(_ place: ChosenFolder.Place) -> String {
+        switch place {
+        case .wholeCloudDrive: text("iCloud 云盘", ja: "iCloud Drive", en: "iCloud Drive")
+        case .wholeDevice: text("我的 iPhone", ja: "この iPhone 内", en: "On My iPhone")
+        case let .named(name): name
+        }
+    }
+    static func phoneFolderProblem(_ problem: PhoneFoldersStore.Problem) -> String {
+        switch problem {
+        case .unread: text("现在读不出你选过哪些文件夹，下拉再试一次", ja: "選んだフォルダを読み込めませんでした。引っ張ってもう一度", en: "Couldn't read which folders you chose. Pull to try again")
+        case .notAdded: text("这个文件夹没加上，再选一次", ja: "このフォルダを追加できませんでした。もう一度選んでください", en: "Couldn't add that folder. Choose it again")
+        case .notKept: text("没改成，再试一次", ja: "変更できませんでした。もう一度", en: "Couldn't make the change. Try again")
+        }
+    }
     static var otherAgents: String { text("其他 agent", ja: "ほかの agent", en: "Other Agents") }
     static var accessReads: String { text("只能看", ja: "見るだけ", en: "Can view") }
     static var accessReadsAndChanges: String { text("能看能改", ja: "見る・変更", en: "Can view and change") }
@@ -368,11 +411,6 @@ enum M {
         return allowanceTerm(allowance.term) ?? allowance.allowFor
     }
 
-    static var approvalsWaiting: String { text("等你同意", ja: "あなたの同意待ち", en: "Waiting for you") }
-
-    static func approvalsCount(_ count: Int) -> String {
-        text("\(count) 件", ja: "\(count) 件", en: "\(count)")
-    }
 
     static func inUse(signedIn date: Date?) -> String {
         guard let date else { return text("正在使用", ja: "使用中", en: "In use") }
@@ -471,6 +509,8 @@ enum M {
         let days = ClientCapabilities.memoryTrashDays
         return text("删除这条记忆，进回收站，\(days) 天内能恢复", ja: "この記憶を削除してごみ箱へ。\(days)日以内なら戻せます", en: "Delete this memory. It goes to Trash and can be restored for \(days) days")
     }
+    static var rememberedOn: String { text("记下", ja: "記憶した日", en: "Remembered") }
+    static var openLatestMemory: String { text("看改过的那条", ja: "変更後の記憶を見る", en: "See the Newer Memory") }
     static var previousVersions: String { text("以前的版本", ja: "以前の版", en: "Earlier versions") }
     static var useThisVersion: String { text("用这版", ja: "この版にする", en: "Use this") }
     static var confirmRestoreVersion: String { text("把这条记忆改回以前的版本", ja: "この記憶を以前の版に戻す", en: "Change this memory back to an earlier version") }
@@ -825,13 +865,25 @@ enum M {
         }
     }
     static var connectionAdd: String { text("添加应用", ja: "アプリを追加", en: "Add App") }
+    static var connectionAddByUrl: String { text("填网址添加", ja: "URL で追加", en: "Add by URL") }
+    static var connectionStepSetup: String { text("第 1 步：去对方那边建一个登录凭据", ja: "ステップ 1：相手側でログイン用の認証情報を作る", en: "Step 1: create sign-in credentials with the service") }
+    static var connectionStepFill: String { text("第 2 步：把拿到的编号和密钥填进来", ja: "ステップ 2：もらった ID とシークレットを入れる", en: "Step 2: paste the ID and secret it gives you") }
+    static var connectionCallback: String { text("回调地址（Redirect URI）", ja: "コールバック URL（Redirect URI）", en: "Redirect URI") }
+    static var connectionOpenSetup: String { text("打开对方的设置页", ja: "相手の設定ページを開く", en: "Open the setup page") }
+    static var connectionSetupNote: String {
+        text(
+            "对方要登记过的 App 才让登录，只用做这一次。建的时候把上面的地址填进 Redirect URI。",
+            ja: "相手は登録済みのアプリだけにログインを許可します。作業は一度だけです。作るときに上のアドレスを Redirect URI に入れてください。",
+            en: "The service only lets registered apps sign in. You do this once. Use the address above as the redirect URI."
+        )
+    }
     static var connectionAddAddress: String { text("网址", ja: "URL", en: "URL") }
     static var connectionAddName: String { text("名字", ja: "名前", en: "Name") }
     static var connectionAddNamePrompt: String { text("可不填", ja: "任意", en: "Optional") }
     static var connectionAddButton: String { text("添加", ja: "追加", en: "Add") }
     static var connectionAddAdvanced: String { text("高级", ja: "詳細", en: "Advanced") }
-    static var connectionAddClientId: String { text("客户端编号", ja: "クライアント ID", en: "Client ID") }
-    static var connectionAddClientSecret: String { text("客户端密钥", ja: "クライアントシークレット", en: "Client secret") }
+    static var connectionAddClientId: String { text("客户端编号（Client ID）", ja: "クライアント ID", en: "Client ID") }
+    static var connectionAddClientSecret: String { text("客户端密钥（Client Secret）", ja: "クライアントシークレット（Client Secret）", en: "Client secret") }
     static var connectionAddAdvancedNote: String {
         text(
             "对方要求时才填。",

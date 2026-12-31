@@ -39,23 +39,37 @@ public struct PhotoSearchStep: Sendable, Equatable {
         near = call.arguments["near"]?.string
         from = call.arguments["from"]?.string.flatMap { DeviceActionTime.localDate($0) }
         to = call.arguments["to"]?.string.flatMap { DeviceActionTime.localDate($0) }
-        photoIds = Self.photoIds(in: step.output)
+        photoIds = StepOutput.list(named: "photos", in: step.output).compactMap { $0["photoId"]?.word }
         firstNumber = Int(max(call.arguments["skip"]?.number ?? 0, 0)) + 1
     }
 
     public func picked(by steps: [ProcessStep]) -> [CGRect] {
-        let opened = Set(steps.compactMap { step -> String? in
-            guard step.outcome == .done, let call = DeviceActionCall(step), call.action == "photos.open" else { return nil }
-            return call.arguments["photoId"]?.string
-        })
+        let opened = DeviceActionCall.opened("photos.open", as: "photoId", by: steps)
         return photoIds.indices.filter { opened.contains(photoIds[$0]) }.map { PhotoGrid.share(of: $0, in: photoIds.count) }
     }
+}
 
-    private static func photoIds(in output: String?) -> [String] {
-        guard let output, !output.hasSuffix(JSONNode.cutMark), let document = JSONNode.document(output)?.unpacked else { return [] }
-        return list(named: "photos", in: document).compactMap { photo in
-            photo.children.first { $0.key == "photoId" }.flatMap { if case let .string(id) = $0.value { id } else { nil } }
+enum StepOutput {
+    static func value(named name: String, in output: String?) -> JSONNode? {
+        document(output).flatMap { value(named: name, in: $0) }
+    }
+
+    private static func document(_ output: String?) -> JSONNode? {
+        guard let output, !output.hasSuffix(JSONNode.cutMark) else { return nil }
+        return JSONNode.document(output)?.unpacked
+    }
+
+    private static func value(named name: String, in node: JSONNode) -> JSONNode? {
+        for (key, value) in node.children {
+            if key == name { return value }
+            if let inner = self.value(named: name, in: value) { return inner }
         }
+        return nil
+    }
+
+    static func list(named name: String, in output: String?) -> [[String: JSONNode]] {
+        guard let document = document(output) else { return [] }
+        return list(named: name, in: document).map { item in Dictionary(item.children.compactMap { key, value in key.map { ($0, value) } }, uniquingKeysWith: { first, _ in first }) }
     }
 
     private static func list(named name: String, in node: JSONNode) -> [JSONNode] {
@@ -68,9 +82,37 @@ public struct PhotoSearchStep: Sendable, Equatable {
     }
 }
 
+extension JSONNode {
+    var word: String? {
+        if case let .string(text) = self { return text }
+        return nil
+    }
+
+    var items: [JSONNode] {
+        if case let .array(items) = self { return items }
+        return []
+    }
+
+    var whole: Int? {
+        if case let .number(text) = self { return Int(text) }
+        return nil
+    }
+
+    func member(_ key: String) -> JSONNode? {
+        children.first { $0.key == key }?.value
+    }
+}
+
 struct DeviceActionCall {
     let action: String
     let arguments: JSONObject
+
+    static func opened(_ action: String, as key: String, by steps: [ProcessStep]) -> Set<String> {
+        Set(steps.compactMap { step -> String? in
+            guard step.outcome == .done, let call = DeviceActionCall(step), call.action == action else { return nil }
+            return call.arguments[key]?.string
+        })
+    }
 
     init?(_ step: ProcessStep) {
         guard step.tool == "device_action",

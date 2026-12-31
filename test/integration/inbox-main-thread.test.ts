@@ -38,7 +38,7 @@ import {
   INBOX_UNTOLD_RESULTS_PREFACE,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActionEntryDescriber } from "../../apps/agent-service/src/action-entry-details.ts";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import {
@@ -164,6 +164,7 @@ describe("outside events in the main conversation", () => {
 
   async function fixture(
     options: {
+      readonly lookAnywayMs?: number;
       readonly reminderGraceMs?: number;
       readonly approvalWaitMs?: number;
       readonly modelOutage?: boolean;
@@ -197,7 +198,7 @@ describe("outside events in the main conversation", () => {
         VALUES (?, ?, ?, ?, 'holder-inbox-main', 1, 1, ?, '2026-11-26T00:00:00.000Z')`,
       )
       .run(LEASE_ID, OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
-    database.close();
+    closers.push(async () => void database.close());
     const clock = { value: START };
     const now = () => clock.value;
     const repository = await SqliteProductStateRepository.open({
@@ -264,7 +265,10 @@ describe("outside events in the main conversation", () => {
       protector,
       clock: { now },
     });
+    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const runLooks = vi.fn(lifecycle.readRun);
     const delivery = new ProductionInboxDelivery({
+      changes: repository.storedChanges(),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       mainThread,
@@ -280,7 +284,7 @@ describe("outside events in the main conversation", () => {
         protector,
         clock: { now },
       }),
-      runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
+      runs: { ...lifecycle, readRun: runLooks },
       ledger,
       externalContent,
       ...(options.handedBack ? { handedBack: options.handedBack } : {}),
@@ -290,7 +294,7 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      pollMs: 5,
+      lookAnywayMs: options.lookAnywayMs ?? 5,
       reminders,
       wakeRuns: () => {
         const run = query<{ id: string; status: string }>(
@@ -524,12 +528,7 @@ describe("outside events in the main conversation", () => {
       await monitor.refresh();
     };
     const setRunStatus = (runId: ReturnType<typeof createRunId>, status: string) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        handle.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
-      } finally {
-        handle.close();
-      }
+      database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
     };
     const failRun = (runId: ReturnType<typeof createRunId>) => setRunStatus(runId, "failed");
     const unhandledBoard = new ProductionInboxUnhandledBoard({
@@ -559,14 +558,8 @@ describe("outside events in the main conversation", () => {
         }),
       );
     };
-    const query = <T>(sql: string, ...parameters: unknown[]) => {
-      const handle = openQualifiedDatabase(file);
-      try {
-        return handle.prepare(sql).all(...parameters) as T[];
-      } finally {
-        handle.close();
-      }
-    };
+    const query = <T>(sql: string, ...parameters: unknown[]) =>
+      database.prepare(sql).all(...parameters) as T[];
     const admitted = async () => {
       for (;;) {
         const runs = query<{ id: string; status: string }>(
@@ -809,6 +802,7 @@ describe("outside events in the main conversation", () => {
       timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     return {
+      runLooks,
       file,
       reviews,
       owed,
@@ -861,6 +855,22 @@ describe("outside events in the main conversation", () => {
       searchTexts,
     };
   }
+
+  it("leaves the database alone while a run in the background is quiet, and moves on as soon as it ends", async () => {
+    const f = await fixture({ lookAnywayMs: 600_000 });
+    await f.mail("quiet", "账单到了");
+    const claimed = await f.worker.claim();
+    if (!claimed) throw new Error("the mail was not offered");
+    const handled = f.worker.handle(claimed);
+    const runId = await f.admitted();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const looks = f.runLooks.mock.calls.length;
+    expect(looks).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(f.runLooks.mock.calls.length).toBe(looks);
+    await f.finish(runId, "看过了");
+    expect(await handled).toMatchObject({ status: "done" });
+  });
 
   it("answers the owner with a device reading that came back after the asking turn ended", async () => {
     const f = await fixture();
@@ -1567,7 +1577,7 @@ describe("outside events in the main conversation", () => {
     const again = await next.claim();
     if (!again) throw new Error("no claim after the restart");
     const resumed = next.handle(again);
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await expect.poll(() => f.registry.get(runId)).toBeDefined();
     await f.tellOwner.run({
       runId,
       toolCallId: "call-after-restart",

@@ -79,10 +79,12 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 ## 前提
 
 1. 快速版和普通版是同一个模型。OpenCode 的人加它时写的是“DeepSeek V4.1 Flash 1214”（<https://github.com/anomalyco/models.dev/pull/16534>），普通版在 OpenCode Go 里也标 1214（<https://opencode.ai/docs/go/>）。
-2. 快速版单价是普通版的 2 倍：每百万 token 输入 0.3 美元、输出 1.2 美元、读缓存 0.006 美元（<https://models.dev/api.json> 的 `opencode-go`）。它在套餐里的每月上限是不是也一样，**未核实**，上线当天看用量。
+2. 快速版单价是普通版的 2 倍：每百万 token 输入 0.3 美元、输出 1.2 美元、读缓存 0.006 美元（<https://models.dev/api.json> 的 `opencode-go`）。它在套餐里的每月上限是 20 美元，普通版是 100 美元，扣同一份额度（<https://opencode.ai/docs/go/>，12-30 读）。所以同一句话占的额度是普通版的 10 倍。
 3. DeepSeek 只能选想多深，没有“最多想多少”这个参数（<https://api-docs.deepseek.com/guides/thinking_mode/>）。所以上限要由我们来掐。
 4. [ADR 0396](0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md) 决定 3：“你选了具体的模型，就一直用你选的”。决定 1、2 是它的例外，只在同一个模型的两版之间换。
 5. App 已经有“在想”这一行，带计时。决定 3 只换它的字，不加新东西。
+
+语音通话 2027-01-24 每月额度重算以前只问普通版，决定 1 在通话里不适用，见 [ADR 0428](0428-one-mind-one-voice-for-calls.md) 决定 14。
 
 <a id="decision"></a>
 
@@ -100,6 +102,16 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 
 决定 1 写的是 85%。Andy 同一时刻（12-29 21:32 JST）在“挑旧对话的自动停线”那张卡（cmsg_01EE1hey9cboYNfwFnBv5dgrNSB3Ew4ZTeC5uE1t8XJyAC）上选了“改成 80%”。快速版和挑旧对话读同一条停线（`apps/agent-service/src/plan-usage-brake.ts`），所以快速版也停在 80%。“决定”一节保留他同意时的原文，不改版本号。
 
+<a id="same-version-when-tight"></a>
+
+## 额度紧时，卡住就再问一次普通版
+
+2026-12-30 查明：OpenCode Go 给每个模型的每月上限不同，扣的是同一份额度（<https://opencode.ai/go>：普通版 100 美元、快速版 20 美元）。快速版每花 1 美元占的额度是普通版的 5 倍，单价又是 2 倍，“前提”第 2 条没核实的就是这一点。所以决定 2 问一次快速版约占每周额度的 0.27%，慢的日子一天可能占一成。
+
+Andy 12-30 16:41 JST 在卡（cmsg_01EE1hey9cboYNfwFnBv5dgr8YZSNr4iW9VdsF1LnMqRgE）上选了“只省着用,不加钱”：卡住时再问一次普通版。实现成跟着用量走：任何一档到停线（80%），或者读不到用量，就把同一份请求再发一次给普通版；用量降到停线以下，仍照决定 2 问快速版。普通版读得到这段对话的缓存，一次约占每周 0.03%。“决定”一节保留他同意时的原文，不改版本号。
+
+12-31 起生产的 Magpie 里同一套餐有两个账号，聊天在一个账号用完时会自动换到另一个（[Magpie 参考文档](https://github.com/yetone/magpie/blob/main/docs/reference.md)的 Quota first）。所以停线每个账号各自看：任一档到线算这个账号紧，读不到的账号也算紧，全部账号都紧才算到了停线。只有一个账号时和原来一样。
+
 <a id="implementation"></a>
 
 ## 实现对照
@@ -107,7 +119,7 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 差：考 12 道难题，考过才把主对话换成快速版。照 80% 停线，2027-01-24 17:08 JST 套餐重算以前快速版几乎用不上，所以等重算后再考 | 2027-01-31 |
-| 2 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] asks the other route when the first one stays silent, and shows one answer」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] sends one request when the first route reacts in time」；`test/integration/answers-in-time.test.ts`「keeps two requests of one round open at once, records both, and finishes with one answer」 | |
+| 2 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] asks the other route when the first one stays silent, and shows one answer」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] sends one request when the first route reacts in time」；`test/integration/answers-in-time.test.ts`「keeps two requests of one round open at once, records both, and finishes with one answer」；额度紧时：`test/integration/answers-in-time.test.ts`「asks the same version again when that is the route to take, and records both」、`apps/agent-service/test/thought-teller.unit.test.ts`「asks the plain version again while the plan is nearly used up, and the quick one otherwise」 | |
 | 3 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] tells what it is thinking while it has said nothing, and takes it back once it speaks」；`test/integration/round-progress.test.ts`「[ADR-0426] says what it is thinking about once that is known, tells a watching App, and REVERSE: a step in progress and the plain line stay as they are」 | |
 | 4 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] stops thinking at the limit once and goes on from the thought」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] thinks as long as it needs when the owner chose high」 | 被判成难、按 ADR 0396 多想一档的那一句也不收 |
 | 5 | 没做 | 差：上线满 3 天的读回（运维 `run-timeline`、`developer-numbers`，诊断日志 `model.other_route_asked`、`model.thinking_stopped`） | 2027-01-05 |
@@ -127,7 +139,7 @@ verified_at: 2a701f249eaf06c293685bdfa58783a407fe477a
   - 每周那档约 12 月 30 到 31 日到 80%，快速版和挑旧对话停到 1 月 4 日 09:00 JST 重算。
   - 每月那档约 1 月 4 到 5 日到 80%，之后停到 1 月 24 日 17:08 JST 重算。
   - 所以 1 月 24 日前快速版几乎用不上，这段时间 10 秒内开口按不换快速版算，约 70%。聊天到 24 日约用到 98%，聊得比平时多就可能提前用完。
-- 换路的那一次，两份请求都算额度：快速版没有这段对话的缓存，10 万 token 的对话约 3 美分（按上面的单价推算）。换了几次，看诊断日志 `model.other_route_asked`，读回时一起算。
+- 换路的那一次，两份请求都算额度：快速版没有这段对话的缓存，10 万 token 的对话约 3 美分（按上面的单价推算），额度紧时见[再问一次普通版](#same-version-when-tight)。换了几次，看诊断日志 `model.other_route_asked`，读回时一起算。
 - 收住以后，要重读一遍整段对话，约多 1.5 秒、1 到 2 美分的额度。
 - 收住的答案可能不如想完的好。最近 125 轮里，开口前想超过 20 秒的有 3 到 6 轮。
 

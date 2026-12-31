@@ -149,6 +149,7 @@ function setup(
           hookCalls.authorize += 1;
         },
         holdInTrial: async () => undefined,
+        readFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
         saveFile: async () => "",
         markExternalContent: async () => {
           hookCalls.markExternalContent += 1;

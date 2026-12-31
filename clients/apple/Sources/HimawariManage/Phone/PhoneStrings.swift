@@ -19,6 +19,8 @@ extension M {
     static var phoneAllowAgain: String { text("可以再打", ja: "またかけてよい", en: "Allow Calls Again") }
     static var phoneSpent: String { text("本月话费", ja: "今月の通話料", en: "Spent This Month") }
     static var phoneMost: String { text("每月最多", ja: "月の上限", en: "Monthly Limit") }
+    static var phoneMostChange: String { text("改每月上限", ja: "月の上限を変更", en: "Change Monthly Limit") }
+    static var phoneCopyNumber: String { text("复制号码", ja: "番号をコピー", en: "Copy Number") }
     static var phoneMostNote: String {
         text("打之前算好会超，就先问你。", ja: "かける前に計算して、超えそうなら先に聞きます。", en: "It works out the cost before calling and asks you first if it would go over.")
     }

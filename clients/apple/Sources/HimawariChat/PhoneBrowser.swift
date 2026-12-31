@@ -4,6 +4,14 @@ import Observation
 import SwiftUI
 import WebKit
 
+public enum PhoneWebsites {
+    @MainActor static let store = WKWebsiteDataStore(forIdentifier: UUID(uuid: (0x9F, 0x3B, 0x52, 0x7E, 0x1C, 0x64, 0x4A, 0x0D, 0x8E, 0x21, 0x6B, 0x7D, 0x50, 0xC2, 0xA9, 0x14)))
+
+    @MainActor public static func forget() async {
+        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
+}
+
 @MainActor
 @Observable
 final class PhoneBrowser: NSObject {
@@ -23,13 +31,11 @@ final class PhoneBrowser: NSObject {
         case yes
     }
 
-    private static let store = UUID(uuid: (0x9F, 0x3B, 0x52, 0x7E, 0x1C, 0x64, 0x4A, 0x0D, 0x8E, 0x21, 0x6B, 0x7D, 0x50, 0xC2, 0xA9, 0x14))
-
     init(_ address: URL, load: (WKWebView) -> Void) {
         self.address = address
         site = PhonePage.site(address)
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.store)
+        configuration.websiteDataStore = PhoneWebsites.store
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         #endif
@@ -54,7 +60,7 @@ final class PhoneBrowser: NSObject {
     }
 
     func forgetSites() async {
-        await web.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        await PhoneWebsites.forget()
         openAgain()
     }
 

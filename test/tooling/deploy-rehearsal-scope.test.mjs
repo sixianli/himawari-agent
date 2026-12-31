@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
+  candidatePlan,
   matchesAny,
   pullRequestPlan,
   readPathTable,
@@ -40,7 +41,7 @@ describe("上线演练的路径表", () => {
   });
 
   it("路径表里每一条都至少对上一个仓库文件，删掉的文件不留在表里", () => {
-    const stale = [...table.rehearse, ...table.replay].filter(
+    const stale = [...table.rehearse, ...table.replay, ...table.erase].filter(
       (glob) => !tracked.some((file) => matchesAny(file, [glob])),
     );
     expect(stale).toEqual([]);
@@ -50,13 +51,35 @@ describe("上线演练的路径表", () => {
     expect(rehearsalScope(["clients/apple/Sources/HimawariDesign/Chat.swift"], table)).toEqual({
       run: false,
       replay: false,
+      erase: false,
     });
     expect(
       rehearsalScope(["scripts/delivery-mode/packet-template/systemd/S7-handover.py"], table),
-    ).toEqual({ run: true, replay: false });
+    ).toEqual({ run: true, replay: false, erase: false });
     expect(rehearsalScope(["scripts/delivery-mode/rehearsal/replay.json"], table)).toEqual({
       run: true,
       replay: true,
+      erase: false,
+    });
+  });
+
+  it("改了到期清空账号的程序，就在一次性机器上真删一次，再上线一次", () => {
+    expect(rehearsalScope(["scripts/operations/account/himawari-account-erase.py"], table)).toEqual(
+      { run: true, replay: false, erase: true },
+    );
+    expect(workflow).toContain("needs.scope.outputs.erase == '1'");
+    expect(workflow).toContain("rehearse.sh erase-account");
+  });
+
+  it("候选里改了清空账号会用到的文件才多跑清空那一段，别的候选不多花这几分钟", () => {
+    const eraser = "scripts/operations/account/himawari-account-erase.py";
+    expect(candidatePlan([eraser], table)).toEqual({
+      outputs: ["erase=1"],
+      log: [`REHEARSAL_ERASE_HIT ${eraser}`],
+    });
+    expect(candidatePlan(["scripts/delivery-mode/deploy.sh"], table)).toEqual({
+      outputs: ["erase=0"],
+      log: [],
     });
   });
 
@@ -85,16 +108,19 @@ describe("上线演练的路径表", () => {
 
   it("PR 上：改上线包不跑，日志写明由合并队列演练；改演练本身就跑；只改界面什么都不说", () => {
     const deploy = pullRequestPlan(["scripts/delivery-mode/deploy.sh"], table);
-    expect(deploy.outputs).toEqual(["run=false", "replay=0"]);
+    expect(deploy.outputs).toEqual(["run=false", "replay=0", "erase=0"]);
     expect(deploy.log).toEqual([
       "REHEARSAL_PATH_HIT scripts/delivery-mode/deploy.sh",
       expect.stringContaining("REHEARSAL_ON_CANDIDATE"),
     ]);
     const rehearsal = pullRequestPlan(["scripts/delivery-mode/rehearsal/replay.json"], table);
-    expect(rehearsal.outputs).toEqual(["run=true", "replay=1"]);
+    expect(rehearsal.outputs).toEqual(["run=true", "replay=1", "erase=0"]);
     expect(rehearsal.log).toHaveLength(1);
     const app = ["clients/apple/Sources/HimawariDesign/Chat.swift"];
-    expect(pullRequestPlan(app, table)).toEqual({ outputs: ["run=false", "replay=0"], log: [] });
+    expect(pullRequestPlan(app, table)).toEqual({
+      outputs: ["run=false", "replay=0", "erase=0"],
+      log: [],
+    });
   });
 
   it("候选上手动触发时一定演练，从队列给的 main 开始", () => {
@@ -120,7 +146,12 @@ describe("上线演练的路径表", () => {
       return text;
     };
     const head = String(execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot })).trim();
-    expect(output("scope", "scope", { INPUT_REPLAY: "" })).toBe("run=true\nreplay=0\n");
+    expect(output("scope", "scope", { INPUT_REPLAY: "", INPUT_OLD: "" })).toBe(
+      "run=true\nreplay=0\nerase=1\n",
+    );
+    expect(output("scope", "scope", { INPUT_REPLAY: "", INPUT_OLD: head })).toBe(
+      "run=true\nreplay=0\nerase=0\n",
+    );
     expect(output("rehearse", "plan", { INPUT_OLD: head })).toContain(`old=${head}\nnew=${head}\n`);
   });
 });

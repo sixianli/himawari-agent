@@ -74,6 +74,8 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     public func levels() -> [Double] { sound.levels() }
 
+    public func ring(_ sound: Data) async { await self.sound.ring(sound) }
+
     public func close() async {
         await sound.close()
         await giveRoomBack()

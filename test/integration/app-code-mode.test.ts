@@ -64,6 +64,7 @@ const localComputer: AppCodeComputer = {
           truncated: false,
         });
       });
+      child.stdin.on("error", () => {});
       child.stdin.end(Buffer.from(input.stdin));
     }),
 };
@@ -77,6 +78,7 @@ afterEach(async () => {
 async function setup(
   options: {
     readonly computer?: boolean;
+    readonly app?: Parameters<typeof loopbackMcpApp>[1];
     readonly hold?: {
       readonly seconds: number;
       readonly whileWaiting: (waitedMs: number) => Promise<void>;
@@ -101,7 +103,7 @@ async function setup(
     await repository.close();
     await rm(resource.stateRoot, { recursive: true, force: true });
   });
-  const app = loopbackMcpApp(CLIENT);
+  const app = loopbackMcpApp(CLIENT, options.app);
   await app.start();
   closers.push(() => app.stop());
   let now = T1;
@@ -579,6 +581,7 @@ it("[ADR-0313] a call that went out but whose result was never written down is n
   let crashBeforeResult = true;
   const hooks = {
     authorize: async () => undefined,
+    confirm: async () => undefined,
     markExternalContent: async () => undefined,
     recall: async (key: string) => saved.get(key),
     record: async (key: string, value: unknown) => {
@@ -603,6 +606,32 @@ const pendingCards = async (s: Awaited<ReturnType<typeof setup>>) =>
 
 const ofCall = async (s: Awaited<ReturnType<typeof setup>>, toolCallId: string) =>
   (await s.ledger()).filter((entry) => entry.toolCallId === toolCallId);
+
+it("[ADR-0427] a call in the code that the app itself wants a yes for stops on its own card and then runs once, even though the code replays", async () => {
+  const s = await setup({ app: { confirms: "choice" } });
+  const job = s.run(
+    "call:code-confirm",
+    [
+      'await apps.github.create_issue({ title: "Before" });',
+      'return await apps.github.share_file({ file: "Budget", with: "mei@example.com" });',
+    ].join("\n"),
+  );
+  await s.tools.execute(job);
+  await s.answer((await pendingCards(s))[0], true);
+  s.advance(1_000);
+  expect((await s.tools.execute(job)).outcome).toBe("awaiting_approval");
+  const [asked] = await pendingCards(s);
+  expect(asked?.display?.displayTitle).toBe("Share this file?");
+  await s.answer(asked, true);
+  s.advance(1_000);
+  expect((await s.tools.execute(job)).outcome).toBe("succeeded");
+  expect(s.app.calls).toEqual([
+    "create_issue:Before",
+    "asked:Budget",
+    "asked:Budget",
+    "share_file:Budget:mei@example.com",
+  ]);
+});
 
 it("[ADR-0313] an app tool the owner allowed for this task goes out from the code without a new card, each call its own entry in one shared hold window", async () => {
   const s = await setup({ hold: { seconds: 10, whileWaiting: async () => undefined } });
