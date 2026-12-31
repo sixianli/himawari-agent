@@ -1408,6 +1408,17 @@
       "red": [],
       "flaky": [],
       "unrun": 411
+    },
+    {
+      "sha": "c2cc836d4def6e829779697fd5b2d923dda8e48c",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2026-12-31T06:19:25.616Z",
+      "startedAt": "2026-12-31T05:12:55.513Z",
+      "units": 411,
+      "red": [],
+      "flaky": [],
+      "unrun": 411
     }
   ],
   "seconds": {
@@ -2514,7 +2525,7 @@
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
-    "head": "c2cc836d4def6e829779697fd5b2d923dda8e48c",
+    "head": "9a38757ab84440a574009feb8df850feabfa4772",
     "units": [
       "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerThatStartedFirstStaysUnderItsOwnQuestionAndNothingPointsAtItWhileItIsVisible",
       "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerFinishedOutOfSightIsPointedAtAndOneTapGoesThereWithoutMovingWhatIsRead",
@@ -2935,15 +2946,12 @@
       "e2e:HimawariUITests/EndToEndTests/testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty",
       "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut"
     ],
-    "id": "52906750644",
+    "id": "52914812429",
     "nightly": false,
-    "at": "2026-12-31T05:12:55.513Z",
+    "at": "2026-12-31T06:19:25.616Z",
     "macs": 2,
     "claim": "",
-    "runs": [
-      "52910998831",
-      "52912664216"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -2951,15 +2959,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "52910998831",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -2967,8 +2970,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "running",
-        "run": "52912664216",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
@@ -3533,6 +3536,8 @@
         "results": null
       }
     ],
-    "replacedRuns": []
+    "replacedRuns": [
+      "52912664216"
+    ]
   }
 }
