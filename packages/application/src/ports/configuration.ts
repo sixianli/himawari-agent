@@ -565,7 +565,15 @@ export interface SpeechVoice {
   readonly voice: string;
   readonly languageType: string;
   readonly firstAudioTimeoutMs: number;
+  readonly nextAudioTimeoutMs: number;
   readonly maximumCharacters: number;
+  readonly monthly: SpeechMonthlyLimit;
+}
+
+export interface SpeechMonthlyLimit {
+  readonly mostUsdCents: number;
+  readonly keptForOneCallUsdCents: number;
+  readonly usdCentsPerTenThousandCharacters: number;
 }
 
 export interface PhoneConfiguration {

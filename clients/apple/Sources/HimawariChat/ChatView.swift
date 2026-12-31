@@ -1714,8 +1714,8 @@ struct ChatRowView: View, Equatable {
                     }
                     HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message, nil), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 }
-                if let ending = message.call?.ending {
-                    VoiceCutLine(ending: ending)
+                if message.call?.endsWhereItStopped == true {
+                    VoiceCutLine()
                 }
                 if !message.files.isEmpty {
                     MessageFilesView(files: message.files, open: actions.openFile, openChanges: actions.openFileChanges)

@@ -1246,7 +1246,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(unchanged['modelDescriptors'][1], original['modelDescriptors'][1])
         self.assertEqual(unchanged['memory'], {key: value for key, value in original['memory'].items() if key != 'adapter'})
 
-    SPEECH_TARGET = {'adapter': 'dashscope-qwen-tts', 'magpieModelRef': 'deepseek-primary', 'provider': 'dashscope-intl', 'model': 'qwen3-tts-flash', 'voice': 'Serena', 'languageType': 'Chinese', 'firstAudioTimeoutMs': 1500, 'maximumCharacters': 600}
+    SPEECH_TARGET = {'adapter': 'dashscope-qwen-tts', 'magpieModelRef': 'deepseek-primary', 'provider': 'dashscope-intl', 'model': 'qwen3-tts-flash', 'voice': 'Serena', 'languageType': 'Chinese', 'firstAudioTimeoutMs': 1500, 'nextAudioTimeoutMs': 3000, 'maximumCharacters': 600, 'monthly': {'mostUsdCents': 100, 'keptForOneCallUsdCents': 10, 'usdCentsPerTenThousandCharacters': 10}}
 
     def test_an_approved_speech_target_adds_only_the_speech_section(self):
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(self.SPEECH_TARGET))
@@ -1500,7 +1500,8 @@ class DerivedExpectationsTest(RenderedPacket):
             {**valid, 'adapter': 'openai-tts'}, {**valid, 'provider': 'dashscope/../x'}, {**valid, 'provider': 'Upper'},
             {**valid, 'voice': 'has space'}, {**valid, 'languageType': 'zh-CN'}, {**valid, 'firstAudioTimeoutMs': 100},
             {**valid, 'firstAudioTimeoutMs': 1500.0}, {**valid, 'maximumCharacters': 601}, {**valid, 'maximumCharacters': True},
-            {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech',
+            {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech', {**valid, 'nextAudioTimeoutMs': 100}, {**valid, 'monthly': None},
+            {**valid, 'monthly': {**valid['monthly'], 'mostUsdCents': 5}}, {**valid, 'monthly': {**valid['monthly'], 'usdCentsPerTenThousandCharacters': 0}},
             {**own_address, 'baseUrl': 'http://voice.example'}, {**own_address, 'baseUrl': 'https://key@voice.example'}, {**own_address, 'magpieModelRef': 'primary'},
             {key: value for key, value in own_address.items() if key != 'secretRef'},
         ):

@@ -194,7 +194,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     recovery_points backup_restore_markers
     service_processes service_release_starts skill_reads abilities owed_asks owed_reviews machine_samples app_reports app_scroll_hitches
     real_eval_runs
-    app_connection_profiles voice_calls limit_usage project_final_reserves own_mail_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
+    app_connection_profiles voice_calls limit_usage project_final_reserves own_mail_months speech_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
     reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
     schema_migration_ledger gateway_read_model_metadata main_threads

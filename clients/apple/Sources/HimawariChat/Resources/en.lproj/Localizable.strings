@@ -422,7 +422,6 @@
 "voice.status.muted" = "Muted";
 "voice.status.reconnecting" = "Can’t connect, trying again";
 "voice.cut" = "Stopped here";
-"voice.cut.reading" = "Stopped partway through reading";
 "voice.ignored" = "Heard someone else, ignored it";
 "voice.ignored.mine" = "That was me";
 "voice.problem.microphone" = "The microphone didn’t start. Tap to try again";

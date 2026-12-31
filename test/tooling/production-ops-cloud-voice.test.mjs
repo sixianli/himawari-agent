@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const probe = "scripts/operations/cloud-voice-probe.mjs";
 const KEY = "magpie-key-for-this-test";
+const VENDOR_KEY = "vendor-key-for-this-test";
 const directories = [];
 const servers = [];
 
@@ -56,7 +57,7 @@ async function voiceService(answer) {
   return { asked, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-function machine(baseUrl, { withSpeech }) {
+function machine(baseUrl, { withSpeech, connected = true }) {
   const directory = mkdtempSync(path.join(tmpdir(), "cloud-voice-"));
   directories.push(directory);
   const mirror = path.join(directory, "mirror");
@@ -93,12 +94,39 @@ function machine(baseUrl, { withSpeech }) {
   const runuser = path.join(directory, "runuser");
   writeFileSync(runuser, '#!/bin/bash\nshift 3\nexec "$@"\n');
   chmodSync(runuser, 0o755);
+  const systemctl = path.join(directory, "systemctl");
+  writeFileSync(
+    systemctl,
+    `#!/bin/bash\ncase "$*" in\n*ExecStart*) echo "ExecStart={ path=/bin/true ; }" ;;\n*"-p User"*) echo "User=root" ;;\n*Environment*) echo "Environment=XDG_CONFIG_HOME=${directory}" ;;\nesac\n`,
+  );
+  chmodSync(systemctl, 0o755);
+  mkdirSync(path.join(directory, "magpie"));
+  writeFileSync(
+    path.join(directory, "magpie/providers.json"),
+    JSON.stringify({
+      providers: [
+        ...(connected
+          ? [
+              {
+                id: "voices",
+                preset: "voices",
+                chat: "https://voices.example/v1",
+                key: VENDOR_KEY,
+                fast: true,
+              },
+            ]
+          : []),
+        { id: "plan", chat: "https://plan.example/v1", keys: [VENDOR_KEY, VENDOR_KEY] },
+      ],
+    }),
+  );
   const publicKey = path.join(directory, "public.pem");
   writeFileSync(publicKey, "public\n");
   return {
     ...process.env,
     HIMAWARI_OPS_PUBLIC_KEY: publicKey,
     HIMAWARI_OPS_RUNUSER: runuser,
+    HIMAWARI_OPS_SYSTEMCTL: systemctl,
     HIMAWARI_OPS_NODE: process.execPath,
     HIMAWARI_OPS_MIRROR: mirror,
     HIMAWARI_OPS_CONFIG: config,
@@ -188,6 +216,20 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
       expect.objectContaining({ status: 401, error: expect.stringContaining("InvalidApiKey") }),
     ]);
     expect(stderr).toContain("OPS_REFUSED CLOUD_VOICE_SILENT");
+  });
+
+  it("中转里没接这一家，列出接了哪几家、不打印钥匙，也不去念", async () => {
+    const { asked, baseUrl } = await voiceService(speaks);
+    const { stdout, stderr, status } = await run(
+      machine(baseUrl, { withSpeech: true, connected: false }),
+    );
+    expect(status, stderr).toBe(0);
+    expect(asked).toEqual([]);
+    expect(lines(stdout, "gateway_provider")).toEqual([
+      { id: "plan", preset: null, host: "plan.example", keys: 2, flags: [] },
+    ]);
+    expect(lines(stdout, "gateway_lacks")).toEqual([{ provider: "voices" }]);
+    expect(stdout + stderr).not.toContain(VENDOR_KEY);
   });
 
   it("反向：没配声音就直说，不去问", async () => {

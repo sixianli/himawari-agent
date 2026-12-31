@@ -389,7 +389,8 @@ def interpret_discovery(facts, instance, label=None):
     }
 
 
-SPEECH_TARGET_KEYS = {'adapter', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'maximumCharacters'}
+SPEECH_TARGET_KEYS = {'adapter', 'provider', 'model', 'voice', 'languageType', 'firstAudioTimeoutMs', 'nextAudioTimeoutMs', 'maximumCharacters', 'monthly'}
+SPEECH_MONTHLY_KEYS = {'mostUsdCents', 'keptForOneCallUsdCents', 'usdCentsPerTenThousandCharacters'}
 SPEECH_ROUTES = ({'magpieModelRef'}, {'baseUrl', 'secretRef'})
 SPEECH_ADAPTERS = ('dashscope-qwen-tts',)
 EMBEDDING_TARGET_KEYS = {'ref', 'role', 'provider', 'model', 'version', 'disclosure', 'secretRef', 'capabilities', 'cost', 'dimensions', 'artifactSha256'}
@@ -421,6 +422,13 @@ def speech_target(target):
     if not isinstance(target['provider'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', target['provider']) or not isinstance(target['languageType'], str) or not re.fullmatch(r'[A-Za-z]{2,32}', target['languageType']):
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
     if type(target['firstAudioTimeoutMs']) is not int or not 200 <= target['firstAudioTimeoutMs'] <= 10000 or type(target['maximumCharacters']) is not int or not 1 <= target['maximumCharacters'] <= 600:
+        refuse('PACKET_SPEECH_TARGET_INVALID', target)
+    if type(target['nextAudioTimeoutMs']) is not int or not 500 <= target['nextAudioTimeoutMs'] <= 30000:
+        refuse('PACKET_SPEECH_TARGET_INVALID', target)
+    monthly = target['monthly']
+    if not isinstance(monthly, dict) or set(monthly) != SPEECH_MONTHLY_KEYS or not all(type(cents) is int and cents >= 1 for cents in monthly.values()):
+        refuse('PACKET_SPEECH_TARGET_INVALID', target)
+    if monthly['mostUsdCents'] > 100000 or monthly['keptForOneCallUsdCents'] > monthly['mostUsdCents'] or monthly['usdCentsPerTenThousandCharacters'] > 10000:
         refuse('PACKET_SPEECH_TARGET_INVALID', target)
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 

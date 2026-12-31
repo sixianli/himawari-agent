@@ -33,7 +33,8 @@ struct DemoVoiceChat: View {
         let state = switch moment {
         case .working: DemoChatFixtures.writingFile()
         case .asking: DemoChatFixtures.heldFile()
-        case .entry, .connecting, .thinking, .toldToLeave, .cut, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
+        case .entry, .connecting, .thinking, .toldToLeave, .someoneElse, .reconnecting, .longCall, .camera: DemoChatFixtures.answered()
+        case .cut: DemoChatFixtures.answered(stoppedReading: true)
         }
         _store = State(initialValue: .demo(state))
         _call = State(initialValue: DemoCallStage(moment: moment).conversation())

@@ -237,6 +237,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
   { method: "GET", path: "browser/chrome/socket", signed: false },
+  { method: "GET", path: "speech", signed: true },
   { method: "POST", path: "speech", signed: true },
   { method: "POST", path: "connections/list", signed: true },
   { method: "POST", path: "connections/authorization", signed: true },
@@ -1805,6 +1806,20 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { covered: secretsInPicture(words.lines, words) });
       });
 
+      device.get("/speech", async (request, reply) => {
+        await authenticate(request);
+        if (!options.speech)
+          return options.sendJson(reply, 200, { ready: false, reason: "not_connected" });
+        const answer = await options.speech.forOneMoreCall();
+        return options.sendJson(
+          reply,
+          200,
+          answer.kind === "enough"
+            ? { ready: true }
+            : { ready: false, reason: "month_used_up", again: answer.again },
+        );
+      });
+
       device.post("/speech", async (request, reply) => {
         await authenticate(request);
         const body = json(request);
@@ -1833,9 +1848,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           const status =
             code === SPEECH_ERROR_CODES.INPUT_INVALID || code === SPEECH_ERROR_CODES.SENSITIVE_TEXT
               ? 422
-              : code === SPEECH_ERROR_CODES.FIRST_AUDIO_TIMEOUT
-                ? 504
-                : 502;
+              : code === SPEECH_ERROR_CODES.MONTH_USED_UP
+                ? 429
+                : code === SPEECH_ERROR_CODES.FIRST_AUDIO_TIMEOUT
+                  ? 504
+                  : 502;
           return options.sendJson(reply, status, { code });
         }
         const started = performance.now();
