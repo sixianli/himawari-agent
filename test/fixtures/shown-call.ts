@@ -125,8 +125,10 @@ export async function answerWhileShown(
 ): Promise<ShownAnswer> {
   const names = new Map(tools.map(({ capabilityRef, name }) => [capabilityRef, name]));
   const did: string[] = [];
+  let asking = false;
   const { call, shows } = await callThatShows(replies, {
     ...options,
+    reviewsEndings: () => asking,
     tools: [viewLookDescriptor(), viewCloseDescriptor(), ...tools],
     returns: ({ capabilityRef, arguments: given }) => {
       const tool = names.get(capabilityRef) ?? capabilityRef;
@@ -152,6 +154,7 @@ export async function answerWhileShown(
     );
   };
   await says(GREETING);
+  asking = true;
   const greeted = phone.told.length;
   const didBefore = did.length;
   const ranBefore = call.ran.length;

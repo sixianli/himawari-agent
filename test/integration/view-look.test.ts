@@ -354,5 +354,6 @@ describe("the main conversation sees what the owner shows it during a call", () 
     ).finally(service.close);
     expect(answer.failures).toEqual([]);
     expect(answer.did).toEqual(['note_down {"text":"大豆零食 42g"}']);
+    expect(service.asked.map(({ data }) => data["reply"])).not.toContain("听得到。");
   }, 60_000);
 });
