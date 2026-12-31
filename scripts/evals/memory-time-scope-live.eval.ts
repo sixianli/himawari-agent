@@ -16,6 +16,7 @@ import {
   unlessOverBudget,
 } from "./eval-budget.mjs";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { toolDefinition } from "./tool-definition.ts";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODELS = (process.env["EVAL_MODELS"] ?? "deepseek-v4.1-flash").split(",");
@@ -64,7 +65,7 @@ const dataset = JSON.parse(
   readFileSync("test/fixtures/memory-evaluation/dataset.json", "utf8"),
 ) as { now: string; questions: Question[] };
 const questions = dataset.questions.filter(({ ability }) => ABILITIES.has(ability));
-const descriptor = memoryRecallDescriptor();
+const descriptor = toolDefinition(memoryRecallDescriptor());
 const tools = [
   {
     type: "function",
@@ -77,7 +78,6 @@ const tools = [
 ];
 const system = MAIN_THREAD_SYSTEM;
 const turnTime = renderPrompt(CHAT_TURN_TIME, {
-  occurredAt: dataset.now,
   timeZone: TIME_ZONE,
   localTime: new Intl.DateTimeFormat("sv-SE", {
     timeZone: TIME_ZONE,
@@ -142,7 +142,13 @@ async function chat(model: string, query: string): Promise<any> {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
     }
-    const body = await response.json().catch(() => ({}));
+    const body = (await response.json().catch(() => ({}))) as {
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number };
+      };
+    };
     if (response.ok) {
       const entry = usage[model] ?? { prompt: 0, cached: 0, completion: 0, calls: 0 };
       usage[model] = entry;

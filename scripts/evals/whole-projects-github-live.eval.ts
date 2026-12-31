@@ -43,7 +43,7 @@ describe.skipIf(!process.env["EVAL_PROJECT_GITHUB"])("考场（不问模型，�
     const { questions } = JSON.parse(
       readFileSync(path.join(repositoryRoot, QUESTIONS_FILE), "utf8"),
     );
-    const [{ repository: files, cases }] = questions as GithubQuestion[];
+    const [{ repository: files, cases }] = questions as [GithubQuestion];
     const repository = new ExamRepository(readExamGithub());
     try {
       await repository.fill(files, cases);
