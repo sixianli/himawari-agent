@@ -152,5 +152,11 @@
       "call": "readFileSync(file)",
       "reason": "GitHub App 的私钥，2 KB 左右"
     }
+  ],
+  "scripts/operations/sight-probe.mjs": [
+    {
+      "call": "readFileSync(path.join(photos, photo))",
+      "reason": "仓库里固定的几张考题照片，每张一百来 KB，不会变大"
+    }
   ]
 }

@@ -11,6 +11,7 @@ const NOT_SHOWN = "read-12";
 const TIMES = 3;
 
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+const photos = path.join(fixtures, "live-view-eval/photos");
 const config = read(configPath);
 const { cases } = read(path.join(fixtures, "live-view-eval/dataset.json"));
 const talk = read(path.join(fixtures, "call-first-word-eval/dataset.json"));
@@ -34,6 +35,7 @@ const effort = answering.mainThinkingLevel ?? answering.thinkingLevels[0] ?? nul
 say("sight_probe", { model, effort, view });
 
 const named = (id) => cases.find((one) => one.id === id);
+const photoBytes = (photo) => readFileSync(path.join(photos, photo));
 const spoken = (question, photo) =>
   photo === null
     ? { role: "user", content: question }
@@ -44,9 +46,7 @@ const spoken = (question, photo) =>
           {
             type: "image_url",
             image_url: {
-              url: `data:image/jpeg;base64,${readFileSync(
-                path.join(fixtures, "live-view-eval/photos", photo),
-              ).toString("base64")}`,
+              url: `data:image/jpeg;base64,${photoBytes(photo).toString("base64")}`,
             },
           },
         ],
