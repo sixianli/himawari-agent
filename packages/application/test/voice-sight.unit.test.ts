@@ -13,6 +13,7 @@ function pictureAt(takenAtMs: number): CallPicture {
     height: 1920,
     scale: 0.5,
     orientation: "up",
+    shows: "camera",
     covered: [],
   };
 }

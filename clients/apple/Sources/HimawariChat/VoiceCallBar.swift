@@ -183,7 +183,18 @@ struct VoiceCallBar: View {
 
     @ViewBuilder
     private var sightButton: some View {
-        if let sight = call.sight, call.canShow || sight.isOpen {
+        if let sight = call.sight, call.canShow, sight.offersScreen, !sight.isOpen {
+            Menu {
+                Button(L.text("voice.sight.camera")) { sight.open(.camera) }
+                Button(L.text("voice.sight.screen")) { sight.open(.screen) }
+            } label: {
+                Icon(.video, size: metrics.icon)
+            }
+            .menuStyle(.button)
+            .buttonStyle(DotButtonStyle(look: .line, dot: metrics.dot, target: metrics.target))
+            .accessibilityLabel(Text(L.text("voice.sight.open")))
+            .accessibilityIdentifier("voice.sight")
+        } else if let sight = call.sight, call.canShow || sight.isOpen {
             button(
                 .video,
                 label: sight.isOpen ? "voice.sight.close" : "voice.sight.open",

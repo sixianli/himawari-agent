@@ -21,7 +21,7 @@ public struct VoiceCallActivityWidget: Widget {
                         .environment(\.colorScheme, .dark)
                 }
             } compactLeading: {
-                HimawariIslandLabel(context.isStale ? L.text("live.call.ended") : context.state.status.shortText)
+                HimawariIslandLabel(context.isStale ? L.text("live.call.ended") : context.state.shortText)
             } compactTrailing: {
                 if !context.isStale {
                     ListenElapsedText(startedAt: context.state.startedAt)
@@ -43,7 +43,13 @@ struct VoiceCallActivityCard: View {
     let state: VoiceCallLiveState?
 
     var body: some View {
-        if let state {
+        if let state, state.seesScreen {
+            VoiceScreenCard(startedAt: state.startedAt) { word in
+                Button(intent: StopShowingScreenIntent()) { word }
+            } end: { word in
+                Button(intent: EndVoiceCallIntent()) { word }
+            }
+        } else if let state {
             VoiceCallCard(state: state) { icon in
                 if state.muted {
                     Button(intent: UnmuteVoiceCallIntent()) { icon }

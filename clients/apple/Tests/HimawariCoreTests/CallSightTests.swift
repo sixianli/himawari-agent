@@ -17,12 +17,14 @@ private final class StagedCamera: CallCamera, @unchecked Sendable {
     let pictures: AsyncStream<LivePicture>
     let lens: AsyncStream<LivePicture>.Continuation
     let hasLight = true
+    let source: SightSource
     private let allowed: Bool
     private let works: Bool
     private let lock = NSLock()
     private var happened: [String] = []
 
-    init(allowed: Bool = true, works: Bool = true) {
+    init(_ source: SightSource = .camera, allowed: Bool = true, works: Bool = true) {
+        self.source = source
         self.allowed = allowed
         self.works = works
         (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self)
@@ -94,6 +96,13 @@ private final class StagedLine: VoiceCallChannel, @unchecked Sendable {
 }
 
 @MainActor
+private final class Surface: VoiceCallLiveSurface {
+    var states: [VoiceCallLiveState] = []
+    func show(_ state: VoiceCallLiveState, staleAt: Date) async { states.append(state) }
+    func end() async {}
+}
+
+@MainActor
 private final class Exchange {
     var line = StagedLine()
     var dialled: [String] = []
@@ -117,8 +126,10 @@ final class CallSightTests: XCTestCase {
         set { exchange.dialled = newValue }
     }
 
-    private func call(_ camera: StagedCamera, sees: Bool = true, firstTime: Bool = false, giveUpSeconds: TimeInterval = 15) async -> (VoiceConversation, CallSight) {
-        let sight = CallSight(server: eyes, camera: { camera }, takeFirstTime: { firstTime }, giveUpSeconds: giveUpSeconds)
+    private func call(_ camera: StagedCamera, screen: StagedCamera? = nil, sees: Bool = true, firstTime: Bool = false, giveUpSeconds: TimeInterval = 15) async -> (VoiceConversation, CallSight) {
+        var makeScreen: (@MainActor () -> CallCamera)?
+        if let screen { makeScreen = { screen } }
+        let sight = CallSight(server: eyes, camera: { camera }, screen: makeScreen, takeFirstTime: { firstTime }, giveUpSeconds: giveUpSeconds)
         let conversation = VoiceConversation(
             connect: { [exchange] _, callId in await exchange.dial(callId) },
             gear: { QuietGear() },
@@ -190,6 +201,67 @@ final class CallSightTests: XCTestCase {
         let (_, sight) = await call(camera, firstTime: true)
         sight.toggle()
         await until { self.line.told == [.firstTime] }
+    }
+
+    func testChoosingTheScreenSharesItWithoutOpeningTheCameraAndOneTapStopsIt() async {
+        let camera = StagedCamera()
+        let screen = StagedCamera(.screen)
+        let (conversation, sight) = await call(camera, screen: screen, firstTime: true)
+        XCTAssertTrue(sight.offersScreen)
+        XCTAssertFalse(sight.sharesScreen, "the screen was shared by itself")
+        sight.open(.screen)
+        await until { sight.sharesScreen }
+        screen.lens.yield(ScreenPicture(Frame(), seenAt: Date()))
+        await until { sight.seeing }
+        XCTAssertEqual(camera.story, [])
+        XCTAssertEqual(line.told, [], "paper lying around was mentioned while the screen is shown")
+
+        sight.toggle()
+        XCTAssertFalse(sight.sharesScreen)
+        XCTAssertEqual(screen.story, ["opened", "closed"])
+        await until { self.line.told == [.closed] }
+        XCTAssertTrue(conversation.active)
+    }
+
+    func testAPhoneThatCannotShareItsScreenOffersOnlyTheCamera() async {
+        let camera = StagedCamera()
+        let (_, sight) = await call(camera)
+        XCTAssertFalse(sight.offersScreen)
+        sight.open(.screen)
+        XCTAssertFalse(sight.isOpen)
+        sight.open(.camera)
+        await until { sight.hasLight }
+        XCTAssertFalse(sight.sharesScreen, "the camera is called the screen")
+    }
+
+    func testChangingYourMindAboutTheScreenSaysNothingAndAScreenThatDoesNotStartSaysSo() async {
+        let (_, changed) = await call(StagedCamera(), screen: StagedCamera(.screen, allowed: false))
+        changed.open(.screen)
+        await until { !changed.isOpen }
+        XCTAssertNil(changed.notice)
+
+        dialled = []
+        line = StagedLine()
+        let (_, broken) = await call(StagedCamera(), screen: StagedCamera(.screen, works: false))
+        broken.open(.screen)
+        await until { broken.notice == .screenFailed }
+        XCTAssertFalse(broken.sharesScreen)
+    }
+
+    func testTheCallCardSaysTheScreenIsSeenOnlyWhileItIsShared() async throws {
+        let screen = StagedCamera(.screen)
+        let (conversation, sight) = await call(StagedCamera(), screen: screen)
+        let surface = Surface()
+        let card = VoiceCallLiveCard(call: conversation, status: { conversation.status }, surface: surface)
+        await until { surface.states.last?.seesScreen == false }
+        sight.open(.screen)
+        await until { surface.states.last?.seesScreen == true }
+        screen.lens.finish()
+        await until { surface.states.last?.seesScreen == false }
+        withExtendedLifetime(card) {}
+
+        let older = Data(#"{"status":"listening","startedAt":0}"#.utf8)
+        XCTAssertFalse(try JSONDecoder().decode(VoiceCallLiveState.self, from: older).seesScreen)
     }
 
     func testARefusedCameraSaysWhy() async {

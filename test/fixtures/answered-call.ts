@@ -141,6 +141,7 @@ export async function answeredCall(
     readonly tools?: Options["tools"];
     readonly judge?: Judge | undefined;
     readonly endingJudge?: JudgmentPort | undefined;
+    readonly reviewsEndings?: () => boolean;
     readonly callJudge?: VoiceCallServerOptions["judge"];
     readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
     readonly seesAgain?: (invocation: RuntimeToolInvocation) => Promise<{
@@ -230,7 +231,7 @@ export async function answeredCall(
     wakeRuns: () => runs?.loop.wakeup(),
     onFailure: (error) => void failures.push(String(error)),
   });
-  const endings =
+  const reviewed =
     options.endingJudge &&
     endingsReview({
       ownerId,
@@ -242,6 +243,12 @@ export async function answeredCall(
       now: () => h.clock.now(),
       onFailure: (error) => void failures.push(String(error)),
     });
+  const endings = reviewed && {
+    review: async (input: Parameters<typeof reviewed.review>[0]) =>
+      (options.reviewsEndings?.() ?? true)
+        ? reviewed.review(input)
+        : { goOn: null, showReply: false },
+  };
   runs = runsWithTestModel({
     ownerId,
     agentId,
