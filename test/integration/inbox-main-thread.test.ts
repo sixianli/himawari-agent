@@ -2301,6 +2301,11 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("没查过就推到下一次不算结果，没有新邮件、新消息也不算结果");
     expect(eventText).toContain("说过一次、用户没回，不等于已经办好");
     expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
+    expect(eventText).toContain("再看上次回顾以来用户问过你的话，一句句过");
+    expect(eventText).toContain("每件用 missed_record 记一条，不用为这个开口");
+    expect(eventText).toContain(
+      "用户问之前你已经主动提醒过的（当时回一句“记下了”、问了你才答的，都不是提醒过）",
+    );
     const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
     expect(source?.sourceType).toBe("schedule");
     expect(await f.externalContent.read(runId)).toEqual([]);
@@ -2543,6 +2548,35 @@ describe("outside events in the main conversation", () => {
       "- 2026-11-25 记下：“报名表 12 月 1 日截止，要家长签字”，本该在“11-25 用户说截止日的那一轮之后，截止前两天”说。",
     );
     expect(await f.missed.board("thread:subthread:x")).toBeUndefined();
+  });
+
+  it("[I-261231-v2kz] a review can write down what she should have said before the owner asked, citing his earlier words", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await ownerSays(f, "deadline", "报名表 11 月 25 日截止，要家长签字");
+    await f.reviews.run(
+      call("run:owner-said", "call-review", {
+        at: "2026-11-25T09:30:00+09:00",
+        basis: "每天整体过一遍",
+      }),
+    );
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    await f.reviews.tick();
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.missed.run(
+      call(runId, "call-missed", {
+        what: "报名表 11 月 25 日截止",
+        owner_messages: [said],
+        should_have_said: "11-25 早上",
+      }),
+    );
+    await f.finish(runId, "补记了一条漏说，没有要现在说的");
+    await handled;
+    expect(f.query("SELECT run_id FROM missed_records")).toEqual([{ run_id: runId }]);
+    expect(await f.missed.board(main)).toContain("报名表 11 月 25 日截止");
   });
 
   it("REVERSE: refuses a missed record that cites nothing, a message that is not the owner's, or a memory that does not exist", async () => {

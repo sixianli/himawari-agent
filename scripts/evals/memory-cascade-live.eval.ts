@@ -9,7 +9,7 @@ import {
   DEFAULT_CASCADE_SETTINGS,
   parseCascade,
 } from "../../apps/agent-service/src/production-memory-cascade.ts";
-import { measuredQuestion, sittingOf } from "./exam-sitting.ts";
+import { measuredQuestion, type ScoredTrials, sittingOf } from "./exam-sitting.ts";
 import { type Examinee, openExaminee } from "./examinee.ts";
 import { scoreCascadeTrials } from "./memory-cascade-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
@@ -99,7 +99,7 @@ describe.skipIf(!(CAP_USD > 0))("级联修改的评测（真实模型，会花�
     }
     const { model } = examinee;
     const { spentUsd } = examinee.budget;
-    const scored = scoreCascadeTrials(dataset, runs);
+    const scored: ScoredTrials = scoreCascadeTrials(dataset, runs);
     const byId = new Map(dataset.items.map((item) => [item.id, item]));
     const summary = scored.runs.map(({ items: _items, ...metrics }) => metrics);
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });

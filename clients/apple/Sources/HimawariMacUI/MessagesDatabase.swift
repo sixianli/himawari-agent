@@ -11,16 +11,6 @@ enum MessagesDatabaseError: Error, Equatable {
 }
 
 final class MessagesDatabase {
-    static var defaultFile: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db")
-    }
-
-    static func readable(_ file: URL = defaultFile) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
-        defer { try? handle.close() }
-        return (try? handle.read(upToCount: 16))?.isEmpty == false
-    }
-
     struct Batch: Sendable {
         let missing: [String]
         let newest: Int64
@@ -37,7 +27,7 @@ final class MessagesDatabase {
 
     private let handle: OpaquePointer
 
-    init(file: URL = defaultFile) throws {
+    init(file: URL = MessagesFile.location) throws {
         var connection: OpaquePointer?
         let uri = "file:\(file.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? file.path)?mode=ro"
         guard sqlite3_open_v2(uri, &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK, let connection else {
@@ -135,6 +125,7 @@ final class MessagesSensor {
 
     func start() {
         loop?.cancel()
+        settings.sourcesChanged = { [weak self] in Task { await self?.shareSources() } }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -150,10 +141,16 @@ final class MessagesSensor {
         loop = nil
     }
 
+    private func shareSources() async {
+        guard let sources = settings.sources else { return }
+        await app.macSources?.report(sources)
+    }
+
     func tick() async {
-        guard settings.settings.seesMessages, app.phase == .active else { return }
+        guard app.phase == .active else { return }
         settings.refreshPermissions()
-        guard settings.messagesReadable else { return }
+        await shareSources()
+        guard settings.settings.seesMessages, settings.messagesReadable else { return }
         guard let limit = app.configuration?.limit(MessageSensing.batchLimitKey), limit > 0 else {
             settings.reportMessages(.serverNotReady)
             return

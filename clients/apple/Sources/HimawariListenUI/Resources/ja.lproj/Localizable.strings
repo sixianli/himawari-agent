@@ -107,3 +107,6 @@
 "live.phone.yours" = "あなたが話しています";
 "live.phone.over" = "通話が終わりました";
 "live.phone.hangUp" = "電話を切る";
+"live.errand.working" = "iPhone を操作中";
+"live.errand.stop" = "停止";
+"live.errand.over" = "操作が終わりました";

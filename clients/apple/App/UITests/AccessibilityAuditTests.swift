@@ -238,26 +238,7 @@ final class AccessibilityAuditTests: XCTestCase {
             guard finding.saysItsNameIsCode, saysAWord(finding.label) else { return true }
             print("A11Y_AUDIT_SAYS_A_WORD \(finding.key) \(finding.label)")
             return false
-        }.filter { finding in
-            guard finding.saysItsNameIsCode, let spoken = spokenInstead(byButtonsAround: finding.label, in: app) else { return true }
-            print("A11Y_AUDIT_SPOKEN_AS \(finding.key) \(finding.label) -> \(spoken)")
-            return false
         }
-    }
-
-    private static func spokenInstead(byButtonsAround label: String, in app: XCUIApplication) -> String? {
-        guard !label.isEmpty, let root = try? app.snapshot() else { return nil }
-        var buttons: [String?] = []
-        func walk(_ node: XCUIElementSnapshot, inside button: String?) {
-            if node.label == label { buttons.append(button) }
-            for child in node.children { walk(child, inside: node.elementType == .button ? node.label : button) }
-        }
-        walk(root, inside: nil)
-        return spokenInstead(byButtons: buttons)
-    }
-
-    static func spokenInstead(byButtons buttons: [String?]) -> String? {
-        buttons.allSatisfy { $0.map(saysAWord) ?? false } ? buttons.first ?? nil : nil
     }
 
     private static func reverifiedAfterScrolling(

@@ -17,6 +17,7 @@ import * as owedEntries from "./owed.js";
 import * as passwordAskEntries from "./password-asks.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
+import * as phoneAppsEntries from "./phone-apps.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectCoordinatorEntries from "./project-coordinator.js";
 import * as projectsEntries from "./projects.js";
@@ -65,6 +66,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(perceptionEntries),
         ...Object.values(passwordAskEntries),
         ...Object.values(phoneEntries),
+        ...Object.values(phoneAppsEntries),
         ...Object.values(proactiveEntries),
         ...Object.values(projectCoordinatorEntries),
         ...Object.values(projectsEntries),

@@ -10,8 +10,8 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 let root;
 beforeEach(() => {

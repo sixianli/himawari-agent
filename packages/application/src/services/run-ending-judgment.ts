@@ -1,6 +1,11 @@
-import { RUN_ENDING_QUESTION, RUN_PROOF_QUESTION } from "@himawari-agent/prompt-catalog";
+import {
+  RUN_CLAIM_QUESTION,
+  RUN_ENDING_QUESTION,
+  RUN_PROOF_QUESTION,
+} from "@himawari-agent/prompt-catalog";
 import type { JudgmentPort } from "../ports/judgment.js";
 import {
+  RUN_CLAIM_CHOICES,
   RUN_ENDING_CHOICES,
   RUN_PROOF_CHOICES,
   type RunEndingAnswer,
@@ -39,7 +44,7 @@ export class RunEndingJudgment implements RunEndingCheckPort {
     const { ask, reply, tools, waiting } = request;
     const data = { before, ask, reply, steps, tools, waiting };
     assertJudgmentDataFits(data);
-    const [ending, proof] = await Promise.all([
+    const [ending, proof, claim] = await Promise.all([
       this.#judge.judge({
         kind: "runEnding",
         instructions: RUN_ENDING_QUESTION.text,
@@ -52,7 +57,13 @@ export class RunEndingJudgment implements RunEndingCheckPort {
         choices: RUN_PROOF_CHOICES,
         data: { reply, steps },
       }),
+      this.#judge.judge({
+        kind: "runProof",
+        instructions: RUN_CLAIM_QUESTION.text,
+        choices: RUN_CLAIM_CHOICES,
+        data: { before, ask, reply, steps, waiting },
+      }),
     ]);
-    return Object.freeze({ ending, proof });
+    return Object.freeze({ ending, proof, claim });
   }
 }

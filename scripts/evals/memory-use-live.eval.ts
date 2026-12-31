@@ -25,6 +25,7 @@ import { notingAsks } from "./exam-asks.mjs";
 import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { asksForMemory, usedAsExpected, useVerdict } from "./memory-use-score.mjs";
 import { RESULT_SCHEMA } from "./suites.mjs";
+import { toolDefinition } from "./tool-definition.ts";
 
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
@@ -175,7 +176,7 @@ function userTurn(name: SetName, query: RetrievalQuery): string {
   ].join("\n");
 }
 
-const OPEN = memoryOpenDescriptor();
+const OPEN = toolDefinition(memoryOpenDescriptor());
 const MOST_CALLS = 4;
 
 interface ToolCall {

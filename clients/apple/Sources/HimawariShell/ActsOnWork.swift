@@ -41,10 +41,14 @@ extension HerWork {
     static func inChat(_ chat: ChatStore, threadId: String, close: @escaping () -> Void) -> HerWork {
         HerWork(
             jobs: { chat.ongoing(in: threadId).jobs.count },
-            finishedToday: { chat.finishedToday.count },
-            underWay: { openApprovals in AnyView(OngoingJobSections(store: chat, threadId: threadId, openApprovals: openApprovals, close: close)) },
-            finished: { AnyView(FinishedTodaySections(store: chat)) },
+            underWay: { openApprovals in AnyView(JobCards(store: chat, threadId: threadId, openApprovals: openApprovals, close: close)) },
+            finishedToday: {
+                chat.finishedToday.map { Finished(id: $0.id, title: $0.matter, result: $0.result, at: $0.updatedAt, runIds: $0.runIds) }
+            },
+            finished: { AnyView(FinishedMatterPage(store: chat, matterId: $0)) },
             rounds: { rounds(chat, threadId: threadId) },
+            roundRuns: { chat.roundRuns(in: threadId) },
+            loadRounds: { await chat.loadRoundSummaries($0) },
             refresh: { await chat.refreshBackgroundWork() }
         )
     }
@@ -54,7 +58,7 @@ extension HerWork {
         #if os(macOS)
         AnyView(MacTasksPage(store: chat, threadId: threadId))
         #else
-        AnyView(TasksPage(store: chat, threadId: threadId))
+        AnyView(RoundDaySections(store: chat, threadId: threadId))
         #endif
     }
 }

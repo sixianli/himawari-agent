@@ -39,6 +39,7 @@ import {
   type EvalPrice,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { toolDefinition } from "./tool-definition.ts";
 
 const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
@@ -144,10 +145,12 @@ const tools = [
   mailSendDescriptor(),
   webTool("web_search", TOOL_WEB_SEARCH.text, "query"),
   webTool("web_fetch", TOOL_WEB_FETCH.text, "url"),
-].map(({ name, description, parameters }) => ({
-  type: "function",
-  function: { name, description, parameters },
-}));
+]
+  .map(toolDefinition)
+  .map(({ name, description, parameters }) => ({
+    type: "function",
+    function: { name, description, parameters },
+  }));
 
 function price(): EvalPrice {
   const parsed = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
@@ -362,7 +365,14 @@ async function send(messages: readonly unknown[], budget: Budget): Promise<Reply
       lastError = response.message;
       continue;
     }
-    const body = await response.json().catch(() => ({}));
+    const body = (await response.json().catch(() => ({}))) as {
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: number };
+      };
+      choices?: { message?: unknown }[];
+    };
     const reply = body.choices?.[0]?.message as Reply | undefined;
     if (response.ok && reply) return reply;
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;

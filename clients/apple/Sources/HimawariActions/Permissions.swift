@@ -56,6 +56,7 @@ public struct CalendarPermission: DevicePermission {
 import Contacts
 
 public struct ContactsPermission: DevicePermission {
+    public init() {}
 
     public var id: String { "contacts" }
     public var name: LocalizedLine { line("通讯录", "Contacts", "連絡先") }

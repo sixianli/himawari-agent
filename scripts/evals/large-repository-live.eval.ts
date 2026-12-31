@@ -86,7 +86,9 @@ describe.skipIf(CAP_USD > 0 || !process.env["EVAL_PROJECT_GITHUB"])(
             path.join(LARGE_EXAM_OUTPUT, "rehearsal.json"),
             `${JSON.stringify({ putSeconds: put, steps }, null, 1)}\n`,
           );
-          expect(steps.map(({ step, exitCode }) => [step, exitCode])).toEqual([
+          expect(
+            steps.map(({ step, exitCode }: { step: string; exitCode: number }) => [step, exitCode]),
+          ).toEqual([
             ["clone", 0],
             ["past-exams", 0],
             ["install", 0],

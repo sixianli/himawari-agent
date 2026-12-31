@@ -285,9 +285,9 @@
     "reason": "让路时没查完的那一步，后来查到的原文跟着结果一起回到主对话；以前只回来一句结论，用户接着问同一份资料里的别的内容，只能重查一遍"
   },
   "chat.call-rules": {
-    "sha256": "6f14b457bee4bc99e725d9e64ab5399264a793319096ac9bab434ed288c59781",
-    "changedIn": "I-261230-atip",
-    "reason": "叫它走的话只有一两个字时，以前同时符合“不出声”和“挂断”两条，模型选了不出声；写明只要是在叫它走，再短也挂断"
+    "sha256": "14970fd39970356ce81ca342812cf68a5f575431d9c0899122bda910c315b9e7",
+    "changedIn": "I-261231-7b1y",
+    "reason": "普通版偶尔说了“我记下了”却没去记：补上反过来的一半，说了就要在同一次回复里真的调工具；叫停一件没在做的事算对别人说的，不出声；叫它走的话没有迹象是对别人说的，就挂断；只是告诉它一个情况，应一句短的；每听到一句先分清是不是对它说的，叫的是别人就不出声"
   },
   "chat.call-written-in-thought": {
     "sha256": "14ed4aa668e5708c8eb5dec84c21a1d92c811fb5443ad9e4d32de7842fe1bbea",
@@ -450,9 +450,9 @@
     "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "032e982e2c3fa21bfb848bc8c147ca32cee0e9d314ec0b840f61d7be384d3df2",
+    "sha256": "0a6d775eb6529204961c92206c8db2720291e07fbbba704b9a0d364f5ea40b4f",
     "changedIn": "ADR 0427",
-    "reason": "LINE 的聊天请用户导出后分享过来，整份的要读到最后一行"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -1060,9 +1060,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "169db775e6b7dc9a966fe5f3398155cc7a25a3399fe6d9746cb767ba3384a375",
-    "changedIn": "ADR 0368、0417",
-    "reason": "回顾里提醒：用户反复纠正同一件事时可以提议改 Soul"
+    "sha256": "f0f3fcf5414c1e559bd7829eda77fb6ffe97161d20087d34c5877ef3c4f095fa",
+    "changedIn": "I-261231-v2kz",
+    "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -2555,9 +2555,14 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "reviews.ending.check": {
-    "sha256": "94c71247e09ae88fa33c13a6b00323efcb3ca61df14202becec5c4a307dad980",
-    "changedIn": "I-261225-k1df",
-    "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
+    "sha256": "9ad882b668a507be75da518e4bc06b9d6afa4c78ac05ab566a844f667981310b",
+    "changedIn": "I-261231-v2kz",
+    "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
+  },
+  "reviews.ending.unrecorded": {
+    "sha256": "7e7568bd07b8cb11e8d808dbad695639a29ae02b1484ee0f9a2f1d080c3261c8",
+    "changedIn": "I-261231-v2kz",
+    "reason": "答话时常忘了记漏说，回顾时又把“记下了”和问了才答当成提醒过：结束前没有 missed_record 就让它按事实逐句核对一次"
   },
   "reviews.ending.unscheduled": {
     "sha256": "1bf2cb4b2b2d8458d96640acf1530334c4dc36fb483ef40cbdc33de05297c067",
@@ -2568,6 +2573,16 @@
     "sha256": "f4f04191b26d23acfa098017901e679fcb58bfdad9b5355a0b42595531cb9a79",
     "changedIn": "I-261225-k1df",
     "reason": "回顾在话里说已经提醒了、下一次也定好了，其实都没做：结束前把系统记录的步骤和真正排着的回顾给它看一次，说了没做的当场真的做"
+  },
+  "run-ending.claim-question": {
+    "sha256": "54190671e29f28ec52610b02f0282905997bbef9ebb8bf16210da946e77380ba",
+    "changedIn": "I-261231-7b1y",
+    "reason": "新增：收尾前多问一句，说已经做了或正要去做、步骤里却没有的，算没做完"
+  },
+  "run-ending.do-what-was-said": {
+    "sha256": "813e1276dc46d845c2cd3f0e561a8f2ab6efce3cfff0e7ff6cdbb32e569f4d99",
+    "changedIn": "I-261231-7b1y",
+    "reason": "新增：说了没做时，让同一个主模型马上真的去做，做成了不再多说"
   },
   "run-ending.gap.could-start": {
     "sha256": "d63c31e33f403b37cd91455f048ac02d5ca59a6b4e883c0127dc35943fa3786e",
@@ -4280,9 +4295,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-set": {
-    "sha256": "6cd02a6017bc94155490017c727d6de60522a5a4ff3562f35460b06f772809c1",
-    "changedIn": "claude/project-thread-o9ogz3",
-    "reason": "一条提醒只管一件事：第一次回顾把两件不相干的事合进一条提醒"
+    "sha256": "680f103087cf690ae1fc34643289631520bde069a8655469fa09731535e4a38b",
+    "changedIn": "claude/project-thread-hqsn7e",
+    "reason": "设提醒时起一个短名字，任务页靠它认出这件事（ADR 0434 决定 1）"
   },
   "tools.reply-skip": {
     "sha256": "d9be52fd2efa17680003dd8f967d8257615f10a33b183ebd2f59fff9aa8ddaa7",
@@ -4525,24 +4540,24 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.files-change": {
-    "sha256": "f04b2b08dc78f0e58b145c92acd523cec8abed436865a134c55225e8df63e78e",
+    "sha256": "1bb27770222512fe78a3ba6ba08cd07177422390ab05cca978754c0d5c26f143",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-delete": {
-    "sha256": "1f59250964d895f9ca126f6feb3f8d2576fb61debf83e99531deb506d0b6bd54",
+    "sha256": "da320da30a7fa71e773eb145fe87db370303ce0175e1d18e909cabcd274c6175",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-find": {
-    "sha256": "6033099b089a5d8b4b18b34a3b74f315e08d29ef0fb1481f41062abb88f1f1ea",
+    "sha256": "2793bb308020d009647fab8ce1ab99f5fbd15ae5e0d2bbd974e1b0c6330fb4b0",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-open": {
-    "sha256": "cedd46c87f01f89dd59af547563750bbe0819c4294b396a1831ceb5801739c97",
+    "sha256": "659b3dcbab929f3ad430a9f0003046d965efbdd7065aa625309f13235bd408cc",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.files-save": {
     "sha256": "bd29ee99539e7bce7782feef4b2ac947819e660941ebf2eec36b3a4ad01fcb79",
@@ -4568,6 +4583,11 @@
     "sha256": "522472c6e66882c2164aa7dccd03bc4094724e511c1a13ba5f8ca67d067dfddd",
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
+  },
+  "tools.result.device-action.usage.messages-find": {
+    "sha256": "ce67e707fb86d964f260ce92c0d929d20d26d08137c5e836207051521e68aafc",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
@@ -4610,9 +4630,9 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.no-folder": {
-    "sha256": "f7d851ad2bc7b434d40062762d16c3d1ffa514069bbf6e42e2ae410c575c1962",
+    "sha256": "6655014935c6c65cc1ebbe92ceec18bd3b27a927dd0abd4fab0565ceadfa40f2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.none": {
     "sha256": "bb11f664a7f81220d5b4b3fed556933900b8b058c494f1ff63ab6e479f5643c8",
@@ -4625,9 +4645,9 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.partial": {
-    "sha256": "0ca65413b1470cedd41c7758638d0c3f273828a174ff1d494f060854af066069",
+    "sha256": "9e0a97cfb7fd891badc869f6657589367006bd5a9b18ef75f7c6f5ee20694c53",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.source-missing": {
     "sha256": "42b989bd984f1dee54f363927551d0893794e5748d8eaca46cf5e48ef77feff6",
@@ -4635,14 +4655,14 @@
     "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
   },
   "tools.result.files.switched-off": {
-    "sha256": "231ab5a9e95e4466bb27d33c5e0401ae47d8ffa7b05070daabfecd792dc1e036",
+    "sha256": "81ed6e16661273dd21dd0a2f29fd1737bdcdb2f9e1faf041e1011ef20b3a79d2",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.unreachable": {
-    "sha256": "47bc3fab7231f4b2a6e5bc202c67984b2d80d5b919114f267cf3dc5a732b1152",
+    "sha256": "db54b4a6a9b2e286b8139d798a02ce48dd9a69b38efa23053978d8f53b058d26",
     "changedIn": "ADR 0427",
-    "reason": "手机上选过的文件夹里能找、看、存、改、删文件"
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.files.view-only": {
     "sha256": "93e9b2f4d772098e0f1dc8e64c4e092696b6a3b1be5a70ef0e26943c9ac0cda6",
@@ -4688,6 +4708,31 @@
     "sha256": "e1c25bdf2634f9cc1a98b66d88032db92d303b92dc5779bb5173ebf775bea761",
     "changedIn": "ADR 0322",
     "reason": "mail_send 参数不对的说明：正文上限放宽到约 16000 字，并说明 attachments 要是最多 5 个路径的数组；此前为新增 mail_send 工具时写的说明"
+  },
+  "tools.result.messages.none": {
+    "sha256": "943337392844653d0923c9b1611c24e9a1999fd44aaa678d0d77f702c4f1d9ef",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.not-allowed": {
+    "sha256": "7c154d8a650c2a1fdd46e9f3bd08f24721daa5dea27518398cbc499bc09e8303",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.partial": {
+    "sha256": "31f6eab0eb9fbfff6b70f5ee07fb4c6c2bb372f066d9f2d427c4748219574a99",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.recent": {
+    "sha256": "a1ca45ab330acff108de4d3d1d939e4fa6047c5220dd959ab7380ffc544e2fa3",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
+  },
+  "tools.result.messages.switched-off": {
+    "sha256": "4bd5ea255a719b7cfd169f80c6e4952af795de840da24446df4ab92b11a9d686",
+    "changedIn": "ADR 0427",
+    "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.offer-options.rejected": {
     "sha256": "a6c58963e4dab6b6c4312e3b9f1048774b980c4f4ce38bd542e7b114e0fe5c1e",
@@ -5223,5 +5268,30 @@
     "sha256": "8fbd762193bb42dade2bd1cd661ec6f3ff51f7785f1a9d97cbe33013c3cd5227",
     "changedIn": "ADR 0414",
     "reason": "最后一件合好时主分支检查还没跑完，总验开不了；跑完以后由程序再叫一次统筹，不然项目一直停着"
+  },
+  "phone-errand.again": {
+    "sha256": "0af105f30b62e973935d102ec0d15fe715c9a6b2ab4a13abfa86c3edd4ba2957",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "phone-errand.asked": {
+    "sha256": "5cdfca56231bd390adc856b79dde7699b734a5a24515bef3ee3ee41b1a6e1629",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "phone-errand.eye": {
+    "sha256": "bc5d300313e413c8958610a517eb2b7271100b9a35eba84ae1f79b0975e5b774",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "phone-errand.words": {
+    "sha256": "37570a6a072871b07c9fdc6dd9d83280471a0ef4a4844d2a66d4c5028c249818",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+  },
+  "tools.result.device-action.usage.phone-apps-look-up": {
+    "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
+    "changedIn": "ADR 0432",
+    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   }
 }

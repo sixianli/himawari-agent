@@ -48,6 +48,7 @@ interface FauxToolCall {
 
 export interface ProductionTurnScript {
   readonly prompt: string;
+  readonly saidThrough?: string;
   readonly answer: string;
   readonly toolBatches: readonly (readonly FauxToolCall[])[];
   readonly execute: (
@@ -77,7 +78,11 @@ export interface ProductionTurnScript {
 }
 
 type Composition = Parameters<typeof createProductionRunComposition>[0];
-type Model = Awaited<ReturnType<typeof createScriptedModelFixture>>;
+type ScriptedModel = Awaited<ReturnType<typeof createScriptedModelFixture>>;
+type Model = Omit<ScriptedModel, "descriptor" | "observed"> & {
+  readonly descriptor: Composition["modelRegistry"][number];
+  readonly observed: readonly ScriptedModel["observed"][number][];
+};
 const SYSTEM_REF = "production-turn-system";
 
 export const SYSTEM_TEXT = { [SYSTEM_REF]: "你是助手。" };
@@ -314,7 +319,7 @@ export async function runProductionTurn(
     sessionId: createSessionId("production-turn-session"),
     idempotencyKey: "production-turn-message",
     contentRef: "production-turn-prompt",
-    sourceProofRef: "owner:production-turn",
+    sourceProofRef: script.saidThrough ?? "owner:production-turn",
     dataClassification: "private",
     resultRef: "production-turn-prompt",
   });

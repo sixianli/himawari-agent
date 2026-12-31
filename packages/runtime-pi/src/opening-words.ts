@@ -13,9 +13,8 @@ export class OpeningWords {
   readonly #port: OpeningWordsPort | undefined;
   readonly #request: RuntimeRequest;
   readonly #shown: { readonly account: RunAccount; readonly writing: SaidWords | undefined };
-  #verdict: Promise<void> | undefined;
-  #expired = false;
-  #withdrawn = false;
+  readonly #verdicts = new Map<SaidWords, Promise<void>>();
+  readonly #expired = new Set<SaidWords>();
 
   constructor(
     port: OpeningWordsPort | undefined,
@@ -28,30 +27,36 @@ export class OpeningWords {
   }
 
   judge(): void {
-    const { opening } = this.#shown.account;
-    if (!this.#port || !opening || this.#verdict || this.#request.threadId === null) return;
-    this.#verdict = this.#port.expired(this.#request, opening.text).then(
-      (expired) => {
-        this.#expired = expired;
-        this.withdrawOnceAnswering();
-      },
-      () => undefined,
-    );
+    if (!this.#port || this.#request.threadId === null) return;
+    for (const words of this.#shown.account.saidBeforeSteps) {
+      if (this.#verdicts.has(words)) continue;
+      this.#verdicts.set(
+        words,
+        this.#port.expired(this.#request, words.text).then(
+          (expired) => {
+            if (expired) this.#expired.add(words);
+            this.withdrawOnceAnswering();
+          },
+          () => undefined,
+        ),
+      );
+    }
   }
 
   withdrawOnceAnswering(): void {
     const { account, writing } = this.#shown;
-    const { opening } = account;
-    if (!this.#expired || this.#withdrawn || !opening || !writing?.text.trim()) return;
-    if (writing.timestamp === opening.timestamp) return;
-    this.#withdrawn = true;
-    account.withdrawOpening();
-    try {
-      this.#port?.withdrawn(this.#request, opening);
-    } catch {}
+    if (!writing?.text.trim()) return;
+    for (const words of this.#expired) {
+      if (writing.timestamp === words.timestamp) continue;
+      this.#expired.delete(words);
+      account.withdraw(words);
+      try {
+        this.#port?.withdrawn(this.#request, words);
+      } catch {}
+    }
   }
 
   async settled(): Promise<void> {
-    await this.#verdict;
+    await Promise.all(this.#verdicts.values());
   }
 }

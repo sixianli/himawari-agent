@@ -60,13 +60,9 @@ public final class AbilitiesStore {
             changes += 1
             abilities = abilities?.map { $0.id == ability.id ? $0.choosing(choice) : $0 }
             if asksFace { Haptics.shared.report(.faceIDSucceeded) }
-        } catch ManageGatewayError.rejected(let status, _, _) where status == 403 {
-            problems[ability.id] = DeviceActionsText.needsFace
-        } catch ManageGatewayError.rejected(let status, _, _) where status == 404 || status == 409 {
-            problems[ability.id] = DeviceActionsText.changed
         } catch {
             if asksFace { Haptics.shared.report(.faceIDFailed) }
-            problems[ability.id] = DeviceActionsText.notSent
+            problems[ability.id] = DeviceActionsText.why(error)
         }
         choosing[ability.id] = nil
         reading = Task { await load() }

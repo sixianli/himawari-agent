@@ -801,6 +801,16 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let phoneAppRunId = "run:own:demo-phone-app"
+
+    public static func phoneApp() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: phoneAppRunId, at: todayAt(18, 2))],
+            runs: [.waiting(phoneAppRunId, for: "m1")],
+            texts: ["text:m1": "我手机还剩多少空间？"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {
@@ -1818,6 +1828,46 @@ public extension DemoChatFixtures {
             let summary = run.summary()
             return summary.progress.map { BackgroundWork.Round(runId: run.runId, threadId: osakaThreadId, revision: summary.revision, status: summary.status, title: nil, progress: $0) }
         })
+        return state
+    }
+
+    static func day(jobs: Int, finished: Bool) -> DemoChatState {
+        typealias Sub = BackgroundWork.Subthread
+        func job(_ id: String, _ step: String, icon: String, number: Int, of count: Int, spent: Int) -> Sub {
+            let steps = (1 ... count).map { index -> BackgroundWork.TaskItem in
+                let status: BackgroundWork.TaskItem.Status = index < number ? .completed : index == number ? .inProgress : .pending
+                return BackgroundWork.TaskItem(number: index, status: status, subject: step)
+            }
+            return Sub(
+                subthreadId: "thread-sub-day-\(id)",
+                status: .open,
+                activity: .running,
+                openedAt: todayAt(14, 20),
+                updatedAt: todayAt(14, 40),
+                spentMicros: spent,
+                budgetMicros: 300_000,
+                tasks: steps,
+                layer: 2,
+                doing: .init(text: step, icon: icon)
+            )
+        }
+        let underWay = [
+            BackgroundWork.Matter(matter: "找羽田附近的酒店", subthreads: [job("hotel", "在比 6 家的价格", icon: "map-pin", number: 2, of: 3, spent: 40_000)]),
+            BackgroundWork.Matter(matter: "整理上周的照片", subthreads: [job("photos", "在按地点分开", icon: "photo", number: 1, of: 2, spent: 20_000)]),
+        ]
+        let parcel = BackgroundWork.Matter(matter: "查快递到哪了", subthreads: [Sub(
+            subthreadId: "thread-sub-day-parcel",
+            status: .returned,
+            activity: .finished,
+            openedAt: todayAt(11, 30),
+            updatedAt: todayAt(11, 32),
+            spentMicros: 10_000,
+            budgetMicros: 300_000,
+            exchanges: [.init(direction: .toMain, kind: .result, text: "明天上午送到", at: todayAt(11, 32))],
+            layer: 2
+        )])
+        var state = answered()
+        state.backgroundWork = BackgroundWork(matters: Array(underWay.prefix(jobs)) + (finished ? [parcel] : []))
         return state
     }
 

@@ -178,9 +178,9 @@ async function bringOriginal(h: Harness, client: PairedClient, actionId: unknown
 const foundAnswer = () => answered({ folders: FOLDERS, files: [FOUND], found: 1, unread: 0 });
 
 describe("[FILES] 文件留在你选的文件夹里，要用时当场去找", () => {
-  it("每轮的运行环境说明都提醒：答案可能在文件里时先去手机上找，再说有没有", () => {
+  it("每轮的运行环境说明都提醒：答案可能在文件里时先去找，再说有没有", () => {
     expect(runtimeEnvironmentNotice({ coding: false, workspaceRoot: null })).toMatch(
-      /文件里时，有 files\.find 就先去找，再说有没有/u,
+      /文件里时，有 files\.find 就先去找/u,
     );
   });
 
@@ -273,7 +273,7 @@ describe("[FILES] 文件留在你选的文件夹里，要用时当场去找", ()
       states.push(value["state"]);
     }
     expect(notes[0]).toContain(TOOL_RESULT_FILES_NONE.text);
-    expect(notes[1]).toContain("还没读过里面的字的有 12 份，还没下载到手机的有 340 份");
+    expect(notes[1]).toContain("还没读过里面的字的有 12 份，还没下载到这台设备的有 340 份");
     expect(notes[1]).not.toContain(TOOL_RESULT_FILES_NONE.text);
     expect(notes[2]).toContain("打不开或没看完的文件夹有 2 个");
     expect(notes[2]).not.toContain(TOOL_RESULT_FILES_NONE.text);
