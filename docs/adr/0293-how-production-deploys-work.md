@@ -68,7 +68,7 @@ ADR 0099 整份作废：它是给 2026-11-25 退租的那台 x86 云服务器（
 ### 生产平台，在哪里编译，在哪里检查
 
 - linux-arm64 和 linux-x64 都是生产平台，上线包按目标机器的架构生成（Andy 2026-11-25 决定生产只放在 Oracle 东京 ARM 机）。
-- 编译只在 GitHub 的 arm64 机器上做一次（`.github/workflows/release-package.yml`，步骤在 `scripts/delivery-mode/release-package/build-package.sh`），演练和上线装的是同一份安装包，见 [ADR 0436](0436-the-package-that-passed-the-rehearsal-is-the-one-that-goes-live.md#decisions)。生产机不编译：上线工作流用 `fetch-package.mjs` 按内容编号（git 树）找到包、核对来源签名，经标准输入送进上线入口；`ci-deploy.sh` 逐个文件核对后交给 `make-packet.py`。按目标机器填参数和出包检查由目标机器上一个没有 sudo 权限的账号做（`check-account.json`）。
+- 编译只在 GitHub 的 arm64 机器上做一次（演练的 `deploy-rehearsal/package` 作业，或不演练时的 `.github/workflows/release-package.yml`，两处用同一套步骤 `.github/actions/release-package/action.yml`，编译在 `scripts/delivery-mode/release-package/build-package.sh`），演练和上线装的是同一份安装包，见 [ADR 0436](0436-the-package-that-passed-the-rehearsal-is-the-one-that-goes-live.md#decisions)。生产机不编译：上线工作流用 `fetch-package.mjs` 按内容编号（git 树）找到包、核对来源签名，经标准输入送进上线入口；`ci-deploy.sh` 逐个文件核对后交给 `make-packet.py`。按目标机器填参数和出包检查由目标机器上一个没有 sudo 权限的账号做（`check-account.json`）。
 - `scripts/ci/platforms.mjs` 承认 `linux-arm64`。在 ARM 机器上运行 `run.mjs` 时给 `build` 检查补一个 ARM 成员，安装包就是这样编译的；`ci/policy.json` 不加 ARM 成员，`ci/required` 不等它。
 
 <a id="migrations"></a>

@@ -12,6 +12,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { releasePackage, treeOf } from "./release-package-fixture.mjs";
 
@@ -77,12 +78,10 @@ beforeEach(async () => {
     const [, workflow, what] = /\/workflows\/([^/]+)\/(runs|dispatches)$/u.exec(url.pathname) ?? [];
     const [, run, part] = /\/runs\/(\d+)\/(artifacts|jobs)$/u.exec(url.pathname) ?? [];
     if (what === "dispatches") {
-      let body = "";
-      request.on("data", (chunk) => {
-        body += chunk;
-      });
+      const chunks = [];
+      request.on("data", (chunk) => chunks.push(chunk));
       request.on("end", () => {
-        github.dispatched.push({ workflow, ...JSON.parse(body) });
+        github.dispatched.push({ workflow, ...JSON.parse(Buffer.concat(chunks).toString("utf8")) });
         const made = github.afterDispatch;
         github.runs[workflow] = [...(github.runs[workflow] ?? []), made];
         if (made.conclusion === "success") github.held.add(made.id);
@@ -170,7 +169,7 @@ describe("上线装的就是演练考过的那一份 [ADR-0436]", () => {
     expect(status).toBe(0);
     expect(calls).toContain("run download 11 -R owner/project -n release-package");
     expect(calls).toContain(
-      `--signer-workflow owner/project/.github/workflows/release-package.yml --source-digest ${built} --deny-self-hosted-runners`,
+      `--signer-workflow owner/project/.github/workflows/deploy-rehearsal.yml --source-digest ${built} --deny-self-hosted-runners`,
     );
     expect(github.dispatched).toEqual([]);
   });
@@ -186,8 +185,11 @@ describe("上线装的就是演练考过的那一份 [ADR-0436]", () => {
   ])("%s，不拿它上线，另做一份并照实说没演练过", async (_name, run) => {
     github.runs["deploy-rehearsal.yml"] = [run()];
     github.afterDispatch = requestedRun();
-    const { status, output } = await fetchPackage("deploy");
+    const { status, output, calls } = await fetchPackage("deploy");
     expect(output).toContain(`RELEASE_PACKAGE_NOT_REHEARSED ${commit} run=99`);
+    expect(calls).toContain(
+      "--signer-workflow owner/project/.github/workflows/release-package.yml",
+    );
     expect(output).not.toContain("RELEASE_PACKAGE_REHEARSED");
     expect(status).toBe(0);
     expect(github.dispatched).toEqual([
@@ -233,8 +235,23 @@ describe("上线装的就是演练考过的那一份 [ADR-0436]", () => {
     expect(github.dispatched).toEqual([]);
   });
 
+  it("演练和单独做包用同一套步骤，签得了来源；上线找不到包时叫得动做包的工作流", () => {
+    const jobs = (file) =>
+      parse(readFileSync(path.join(repositoryRoot, ".github/workflows", file), "utf8")).jobs;
+    const makers = [jobs("deploy-rehearsal.yml").package, jobs("release-package.yml").package];
+    expect(makers.map(({ name }) => name)).toEqual(["deploy-rehearsal/package", "release-package"]);
+    for (const { steps, permissions } of makers) {
+      expect(steps.at(-1).uses).toBe("./.github/actions/release-package");
+      expect(permissions).toMatchObject({ "id-token": "write", attestations: "write" });
+    }
+    expect(jobs("deploy-production.yml").deploy.permissions).toMatchObject({
+      actions: "write",
+      attestations: "read",
+    });
+  });
+
   it("演练等同一次运行里正在编译的那份", async () => {
-    const job = { name: "package / release-package", html_url: "https://github.com/job/1" };
+    const job = { name: "deploy-rehearsal/package", html_url: "https://github.com/job/1" };
     github.jobs = [
       { ...job, status: "queued" },
       { ...job, status: "in_progress" },
@@ -247,13 +264,15 @@ describe("上线装的就是演练考过的那一份 [ADR-0436]", () => {
     expect(output).toContain("RELEASE_PACKAGE_WAITING in_progress");
     expect(output).toContain("RELEASE_PACKAGE_FETCHED");
     expect(status).toBe(0);
-    expect(calls).toContain(`--source-digest ${commit}`);
+    expect(calls).toContain(
+      `--signer-workflow owner/project/.github/workflows/deploy-rehearsal.yml --source-digest ${commit}`,
+    );
   });
 
   it("那次编译失败了，演练马上停，不干等", async () => {
     github.jobs = [
       {
-        name: "package / release-package",
+        name: "deploy-rehearsal/package",
         status: "completed",
         conclusion: "failure",
         html_url: "https://github.com/job/1",

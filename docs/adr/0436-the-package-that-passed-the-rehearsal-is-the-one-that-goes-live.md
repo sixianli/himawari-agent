@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md, docs/adr/0298-where-tools-run.md"
 date: "2026-12-31"
-covers: ".github/workflows/deploy-rehearsal.yml, .github/workflows/deploy-production.yml, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/rehearsal/**, scripts/delivery-mode/release-package/**, scripts/delivery-mode/fetch-package.mjs, .github/workflows/release-package.yml, scripts/install/**, scripts/operations/computers/install-computers.sh"
+covers: ".github/workflows/deploy-rehearsal.yml, .github/workflows/deploy-production.yml, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/rehearsal/**, scripts/delivery-mode/release-package/**, scripts/delivery-mode/fetch-package.mjs, .github/workflows/release-package.yml, .github/actions/release-package/**, scripts/install/**, scripts/operations/computers/install-computers.sh"
 verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 ---
 

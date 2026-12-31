@@ -169,12 +169,29 @@ jobs:
     name: deploy-rehearsal/package
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
     permissions:
       contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
-    uses: ./.github/workflows/release-package.yml
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/release-package
   rehearse:
     name: deploy-rehearsal/old-to-new
     needs: [scope, replay]

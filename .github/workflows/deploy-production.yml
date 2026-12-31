@@ -18,8 +18,7 @@ on:
         type: string
 permissions:
   contents: read
-  actions: write
-  attestations: read
+  actions: read
 concurrency:
   group: deploy-production
   cancel-in-progress: false
@@ -35,6 +34,10 @@ jobs:
     if: ${{ github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: write
+      attestations: read
     environment: production
     outputs:
       room: ${{ steps.deploy.outputs.room }}
@@ -178,7 +181,7 @@ jobs:
           status="${PIPESTATUS[0]}"
           echo "sha256=$(sed -n 's/^RELEASE_PACKAGE_FETCHED //p' package.log | python3 -I -c 'import json,sys; text=sys.stdin.read(); print(json.loads(text)["sha256"] if text else "")')" >> "$GITHUB_OUTPUT"
           exit "$status"
-      - name: 把这份安装包交给服务器，让它上线、读回验证（失败自动回滚）
+      - name: 让服务器自己出包、上线、读回验证（失败自动回滚）
         id: deploy
         if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
         env:
@@ -204,7 +207,7 @@ jobs:
             echo "room=low" >> "$GITHUB_OUTPUT"
           fi
           if [ "$status" = 0 ] && grep -q '^PACKET_READY' deploy.log && ! grep '^RELEASE_PACKAGE {' deploy.log | grep -qF "$PACKAGE_SHA256"; then
-            echo "::error title=DEPLOY_OTHER_PACKAGE::服务器装上的不是这次取来的那份安装包（sha256 $PACKAGE_SHA256）"
+            echo "::error title=DEPLOY_OTHER_PACKAGE::服务器装上的不是这次取来的那份安装包（sha256 ${PACKAGE_SHA256}）"
             exit 1
           fi
           exit "$status"

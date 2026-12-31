@@ -95,6 +95,7 @@ function runEntryReleasingAfterWait(request, repo, base, holder, extra) {
       ...extra,
     },
   });
+  child.stdin.on("error", () => {});
   child.stdin.end();
   let stdout = "";
   let stderr = "";

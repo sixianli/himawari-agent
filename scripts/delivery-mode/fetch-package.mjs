@@ -10,7 +10,7 @@ export const REHEARSAL_WORKFLOW = "deploy-rehearsal.yml";
 export const PACKAGE_WORKFLOW = "release-package.yml";
 export const PACKAGE_ARTIFACT = "release-package";
 export const PACKAGE_FILE = "release-package.tar";
-export const PACKAGE_JOB = "release-package";
+export const REHEARSAL_PACKAGE_JOB = "deploy-rehearsal/package";
 const RUNS_LOOKED_AT = 100;
 const HOUR_MS = 3_600_000;
 const BEFORE_COMMIT_MS = 24 * HOUR_MS;
@@ -87,7 +87,7 @@ export async function waitForOwnPackage(read, { repository, run, pause, log }) {
     const { jobs = [] } = await read(
       `/repos/${repository}/actions/runs/${run.id}/jobs?per_page=${RUNS_LOOKED_AT}`,
     );
-    const job = jobs.find(({ name }) => name.split(" / ").at(-1) === PACKAGE_JOB);
+    const job = jobs.find(({ name }) => name === REHEARSAL_PACKAGE_JOB);
     if (job?.status === "completed" && job.conclusion !== "success")
       throw new Error(`RELEASE_PACKAGE_NOT_BUILT ${job.conclusion}: ${job.html_url}`);
     if (job?.status === "completed") {
@@ -128,7 +128,7 @@ function manifestOf(file) {
   );
 }
 
-function download({ repository, run, directory, sourceDigest, tree }) {
+function download({ repository, run, directory, workflow, sourceDigest, tree }) {
   mkdirSync(directory, { recursive: true });
   const file = path.join(directory, PACKAGE_FILE);
   if (existsSync(file)) throw new Error(`RELEASE_PACKAGE_TARGET_EXISTS ${file}`);
@@ -136,7 +136,7 @@ function download({ repository, run, directory, sourceDigest, tree }) {
   gh("run", "download", String(run.id), "-R", repository, "-n", PACKAGE_ARTIFACT, "-D", directory);
   gh(
     ...["attestation", "verify", file, "--repo", repository],
-    ...["--signer-workflow", `${repository}/.github/workflows/${PACKAGE_WORKFLOW}`],
+    ...["--signer-workflow", `${repository}/${workflow}`],
     ...["--source-digest", sourceDigest, "--deny-self-hosted-runners"],
   );
   const manifest = manifestOf(file);
@@ -174,14 +174,14 @@ async function main() {
   const seconds = Number(process.env.RELEASE_PACKAGE_POLL_SECONDS ?? 10);
   const pause = () => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
   const wanted = readCommit(reference);
-  const fetched = (run, sourceDigest) =>
+  const fetched = (run, workflow, sourceDigest) =>
     log(
-      `RELEASE_PACKAGE_FETCHED ${JSON.stringify(download({ repository, run, directory, sourceDigest, tree: wanted.tree }))}`,
+      `RELEASE_PACKAGE_FETCHED ${JSON.stringify(download({ repository, run, directory, workflow, sourceDigest, tree: wanted.tree }))}`,
     );
   if (use === "rehearsal-new") {
     const run = { id: Number(process.env.GITHUB_RUN_ID) };
     await waitForOwnPackage(read, { repository, run, pause, log });
-    return fetched(run, process.env.GITHUB_SHA);
+    return fetched(run, `.github/workflows/${REHEARSAL_WORKFLOW}`, process.env.GITHUB_SHA);
   }
   const found = await findPackage(read, {
     repository,
@@ -209,7 +209,7 @@ async function main() {
   const run =
     found?.run ??
     (await makePackage(read, dispatch, { repository, commit: wanted.commit, pause, log }));
-  fetched(run, run.head_sha);
+  fetched(run, run.path, run.head_sha);
   log(
     found?.rehearsed
       ? `RELEASE_PACKAGE_REHEARSED ${wanted.commit} run=${run.id}: the upgrade and the rollback passed with exactly this package`
