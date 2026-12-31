@@ -22,6 +22,7 @@ enum ScrollBench {
     static let idleSeconds = 6.0
     static let baselineRows = 400
     static let feedChanges = 40
+    static var feedChangesToMake: Int { max(feedChanges, Int(UserDefaults.standard.double(forKey: secondsKey) / feedWaitSeconds)) }
     static let feedWaitSeconds = 0.15
     static let feedMovingSeconds = 0.25
     static let feedReadsAt = 0.6
@@ -226,7 +227,7 @@ private struct FeedBench: View {
         var cost = FeedCost()
         report.cpu.start()
         ScrollBench.markStarted()
-        for index in 1 ... ScrollBench.feedChanges {
+        for index in 1 ... ScrollBench.feedChangesToMake {
             let before = MainWork.shared.reading()
             change(index)
             try? await Task.sleep(for: .seconds(ScrollBench.feedWaitSeconds))
