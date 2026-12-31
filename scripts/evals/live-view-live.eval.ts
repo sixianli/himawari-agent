@@ -58,7 +58,7 @@ const ONLY = process.env["EVAL_ONLY"]
   ?.split(",")
   .map((id) => id.trim())
   .filter((id) => id !== "");
-const JUDGE_MAX_TOKENS = 4_000;
+const JUDGE_MAX_TOKENS = 8_000;
 const ANSWER_MAX_TOKENS = 8_192;
 const EXAM_TIMEOUT_MS = 40 * 60_000;
 const NOT_IN_THIS_EXAM = "这个工具现在用不了。";

@@ -433,7 +433,8 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-VOICE_CALL_TARGET_KEYS = {'quietSeconds', 'fastWhilePlanLasts'}
+VOICE_CALL_TARGET_KEYS = {'quietSeconds', 'fastWhilePlanLasts', 'view'}
+VOICE_CALL_VIEW_MOST = {'keepSeconds': 30, 'keepPictures': 16}
 VOICE_CALL_PLAN_KEYS = {'provider', 'stopAtPercent', 'windows'}
 
 
@@ -445,6 +446,10 @@ def voice_call_target(target):
     quiet = target['quietSeconds']
     if type(quiet) is not int or not 10 <= quiet <= 3600:
         refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
+    if 'view' in target:
+        view = target['view']
+        if not isinstance(view, dict) or set(view) != set(VOICE_CALL_VIEW_MOST) or not all(type(view[key]) is int and 1 <= view[key] <= most for key, most in VOICE_CALL_VIEW_MOST.items()):
+            refuse('PACKET_VOICE_CALL_TARGET_INVALID', target)
     if 'fastWhilePlanLasts' not in target:
         return json.dumps(target, sort_keys=True, separators=(',', ':'))
     plan = target['fastWhilePlanLasts']

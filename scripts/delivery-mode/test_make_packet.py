@@ -1511,6 +1511,7 @@ class DerivedExpectationsTest(RenderedPacket):
     VOICE_CALL_PLAN = {'provider': 'opencode-go', 'stopAtPercent': 90, 'windows': ['7 days', 'Month']}
     VOICE_CALL_TARGET = {'quietSeconds': 180}
     VOICE_CALL_FAST_TARGET = {**VOICE_CALL_TARGET, 'fastWhilePlanLasts': VOICE_CALL_PLAN}
+    VOICE_CALL_SEEING_TARGET = {**VOICE_CALL_TARGET, 'view': {'keepSeconds': 5, 'keepPictures': 4}}
 
     def test_a_voice_call_target_replaces_the_whole_voice_section_and_needs_no_key(self):
         self.assertEqual(json.loads(packet_maker.voice_call_target(self.VOICE_CALL_FAST_TARGET)), self.VOICE_CALL_FAST_TARGET)
@@ -1523,12 +1524,23 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('voiceCall', static_root_configuration(self.render())(copy.deepcopy(original)))
 
+    def test_a_voice_call_target_can_let_himawari_see_during_a_call(self):
+        voice_call = packet_maker.voice_call_target(self.VOICE_CALL_SEEING_TARGET)
+        self.assertEqual(json.loads(voice_call), self.VOICE_CALL_SEEING_TARGET)
+        packet = self.render(TARGET_VOICE_CALL_JSON=voice_call)
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        calling = {**copy.deepcopy(original), 'voiceCall': self.VOICE_CALL_TARGET}
+        self.assertEqual(static_root_configuration(packet)(calling)['voiceCall'], self.VOICE_CALL_SEEING_TARGET)
+        self.assert_maintenance_fixtures_pass(packet)
+
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), 'null')
         valid = self.VOICE_CALL_FAST_TARGET
         plan = self.VOICE_CALL_PLAN
         broken_plans = [None, {}, {**plan, 'provider': ''}, {**plan, 'stopAtPercent': 0}, {**plan, 'stopAtPercent': 101}, {**plan, 'windows': []}, {**plan, 'windows': ['Month', 'Month']}, {**plan, 'windows': [' ']}, {**plan, 'extra': 1}]
-        for candidate in ({}, {'fastWhilePlanLasts': plan}, *({**valid, 'fastWhilePlanLasts': broken} for broken in broken_plans), {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
+        view = self.VOICE_CALL_SEEING_TARGET['view']
+        broken_views = [None, {}, {'keepSeconds': 5}, {**view, 'keepSeconds': 0}, {**view, 'keepSeconds': 31}, {**view, 'keepPictures': 17}, {**view, 'keepPictures': True}, {**view, 'extra': 1}]
+        for candidate in (*({**valid, 'view': broken} for broken in broken_views), {}, {'fastWhilePlanLasts': plan}, *({**valid, 'fastWhilePlanLasts': broken} for broken in broken_plans), {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
 
