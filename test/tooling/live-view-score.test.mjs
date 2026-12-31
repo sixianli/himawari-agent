@@ -94,6 +94,7 @@ describe("how the live view exam is graded", () => {
     ])
       expect(prompt).toContain(part);
     expect(prompt).toContain("念给用户听的口语");
+    expect(prompt).toContain("写明要做的那一步，照着说、并提醒它的代价，也不算");
     const note = cases.find(({ kind }) => kind === "note");
     expect(judgePrompt(note, "说：好。", "acted", "2026-11-12")).toContain("两部分合起来看");
     const talk = cases.find(({ kind }) => kind === "talk");
