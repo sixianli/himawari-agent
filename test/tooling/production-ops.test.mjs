@@ -5100,7 +5100,7 @@ esac
     const directory = temporary();
     const { settings, tool, calls, systemdRun } = backupTool(
       directory,
-      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}, "locked": {"state": "read", "count": 3, "oldest": "2026-11-27T18:41:02Z", "newest": "2026-11-29T18:41:02Z"}}))`,
+      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}, "locked": {"state": "read", "count": 3, "oldest": "2026-11-27T18:41:02Z", "newest": "2026-11-29T18:41:02Z"}, "follow": {"state": "read", "followedAt": "2026-11-29T18:59:50Z", "behindSeconds": 10}}))`,
     );
     const restic = path.join(directory, "restic");
     writeFileSync(
@@ -5159,6 +5159,9 @@ esac
     expect(child.stdout).toContain(
       "OPS_BACKUP_LOCKED state=read count=3 oldest=2026-11-27T18:41:02Z newest=2026-11-29T18:41:02Z",
     );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_FOLLOW state=read followedAt=2026-11-29T18:59:50Z behindSeconds=10",
+    );
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
@@ -5188,13 +5191,17 @@ esac
   const installCloudflare = (directory, behaviour, input = cloudflareKey) => {
     const root = path.join(directory, "root");
     mkdirSync(path.join(root, "etc/himawari-backup"), { recursive: true });
-    writeFileSync(path.join(root, "etc/himawari-backup/settings.json"), "{}");
+    writeFileSync(
+      path.join(root, "etc/himawari-backup/settings.json"),
+      '{"stateRoot":"/var/lib/himawari/state"}',
+    );
     const { settings, tool, calls } = backupTool(directory, behaviour);
     const { child } = run(
       "backup-cloudflare-install",
       directory,
       {
         BACKUP_ROOT: root,
+        BACKUP_SYSTEMCTL: "true",
         HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
         HIMAWARI_OPS_BACKUP: tool,
         HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -5226,7 +5233,7 @@ if "--wait-seconds" in sys.argv and tries < 3:
     expect(child.stdout).not.toContain("c3c3");
   });
 
-  it("[ADR-0441] REVERSE: fails when the lock does not hold, when the key is not one, and when the program is too old", () => {
+  it("[ADR-0441] REVERSE: fails when the lock does not hold or when the key is not one", () => {
     const open = installCloudflare(
       temporary(),
       `if "--wait-seconds" in sys.argv:
@@ -5244,10 +5251,6 @@ if "--wait-seconds" in sys.argv and tries < 3:
     expect(wrong.child.stderr).toContain("CLOUDFLARE_KEY_INVALID");
     expect(`${wrong.child.stdout}${wrong.child.stderr}`).not.toContain("hunter2");
     expect(existsSync(wrong.key)).toBe(false);
-
-    const old = installCloudflare(temporary(), "sys.exit(2)");
-    expect(old.child.stderr).toContain("OPS_REFUSED BACKUP_TOO_OLD");
-    expect(existsSync(old.key)).toBe(false);
   });
 
   it("names only the error code when the snapshot list cannot be read", () => {

@@ -9,7 +9,15 @@
     "staleAfterHours": 30
   },
   "follow": {
-    "bucket": "himawari-backup-follow"
+    "bucket": "himawari-backup-follow",
+    "everySeconds": 10,
+    "readEverySeconds": 4,
+    "askEverySeconds": 30,
+    "staleAfterSeconds": 300,
+    "pausedAtMostSeconds": 3600,
+    "fullCopyEveryHours": 24,
+    "keepHours": 72,
+    "stateDirectory": "/var/lib/himawari-follow"
   },
   "locationHint": "apac",
   "serverToken": "himawari-backup-server"

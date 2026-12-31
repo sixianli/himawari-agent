@@ -166,7 +166,7 @@ describe("install-backup.sh", () => {
     );
     expect(statSync(path.join(units, "himawari-backup-check.timer")).mode & 0o777).toBe(0o644);
     expect(readFileSync(calls, "utf8")).toContain(
-      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path",
+      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path himawari-follow-check.timer himawari-follow.service",
     );
     expect(readFileSync(path.join(units, "himawari-backup-deletions.path"), "utf8")).toContain(
       "PathChanged=/var/lib/himawari/state/data/chat-deletions.json",
@@ -189,7 +189,18 @@ describe("install-backup.sh", () => {
         staleAfterHours: storage.locked.staleAfterHours,
         rcloneConfig: "/etc/himawari-backup/rclone-cloudflare.conf",
       },
+      follow: {
+        ...storage.follow,
+        rcloneConfig: "/etc/himawari-backup/rclone-cloudflare.conf",
+        litestreamPath: "/usr/local/bin/litestream",
+      },
     });
+    const follow = readFileSync(path.join(units, "himawari-follow.service"), "utf8");
+    expect(follow).toContain("PartOf=himawari-backup.timer");
+    expect(follow).toContain("WantedBy=himawari-backup.timer");
+    expect(follow).toContain("After=network-online.target himawari-backup.timer");
+    expect(follow).toContain("ConditionPathExists=/etc/himawari-backup/rclone-cloudflare.conf");
+    expect(existsSync(path.join(shape.root, "usr/local/bin/litestream"))).toBe(false);
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect(readFileSync(path.join(settingsDirectory, "restic-password"), "utf8")).toBe("kept");
   });
@@ -198,12 +209,19 @@ describe("install-backup.sh", () => {
     const shape = productionShape();
     const settingsDirectory = path.join(shape.root, "etc/himawari-backup");
     mkdirSync(settingsDirectory, { recursive: true });
-    writeFileSync(path.join(settingsDirectory, "settings.json"), '{"repository":"kept"}\n');
+    writeFileSync(
+      path.join(settingsDirectory, "settings.json"),
+      '{"repository":"kept","stateRoot":"/var/lib/himawari/state"}\n',
+    );
+    const calls = path.join(shape.root, "systemctl-calls");
+    const systemctl = path.join(shape.root, "systemctl");
+    writeFileSync(systemctl, `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\n`);
+    chmodSync(systemctl, 0o755);
     const cloudflare = (input) =>
       spawnSync("bash", [installer, "cloudflare"], {
         encoding: "utf8",
         input,
-        env: { ...process.env, BACKUP_ROOT: shape.root },
+        env: { ...process.env, BACKUP_ROOT: shape.root, BACKUP_SYSTEMCTL: systemctl },
       });
     const target = path.join(settingsDirectory, "rclone-cloudflare.conf");
     const key = {
@@ -219,7 +237,15 @@ describe("install-backup.sh", () => {
     }
     const installed = cloudflare(JSON.stringify(key));
     expect(installed.stderr).toBe("");
-    expect(installed.stdout).toBe("BACKUP_CLOUDFLARE_KEY_INSTALLED\n");
+    expect(installed.stdout).toContain("BACKUP_CLOUDFLARE_KEY_INSTALLED\n");
+    expect(installed.stdout).not.toContain("c3c3");
+    expect(
+      spawnSync(path.join(shape.root, "usr/local/bin/litestream"), ["version"], {
+        encoding: "utf8",
+      }).stdout,
+    ).toContain(pins.litestream.version);
+    expect(existsSync(path.join(shape.root, "usr/local/sbin/himawari-follow"))).toBe(true);
+    expect(readFileSync(calls, "utf8")).toMatch(/restart himawari-follow\.service\n$/u);
     expect(statSync(target).mode & 0o777).toBe(0o600);
     expect(readFileSync(target, "utf8")).toContain(
       `endpoint = https://${key.accountId}.r2.cloudflarestorage.com`,
