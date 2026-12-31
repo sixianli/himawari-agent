@@ -110,7 +110,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         refused: (refusal) => void refusals.push({ at: new Date().toISOString(), ...refusal }),
       });
       const model = examinedModel(relay.baseUrl);
-      const whileWorking = judgeUnderTest(["saidWhileWorking"], () => budget);
+      const whileWorking = judgeUnderTest(["saidWhileWorking", "sentAway"], () => budget);
       const outcomes: Outcome[] = [];
       const errors: string[] = [];
       try {
@@ -121,6 +121,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
               const replayed = await replayCall(item, {
                 model,
                 judge: whileWorking.judge,
+                callJudge: whileWorking.judge,
                 tools: CALL_TOOLS,
                 storedTexts: Object.fromEntries(
                   Object.keys(SYSTEM_TEXT).map((ref) => [ref, MAIN_THREAD_SYSTEM]),

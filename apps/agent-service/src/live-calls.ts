@@ -41,6 +41,8 @@ export async function heardInCalls(
 export class LiveCalls implements RunInCallPort {
   readonly #heardInCalls: (runId: string) => Promise<readonly HeardInCall[]>;
   #live: LiveCall | null = null;
+  #leftAfter: string | null = null;
+  #sentAway: { readonly runId: string; readonly verdict: Promise<boolean> } | null = null;
 
   constructor(heardInCalls: (runId: string) => Promise<readonly HeardInCall[]>) {
     this.#heardInCalls = heardInCalls;
@@ -55,7 +57,20 @@ export class LiveCalls implements RunInCallPort {
 
   async spokenInCall(runId: string): Promise<boolean> {
     const live = this.#live;
-    return live !== null && (await this.#saidIn(live, runId)).length > 0;
+    if (live !== null && (await this.#saidIn(live, runId)).length > 0) return true;
+    return this.#leftAfter === runId;
+  }
+
+  judging(runId: string, verdict: Promise<boolean>): void {
+    this.#sentAway = { runId, verdict };
+  }
+
+  async sentAway(runId: string): Promise<boolean> {
+    return this.#sentAway?.runId === runId && (await this.#sentAway.verdict);
+  }
+
+  leftAfter(runId: string): void {
+    this.#leftAfter = runId;
   }
 
   async pictureSaidWith(runId: string): Promise<RuntimeProjectionImage | undefined> {
@@ -94,7 +109,8 @@ export class LiveCalls implements RunInCallPort {
   }
 
   hangUp(runId: string): void {
-    this.#live?.hangUp(runId);
+    if (this.#leftAfter === runId) this.#leftAfter = null;
+    else this.#live?.hangUp(runId);
   }
 
   tryingAgain(runId: string): void {
