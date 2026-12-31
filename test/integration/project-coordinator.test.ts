@@ -206,13 +206,14 @@ describe("每个项目一个统筹（真的 Pi 程序、真的任务树和账本
         bench.asCoordinator(PROJECT, { ...over, ...(said === undefined ? {} : { said }) }),
       ).rejects.toMatchObject({ code: "NEEDS_OWNER_WORDS" });
     await bench.inMain("好，都行", { action: "tell", project: PROJECT });
-    await bench.asCoordinator(PROJECT, {
+    const asked = await bench.asCoordinator(PROJECT, {
       action: "say",
       kind: "ask",
       text: "大约要花 30 美元，以后每个项目 30 美元以内不问你，行吗？",
       budget: 30,
       every_project: true,
     });
+    expect(asked).toEqual({ said: true, stops_at_dollars_until_user_answers: "1.00" });
     expect(pushes()).toHaveLength(1);
     expect(await bench.mainMessages()).toContain("大约要花 30 美元");
     const everyProject = { action: "budget", budget: 30, every_project: true };

@@ -311,6 +311,7 @@ export function checker(input: {
 export async function projectLineBench(
   options: {
     readonly price?: number;
+    readonly reserveMicros?: number;
     readonly pace?: { readonly quietMinutes: number; readonly commandMinutes: number };
     readonly modelSilentMs?: number;
     readonly github?: GithubApp;
@@ -505,7 +506,7 @@ export async function projectLineBench(
     provider: "magpie",
     model: "project-model",
     pricing,
-    estimatedCostMicros: 1,
+    estimatedCostMicros: options.reserveMicros ?? 1,
   };
   let chatMayAnswer = Promise.resolve();
   let letChatAnswer: () => void = () => undefined;
@@ -523,7 +524,7 @@ export async function projectLineBench(
               baseUrl: `http://127.0.0.1:${listeningPort(upstream)}/v1`,
             },
             descriptor: projectDescriptor,
-            admissionCost: { pricing, estimatedCostMicros: 1 },
+            admissionCost: { pricing, estimatedCostMicros: projectDescriptor.estimatedCostMicros },
             pricingOfAnswer: (model) =>
               bench.answeredBy?.model === model ? flatPrice(bench.answeredBy.price) : null,
             resolveSecret: async () => REAL_KEY,
