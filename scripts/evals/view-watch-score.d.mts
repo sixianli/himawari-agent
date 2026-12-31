@@ -51,9 +51,7 @@ export function callsIn(
   item: Parameters<typeof scoreClip>[0],
   looks: Parameters<typeof scoreClip>[1],
   minConfidence: number,
-  confirm: (
-    second: number,
-  ) => Promise<{
+  confirm: (second: number) => Promise<{
     readonly words: string | null;
     readonly waitMs: number;
     readonly looked: readonly string[];
