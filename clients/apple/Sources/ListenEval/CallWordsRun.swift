@@ -25,6 +25,7 @@ struct CallWordsRun {
 
     private static let shortWords = ["停", "好", "对", "嗯", "不用", "可以", "行", "是的", "闭嘴", "继续"]
     private static let edge = [Float](repeating: 0, count: Int(Audio.rate * 0.9))
+    private static let longestEnding = Duration.seconds(60)
     private static let mostSpeechLost = 0.01
     private static let leastSoundsStopped = 0.5
 
@@ -91,29 +92,26 @@ struct CallWordsRun {
     }
 
     private func listen(_ clips: [Clip]) async throws -> [Heard] {
-        let pipeline = try await SpeechPipeline.make(preferred: Locale(identifier: "zh-CN"), sensitivity: .medium, engine: .dictation, keepsEverySound: true)
-        let pieces = Pieces()
-        try await pipeline.start { pieces.add($0) }
         let began = ContinuousClock.now
-        var at = 0.0
         var heard: [Heard] = []
         for clip in clips {
-            let from = at
-            let sound = Self.edge + clip.sound + Self.edge
-            for piece in VoicePCM.pieces(sound, rate: Audio.rate) {
+            let pipeline = try await SpeechPipeline.make(preferred: Locale(identifier: "zh-CN"), sensitivity: .medium, engine: .dictation, keepsEverySound: true)
+            let pieces = Pieces()
+            try await pipeline.start { pieces.add($0) }
+            for piece in VoicePCM.pieces(Self.edge + clip.sound + Self.edge, rate: Audio.rate) {
                 guard let buffer = Audio.buffer(piece) else { throw EvalFailure.synthesisFailed(clip.name) }
                 pipeline.feed(buffer)
             }
-            at += Double(sound.count) / Audio.rate
-            await pipeline.finalize(through: at)
-            try await Task.sleep(for: .milliseconds(50))
-            let mine = pieces.all.filter { ($0.start + $0.end) / 2 >= from && ($0.start + $0.end) / 2 < at && !$0.text.isEmpty }
+            let ending = ContinuousClock.now
+            await pipeline.finish(within: Self.longestEnding)
+            let waited = ending.duration(to: .now)
+            guard waited < Self.longestEnding else { throw EvalFailure.neverFinished(clip.name) }
+            let mine = pieces.all.filter { !$0.text.isEmpty }
             let one = Heard(clip: clip, last: mine.last { !$0.isFinal }, finals: mine.filter(\.isFinal))
             heard.append(one)
             let written = one.text.isEmpty ? "nothing" : "final=\(Self.two(one.sureness)) early=\(one.last.map { Self.two($0.confidence) } ?? "none") said=\(clip.said) heard=\(one.text)"
-            print("CALL_WORDS \(clip.kind.rawValue) \(clip.name) \(written) after=\(Int(began.duration(to: .now) / .seconds(1)))s of \(Int(at))s")
+            print("CALL_WORDS \(clip.kind.rawValue) \(clip.name) \(written) endedMs=\(Int(waited / .milliseconds(1))) \(heard.count)/\(clips.count) after=\(Int(began.duration(to: .now) / .seconds(1)))s")
         }
-        await pipeline.finish()
         return heard
     }
 
