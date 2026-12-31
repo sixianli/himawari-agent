@@ -5,8 +5,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / 'packet-template'
-BUILDER = HERE / 'hermes'
-BUILDER_FILES = ('build-candidate.sh', 'capture-build-source-inputs.template.mjs')
+BUILDER = HERE / 'release-package'
+BUILDER_FILES = ('build-package.sh', 'capture-build-source-inputs.template.mjs')
 RULES = (
     ('service account number', re.compile(r'(?<![\w.])(999|988)(?![\w.])')),
     ('service account number in setpriv', re.compile(r'--(?:reuid|regid)=\d')),
@@ -26,7 +26,7 @@ def violations(template=TEMPLATE, builder=BUILDER):
     found = []
     files = [(path, path.relative_to(template).as_posix()) for path in sorted(template.rglob('*')) if path.is_file()]
     files = [(path, relative) for path, relative in files if not relative.endswith('OWNED-SHA256SUMS')]
-    files += [(builder / name, 'hermes/' + name) for name in BUILDER_FILES if (builder / name).is_file()]
+    files += [(builder / name, 'release-package/' + name) for name in BUILDER_FILES if (builder / name).is_file()]
     for path, relative in files:
         for number, line in enumerate(path.read_text().splitlines(), 1):
             for name, pattern in RULES:

@@ -3,25 +3,27 @@ set -euo pipefail
 umask 022
 
 usage() {
-  echo "usage: first-install.sh <git revision> <seed directory> [--public-origin <url>]" >&2
+  echo "usage: first-install.sh --package <release-package.tar> <seed directory> [--public-origin <url>]" >&2
+  echo "  release-package.tar: what the Release package workflow made for the commit this script is checked out at" >&2
   echo "  seed directory: a tree holding etc/himawari/config.json and var/lib/himawari/state/secrets from the previous host" >&2
   exit 64
 }
-[[ $# -ge 2 ]] || usage
-revision=$1
-seed=$2
-shift 2
+package_tar=""
+seed=""
 public_origin=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --package) package_tar=${2:?}; shift 2 ;;
     --public-origin) public_origin=${2:?}; shift 2 ;;
-    *) usage ;;
+    -*) usage ;;
+    *) [[ -z "$seed" ]] || usage; seed=$1; shift ;;
   esac
 done
+[[ -n "$package_tar" && -n "$seed" ]] || usage
 [[ $(id -u) -eq 0 ]] || { echo "FIRST_INSTALL_NEEDS_ROOT" >&2; exit 1; }
 [[ -f "$seed/etc/himawari/config.json" ]] || { echo "FIRST_INSTALL_SEED_CONFIG_MISSING" >&2; exit 1; }
 
-repo_url=${HIMAWARI_REPO_URL:-https://github.com/sixianli/himawari-agent}
+source_dir=$(cd "$(dirname "$0")/../.." && pwd)
 service_user=himawari-prod
 build_user=himawari-build
 install_root=/opt/himawari
@@ -31,10 +33,11 @@ build_home=/home/$build_user
 
 machine=$(uname -m)
 case "$machine" in
-  aarch64 | arm64) platform=linux-arm64 ;;
-  x86_64 | amd64) platform=linux-x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  x86_64 | amd64) arch=x64 ;;
   *) echo "FIRST_INSTALL_ARCH_UNSUPPORTED $machine" >&2; exit 1 ;;
 esac
+platform=linux-$arch
 echo "FIRST_INSTALL_TARGET host=$(hostname) arch=$machine platform=$platform"
 
 step() { echo "FIRST_INSTALL_STEP $1"; }
@@ -42,25 +45,29 @@ step() { echo "FIRST_INSTALL_STEP $1"; }
 step packages
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git build-essential python3 curl ca-certificates >/dev/null
+apt-get install -y -qq git python3 curl ca-certificates >/dev/null
 
 step accounts
-id "$build_user" >/dev/null 2>&1 || useradd --system --create-home --home-dir "$build_home" --shell /bin/bash "$build_user"
+id "$build_user" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$build_home" --shell /bin/bash "$build_user"
+install -d -m 0750 -o "$build_user" -g "$build_user" "$build_home"
 id "$service_user" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$state_parent/state" --shell /usr/sbin/nologin "$service_user"
 service_uid=$(id -u "$service_user")
 service_gid=$(id -g "$service_user")
 echo "FIRST_INSTALL_ACCOUNTS service=$service_user uid=$service_uid gid=$service_gid build=$build_user"
 
-step source
-source_dir=$build_home/src
-if [[ ! -d "$source_dir/.git" ]]; then
-  runuser -u "$build_user" -- git clone -q "$repo_url" "$source_dir"
-fi
-runuser -u "$build_user" -- git -C "$source_dir" fetch -q origin "$revision" || runuser -u "$build_user" -- git -C "$source_dir" fetch -q origin
-runuser -u "$build_user" -- git -C "$source_dir" checkout -q --force --detach "$revision"
-full_revision=$(runuser -u "$build_user" -- git -C "$source_dir" rev-parse HEAD)
+step package
+work=$(mktemp -d)
+chmod 0755 "$work"
+trap 'rm -rf "$work"' EXIT
+package=$work/package
+source_tree=$(git -C "$source_dir" rev-parse 'HEAD^{tree}') || { echo "FIRST_INSTALL_CHECKOUT_NOT_GIT $source_dir" >&2; exit 1; }
+[[ -z "$(git -C "$source_dir" status --porcelain --untracked-files=all)" ]] || { echo "FIRST_INSTALL_CHECKOUT_DIRTY $source_dir" >&2; exit 1; }
+python3 -I "$source_dir/scripts/delivery-mode/release-package/package.py" unpack "$package_tar" "$package" --tree "$source_tree"
+package_value() { python3 -I -c 'import json,sys; value=json.load(open(sys.argv[1])); [value := value[key] for key in sys.argv[2:]]; print(value)' "$package/package.json" "$@"; }
+[[ "$(package_value arch)" == "$arch" ]] || { echo "FIRST_INSTALL_PACKAGE_OTHER_MACHINE package=$(package_value arch) host=$arch" >&2; exit 1; }
+full_revision=$(git -C "$source_dir" rev-parse HEAD)
 short_revision=${full_revision:0:8}
-echo "FIRST_INSTALL_REVISION $full_revision"
+echo "FIRST_INSTALL_REVISION $full_revision built=$(package_value commit)"
 
 step node
 mkdir -p "$install_root"
@@ -90,16 +97,15 @@ fi
 node_sha_installed=$(sha256sum "$node_prefix/bin/node" | cut -d ' ' -f 1)
 echo "FIRST_INSTALL_NODE $("$node_prefix/bin/node" --version) sha256=$node_sha_installed"
 
-step build
-build_env=(env -i HOME="$build_home" PATH="$node_prefix/bin:/usr/bin:/bin" LANG=C.UTF-8)
-runuser -u "$build_user" -- "${build_env[@]}" bash -c "cd '$source_dir' && npm ci --ignore-scripts && npm rebuild better-sqlite3 && npm run build:node"
-
 step install
 date_stamp=$(date -u +%Y-%m-%d)
 prefix=$install_root/releases/$date_stamp-$short_revision
 if [[ ! -d "$prefix/lib" ]]; then
-  mkdir -p "$install_root/releases"
-  (cd "$source_dir" && env PATH="$node_prefix/bin:/usr/bin:/bin" node scripts/install-node-runtime.mjs --prefix "$prefix")
+  mkdir -p "$install_root/releases" "$work/python"
+  [[ -d "$source_dir/node_modules" ]] || tar -xzf "$package/node-modules.tar.gz" -C "$source_dir" --no-same-owner
+  tar -xzf "$package"/python-*.tar.gz -C "$work/python" --no-same-owner
+  artifact=$(ls "$package"/linux-*.tar.gz)
+  (cd "$source_dir" && env HIMAWARI_CI_PYTHON="$work/python/python/bin/python3" PATH="$node_prefix/bin:/usr/bin:/bin" node scripts/install-node-runtime.mjs --prefix "$prefix" --artifact "$artifact" --context "$package/context.json" --expected-sha256 "$(package_value files "$(basename "$artifact")" sha256)")
 fi
 operations=$install_root/operations/first-install
 mkdir -p "$operations"
