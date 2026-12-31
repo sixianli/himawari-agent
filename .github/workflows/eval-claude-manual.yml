@@ -90,6 +90,14 @@ on:
         required: false
         type: string
         default: ""
+      api:
+        description: 通话的题集怎么问答题的模型：DeepSeek 用 anthropic-messages，Muse、SubQ 这些没有那个接口的用 openai-completions
+        required: true
+        type: choice
+        default: anthropic-messages
+        options:
+          - anthropic-messages
+          - openai-completions
       judgment:
         description: '只给判断题用：换一种答法来考，例如 {"minConfidence":950}，留空照生产配置'
         required: false
@@ -217,10 +225,12 @@ jobs:
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-judgments
           SUITE: ${{ inputs.suite }}
           EFFORT: ${{ inputs.effort }}
+          MODEL_API: ${{ inputs.api }}
         run: |
           case "$SUITE" in
             */memory-dream-live.eval.ts | */memory-cascade-live.eval.ts) export EVAL_API_KEY="$EVAL_PLAN_API_KEY" EVAL_THINKING_LEVEL="$EFFORT" ;;
-            */phone-call-live.eval.ts | */call-round-live.eval.ts | */call-replay-live.eval.ts | */call-first-word-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
+            */call-round-live.eval.ts | */call-replay-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" EVAL_THINKING_LEVEL="$EFFORT" EVAL_MODEL_API="$MODEL_API" ;;
+            */phone-call-live.eval.ts | */call-first-word-live.eval.ts) export EVAL_API_KEY="$EVAL_JUDGE_API_KEY" ;;
           esac
           [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
