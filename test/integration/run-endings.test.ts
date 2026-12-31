@@ -11,6 +11,7 @@ import { REPLY_SKIP_TOOL_NAME } from "@himawari-agent/application/runtime-port";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { replySkipDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
+import { missedRecordDescriptor } from "../../apps/agent-service/src/production-missed-records.ts";
 import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
 import { reviewEndings } from "../../apps/agent-service/src/production-review-ending.ts";
 import {
@@ -439,6 +440,15 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
     id,
     arguments: { at: "2026-12-26T10:00:00+09:00", basis: "明早看住宿定了没有" },
   });
+  const missed = (id: string) => ({
+    name: "missed_record",
+    id,
+    arguments: {
+      what: "三亚有大风",
+      owner_messages: ["message:asked"],
+      should_have_said: "预报出来那天",
+    },
+  });
 
   async function reviewing(
     replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
@@ -451,7 +461,7 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
         answer: "",
         toolBatches: [],
         replies,
-        tools: [tellOwnerDescriptor(), reviewScheduleDescriptor()],
+        tools: [tellOwnerDescriptor(), reviewScheduleDescriptor(), missedRecordDescriptor()],
         execute: async (invocation) => {
           if (invocation.capabilityRef === REVIEW_CAPABILITY_REF) await reviews?.run(invocation);
           const failed = refused !== "" && invocation.toolCallId === refused;
@@ -547,13 +557,38 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
     expect(ran.requests[2]).not.toContain("这一轮没有定下新的回顾");
   });
 
-  it("REVERSE: a review that told the owner and set the next one ends without another question", async () => {
+  it("[I-261231-v2kz] asks a review that recorded nothing to look once more for what she should have said first, and lets her record it in the same run", async () => {
     const ran = await reviewing([
       { tools: [notify("call-tell"), schedule("call-next")] },
+      { text: "说了，下一次也定好了。" },
+      { tools: [missed("call-missed")] },
+      { text: "补记了一条。" },
+    ]);
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(4);
+    expect(ran.requests[2]).toContain("没有成功的 missed_record，这一轮没有记漏说");
+    expect(ran.requests[2]).toContain("用户问了你才答的，都不是提醒过");
+    expect(ran.requests[2]).not.toContain("用户这一轮什么都没收到");
+    expect(ran.requests[2]).not.toContain("这一轮没有定下新的回顾");
+  });
+
+  it("REVERSE: a review that told the owner, set the next one and recorded what was missed ends without another question", async () => {
+    const ran = await reviewing([
+      { tools: [missed("call-missed"), notify("call-tell"), schedule("call-next")] },
       { text: "说了，下一次也定好了。" },
     ]);
     expect(ran.status).toBe("completed");
     expect(ran.requests).toHaveLength(2);
+  });
+
+  it("REVERSE: does not ask about missed records again once one was recorded", async () => {
+    const ran = await reviewing([
+      { tools: [missed("call-missed"), schedule("call-next")] },
+      { text: "补记了一条，没有要说的。" },
+      { text: "照旧，不出声。" },
+    ]);
+    expect(ran.requests).toHaveLength(3);
+    expect(ran.requests[2]).not.toContain("这一轮没有记漏说");
   });
 
   it("REVERSE: asks a silent review only once, and leaves mail alone", async () => {
