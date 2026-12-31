@@ -35,7 +35,7 @@ import {
   memoryModelErrorCode,
 } from "./memory-model-call.js";
 import type { MemoryWorkRequest } from "./production-memory-background.js";
-import type { ProductionMemoryWriter } from "./production-memory-write.js";
+import { memoryChangeKey, type ProductionMemoryWriter } from "./production-memory-write.js";
 
 type MemoryId = ProductMemoryRecord["id"];
 
@@ -655,7 +655,7 @@ export class ProductionMemoryCascade {
     if (!before || before.status !== "active" || before.revision !== candidate.record.revision)
       throw new Error("MEMORY_WRITE_CHANGED");
     const updated = await this.#options.writer.update({
-      key: `${batch.id}:${ordinal}`,
+      key: memoryChangeKey(batch.id, ordinal),
       runId: batch.id,
       threadId: null,
       number: candidate.number,

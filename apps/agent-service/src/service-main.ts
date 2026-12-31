@@ -260,6 +260,7 @@ import {
   type ProductionMemoryComposition,
 } from "./production-memory-composition.js";
 import { findSourceMessageIds } from "./production-memory-control.js";
+import { applyMemoryCorrections } from "./production-memory-corrections.js";
 import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import { ProductionMemoryFileImport } from "./production-memory-file-import.js";
 import {
@@ -5876,6 +5877,42 @@ export async function startTenantRuntime(
       await memoryWorker?.start();
       await runs.loop.start();
       runs.memoryBackground?.start();
+      const correcting = durableMemory;
+      if (correcting)
+        void applyMemoryCorrections(
+          {
+            scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+            protector,
+            stateRoot: configuration.stateRoot,
+          },
+          () => {
+            const products = requireValue(repository);
+            return {
+              store: products.memoryChangeBatches(),
+              state: products.productMemoryState(),
+              book: products.memoryBook(),
+              memory: correcting,
+              payloads: products.payloadStore(configuration.ownerId, configuration.agentId),
+              clock: { now: () => clock.now() },
+            };
+          },
+        ).then(
+          (report) => {
+            if (report)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "memory-corrections.done",
+                ...report,
+              });
+          },
+          (error: unknown) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "memory-corrections.failed",
+              code: stableErrorCode(error),
+              ...siteField(error),
+            }),
+        );
       runs.roundTitleBackground?.start();
       runs.memoryBackgroundStatus?.start();
       void runs.cacheKeepalive.start().catch((error: unknown) =>

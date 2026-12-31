@@ -6280,6 +6280,46 @@ process.exitCode = input === "{}" ? 1 : 0;
     expect(child.stdout).not.toContain("带伞");
   });
 
+  it("[ADR-0440] memory-corrections hands the sealed list to the release CLI, and says only what waits and how many were put right", () => {
+    const directory = temporary();
+    const heard = path.join(directory, "heard");
+    const { release, seal, environment } = realJobsEnvironment(
+      directory,
+      `cat > ${JSON.stringify(heard)}\necho '{"command":"data.load-memory-corrections","counts":{"undo":1,"reword":1}}'`,
+    );
+    releaseKnows(release, "load-memory-corrections");
+    const sealed = seal('{"text":"养了一只猫"}');
+    const { child } = run("memory-corrections", directory, environment, sealed);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(readFileSync(heard, "utf8")).toBe('{"text":"养了一只猫"}');
+    expect(child.stdout).toContain('OPS_MEMORY_CORRECTIONS_LOADED "counts":{"undo":1,"reword":1}');
+    expect(child.stdout).not.toContain("猫");
+
+    const evals = path.dirname(environment.HIMAWARI_OPS_EVAL_ROUNDS);
+    mkdirSync(evals, { recursive: true });
+    writeFileSync(path.join(evals, "memory-corrections.sealed.json"), "{}");
+    const journal = path.join(directory, "journalctl-memory-corrections");
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo '{"timestamp":"2026-12-31T10:00:00.000Z","component":"agent-service","event":"memory-corrections.done","undone":13,"skipped":0,"reworded":1,"changedSince":0}'
+`,
+    );
+    chmodSync(journal, 0o755);
+    const looked = run(
+      "memory-corrections",
+      directory,
+      { ...environment, HIMAWARI_OPS_JOURNALCTL: journal },
+      "\n",
+    ).child;
+    expect(looked.status).toBe(0);
+    expect(looked.stdout).toContain("OPS_MEMORY_CORRECTIONS_LIST waiting");
+    expect(looked.stdout).toContain(
+      'OPS_MEMORY_CORRECTIONS_EVENT "timestamp":"2026-12-31T10:00:00.000Z" "event":"memory-corrections.done" "undone":13 "skipped":0 "reworded":1 "changedSince":0',
+    );
+  });
+
   it("[ADR-0400] real-jobs without a list only looks: what is waiting, how far it got, and scores without any words", () => {
     const directory = temporary();
     const { environment } = realJobsEnvironment(directory, "exit 9");

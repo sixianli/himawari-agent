@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import type { ProductConfiguration } from "@himawari-agent/application";
 import { openReadOnlyDatabase, payloadOf } from "@himawari-agent/persistence-sqlite";
@@ -23,6 +24,9 @@ import { createProductionModelEgress } from "./production-model-egress.js";
 export const ASK_LAST_AGAIN_COMMAND = "ask-last-again";
 
 const ROUNDS = 3;
+const RESTED_ROUNDS = 3;
+const REST_MS = 60_000;
+const RESTED_WAYS = ["whole", "no_pictures", "words_only"];
 const MOST_USD = 0.4;
 const USUAL_ANSWER_TOKENS = 1_024;
 const SMALL_CEILING_TOKENS = 2_048;
@@ -34,6 +38,7 @@ const THOUGHT_FIELDS = ["reasoning_content", "reasoning", "reasoning_text", "rea
 type Context = Parameters<typeof requestWithHistory>[1];
 type Fields = Readonly<Record<string, unknown>>;
 type Write = (name: string, fields: Fields) => void;
+type Rest = (milliseconds: number) => Promise<unknown>;
 
 interface ChatBody extends Fields {
   readonly messages: readonly Fields[];
@@ -312,8 +317,9 @@ export async function askLastAgain(options: {
   readonly configuration: ProductConfiguration;
   readonly secretDirectory: string;
   readonly write: Write;
+  readonly rest: Rest;
 }): Promise<boolean> {
-  const { configuration, secretDirectory, write } = options;
+  const { configuration, secretDirectory, write, rest } = options;
   const { ownerId, agentId } = configuration;
   const database = openReadOnlyDatabase(
     path.join(configuration.stateRoot, "data", "product.sqlite"),
@@ -418,10 +424,11 @@ export async function askLastAgain(options: {
           ...madeOf(caught.body),
         });
         const { input, output, cacheRead } = model.cost;
-        const wayUsd =
-          (promptTokens * (input + (ROUNDS - 1) * cacheRead) +
-            ROUNDS * USUAL_ANSWER_TOKENS * output) /
+        const usdOf = (asks: number, readWhole: number) =>
+          (promptTokens * (readWhole * input + (asks - readWhole) * cacheRead) +
+            asks * USUAL_ANSWER_TOKENS * output) /
           1_000_000;
+        const wayUsd = usdOf(ROUNDS, 1);
         const all = waysToAsk(caught.body);
         const affordable = wayUsd > 0 ? Math.floor(left / wayUsd) : 1;
         const ways = all.slice(0, affordable);
@@ -429,17 +436,31 @@ export async function askLastAgain(options: {
         write("ways", {
           talk,
           asked: ways.map(([name]) => name),
+          bytes: Object.fromEntries(ways.map(([name, body]) => [name, bytes(body)])),
           tooDear: all.slice(ways.length).map(([name]) => name),
           aboutUsd: Number((wayUsd * ways.length).toFixed(3)),
         });
         const sessions = new Map(ways.map(([name]) => [name, randomUUID()]));
+        const ask = async (way: string, body: ChatBody, round: number, restedMs: number) => {
+          const answer = await answered(caught, body, sessions.get(way) ?? way).catch(() => ({
+            status: null,
+          }));
+          write("asked", { talk, way, round, restedMs, ...answer });
+          allAnswered &&= answer["status"] === 200;
+        };
         for (let round = 1; round <= ROUNDS; round += 1)
-          for (const [name, asked] of ways) {
-            const answer = await answered(caught, asked, sessions.get(name) ?? name).catch(() => ({
-              status: null,
-            }));
-            write("asked", { talk, way: name, round, ...answer });
-            allAnswered &&= answer["status"] === 200;
+          for (const [name, body] of ways) await ask(name, body, round, 0);
+        if (talk !== talks.at(-1)?.name) continue;
+        const restedWays = ways.filter(([name]) => RESTED_WAYS.includes(name));
+        const restedUsd = usdOf(restedWays.length * RESTED_ROUNDS, 0);
+        if (restedUsd > left) {
+          write("too_dear_after_a_rest", { talk, aboutUsd: Number(restedUsd.toFixed(3)) });
+          continue;
+        }
+        for (let round = 1; round <= RESTED_ROUNDS; round += 1)
+          for (const [name, body] of restedWays) {
+            await rest(REST_MS);
+            await ask(name, body, round, REST_MS);
           }
       }
       return allAnswered;
@@ -454,6 +475,7 @@ export async function askLastAgain(options: {
 export async function runAskLastAgain(
   args: readonly string[],
   output: { write(text: string): unknown },
+  rest: Rest = sleep,
 ): Promise<number> {
   const { values } = parseArgs({
     args: [...args],
@@ -471,6 +493,7 @@ export async function runAskLastAgain(
       configuration,
       secretDirectory: values["secret-dir"],
       write,
+      rest,
     });
     return answered ? 0 : 1;
   } catch (error) {

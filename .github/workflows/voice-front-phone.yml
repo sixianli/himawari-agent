@@ -202,7 +202,7 @@ jobs:
     name: voice-front/sureness
     needs: sounds
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.what == 'sureness' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -215,7 +215,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: 摊开录音
         run: tar xf "$RUNNER_TEMP/sounds.tar" -C "$RUNNER_TEMP"
-      - name: 用 App 里同一段听写量一遍
+      - name: 用 App 里同一段听写量一遍：苹果的听写在 xcode-27 的虚拟机上一种语言都装不上（运行 52937676761），只有这一项留在 macos-26 上
         run: |
           swift build --package-path clients/apple -c release --product himawari-listen-eval 2>&1 | grep -vE '^\[[0-9]+/' | tail -40
           tool="$(swift build --package-path clients/apple -c release --show-bin-path)/himawari-listen-eval"

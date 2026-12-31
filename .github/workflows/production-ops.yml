@@ -63,11 +63,12 @@ on:
           recall-use 只读按周（周一起，JST）汇总每轮附上的以前的对话有几段在回答里用上了、几段没判出来，再列最近 40 轮的运行编号和逐段结果，不含任何对话内容；
           cloud-voice-probe 用正在用的配置，在生产机上让云端声音念 10 句编好的话，量每句多久出第一声、声音格式对不对，再让候选的新声音念同样的句子，约 0.03 美元，不打印钥匙，也不留声音；
           first-word-probe 在生产机上拿编好的长短两段历史，经中转和直接问聊天在用的模型各问 6 句，量每句隔多久出第一个字、差在哪一段，约 0.03 美元，不含任何对话内容，不打印钥匙；
-          last-request-probe 在生产机上把最近一次聊天发给模型的请求原样再问 3 遍，再把图片、想的过程、工具说明、工具往来各去掉一样、把回答的上限改小各问 3 遍，看哪一样让第一个字变慢；同一个对话前一天里有更长的一次，就照当时的历史拼回来也这样问；只打印毫秒、大小和个数，不含任何对话内容，估价到 0.4 美元为止；
+          last-request-probe 在生产机上把最近一次聊天发给模型的请求原样再问 3 遍，再把图片、想的过程、工具说明、工具往来各去掉一样、把回答的上限改小各问 3 遍，看哪一样让第一个字变慢；同一个对话前一天里有更长的一次，就照当时的历史拼回来也这样问；最后把最长的那段每歇一分钟问一次，看是不是歇过以后重新传内容费时间，约 12 分钟；只打印毫秒、大小和个数，不含任何对话内容，估价到 0.4 美元为止；
           speech-probe 用正在跑的版本在生产机上转几段公开的样音，量语音转文字要多少毫秒、占多少内存（第一次会下载约 240 MB 的识别模型，和第一条语音消息时下载的是同一份）；
           eval-record 把 payload 里的评测成绩（scripts/evals/round-transport.mjs seal 打出的一行或几行）只追加到生产机的成绩文件，私有题的说明只以密文经过这里；
           eval-record-key 在生产机上没有解私有题说明的私钥时生成一把（私钥不离开生产机），打印公钥；
           real-jobs 不填 payload 只看“从头再办一遍的真事”跑到第几件、每件过没过和花了多少，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就交给正在服务的版本排队跑一遍（清单在日志里只有密文，生产机上也加密存，跑完就删；上一份没跑完时拒绝）；
+          memory-corrections 不填 payload 只看有没有等着做的记忆更正和上次改了几处；填 scripts/operations/real-jobs-transport.mjs seal 封好的更正单（撤回哪几批、哪条改成什么说法；日志里只有密文，生产机上也加密存），下次服务启动时照单改、留历史，改完就删；期间又变过的那条不动；
           exam-candidates 只读打印哪些模型可以拿去考、价格和已有成绩，不含题目和回答；
           inbox-requeue 把收件箱里试满次数也没处理成、内容还在的事件放回队列（重新计次数）；邮件的内容没了也放回，由服务按编号从 Gmail 重新取；先打印按来源和原因的件数，不含内容；
           request-shapes-restore 从机外备份补回请求形状和分块记录（事故 I-261218-wmkg）：at 不填只读列出全部快照；填快照编号就把那个快照里的产品库还原到临时目录，只读数出两张表各能补回多少行；填“编号:apply”才真正补，只插生产库里还没有、而且用量记录还在的行，不改不删，用完删掉临时副本，不含任何内容；
@@ -137,13 +138,14 @@ on:
           - eval-record
           - eval-record-key
           - real-jobs
+          - memory-corrections
           - exam-candidates
           - inbox-requeue
           - request-shapes-restore
           - masking-gap
           - typed-secret-count
       payload:
-        description: 给 eval-record、real-jobs、gateway-models、magpie-update 和 judge-keys 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；gateway-models 不填只看，填型号名（空格隔开）就放出来；magpie-update 不填只看，填 now 就升到最新版，填 back 就退回，填 auto-on 或 auto-off 开关自动升级；judge-keys 不填只看，填 share 补齐，填 back 撤回
+        description: 给 eval-record、real-jobs、memory-corrections、gateway-models、magpie-update 和 judge-keys 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；real-jobs 不填只看，填 scripts/operations/real-jobs-transport.mjs seal 封好的清单就开跑；memory-corrections 不填只看，填同一个脚本封好的更正单就排上；gateway-models 不填只看，填型号名（空格隔开）就放出来；magpie-update 不填只看，填 now 就升到最新版，填 back 就退回，填 auto-on 或 auto-off 开关自动升级；judge-keys 不填只看，填 share 补齐，填 back 撤回
         required: false
         type: string
       at:
@@ -216,7 +218,7 @@ jobs:
           set +e
           attempt=1
           while :; do
-            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = gateway-models ] || [ "$ACTION" = magpie-update ] || [ "$ACTION" = judge-keys ]; then
+            if [ "$ACTION" = eval-record ] || [ "$ACTION" = real-jobs ] || [ "$ACTION" = memory-corrections ] || [ "$ACTION" = gateway-models ] || [ "$ACTION" = magpie-update ] || [ "$ACTION" = judge-keys ]; then
               printf '%s\n' "$PAYLOAD" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = heartbeat-install ]; then
