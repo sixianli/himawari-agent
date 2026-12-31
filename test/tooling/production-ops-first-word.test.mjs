@@ -27,6 +27,7 @@ const CANDIDATES = [
   { provider: "plan", model: "never-thinks", thinkingLevels: [], cost: { input: 0.1 } },
   { provider: "plan", model: "dear", thinkingLevels: ["low"], cost: { input: 90 } },
   { provider: "plan", model: "short", thinkingLevels: ["low"], cost: { input: 0.1 }, room: 1_000 },
+  { provider: "per-token", model: "quick", thinkingLevels: ["low"], cost: { input: 0.1 } },
   { provider: null, model: "a-group", thinkingLevels: ["low"], cost: { input: 0.1 } },
 ].map(({ room = 1_000_000, ...one }) => ({ ...one, contextWindow: room }));
 const directories = [];

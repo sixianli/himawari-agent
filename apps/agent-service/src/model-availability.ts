@@ -30,6 +30,7 @@ export interface ModelAvailabilityOptions {
   readonly store: ModelAvailabilityStorePort;
   readonly connection: string;
   readonly catalog: () => readonly ModelAvailabilityCatalogEntry[];
+  readonly coveredByPlan: (provider: string) => boolean;
   readonly probe: ModelProbe;
   readonly now: () => string;
   readonly redact: (text: string) => string;
@@ -117,7 +118,9 @@ export class ModelAvailability {
   checkUnseen(): Promise<void> {
     const listed = this.#options
       .catalog()
-      .flatMap(({ ref, provider }) => (provider === null ? [] : [ref]));
+      .flatMap(({ ref, provider }) =>
+        provider === null || !this.#options.coveredByPlan(provider) ? [] : [ref],
+      );
     const unseen = listed.filter((ref) => !this.#seen.has(ref));
     this.#seen.clear();
     for (const ref of listed) this.#seen.add(ref);
@@ -186,7 +189,7 @@ export class ModelAvailability {
   }
 
   #checkProvider(provider: string, refusedRef: string): void {
-    if (this.#providerRounds.has(provider)) return;
+    if (this.#providerRounds.has(provider) || !this.#options.coveredByPlan(provider)) return;
     const siblings = this.#options
       .catalog()
       .filter(

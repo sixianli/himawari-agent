@@ -158,6 +158,7 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { PlanProviders } from "./plan-providers.js";
 import {
   connectedPlanUsage,
   type PlanLimit,
@@ -1564,7 +1565,26 @@ export async function startTenantRuntime(
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
     };
+    const keptPlanUsage = () =>
+      readPlanUsage(configuration, {
+        kept: true,
+        resolveSecret: (secretRef, secretVersion) =>
+          sources.provider.resolve(secretRef, secretVersion),
+      });
+    const planProviders = new PlanProviders({
+      usage: keptPlanUsage,
+      now: () => clock.now(),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "plan_providers.unread",
+          code: stableErrorCode(error),
+        }),
+    });
+    const coveredByPlan = ({ ref }: { readonly ref: string }) =>
+      planProviders.covers(modelCatalog.current.owners.get(ref) ?? null);
     const availability = new ModelAvailability({
+      coveredByPlan: (provider) => planProviders.covers(provider),
       connection:
         configuration.modelDescriptors.find(({ role }) => role === "primary")?.provider ?? "",
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -1616,12 +1636,14 @@ export async function startTenantRuntime(
       }),
       rounds: () => readModelExams(path.join(configuration.stateRoot, "evals", "rounds.jsonl")),
       catalog: () =>
-        conversationModels().map((descriptor) => ({
-          ...examinable(descriptor),
-          usesTools: true,
-          contextTokens: descriptor.contextWindow,
-          thinkingLevels: descriptor.thinkingLevels ?? [],
-        })),
+        conversationModels()
+          .filter(coveredByPlan)
+          .map((descriptor) => ({
+            ...examinable(descriptor),
+            usesTools: true,
+            contextTokens: descriptor.contextWindow,
+            thinkingLevels: descriptor.thinkingLevels ?? [],
+          })),
       onFailure: modelJobsFailed,
     };
     const automaticModelRef =
@@ -1654,6 +1676,7 @@ export async function startTenantRuntime(
     });
     const modelJobs = new ModelJobs({ ...examined, usualLevel });
     const considerModels = async () => {
+      await planProviders.refresh();
       await mainModel.consider();
       try {
         const evals = path.join(configuration.stateRoot, "evals");
@@ -1667,14 +1690,16 @@ export async function startTenantRuntime(
               .read({ ownerId: configuration.ownerId, agentId: configuration.agentId }),
             automaticRef: automaticModelRef,
             earlier: await readEarlierCandidates(evals),
-            models: conversationModels().map((descriptor) => ({
-              ...examinable(descriptor),
-              cost: descriptor.cost,
-              thinkingLevels: descriptor.thinkingLevels ?? [],
-              contextWindow: descriptor.contextWindow,
-              maxTokens: descriptor.maxTokens,
-              messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
-            })),
+            models: conversationModels()
+              .filter(coveredByPlan)
+              .map((descriptor) => ({
+                ...examinable(descriptor),
+                cost: descriptor.cost,
+                thinkingLevels: descriptor.thinkingLevels ?? [],
+                contextWindow: descriptor.contextWindow,
+                maxTokens: descriptor.maxTokens,
+                messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
+              })),
             spend: await monthEndSpend(),
           }),
         );
@@ -1688,12 +1713,7 @@ export async function startTenantRuntime(
       mainModel.answered(response.modelRef, response.model);
     };
     const modelAllowance = new ModelAllowance({
-      quotas: () =>
-        readPlanUsage(configuration, {
-          kept: true,
-          resolveSecret: (secretRef, secretVersion) =>
-            sources.provider.resolve(secretRef, secretVersion),
-        }),
+      quotas: keptPlanUsage,
       elsewhere: (since, until) =>
         readSpendOutsideProjects({
           metrics: activeRepository.developerMetrics(),
@@ -1730,7 +1750,7 @@ export async function startTenantRuntime(
         admission: modelAdmission,
         onModelResponse: observeModelResponse,
       });
-      void availability.checkUnseen();
+      void planProviders.refresh().then(() => availability.checkUnseen());
       const memoryFactory = dependencies.memoryCompositionFactory ?? createDefaultMemoryComposition;
       memoryComposition = await memoryFactory({
         configuration,
@@ -5706,7 +5726,7 @@ export async function startTenantRuntime(
           entries: () => modelCatalogEntries,
           refresh: async () => {
             await modelCatalog.refresh();
-            void availability.checkUnseen();
+            void planProviders.refresh().then(() => availability.checkUnseen());
           },
         },
         onCommandAccepted: () => {

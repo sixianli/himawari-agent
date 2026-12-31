@@ -188,9 +188,10 @@ for (const characters of dataset.historyCharacters) {
 const listed = existsSync(candidatesPath)
   ? JSON.parse(readFileSync(candidatesPath, "utf8")).models
   : [];
+const inUse = model.slice(0, model.lastIndexOf("/"));
 const affordable = listed.filter(
   ({ provider, contextWindow, cost }) =>
-    provider !== null &&
+    provider === inUse &&
     contextWindow > longestInput + ANSWER_MAX_TOKENS &&
     (cost.input * longestInput) / 1_000_000 <= MOST_USD_TO_READ,
 );
