@@ -18,7 +18,11 @@ import {
 } from "../../apps/agent-service/src/production-context-recall.ts";
 import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
 import { SYSTEM_TEXT } from "../../test/fixtures/production-run-harness.ts";
-import { answerWhileShown, type ShownAnswer } from "../../test/fixtures/shown-call.ts";
+import {
+  answerWhileShown,
+  type ReadByPhone,
+  type ShownAnswer,
+} from "../../test/fixtures/shown-call.ts";
 import { closeVoiceCallServers } from "../../test/fixtures/voice-call-server.ts";
 import {
   type RelayExchange,
@@ -82,6 +86,10 @@ const { cases } = JSON.parse(readFileSync(path.join(FIXTURES, "dataset.json"), "
 const { samples } = JSON.parse(
   readFileSync(path.join(FIXTURES, "judge-calibration.json"), "utf8"),
 ) as { readonly samples: readonly CalibrationSample[] };
+
+const readByPhone = JSON.parse(readFileSync(path.join(FIXTURES, "words.json"), "utf8")) as Readonly<
+  Record<string, ReadByPhone>
+>;
 
 function modelInThePlan(): Model<Api> {
   const { model } = evalModel(process.env);
@@ -286,6 +294,7 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
           {
             asked: item.asked,
             picture: readFileSync(path.join(FIXTURES, "photos", item.photo)),
+            read: readByPhone[item.photo],
             tools: TOOLS,
             elsewhere: (tool, given) => {
               const written = WRITTEN[tool]?.(given as Readonly<Record<string, unknown>>);
