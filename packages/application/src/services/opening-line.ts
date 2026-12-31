@@ -54,6 +54,10 @@ export class OpeningLine {
     else if (round.held === undefined) this.#feed.assistantText(input);
   }
 
+  assistantTextOver(input: Withdrawal): void {
+    this.#feed.assistantTextOver(input);
+  }
+
   toolProgress(input: ToolProgress): void {
     this.#place(input);
     this.#feed.toolProgress(input);

@@ -155,8 +155,8 @@ function setup(options: { readonly cannotKeep?: boolean } = {}) {
       return `r${asked.length}`;
     },
     news: (item: VoiceBrainNews) => news(item),
-    writes: (runId: string, soFar: string, partId = "p1") =>
-      news({ type: "writing", runId, partId, soFar }),
+    writes: (runId: string, soFar: string, partId = "p1", over = true) =>
+      news({ type: "writing", runId, partId, soFar, over }),
     answers: (runId: string, text: string) =>
       news({
         type: "answered",
