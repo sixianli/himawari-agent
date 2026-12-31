@@ -284,10 +284,50 @@
         "units": [
           "audit:0/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53035846952",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:0/15",
+            "state": "passed",
+            "scenes": [],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "04-chat": 78,
+              "next-2-main": 76,
+              "05-memory": 41,
+              "05-memory-without-rules": 34,
+              "06-memory-detail": 73,
+              "18-memory-more-1-edit": 64,
+              "19-settings-more-1-abilities": 58,
+              "next-3-her": 60,
+              "next-3-her-settings": 36,
+              "next-3-her-personalization": 32,
+              "next-3-her-voice": 44,
+              "next-3-her-data": 63,
+              "next-3-her-connect-agent": 52,
+              "next-3-her-gmail": 32,
+              "next-3-her-app": 36,
+              "next-3-her-your-data": 34,
+              "next-3-her-approvals": 42,
+              "next-15-her-waiting": 70,
+              "next-20-her-approval-from-push": 56,
+              "next-20-her-approvals-offline": 39,
+              "next-20-her-approvals-refused": 54,
+              "next-20-her-approvals-unread": 33,
+              "next-15-her-agent": 50,
+              "next-15-her-agent-memories": 34,
+              "next-15-her-calendar": 37,
+              "next-15-her-calendar-intro": 78,
+              "next-15-her-calendar-unread": 31,
+              "next-15-her-photos": 31,
+              "next-15-her-phone-folders": 51,
+              "next-15-her-phone-folder": 30
+            }
+          }
+        ],
         "scenes": [
           "04-chat",
           "next-2-main",
@@ -3072,7 +3112,8 @@
     "53029793856",
     "53034936096",
     "53032304606",
-    "53036844596"
+    "53036844596",
+    "53035846952"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
