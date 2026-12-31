@@ -52,13 +52,30 @@ function throughProxy(): RelayFetch {
     }) as unknown as Promise<Response>;
 }
 
+function withThinking(ask: RelayFetch, level: string | undefined): RelayFetch {
+  if (level === undefined) return ask;
+  return (url, init) =>
+    ask(url, {
+      ...init,
+      body: new TextEncoder().encode(
+        JSON.stringify({
+          ...JSON.parse(new TextDecoder().decode(init.body as Uint8Array)),
+          reasoning_effort: level,
+        }),
+      ),
+    });
+}
+
 export async function openExaminee(options: ExamineeOptions): Promise<Examinee> {
   const upstream = (
     process.env["EVAL_BASE_URL"]?.trim() || "https://opencode.ai/inference/go/v1"
   ).replace(/\/+$/u, "");
   const { model, cost, messagesEndpoint, ...abilities } = evalModel(process.env);
   const apiKey = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
-  const ask = options.fetch ?? throughProxy();
+  const chosenLevel = process.env["EVAL_THINKING_LEVEL"]?.trim() || undefined;
+  if (chosenLevel !== undefined && messagesEndpoint)
+    throw new Error("EVAL_THINKING_LEVEL_UNSUPPORTED");
+  const ask = withThinking(options.fetch ?? throughProxy(), chosenLevel);
   const pauseMs = options.pauseMs ?? ((attempt: number) => 5000 * attempt);
   const budget = createEvalBudget({ capUsd: options.capUsd, price: cost });
   const relay = await startModelRelay({ upstream, apiKey, budget, fetch: ask });
@@ -150,7 +167,9 @@ export async function openExaminee(options: ExamineeOptions): Promise<Examinee> 
 
   return {
     model,
-    thinkingLevel: abilities.thinkingLevels.length > 0 ? leastThinkingLevel(binding.model) : null,
+    thinkingLevel:
+      chosenLevel ??
+      (abilities.thinkingLevels.length > 0 ? leastThinkingLevel(binding.model) : null),
     relayBaseUrl: relay.baseUrl,
     budget,
     async ask(prompt, maxOutputTokens) {

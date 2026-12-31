@@ -3420,7 +3420,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
   });
 
-  it("owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key", () => {
+  const exportsThroughTheRelease = (action, command) => {
     const directory = temporary();
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-16-81d94d42");
@@ -3462,20 +3462,22 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
     };
     releaseKnows(release, "export-chats", "export-run-trace");
-    const tooOld = run("owed-things", directory, environment).child;
+    const tooOld = run(action, directory, environment).child;
     expect(tooOld.status).toBe(70);
     expect(tooOld.stderr).toContain(
-      "OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data export-owed yet",
+      `OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data ${command} yet`,
     );
     expect(existsSync(path.join(directory, "calls"))).toBe(false);
-    releaseKnows(release, "export-chats", "export-owed");
-    const { child } = run("owed-things", directory, environment);
+    releaseKnows(release, "export-chats", command);
+    const { child } = run(action, directory, environment);
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_EVAL_CHATS "counts":{"things":4,"wakes":1}');
     expect(child.stdout).not.toContain("打电话");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
-      /cli data export-owed --live --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator owed-things/,
+      new RegExp(
+        `cli data ${command} --live --config /etc/himawari/config.json --secret-dir /var/lib/himawari/state/secrets --out \\S+/chats --operator ${action}`,
+      ),
     );
     const log = path.join(directory, "ops.log");
     writeFileSync(log, child.stdout);
@@ -3487,7 +3489,13 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(unpacked, "chats", "owed-things.json"), "utf8")).toContain(
       "打电话",
     );
-  });
+  };
+
+  it("owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key", () =>
+    exportsThroughTheRelease("owed-things", "export-owed"));
+
+  it("memory-changes exports through the release CLI, prints only the counts, and seals the rest to the eval key", () =>
+    exportsThroughTheRelease("memory-changes", "export-memory-changes"));
 
   it("eval-chats names the export error code without printing what the export wrote", () => {
     const directory = temporary();
