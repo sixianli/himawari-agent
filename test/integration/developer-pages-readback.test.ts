@@ -26,6 +26,15 @@ beforeAll(async () => {
   const scene = world.scene();
   scene.run({ at: hoursAgo(5), text: MAIL_SUBJECT, tools: [{ tool: "web_fetch" }] });
   scene.run({
+    at: hoursAgo(4),
+    text: MAIL_SUBJECT,
+    tools: [
+      { tool: "web_fetch", outcome: "failed", errorCode: "WEB_FETCH_UNREACHABLE" },
+      { tool: "web_fetch", outcome: "failed", errorCode: "WEB_FETCH_TIMEOUT" },
+      { tool: "web_fetch", outcome: "failed", errorCode: "SOMETHING_NEW" },
+    ],
+  });
+  scene.run({
     at: hoursAgo(0.01),
     text: MAIL_SUBJECT,
     costMicros: 600_000,
@@ -114,6 +123,19 @@ it("用正在服务的版本把开发者每一页打开一遍，说出耗时和�
   expect(lines.some((line) => /^OPS_DEVPAGES opened=\d+ failed=0 /u.test(line))).toBe(true);
   expect(lines.join("\n")).not.toContain(MAIL_SUBJECT);
   expect(status).toBe(0);
+});
+
+it("[I-261229-wbcy] 工具出错的每一种原因都打开一遍，说出要不要管和那句日常话；反向：没登记的代号不露出来", () => {
+  const { lines } = readBack();
+  const pages = lines
+    .filter((line) => line.startsWith("OPS_DEVPAGE toolerror "))
+    .map((line) => line.replace(/^.* judgement=/u, ""));
+  expect(pages).toEqual([
+    'unsure page="打开网页没成功" title="说不准：出错的 1 轮，看不出办没办成" detail="这是工具自己报的错，原文在每一步里。"',
+    'unsure page="网页等太久，没读到" title="说不准：出错的 1 轮，看不出办没办成" detail="等到时限也没有内容回来。"',
+    'unsure page="网页打不开" title="说不准：出错的 1 轮，看不出办没办成" detail="页面不存在、要登录，或者网站不让读。"',
+  ]);
+  expect(lines.join("\n")).not.toContain(MAIL_SUBJECT);
 });
 
 it("有一页读不出来就说是哪一页，并以失败结束", async () => {
