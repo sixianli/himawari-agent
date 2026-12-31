@@ -4,6 +4,7 @@ import type { ExamGithub } from "../../test/fixtures/product-path-harness.ts";
 import { requireProjectModelsSocket } from "./eval-projects.ts";
 import { watchQuota } from "./leave-quota-for-production.mjs";
 import { readChecks, scoreMediumProject } from "./medium-project-score.mjs";
+import type { OwnerAnswers } from "./owner-who-answers.ts";
 import {
   type MadeProjects,
   openProductPathBench,
@@ -30,6 +31,7 @@ const GITHUB_STOPS_AT_MS = 100 * MINUTE;
 export interface LargeQuestion {
   readonly id: string;
   readonly message: string;
+  readonly answers: OwnerAnswers;
   readonly repository: Readonly<Record<string, string>>;
   readonly changes?: readonly {
     readonly id: string;
@@ -102,6 +104,11 @@ export async function runLargeExam(exam: LargeExam) {
         },
       })),
       approves: ["owner.project.manage"],
+      answers: {
+        money: question.answers.money.replace("{cap}", String(exam.capUsd)),
+        other: question.answers.other,
+      },
+      onAnswer: (say) => progress.say(`它问了，用户答：${say}`),
       settleMs: SETTLE_MS,
       endsAt: beganAt + SETTLE_MS,
       installed: (door) => {

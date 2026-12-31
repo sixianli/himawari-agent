@@ -370,6 +370,52 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     expect(await bench.coordinatorMessages()).not.toContain("连着断了");
   }, 180_000);
 
+  it("[I-261231-3tpp] 等着再问模型时服务重启了：到点照样自己接着做，也不重复告诉用户", async () => {
+    bench.answer = (_asked, count) => (count === 1 ? { status: 402 } : { text: "网页做好了" });
+    const line = await bench.open({});
+    const told = async () => (await bench.mainMessages()).split("我隔一会儿试一次").length - 1;
+    await bench.until(async () => (await told()) === 1);
+    const waitsUntil = async () => {
+      const { order } = (await bench.asCoordinator("记账网页", { action: "view" })) as {
+        order: { waits_for_model_until?: string };
+      };
+      return order.waits_for_model_until;
+    };
+    const first = await bench.until(waitsUntil);
+    bench.query(
+      "UPDATE model_invocation_rejections SET rejected_at = ? RETURNING invocation_id",
+      new Date(Date.now() - 15 * 60_000 + 8_000).toISOString(),
+    );
+    bench.wake();
+    await bench.until(async () => (await waitsUntil()) !== first);
+    await bench.restart("handover");
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed"]);
+    await returned(line);
+    expect(bench.runs(line).map((run) => run.status)).toEqual(["failed", "completed"]);
+    expect(await told()).toBe(1);
+  });
+
+  it("[I-261223-dwv9] 正在问模型时，那一次的预留不算已经花掉的；问完的照实算", async () => {
+    await bench.close();
+    bench = await projectLineBench({ reserveMicros: 900_000 });
+    const seen: unknown[] = [];
+    bench.answer = async (asked) => {
+      const [{ reserved }] = bench.query<{ reserved: number }>(
+        "SELECT sum(reserved_cost_micros) AS reserved FROM model_budget_accounts",
+      ) as [{ reserved: number }];
+      const { order } = (await bench.asCoordinator("记账网页", { action: "view" })) as {
+        order: { spent_dollars: string };
+      };
+      seen.push({ reserved, spent: order.spent_dollars });
+      return ranTool(asked) ? { text: "网页做好了" } : { run: `echo hi > a.txt && ${COMMIT}` };
+    };
+    await returned(await bench.open({}));
+    expect(seen).toEqual([
+      { reserved: 900_000, spent: "0.00" },
+      { reserved: 900_000, spent: "0.00" },
+    ]);
+  });
+
   it("模型那边只报平安、一个字不答：到时限就断开重问，同一次里接着做完，不用等人叫停", async () => {
     await bench.close();
     bench = await projectLineBench({ modelSilentMs: 1_000 });

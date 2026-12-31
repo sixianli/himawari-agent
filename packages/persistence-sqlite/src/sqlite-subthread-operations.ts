@@ -29,6 +29,7 @@ import {
   storedClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { spentCostMicros } from "./spent-cost.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type Input<TName extends keyof SubthreadStorePort> = Parameters<SubthreadStorePort[TName]>[0];
@@ -149,8 +150,7 @@ function numbers(value: unknown): value is readonly number[] {
   );
 }
 
-const SPENT_COST_MICROS =
-  "a.spent_cost_micros + CASE a.status WHEN 'reconcile_required' THEN a.reserved_cost_micros ELSE 0 END";
+const SPENT_COST_MICROS = spentCostMicros("a");
 
 export class SqliteSubthreadOperations {
   private readonly database: Database.Database;

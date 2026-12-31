@@ -45,6 +45,7 @@ import {
   unsettledLineEndings,
 } from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
+import { type OwnerAnswers, OwnerWhoAnswers } from "./owner-who-answers.ts";
 import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
 import { sayWhenReady } from "./say-when-ready.ts";
 import { settleState } from "./task-tree-score.mjs";
@@ -85,6 +86,8 @@ export interface TrialInput {
   readonly files?: readonly { readonly path: string; readonly content: string }[] | undefined;
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
+  readonly answers?: OwnerAnswers;
+  readonly onAnswer?: (say: string) => void;
   readonly settleMs?: number;
   readonly endsAt?: number;
   readonly disturb?: (service: Pick<ProductPathInstallation, "start" | "stop">) => Promise<void>;
@@ -137,6 +140,7 @@ export interface TrialOutcome {
   readonly lateTurns: readonly string[];
   readonly interjections: readonly Interjection[];
   readonly answers: readonly string[];
+  readonly answered: readonly Interjection[];
   readonly summary: unknown;
   readonly toolCalls: number;
   readonly receiptsUsd: number;
@@ -439,6 +443,7 @@ export async function openProductPathBench(build: {
   let modelCalls: RelayExchange[] = [];
   let toolUses = new Map<string, ToolUse>();
   let effortWatch = new EffortWatch();
+  let owner: OwnerWhoAnswers | undefined;
   const relay = await startModelRelay({
     upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
@@ -460,6 +465,7 @@ export async function openProductPathBench(build: {
       effortWatch.observe(request);
       for (const name of requestToolNames(request)) offeredTools.add(name);
       for (const use of toolUsesIn(request)) toolUses.set(use.id, use);
+      owner?.hears(request);
     },
     answered: (exchange) => {
       modelCalls.push(exchange);
@@ -494,6 +500,8 @@ export async function openProductPathBench(build: {
     requestCount = 0;
     modelCalls = [];
     toolUses = new Map();
+    owner = input.answers && new OwnerWhoAnswers(input.answers);
+    const answered: Interjection[] = [];
     effortWatch = new EffortWatch();
     const spentBeforeUsd = budget.spentUsd;
     loadingWatch = new ToolLoadingWatch();
@@ -598,11 +606,19 @@ export async function openProductPathBench(build: {
           databasePath: installation.databasePath,
           sentAt,
         }) ?? false;
+      const answerAsks = async () => {
+        const say = owner?.next();
+        if (say === undefined) return false;
+        answered.push({ say, sentAt: Date.now() });
+        await device.send(main, say);
+        input.onAnswer?.(say);
+        return true;
+      };
       const settleTurn = async (readyWhen?: () => boolean) => {
         const settled = await settle(
           installation.databasePath,
           Math.min(settleMs, Math.max(0, (input.endsAt ?? Number.POSITIVE_INFINITY) - Date.now())),
-          answerApprovals,
+          async () => (await answerApprovals()) || (await answerAsks()),
           attending !== null,
           () => readyWhen?.() || stopped(),
           input.stillWaiting,
@@ -733,6 +749,7 @@ export async function openProductPathBench(build: {
       lateTurns,
       interjections,
       answers,
+      answered,
       summary,
       toolCalls,
       receiptsUsd: budget.spentUsd - spentBeforeUsd,
