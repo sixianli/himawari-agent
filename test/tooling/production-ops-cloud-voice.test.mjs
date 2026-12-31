@@ -57,7 +57,7 @@ async function voiceService(answer) {
   return { asked, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
-function machine(baseUrl, { withSpeech }) {
+function machine(baseUrl, { withSpeech, connected = true }) {
   const directory = mkdtempSync(path.join(tmpdir(), "cloud-voice-"));
   directories.push(directory);
   const mirror = path.join(directory, "mirror");
@@ -105,13 +105,17 @@ function machine(baseUrl, { withSpeech }) {
     path.join(directory, "magpie/providers.json"),
     JSON.stringify({
       providers: [
-        {
-          id: "voices",
-          preset: "voices",
-          chat: "https://voices.example/v1",
-          key: VENDOR_KEY,
-          off: true,
-        },
+        ...(connected
+          ? [
+              {
+                id: "voices",
+                preset: "voices",
+                chat: "https://voices.example/v1",
+                key: VENDOR_KEY,
+                fast: true,
+              },
+            ]
+          : []),
         { id: "plan", chat: "https://plan.example/v1", keys: [VENDOR_KEY, VENDOR_KEY] },
       ],
     }),
@@ -201,7 +205,7 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
     expect(stdout).not.toContain(KEY);
   });
 
-  it("反向：服务方不认钥匙，说出它怎么答的，只问一次，列出中转里有哪几家，这次算没成", async () => {
+  it("反向：服务方不认钥匙，说出它怎么答的，只问一次，这次算没成", async () => {
     const { asked, baseUrl } = await voiceService((response) =>
       response.writeHead(401).end('{"code":"InvalidApiKey"}'),
     );
@@ -211,12 +215,21 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
     expect(lines(stdout, "cloud_sentence")).toEqual([
       expect.objectContaining({ status: 401, error: expect.stringContaining("InvalidApiKey") }),
     ]);
+    expect(stderr).toContain("OPS_REFUSED CLOUD_VOICE_SILENT");
+  });
+
+  it("中转里没接这一家，列出接了哪几家、不打印钥匙，也不去念", async () => {
+    const { asked, baseUrl } = await voiceService(speaks);
+    const { stdout, stderr, status } = await run(
+      machine(baseUrl, { withSpeech: true, connected: false }),
+    );
+    expect(status, stderr).toBe(0);
+    expect(asked).toEqual([]);
     expect(lines(stdout, "gateway_provider")).toEqual([
-      { id: "voices", preset: "voices", host: "voices.example", keys: 1, flags: ["off"] },
       { id: "plan", preset: null, host: "plan.example", keys: 2, flags: [] },
     ]);
+    expect(lines(stdout, "gateway_lacks")).toEqual([{ provider: "voices" }]);
     expect(stdout + stderr).not.toContain(VENDOR_KEY);
-    expect(stderr).toContain("OPS_REFUSED CLOUD_VOICE_SILENT");
   });
 
   it("反向：没配声音就直说，不去问", async () => {

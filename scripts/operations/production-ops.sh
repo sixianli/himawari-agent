@@ -1032,18 +1032,23 @@ if [[ "$action" == cloud-voice-probe ]]; then
   [[ -x "$node_bin" && -r "$config" ]] || refuse CLOUD_VOICE_UNAVAILABLE "$node_bin or $config is missing" 70
   voice_script="$(git -C "$mirror" show main:scripts/operations/cloud-voice-probe.mjs 2> /dev/null)"
   [[ -n "$voice_script" ]] || refuse CLOUD_VOICE_SCRIPT_MISSING "main in $mirror has no scripts/operations/cloud-voice-probe.mjs" 70
-  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module - "$config" "$state_root/state/secrets" <<< "$voice_script") || {
-    if reach_magpie; then
-      (cd /tmp && "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$node_bin" --no-warnings -e '
+  voice_provider="$("$node_bin" -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).speech?.provider ?? ""' "$config")"
+  if [[ -n "$voice_provider" ]] && reach_magpie; then
+    voice_gateway="$(cd /tmp && "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$node_bin" --no-warnings -e '
 const { readFileSync } = require("node:fs");
 const file = `${process.env.XDG_CONFIG_HOME ?? `${process.env.HOME}/.config`}/magpie/providers.json`;
 const host = (address) => (URL.canParse(address ?? "") ? new URL(address).host : null);
-for (const { id, preset, chat, anthropic, key, keys = [], ...rest } of JSON.parse(readFileSync(file, "utf8")).providers ?? [])
-  console.log(`OPS_SPEECH gateway_provider ${JSON.stringify({ id, preset: preset ?? null, host: host(chat ?? anthropic), keys: Math.max(keys.length, key ? 1 : 0), flags: Object.keys(rest).filter((name) => rest[name] === true) })}`);
-' 2> /dev/null) || echo "OPS_SPEECH gateway_provider unreadable"
+const listed = (JSON.parse(readFileSync(file, "utf8")).providers ?? []).map(({ id, preset, chat, anthropic, key, keys = [], ...rest }) => ({ id, preset: preset ?? null, host: host(chat ?? anthropic), keys: Math.max(keys.length, key ? 1 : 0), flags: Object.keys(rest).filter((name) => rest[name] === true) }));
+for (const one of listed) console.log(`OPS_SPEECH gateway_provider ${JSON.stringify(one)}`);
+if (!listed.some(({ id, keys }) => id === process.argv[1] && keys > 0)) console.log(`OPS_SPEECH gateway_lacks ${JSON.stringify({ provider: process.argv[1] })}`);
+' "$voice_provider" 2> /dev/null)" || refuse CLOUD_VOICE_GATEWAY_UNREADABLE "the gateway's list of services could not be read" 70
+    printf '%s\n' "$voice_gateway"
+    if [[ "$voice_gateway" == *"OPS_SPEECH gateway_lacks "* ]]; then
+      echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      exit 0
     fi
-    refuse CLOUD_VOICE_SILENT "the voice did not say every sentence; see the lines above" 70
-  }
+  fi
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module - "$config" "$state_root/state/secrets" <<< "$voice_script") || refuse CLOUD_VOICE_SILENT "the voice did not say every sentence; see the lines above" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
