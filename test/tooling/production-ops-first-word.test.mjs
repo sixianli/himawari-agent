@@ -44,12 +44,14 @@ function git(directory, ...words) {
 async function modelService(answer) {
   const asked = [];
   const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
+    const parts = [];
+    request.on("data", (part) => parts.push(part));
     request.on("end", () => {
-      asked.push({ key: request.headers.authorization, body: JSON.parse(body), url: request.url });
+      asked.push({
+        key: request.headers.authorization,
+        body: JSON.parse(Buffer.concat(parts).toString("utf8")),
+        url: request.url,
+      });
       answer(response);
     });
   });
@@ -125,6 +127,7 @@ async function run(environment) {
   child.stderr.on("data", (chunk) => {
     stderr += chunk;
   });
+  child.stdin.on("error", () => {});
   child.stdin.end(`${PLAN_KEY}\n`);
   const status = await new Promise((resolve) => child.on("close", resolve));
   return { stdout, stderr, status };

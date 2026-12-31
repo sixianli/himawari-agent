@@ -40,15 +40,13 @@ function git(directory, ...words) {
 async function voiceService(answer) {
   const asked = [];
   const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-    });
+    const parts = [];
+    request.on("data", (part) => parts.push(part));
     request.on("end", () => {
       asked.push({
         url: request.url,
         key: request.headers.authorization,
-        body: JSON.parse(body),
+        body: JSON.parse(Buffer.concat(parts).toString("utf8")),
       });
       answer(response);
     });
