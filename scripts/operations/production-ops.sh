@@ -180,7 +180,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -2594,6 +2594,8 @@ for row in rows[-8:]:
     found = [tag for tag in row.get("tags") or [] if tag in kinds]
     print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
 print("OPS_BACKUP_DELETION_LIST %s" % (safe(report.get("deletionListAt") or "none")))
+locked = report.get("locked") or {}
+print("OPS_BACKUP_LOCKED state=%s count=%d oldest=%s newest=%s" % (safe(locked.get("state", "unknown")), int(locked.get("count", 0)), safe(locked.get("oldest", "none")), safe(locked.get("newest", "none"))))
 if expiring is None:
     print("OPS_BACKUP_EXPIRING unavailable")
 else:
@@ -2609,11 +2611,28 @@ PY
   return "$status"
 }
 
-if [[ "$action" == backup-status || "$action" == backup-run ]]; then
+if [[ "$action" == backup-status || "$action" == backup-run || "$action" == backup-cloudflare-install ]]; then
   if [[ ! -f "$backup_settings" ]]; then
     echo "OPS_BACKUP_NOT_INSTALLED $backup_settings"
     refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
   fi
+fi
+
+if [[ "$action" == backup-cloudflare-install ]]; then
+  cloudflare_work="$(mktemp -d)"
+  trap 'rm -rf "$cloudflare_work"' EXIT
+  git -C "$mirror" archive main scripts/operations/backup scripts/operations/computers/settings.json 2> /dev/null | tar -x -C "$cloudflare_work" 2> /dev/null || refuse BACKUP_SCRIPT_MISSING "main in $mirror has no scripts/operations/backup" 70
+  "$python_bin" -I "$backup_bin" prove-locked --help > /dev/null 2>&1 || refuse BACKUP_TOO_OLD "the installed backup program cannot use Cloudflare yet; wait for the deploy that carries it" 70
+  bash "$cloudflare_work/scripts/operations/backup/install-backup.sh" cloudflare > "$cloudflare_work/out" 2>&1 || refuse BACKUP_CLOUDFLARE_KEY_REFUSED "$(grep -oE '\bCLOUDFLARE_KEY_INVALID\b|\bNOT_INSTALLED\b' "$cloudflare_work/out" | head -1)" 70
+  echo "OPS_BACKUP_CLOUDFLARE key=installed"
+  for (( attempt = 1; ; attempt++ )); do
+    (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" prove-locked --wait-seconds 900) > "$cloudflare_work/out" 2> "$cloudflare_work/err" && break
+    [[ "$(backup_code "$cloudflare_work/err")" == BACKUP_REPOSITORY_UNREACHABLE && "$attempt" -lt 6 ]] || refuse BACKUP_LOCK_NOT_PROVED "code=$(backup_code "$cloudflare_work/err") attempts=$attempt" 70
+    sleep "${HIMAWARI_OPS_CLOUDFLARE_WAIT_SECONDS:-10}"
+  done
+  echo "OPS_BACKUP_CLOUDFLARE delete=refused overwrite=refused readable=yes"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
 fi
 
 if [[ "$action" == backup-status ]]; then

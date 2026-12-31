@@ -187,8 +187,8 @@ flowchart LR
 | 1 | 已做 | `test/tooling/install-backup.test.mjs`「refresh puts the deployed backup tool in place, runs it every hour and takes the retention policy from the pins without touching anything else」；`test/tooling/himawari-backup-replica.test.mjs`「deletes older backups and copies on the machine under the shipped limits, and the app says the same number of days」 | |
 | 2 | 没做 | 等写代码的线程 | 2027-01-15 |
 | 3 | 没做 | 等写代码的线程 | 2027-01-15 |
-| 4 | 没做 | 等写代码的线程 | 2027-01-15 |
-| 5 | 没做 | 等写代码的线程 | 2027-01-15 |
+| 4 | 已做 | `test/tooling/himawari-backup-locked-weeks.test.mjs`「starts a new repository every week, never keeps anything past the lock, and always has 21 days to go back to」；`test/tooling/cloudflare-storage.test.mjs`「makes both buckets, locks every part restic must never lose for 28 days and lets restic drop its own locks」 | |
+| 5 | 已做 | `test/tooling/cloudflare-storage.test.mjs`「makes a key for these two buckets only, checks it cannot change the locks, and revokes the older key and the setup key」；`test/tooling/himawari-backup-locked.test.mjs`「proves with the server's own key that a locked object can be neither deleted nor replaced」。真 Cloudflare 上由 `Cloudflare backup` 工作流的 `install` 当场试删、试改 | |
 | 6 | 已做 | `test/tooling/himawari-backup-everything.test.mjs`「takes a folder nobody registered, a whole new Himawari folder, and a computer's files as they are」；`test/tooling/himawari-backup-everything.test.mjs`「REVERSE: leaves out what is listed, and says which listed places are not here」；`test/tooling/himawari-backup-everything.test.mjs`「says so when a file is neither in the backup nor listed, and tells it once」；`npm run check:backup-sources` | |
 | 7 | 已做 | `test/tooling/himawari-backup-everything.test.mjs`「copies small databases whole while they are being written, on the server and inside a computer」；`test/tooling/himawari-backup-everything.test.mjs`「does not follow a link out of a computer」。没挂上的电脑硬盘由上线演练的 erase-account 一步在真机器上核对（`REHEARSAL_EVERYTHING_BACKED_UP`） | |
 | 8 | 没做 | 等写代码的线程 | 2027-01-15 |

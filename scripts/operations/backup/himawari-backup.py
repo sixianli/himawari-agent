@@ -31,6 +31,13 @@ DELETION_LIST_TAG = "chat-deletions"
 LOCK = "backup.lock"
 ERASING = "account-erasing"
 RCLONE_NOT_FOUND = 3
+CLOUDFLARE_REMOTE = "himawari-cloudflare"
+LOCKED_TAG = "locked"
+RESTIC_LOCKS = "locks"
+PROBE = "probe"
+LOCKED_REFUSAL = "ObjectLockedByBucketPolicy"
+DAYS_IN_ONE_REPOSITORY = 7
+GIVE_UP_SOON = ("--retries", "1", "--low-level-retries", "2", "--contimeout", "15s", "--timeout", "1m")
 SQLITE_HEADER = b"SQLite format 3\0"
 SQLITE_SMALLEST_PAGE = 512
 SQLITE_COMPANIONS = ("-wal", "-journal")
@@ -121,7 +128,7 @@ def as_service(settings, command):
 
 def restic_environment(settings):
     return {
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "PATH": os.pathsep.join([*([str(Path(settings["rclonePath"]).parent)] if "rclonePath" in settings else []), "/usr/local/bin:/usr/bin:/bin"]),
         "HOME": "/root",
         "RESTIC_REPOSITORY": settings["repository"],
         "RESTIC_PASSWORD_FILE": settings["passwordFile"],
@@ -456,6 +463,119 @@ def upload(settings, bundle, reason, backup_id):
     return summary["snapshot_id"], summary.get("data_added")
 
 
+def locked_plan(settings):
+    plan = settings.get("locked")
+    return plan if plan and Path(plan["rcloneConfig"]).is_file() else None
+
+
+def locked_repositories(settings, clock, every=False):
+    plan = locked_plan(settings)
+    week = (clock().astimezone(datetime.timezone.utc).date().toordinal() - 1) // DAYS_IN_ONE_REPOSITORY
+    order = [week % plan["weeklyRepositories"], *range(plan["weeklyRepositories"], plan["repositories"])]
+    for name in range(plan["repositories"]) if every else order:
+        yield dict(settings, repository="rclone:" + CLOUDFLARE_REMOTE + ":" + plan["bucket"] + "/" + str(name), rcloneConfig=plan["rcloneConfig"])
+
+
+def in_repository(settings):
+    remote = settings["repository"].partition(":")[2]
+    listing = rclone(settings, ["lsjson", *GIVE_UP_SOON, "--use-server-modtime", remote])
+    if listing.returncode == RCLONE_NOT_FOUND:
+        return []
+    if listing.returncode != 0:
+        raise BackupError("BACKUP_REPOSITORY_UNREACHABLE", (listing.stderr or "").strip()[-500:])
+    return json.loads(listing.stdout or "[]")
+
+
+def started_at(contents):
+    return next((parsed_time(item["ModTime"]) for item in contents if item["Name"] == "config" and not item["IsDir"]), None)
+
+
+def open_locked_repository(settings, clock):
+    now = clock().astimezone(datetime.timezone.utc)
+    skipped = []
+    for candidate in locked_repositories(settings, clock):
+        contents = [item for item in in_repository(candidate) if item["Name"] not in (RESTIC_LOCKS, PROBE)]
+        name = candidate["repository"].rpartition("/")[2]
+        if not contents:
+            restic(candidate, ["init"])
+            return candidate
+        started = started_at(contents)
+        if started is None or now - started >= datetime.timedelta(days=DAYS_IN_ONE_REPOSITORY + 1):
+            skipped.append(name + " still holds an earlier week")
+            continue
+        try:
+            restic(candidate, ["cat", "config", "--no-lock"])
+        except BackupError as error:
+            if "wrong password" not in str(error) and "no key found" not in str(error):
+                raise
+            skipped.append(name + " was made with another password")
+            continue
+        return candidate
+    raise BackupError("BACKUP_LOCKED_NO_ROOM", "; ".join(skipped))
+
+
+def newest_locked_copy(settings, clock):
+    found = []
+    for candidate in locked_repositories(settings, clock):
+        found.extend(repository_snapshots(candidate))
+    return max((item[0] for item in found), default=None)
+
+
+def repository_snapshots(settings):
+    if started_at(in_repository(settings)) is None:
+        return []
+    listed = restic(settings, ["snapshots", "--json", "--no-lock"], check=False)
+    if listed.returncode != 0:
+        detail = (listed.stderr or "").lower()
+        if any(known in detail for known in ("does not exist", "is there a repository", "not found", "wrong password", "no key found")):
+            return []
+        raise BackupError("BACKUP_REPOSITORY_UNREACHABLE", detail.strip()[-500:])
+    return [(parsed_time(item["time"]), item["id"]) for item in json.loads(listed.stdout or "[]")]
+
+
+def parsed_time(value):
+    return datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", value).replace("Z", "+00:00"))
+
+
+def copy_to_locked(settings, bundle, info, clock, output):
+    plan = locked_plan(settings)
+    if not plan:
+        return None
+    now = clock().astimezone(datetime.timezone.utc)
+    started = time.monotonic()
+    repository = open_locked_repository(settings, clock)
+    newest = max((moment for moment, _ in repository_snapshots(repository)), default=None)
+    if newest and now - newest < datetime.timedelta(hours=plan["everyHours"]):
+        return None
+    snapshot, added = upload(repository, bundle, LOCKED_TAG, info["backupId"])
+    summary = {"result": "passed", "repository": repository["repository"].rpartition("/")[2], "snapshot": snapshot, "backupId": info["backupId"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1)}
+    print("BACKUP_LOCKED_COPY " + json.dumps(summary, sort_keys=True), file=output)
+    return summary
+
+
+def cannot_change(settings, path, action, expected):
+    remote = CLOUDFLARE_REMOTE + ":" + locked_plan(settings)["bucket"] + "/" + path
+    refused = rclone(settings, [action, *GIVE_UP_SOON, remote], input_text="changed" if action == "rcat" else None)
+    if refused.returncode == 0 or LOCKED_REFUSAL not in (refused.stderr or ""):
+        raise BackupError("BACKUP_LOCK_NOT_WORKING", action + " was not refused: " + (refused.stderr or "").strip()[-300:])
+    left = rclone(settings, ["cat", remote])
+    if left.returncode != 0 or left.stdout != expected:
+        raise BackupError("BACKUP_LOCK_NOT_WORKING", "the object changed after " + action)
+
+
+def prove_locked(settings, clock, output):
+    if not locked_plan(settings):
+        raise BackupError("BACKUP_CLOUDFLARE_NOT_INSTALLED")
+    settings = next(iter(locked_repositories(settings, clock)))
+    path = settings["repository"].rpartition("/")[2] + "/" + PROBE + "/" + now_compact(clock)
+    written = rclone(settings, ["rcat", CLOUDFLARE_REMOTE + ":" + locked_plan(settings)["bucket"] + "/" + path], input_text="first")
+    if written.returncode != 0:
+        raise BackupError("BACKUP_REPOSITORY_UNREACHABLE", (written.stderr or "").strip()[-500:])
+    cannot_change(settings, path, "deletefile", "first")
+    cannot_change(settings, path, "rcat", "first")
+    print("BACKUP_LOCK_PROVED " + json.dumps({"deleteRefused": True, "overwriteRefused": True, "readable": True}, sort_keys=True), file=output)
+
+
 def save_deletion_list(settings):
     current = Path(settings["stateRoot"]) / DELETION_LIST
     if not current.is_file():
@@ -476,7 +596,7 @@ def save_deletion_list(settings):
 
 def expired_snapshots(settings, max_days, now):
     snapshots = json.loads(restic(settings, ["snapshots", "--json"]).stdout or "[]")
-    dated = sorted((datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", item["time"]).replace("Z", "+00:00")), item["id"], item.get("tags") or []) for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or []))
+    dated = sorted((parsed_time(item["time"]), item["id"], item.get("tags") or []) for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or []))
     return [(moment, identifier, tags) for moment, identifier, tags in dated[:-1] if now - moment > datetime.timedelta(days=max_days)]
 
 
@@ -593,23 +713,36 @@ def alert(settings, event, errors, runner=run):
             shutil.rmtree(folder, ignore_errors=True)
 
 
-def check(settings, max_age_hours, clock, output, errors):
-    now = clock().astimezone(datetime.timezone.utc)
+def newest_scheduled_copy(settings):
+    result = restic(settings, ["snapshots", "--json"])
+    return max((parsed_time(item["time"]) for item in json.loads(result.stdout or "[]") if set(SCHEDULED_TAGS) & set(item.get("tags") or [])), default=None)
+
+
+def check_copy(settings, copy, newest, max_age_hours, clock, output, errors):
+    named = {} if copy is None else {"copy": copy}
     try:
-        result = restic(settings, ["snapshots", "--json"])
-        times = [datetime.datetime.fromisoformat(item["time"].replace("Z", "+00:00")) for item in json.loads(result.stdout or "[]") if set(SCHEDULED_TAGS) & set(item.get("tags") or [])]
+        latest = newest()
     except (BackupError, ValueError, KeyError, TypeError, AttributeError) as error:
-        print("BACKUP_CHECK_FAILED " + error_code(error), file=errors)
-        alert(settings, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock)}, errors)
+        print("BACKUP_CHECK_FAILED " + (copy + " " if copy else "") + error_code(error), file=errors)
+        alert(settings, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock), **named}, errors)
         return 1
-    latest = max(times) if times else None
-    if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
-        print("BACKUP_CHECK_OK " + json.dumps({"lastSuccess": iso_time(latest.isoformat()), "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
-        return 0
+    now = clock().astimezone(datetime.timezone.utc)
     last = iso_time(latest.isoformat()) if latest is not None else None
-    print("BACKUP_CHECK_STALE " + json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours}, sort_keys=True), file=output)
-    alert(settings, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock)}, errors)
+    report = json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours, **named}, sort_keys=True)
+    if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
+        print("BACKUP_CHECK_OK " + report, file=output)
+        return 0
+    print("BACKUP_CHECK_STALE " + report, file=output)
+    alert(settings, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named}, errors)
     return 1
+
+
+def check(settings, max_age_hours, clock, output, errors):
+    results = [check_copy(settings, None, lambda: newest_scheduled_copy(settings), max_age_hours, clock, output, errors)]
+    plan = locked_plan(settings)
+    if plan:
+        results.append(check_copy(settings, LOCKED_TAG, lambda: newest_locked_copy(settings, clock), plan["staleAfterHours"], clock, output, errors))
+    return max(results)
 
 
 def largest_tables(row_counts, limit=8):
@@ -631,10 +764,30 @@ def tell_not_covered(settings, missed, clock, errors):
 
 
 def backup(settings, reason, clock, output, errors):
-    ensure_repository(settings)
+    locks_today = reason == "hourly" and locked_plan(settings) is not None
+    unreachable = None
+    try:
+        ensure_repository(settings)
+    except BackupError as error:
+        if not locks_today:
+            raise
+        unreachable = error
     started = time.monotonic()
     began = time.time()
     bundle, info = stage_bundle(settings, reason, clock)
+    try:
+        if unreachable:
+            raise unreachable
+        return backup_staged(settings, reason, bundle, info, started, began, clock, output, errors)
+    finally:
+        if locks_today:
+            try:
+                copy_to_locked(settings, bundle, info, clock, output)
+            except (BackupError, OSError, ValueError, KeyError) as error:
+                print("BACKUP_LOCKED_FAILED " + str(error), file=errors)
+
+
+def backup_staged(settings, reason, bundle, info, started, began, clock, output, errors):
     snapshot, added = upload(settings, bundle, reason, info["backupId"])
     save_deletion_list(settings)
     missed = tell_not_covered(settings, not_covered(settings, snapshot, began), clock, errors)
@@ -685,12 +838,22 @@ def drill(settings, clock, output, errors):
         shutil.rmtree(target, ignore_errors=True)
 
 
-def status(settings, output):
+def locked_status(settings, clock):
+    if not locked_plan(settings):
+        return {"state": "not-installed"}
+    try:
+        copies = sorted(moment for candidate in locked_repositories(settings, clock, every=True) for moment, _ in repository_snapshots(candidate))
+    except BackupError as error:
+        return {"state": error_code(error)}
+    return {"state": "read", "count": len(copies), **({"oldest": iso_time(copies[0].isoformat()), "newest": iso_time(copies[-1].isoformat())} if copies else {})}
+
+
+def status(settings, clock, output):
     result = restic(settings, ["snapshots", "--json"])
     snapshots = json.loads(result.stdout or "[]")
     lists = [item.get("time") for item in snapshots if DELETION_LIST_TAG in (item.get("tags") or [])]
     rows = [{"id": item.get("short_id"), "time": item.get("time"), "tags": item.get("tags", [])} for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or [])]
-    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None)}, sort_keys=True), file=output)
+    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None), "locked": locked_status(settings, clock)}, sort_keys=True), file=output)
     return rows
 
 
@@ -706,8 +869,8 @@ def replace_password(settings):
     os.replace(staged, path)
 
 
-def rclone(settings, arguments):
-    return run([settings.get("rclonePath", "/usr/local/bin/rclone"), *arguments], {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RCLONE_CONFIG": settings["rcloneConfig"]}, check=False)
+def rclone(settings, arguments, input_text=None):
+    return run([settings.get("rclonePath", "/usr/local/bin/rclone"), *arguments], {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RCLONE_CONFIG": settings["rcloneConfig"]}, check=False, input_text=input_text)
 
 
 def repository_files(settings, remote):
@@ -781,6 +944,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     snapshot_parser = commands.add_parser("snapshot")
     snapshot_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("maintain")
+    prove_parser = commands.add_parser("prove-locked")
+    prove_parser.add_argument("--wait-seconds", type=int, default=0)
     erase_parser = commands.add_parser("erase")
     erase_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("resume")
@@ -815,7 +980,7 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
             return 0 if arguments.command == "check" else 75
         if arguments.command == "status":
             try:
-                status(settings, output)
+                status(settings, clock, output)
                 return 0
             except BackupError as error:
                 print(str(error), file=errors)
@@ -835,6 +1000,13 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
                 return 0
             except (BackupError, OSError) as error:
                 print("BACKUP_DELETIONS_FAILED " + str(error), file=errors)
+                return 1
+        if arguments.command == "prove-locked":
+            try:
+                prove_locked(settings, clock, output)
+                return 0
+            except (BackupError, OSError) as error:
+                print(str(error), file=errors)
                 return 1
         if arguments.command == "expiring":
             try:

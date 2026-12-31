@@ -119,6 +119,8 @@ function mirrorOfMain(directory) {
     "scripts/delivery-mode/instances/andy-production.json",
     "scripts/voice-front/front.json",
     "scripts/phone-line",
+    "scripts/operations/backup",
+    "scripts/operations/computers/settings.json",
     "scripts/operations/connection-trial.mjs",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -5098,7 +5100,7 @@ esac
     const directory = temporary();
     const { settings, tool, calls, systemdRun } = backupTool(
       directory,
-      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
+      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}, "locked": {"state": "read", "count": 3, "oldest": "2026-11-27T18:41:02Z", "newest": "2026-11-29T18:41:02Z"}}))`,
     );
     const restic = path.join(directory, "restic");
     writeFileSync(
@@ -5154,6 +5156,9 @@ esac
       "OPS_BACKUP_LATEST count=4 hourly=none daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LOCKED state=read count=3 oldest=2026-11-27T18:41:02Z newest=2026-11-29T18:41:02Z",
+    );
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
@@ -5173,6 +5178,76 @@ esac
       `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
     );
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  const cloudflareKey = JSON.stringify({
+    accountId: "a1".repeat(16),
+    accessKeyId: "b2".repeat(16),
+    secretAccessKey: "c3".repeat(32),
+  });
+  const installCloudflare = (directory, behaviour, input = cloudflareKey) => {
+    const root = path.join(directory, "root");
+    mkdirSync(path.join(root, "etc/himawari-backup"), { recursive: true });
+    writeFileSync(path.join(root, "etc/himawari-backup/settings.json"), "{}");
+    const { settings, tool, calls } = backupTool(directory, behaviour);
+    const { child } = run(
+      "backup-cloudflare-install",
+      directory,
+      {
+        BACKUP_ROOT: root,
+        HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+        HIMAWARI_OPS_BACKUP: tool,
+        HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+        HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_CLOUDFLARE_WAIT_SECONDS: "0",
+      },
+      input,
+    );
+    const key = path.join(root, "etc/himawari-backup/rclone-cloudflare.conf");
+    return { child, key, calls };
+  };
+
+  it("[ADR-0441] installs the Cloudflare key and says so only after deleting and overwriting were refused", () => {
+    const directory = temporary();
+    const { child, key, calls } = installCloudflare(
+      directory,
+      `tries = open(${JSON.stringify(path.join(directory, "backup-calls"))}).read().count("--wait-seconds")
+if "--wait-seconds" in sys.argv and tries < 3:
+  print("BACKUP_REPOSITORY_UNREACHABLE: secret-bucket 403", file=sys.stderr)
+  sys.exit(1)`,
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_CLOUDFLARE delete=refused overwrite=refused readable=yes",
+    );
+    expect(statSync(key).mode & 0o777).toBe(0o600);
+    expect(readFileSync(calls, "utf8").match(/--wait-seconds/g)).toHaveLength(3);
+    expect(child.stdout).not.toContain("c3c3");
+  });
+
+  it("[ADR-0441] REVERSE: fails when the lock does not hold, when the key is not one, and when the program is too old", () => {
+    const open = installCloudflare(
+      temporary(),
+      `if "--wait-seconds" in sys.argv:
+  print("BACKUP_LOCK_NOT_WORKING: deletefile was not refused", file=sys.stderr)
+  sys.exit(1)`,
+    );
+    expect(open.child.status).toBe(70);
+    expect(open.child.stderr).toContain(
+      "OPS_REFUSED BACKUP_LOCK_NOT_PROVED: code=BACKUP_LOCK_NOT_WORKING attempts=1",
+    );
+    expect(open.child.stdout).not.toContain("OPS_DONE");
+
+    const wrong = installCloudflare(temporary(), "", "hunter2");
+    expect(wrong.child.status).toBe(70);
+    expect(wrong.child.stderr).toContain("CLOUDFLARE_KEY_INVALID");
+    expect(`${wrong.child.stdout}${wrong.child.stderr}`).not.toContain("hunter2");
+    expect(existsSync(wrong.key)).toBe(false);
+
+    const old = installCloudflare(temporary(), "sys.exit(2)");
+    expect(old.child.stderr).toContain("OPS_REFUSED BACKUP_TOO_OLD");
+    expect(existsSync(old.key)).toBe(false);
   });
 
   it("names only the error code when the snapshot list cannot be read", () => {

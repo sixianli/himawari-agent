@@ -4,134 +4,38 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
-  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  server as backupServer,
+  buildSqliteRsync,
+  command,
+  database,
+  put,
+  realRestic,
+  removeServers,
+  reported,
+  rows,
+} from "../support/backup-server.mjs";
 
-const backupDirectory = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
-const backup = path.join(backupDirectory, "himawari-backup.py");
-const pins = JSON.parse(readFileSync(path.join(backupDirectory, "pins.json"), "utf8"));
-const toolRoot = path.join(os.tmpdir(), `himawari-sqlite-rsync-${pins.sqliteRsync.version}`);
-const directories = [];
 let restic;
-
-function realRestic() {
-  const installed = spawnSync("sh", ["-c", "command -v restic"], { encoding: "utf8" });
-  if (installed.status === 0) return installed.stdout.trim();
-  const unpacked = path.join(os.tmpdir(), "himawari-real-restic");
-  const program = path.join(unpacked, "usr/bin/restic");
-  if (existsSync(program)) return program;
-  const download = mkdtempSync(path.join(os.tmpdir(), "restic-package-"));
-  directories.push(download);
-  const fetched = spawnSync(
-    "sh",
-    [
-      "-c",
-      'apt-get download "$1" && dpkg-deb -x "$1"_*.deb unpacked',
-      "sh",
-      pins.restic.aptPackage,
-    ],
-    { cwd: download, encoding: "utf8" },
-  );
-  expect(fetched.status, fetched.stderr).toBe(0);
-  renameSync(path.join(download, "unpacked"), unpacked);
-  return program;
-}
+const server = (options = {}) => backupServer({ restic, ...options });
+const summary = (child) => reported(child, "BACKUP_PASSED");
 
 beforeAll(() => {
-  const built = spawnSync(
-    "bash",
-    [path.join(backupDirectory, "install-backup.sh"), "sqlite-rsync"],
-    { encoding: "utf8", env: { ...process.env, BACKUP_ROOT: toolRoot } },
-  );
-  expect(built.status, built.stderr).toBe(0);
+  buildSqliteRsync();
   restic = realRestic();
 }, 240_000);
 
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
-
-function put(file, content = "kept") {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, content);
-  return file;
-}
-
-function database(file, rows) {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const opened = new DatabaseSync(file);
-  opened.exec("PRAGMA journal_mode = WAL");
-  opened.exec("CREATE TABLE rows (id INTEGER PRIMARY KEY, body BLOB)");
-  const insert = opened.prepare("INSERT INTO rows (body) VALUES (randomblob(4000))");
-  for (let index = 0; index < rows; index += 1) insert.run();
-  return opened;
-}
-
-function server({ notBackedUp = [] } = {}) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "backup-everything-"));
-  directories.push(root);
-  const data = path.join(root, "var/lib/himawari");
-  const state = path.join(data, "state");
-  const computers = path.join(root, "var/lib/himawari-computers");
-  const product = database(path.join(state, "data/product.sqlite"), 40);
-  put(path.join(state, "secrets/payload-key.v1"));
-  put(path.join(state, "data/payload-ciphertext/a.bin"));
-  put(path.join(root, "etc/himawari/config.json"), "{}");
-  put(path.join(root, "password"), "test");
-  const unit = put(path.join(root, "himawari-prod.service"), "[Service]\nEnvironment=PATH=/bin\n");
-  const settings = path.join(root, "settings.json");
-  writeFileSync(
-    settings,
-    JSON.stringify({
-      repository: path.join(root, "store"),
-      serviceAccount: os.userInfo().username,
-      config: path.join(root, "etc/himawari/config.json"),
-      stateRoot: state,
-      unitPath: unit,
-      releasesRoot: path.join(root, "releases"),
-      workRoot: path.join(root, "var/lib/himawari-backup"),
-      passwordFile: path.join(root, "password"),
-      rcloneConfig: path.join(root, "rclone.conf"),
-      resticPath: restic,
-      sqliteRsyncPath: path.join(toolRoot, "usr/local/bin/sqlite3_rsync"),
-      retention: { hourly: 24, daily: 7, weekly: 4, preDeploy: 5, manual: 5, drill: 2 },
-      checkSubset: "100%",
-      computersDirectory: computers,
-      sources: [path.join(root, "var/lib/himawari*"), path.join(root, "etc/himawari*")],
-      notBackedUp: [
-        { path: path.join(root, "var/lib/himawari-backup"), reason: "the backup's own copy" },
-        { path: path.join(state, "data/product.sqlite*"), reason: "copied by sqlite3_rsync" },
-        ...notBackedUp.map((place) => ({ path: path.join(root, place), reason: "test" })),
-      ],
-    }),
-  );
-  return { root, data, state, computers, settings, product };
-}
-
-const command = (host, ...arguments_) =>
-  spawnSync("python3", ["-I", backup, "--settings", host.settings, ...arguments_], {
-    encoding: "utf8",
-    env: { PATH: "/usr/bin:/bin" },
-  });
-
-function summary(child) {
-  const line = child.stdout.split("\n").find((row) => row.startsWith("BACKUP_PASSED "));
-  expect(line, child.stderr).toBeTruthy();
-  return JSON.parse(line.slice("BACKUP_PASSED ".length));
-}
+afterEach(removeServers);
 
 function restored(host) {
   const target = path.join(host.root, "restored");
@@ -158,16 +62,6 @@ function restored(host) {
       ),
   };
 }
-
-const rows = (file) => {
-  const opened = new DatabaseSync(file);
-  try {
-    expect(opened.prepare("PRAGMA integrity_check").get().integrity_check).toBe("ok");
-    return opened.prepare("SELECT count(*) AS n FROM rows").get().n;
-  } finally {
-    opened.close();
-  }
-};
 
 describe("[ADR-0441] everything is backed up unless it is listed", () => {
   it("takes a folder nobody registered, a whole new Himawari folder, and a computer's files as they are", () => {

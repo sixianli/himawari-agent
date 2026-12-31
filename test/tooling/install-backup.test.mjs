@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +20,9 @@ const installer = path.resolve(
 const pins = JSON.parse(readFileSync(path.resolve(path.dirname(installer), "pins.json"), "utf8"));
 const listed = JSON.parse(
   readFileSync(path.resolve(path.dirname(installer), "sources.json"), "utf8"),
+);
+const storage = JSON.parse(
+  readFileSync(path.resolve(path.dirname(installer), "cloudflare-storage.json"), "utf8"),
 );
 const directories = [];
 
@@ -177,8 +181,51 @@ describe("install-backup.sh", () => {
       sources: listed.sources,
       notBackedUp: listed.notBackedUp.map(({ path: place, reason }) => ({ path: place, reason })),
       computersDirectory: "/var/lib/himawari-computers",
+      locked: {
+        bucket: storage.locked.bucket,
+        repositories: storage.locked.repositories,
+        weeklyRepositories: storage.locked.weeklyRepositories,
+        everyHours: storage.locked.everyHours,
+        staleAfterHours: storage.locked.staleAfterHours,
+        rcloneConfig: "/etc/himawari-backup/rclone-cloudflare.conf",
+      },
     });
     expect(statSync(settings).mode & 0o777).toBe(0o600);
     expect(readFileSync(path.join(settingsDirectory, "restic-password"), "utf8")).toBe("kept");
+  });
+
+  it("[ADR-0441] keeps the Cloudflare key readable by root only, never prints it, and refuses anything else", () => {
+    const shape = productionShape();
+    const settingsDirectory = path.join(shape.root, "etc/himawari-backup");
+    mkdirSync(settingsDirectory, { recursive: true });
+    writeFileSync(path.join(settingsDirectory, "settings.json"), '{"repository":"kept"}\n');
+    const cloudflare = (input) =>
+      spawnSync("bash", [installer, "cloudflare"], {
+        encoding: "utf8",
+        input,
+        env: { ...process.env, BACKUP_ROOT: shape.root },
+      });
+    const target = path.join(settingsDirectory, "rclone-cloudflare.conf");
+    const key = {
+      accountId: "a1".repeat(16),
+      accessKeyId: "b2".repeat(16),
+      secretAccessKey: "c3".repeat(32),
+    };
+    for (const wrong of ["", "{}", JSON.stringify({ ...key, accountId: "x\ntype = local" })]) {
+      const refused = cloudflare(wrong);
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain("CLOUDFLARE_KEY_INVALID");
+      expect(existsSync(target)).toBe(false);
+    }
+    const installed = cloudflare(JSON.stringify(key));
+    expect(installed.stderr).toBe("");
+    expect(installed.stdout).toBe("BACKUP_CLOUDFLARE_KEY_INSTALLED\n");
+    expect(statSync(target).mode & 0o777).toBe(0o600);
+    expect(readFileSync(target, "utf8")).toContain(
+      `endpoint = https://${key.accountId}.r2.cloudflarestorage.com`,
+    );
+    expect(
+      JSON.parse(readFileSync(path.join(settingsDirectory, "settings.json"), "utf8")).locked.bucket,
+    ).toBe(storage.locked.bucket);
   });
 });

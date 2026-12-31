@@ -15,6 +15,8 @@ function isoTime(value: unknown): value is string {
 }
 
 type BackupReason = "pre-deploy" | "manual";
+const COPIES = ["locked"] as const;
+type BackupCopy = (typeof COPIES)[number];
 
 export type BackupAlertEvent =
   | {
@@ -27,10 +29,16 @@ export type BackupAlertEvent =
   | {
       readonly state: "failed";
       readonly job: "drill" | "check";
+      readonly copy?: BackupCopy;
       readonly code: string;
       readonly at: string;
     }
-  | { readonly state: "stale"; readonly lastSuccessAt: string | null; readonly at: string }
+  | {
+      readonly state: "stale";
+      readonly copy?: BackupCopy;
+      readonly lastSuccessAt: string | null;
+      readonly at: string;
+    }
   | { readonly state: "uncovered"; readonly count: number; readonly at: string };
 
 export const BACKUP_ALERT_TEXT = {
@@ -46,6 +54,8 @@ export const BACKUP_ALERT_TEXT = {
     staleTitle: "Himawari 很久没有备份了",
     staleBody: (hours: number | null) =>
       hours === null ? "还没有一次成功的备份" : `已经 ${hours} 小时没有成功的备份`,
+    copies: { locked: "Cloudflare 上锁的那份" },
+    inCopy: (copy: string, body: string) => `${copy}：${body}`,
     uncoveredTitle: "Himawari 有文件没备份",
     uncoveredBody: (count: number) =>
       `${count} 个文件既没进备份，也没登记为不用备，需要检查。其他数据已经备好`,
@@ -64,6 +74,8 @@ export const BACKUP_ALERT_TEXT = {
       hours === null
         ? "There is no successful backup yet."
         : `No successful backup for ${hours} hours.`,
+    copies: { locked: "The locked copy at Cloudflare" },
+    inCopy: (copy: string, body: string) => `${copy}: ${body}`,
     uncoveredTitle: "Himawari left files out of the backup",
     uncoveredBody: (count: number) =>
       `${count} files are neither backed up nor listed as not needed, and need a look. Everything else is backed up.`,
@@ -82,6 +94,8 @@ export const BACKUP_ALERT_TEXT = {
       hours === null
         ? "成功したバックアップがまだありません"
         : `${hours} 時間、バックアップが成功していません`,
+    copies: { locked: "Cloudflare のロック済みコピー" },
+    inCopy: (copy: string, body: string) => `${copy}：${body}`,
     uncoveredTitle: "Himawari のバックアップに漏れがあります",
     uncoveredBody: (count: number) =>
       `${count} 個のファイルがバックアップされておらず、対象外の登録もありません。確認が必要です。ほかのデータはバックアップ済みです`,
@@ -103,10 +117,13 @@ export function parseBackupAlertEvent(text: string): BackupAlertEvent {
   if (!event || typeof event !== "object" || event["schemaVersion"] !== 1 || !isoTime(event["at"]))
     invalid();
   const at = event["at"] as string;
+  const copy = COPIES.find((known) => known === event["copy"]);
+  if (event["copy"] !== undefined && copy === undefined) invalid();
+  const named = copy === undefined ? {} : { copy };
   if (event["state"] === "stale") {
     const last = event["lastSuccessAt"];
     if (last !== null && (!isoTime(last) || Date.parse(last) > Date.parse(at))) invalid();
-    return Object.freeze({ state: "stale", lastSuccessAt: last as string | null, at });
+    return Object.freeze({ state: "stale", lastSuccessAt: last as string | null, at, ...named });
   }
   if (event["state"] === "uncovered") {
     const count = event["count"];
@@ -122,13 +139,13 @@ export function parseBackupAlertEvent(text: string): BackupAlertEvent {
     return Object.freeze({ state: "failed", job: "backup", reason, code, at });
   }
   if (event["job"] === "drill" || event["job"] === "check")
-    return Object.freeze({ state: "failed", job: event["job"], code, at });
+    return Object.freeze({ state: "failed", job: event["job"], code, at, ...named });
   return invalid();
 }
 
 export function backupAlertPayload(event: BackupAlertEvent, locale: WebPushLocale): string {
   const text = BACKUP_ALERT_TEXT[locale];
-  const alert =
+  const written =
     event.state === "stale"
       ? {
           title: text.staleTitle,
@@ -148,6 +165,10 @@ export function backupAlertPayload(event: BackupAlertEvent, locale: WebPushLocal
           : event.job === "drill"
             ? { title: text.drillTitle, body: text.drillBody(event.code) }
             : { title: text.checkTitle, body: text.checkBody(event.code) };
+  const alert =
+    "copy" in event && event.copy !== undefined
+      ? { ...written, body: text.inCopy(text.copies[event.copy], written.body) }
+      : written;
   return JSON.stringify({
     aps: {
       alert,
