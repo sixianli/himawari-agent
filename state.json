@@ -316,10 +316,20 @@
         "units": [
           "audit:3/13"
         ],
-        "state": "running",
+        "state": "done",
         "run": "52901634386",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "audit:3/13",
+            "state": "failed",
+            "scenes": [
+              "next-22-her-skill-trial",
+              "next-23-phone-live"
+            ],
+            "unfinished": []
+          }
+        ]
       },
       {
         "id": "audit-5",
@@ -2467,7 +2477,8 @@
     "52890695940",
     "52892695491",
     "52895967675",
-    "52895498065"
+    "52895498065",
+    "52901634386"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
