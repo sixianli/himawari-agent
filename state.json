@@ -444,6 +444,31 @@
       "red": [],
       "flaky": [],
       "unrun": 410
+    },
+    {
+      "sha": "57719370cde1d223d4b6784c68ebcfd51fb88e69",
+      "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+      "state": "red",
+      "at": "2026-12-31T03:41:34.858Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/52895472092",
+      "startedAt": "2026-12-31T02:57:52.735Z",
+      "units": 2,
+      "red": [
+        {
+          "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
+          "pull": null,
+          "culprit": null,
+          "revert": null
+        },
+        {
+          "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+          "pull": null,
+          "culprit": null,
+          "revert": null
+        }
+      ],
+      "flaky": [],
+      "unrun": 0
     }
   ],
   "seconds": {},
@@ -510,101 +535,5 @@
     "52895143522",
     "52895472092"
   ],
-  "current": {
-    "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
-    "head": "57719370cde1d223d4b6784c68ebcfd51fb88e69",
-    "units": [
-      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
-      "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
-    ],
-    "known": [],
-    "id": "52890115202",
-    "nightly": true,
-    "at": "2026-12-31T02:57:52.735Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "52890115202",
-      "52890987150",
-      "52893925245",
-      "52894897346",
-      "52895143522",
-      "52895472092"
-    ],
-    "tasks": [
-      {
-        "id": "build-1",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "52890115202",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
-        ],
-        "state": "done",
-        "run": "52890987150",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-            "state": "failed",
-            "seconds": 138.982
-          },
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
-            "state": "failed",
-            "seconds": 135.926
-          }
-        ]
-      },
-      {
-        "id": "rerun-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
-        ],
-        "state": "dropped",
-        "run": null,
-        "failures": 2,
-        "results": null
-      },
-      {
-        "id": "locate-1",
-        "kind": "locate",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt",
-          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain"
-        ],
-        "state": "dropped",
-        "run": null,
-        "failures": 2,
-        "results": null
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "52895472092",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  }
+  "current": null
 }
