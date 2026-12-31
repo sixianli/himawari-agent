@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -21,31 +21,24 @@ jobs:
         with:
           node-version: 22.22.3
       - run: |
-          echo "REGION $(curl -sS -m 5 -H Metadata:true 'http://169.254.169.254/metadata/instance/compute/location?api-version=2021-02-01&format=text' || true)"
-          grep -v '^#' /etc/hosts | sed 's/^/HOSTS /'
-          for host in api.github.com github.com uploads.github.com; do getent ahosts "$host" | sed "s/^/GETENT $host /"; done
-          cat > "$RUNNER_TEMP/probe.mts" <<'JS'
-          import { lookup } from "node:dns/promises";
-          import { get } from "node:https";
-          import { connect } from "node:net";
-          import { pathToFileURL } from "node:url";
-          const { isPublicEgressAddress } = await import(
-            pathToFileURL(`${process.env.GITHUB_WORKSPACE}/packages/runtime-sandbox/src/public-egress-address.ts`).href
-          );
-          for (const host of ["api.github.com", "github.com", "uploads.github.com"]) {
-            const all = await lookup(host, { all: true });
-            for (const { address } of all) {
-              const dialed = await new Promise((done) => {
-                const socket = connect({ host: address, port: 443, timeout: 5000 }, () => { socket.destroy(); done("ok"); });
-                socket.on("error", (error) => done(error.message));
-                socket.on("timeout", () => { socket.destroy(); done("timeout"); });
-              });
-              const asked = await new Promise((done) =>
-                get({ host: address, servername: host, path: "/rate_limit", headers: { host, "user-agent": "probe" }, timeout: 8000 }, (answer) => { answer.resume(); done(`${answer.statusCode} ${answer.headers["x-github-edge-region"]}`); })
-                  .on("error", (error) => done(error.message)).on("timeout", function () { this.destroy(new Error("timeout")); }));
-              console.log("NODE", host, address, "public", isPublicEgressAddress(address), "dial", dialed, "asked", asked);
-            }
-            console.log("FETCH", host, await fetch(`https://${host}/rate_limit`).then((r) => r.status, (e) => String(e.cause ?? e)));
-          }
-          JS
-          node "$RUNNER_TEMP/probe.mts"
+          before=$(getent ahostsv4 api.github.com | awk '{print $1; exit}')
+          echo "SAW $before"
+          case "$before" in 127.*) ;; *) exit 0 ;; esac
+          grep -v '^#' /etc/resolv.conf /etc/nsswitch.conf | grep -E 'nameserver|options|search|hosts:' | sed 's/^/CONF /'
+          ls -l /etc/resolv.conf | sed 's/^/CONF /'
+          resolvectl status 2>&1 | sed 's/^/RESOLVECTL /'
+          sudo ss -ltnup 2>&1 | sed 's/^/LISTEN /'
+          sudo iptables -t nat -S 2>&1 | sed 's/^/NAT /'
+          ls /etc/systemd/resolved.conf.d /etc/dnsmasq.d 2>&1 | sed 's/^/FILES /'
+          sudo grep -rIl '127.0.0.2' /etc /opt/actions-runner /opt/hca 2>/dev/null | head | sed 's/^/MENTIONS /'
+          for server in 168.63.129.16 1.1.1.1 8.8.8.8; do echo "DIG $server $(dig +short +time=3 +tries=1 @$server api.github.com | tr '\n' ' ')"; done
+          echo "PROXY $(curl -sS -m 8 -o /dev/null -D - https://api.github.com/rate_limit | tr -d '\r' | tr '\n' '|' | cut -c1-900)"
+          echo "CERT $(echo | openssl s_client -connect 127.0.0.2:443 -servername api.github.com 2>/dev/null | openssl x509 -noout -issuer -subject)"
+          real=$(dig +short +time=3 @1.1.1.1 api.github.com | tail -1)
+          echo "REAL $real $(curl -sS -m 8 -o /dev/null -w '%{http_code}' --resolve "api.github.com:443:$real" https://api.github.com/rate_limit)"
+          sudo mkdir -p /etc/systemd/resolved.conf.d
+          printf '[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDomains=~.\n' | sudo tee /etc/systemd/resolved.conf.d/public.conf
+          sudo systemctl restart systemd-resolved; sleep 1
+          echo "AFTER_RESOLVED $(getent ahostsv4 api.github.com | awk '{print $1; exit}')"
+          sudo cp --remove-destination /dev/stdin /etc/resolv.conf <<< $'nameserver 1.1.1.1\nnameserver 8.8.8.8'
+          echo "AFTER_CONF $(getent ahostsv4 api.github.com | awk '{print $1; exit}') $(curl -sS -m 8 -o /dev/null -w '%{http_code} %{remote_ip}' https://api.github.com/rate_limit)"
