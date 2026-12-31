@@ -142,10 +142,12 @@ function heardOrDone({ kind }: LiveViewCase, { said, did }: ShownAnswer): string
   return kind === "note" ? `说：${said}\n写进工具：${did.join("\n") || "没有"}` : said;
 }
 
-function askOf(exchange: RelayExchange, questionAt: number): LiveViewAsk {
-  const { askedAt, sentAt, answeredAt, usage, shown } = exchange;
+function askOf(
+  { askedAt, sentAt, answeredAt, usage, shown }: RelayExchange,
+  spokenAt: number,
+): LiveViewAsk {
   return {
-    askedMs: askedAt - questionAt,
+    askedMs: askedAt - spokenAt,
     heldMs: sentAt - askedAt,
     firstTextMs: shown[0] ? shown[0].at - sentAt : null,
     wholeMs: answeredAt - sentAt,
@@ -257,9 +259,11 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
         return Object.assign(relay, { [Symbol.asyncDispose]: () => relay.close() });
       };
 
-      const answered = async (item: LiveViewCase, asks: LiveViewAsk[]): Promise<ShownAnswer> => {
-        const questionAt = Date.now();
-        await using relay = await relayFor((exchange) => asks.push(askOf(exchange, questionAt)));
+      const answered = async (
+        item: LiveViewCase,
+      ): Promise<ShownAnswer & { readonly asks: readonly LiveViewAsk[] }> => {
+        const exchanges: RelayExchange[] = [];
+        await using relay = await relayFor((exchange) => exchanges.push(exchange));
         const answer = await answerWhileShown(
           {
             asked: item.asked,
@@ -281,7 +285,12 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
         if (answer.failures.length > 0) throw new Error(answer.failures.join("；"));
         if (answer.said === "" || [CALL_WORDS.failed, CALL_WORDS.notKept].includes(answer.said))
           throw new Error(`LIVE_VIEW_NOT_ANSWERED ${answer.said}`);
-        return answer;
+        return {
+          ...answer,
+          asks: exchanges
+            .map((exchange) => askOf(exchange, answer.askedAt))
+            .sort((left, right) => left.askedMs - right.askedMs),
+        };
       };
 
       const rounds = Array.from({ length: RUNS }, (_, run) =>
@@ -290,7 +299,6 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
       const examine = async ({ item, run }: (typeof rounds)[number]) => {
         const head = { id: item.id, kind: item.kind, run };
         const started = performance.now();
-        const asks: LiveViewAsk[] = [];
         const spent = () => Math.round(performance.now() - started);
         let soFar = {
           ...head,
@@ -298,11 +306,12 @@ describe.skipIf(!(CAP_USD > 0))("live view exam", () => {
           looks: 0,
           firstSaidMs: null as number | null,
           ms: 0,
-          asks,
+          asks: [] as readonly LiveViewAsk[],
         };
         try {
-          const { looks, firstSaidMs, ...rest } = await answered(item, asks);
-          const answer = heardOrDone(item, { looks, firstSaidMs, ...rest });
+          const heard = await answered(item);
+          const { looks, firstSaidMs, asks } = heard;
+          const answer = heardOrDone(item, heard);
           soFar = { ...head, answer, looks, firstSaidMs, ms: spent(), asks };
           keep({ ...soFar, verdict: await grade(item, answer), error: null });
         } catch (error) {

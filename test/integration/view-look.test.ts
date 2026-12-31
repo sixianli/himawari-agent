@@ -243,6 +243,7 @@ describe("the main conversation sees what the owner shows it during a call", () 
 
   it("answers a question from the exam the way the phone hears it, and says what it wrote down for a job", async () => {
     const replies = [
+      { text: "听得到。" },
       { text: "我记下。", tools: [look("again")] },
       { tools: [{ name: "note_down", id: "note", arguments: { text: "牛奶 25.10.05" } }] },
       { text: "记好了，十月五号到期。" },

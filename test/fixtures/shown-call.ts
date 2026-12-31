@@ -23,6 +23,7 @@ const TURN_MS = 90_000;
 const NOTICED_MS = 10_000;
 const STILL_MS = 1_500;
 const SHOWS_EVERY_MS = 1_000;
+const GREETING = "喂，听得到吗？";
 
 export async function callThatShows(
   replies: Replies,
@@ -89,6 +90,7 @@ export interface ShownAnswer {
   readonly said: string;
   readonly did: readonly string[];
   readonly looks: number;
+  readonly askedAt: number;
   readonly firstSaidMs: number | null;
   readonly failures: readonly string[];
 }
@@ -115,6 +117,20 @@ export async function answerWhileShown(
     const message = JSON.parse(data.toString()) as VoicePhoneMessage;
     if (message.type === "said") phone.tell({ type: "played", reply: message.reply, playedMs: 1 });
   });
+  const says = async (words: string) => {
+    const before = phone.states().length;
+    phone.says(words);
+    await until(`“${words}” to be noticed`, () => phone.states().length > before, NOTICED_MS);
+    await until(
+      `“${words}” to be answered`,
+      () => phone.states().at(-1) === "listening" && performance.now() - heardAt > STILL_MS,
+      TURN_MS,
+    );
+  };
+  await says(GREETING);
+  const greeted = phone.told.length;
+  const didBefore = did.length;
+  const ranBefore = call.ran.length;
   let takenAt = 1_000;
   await shows(picture, takenAt);
   const showing = setInterval(() => {
@@ -122,27 +138,23 @@ export async function answerWhileShown(
     void shows(picture, takenAt).catch(() => undefined);
   }, SHOWS_EVERY_MS);
   try {
-    const before = phone.states().length;
-    const askedAt = performance.now();
+    const saidAt = performance.now();
+    const askedAt = Date.now();
     let firstSaidMs: number | null = null;
     phone.socket.on("message", (data) => {
       const { type } = JSON.parse(data.toString()) as VoicePhoneMessage;
-      if (type === "saying") firstSaidMs ??= Math.round(performance.now() - askedAt);
+      if (type === "saying") firstSaidMs ??= Math.round(performance.now() - saidAt);
     });
-    phone.says(asked);
-    await until(`“${asked}” to be noticed`, () => phone.states().length > before, NOTICED_MS);
-    await until(
-      `“${asked}” to be answered`,
-      () => phone.states().at(-1) === "listening" && performance.now() - heardAt > STILL_MS,
-      TURN_MS,
-    );
+    await says(asked);
     return {
       said: phone.told
+        .slice(greeted)
         .flatMap((message) => (message.type === "saying" ? [message.text] : []))
         .join("")
         .trim(),
-      did,
-      looks: call.ran.length - did.length,
+      did: did.slice(didBefore),
+      looks: call.ran.length - ranBefore - (did.length - didBefore),
+      askedAt,
       firstSaidMs,
       failures: call.failures(),
     };
