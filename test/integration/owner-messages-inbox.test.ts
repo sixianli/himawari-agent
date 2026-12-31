@@ -110,6 +110,7 @@ describe("the owner's messages go through the inbox", () => {
     const { meansJob } = options;
     const clock = new ManualClock("2026-09-04T00:00:00.000Z");
     const asked: Asked[] = [];
+    const judgedOn: { readonly instructions: string; readonly choices: readonly string[] }[] = [];
     const late: { readonly waitedMs: number }[] = [];
     const wordFailures: unknown[] = [];
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-owner-inbox-"));
@@ -232,7 +233,8 @@ describe("the owner's messages go through the inbox", () => {
           protector,
           judge: {
             settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
-            judge: async ({ data }) => {
+            judge: async ({ data, instructions, choices }) => {
+              judgedOn.push({ instructions, choices });
               const question = data as unknown as Asked;
               asked.push(question);
               return meansJob(question) as never;
@@ -432,6 +434,7 @@ describe("the owner's messages go through the inbox", () => {
       (await threads.readRoundFacts({ ownerId, agentId, runIds: [runId as RunId] }))[0]?.receipt;
     return {
       asked,
+      judgedOn,
       late,
       wordFailures,
       overtaken,
@@ -1247,6 +1250,17 @@ describe("the owner's messages go through the inbox", () => {
       f.exec("UPDATE runs SET status = ? WHERE id = ?", status, runId);
       return f.overtaken.told(runId);
     };
+
+    it("[ADR-0437-D1] every kind of answer the judge may give is explained in the question it is asked", async () => {
+      const f = await fixture({ meansJob: theSameJob });
+      await working(f);
+      await f.send("urge", "好了没有");
+      await f.deliver();
+      const [question] = f.judgedOn;
+      expect(question?.choices).toEqual(["job_1", "still_job_1", "separate"]);
+      for (const explained of ["选那一件的 id", "选 still_ 加那一件的 id", "选 separate"])
+        expect(question?.instructions).toContain(explained);
+    });
 
     it("[ADR-0437-D4] typed urging is answered on its own, and is taken back without a trace once the job has answered first", async () => {
       const f = await fixture({ meansJob: theSameJob });
