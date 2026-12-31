@@ -536,7 +536,8 @@
     "52895472092",
     "52895815979",
     "52898067178",
-    "52901456856"
+    "52901456856",
+    "52902427230"
   ],
   "current": {
     "base": "62794aadd96f676b92bc706314f1e9517af7ae9c",
@@ -603,9 +604,20 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
         ],
-        "state": "running",
-        "run": "52902427230",
-        "failures": 1,
+        "state": "dropped",
+        "run": null,
+        "failures": 2,
+        "results": null
+      },
+      {
+        "id": "locate-1",
+        "kind": "locate",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
         "results": null
       }
     ],
