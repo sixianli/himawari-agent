@@ -2878,6 +2878,30 @@ for packet in packets.iterdir() if packets.is_dir() else []:
             parts[part.name] = (total + int(found), count + 1)
 for name, (total, count) in sorted(parts.items(), key=lambda item: -item[1][0])[:12]:
     print("OPS_DISK_USE_PACKETS mb=%s packets=%d %s" % (megabytes(total), count, clean(name)))
+def folder_size(path):
+    found = subprocess.run(["nice", "-n", "19", "ionice", "-c", "3", "du", "-s", "-x", "-B1", str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split("\t")[0]
+    return int(found) if found.isdigit() else 0
+def data_folders(directory, label, alike=re.compile(r"\d{8}")):
+    groups = {}
+    for child in directory.iterdir() if directory.is_dir() and not directory.is_symlink() else []:
+        name = re.sub(r"c[0-9a-f]{12}|\d{8}(T\d{6}(\d{3})?Z)?|(?<=schema)\d+", "*", child.name) if alike.search(child.name) else child.name
+        size, count = groups.get(name, (0, 0))
+        groups[name] = (size + folder_size(child), count + 1)
+    for name, (size, count) in sorted(groups.items(), key=lambda item: (-item[1][0], item[0]))[:60]:
+        print("OPS_DATA_FOLDER kb=%d count=%d %s/%s" % (size // 1024, count, label, clean(name)))
+state = Path(state_root)
+data_folders(state, clean(state))
+data_folders(state / "state", clean(state / "state"))
+data_folders(state / "state" / "data", clean(state / "state" / "data"))
+for beside in sorted([*state.parent.glob(state.name + "-*"), *Path(computers_config).parent.parent.glob("himawari*")]):
+    data_folders(beside, clean(beside))
+if computers:
+    for computer in sorted(Path(computers, "computers").glob("*")):
+        if not (computer / "disk.img").exists() or folder_size(computer / "home") < floor:
+            continue
+        data_folders(computer, "computer:" + clean(computer.name))
+        for folder in ("", "Default"):
+            data_folders(computer / "home" / ".himawari" / "browser" / "profile" / folder, "browser-profile/" + folder)
 def listed(label, *arguments):
     try:
         answer = subprocess.run([docker, *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=300)
