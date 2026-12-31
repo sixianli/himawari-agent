@@ -226,16 +226,30 @@ describe("[ADR-0439] 在生产机上量云端声音多久出第一声", () => {
     expect(stdout).toContain("ModelNotFound");
   });
 
-  it("反向：服务方不认钥匙，说出它怎么答的，只问一次，这次算没成", async () => {
-    const { asked, baseUrl } = await voiceService((response) =>
-      response.writeHead(401).end('{"code":"InvalidApiKey"}'),
+  it("正在用的声音被服务方拒绝，写出它怎么答的，照样去量新来的，这次算成", async () => {
+    const { asked, baseUrl } = await voiceService((response, body) =>
+      body.model === "voice-model"
+        ? response.writeHead(403).end('{"code":"AllocationQuota.FreeTierOnly"}')
+        : speaks(response),
     );
     const { stdout, stderr, status } = await run(machine(baseUrl, { withSpeech: true }));
-    expect(status).toBe(70);
-    expect(asked).toHaveLength(1);
-    expect(lines(stdout, "cloud_sentence")).toEqual([
-      expect.objectContaining({ status: 401, error: expect.stringContaining("InvalidApiKey") }),
+    expect(status, stderr).toBe(0);
+    expect(asked.filter(({ body }) => body.model === "voice-model")).toHaveLength(1);
+    expect(lines(stdout, "cloud_sentence")[0]).toMatchObject({
+      status: 403,
+      error: expect.stringContaining("AllocationQuota.FreeTierOnly"),
+    });
+    expect(lines(stdout, "cloud_first_sound").map(({ sentences }) => sentences)).toEqual([
+      0, 10, 10,
     ]);
+  });
+
+  it("反向：服务方答应了却没有声音，这次算没成", async () => {
+    const { baseUrl } = await voiceService((response) =>
+      response.writeHead(200, { "content-type": "text/event-stream" }).end(),
+    );
+    const { stderr, status } = await run(machine(baseUrl, { withSpeech: true }));
+    expect(status).toBe(70);
     expect(stderr).toContain("OPS_REFUSED CLOUD_VOICE_SILENT");
   });
 
