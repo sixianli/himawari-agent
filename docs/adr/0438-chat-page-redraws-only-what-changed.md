@@ -6,7 +6,7 @@ approved_version: "b7abbd363f19"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJKFqwB9sQhK11YSed5L75r"
 approved_at: "2026-12-31T01:19:36Z"
 approved_choice: "同意，照方案拆"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -49,6 +49,7 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
    | 当前回答多一步 | 43 毫秒 | 40 |
 
    iPhone 一帧只有 8～17 毫秒。所以原来的猜测只对了一半：多几个字不会重算整页，多一步、进度、后台任务、别的对话都会。
+   更正（12-31 12:20 JST）：“进度变了”和“多一步”两行量的时候，场景没有模拟手指按下，列表以为你还在跟最新，所以这两行其实停在最新处，画面上的步骤行在变，毫秒数里包含了它。整页重算的次数不受影响，结论不变；场景已改成先模拟手指停住，并检查停的位置没被移动。
 3. 边滑边改进度时（同一次运行，每遍滑约 23 秒），晚的帧从 4～62 次变成 84～112 次，三遍都是这个方向；边滑边多几个字是 19～41 次，和不改时差不多。
 4. 整页重算那一步本身只有约 1 毫秒，其余花在它带起来的界面更新和消息列表上：别的对话有更新时，一行都没变，列表仍被重排，约 5～6 毫秒；`clients/apple/Sources/HimawariChat/ChatStore.swift` 的 `details` 是一张装着所有对话的表，表里任何一个对话变了，读过它的界面都会被叫起来。
 5. 苹果 WWDC25《Optimize SwiftUI performance with Instruments》原话：“So instead of each view being dependent on the full array of favorites, each view only depends directly on its own landmark’s view model.”（<https://developer.apple.com/videos/play/wwdc2025/306/>）
@@ -73,10 +74,10 @@ verified_at: 9604e8fb453b06aeef5bf4befbaec99c67d06fa4
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 第二个 PR：把 `ChatView` 里读聊天数据的部分拆成各自的小块，外壳不再读。体验审核线程做 | 2027-01-14 |
-| 2 | 没做 | 第一个 PR：`ChatStore` 的对话内容按对话分开通知。体验审核线程做 | 2027-01-14 |
-| 3 | 没做 | 第一个 PR：`TranscriptCollection` 没有行变就不更新；屏幕外的变化滑近时再补。体验审核线程做 | 2027-01-14 |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「nothingAboutAnotherChatWakesTheOneBeingRead」；`clients/apple/Tests/HimawariChatTests/ObservedByKeyTests.swift`「whatTheChatShowsStillWakesIt」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「theSameRowsHaveNoDifference」；`clients/apple/Tests/HimawariChatTests/TranscriptWaitingTests.swift`「onlyWhatIsBelowTheRowsNearTheScreenWaits」 | |
 | 4 | 没做 | 两个 PR 合并前各比一次手机和 Mac 的截图。体验审核线程做 | 2027-01-14 |
-| 5 | 没做 | 滑动测试加整页重算次数和列表更新次数的上限，随对应的 PR 打开。体验审核线程做 | 2027-01-14 |
+| 5 | 没做 | “别的对话有更新”那条上限已打开（`scripts/ci/iphone-suite.mjs` 的 `feed-other`）；多一步、进度、后台任务的随第二个 PR 打开。体验审核线程做 | 2027-01-14 |
 | 6 | 没做 | 第二个 PR 随包装满一天后，读真机记录里带整页重算记号的晚帧。体验审核线程做 | 2027-01-14 |
 
 <a id="expected"></a>

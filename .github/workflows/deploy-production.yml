@@ -34,6 +34,10 @@ jobs:
     if: ${{ github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: write
+      attestations: read
     environment: production
     outputs:
       room: ${{ steps.deploy.outputs.room }}
@@ -163,10 +167,25 @@ jobs:
           GITHUB_LIMIT_WAIT_MINUTES: 61
           DEPLOY_WORKFLOW_FILE: deploy-production.yml
         run: node scripts/delivery-mode/deploy-brake.mjs
+      - name: 取演练考过的那份安装包，核对来源
+        id: package
+        if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
+        env:
+          COMMIT: ${{ steps.target.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_SPARE_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/delivery-mode/fetch-package.mjs deploy "$COMMIT" "$RUNNER_TEMP/release-package" 2>&1 | tee package.log
+          status="${PIPESTATUS[0]}"
+          echo "sha256=$(sed -n 's/^RELEASE_PACKAGE_FETCHED //p' package.log | python3 -I -c 'import json,sys; text=sys.stdin.read(); print(json.loads(text)["sha256"] if text else "")')" >> "$GITHUB_OUTPUT"
+          exit "$status"
       - name: 让服务器自己出包、上线、读回验证（失败自动回滚）
         id: deploy
         if: ${{ steps.keys.outputs.ready == 'true' && steps.brake.outputs.braked != 'true' }}
         env:
+          PACKAGE_SHA256: ${{ steps.package.outputs.sha256 }}
           PROD_HOST: ${{ vars.PROD_HOST }}
           COMMIT: ${{ steps.target.outputs.commit }}
           SINCE: ${{ inputs.since }}
@@ -180,12 +199,16 @@ jobs:
           force=0
           [ "$FORCE" = 1 ] && force=1
           status=0
-          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 | tee deploy.log || status="${PIPESTATUS[0]}"
+          ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 "himawari-deploy@$PROD_HOST" "deploy $COMMIT ${since:--} $force" 2>&1 < "$RUNNER_TEMP/release-package/release-package.tar" | tee deploy.log || status="${PIPESTATUS[0]}"
           if [ "$status" = 0 ] || grep -q "^CI_DEPLOY_READY $COMMIT$" deploy.log; then
             echo "serving=true" >> "$GITHUB_OUTPUT"
           fi
           if grep -q '^CI_DEPLOY_ROOM_LOW ' deploy.log; then
             echo "room=low" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$status" = 0 ] && grep -q '^PACKET_READY' deploy.log && ! grep '^RELEASE_PACKAGE {' deploy.log | grep -qF "$PACKAGE_SHA256"; then
+            echo "::error title=DEPLOY_OTHER_PACKAGE::服务器装上的不是这次取来的那份安装包（sha256 ${PACKAGE_SHA256}）"
+            exit 1
           fi
           exit "$status"
       - name: 把 App 用的路径从 Cloudflare 门禁放行
@@ -207,6 +230,7 @@ jobs:
         run: |
           {
             echo '```'
+            grep -hE '^RELEASE_PACKAGE_(FETCHED|REHEARSED|NOT_REHEARSED|REQUESTED)' package.log | cut -c1-300 || true
             grep -E '^(CI_DEPLOY_|DEPLOY_RESULT|DEPLOY_STOPPED_AT|PACKET_READY|COPY_CHECK_)' deploy.log | cut -c1-300 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -217,6 +241,7 @@ jobs:
           name: deploy-log
           path: |
             deploy.log
+            package.log
           if-no-files-found: ignore
           retention-days: 30
       - name: 清掉钥匙

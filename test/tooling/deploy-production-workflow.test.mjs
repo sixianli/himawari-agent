@@ -129,6 +129,13 @@ function choose(repo, environment) {
   });
 }
 
+function fetched(directory) {
+  const temporary = path.join(directory, "runner-temp");
+  mkdirSync(path.join(temporary, "release-package"), { recursive: true });
+  writeFileSync(path.join(temporary, "release-package/release-package.tar"), "the fetched package");
+  return temporary;
+}
+
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
   for (const directory of directories.splice(0))
@@ -382,6 +389,7 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
         encoding: "utf8",
         env: {
           PATH: `${bin}:${process.env.PATH}`,
+          RUNNER_TEMP: fetched(bin),
           GITHUB_OUTPUT: path.join(bin, "output"),
           COMMIT: "a".repeat(40),
           PROD_HOST: "198.51.100.9",
@@ -455,7 +463,7 @@ describe("新版本已经在服务，就把它的路径从 Cloudflare 门禁放�
   const release = steps.find((step) => step.run?.includes("sync-cloudflare-public-paths.mjs"));
   const COMMIT = "a".repeat(40);
 
-  function deployed({ said, status }) {
+  function deployed({ said, status, sha256 = "" }) {
     const directory = mkdtempSync(path.join(os.tmpdir(), "deploy-serving-"));
     directories.push(directory);
     const bin = path.join(directory, "bin");
@@ -463,7 +471,7 @@ describe("新版本已经在服务，就把它的路径从 Cloudflare 门禁放�
     writeFileSync(path.join(directory, "said"), said);
     writeFileSync(
       path.join(bin, "ssh"),
-      `#!/bin/bash\ncat ${JSON.stringify(path.join(directory, "said"))}\nexit ${status}\n`,
+      `#!/bin/bash\ncat > ${JSON.stringify(path.join(directory, "sent"))}\ncat ${JSON.stringify(path.join(directory, "said"))}\nexit ${status}\n`,
       { mode: 0o755 },
     );
     const output = path.join(directory, "output");
@@ -471,10 +479,40 @@ describe("新版本已经在服务，就把它的路径从 Cloudflare 门禁放�
     const child = spawnSync("bash", ["-e", "-o", "pipefail", "-c", deploy.run], {
       cwd: directory,
       encoding: "utf8",
-      env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: output, PROD_HOST: "host", COMMIT },
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        RUNNER_TEMP: fetched(directory),
+        PACKAGE_SHA256: sha256,
+        GITHUB_OUTPUT: output,
+        PROD_HOST: "host",
+        COMMIT,
+      },
     });
+    expect(readFileSync(path.join(directory, "sent"), "utf8")).toBe("the fetched package");
     return { status: child.status, serving: readFileSync(output, "utf8") === "serving=true\n" };
   }
+
+  it("[ADR-0436] 服务器说装上的就是取来的那份安装包才算过，装的是别的就报红", () => {
+    const said = (sha256) =>
+      `RELEASE_PACKAGE {"commit": "x", "sha256": "${sha256}"}\nPACKET_READY {}\nCI_DEPLOY_READY ${COMMIT}\n`;
+    const [mine, other] = ["1".repeat(64), "2".repeat(64)];
+    expect(deployed({ said: said(mine), status: 0, sha256: mine }).status).toBe(0);
+    expect(deployed({ said: said(other), status: 0, sha256: mine })).toEqual({
+      status: 1,
+      serving: true,
+    });
+  });
+
+  it("[ADR-0436] 取安装包在刹车之后、上线之前，上线用的就是取来的那一份", () => {
+    const brake = steps.findIndex((step) => step.id === "brake");
+    const fetching = steps.findIndex((step) => step.id === "package");
+    expect(fetching).toBeGreaterThan(brake);
+    expect(steps.indexOf(deploy)).toBeGreaterThan(fetching);
+    expect(steps[fetching].if).toBe(deploy.if);
+    expect(steps[fetching].run).toContain('fetch-package.mjs deploy "$COMMIT"');
+    expect(deploy.env.PACKAGE_SHA256).toContain("steps.package.outputs.sha256");
+    expect(deploy["continue-on-error"]).toBeUndefined();
+  });
 
   it("放行只看新版本有没有在服务，前面的步骤红了也照样放行", () => {
     expect(steps.indexOf(release)).toBeGreaterThan(steps.indexOf(deploy));

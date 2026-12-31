@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const TEMPLATE = "scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs";
-const BUILDER = "scripts/delivery-mode/hermes/build-candidate.sh";
+const TEMPLATE = "scripts/delivery-mode/release-package/capture-build-source-inputs.template.mjs";
+const BUILDER = "scripts/delivery-mode/release-package/build-package.sh";
 
-describe("the packet builder's module checks", () => {
+describe("the package builder's module checks", () => {
   it("pin no hash in the template, so changing a module cannot break the production build (run 47283220768)", () => {
     const template = readFileSync(TEMPLATE, "utf8");
     expect(template.match(/"[0-9a-f]{64}"/gu) ?? []).toEqual([]);
@@ -23,7 +23,7 @@ describe("the packet builder's module checks", () => {
     for (const placeholder of placeholders)
       expect(builder).toMatch(new RegExp(`-e "s[/|]${placeholder}[/|]`, "u"));
     expect(builder).toContain(
-      'module_sha() { git -C "$source" show "$revision:$1" | sha256sum | cut -d\' \' -f1; }',
+      "module_sha() { git show \"$revision:$1\" | sha256sum | cut -d' ' -f1; }",
     );
     expect(builder).toMatch(
       /verify_artifact_sha=\$\(module_sha scripts\/ci\/verify-artifact\.mjs\)/u,

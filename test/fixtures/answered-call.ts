@@ -138,6 +138,7 @@ export async function answeredCall(
     readonly model?: Options["model"] | undefined;
     readonly tools?: Options["tools"];
     readonly judge?: Judge | undefined;
+    readonly callJudge?: VoiceCallServerOptions["judge"];
     readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
     readonly seesAgain?: (invocation: RuntimeToolInvocation) => Promise<{
       readonly modelContent: string;
@@ -156,6 +157,7 @@ export async function answeredCall(
     live,
     readAloud: (runId) => openingLine.readAloud(runId),
     ...(options.ear ? { ear: options.ear } : {}),
+    ...(options.callJudge ? { judge: options.callJudge } : {}),
     ...(options.sees ? { sees: true } : {}),
     ...(options.modelTakesPictures === undefined
       ? {}

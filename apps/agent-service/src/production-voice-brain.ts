@@ -14,6 +14,7 @@ import {
 import type { RuntimeProjectionImage } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionStreamEvent } from "@himawari-agent/gateway-contracts";
 import { type LiveCalls, pictureForModel } from "./live-calls.js";
+import type { SentAwayPort } from "./production-sent-away.js";
 import type { CallSentenceIds, ProductionVoiceThread } from "./production-voice-thread.js";
 
 const MESSAGE_PAGE = 100;
@@ -49,6 +50,7 @@ export interface ProductionVoiceBrainOptions {
   readonly calls: LiveCalls;
   readonly view: CallView | null;
   readonly ahead: AskAheadPort | null;
+  readonly sentAway: SentAwayPort;
   readonly clock: ClockPort;
   readonly wake: () => void;
   readonly readAloud?: (runId: string) => void;
@@ -82,6 +84,9 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   #ahead:
     | (VoiceSentence & { readonly occurredAt: string; readonly picture: CallPicture | undefined })
     | null = null;
+  #judging: (VoiceSentence & { readonly verdict: Promise<boolean>; stop(): void }) | null = null;
+  #left: string | null = null;
+  #tell: ((news: VoiceBrainNews) => void) | null = null;
   #admitting: Promise<unknown> = Promise.resolve();
   #heardSoFar: Promise<void> = Promise.resolve();
 
@@ -95,6 +100,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const picture = this.#shown();
     this.#ahead = { ...sentence, occurredAt, picture };
     const { runId, messageId } = thread.idsOf(sentence.turnId);
+    this.#judge(sentence);
     ahead?.begin({
       threadId,
       runId,
@@ -106,6 +112,8 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
   }
 
   dropAhead(): void {
+    this.#judging?.stop();
+    this.#judging = null;
     if (!this.#ahead) return;
     this.#ahead = null;
     this.#options.ahead?.drop();
@@ -125,6 +133,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     if (picture) this.#options.view?.goesWith(messageId, picture);
     this.#waitingFor.set(runId, runId);
     readAloud?.(runId);
+    this.#leavesWhenSentAway(runId, { turnId, text });
     const kept = this.#admitting
       .then(() => this.#heardSoFar)
       .then(() => thread.admit({ sentenceId: turnId, text, occurredAt }));
@@ -139,6 +148,38 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#spoken.add(runId);
   }
 
+  leaves(runId: string): void {
+    this.#left = runId;
+    this.#options.calls.leftAfter(runId);
+  }
+
+  #judge(sentence: VoiceSentence) {
+    this.#judging?.stop();
+    const stopped = new AbortController();
+    const { sentAway, threadId } = this.#options;
+    const judging = {
+      ...sentence,
+      verdict: sentAway.judge({ threadId, text: sentence.text }, stopped.signal),
+      stop: () => stopped.abort(),
+    };
+    this.#judging = judging;
+    return judging;
+  }
+
+  #leavesWhenSentAway(runId: string, sentence: VoiceSentence): void {
+    const tell = this.#tell;
+    if (!tell) return;
+    const ahead = this.#judging;
+    const same = ahead?.turnId === sentence.turnId && ahead.text === sentence.text;
+    const { verdict } = same ? ahead : this.#judge(sentence);
+    this.#judging = null;
+    const left = verdict.then((isSentAway) => {
+      if (isSentAway) tell({ type: "sent_away", runId });
+      return this.#left === runId;
+    });
+    this.#options.calls.judging(runId, left);
+  }
+
   #shown(): CallPicture | undefined {
     return this.#options.view?.latest(1)[0];
   }
@@ -149,6 +190,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const tell = (news: VoiceBrainNews) => {
       if (!signal.aborted) listener(news);
     };
+    this.#tell = tell;
     const closed = this.#options.calls.open({
       callId: this.#options.callId,
       view: this.#options.view,
@@ -165,6 +207,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const quiet = this.#readWhatIsWritten(tell);
     void this.#listen(tell, signal);
     return () => {
+      this.#tell = null;
       closed();
       quiet();
       stopped.abort();

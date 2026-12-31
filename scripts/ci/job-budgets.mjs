@@ -123,6 +123,7 @@ const EVERY_MERGE_WAITS_FOR = [
   "merge-queue.yml",
   "ci.yml",
   "deploy-rehearsal.yml",
+  "release-package.yml",
   "deploy-production.yml",
   "testflight.yml",
   "apple.yml",

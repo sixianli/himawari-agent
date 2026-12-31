@@ -40,6 +40,7 @@ import {
   emptyState,
   recentFlaky,
   STATE_BRANCH,
+  stateFile,
 } from "../../scripts/ci/main-iphone-state.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -947,6 +948,29 @@ it("每一轮的结果存在单独的分支上，下一轮读得回来", () => {
   expect(store.load().state.seconds[unitA]).toBe(4);
   expect(() => store.save(state, loaded.parent)).toThrow(/MAIN_IPHONE_GIT_FAILED push/u);
   expect(git("ls-remote", "origin", `refs/heads/${STATE_BRANCH}`)).not.toBe("");
+});
+
+it("[I-261231-4iyh] 两个分支同时演练各记各的进度，谁也不会领走或顶掉别人的活", () => {
+  const { directory, git } = repository();
+  const remote = scratch();
+  execFileSync("git", ["init", "--quiet", "--bare", remote]);
+  git("remote", "add", "origin", remote);
+  const on = (name) =>
+    createStateStore({ cwd: directory, branch: "rehearsal", file: stateFile(name) });
+  const [measuring, booking] = [on("claude/project-thread-9fq2hs"), on("claude/audit-oldest")];
+  const round = (id) => (state) => ({ ...state, current: { id } });
+  measuring.change(round("52873347479"));
+  expect(booking.load().state.current).toBe(null);
+  booking.change(round("52869594415"));
+  expect(measuring.load().state.current.id).toBe("52873347479");
+  expect(booking.load().state.current.id).toBe("52869594415");
+  const { env } = parseDocument(
+    readFileSync(path.join(root, ".github/workflows/main-iphone.yml"), "utf8"),
+  ).toJS();
+  expect(env.MAIN_IPHONE_REHEARSAL).toBe(
+    `\${{ github.ref != 'refs/heads/main' && github.ref_name || '' }}`,
+  );
+  expect(stateFile("")).toBe("state.json");
 });
 
 it("两次运行同时改进度，后到的先读最新的再改，两边都不丢", () => {

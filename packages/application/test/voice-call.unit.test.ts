@@ -122,6 +122,7 @@ function setup(options: { readonly cannotKeep?: boolean } = {}) {
         };
       },
       speaks: (runId) => void log.push(`speaks:${runId}`),
+      leaves: (runId) => void log.push(`leaves:${runId}`),
       listen: (listener) => {
         news = listener;
         return () => void log.push("brain unheard");
@@ -647,6 +648,44 @@ describe("手机断了、没人说话、你挂断", () => {
     expect(reports).toMatchObject([
       { reason: "owner", sentences: 1, replies: 1, answerWaitsMs: [1_500], phoneSpokeSeconds: 0.4 },
     ]);
+  });
+});
+
+describe("叫它走，马上挂", () => {
+  it("[ADR-0439-D2] 判断说是叫它走，不等主对话就挂断，留下从说完到挂断用了多久，那句话照样存下", async () => {
+    const { says, news, clock, log, phoneGot, reports, call } = setup();
+    const runId = await says("好吧退下");
+    await clock.pass(100);
+    news({ type: "sent_away", runId });
+    await clock.pass(PACE.lastWordsMs);
+    await call.finished;
+
+    expect(log).toContain(`leaves:${runId}`);
+    expect(phoneGot).toContainEqual({ type: "ended", reason: "owner" });
+    expect(phoneGot.filter(({ type }) => type === "kept")).toHaveLength(1);
+    expect(reports).toMatchObject([{ reason: "owner", hungUpAfterMs: PACE.pauseMs + 100 }]);
+  });
+
+  it("[ADR-0439-D2] 反向：你又开口了，或者判断说的是前一句，都不挂", async () => {
+    const { says, hears, news, phoneGot, log } = setup();
+    const first = await says("退下");
+    hears("等等还有件事");
+    news({ type: "sent_away", runId: first });
+    const second = await says("帮我记一下明天买菜");
+    news({ type: "sent_away", runId: first });
+
+    expect(second).not.toBe(first);
+    expect(phoneGot.some(({ type }) => type === "ended")).toBe(false);
+    expect(log.some((line) => line.startsWith("leaves:"))).toBe(false);
+  });
+
+  it("[ADR-0439-D2] 反向：你自己点了挂断，不记它挂断用了多久", async () => {
+    const { call, says, clock, reports } = setup();
+    await says("明天几点开会");
+    call.phoneHungUp("owner");
+    await clock.pass(PACE.lastWordsMs);
+
+    expect(reports).toMatchObject([{ reason: "owner", hungUpAfterMs: null }]);
   });
 });
 

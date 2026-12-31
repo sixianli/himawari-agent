@@ -119,11 +119,17 @@ const candidateRounds = [
     workflow: "deploy-rehearsal.yml",
     judge: "deploy-rehearsal/old-to-new",
     inputs: (base) => ({ old: base }),
-    onlyWhenDeployChanges: true,
+    whenDeployChanges: true,
+  },
+  {
+    workflow: "release-package.yml",
+    judge: "release-package",
+    inputs: () => ({}),
+    whenDeployChanges: false,
   },
 ];
 const roundsOf = ({ rehearse = false }) =>
-  candidateRounds.filter(({ onlyWhenDeployChanges }) => rehearse || !onlyWhenDeployChanges);
+  candidateRounds.filter(({ whenDeployChanges = rehearse }) => whenDeployChanges === rehearse);
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
   GIT_AUTHOR_NAME: "himawari-merge-queue",

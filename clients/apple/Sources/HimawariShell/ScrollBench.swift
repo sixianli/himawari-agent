@@ -215,8 +215,11 @@ private struct FeedBench: View {
             report.problem = "no scroll view"
             return report
         }
+        list.delegate?.scrollViewWillBeginDragging?(list)
         list.setContentOffset(CGPoint(x: 0, y: list.contentSize.height * ScrollBench.feedReadsAt), animated: false)
+        list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false)
         try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+        let parkedAt = list.contentOffset.y
         var cost = FeedCost()
         report.cpu.start()
         ScrollBench.markStarted()
@@ -230,6 +233,7 @@ private struct FeedBench: View {
         report.contentHeight = list.contentSize.height
         report.reachedTop = true
         report.feed = cost
+        if abs(list.contentOffset.y - parkedAt) > 1 { report.problem = "the reader was moved from \(parkedAt) to \(list.contentOffset.y)" }
         return report
     }
 }
@@ -441,6 +445,9 @@ struct CPUSpan {
     var pageBuilds = 0
     var coveredPageBuilds: Int?
     var chatViewBuilds = 0
+    var listUpdates = 0
+    var listChanges = 0
+    private var listAtStart = (updates: 0, changes: 0)
     private var chatViewsAtStart = 0
     var mostRowsBuiltForOlder: Int?
     var jumpButtonsBuilt = 0
@@ -454,6 +461,7 @@ struct CPUSpan {
     mutating func start() {
         let cost = TranscriptCost.shared
         cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
+        listAtStart = (cost.listUpdates, cost.listChanges)
         cost.resetLongest()
         cost.countSizingsPerRow()
         cost.forgetOlderArrivals()
@@ -478,6 +486,8 @@ struct CPUSpan {
         jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
+            listUpdates = cost.listUpdates - listAtStart.updates
+            listChanges = cost.listChanges - listAtStart.changes
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
             sizings = cost.sizings - cellsAtStart.sizings
             configureSeconds = cost.configureSeconds - cellsAtStart.configure
@@ -516,6 +526,8 @@ struct CPUSpan {
             "cellLayoutMsPerS": per(layoutSeconds),
             "pageBuilds": pageBuilds,
             "chatViewBuilds": chatViewBuilds,
+            "listUpdates": listUpdates,
+            "listChanges": listChanges,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
         if let coveredPageBuilds { counted["coveredPageBuilds"] = coveredPageBuilds }

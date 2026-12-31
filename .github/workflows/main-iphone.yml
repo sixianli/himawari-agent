@@ -30,7 +30,8 @@ defaults:
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 102400
   GIT_HTTP_LOW_SPEED_TIME: 60
-  MAIN_IPHONE_STATE_BRANCH: ${{ github.ref == 'refs/heads/main' && 'main-iphone-state' || format('main-iphone-rehearsal-{0}', github.ref_name) }}
+  MAIN_IPHONE_STATE_BRANCH: ${{ github.ref == 'refs/heads/main' && 'main-iphone-state' || 'main-iphone-rehearsal' }}
+  MAIN_IPHONE_REHEARSAL: ${{ github.ref != 'refs/heads/main' && github.ref_name || '' }}
   ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
 jobs:
   pick:
@@ -45,6 +46,7 @@ jobs:
       kind: ${{ steps.pick.outputs.kind }}
       task: ${{ steps.pick.outputs.task }}
       units: ${{ steps.pick.outputs.units }}
+      scenes: ${{ steps.pick.outputs.scenes }}
       head: ${{ steps.pick.outputs.head }}
       known: ${{ steps.pick.outputs.known }}
       build_run: ${{ steps.pick.outputs.build_run }}
@@ -78,6 +80,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/main-iphone-turns.mjs pick
+      - name: 昨晚的审计没轮完就换了新的一轮：它已经审出的新问题照样留言，留言失败不耽误这一份
+        if: ${{ steps.pick.outputs.tell == 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: node scripts/ci/main-iphone-audit.mjs
   build:
     name: main-iphone/build
     needs: pick
@@ -233,6 +241,7 @@ jobs:
       actions: read
     env:
       UNITS: ${{ needs.pick.outputs.units }}
+      SCENES: ${{ needs.pick.outputs.scenes }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -254,14 +263,15 @@ jobs:
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: clients/apple/scripts/suite-machine.sh "$UDID" "$RUNNER_TEMP/suite-build.tgz" "$RUNNER_TEMP/dd"
-      - name: 每个示例场景跑苹果的无障碍审计（浅色全部审计项，深色对比度），10 个场景一批，一批卡住或崩掉不丢别的批的结果
+      - name: 领到的示例场景跑苹果的无障碍审计（浅色全部审计项，深色对比度），10 个场景一批，一批卡住或崩掉不丢别的批的结果；时间到了没审的下一轮最先审
         id: audit
         timeout-minutes: 50
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
+          AUDIT_MINUTES: 45
         run: |
           unit="$(jq -r '.[0]' <<< "$UNITS")"
-          node scripts/ci/apple-audit-chunks.mjs --shard "${unit#audit:}" "$ONLY" > accessibility-audit-chunks.txt
+          node scripts/ci/apple-audit-chunks.mjs "$SCENES" > accessibility-audit-chunks.txt
           echo "unit=$unit" >> "$GITHUB_OUTPUT"
           clients/apple/scripts/audit-scenes.sh "$RUNNER_TEMP/dd" "$UDID" accessibility-audit-chunks.txt
       - name: 写下这一份的结果：超出登记表的页面、没审完的页面和最慢的页面
@@ -381,7 +391,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: node scripts/ci/main-iphone-settle.mjs
-      - name: 审计和测速都有结果了，把上次测全以后新出现的问题留言给改了那一页的 PR；只报告，不撤回
+      - name: 审计和测速都有结果了，把每一页比它上次审时新出现的问题留言给改了那一页的 PR；只报告，不撤回
         if: ${{ needs.pick.outputs.conclude == 'audit' || steps.record.outputs.conclude == 'audit' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

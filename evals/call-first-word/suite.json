@@ -1,0 +1,24 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "通话里长长的历史后面，隔多久听到第一个字：每个型号、每档想多深各量一遍",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/call-first-word-eval/dataset.json",
+      "list": "lines",
+      "id": "id"
+    }
+  ],
+  "watch": ["scripts/evals/call-first-word-live.eval.ts", "scripts/evals/main-thread-system.ts"],
+  "prompts": ["chat.identity", "chat.call-rules"],
+  "judges": ["scripts/evals/call-first-word-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/call-first-word-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 0.3
+  }
+}
