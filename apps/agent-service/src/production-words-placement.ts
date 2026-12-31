@@ -15,6 +15,11 @@ type RunId = NonNullable<Admission["retryOf"]>;
 type MessageId = NonNullable<Admission["messageId"]>;
 type Run = Awaited<ReturnType<ThreadRepositoryPort["listRuns"]>>[number];
 
+const STANDS_APART: ReadonlySet<string | undefined> = new Set([
+  "something_else",
+  "same_job",
+  "not_sure",
+]);
 const FINISHED: ReadonlySet<Run["status"]> = new Set(["completed", "failed", "cancelled"]);
 
 export interface PlaceWordsInput {
@@ -72,7 +77,7 @@ export class ProductionWordsPlacement {
     const receipt = (await threads.readRoundFacts({ ownerId, agentId, runIds: [own] }))[0]?.receipt;
     const about = jobRunId ?? receipt?.jobRunId;
     if (!about || about === own) throw notFound("WORDS_NOT_PLACEABLE");
-    const apart = receipt?.meant === "something_else" || receipt?.meant === "not_sure";
+    const apart = STANDS_APART.has(receipt?.meant);
     if (jobRunId === null ? apart : receipt?.jobRunId === jobRunId && !apart)
       return { changed: false };
     const runs = await threads.listRuns(ownerId, agentId, threadId, {

@@ -2285,12 +2285,22 @@ class BrowserSession {
     const { chooses, pressed, behind } = how ?? (await ask("press"));
     if (chooses) throw new BrowserError("BROWSER_FILE_WANTED");
     if (pressed) return;
-    await target
-      .click({ timeout, noWaitAfter: true, force: Boolean(behind) })
-      .catch(async (error) => {
-        await within(ask("inTheWay"), timeout);
-        throw error;
-      });
+    const press = () => target.click({ timeout, noWaitAfter: true, force: Boolean(behind) });
+    const pressing = behind ? this.#betweenPictures(target.page(), timeout, press) : press();
+    await pressing.catch(async (error) => {
+      await within(ask("inTheWay"), timeout);
+      throw error;
+    });
+  }
+
+  async #betweenPictures(page, timeout, press) {
+    const { ready, release } = this.finger(page);
+    try {
+      await within(ready, timeout);
+      await press();
+    } finally {
+      release();
+    }
   }
 
   async #click(page, request, target, ask) {

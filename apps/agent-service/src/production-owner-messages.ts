@@ -6,6 +6,7 @@ import {
 } from "@himawari-agent/application";
 import type { InboxSourceRegistry } from "./production-inbox.js";
 import type { InboxDeliveryEvent, InboxDeliveryResult } from "./production-inbox-worker.js";
+import type { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import type { MeantFor, ProductionSaidWhileWorking } from "./production-said-while-working.js";
 
@@ -56,6 +57,7 @@ export interface ProductionOwnerMessagesOptions {
     "listening" | "deliver" | "offer" | "finishingAnswer"
   >;
   readonly whileWorking?: Pick<ProductionSaidWhileWorking, "meantFor">;
+  readonly overtaken?: Pick<ProductionOvertakenWords, "urged"> | undefined;
   readonly waitMs?: number;
   readonly limit: () => number;
   readonly clock: { now(): string };
@@ -178,6 +180,11 @@ export class ProductionOwnerMessages {
     if (!meant) return this.#join(threadId, runId, saidAt, signal);
     await this.#decide(said, meant);
     if (meant.meant === "not_sure") return this.#join(threadId, runId, saidAt, signal);
+    if (
+      meant.meant === "same_job" &&
+      (await this.#options.overtaken?.urged({ threadId, runId, job: meant.job })) === "taken_back"
+    )
+      return { runId: meant.job, outcome: "cancelled" };
     if (meant.meant === "this_job") {
       const heard = await this.#cutIn(said, meant.job);
       if (heard === "heard") return { runId: meant.job, outcome: "steered" };

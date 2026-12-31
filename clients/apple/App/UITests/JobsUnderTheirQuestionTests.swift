@@ -40,6 +40,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         XCTAssertTrue(queued.waitForExistence(timeout: 10), "the new question does not say it is in line")
         XCTAssertGreaterThan(queued.frame.minY, labelled(newQuestion, in: app).frame.minY, "the line of the new question is not under it")
         XCTAssertFalse(labelled(SourceText.zh(module, "process.working"), in: app).exists, "a question in line says it is being prepared")
+        XCTAssertEqual(tasksButton(in: app).label, SourceText.zh(module, "tasks.door"), "the tasks button counts questions being answered in the chat")
         attachScreenshot("the new question in line", app: app)
     }
 

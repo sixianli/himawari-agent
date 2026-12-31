@@ -366,6 +366,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
       startedAt: atSecond(61),
       waitedForRunId: null,
       inBackground: false,
+      tookStep: false,
       receipt: null,
       foldedInto: null,
       answer: null,
@@ -384,6 +385,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
       forMessageId: job.messageId,
       startedAt: START,
       inBackground: true,
+      tookStep: true,
       line: {
         kind: "working",
         doing: { activity: "step", text: "打开第二个网站", startedAt: atSecond(60) },

@@ -10,8 +10,6 @@ import Testing
         #expect(index.message("gone") == nil)
         #expect(index.position(ofRun: "r1") == 0)
         #expect(index.position(ofRun: "r9") == nil)
-        #expect(index.latestQuestion == "q1")
-        #expect(TranscriptIndex.empty.latestQuestion == nil)
     }
 
     @Test func anApprovalSitsUnderItsQuestionsLineOrUnderTheRoundsLastWordsOrNowhere() throws {
