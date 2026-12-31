@@ -343,22 +343,27 @@ async function askedAgain({
       await keepHistory(databasePath, protector, { ownerId, agentId }, heavierAt);
   }
   let printed = "";
-  const code = await runAskLastAgain(["--config", file, "--secret-dir", directory], {
-    write: (text) => {
-      printed += text;
+  const rests: { readonly milliseconds: number; readonly askedBefore: number }[] = [];
+  const code = await runAskLastAgain(
+    ["--config", file, "--secret-dir", directory],
+    {
+      write: (text) => {
+        printed += text;
+      },
     },
-  });
+    async (milliseconds) => rests.push({ milliseconds, askedBefore: service.asked.length }),
+  );
   const lines = (name: string) =>
     printed
       .split("\n")
       .filter((line) => line.startsWith(`OPS_MODEL last_${name} `))
       .map((line) => JSON.parse(line.slice(`OPS_MODEL last_${name} `.length)));
-  return { code, printed, lines, asked: service.asked };
+  return { code, printed, lines, asked: service.asked, rests };
 }
 
 describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的过程、工具说明各去掉一样，把回答的上限改小再问", () => {
   it("报出请求里各有多少、每种问法多久出第一个字，密码照旧遮住，一个字都不打印", async () => {
-    const { code, printed, lines, asked } = await askedAgain({ kept: true });
+    const { code, printed, lines, asked, rests } = await askedAgain({ kept: true });
     expect(code, printed).toBe(0);
     expect(lines("made_of")).toEqual([
       expect.objectContaining({
@@ -377,7 +382,20 @@ describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的�
     ]);
     const ways = ["whole", "words_only", "no_pictures", "no_thoughts", "no_tools", "small_ceiling"];
     expect(lines("ways")).toMatchObject([{ asked: ways, tooDear: [] }]);
-    expect(asked).toHaveLength(ways.length * 3);
+    expect(asked).toHaveLength(ways.length * 3 + 9);
+    expect(rests).toEqual(
+      Array.from({ length: 9 }, (_, index) => ({
+        milliseconds: 60_000,
+        askedBefore: ways.length * 3 + index,
+      })),
+    );
+    const rested = lines("asked").filter(({ restedMs }) => restedMs > 0);
+    expect(rested.map(({ way }) => way)).toEqual(
+      [1, 2, 3].flatMap(() => ["whole", "words_only", "no_pictures"]),
+    );
+    expect(asked.slice(-3)).toEqual(asked.slice(0, 3));
+    const { bytes } = lines("ways")[0];
+    expect(bytes.whole - bytes.no_pictures).toBeGreaterThan(PICTURE.length);
     expect(new Set(asked.map(({ session }) => session)).size).toBe(ways.length);
     const first = asked.slice(0, ways.length).map(({ body }) => JSON.stringify(body));
     const holds = (text: string) => first.map((body) => body.includes(text));
@@ -422,7 +440,7 @@ describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的�
     const heavier = asked
       .map(({ body }) => JSON.stringify(body))
       .filter((body) => body.includes("那要搬进屋吗"));
-    expect(heavier).toHaveLength(6 * 3);
+    expect(heavier).toHaveLength(6 * 3 + 9);
     const holds = (text: string) => heavier.slice(0, 6).map((body) => body.includes(text));
     expect(holds(PICTURE)).toEqual([true, false, false, true, true, true]);
     expect(holds("二十度")).toEqual([true, false, true, true, false, true]);
@@ -442,6 +460,12 @@ describe("[ADR-0428] 把最近一次请求原样再问，再把图片、想的�
     expect(code).toBe(0);
     expect(lines("nothing_kept")).toEqual([{}]);
     expect(asked).toEqual([]);
+  });
+
+  it("反向：前面那段只连着问，歇一分钟再问只用最长的那段", async () => {
+    const { lines } = await askedAgain({ kept: true, heavierAt: "2026-12-31T01:00:00.000Z" });
+    const rested = lines("asked").filter(({ restedMs }) => restedMs > 0);
+    expect(new Set(rested.map(({ talk }) => talk))).toEqual(new Set(["heaviest"]));
   });
 
   it("反向：被拒绝就报状态码，这次算没成", async () => {

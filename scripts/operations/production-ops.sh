@@ -140,6 +140,7 @@ if [[ "$action" == last-request-probe ]]; then
   asking_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
   [[ -n "$serving" && -n "$asking_program" && -e "$(dirname "$asking_program")/ask-last-again.js" ]] \
     || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot ask the last request again yet; wait for the deploy that carries it" 70
+  echo "OPS_MODEL last_connection {\"slowStartAfterIdle\":\"$(cat /proc/sys/net/ipv4/tcp_slow_start_after_idle 2> /dev/null || echo unknown)\",\"congestion\":\"$(cat /proc/sys/net/ipv4/tcp_congestion_control 2> /dev/null || echo unknown)\"}"
   (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$asking_program" ask-last-again --config "$config" --secret-dir "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_MODEL last_[a-z_]+ ')
   [[ "$?" -eq 0 ]] || refuse LAST_REQUEST_UNANSWERED "something went unanswered; see the lines above" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
