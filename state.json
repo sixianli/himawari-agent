@@ -192,350 +192,50 @@
         "19-senses-6c-share-queued"
       ],
       "at": "2026-12-30T17:48:08.899Z"
+    },
+    {
+      "sha": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3",
+      "startedAt": "2026-12-30T17:48:08.899Z",
+      "red": [
+        "audit:0/13",
+        "audit:1/13",
+        "audit:2/13",
+        "audit:3/13",
+        "scroll"
+      ],
+      "unrun": [],
+      "scenes": [
+        "19-senses-4-detail",
+        "next-26-answered-below",
+        "voice-11-long-call",
+        "next-21-chat-delete-offered",
+        "next-23-chat-phone-card",
+        "next-20-her-app-client",
+        "next-23-chat-phone-card-later",
+        "next-22-her-skill-trial",
+        "next-23-phone-live"
+      ],
+      "unfinished": [],
+      "left": [],
+      "id": "52805530470",
+      "fresh": {
+        "scenes": [],
+        "scroll": null
+      },
+      "waiting": 404,
+      "oldest": null,
+      "told": false,
+      "at": "2026-12-31T11:59:49.145Z"
     }
   ],
-  "audit": {
-    "id": "52805530470",
-    "base": null,
-    "head": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3",
-    "units": [
-      "build",
-      "audit:0/13",
-      "audit:1/13",
-      "audit:2/13",
-      "audit:3/13",
-      "audit:4/13",
-      "audit:5/13",
-      "audit:6/13",
-      "audit:7/13",
-      "audit:8/13",
-      "audit:9/13",
-      "audit:10/13",
-      "audit:11/13",
-      "audit:12/13",
-      "scroll"
-    ],
-    "known": [],
-    "nightly": true,
-    "onlyReports": true,
-    "at": "2026-12-30T17:48:08.899Z",
-    "macs": 2,
-    "claim": "",
-    "runs": [
-      "52836805149",
-      "52847786535",
-      "52885476285",
-      "52890695940",
-      "52895498065",
-      "52901634386",
-      "52910996687",
-      "52913288662",
-      "52914261304",
-      "52919014895",
-      "52919952909",
-      "52921303104",
-      "52923262447",
-      "52925352987",
-      "52938807848",
-      "52941954532",
-      "52945379906",
-      "52947823267",
-      "52951527853",
-      "52953770650"
-    ],
-    "tasks": [
-      {
-        "id": "audit-build",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "52847786535",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "audit-1",
-        "kind": "audit",
-        "units": [
-          "audit:0/13"
-        ],
-        "state": "done",
-        "run": "52885476285",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:0/13",
-            "state": "failed",
-            "scenes": [
-              "19-senses-4-detail",
-              "next-26-answered-below",
-              "voice-11-long-call"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-2",
-        "kind": "audit",
-        "units": [
-          "audit:1/13"
-        ],
-        "state": "done",
-        "run": "52890695940",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:1/13",
-            "state": "failed",
-            "scenes": [
-              "next-21-chat-delete-offered",
-              "next-23-chat-phone-card"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-3",
-        "kind": "audit",
-        "units": [
-          "audit:2/13"
-        ],
-        "state": "done",
-        "run": "52895498065",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:2/13",
-            "state": "failed",
-            "scenes": [
-              "next-20-her-app-client",
-              "next-23-chat-phone-card-later"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-4",
-        "kind": "audit",
-        "units": [
-          "audit:3/13"
-        ],
-        "state": "done",
-        "run": "52901634386",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:3/13",
-            "state": "failed",
-            "scenes": [
-              "next-22-her-skill-trial",
-              "next-23-phone-live"
-            ],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-5",
-        "kind": "audit",
-        "units": [
-          "audit:4/13"
-        ],
-        "state": "done",
-        "run": "52910996687",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:4/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-6",
-        "kind": "audit",
-        "units": [
-          "audit:5/13"
-        ],
-        "state": "done",
-        "run": "52913288662",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:5/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-7",
-        "kind": "audit",
-        "units": [
-          "audit:6/13"
-        ],
-        "state": "done",
-        "run": "52914261304",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:6/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-8",
-        "kind": "audit",
-        "units": [
-          "audit:7/13"
-        ],
-        "state": "done",
-        "run": "52919014895",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:7/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-9",
-        "kind": "audit",
-        "units": [
-          "audit:8/13"
-        ],
-        "state": "done",
-        "run": "52919952909",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:8/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-10",
-        "kind": "audit",
-        "units": [
-          "audit:9/13"
-        ],
-        "state": "done",
-        "run": "52921303104",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:9/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-11",
-        "kind": "audit",
-        "units": [
-          "audit:10/13"
-        ],
-        "state": "done",
-        "run": "52923262447",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:10/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-12",
-        "kind": "audit",
-        "units": [
-          "audit:11/13"
-        ],
-        "state": "done",
-        "run": "52925352987",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:11/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "audit-13",
-        "kind": "audit",
-        "units": [
-          "audit:12/13"
-        ],
-        "state": "done",
-        "run": "52938807848",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:12/13",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": []
-          }
-        ]
-      },
-      {
-        "id": "scroll",
-        "kind": "scroll",
-        "units": [
-          "scroll"
-        ],
-        "state": "done",
-        "run": "52953770650",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "scroll",
-            "state": "failed"
-          }
-        ]
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "52953770650",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
+  "audit": null,
+  "audited": {
+    "scroll": {
+      "sha": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3",
+      "at": "2026-12-30T17:48:08.899Z",
+      "over": true
+    }
   },
-  "audited": {},
   "version": 1,
   "rounds": [
     {
