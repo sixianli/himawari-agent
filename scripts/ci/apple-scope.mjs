@@ -67,6 +67,7 @@ export function appleBuildRoots(tracked, read) {
 }
 
 export function mentions({ from, text }, file) {
+  if (!text.includes(path.posix.basename(file))) return false;
   const relative = file.slice(APPLE_ROOT.length);
   return (
     text.includes(file) ||
@@ -76,12 +77,15 @@ export function mentions({ from, text }, file) {
   );
 }
 
-export function appleInputFilter({
-  root = process.cwd(),
-  tracked,
-  read,
-  startsFrom = forEveryRun,
-} = {}) {
+export function appleInputFilter(options) {
+  let isInput;
+  return (file) => {
+    isInput ??= readAppleInputs(options);
+    return isInput(file);
+  };
+}
+
+function readAppleInputs({ root = process.cwd(), tracked, read, startsFrom = forEveryRun } = {}) {
   try {
     const listed = tracked ?? trackedFiles(root);
     const files = listed.filter((file) => file.startsWith(APPLE_ROOT));
@@ -97,15 +101,15 @@ export function appleInputFilter({
     const source = (from) => ({ from, text: readFile(from) });
     const corpus = [...starts, ...files.filter(underBuildRoot)].map(source);
     const inputs = new Set(files.filter(underBuildRoot));
-    const pending = files.filter((file) => !inputs.has(file));
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const file of pending) {
-        if (inputs.has(file) || !corpus.some((entry) => mentions(entry, file))) continue;
-        inputs.add(file);
-        corpus.push(source(file));
-        grew = true;
-      }
+    let pending = files.filter((file) => !inputs.has(file));
+    for (let unread = corpus; unread.length > 0 && pending.length > 0; ) {
+      const found = new Set(
+        pending.filter((file) => unread.some((entry) => mentions(entry, file))),
+      );
+      pending = pending.filter((file) => !found.has(file));
+      unread = [...found].map(source);
+      for (const file of found) inputs.add(file);
+      corpus.push(...unread);
     }
     const known = new Set(files);
     return (file) =>
@@ -155,32 +159,42 @@ export function endToEndPlan(files, workspaces) {
   return code.some((file) => SOURCE.test(file)) ? "graph" : "skip";
 }
 
-export async function backendImportsChange(
-  files,
-  { root = process.cwd(), load = () => import("vitest/node") } = {},
-) {
-  try {
+export function openBackendImports({
+  root = process.cwd(),
+  load = () => import("vitest/node"),
+} = {}) {
+  let opened;
+  let turn = Promise.resolve();
+  const open = async () => {
     const { createVitest } = await load();
-    const vitest = await createVitest(
+    return createVitest(
       "test",
-      {
-        root,
-        config: END_TO_END_CONFIG,
-        related: files.map((file) => path.resolve(root, file)),
-        watch: false,
-        run: true,
-      },
+      { root, config: END_TO_END_CONFIG, related: [], watch: false, run: true },
       {},
       { stdout: process.stderr, stderr: process.stderr },
     );
+  };
+  const ask = async (files) => {
     try {
+      opened ??= open();
+      const vitest = await opened;
+      vitest.config.related = files.map((file) => path.resolve(root, file));
       return (await vitest.getRelevantTestSpecifications()).length > 0;
-    } finally {
-      await vitest.close();
+    } catch {
+      return true;
     }
-  } catch {
-    return true;
-  }
+  };
+  return {
+    reach: (files) => {
+      turn = turn.then(() => ask(files));
+      return turn;
+    },
+    close: async () => {
+      await turn;
+      const vitest = await opened?.catch(() => undefined);
+      await vitest?.close();
+    },
+  };
 }
 
 const CODE_DIRECTORIES = ["apps", "packages", "test", "scripts"];
@@ -208,12 +222,20 @@ export async function decideEndToEnd(
   files,
   {
     workspaces = workspaceRoots(),
-    reaches = backendImportsChange,
+    reaches,
     mentionedBy = (sources) => findPathReaders(process.cwd(), sources),
   } = {},
 ) {
   const plan = endToEndPlan(files, workspaces);
   if (plan !== "graph") return plan === "run";
+  if (!reaches) {
+    const imports = openBackendImports();
+    try {
+      return await decideEndToEnd(files, { workspaces, reaches: imports.reach, mentionedBy });
+    } finally {
+      await imports.close();
+    }
+  }
   if (await reaches(files)) return true;
   const sources = files.filter((file) => SOURCE.test(file));
   let readers;
