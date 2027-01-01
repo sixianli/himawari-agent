@@ -74,6 +74,7 @@ public enum LookLayout {
     public static let aimRadius: CGFloat = 26
     public static let aimStart: CGFloat = 0.18
     public static let aimShare: CGFloat = 0.64
+    public static let photoShareBesideLargeText: CGFloat = 0.5
     public static let blur: CGFloat = 7
     public static let dimmed: Double = 0.5
     public static let bornSeconds: Double = 0.8

@@ -107,7 +107,7 @@ private struct LookFinder: View {
         .buttonStyle(.pressable)
         .frame(width: side * thing.width, height: side * thing.height)
         .offset(x: side * thing.left, y: side * thing.top)
-        .zIndex(-thing.width * thing.height)
+        .zIndex(1 - thing.width * thing.height)
         .accessibilityLabel(Text(M.lookThing(number)))
         .accessibilityAddTraits(isAimed ? .isSelected : [])
         .accessibilityIdentifier("look.thing.\(thing.id)")
@@ -140,6 +140,7 @@ struct LookCameraPage: View {
     let close: (_ kept: Bool) -> Void
     @State private var studio: LookStudio
     @State private var album = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var photo: PhotosPickerItem?
     #if os(iOS)
     @Environment(\.openURL) private var openURL
@@ -159,12 +160,19 @@ struct LookCameraPage: View {
         ReadingPage(color: .hmPage) {
             VStack(spacing: LookLayout.firstGap) {
                 LookFinder(studio: studio, lens: lens, open: isOpen)
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        textSize.isAccessibilitySize ? width * LookLayout.photoShareBesideLargeText : width
+                    }
                 words
             }
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) { buttons.padding() }
+        .safeAreaInset(edge: .bottom) {
+            buttons
+                .padding()
+                .background(Color.hmPage.ignoresSafeArea())
+        }
         .environment(\.colorScheme, .dark)
         #if os(iOS)
         .statusBarHidden()

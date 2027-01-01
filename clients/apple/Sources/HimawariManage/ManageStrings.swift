@@ -92,7 +92,7 @@ enum M {
     }
     private static func lookRefused(_ refusal: LookRefusal?) -> String {
         switch refusal {
-        case .someoneElses: text("这是别人画的角色，不能拿来用。换一样你自己的，比如天天用的杯子，或者你自己画的一只", ja: "これはほかの人のキャラクターなので使えません。毎日使うカップや、自分で描いた絵はどうでしょう", en: "This character belongs to someone else, so it can't be used. Try your everyday mug, or one you've drawn yourself")
+        case .someoneElses: text("这是别人画的角色，不能拿来用。换一样你自己的，比如天天用的杯子，或者你自己画的小动物", ja: "これはほかの人のキャラクターなので使えません。毎日使うカップや、自分で描いた絵はどうでしょう", en: "This character belongs to someone else, so it can't be used. Try your everyday mug, or one you've drawn yourself")
         case .realPerson: text("这像是真人，不能拿来画。换成宠物、玩具或者你自己画的画", ja: "実在の人のように見えるので描けません。ペットやおもちゃ、自分の絵にしてください", en: "This looks like a real person, so it can't be drawn. Try a pet, a toy or your own drawing")
         case .sexual: text("这样东西带着色情的意思，不能画。换成桌上的一样小东西试试", ja: "性的なものは描けません。机の上の小物で試してください", en: "This one is sexual, so it can't be drawn. Try a small thing from your desk")
         case .gory: text("这样东西有血腥的样子，不能画。换成桌上的一样小东西试试", ja: "血なまぐさいものは描けません。机の上の小物で試してください", en: "This one is gory, so it can't be drawn. Try a small thing from your desk")

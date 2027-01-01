@@ -54,8 +54,8 @@ final class LooksTests: XCTestCase {
         attachScreenshot("the first look page at the largest text size", app: app)
     }
 
-    private func openCamera(_ scene: String) -> XCUIApplication {
-        let app = DemoApp.launch(scene)
+    private func openCamera(_ scene: String, appearance: String = "light") -> XCUIApplication {
+        let app = DemoApp.launch(scene, appearance: appearance)
         let portrait = app.buttons["her.look"].firstMatch
         XCTAssertTrue(portrait.waitForExistence(timeout: 10))
         portrait.tap()
@@ -82,6 +82,8 @@ final class LooksTests: XCTestCase {
         let asked = agree.waitForExistence(timeout: 10)
         attachScreenshot("asking before the first photo is sent", app: app)
         XCTAssertTrue(asked, "the first photo is sent without asking")
+        let framed = app.buttons["look.thing.1"].firstMatch
+        XCTAssertTrue(framed.isSelected && framed.isHittable, "the question speaks of a frame that is not on the photo")
         agree.tap()
         let keep = app.buttons["look.camera.keep"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 20), "the mug did not come alive")
@@ -121,7 +123,7 @@ final class LooksTests: XCTestCase {
     }
 
     func testSomeoneElsesCharacterIsRefusedWithAnotherIdea() {
-        let app = openCamera("looks-8-refused")
+        let app = openCamera("looks-8-refused", appearance: "dark")
         shoot(app)
         app.buttons["look.ask.agree"].firstMatch.tap()
         XCTAssertTrue(app.buttons["look.camera.again"].firstMatch.waitForExistence(timeout: 20), "the refusal is not shown")
@@ -131,7 +133,7 @@ final class LooksTests: XCTestCase {
     }
 
     func testSomeoneNewCanStartWithAPhoto() {
-        let app = DemoApp.launch("looks-9-first-from-photo")
+        let app = DemoApp.launch("looks-9-first-from-photo", appearance: "dark")
         let take = app.buttons["look.from-photo"].firstMatch
         XCTAssertTrue(take.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
@@ -177,6 +179,8 @@ final class LooksTests: XCTestCase {
         let agree = app.buttons["look.ask.agree"].firstMatch
         XCTAssertTrue(agree.waitForExistence(timeout: 10) && agree.isHittable)
         attachScreenshot("asking at the largest text size", app: app)
+        let question = app.staticTexts["look.camera.words"].firstMatch
+        XCTAssertLessThan(question.frame.minY, agree.frame.minY - question.frame.height / 4, "the question is hidden behind the buttons at the largest text size")
         agree.tap()
         let keep = app.buttons["look.camera.keep"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 20) && keep.isHittable, "the button is out of reach at the largest text size")
