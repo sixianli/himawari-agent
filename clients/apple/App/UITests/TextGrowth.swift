@@ -76,7 +76,7 @@ struct LetterGrowth {
 }
 
 struct SeenWords {
-    struct Word: CustomStringConvertible {
+    struct Word: CustomStringConvertible, Sendable {
         let text: String
         let frame: CGRect
 

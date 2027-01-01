@@ -246,9 +246,29 @@ final class AccessibilityAuditTests: XCTestCase {
         }
     }
 
+    private static let wordReadingSeconds: TimeInterval = 240
+
+    private static func words(onPicture picture: Data, of size: CGSize) -> [SeenWords.Word]? {
+        let read = WordsRead()
+        let done = XCTestExpectation(description: "the words on the screen are read")
+        Task.detached {
+            var request = RecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["zh-Hans", "ja-JP", "en-US"].map { Locale.Language(identifier: $0) }
+            let seen = try? await request.perform(on: picture, orientation: nil)
+            read.keep(seen?.map { word in
+                SeenWords.Word(text: word.topCandidates(1).first?.string ?? "?", frame: word.boundingBox.toImageCoordinates(size, origin: .upperLeft))
+            })
+            done.fulfill()
+        }
+        _ = XCTWaiter().wait(for: [done], timeout: wordReadingSeconds)
+        return read.words
+    }
+
     private static func seenWords(in app: XCUIApplication, scene: String) -> SeenWords? {
         let window = app.windows.firstMatch.frame
-        guard let root = try? app.snapshot(), let image = app.windows.firstMatch.screenshot().image.cgImage else { return nil }
+        guard let root = try? app.snapshot() else { return nil }
+        let picture = app.windows.firstMatch.screenshot().pngRepresentation
         var named: [CGRect] = []
         func walk(_ node: XCUIElementSnapshot) {
             if node.children.isEmpty || node.elementType == .button, !node.label.isEmpty { named.append(node.frame) }
@@ -256,21 +276,9 @@ final class AccessibilityAuditTests: XCTestCase {
         }
         walk(root)
         let bar = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars.firstMatch
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["zh-Hans", "ja-JP", "en-US"]
-        do {
-            try VNImageRequestHandler(cgImage: image).perform([request])
-        } catch {
-            print("A11Y_AUDIT_WORDS_NOT_READ \(scene) \(error.localizedDescription)")
+        guard let words = Self.words(onPicture: picture, of: window.size) else {
+            print("A11Y_AUDIT_WORDS_NOT_READ \(scene)")
             return nil
-        }
-        let words = (request.results ?? []).map { seen in
-            let box = seen.boundingBox
-            return SeenWords.Word(
-                text: seen.topCandidates(1).first?.string ?? "?",
-                frame: CGRect(x: box.minX * window.width, y: (1 - box.maxY) * window.height, width: box.width * window.width, height: box.height * window.height)
-            )
         }
         return SeenWords(words: words, named: named, statusBar: bar.exists ? bar.frame : .null)
     }
@@ -981,6 +989,15 @@ enum WordsMeasure: CaseIterable {
 struct ElementIdentity: Hashable {
     let type: XCUIElement.ElementType
     let name: String
+}
+
+private final class WordsRead: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [SeenWords.Word]?
+
+    var words: [SeenWords.Word]? { lock.withLock { kept } }
+
+    func keep(_ words: [SeenWords.Word]?) { lock.withLock { kept = words } }
 }
 
 @MainActor
