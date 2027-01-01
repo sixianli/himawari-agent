@@ -1145,6 +1145,11 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     }
     const folder = path.posix.dirname(report.pictures.phone);
     expect(text(await call(grantA, "ls", { path: folder }))).toContain("phone.png");
+    const draft = `${folder}/draft.md`;
+    expect((await call(grantA, "write", { path: draft, content: "first\n" })).isError).toBe(false);
+    const edits = [{ oldText: "first", newText: "second" }];
+    expect((await call(grantA, "edit", { path: draft, edits })).isError).toBe(false);
+    expect(text(await call(grantA, "read", { path: draft }))).toContain("second");
   }, 300_000);
 
   it("[I-COMPUTER-HOME] 用 pip、npm 装的软件落在家目录，这一轮的电脑收掉、下一轮另开以后照样能用；放进 /tmp 的东西跟着这一轮没了", async () => {

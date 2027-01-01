@@ -93,6 +93,7 @@ try {
       mountPolicy: "fixed_device",
     },
     ...(["read", "edit", "write"].includes(input.tool) && target ? { targetPath: target } : {}),
+    filesReportTheirOwnLayer: input.workspace === PI_COMPUTER_SCRATCH,
     shell: "/bin/bash",
     privateDirectory: PRIVATE_DIRECTORY,
     commandEnvironment: COMPUTER_ENVIRONMENT,
