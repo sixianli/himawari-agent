@@ -6,13 +6,13 @@ approved_version: "8e14afa6099c"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWcsrxRSS7sGDGxnVHAuMrm"
 approved_at: "2027-01-01T16:15:48Z"
 approved_choice: "先看分类，开关在最上面"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0357-your-standing-rules-live-in-the-memory-page-not-a-separate-rules-page.md"
 date: "2027-01-01"
 covers: "clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/MemoryTrashPage.swift, clients/apple/Sources/HimawariManage/Memory/MemoryModels.swift, clients/apple/Sources/HimawariManage/Mac/MacMemoryPage.swift"
-verified_at: 5a0963d62e4cfaeb709b081edd18f96e8354721a
+verified_at: 775146cdfeab2b3081b9225a30ff89c0743870ad
 ---
 
 # ADR 0451：记忆页先列分类，开关、整理和回收站不再排在所有记忆后面
@@ -39,12 +39,14 @@ verified_at: 5a0963d62e4cfaeb709b081edd18f96e8354721a
 
 ## 前提
 
+第 2、3、6 条写的是改之前的代码，链接固定在改之前的提交。
+
 1. Andy 2027-01-02 看记忆页截图：“如果有很多记忆的话，我得我得滑到最下边，我才看得到这一个。”
-2. 三项排在全部记忆之后：`clients/apple/Sources/HimawariManage/MemoryRootView.swift` 的 `content` 先放 `RememberedList`，再放那一组；每条记忆最多三行（`MemoryRowLabel` 的 `shownLines`）。
-3. 现在按细分类分组，没有细分类才用大分类，组数没有上限：`clients/apple/Sources/HimawariManage/Memory/MemoryModels.swift` 的 `MemoryOrganizer.groups`。大分类只有十种：`packages/application/src/ports/memory-projection.ts` 的 `MEMORY_CATEGORIES`。服务端每条记忆两样都给了 App，不用改接口。
+2. 三项排在全部记忆之后：[改之前的 MemoryRootView.swift](https://github.com/sixianli/himawari-agent/blob/775146cdfeab2b3081b9225a30ff89c0743870ad/clients/apple/Sources/HimawariManage/MemoryRootView.swift) 先放全部记忆，再放那一组；每条记忆最多三行（`MemoryRowLabel` 的 `shownLines`）。
+3. 改之前按细分类分组，没有细分类才用大分类，组数没有上限：[改之前的 MemoryModels.swift](https://github.com/sixianli/himawari-agent/blob/775146cdfeab2b3081b9225a30ff89c0743870ad/clients/apple/Sources/HimawariManage/Memory/MemoryModels.swift) 的 `MemoryOrganizer.groups`。大分类只有十种：`packages/application/src/ports/memory-projection.ts` 的 `MEMORY_CATEGORIES`。服务端每条记忆两样都给了 App，不用改接口。
 4. 组内没有按时间排：`packages/persistence-sqlite/src/sqlite-memory-operations.ts` 的 `listActive` 按编号排。
 5. “最近的整理”只有 7 天内的（`apps/agent-service/src/production-memory-control.ts` 的 `CHANGE_BATCHES_SHOWN_MS`）；回收站留多少天由 `ClientCapabilities.memoryTrashDays` 给。
-6. Mac 的开关已在工具栏，“最近的整理”和“回收站”同样排在全部记忆后面：`clients/apple/Sources/HimawariManage/Mac/MacMemoryPage.swift` 的 `keeping`。
+6. Mac 的开关已在工具栏，“最近的整理”和“回收站”同样排在全部记忆后面：[改之前的 MacMemoryPage.swift](https://github.com/sixianli/himawari-agent/blob/775146cdfeab2b3081b9225a30ff89c0743870ad/clients/apple/Sources/HimawariManage/Mac/MacMemoryPage.swift)。
 7. 从哪进来：聊天页点头像，进 Himawari 页，点第一组里的“记忆”；它不在“设置”里（`clients/apple/Sources/HimawariManage/HerEntry.swift` 的 `onHerPage`）。这次不改入口。
 8. Andy 2027-01-02 看第 2 版原型问：“为什么分类那一页的开关还是放在最下面？”
 9. 入口归属不变：三项都属于 `clients/apple/information-architecture.json` 里 `memory` 这个入口的目标 G2，“看和改它记住了我什么，或让它别再记”。
@@ -76,12 +78,12 @@ verified_at: 5a0963d62e4cfaeb709b081edd18f96e8354721a
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 第一层按大分类列行、写条数，认不出的归“其他”；由编码线程做 | 2027-01-15 |
-| 2 | 没做 | 开关单独一组放最上面，回收站和最近的整理放分类下面；由编码线程做 | 2027-01-15 |
-| 3 | 没做 | 分类里的记忆页，新的在前，有细分类再分组；由编码线程做 | 2027-01-15 |
-| 4 | 没做 | 搜索留第一层，结果直接到那条记忆；由编码线程做 | 2027-01-15 |
-| 5 | 没做 | 从别处打开仍直接到目标页，补测试；由编码线程做 | 2027-01-15 |
-| 6 | 没做 | Mac 把最近的整理和回收站固定在列表底边；由编码线程做 | 2027-01-15 |
+| 1 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testTopicsFollowTheServersOrderWithRulesFirstAndLeaveOutEmptyOnes」、`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testACategoryTheAppDoesNotKnowCountsAsOtherSoTheListStaysBounded」；连真服务器比 56 条和 200 条的行数和位置：`clients/apple/App/UITests/EndToEndTests.swift`「testTheMemoryPageStaysAsLongWithTwoHundredMemoriesAndEveryRowStillLeadsSomewhere」 |  |
+| 2 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheMemoryPageListsOnlyTopicsThatHoldSomethingUnderTheSwitchAndEachOpensItsMemoriesNewestFirst」（开关、分类、回收站的先后，空回收站不出现）、`clients/apple/App/UITests/SettingsPagesTests.swift`「testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone」 |  |
+| 3 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testATopicListsTheNewestFirstAndUngroupedMemoriesBeforeTheGroups」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheMemoryPageListsOnlyTopicsThatHoldSomethingUnderTheSwitchAndEachOpensItsMemoriesNewestFirst」 |  |
+| 4 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testSearchingTheMemoryPageLooksThroughEveryTopicAndOpensTheMemoryItself」 |  |
+| 5 | 已做 | 从记忆的来源、聊天里的整理和服务器状态打开：`clients/apple/App/UITests/SettingsPagesTests.swift`「testAMemoryFromAFileOpensThatFilesMemoriesWithAnUndo」、`clients/apple/App/UITests/SettingsPagesTests.swift`「testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps」 |  |
+| 6 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacPageUseTests.swift`「whatIsKeptAtTheFootOfAListStaysInTheWindowHoweverManyRowsAreAbove」 |  |
 
 <a id="options"></a>
 

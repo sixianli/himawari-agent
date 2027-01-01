@@ -7,6 +7,8 @@ import SwiftUI
 public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case memory = "05-memory"
     case memoryWithoutRules = "05-memory-without-rules"
+    case memoryTopic = "next-22-memory-topic"
+    case memoryPaused = "next-22-memory-paused"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
     case deviceAbilities = "19-settings-more-1-abilities"
@@ -213,6 +215,14 @@ public enum ManageDemoHealth: Sendable {
     case processorBusy
 }
 
+enum ManageDemoMemories: Sendable {
+    case everyTopicButRules(Int)
+    case oneTopic(Int)
+    case noneAndPaused
+
+    static let benchTopic = "other"
+}
+
 public enum ManageDemoMemoryBackground: Sendable {
     case normal
     case backlog
@@ -272,7 +282,11 @@ public struct ManageDemoView: View {
         case .memory:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore()) }
         case .memoryWithoutRules:
-            NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: 5))) }
+            NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memories: .everyTopicButRules(5)))) }
+        case .memoryTopic:
+            NavigationStack { MemoryTopicPage(store: ManageDemo.memoryStore(), category: "preference") }
+        case .memoryPaused:
+            NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memories: .noneAndPaused))) }
         case .memoryDetail:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m8")) }
         case .memoryEdit:
@@ -777,7 +791,7 @@ extension ChatAppsStore {
 @MainActor
 public enum ManageBench {
     public static func memoryPage(count: Int) -> some View {
-        NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
+        NavigationStack { MemoryTopicPage(store: MemoryStore(gateway: ManageDemo.gateway(memories: .oneTopic(count))), category: ManageDemoMemories.benchTopic) }
     }
 
     public static func modelPage(count: Int) -> some View {
@@ -1194,12 +1208,19 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memories: ManageDemoMemories? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memories: memories, batches: batches, sources: sources, developer: developer, health: health, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport, chatDeletions: chatDeletions), makeIdentifier: { UUID().uuidString })
     }
 
-    static func manyMemories(_ count: Int) -> String {
-        let groups = ["工具使用", "目标", "作息", "出行", "工作", "身体", "饮食", "家人"]
+    static func madeUp(_ memories: ManageDemoMemories) -> String {
+        switch memories {
+        case .everyTopicButRules(let count): manyMemories(count, in: ClientCapabilities.memoryCategories.filter { $0 != "rule" }.map { ($0, nil) })
+        case .oneTopic(let count): manyMemories(count, in: ["工具使用", "目标", "作息", "出行", "工作", "身体", "饮食", "家人"].map { (ManageDemoMemories.benchTopic, $0) })
+        case .noneAndPaused: #"{"payload":{"memories":[],"imports":[],"capturePaused":true}}"#
+        }
+    }
+
+    private static func manyMemories(_ count: Int, in places: [(category: String, group: String?)]) -> String {
         let sentences = [
             "主人不希望 Himawari 在查天气时用大手町的数据代替他所在地的天气，要求按他实际所在的北区一带查询。",
             "主人要求 Himawari 写一篇长文并发到他的邮箱，完成后还要求帮他订一张去大阪的机票。",
@@ -1209,7 +1230,7 @@ enum ManageDemo {
         ]
         let items = (0..<count).map { index in
             memory(
-                "bench-\(index)", groups[index % groups.count], sentences[index % sentences.count],
+                "bench-\(index)", places[index % places.count], sentences[index % sentences.count],
                 inference: index % 3 == 0, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: nil, quote: nil
             )
         }
@@ -1231,17 +1252,18 @@ enum ManageDemo {
     static let searchHits = #"{"payload":{"query":"过敏","results":[{"kind":"memory","memoryId":"m3","text":"对花生过敏","category":"health","tentative":false,"updatedAt":"2026-10-21T03:00:00Z"}],"generatedAt":"2026-11-26T03:00:00Z"}}"#
 
     private static func memory(
-        _ id: String, _ group: String, _ text: String, inference: Bool, recordedAt: String, lastUsedAt: String?, quote: String?,
+        _ id: String, _ place: (category: String, group: String?), _ text: String, inference: Bool, recordedAt: String, lastUsedAt: String?, quote: String?,
         status: String = "active", updatedAt: String? = nil, earlier: (text: String, at: String)? = nil,
         origin: MemoryOrigin? = nil, importBatchId: String? = nil
     ) -> String {
         let from = (origin ?? (inference ? .inferred : .owner)).rawValue
+        let group = place.group.map { #""\#($0)""# } ?? "null"
         let batch = importBatchId.map { #""\#($0)""# } ?? "null"
         let used = lastUsedAt.map { #""\#($0)""# } ?? "null"
         let quoted = quote.map { #""\#($0)""# } ?? "null"
         let older = earlier.map { #"{"historyId":2,"kind":"created","text":"\#($0.text)","quote":null,"sourceThreadId":null,"sourceDeleted":false,"at":"\#($0.at)"},"# } ?? ""
         return #"""
-        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"origin":"\#(from)","sourceThreadId":null,"sourceRefs":[],"category":"other","subCategory":"\#(group)","status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":\#(batch),"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
+        {"memoryId":"\#(id)","revision":1,"text":"\#(text)","inference":\#(inference),"origin":"\#(from)","sourceThreadId":null,"sourceRefs":[],"category":"\#(place.category)","subCategory":\#(group),"status":"\#(status)","recordedAt":"\#(recordedAt)","updatedAt":"\#(updatedAt ?? recordedAt)","lastUsedAt":\#(used),"importBatchId":\#(batch),"history":[\#(older){"historyId":1,"kind":"created","text":"\#(text)","quote":\#(quoted),"sourceThreadId":null,"sourceDeleted":false,"at":"\#(recordedAt)"}]}
         """#
     }
 
@@ -1291,14 +1313,14 @@ enum ManageDemo {
 
     private static var memories: String {
         let items = [
-            memory("m9", "规矩", "回答先给结论，再说理由", inference: false, recordedAt: "2026-10-20T03:00:00Z", lastUsedAt: nil, quote: "以后回答我都先给结论，再说理由"),
-            memory("m8", "出行", "出差安排的习惯：去大阪、名古屋这类三小时以内的城市坐新干线，不坐飞机；车票订早上八点前后出发的那一班，座位要靠窗，带插座的车厢优先。酒店选离会场步行十分钟以内的商务酒店，不要胶囊旅馆，也不要需要和别人共用浴室的地方；一晚预算控制在一万五千日元以内，超过了先问他。如果会议在下午，前一天晚上不提前过去，当天早上出发就行；如果会议在上午十点前，就前一天晚上入住。如果同一周有两次出差，中间那天不要再排别的会，留给他整理材料和休息。回程尽量当天回来，除非最后一个会结束已经过了晚上八点。出差期间的晚饭不用安排，他自己解决，但要提前查好酒店附近有没有营业到很晚的拉面店。要是新干线因为天气停运，直接改订第二天最早的一班，再告诉他。所有车票和酒店确认邮件都转到他的工作邮箱，同时在日历上建一个包含车次、座位号和酒店地址的事件。每次出差回来的第二天上午提醒他报销，报销截止是每月二十五号，过了就要等下个月。", inference: false, recordedAt: "2026-11-11T03:00:00Z", lastUsedAt: "2026-11-14T00:30:00Z", quote: "出差都照这个来"),
-            memory("m1", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: "2026-11-12T01:20:00Z", quote: nil),
-            memory("m5", "出行", "坐新干线喜欢靠窗", inference: false, recordedAt: "2026-10-30T03:00:00Z", lastUsedAt: nil, quote: "以后都帮我订靠窗的", earlier: ("坐新干线喜欢靠过道", "2026-09-12T03:00:00Z")),
-            memory("m2", "工作", "每周五下午和田中有例会", inference: false, recordedAt: "2026-11-03T03:00:00Z", lastUsedAt: "2026-11-07T00:00:00Z", quote: "以后每周五下午都和田中开会"),
-            memory("m6", "工作", "第一次给外面的人发邮件先让我看，同事不用", inference: false, recordedAt: "2026-11-08T03:00:00Z", lastUsedAt: nil, quote: "同事就不用问我了"),
-            memory("m3", "身体", "对花生过敏", inference: false, recordedAt: "2026-10-21T03:00:00Z", lastUsedAt: "2026-11-05T03:00:00Z", quote: "我花生过敏"),
-            memory("m7", "工作", "周三早上去健身房", inference: true, recordedAt: "2026-10-02T03:00:00Z", lastUsedAt: nil, quote: nil, status: "trashed", updatedAt: "2026-11-24T03:00:00Z"),
+            memory("m9", ("rule", nil), "回答先给结论，再说理由", inference: false, recordedAt: "2026-10-20T03:00:00Z", lastUsedAt: nil, quote: "以后回答我都先给结论，再说理由"),
+            memory("m8", ("preference", "出行"), "出差安排的习惯：去大阪、名古屋这类三小时以内的城市坐新干线，不坐飞机；车票订早上八点前后出发的那一班，座位要靠窗，带插座的车厢优先。酒店选离会场步行十分钟以内的商务酒店，不要胶囊旅馆，也不要需要和别人共用浴室的地方；一晚预算控制在一万五千日元以内，超过了先问他。如果会议在下午，前一天晚上不提前过去，当天早上出发就行；如果会议在上午十点前，就前一天晚上入住。如果同一周有两次出差，中间那天不要再排别的会，留给他整理材料和休息。回程尽量当天回来，除非最后一个会结束已经过了晚上八点。出差期间的晚饭不用安排，他自己解决，但要提前查好酒店附近有没有营业到很晚的拉面店。要是新干线因为天气停运，直接改订第二天最早的一班，再告诉他。所有车票和酒店确认邮件都转到他的工作邮箱，同时在日历上建一个包含车次、座位号和酒店地址的事件。每次出差回来的第二天上午提醒他报销，报销截止是每月二十五号，过了就要等下个月。", inference: false, recordedAt: "2026-11-11T03:00:00Z", lastUsedAt: "2026-11-14T00:30:00Z", quote: "出差都照这个来"),
+            memory("m1", ("preference", "出行"), "从家走到车站约 18 分钟", inference: true, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: "2026-11-12T01:20:00Z", quote: nil),
+            memory("m5", ("preference", "出行"), "坐新干线喜欢靠窗", inference: false, recordedAt: "2026-10-30T03:00:00Z", lastUsedAt: nil, quote: "以后都帮我订靠窗的", earlier: ("坐新干线喜欢靠过道", "2026-09-12T03:00:00Z")),
+            memory("m2", ("project", nil), "每周五下午和田中有例会", inference: false, recordedAt: "2026-11-03T03:00:00Z", lastUsedAt: "2026-11-07T00:00:00Z", quote: "以后每周五下午都和田中开会"),
+            memory("m6", ("project", nil), "第一次给外面的人发邮件先让我看，同事不用", inference: false, recordedAt: "2026-11-08T03:00:00Z", lastUsedAt: nil, quote: "同事就不用问我了"),
+            memory("m3", ("health", nil), "对花生过敏", inference: false, recordedAt: "2026-10-21T03:00:00Z", lastUsedAt: "2026-11-05T03:00:00Z", quote: "我花生过敏"),
+            memory("m7", ("project", nil), "周三早上去健身房", inference: true, recordedAt: "2026-10-02T03:00:00Z", lastUsedAt: nil, quote: nil, status: "trashed", updatedAt: "2026-11-24T03:00:00Z"),
         ]
         return #"{"payload":{"memories":[\#(items.joined(separator: ","))],"imports":[],"capturePaused":false}}"#
     }
@@ -1310,11 +1332,11 @@ enum ManageDemo {
         let given = "2026-12-13T03:00:00Z"
         let mailed = "2026-12-10T03:00:00Z"
         let items = [
-            memory("s1", "关于你", "对花生过敏", inference: false, recordedAt: told, lastUsedAt: nil, quote: "我对花生过敏", origin: .owner),
-            memory("s2", "关于你", "住在东京北区", inference: false, recordedAt: given, lastUsedAt: nil, quote: "我住在东京北区", origin: .file, importBatchId: memoryFileBatch),
-            memory("s3", "关于你", "周末喜欢在河边跑步", inference: false, recordedAt: given, lastUsedAt: nil, quote: "周末喜欢在河边跑步", origin: .file, importBatchId: memoryFileBatch),
-            memory("s4", "出行", "去大阪的航班 12 月 28 日上午 9:40 起飞", inference: false, recordedAt: mailed, lastUsedAt: nil, quote: "出発 12月28日 9:40", origin: .mail),
-            memory("s5", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: mailed, lastUsedAt: nil, quote: nil),
+            memory("s1", ("identity", nil), "对花生过敏", inference: false, recordedAt: told, lastUsedAt: nil, quote: "我对花生过敏", origin: .owner),
+            memory("s2", ("identity", nil), "住在东京北区", inference: false, recordedAt: given, lastUsedAt: nil, quote: "我住在东京北区", origin: .file, importBatchId: memoryFileBatch),
+            memory("s3", ("identity", nil), "周末喜欢在河边跑步", inference: false, recordedAt: given, lastUsedAt: nil, quote: "周末喜欢在河边跑步", origin: .file, importBatchId: memoryFileBatch),
+            memory("s4", ("preference", "出行"), "去大阪的航班 12 月 28 日上午 9:40 起飞", inference: false, recordedAt: mailed, lastUsedAt: nil, quote: "出発 12月28日 9:40", origin: .mail),
+            memory("s5", ("preference", "出行"), "从家走到车站约 18 分钟", inference: true, recordedAt: mailed, lastUsedAt: nil, quote: nil),
         ]
         let imports = #"{"batchId":"\#(memoryFileBatch)","source":"assistant","itemCount":2,"fileName":"记忆导出.md","createdAt":"\#(given)","undone":false}"#
         let rechecked = #"{"batchId":"recheck:demo","finishedAt":"\#(hoursAgo(3))","undone":false,"items":[{"memoryId":"s1","text":"对花生过敏","origin":"owner"},{"memoryId":"s4","text":"去大阪的航班 12 月 28 日上午 9:40 起飞","origin":"mail"}]}"#
@@ -1398,7 +1420,7 @@ enum ManageDemoDataExport: Equatable, Sendable {
 
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
-    let memoryCount: Int?
+    let memories: ManageDemoMemories?
     let batches: Bool
     let sources: Bool
     let developer: Bool
@@ -1410,9 +1432,9 @@ private actor DemoTransport: DeviceTransport {
     private var chatDeletions: ManageDemoChatDeletions
     private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) {
+    init(allowances: Bool, memories: ManageDemoMemories? = nil, batches: Bool = false, sources: Bool = false, developer: Bool = true, health: ManageDemoHealth = .normal, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none, chatDeletions: ManageDemoChatDeletions = ManageDemoChatDeletions()) {
         self.allowances = allowances
-        self.memoryCount = memoryCount
+        self.memories = memories
         self.batches = batches
         self.sources = sources
         self.developer = developer
@@ -1479,8 +1501,8 @@ private actor DemoTransport: DeviceTransport {
         if type == "server.status.read" {
             return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatus(memoryBackground).utf8))
         }
-        if type == "memory.overview.read", let memoryCount {
-            return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
+        if type == "memory.overview.read", let memories {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.madeUp(memories).utf8))
         }
         if type == "memory.overview.read", sources {
             return DeviceResponse(status: 200, body: Data(ManageDemo.memoriesFromEverywhere.utf8))
