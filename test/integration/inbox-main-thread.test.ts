@@ -877,6 +877,8 @@ describe("outside events in the main conversation", () => {
     const eventText = (await f.text(eventRef ?? "")) ?? "";
     expect(eventText).toContain(INBOX_DEVICE_LATE_READS_PREFACE.text);
     expect(eventText).toContain('"accuracyMeters":30');
+    expect(eventText).toContain("在设备上读或做、当时没等到的结果");
+    expect(eventText).toContain("没读到、没做成就照实说原因");
     expect(eventText).toContain("只调用 reply_skip");
     await f.finish(runId, "你现在在车站附近");
     expect((await handled).status).toBe("done");

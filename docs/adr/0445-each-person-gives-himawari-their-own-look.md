@@ -170,22 +170,22 @@ Muse 是 Meta 的个人助手。Meta 的[帮助页](https://www.meta.com/help/ar
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 做了一半：猫、机器人、狐狸各 11 张同机位半身图已放进服务器，`test/integration/owner-looks.test.ts`「has every expression of every look at one size with see-through edges」；自己做新样子时先画“平时”再画其余，第二步；由编码线程做 | 2027-01-31 |
+| 1 | 没做 | 做了一半：先画“平时”，点“就它”才画其余 10 张，`test/integration/made-looks.test.ts`「draws one picture, changes nothing until it is chosen, then draws the other ten」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
 | 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarPaperTests.swift`「wearingALookHidesTheFlowerKeepsTheBeeAndComesBack」；`clients/apple/Tests/HimawariChatTests/AvatarPaperTests.swift`「someoneWhoChangedNothingSeesTheSameFlower」；`clients/apple/Tests/HimawariChatTests/AvatarPaperTests.swift`「theHandsOpenOnlyWhileTheBeeHasLetGoOfTheThing」 | |
-| 3 | 没做 | 纯色底上画再抠图，程序核对 11 张，不合格的重画；第二步；由编码线程做 | 2027-01-31 |
-| 4 | 没做 | 图存在自己这里，画图接口的地址、钥匙、型号都在配置里；第二步，要 Andy 开 Meta 的钥匙；由编码线程做 | 2027-01-31 |
-| 5 | 没做 | 做了一半：第一次打开一屏，默认向日葵，清单由服务器给，`clients/apple/App/UITests/LooksTests.swift`「testTheFirstLookPageStartsWithTheSunflowerAndOneTapOpensTheChat」、`test/integration/owner-looks.test.ts`「does not introduce itself to someone who has already talked to it」；“拍一样东西”的按钮等第二步能用了再放；由编码线程做 | 2027-01-31 |
-| 6 | 没做 | 拍一下活过来；第二步；由编码线程做 | 2027-01-31 |
+| 3 | 没做 | 做了一半：纯色底上画再抠图、程序核对、画坏了重画一次，`packages/platform-node/test/look-cutting.unit.test.ts`「refuses a backdrop that is not flat, an empty picture, a full one and a moved body」、`test/integration/made-looks.test.ts`「redraws a mood that came out wrong once, and shows the calm picture when it fails again」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 4 | 没做 | 做了一半：图存在自己这里，地址、钥匙、型号都在配置里，没配就不显示入口，`test/integration/made-looks.test.ts`「offers nothing to make when no maker is set up」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 5 | 没做 | 做了一半：第一次打开一屏，默认向日葵，清单由服务器给，`clients/apple/App/UITests/LooksTests.swift`「testTheFirstLookPageStartsWithTheSunflowerAndOneTapOpensTheChat」、`test/integration/owner-looks.test.ts`「does not introduce itself to someone who has already talked to it」；“拍一样东西”的按钮，`clients/apple/App/UITests/LooksTests.swift`「testSomeoneNewCanStartWithAPhoto」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 6 | 没做 | 做了一半：`clients/apple/App/UITests/LooksTests.swift`「testAMugComesAliveAndOnlyKeepingItChangesTheLook」；相册里有好几样东西时点一下选，`clients/apple/Tests/HimawariCoreTests/LookStudioTests.swift`「aPhotoFromTheAlbumWaitsForTheRightThing」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
 | 7 | 没做 | 做了一半：铅笔和半屏，点一下就换，`clients/apple/App/UITests/LooksTests.swift`「testThePencilOpensTheLooksAndOneTapChangesIt」、`clients/apple/App/UITests/EndToEndTests.swift`「testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain」；聊天里说一句、四张候选在第三步；由编码线程做 | 2027-01-31 |
 | 8 | 没做 | 它自己备一身来问；第四步；由编码线程做 | 2027-01-31 |
 | 9 | 已做 | `clients/apple/Tests/HimawariCoreTests/LooksTests.swift`「choosingShowsItAtOnceAndKeepsItWithoutTheServer」；`clients/apple/Tests/HimawariCoreTests/LooksTests.swift`「aChangeOnAnotherDeviceArrives」；`clients/apple/App/UITests/EndToEndTests.swift`「testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain」 | |
 | 10 | 没做 | 提示词不写死向日葵，换成长相描述；第三步；由编码线程做 | 2027-01-31 |
 | 11 | 没做 | 只管样子，不碰性格、声音、名字；各步都守；由编码线程做 | 2027-01-31 |
-| 12 | 没做 | 有人脸的照片在手机上拦下；第二步；由编码线程做 | 2027-01-31 |
-| 13 | 没做 | 不画别人的角色、色情、血腥，模型判断，出图后再看一遍；第二步；由编码线程做 | 2027-01-31 |
-| 14 | 没做 | 手机先抠图，只发那一样；第一次问一次，画完删原照片；第二步；由编码线程做 | 2027-01-31 |
-| 15 | 没做 | “告诉我们有问题”和真删，随账号备份、导出、删除；删除随第二步，举报在第三步；由编码线程做 | 2027-01-31 |
-| 16 | 没做 | 每次画图的花费进花费页；第二步；由编码线程做 | 2027-01-31 |
+| 12 | 没做 | 做了一半：`clients/apple/Tests/HimawariCoreTests/SystemLookFinderTests.swift`「aPhotoWithAFaceStopsBeforeAnythingIsCut」、`clients/apple/App/UITests/LooksTests.swift`「testAPhotoWithAFaceIsNotSentAndSaysWhy」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 13 | 没做 | 做了一半：画前画后各看一遍，`test/integration/made-looks.test.ts`「does not draw what may not be used, and says why」、「looks at the drawing too, and keeps nothing when it turns out wrong twice」；模型判得准不准还没试；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 14 | 没做 | 做了一半：`clients/apple/Tests/HimawariCoreTests/SystemLookFinderTests.swift`「onlyTheMugLeavesTheDeskAndItsPlaceIsKnown」、`clients/apple/Tests/HimawariCoreTests/LookStudioTests.swift`「nothingIsSentBeforeTheFirstYesAndItIsAskedOnce」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 15 | 没做 | 做了一半：真删，`test/integration/made-looks.test.ts`「really deletes a look with every picture of it and goes back to the sunflower」；随备份和导出；“告诉我们有问题”在第三步；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
+| 16 | 没做 | 做了一半：每次画图记花费，到每月上限就停，`test/integration/made-looks.test.ts`「stops at the month's money and refuses what is not a picture」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
 | 17 | 没做 | 第一步（现成的能换）已做，反向验收：没换过的人看到的和以前一样，`clients/apple/Tests/HimawariCoreTests/LooksTests.swift`「nothingChangesForSomeoneWhoNeverChose」；后三步由编码线程照顺序开 PR | 2027-01-31 |
 
 <a id="hard-coded"></a>

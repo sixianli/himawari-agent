@@ -167,6 +167,7 @@ export interface DeveloperInvocationFact {
   readonly firstChunkAt: string | null;
 }
 
+export const LOOK_DRAWING_SPEND = "look-drawing";
 export const CACHE_KEEPALIVE_SPEND = "cache-keepalive" satisfies ModelUsagePurpose;
 
 export interface DeveloperSpendPricing extends ModelInvocationPricing {

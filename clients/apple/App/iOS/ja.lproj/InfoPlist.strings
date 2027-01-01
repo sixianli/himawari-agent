@@ -1,4 +1,4 @@
-"NSCameraUsageDescription" = "パソコンの Himawari 設定に表示されたペアリングコードを読み取ります。「+」の「撮影」をタップしたときは、撮った写真を Himawari に見せます。通話中に映像ボタンをタップしたときは、カメラに映っているものを Himawari に見せます。";
+"NSCameraUsageDescription" = "パソコンの Himawari 設定に表示されたペアリングコードを読み取ります。「+」の「撮影」をタップしたときは、撮った写真を Himawari に見せます。通話中に映像ボタンをタップしたときは、カメラに映っているものを Himawari に見せます。見た目を変えるときは、撮ったものを動き出させます。";
 "NSFaceIDUsageDescription" = "Himawari の設定や記憶を変える前に、本人であることを確認します。";
 "NSAlarmKitUsageDescription" = "Himawari にアラームを頼んだとき、Himawari 自身のアラームで時間どおりに知らせます。";
 "NSCalendarsFullAccessUsageDescription" = "カレンダーの予定の追加・変更・削除を頼んだとき、先に読み、終わったあと読み直して確認します。「カレンダー」の感知をオンにすると、予定をあなた自身のサーバーにも同期し、カレンダーで削除した予定はそちらでも削除されます。";

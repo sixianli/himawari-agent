@@ -766,14 +766,12 @@ describe("options under her messages", () => {
     await f.answer(run, "选好文件夹就能找。");
     const items = (await f.agentMessage(run)).options?.items ?? [];
     expect(items.map(({ label }) => label)).toEqual([
-      "在你给这台设备选过的文件夹里找：求职、简历",
+      "在你选的文件夹里找：求职、简历",
       "GitHub · Create issue",
       "用连接的应用做事",
     ]);
     const spoken = items.map((item) => (item["action"] as { summary: string }).summary);
-    expect(spoken[0]).toBe(
-      "在你给这台设备选过的文件夹里找：求职、简历。按你给的词在选好的文件夹里找",
-    );
+    expect(spoken[0]).toBe("在你选的文件夹里找：求职、简历。按你给的词在选好的文件夹里找");
     for (const text of spoken)
       expect(text).not.toMatch(/files\.find|dev_|create_issue|delete_rep/u);
   });

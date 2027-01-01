@@ -15,6 +15,10 @@ import {
 import { modelGateway } from "@himawari-agent/runtime-pi";
 import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
 
+export interface SecretReader {
+  resolve(secretRef: string, secretVersion: string): Promise<string>;
+}
+
 interface SpeechRoute {
   readonly url: string;
   readonly secretRef: string | null;
@@ -43,7 +47,7 @@ function speechRoute(
 
 export function createProductionSpeech(
   configuration: ProductConfiguration,
-  resolveSecret: (secretRef: string, secretVersion: string) => Promise<string>,
+  secrets: SecretReader,
   allowance: { readonly store: SpeechAllowanceStorePort; readonly clock: ClockPort },
   fetchImplementation?: typeof fetch,
 ): SpeechSynthesisPort | undefined {
@@ -56,7 +60,7 @@ export function createProductionSpeech(
     configuration: speech,
     url: route.url,
     allowance: new SpeechAllowance({ ...allowance, limit: speech.monthly }),
-    key: async () => (await resolveSecret(secret.secretRef, secret.secretVersion)).trim(),
+    key: async () => (await secrets.resolve(secret.secretRef, secret.secretVersion)).trim(),
     ...(fetchImplementation ? { fetch: fetchImplementation } : {}),
   });
 }

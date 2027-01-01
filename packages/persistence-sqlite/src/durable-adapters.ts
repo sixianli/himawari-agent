@@ -18,6 +18,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MadeLookStorePort,
   MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -1199,6 +1200,18 @@ export class SqliteDurableAdapters {
     });
   }
 
+  madeLooks(): MadeLookStorePort {
+    return Object.freeze<MadeLookStorePort>({
+      list: (input) => this.context.read("madeLooks.list", input),
+      propose: (input) => this.context.write("madeLooks.propose", input),
+      keep: (input) => this.context.write("madeLooks.keep", input),
+      addPicture: (input) => this.context.write("madeLooks.addPicture", input),
+      remove: (input) => this.context.write("madeLooks.remove", input),
+      recordDrawing: (input) => this.context.write("madeLooks.recordDrawing", input),
+      drawnSince: (input) => this.context.read("madeLooks.drawnSince", input),
+    });
+  }
+
   ownerLooks(): OwnerLookStorePort {
     return Object.freeze<OwnerLookStorePort>({
       read: (input) => this.context.read("ownerLooks.read", input),
@@ -1297,6 +1310,7 @@ export class SqliteDurableAdapters {
       settleDue: (input) => this.context.write("deviceActions.settleDue", input),
       claim: (input) => this.context.write("deviceActions.claim", input),
       report: (input) => this.context.write("deviceActions.report", input),
+      holdForAccess: (input) => this.context.write("deviceActions.holdForAccess", input),
       forget: (input) => this.context.write("deviceActions.forget", input),
       decide: (input) => this.context.write("deviceActions.decide", input),
       setSupportedActions: (input) =>

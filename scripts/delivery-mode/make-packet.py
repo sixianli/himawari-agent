@@ -64,6 +64,7 @@ RETIRED_CONFIGURATION = CONFIG_TARGETS.RETIRED_CONFIGURATION
 embedding_target = CONFIG_TARGETS.embedding_target
 judgments_target = CONFIG_TARGETS.judgments_target
 phone_target = CONFIG_TARGETS.phone_target
+picture_maker_target = CONFIG_TARGETS.picture_maker_target
 run_policy_target = CONFIG_TARGETS.run_policy_target
 secret_references_target = CONFIG_TARGETS.secret_references_target
 speech_target = CONFIG_TARGETS.speech_target
@@ -436,8 +437,9 @@ def base_parameters(instance, commit, release_commit, date, discovered):
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
         'TARGET_VOICE_CALL_JSON': voice_call_target(targets.get('voiceCall')),
+        'TARGET_PICTURE_MAKER_JSON': json.dumps(picture_maker_target(targets.get('pictureMaker'), targets.get('judgments'))[0], sort_keys=True, separators=(',', ':'), ensure_ascii=False),
         'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace'), targets.get('phone')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone'), targets.get('pictureMaker'), targets.get('judgments')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance),

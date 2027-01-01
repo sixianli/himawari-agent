@@ -93,6 +93,7 @@ import { PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS } from "./production-sensi
 import { PRODUCTION_SERVER_STATUS_OPERATIONS } from "./production-server-status-control.js";
 import { PRODUCTION_SKILL_OPERATIONS } from "./production-skill-control.js";
 import { PRODUCTION_SOUL_OPERATIONS } from "./production-soul-control.js";
+import type { SecretReader } from "./production-speech.js";
 import { PRODUCTION_SPOKEN_DECISION_OPERATIONS } from "./production-spoken-decisions.js";
 import { PRODUCTION_TIMER_OPERATIONS } from "./production-timer-control.js";
 import type { ProductionVoice } from "./production-voice.js";
@@ -318,6 +319,7 @@ export interface HttpAppNeeds {
   readonly passwords: DevicePasswordsPort;
   readonly chatApps: ProductionChatApps | undefined;
   readonly speech: SpeechSynthesisPort | undefined;
+  readonly secrets: SecretReader;
   readonly voice: ProductionVoice | null;
 }
 
@@ -349,11 +351,12 @@ export function buildHttpApp(
     passwords,
     chatApps,
     speech,
+    secrets,
     voice,
   }: HttpAppNeeds,
 ) {
   const { configuration, authority, options, repository, ownerId, agentId, now, clock } = http;
-  const deviceWork = deviceWorkPorts(http, { execution, passwords, chatApps, voice });
+  const deviceWork = deviceWorkPorts(http, { execution, passwords, chatApps, voice, secrets });
   const app = buildHttpGatewayServer({
     ...routeOptions(
       configuration,

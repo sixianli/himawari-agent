@@ -361,6 +361,13 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                         : approval.display.passwordAsk.site,
                   }
                 : null,
+              accessAsk: approval.display.accessAsk
+                ? {
+                    access: approval.display.accessAsk.access,
+                    deviceId: approval.display.accessAsk.deviceId,
+                    deviceName: approval.display.accessAsk.deviceName,
+                  }
+                : null,
               macChrome: approval.display.macChrome
                 ? {
                     state: approval.display.macChrome.state,

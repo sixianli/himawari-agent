@@ -198,10 +198,11 @@ export async function attachAnswerSources(
   const lateReads = options.deviceActions?.lateReads;
   if (mainThreadInbox && lateReads) {
     lateReads.registerSources(inbox.inbox.sources);
-    const { steering } = mainThreadInbox;
+    const { registry, steering } = mainThreadInbox;
     lateReads.attach({
       inbox: inbox.inbox,
       mainThread,
+      answersOwner: (runId) => registry.get(runId)?.answering === true,
       ...(steering ? { steerRun: (runId, note) => steering.steer(runId, note) } : {}),
     });
   }

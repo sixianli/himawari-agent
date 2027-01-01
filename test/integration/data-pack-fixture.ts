@@ -189,6 +189,29 @@ export async function seedMail(
   }
 }
 
+export async function seedLook(
+  side: Side,
+  id: string,
+  keptAt: string | null,
+  pictures: readonly string[],
+): Promise<void> {
+  await putPayload(side, `${id}:drawn`, "drawn", "private", "image/webp");
+  side.database
+    .prepare(
+      `INSERT INTO made_looks (id, owner_id, agent_id, drawn_ref, place_json, made_at, kept_at)
+      VALUES (?, ?, ?, ?, '{}', '2026-12-20T00:00:00.000Z', ?)`,
+    )
+    .run(id, side.ownerId, side.agentId, `${id}:drawn`, keptAt);
+  for (const picture of pictures) {
+    await putPayload(side, `${id}:${picture}`, `${id} ${picture}`, "private", "image/webp");
+    side.database
+      .prepare(
+        "INSERT INTO made_look_pictures (look_id, picture, digest, content_ref) VALUES (?, ?, ?, ?)",
+      )
+      .run(id, picture, picture.padEnd(64, "0"), `${id}:${picture}`);
+  }
+}
+
 export async function seedSkill(
   side: Side,
   name: string,

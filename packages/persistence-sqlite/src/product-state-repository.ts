@@ -26,6 +26,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MadeLookStorePort,
   MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -831,6 +832,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
+  }
+
+  madeLooks(): MadeLookStorePort {
+    return this.durable.madeLooks();
   }
 
   ownerLooks(): OwnerLookStorePort {
