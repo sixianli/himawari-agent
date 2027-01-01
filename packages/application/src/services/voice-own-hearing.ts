@@ -22,6 +22,7 @@ export interface VoiceOwnHearingOptions {
   readonly himawariSpeaks: () => boolean;
   readonly onPiece: (piece: VoiceHeardPiece) => void;
   readonly onSpeaking: () => void;
+  readonly onWritten: () => void;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -46,6 +47,7 @@ interface Stretch {
   toMs: number;
   blocks: Uint8Array[];
   loudMs: number;
+  writtenLoudMs: number;
   writtenMs: number;
   told: boolean;
   over: boolean;
@@ -97,7 +99,7 @@ export class VoiceOwnHearing {
   #phoneThrough: Range | null = null;
   #phoneListens = false;
   #phoneMissedMs = 0;
-  #writing = false;
+  #writing: Stretch | null = null;
   #wake: (() => void) | null = null;
   #closed = false;
   #micMs = 0;
@@ -161,6 +163,16 @@ export class VoiceOwnHearing {
       toMs: Math.max(piece.toMs, this.#phoneThrough?.toMs ?? piece.toMs),
     };
     return true;
+  }
+
+  stillWriting(throughMs: number): boolean {
+    if (this.#phoneComesFirst()) return false;
+    return [this.#writing, ...this.#waiting].some(
+      (stretch) =>
+        stretch !== null &&
+        stretch.fromMs < throughMs &&
+        stretch.loudMs - stretch.writtenLoudMs >= this.#options.pace.speechMs,
+    );
   }
 
   paused(): void {
@@ -228,6 +240,7 @@ export class VoiceOwnHearing {
       toMs: this.#atMs,
       blocks: this.#lead,
       loudMs: this.#loudMs,
+      writtenLoudMs: 0,
       writtenMs: 0,
       told: false,
       over: false,
@@ -283,13 +296,14 @@ export class VoiceOwnHearing {
     if (this.#writing || this.#closed) return;
     const stretch = this.#next();
     if (!stretch || !this.#ear) return;
-    this.#writing = true;
+    this.#writing = stretch;
     void this.#writeDown(stretch, this.#ear)
       .catch((error: unknown) => {
         if (!this.#closed) this.#options.onFailure(error);
       })
       .finally(() => {
-        this.#writing = false;
+        this.#writing = null;
+        if (!this.#closed) this.#options.onWritten();
         this.#write();
         if (this.#writing) return;
         for (const resolve of [...this.#idle]) resolve();
@@ -300,10 +314,11 @@ export class VoiceOwnHearing {
   async #writeDown(stretch: Stretch, ear: VoiceEar): Promise<void> {
     const { clock, onPiece } = this.#options;
     const final = stretch.over;
-    const { fromMs, toMs } = stretch;
+    const { fromMs, toMs, loudMs } = stretch;
     stretch.writtenMs = toMs;
     const startedAt = clock.now();
     const written = await ear.writeDown(joined(stretch.blocks));
+    stretch.writtenLoudMs = loudMs;
     this.#slowestWritingMs = Math.max(this.#slowestWritingMs, clock.now() - startedAt);
     if (this.#closed || this.#phoneHas(stretch)) return;
     const text = spokenLetters(written) === 0 ? "" : written;

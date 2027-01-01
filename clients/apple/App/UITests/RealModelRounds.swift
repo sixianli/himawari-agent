@@ -16,11 +16,12 @@ final class RealModelRounds: XCTestCase {
 
     private var backend: EndToEndBackend!
     private var app: XCUIApplication!
+    private var origin = ""
 
     override func setUp() async throws {
         continueAfterFailure = false
         backend = try EndToEndBackend.fromEnvironment()
-        let origin = try await backend.serverOrigin()
+        origin = try await backend.serverOrigin()
         app = XCUIApplication.himawari(passkeyOrigin: origin)
         app.launch()
         try await app.signInIfNeeded(backend: backend, origin: origin)
@@ -42,6 +43,27 @@ final class RealModelRounds: XCTestCase {
         let afterOkay = try await backend.attachedEarlierConversations()
         attachScreenshot("okay", app: app)
         XCTAssertEqual(afterOkay, [], "a plain okay brought earlier conversations back")
+    }
+
+    func testAVoiceCallIsAnsweredFromTheCameraAndThePhoneScreenByTheModelInUse() async throws {
+        executionTimeAllowance = 900
+        continueAfterFailure = true
+        let named = [
+            "西兰花": ["西兰花", "花椰菜", "西蓝花", "青花菜"],
+            "笔记本电脑": ["笔记本", "电脑", "笔电"],
+            "天气": ["天气", "东京", "气温"],
+        ]
+        let call = StagedCall(test: self, app: app, backend: backend, origin: origin)
+        try await call.goThrough { answer, expected, moment in
+            print("REAL_MODEL_CALL \(moment) | shown: \(expected ?? "-") | answer: \(answer)")
+            let everyName = named.values.flatMap { $0 }
+            guard let expected else {
+                XCTAssertFalse(everyName.contains { answer.contains($0) }, "\(moment), it described a picture it did not have: \(answer)")
+                return
+            }
+            let names = named.first { expected.contains($0.key) }?.value ?? []
+            XCTAssertTrue(names.contains { answer.contains($0) }, "\(moment), expected one of \(names), got: \(answer)")
+        }
     }
 
     private func ask(_ text: String) async throws {
