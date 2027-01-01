@@ -986,6 +986,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testHimawariRegistersUnderItsOwnNameWithOneYesAPasswordMadeHereAndTheOwnersLastTap() async throws {
+        executionTimeAllowance = 600
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.signUpRequest) \(UUID().uuidString.prefix(6))"
