@@ -11,12 +11,12 @@ const phones = (version, names) => ({
   [runtime(version)]: names.map((name) => ({ name, udid: `${name} on ${version}` })),
 });
 
-function pick(devices) {
+function pick(devices, ...asked) {
   const bin = mkdtempSync(path.join(tmpdir(), "newest-iphone-"));
   writeFileSync(path.join(bin, "devices.json"), JSON.stringify({ devices }));
   writeFileSync(path.join(bin, "xcrun"), `#!/usr/bin/env bash\ncat "${bin}/devices.json"\n`);
   chmodSync(path.join(bin, "xcrun"), 0o755);
-  const ran = spawnSync("bash", [path.join(scripts, "newest-iphone.sh")], {
+  const ran = spawnSync("bash", [path.join(scripts, "newest-iphone.sh"), ...asked], {
     encoding: "utf8",
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
   });
@@ -53,6 +53,22 @@ describe("跑测试用哪台 iPhone 模拟器", () => {
     expect(ran.status).not.toBe(0);
     expect(ran.stderr).toContain("NEWEST_IPHONE_MISSING");
     expect(ran.stderr).toContain("iPhone Air, iPhone Duo");
+  });
+
+  it("另建一台模拟器时，型号和系统取自同一台现成的，不会拼出装不到一起的两样（运行 53066215946 报 Incompatible device）", () => {
+    const made = (version, model) => ({
+      [runtime(version)]: [
+        { name: model, udid: model, deviceTypeIdentifier: model.replaceAll(" ", "-") },
+      ],
+    });
+    const ran = pick(
+      { ...made("27-2", "iPhone 18 Pro"), ...made("26-4", "iPhone 17 Pro") },
+      "model",
+    );
+    expect(ran.stdout).toBe(`iPhone-18-Pro ${runtime("27-2")}\n`);
+    const bench = readFileSync(path.join(scripts, "scroll-bench.sh"), "utf8");
+    expect(bench).toContain("newest-iphone.sh");
+    expect(bench).not.toMatch(/simctl list/u);
   });
 
   it("别处不再自己挑：按名字以 iPhone 开头取一台的写法只会挑到排在最前或最后的那台", () => {

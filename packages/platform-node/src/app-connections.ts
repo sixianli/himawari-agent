@@ -126,9 +126,25 @@ export function isAllowedAppServerUrl(url: URL): boolean {
 
 export interface AppTool {
   readonly name: string;
+  readonly title: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly readOnly: boolean;
+}
+
+export function appToolTitle(tool: {
+  readonly name: string;
+  readonly title?: string | undefined;
+  readonly annotations?: { readonly title?: string | undefined } | undefined;
+}): string {
+  const given = (tool.title ?? tool.annotations?.title ?? "").trim();
+  if (given) return given;
+  const words = tool.name
+    .replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 const FIELD_TITLE_LENGTH = 60;
@@ -723,6 +739,7 @@ export class ProductionAppConnections {
         titles.set(tool.name, schemaTitles([tool.inputSchema, tool.outputSchema]));
         found.push({
           name: tool.name,
+          title: appToolTitle(tool),
           description: tool.description ?? "",
           inputSchema: tool.inputSchema as Readonly<Record<string, unknown>>,
           readOnly: tool.annotations?.readOnlyHint === true,

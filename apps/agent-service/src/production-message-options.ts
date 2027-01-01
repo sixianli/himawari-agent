@@ -31,6 +31,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { isConflict } from "./context-external-content.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import type { ChosenRounds, ProductionChatDays } from "./production-chat-days.js";
 import { OWED_ID_PATTERN, type OwedOption, type ProductionOwed } from "./production-owed.js";
 import {
@@ -205,6 +206,10 @@ export interface ProductionMessageOptionsOptions {
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
   readonly chats?: Pick<ProductionChatDays, "remaining">;
+  readonly app?: (
+    app: string,
+    tool: string,
+  ) => Promise<{ readonly title: string; readonly toolTitle: string } | undefined>;
   readonly owed?: () => Pick<ProductionOwed, "ask" | "chose" | "awaitingAnswer"> | undefined;
 }
 
@@ -217,10 +222,6 @@ function clip(text: string, limit: number): string {
 
 function plainObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function argumentText(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
 }
 
 export function optionActionAllowed(row: ToolActionRow | undefined): row is ToolActionRow {
@@ -286,7 +287,7 @@ export class ProductionMessageOptions {
       throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     const threadId = invocation.context?.threadId;
     if (!threadId) throw new OfferOptionsInputError("OFFER_OPTIONS_NOT_AVAILABLE");
-    const items = listed.map((entry, index) => this.#item(entry, index));
+    const items = await Promise.all(listed.map((entry, index) => this.#item(entry, index)));
     if (new Set(items.map(({ label }) => label)).size < items.length)
       throw new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     const proposal = parseProposal(args["proposal"]);
@@ -389,7 +390,7 @@ export class ProductionMessageOptions {
     return true;
   }
 
-  #item(entry: unknown, index: number): StoredItem {
+  async #item(entry: unknown, index: number): Promise<StoredItem> {
     const invalid = () => new OfferOptionsInputError("OFFER_OPTIONS_INPUT_INVALID");
     if (!plainObject(entry)) throw invalid();
     if (Object.keys(entry).some((name) => !["label", "reason", "action", "owed"].includes(name)))
@@ -419,10 +420,7 @@ export class ProductionMessageOptions {
     if (JSON.stringify(parameters).length > ARGUMENT_LIMIT) throw invalid();
     const row = this.#options.registry.forTool(tool);
     if (!optionActionAllowed(row) || row.toolIsPrefix) throw invalid();
-    const detail = row.detail(parameters, "zh");
-    const lines = Object.entries(parameters).map(
-      ([name, value]) => `${name}：${argumentText(value)}`,
-    );
+    const detail = (await this.#appWords(row, parameters)) ?? row.detail(parameters, "zh");
     return {
       ...base,
       label: clip(detail, LABEL_LIMIT),
@@ -430,9 +428,17 @@ export class ProductionMessageOptions {
         tool,
         arguments: parameters,
         fingerprint: parameterFingerprint(parameters),
-        summary: clip([detail, ...lines].join("\n"), SUMMARY_LIMIT),
+        summary: clip(base.reason ? `${detail}。${base.reason}` : detail, SUMMARY_LIMIT),
       },
     };
+  }
+
+  async #appWords(row: ToolActionRow, parameters: JsonObject): Promise<string | undefined> {
+    const { app, tool } = parameters;
+    if (row.capabilityRef !== APP_ACTION_CAPABILITY_REF) return undefined;
+    if (typeof app !== "string" || typeof tool !== "string") return undefined;
+    const found = await this.#options.app?.(app, tool).catch(() => undefined);
+    return found ? `${found.title} · ${found.toolTitle}` : undefined;
   }
 
   #owedOption(value: unknown): OwedOption | undefined {

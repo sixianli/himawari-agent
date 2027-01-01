@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -81,7 +81,10 @@ export function readEnumeration(header, name) {
     `^typedef (?:NS|HK)_ENUM\\(NSU?Integer, ${name}\\) \\{([\\s\\S]*?)^\\}`,
     "mu",
   ).exec(withoutBlockComments(header));
-  if (!body) throw new Error(`苹果的头文件里找不到 ${name}`);
+  if (!body) {
+    const mentions = header.split("\n").filter((line) => line.includes(name) && /ENUM/u.test(line));
+    throw new Error(`苹果的头文件里找不到 ${name}，写着它的行：\n${mentions.join("\n")}`);
+  }
   const values = new Map();
   let next = 0;
   for (const raw of body[1].split("\n")) {
@@ -112,7 +115,7 @@ export function readCatalog(read) {
     kinds,
     specials,
     values: sets.map((name) => [name, readEnumeration(categoryValues, name)]),
-    workouts: readEnumeration(read("HKWorkout.h"), "HKWorkoutActivityType"),
+    workouts: readEnumeration(read.all(), "HKWorkoutActivityType"),
     moodLabels: readEnumeration(read("HKStateOfMind.h"), "HKStateOfMindLabel"),
     moodAssociations: readEnumeration(read("HKStateOfMind.h"), "HKStateOfMindAssociation"),
     moodValences: readEnumeration(read("HKStateOfMind.h"), "HKStateOfMindValenceClassification"),
@@ -153,6 +156,27 @@ ${maps.map(([name, rows]) => `    public static let ${name}: [Int: String] = ${t
 `;
 }
 
+export function linesOnlyIn(text, other) {
+  const known = new Set(other.split("\n"));
+  const lines = text.split("\n");
+  return lines.flatMap((line, index) => {
+    if (known.has(line)) return [];
+    const before = lines[index - 1];
+    return index > 0 && known.has(before) ? [`（接在 ${before.trim()} 后面）`, line] : [line];
+  });
+}
+
+export function linesOutOfOrder(text, other) {
+  const before = (lines) => new Map(lines.map((line, index) => [line, lines[index - 1] ?? ""]));
+  const kept = before(other.split("\n").filter((line) => line.trim().startsWith("HealthKind(")));
+  const made = before(text.split("\n").filter((line) => line.trim().startsWith("HealthKind(")));
+  return [...made].flatMap(([line, above]) =>
+    kept.has(line) && kept.get(line) !== above
+      ? [`${line.trim()}（该接在 ${above.trim() || "最前面"} 后面）`]
+      : [],
+  );
+}
+
 function headerDirectory(argument) {
   if (argument) return argument;
   const sdk = execFileSync("xcrun", ["--sdk", "iphoneos", "--show-sdk-path"], {
@@ -165,15 +189,21 @@ function main() {
   const arguments_ = process.argv.slice(2);
   const check = arguments_.includes("--check");
   const headers = headerDirectory(arguments_.find((argument) => !argument.startsWith("--")));
-  const made = render(readCatalog((name) => readFileSync(path.join(headers, name), "utf8")));
+  const read = (name) => readFileSync(path.join(headers, name), "utf8");
+  read.all = () =>
+    readdirSync(headers)
+      .filter((name) => name.endsWith(".h"))
+      .map(read)
+      .join("\n");
+  const made = render(readCatalog(read));
   const target = path.join(repositoryRoot, CATALOG_PATH);
   if (check) {
     const kept = existsSync(target) ? readFileSync(target, "utf8") : "";
     if (kept === made) return console.log("健康种类清单和这台机器的苹果开发包一致");
-    const missing = made.split("\n").filter((line) => !kept.split("\n").includes(line));
-    const extra = kept.split("\n").filter((line) => !made.split("\n").includes(line));
+    const missing = linesOnlyIn(made, kept);
+    const extra = linesOnlyIn(kept, made);
     console.error(
-      `健康种类清单和苹果开发包不一致，在装着这版 Xcode 的机器上运行 node clients/apple/scripts/make-health-catalog.mjs 重新生成，再给新种类补名字。\n开发包里多的：\n${missing.join("\n")}\n清单里多的：\n${extra.join("\n")}`,
+      `健康种类清单和苹果开发包不一致，在装着这版 Xcode 的机器上运行 node clients/apple/scripts/make-health-catalog.mjs 重新生成，再给新种类补名字。\n开发包里多的：\n${missing.join("\n")}\n清单里多的：\n${extra.join("\n")}\n先后不对的：\n${linesOutOfOrder(made, kept).join("\n")}`,
     );
     process.exitCode = 1;
     return;
