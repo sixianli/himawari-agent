@@ -523,9 +523,11 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
       await owner.next(({ type }) => type === "control");
       await owner.close();
       await respond(asked, "approved");
+      const made = madeOnPhone.at(-1);
+      expect(made).toBeDefined();
       expect(site.joined.at(-1)).toMatchObject({
         email: await mailbox.addressForSite(SITE),
-        password: madeOnPhone.at(-1),
+        password: made,
         terms: true,
       });
 
