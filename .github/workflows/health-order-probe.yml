@@ -9,8 +9,11 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: |
-          node clients/apple/scripts/make-health-catalog.mjs --check || true
-          node clients/apple/scripts/make-health-catalog.mjs
-          git diff
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          grep -rn -B14 -A3 "accessibilityHitTest" "$SDK/System/Library/Frameworks/UIKit.framework/Headers" || true
+          grep -rn "accessibilityHitTest" "$SDK/System/Library/Frameworks/UIKit.framework" "$SDK/System/Library/Frameworks/SwiftUI.framework" "$SDK/System/Library/Frameworks/Accessibility.framework" | cut -c1-300 | head || true
+          V=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          try() { printf '%s\n' "import UIKit" "final class V: UICollectionView {" "$1" "}" > /tmp/t.swift; echo "== $1"; xcrun swiftc -typecheck -swift-version 6 -sdk "$SDK" -target arm64-apple-ios26.0-simulator /tmp/t.swift 2>&1 | head -12; }
+          try 'override func accessibilityHitTest(_ point: CGPoint, with event: UIEvent?) -> Any? { super.accessibilityHitTest(point, with: event) }'
+          try 'override func accessibilityHitTest(_ point: CGPoint, event: UIEvent?) -> Any? { nil }'
