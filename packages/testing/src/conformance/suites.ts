@@ -5,6 +5,7 @@ import type {
   AuthorityLeasePort,
   AuthorizationStorePort,
   ClockPort,
+  GovernedActionIntent,
   GrantRecord,
   IdGeneratorPort,
   JsonObject,
@@ -431,6 +432,63 @@ export function auditLedgerPortConformance(harness: PortConformanceHarness<Audit
   });
 }
 
+function approvalAmendmentConformance(
+  harness: PortConformanceHarness<AuthorizationStorePort>,
+  approval: ApprovalRequest,
+): void {
+  it("adds a target to a waiting approval only for who saw its latest revision, and never to an answered one", async () => {
+    await withPort(harness, async (port) => {
+      const target = (ref: string) => ({ type: "owner-file", ref });
+      const governed = (...refs: string[]) => {
+        const intentSnapshot = {
+          ...approval.intentSnapshot,
+          contractVersion: "authorization.v2",
+          targets: refs.map(target),
+        } as unknown as GovernedActionIntent;
+        return { intentSnapshot, semanticSnapshotHash: actionIntentFingerprint(intentSnapshot) };
+      };
+      const display = {
+        displayTitle: "two",
+        bodyPreview: null,
+        origin: null,
+        askedBecause: { kind: "no_rule_allows" as const },
+      };
+      await port.createApproval({ ...approval, ...governed("a") });
+      const amend = (expectedRevision: number, now: string, ...refs: string[]) =>
+        port.amendApproval({
+          approvalRequestId: approval.id,
+          expectedRevision,
+          ...governed(...refs),
+          display,
+          now,
+        });
+      await expectPortError(() => amend(1, T1, "b"), PORT_ERROR_CODES.CONFLICT);
+      await expectPortError(
+        () => amend(1, approval.expiresAt, "a", "b"),
+        PORT_ERROR_CODES.CONFLICT,
+      );
+      expect(await amend(1, T1, "a", "b")).toMatchObject({
+        status: "pending",
+        revision: 2,
+        ...governed("a", "b"),
+      });
+      await expectPortError(() => amend(1, T1, "a", "b", "c"), PORT_ERROR_CODES.CONFLICT);
+      const deny = (expectedRevision: number, ...refs: string[]) =>
+        port.resolveApproval({
+          approvalRequestId: approval.id,
+          expectedRevision,
+          semanticSnapshotHash: governed(...refs).semanticSnapshotHash,
+          resolution: "denied",
+          decidedAt: T1,
+          grant: null,
+        });
+      await expectPortError(() => deny(1, "a"), PORT_ERROR_CODES.CONFLICT);
+      await deny(2, "a", "b");
+      await expectPortError(() => amend(3, T1, "a", "b", "c"), PORT_ERROR_CODES.CONFLICT);
+    });
+  });
+}
+
 export function authorizationStorePortConformance(
   harness: PortConformanceHarness<AuthorizationStorePort>,
 ): void {
@@ -584,6 +642,8 @@ export function authorizationStorePortConformance(
         );
       });
     });
+
+    approvalAmendmentConformance(harness, approval);
 
     it("uses revision CAS when revoking a Grant", async () => {
       await withPort(harness, async (port) => {

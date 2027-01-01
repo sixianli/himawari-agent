@@ -155,6 +155,7 @@ export type ApprovalAnswerGoesTo = "run" | "program";
 
 export interface ApprovalRequest {
   readonly answerGoesTo?: "program";
+  readonly keptFiles?: readonly string[];
   readonly automaticReview?: {
     readonly reviewId: string;
     readonly configurationVersion: string;
@@ -285,6 +286,17 @@ export interface GovernedApprovalRequest extends ApprovalRequest {
   readonly recentAuthenticationRef: string | null;
 }
 
+export const APPROVAL_FILE_TARGET = "owner-file";
+
+export interface AmendApprovalInput {
+  readonly approvalRequestId: string;
+  readonly expectedRevision: number;
+  readonly intentSnapshot: GovernedActionIntent;
+  readonly semanticSnapshotHash: string;
+  readonly display: ApprovalDisplay;
+  readonly now: string;
+}
+
 export interface ResolveApprovalInput {
   readonly approvalRequestId: string;
   readonly expectedRevision: number;
@@ -294,6 +306,7 @@ export interface ResolveApprovalInput {
   readonly grant: GrantRecord | null;
   readonly recentAuthenticationRef?: string | null;
   readonly ownerOpens?: true;
+  readonly keptFiles?: readonly string[];
 }
 
 export interface ConsumeGrantInput {
@@ -375,6 +388,7 @@ export interface AuthorizationStorePort {
     filter?: { readonly status: ApprovalRequest["status"] },
   ): Promise<readonly ApprovalRequest[]>;
   approvalChangeMarker(ownerId: OwnerId, agentId: AgentId): Promise<ApprovalChangeMarker>;
+  amendApproval(input: AmendApprovalInput): Promise<ApprovalRequest>;
   resolveApproval(input: ResolveApprovalInput): Promise<ApprovalRequest>;
   listGrants(ownerId: OwnerId, agentId: AgentId): Promise<readonly GrantRecord[]>;
   consumeGrant(input: ConsumeGrantInput): Promise<GrantRecord>;

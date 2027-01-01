@@ -316,10 +316,9 @@ describe("[FD-1] thread artifact storage", () => {
       const first = await store.hold({ ...scope, change: held });
       expect(first).toMatchObject({ created: true, change: { state: "pending", settledAt: null } });
       expect((await store.hold({ ...scope, change: held })).created).toBe(false);
-      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject({
-        path: "plants-vs-zombies.html",
-        kind: "deleted",
-      });
+      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject([
+        { path: "plants-vs-zombies.html", kind: "deleted" },
+      ]);
 
       const later = "2026-10-28T06:00:00.000Z";
       await store.hold({
@@ -336,10 +335,9 @@ describe("[FD-1] thread artifact storage", () => {
           createdAt: later,
         },
       });
-      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject({
-        state: "replaced",
-        settledAt: later,
-      });
+      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject([
+        { state: "replaced", settledAt: later },
+      ]);
 
       const applied = await store.settleHeld({
         ...scope,

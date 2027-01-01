@@ -164,15 +164,16 @@ async function phone() {
   };
   const cards = {
     "a held file change": () =>
-      productionFileChangeAsker({ ownerScope, registry })({
+      productionFileChangeAsker({ ownerScope, registry }).ask({
         runId: RUN_ID,
         toolCallId: "call-file",
         step: "file:1",
-        path: "game.html",
-        kind: "modified",
-        outsideRun: true,
         askUntil: NEXT_WEEK,
         dataClassification: "private",
+        card: {
+          kind: "modified",
+          items: [{ path: "game.html", recoverable: false, outsideRun: true }],
+        },
       }),
     "a skill nobody could check": () =>
       skillTrialAsker({ ownerScope, registry, clock, askForDays: 7 })({

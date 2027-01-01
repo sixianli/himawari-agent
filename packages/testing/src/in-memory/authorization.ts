@@ -1,4 +1,5 @@
 import type {
+  AmendApprovalInput,
   ApprovalChangeMarker,
   ApprovalRequest,
   ApprovedOnCreation,
@@ -13,6 +14,7 @@ import type {
 import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
 import {
   actionIntentFingerprint,
+  amendedApproval,
   approvalMatchesIntent,
   canonicalAuthorizationSnapshot,
   governedGrantAuthorityCovers,
@@ -251,6 +253,19 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
     };
   }
 
+  async amendApproval(input: AmendApprovalInput): Promise<ApprovalRequest> {
+    this.failures.checkpoint("authorization.amendApproval");
+    const current = this.approvals.get(input.approvalRequestId);
+    const amended = current ? amendedApproval(current, input) : null;
+    if (!amended)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.CONFLICT,
+        `Approval ${input.approvalRequestId} cannot be amended`,
+      );
+    this.approvals.set(amended.id, frozenCopy(amended));
+    return frozenCopy(amended);
+  }
+
   async resolveApproval(input: ResolveApprovalInput): Promise<ApprovalRequest> {
     this.failures.checkpoint("authorization.resolveApproval");
     const current = this.approvals.get(input.approvalRequestId);
@@ -308,6 +323,7 @@ export class InMemoryAuthorizationStore implements AuthorizationStorePort {
         ? { recentAuthenticationRef: input.recentAuthenticationRef }
         : {}),
       ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
+      ...(input.keptFiles?.length ? { keptFiles: input.keptFiles } : {}),
     });
     if (input.grant) this.grants.set(input.grant.id, frozenCopy(input.grant));
     this.approvals.set(current.id, resolved);
