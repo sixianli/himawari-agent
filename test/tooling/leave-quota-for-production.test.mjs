@@ -47,6 +47,13 @@ describe("考试给生产留额度 [I-261229-2yxe]", () => {
     expect(reason).toContain(`套餐的${name}额度`);
   });
 
+  it("Andy 点头的那一场只放宽他说的那一档，到了新的数照样停", () => {
+    const agreed = { weekly: 70 };
+    expect(decideExam(usage(49, 69, 49), agreed).allowed).toBe(true);
+    for (const used of [usage(0, 70, 0), usage(50, 0, 0), usage(0, 0, 50)])
+      expect(decideExam(used, agreed).allowed).toBe(false);
+  });
+
   it.each([
     [undefined],
     [{}],
