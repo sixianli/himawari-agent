@@ -5495,7 +5495,12 @@ export async function startTenantRuntime(
             runs?.askAhead({
               ...sentence,
               words: ownerMessagesPrompt([
-                { id: sentence.messageId, text: sentence.text, viaCall: true },
+                {
+                  id: sentence.messageId,
+                  text: sentence.text,
+                  viaCall: true,
+                  ...(sentence.aloud ? { aloud: sentence.aloud } : {}),
+                },
               ]),
             }),
           drop: () => runs?.dropAhead(),

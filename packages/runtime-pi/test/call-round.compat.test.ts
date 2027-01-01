@@ -1,13 +1,18 @@
 import { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "@himawari-agent/application/runtime-port";
-import { CHAT_CALL_RULES, END_CALL_NOT_IN_CALL } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_CALL_ALOUD_RULES,
+  CHAT_CALL_RULES,
+  END_CALL_NOT_IN_CALL,
+} from "@himawari-agent/prompt-catalog";
 import { expect, it } from "vitest";
 import { planIdleCompaction } from "../src/idle-compaction.js";
 import { conversation, inCall } from "./helpers/call-conversation.js";
 
 const RULES = CHAT_CALL_RULES.text;
 
-const rulesIn = (transcript: readonly unknown[] | undefined) =>
-  JSON.stringify(transcript).split(JSON.stringify(RULES).slice(1, -1)).length - 1;
+const timesIn = (rules: string) => (transcript: readonly unknown[] | undefined) =>
+  JSON.stringify(transcript).split(JSON.stringify(rules).slice(1, -1)).length - 1;
+const rulesIn = timesIn(RULES);
 const call = (name: string) => ({ name, id: name, arguments: {} });
 
 it("[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句只往后加", async () => {
@@ -21,6 +26,18 @@ it("[ADR-0428-D13] 通话的规矩只在第一句前面加一次，之后每句�
   expect(second?.slice(0, first?.length)).toEqual(first);
   const said = JSON.stringify(first?.at(-1));
   expect(said.indexOf(JSON.stringify(RULES).slice(1, -1))).toBeLessThan(said.indexOf("m1"));
+});
+
+it("[ADR-0444-D5][ADR-0444-D6] 第一次没戴耳机说的那句前面，加一次从喇叭念的规矩；通话的规矩不再加第二次", async () => {
+  const c = await conversation([{ text: "晴。" }, { text: "十点。" }, { text: "好。" }]);
+  await c.says(inCall("m1", "今天天气怎么样"));
+  await c.says(inCall("m2", "明天几点开会", ' aloud="true"'));
+  await c.says(inCall("m3", "和谁", ' aloud="true" speaker="unsure"'));
+
+  const sent = c.sent();
+  expect(sent.map(timesIn(CHAT_CALL_ALOUD_RULES.text))).toEqual([0, 1, 1]);
+  expect(sent.map(rulesIn)).toEqual([1, 1, 1]);
+  expect(sent[2]?.slice(0, sent[1]?.length)).toEqual(sent[1]);
 });
 
 it("[ADR-0428-D13] 反向：打的字里提到通话，不加通话的规矩", async () => {

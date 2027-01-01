@@ -312,6 +312,7 @@ export class ProductionOwnerSteering {
         ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
         viaCall: message.viaCall === true,
+        ...(message.aloud ? { aloud: message.aloud } : {}),
       });
     const images: AttachmentImage[] = [];
     const ceiling = highestClassification("private", [

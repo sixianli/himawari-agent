@@ -32,6 +32,18 @@ describe("[ADR-0428-D3] a sentence said in a call", () => {
     expect(prompt).toBe('<owner-message id="m1" source="voice-call">\n周六呢\n</owner-message>');
   });
 
+  it("[ADR-0444-D5][ADR-0444-D6] says whether the answer is heard by everyone, and whether the voice may be someone else's", () => {
+    const opening = (aloud?: "owner" | "maybe_owner") =>
+      ownerMessagesPrompt([
+        { id: "m1", text: "周六呢", viaCall: true, ...(aloud ? { aloud } : {}) },
+      ]).split("\n")[0];
+    expect(opening("owner")).toBe('<owner-message id="m1" source="voice-call" aloud="true">');
+    expect(opening("maybe_owner")).toBe(
+      '<owner-message id="m1" source="voice-call" aloud="true" speaker="unsure">',
+    );
+    expect(opening()).toBe('<owner-message id="m1" source="voice-call">');
+  });
+
   it("REVERSE: a message dictated outside a call still carries it", () => {
     expect(ownerMessagesPrompt([{ id: "m1", text: "周六呢", viaTalk: true }])).toContain(
       SAY_SOMETHING_FIRST,

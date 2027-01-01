@@ -58,8 +58,10 @@ import {
   CHAT_IMAGE_DATA_URL_CHARACTERS,
   DATA_EXPORT_ID_PATTERN,
   HOME_LOCALES,
+  parseStandbyFacts,
   parseVoicePictureLabel,
   parseVoicePictureWords,
+  type StandbyFact,
   THREAD_GATEWAY_SCHEMA_VERSION,
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayEvent,
@@ -205,6 +207,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "files/sent/{fileId}", signed: true },
   { method: "POST", path: "usage/report", signed: true },
   { method: "POST", path: "read-problems", signed: true },
+  { method: "POST", path: "standby/facts", signed: true },
   { method: "GET", path: "actions", signed: true },
   { method: "POST", path: "actions/claim", signed: true },
   { method: "POST", path: "actions/result", signed: true },
@@ -1930,6 +1933,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const problem = deviceReadProblem(authenticated.device.id, json(request));
         if (!problem) options.rejectBody(400);
         options.devices.reportReadProblem(problem, Date.now());
+        return options.sendJson(reply, 200, { accepted: true });
+      });
+
+      device.post("/standby/facts", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        let facts: readonly StandbyFact[];
+        try {
+          facts = parseStandbyFacts(json(request));
+        } catch {
+          return options.rejectBody(400);
+        }
+        options.devices.reportStandby(authenticated.device.id, facts);
         return options.sendJson(reply, 200, { accepted: true });
       });
 

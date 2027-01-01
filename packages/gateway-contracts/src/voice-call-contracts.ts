@@ -44,6 +44,10 @@ export const voicePhoneFrameSchemas = {
     type: literal("view"),
     state: enumeration(["opened", "first_time", "unchanged", "closed"]),
   }),
+  called: object({
+    type: literal("called"),
+    heard: enumeration(["ears", "owner", "maybe_owner"]),
+  }),
   end: object({ type: literal("end") }),
 } as const;
 
