@@ -27,7 +27,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ActionKind } from "../ports/authorization.js";
 import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devices.js";
 import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
-import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
+import { PUSH_LOCALES } from "../ports/push-outbox.js";
 import {
   PHONE_APP_TARGET,
   PHONE_ERRAND_ACTION,
@@ -54,7 +54,7 @@ export const FILE_SKIP_MAXIMUM = 1_000_000;
 export const FILE_ID_MAXIMUM = 1200;
 export const FILE_PATH_MAXIMUM = 1024;
 export const FILE_NAME_MAXIMUM = 255;
-export const DEVICE_ACTION_LOCALES = WEB_PUSH_LOCALES;
+export const DEVICE_ACTION_LOCALES = PUSH_LOCALES;
 export type DeviceActionLocale = (typeof DEVICE_ACTION_LOCALES)[number];
 export type DeviceActionDetail = Readonly<Record<DeviceActionLocale, string>>;
 

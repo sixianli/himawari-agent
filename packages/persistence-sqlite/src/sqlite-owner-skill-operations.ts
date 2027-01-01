@@ -46,32 +46,18 @@ export class SqliteOwnerSkillOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "ownerSkill.list":
-        return this.list(payload as Input<"list">);
-      case "ownerSkill.read":
-        return this.read(payload as Input<"read">);
-      case "ownerSkill.listVersions":
-        return this.listVersions(payload as Input<"listVersions">);
-      case "ownerSkill.readVersion":
-        return this.readVersion(payload as Input<"readVersion">);
-      case "ownerSkill.versionsOfRuns":
-        return this.versionsOfRuns(payload as Input<"versionsOfRuns">);
-      case "ownerSkill.saveVersion":
-        return this.saveVersion(payload as Input<"saveVersion">);
-      case "ownerSkill.set":
-        return this.set(payload as Input<"set">);
-      case "ownerSkill.remove":
-        return this.remove(payload as Input<"remove">);
-      case "ownerSkill.recordRead":
-        return this.recordRead(payload as Input<"recordRead">);
-      case "ownerSkill.readCounts":
-        return this.readCounts(payload as Input<"readCounts">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown skill operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "ownerSkill.list": (payload: Input<"list">) => this.list(payload),
+    "ownerSkill.read": (payload: Input<"read">) => this.read(payload),
+    "ownerSkill.listVersions": (payload: Input<"listVersions">) => this.listVersions(payload),
+    "ownerSkill.readVersion": (payload: Input<"readVersion">) => this.readVersion(payload),
+    "ownerSkill.versionsOfRuns": (payload: Input<"versionsOfRuns">) => this.versionsOfRuns(payload),
+    "ownerSkill.saveVersion": (payload: Input<"saveVersion">) => this.saveVersion(payload),
+    "ownerSkill.set": (payload: Input<"set">) => this.set(payload),
+    "ownerSkill.remove": (payload: Input<"remove">) => this.remove(payload),
+    "ownerSkill.recordRead": (payload: Input<"recordRead">) => this.recordRead(payload),
+    "ownerSkill.readCounts": (payload: Input<"readCounts">) => this.readCounts(payload),
+  };
 
   private text(value: unknown, maximum: number, what: string): string {
     if (typeof value !== "string" || value.length < 1 || value.length > maximum)

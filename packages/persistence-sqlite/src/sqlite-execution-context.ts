@@ -1,7 +1,23 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Worker } from "node:worker_threads";
 import { ApplicationPortError, type PortErrorCode } from "@himawari-agent/application";
+import type { SqliteOperationPayload, SqliteOperationResult } from "./sqlite-operation-table.js";
+import type { SqliteOperations } from "./sqlite-worker.js";
 import { SQLITE_PERSISTENCE_ERROR_CODES, SqlitePersistenceError } from "./state-root-lock.js";
+
+export type SqliteOperationName = keyof SqliteOperations;
+export type SqliteRequestPayload<Name extends SqliteOperationName> = SqliteOperationPayload<
+  SqliteOperations,
+  Name
+>;
+export type SqliteRequestResult<Name extends SqliteOperationName> = SqliteOperationResult<
+  SqliteOperations,
+  Name
+>;
+export type SqliteRequest = <Name extends SqliteOperationName>(
+  operation: Name,
+  payload: SqliteRequestPayload<Name>,
+) => Promise<SqliteRequestResult<Name>>;
 
 export interface SqliteWorkerConfiguration {
   readonly databasePath: string;
@@ -146,7 +162,7 @@ export class SqliteExecutionContext {
       observers,
       configuration.readOnly ? "read" : "write",
     );
-    await context.request<{ readonly writerSequence: number }>("ready", {});
+    await context.request("ready", {});
     return context;
   }
 
@@ -154,7 +170,10 @@ export class SqliteExecutionContext {
     return this.pending.size;
   }
 
-  request<TResult>(operation: string, payload: unknown): Promise<TResult> {
+  request<Name extends SqliteOperationName>(
+    operation: Name,
+    payload: SqliteRequestPayload<Name>,
+  ): Promise<SqliteRequestResult<Name>> {
     if (this.exited) {
       return Promise.reject(
         new SqlitePersistenceError(
@@ -165,7 +184,7 @@ export class SqliteExecutionContext {
     }
     const id = this.nextId;
     this.nextId += 1;
-    return new Promise<TResult>((resolve, reject) => {
+    return new Promise<SqliteRequestResult<Name>>((resolve, reject) => {
       this.pending.set(id, {
         operation,
         queuedAt: performance.now(),

@@ -44,25 +44,13 @@ export class SqliteModelRequestTextOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "modelRequestTexts.touch":
-        return this.touch(payload as Input<"touch">);
-      case "modelRequestTexts.record":
-        return this.record(payload as Input<"record">);
-      case "modelRequestTexts.locate":
-        return this.locate(payload as Input<"locate">);
-      case "modelRequestTexts.expired":
-        return this.expired(payload as Input<"expired">);
-      case "modelRequestTexts.forget":
-        return this.forget(payload as Input<"forget">);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown model request text operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "modelRequestTexts.touch": (payload: Input<"touch">) => this.touch(payload),
+    "modelRequestTexts.record": (payload: Input<"record">) => this.record(payload),
+    "modelRequestTexts.locate": (payload: Input<"locate">) => this.locate(payload),
+    "modelRequestTexts.expired": (payload: Input<"expired">) => this.expired(payload),
+    "modelRequestTexts.forget": (payload: Input<"forget">) => this.forget(payload),
+  };
 
   private scoped(input: ModelRequestTextScope): void {
     if (!filled(input?.ownerId) || !filled(input.agentId))

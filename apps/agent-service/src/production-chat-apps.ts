@@ -4,7 +4,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   ProactiveSealPort,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type { DeviceChatAppsPort } from "@himawari-agent/platform-node";
 import type { FastifyInstance } from "fastify";
@@ -41,7 +41,7 @@ export interface ProductionChatAppsOptions {
   readonly seal: ProactiveSealPort;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
-  readonly push: Pick<WebPushStorePort, "enqueue">;
+  readonly push: Pick<PushOutboxStorePort, "enqueue">;
   readonly attachments: Pick<ProductionChatAppMessagesOptions, "fileBytes" | "transcribe"> & {
     readonly files: Pick<ProductionChatFiles, "keep" | "discard">;
   };

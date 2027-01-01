@@ -212,30 +212,27 @@ export class SqliteDeveloperMetricsOperations {
     this.fail = fail;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    if (operation === "developerMetrics.readFacts")
-      return this.readFacts(factsInput(payload, this.fail));
-    if (operation === "developerMetrics.readRun") return this.readRun(runInput(payload, this.fail));
-    if (operation === "developerMetrics.readStepDuration")
-      return this.readStepDuration(stepDurationInput(payload, this.fail));
-    if (operation === "developerMetrics.readMachine")
-      return this.readMachine(machineInput(payload, this.fail));
-    if (operation === "developerMetrics.recordReleaseStart")
-      return this.recordReleaseStart(payload as ServiceReleaseStart);
-    if (operation === "developerMetrics.recordOwnerStop")
-      return this.recordOwnerStop(payload as OwnerRunStop);
-    if (operation === "developerMetrics.recordMachineSample")
-      return this.recordMachineSample(payload as MachineSample);
-    if (operation === "developerMetrics.recordServiceStop")
-      return this.recordServiceStop(payload as ServiceProcessStop);
-    if (operation === "developerMetrics.forgetMachineSamples")
-      return this.forgetMachineSamples(payload as MachineSampleExpiry);
-    if (operation === "developerMetrics.recordAppReport")
-      return this.recordAppReport(payload as AppReport);
-    if (operation === "developerMetrics.recordAppScroll")
-      return this.recordAppScroll(payload as AppScrollReport);
-    this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
-  }
+  readonly operations = {
+    "developerMetrics.readFacts": (payload: DeveloperFactsInput) =>
+      this.readFacts(factsInput(payload, this.fail)),
+    "developerMetrics.readRun": (payload: DeveloperRunInput) =>
+      this.readRun(runInput(payload, this.fail)),
+    "developerMetrics.readStepDuration": (payload: RunStepDurationInput) =>
+      this.readStepDuration(stepDurationInput(payload, this.fail)),
+    "developerMetrics.readMachine": (payload: DeveloperMachineInput) =>
+      this.readMachine(machineInput(payload, this.fail)),
+    "developerMetrics.recordReleaseStart": (payload: ServiceReleaseStart) =>
+      this.recordReleaseStart(payload),
+    "developerMetrics.recordOwnerStop": (payload: OwnerRunStop) => this.recordOwnerStop(payload),
+    "developerMetrics.recordMachineSample": (payload: MachineSample) =>
+      this.recordMachineSample(payload),
+    "developerMetrics.recordServiceStop": (payload: ServiceProcessStop) =>
+      this.recordServiceStop(payload),
+    "developerMetrics.forgetMachineSamples": (payload: MachineSampleExpiry) =>
+      this.forgetMachineSamples(payload),
+    "developerMetrics.recordAppReport": (payload: AppReport) => this.recordAppReport(payload),
+    "developerMetrics.recordAppScroll": (payload: AppScrollReport) => this.recordAppScroll(payload),
+  };
 
   private readRun(input: DeveloperRunInput): DeveloperRunDetail | null {
     const run = this.database

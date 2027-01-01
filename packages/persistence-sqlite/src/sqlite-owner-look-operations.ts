@@ -1,34 +1,21 @@
 import type { OwnerLook, OwnerLookScope, OwnerLookStorePort } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
-import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type ChooseInput = Parameters<OwnerLookStorePort["choose"]>[0];
 
 export class SqliteOwnerLookOperations {
   private readonly database: Database.Database;
-  private readonly fail: SqliteApplicationFailure;
   private readonly assertDiskHeadroom: () => void;
 
-  constructor(
-    database: Database.Database,
-    fail: SqliteApplicationFailure,
-    assertDiskHeadroom: () => void,
-  ) {
+  constructor(database: Database.Database, assertDiskHeadroom: () => void) {
     this.database = database;
-    this.fail = fail;
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "ownerLooks.read":
-        return this.read(payload as OwnerLookScope);
-      case "ownerLooks.choose":
-        return this.choose(payload as ChooseInput);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown owner look operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "ownerLooks.read": (payload: OwnerLookScope) => this.read(payload),
+    "ownerLooks.choose": (payload: ChooseInput) => this.choose(payload),
+  };
 
   private read(scope: OwnerLookScope): OwnerLook {
     const chosen = this.database

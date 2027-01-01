@@ -50,7 +50,6 @@ import type {
   OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadBatchPort,
-  PayloadRecord,
   PayloadRef,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -63,15 +62,11 @@ import type {
   RealEvalStorePort,
   ReliableEventPort,
   RunCheckpointStore,
-  RunDispatchCandidate,
   RunDispatchPort,
-  RunExecutionLease,
-  RunExecutionLeaseReceipt,
   RunLifecyclePort,
   RunLogRetentionPort,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
-  RunReconciliationCandidate,
   RunReconciliationPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
@@ -89,7 +84,7 @@ import type {
   TrialStorePort,
   VaultStorePort,
   VoiceCallStorePort,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
@@ -102,12 +97,13 @@ import type {
   SqliteRecoveryAuthorityScope,
   SqliteStartupRecovery,
 } from "./sqlite-durable-operations.js";
+import type { SqliteRequest } from "./sqlite-execution-context.js";
 
 export type { ReliableEventClaim, SqliteRecoveryAuthorityScope, SqliteStartupRecovery };
 
 export interface SqliteDurableAdapterContext {
-  read<TResult>(operation: string, payload: unknown): Promise<TResult>;
-  write<TResult>(operation: string, payload: unknown): Promise<TResult>;
+  readonly read: SqliteRequest;
+  readonly write: SqliteRequest;
 }
 
 export interface SqliteReliableEventOutbox {
@@ -256,44 +252,37 @@ export class SqliteDurableAdapters {
     const scope = { ownerId, agentId, authority, authorityLease, consumerId };
     return Object.freeze<RunDispatchPort>({
       listClaimable: (input) =>
-        this.context.read<readonly RunDispatchCandidate[]>("runDispatch.listClaimable", {
+        this.context.read("runDispatch.listClaimable", {
           ...scope,
           input,
         }),
-      listSetAside: (input) =>
-        this.context.read<Awaited<ReturnType<RunDispatchPort["listSetAside"]>>>(
-          "runDispatch.listSetAside",
-          { ...scope, input },
-        ),
+      listSetAside: (input) => this.context.read("runDispatch.listSetAside", { ...scope, input }),
       noteWaitingFor: (input) =>
-        this.context.write<void>("runDispatch.noteWaitingFor", { ...scope, input }),
+        this.context.write("runDispatch.noteWaitingFor", { ...scope, input }),
       listReconciliationRequired: (input) =>
-        this.context.read<readonly RunReconciliationCandidate[]>(
-          "runDispatch.listReconciliationRequired",
-          { ...scope, input },
-        ),
+        this.context.read("runDispatch.listReconciliationRequired", { ...scope, input }),
       claim: (input) =>
-        this.context.write<RunExecutionLeaseReceipt>("runDispatch.claim", {
+        this.context.write("runDispatch.claim", {
           ...scope,
           input,
         }),
       renew: (input) =>
-        this.context.write<RunExecutionLeaseReceipt>("runDispatch.renew", {
+        this.context.write("runDispatch.renew", {
           ...scope,
           input,
         }),
       release: (input) =>
-        this.context.write<RunExecutionLeaseReceipt>("runDispatch.release", {
+        this.context.write("runDispatch.release", {
           ...scope,
           input,
         }),
       assertHeld: (input) =>
-        this.context.read<RunExecutionLease>("runDispatch.assertHeld", {
+        this.context.read("runDispatch.assertHeld", {
           ...scope,
           input,
         }),
       currentExecutionLease: (input) =>
-        this.context.read<RunExecutionLease | undefined>("runDispatch.currentExecutionLease", {
+        this.context.read("runDispatch.currentExecutionLease", {
           ...scope,
           input,
         }),
@@ -330,10 +319,9 @@ export class SqliteDurableAdapters {
       put: (payload) => this.context.write("payload.put", { ownerId, agentId, payload }),
       get: batchedReads({
         maximum: PAYLOADS_READ_TOGETHER,
-        readOne: (ref: PayloadRef) =>
-          this.context.read<PayloadRecord | undefined>("payload.get", { ownerId, agentId, ref }),
+        readOne: (ref: PayloadRef) => this.context.read("payload.get", { ownerId, agentId, ref }),
         readMany: (refs) =>
-          this.context.read<readonly (PayloadRecord | undefined)[]>("payload.getMany", {
+          this.context.read("payload.getMany", {
             ownerId,
             agentId,
             refs,
@@ -446,10 +434,8 @@ export class SqliteDurableAdapters {
   authorizationStore(): AuthorizationStorePort {
     return Object.freeze<AuthorizationStorePort>({
       isPolicyAuthorizationCurrent: async ({ ownerId, agentId, key, revision }) => {
-        const state = await this.context.read<
-          { revision: number; value: { enabled?: boolean } } | undefined
-        >("readScopedState", { ownerId, agentId, key });
-        return state?.revision === revision && state.value.enabled === true;
+        const state = await this.context.read("readScopedState", { ownerId, agentId, key });
+        return state?.revision === revision && state.value["enabled"] === true;
       },
       getAuthorizationReservation: (id) =>
         this.context.read("authorization.reservation.get", { id }),
@@ -1497,16 +1483,16 @@ export class SqliteDurableAdapters {
     });
   }
 
-  webPush(): WebPushStorePort {
-    return Object.freeze<WebPushStorePort>({
-      readKinds: (input) => this.context.read("webPush.readKinds", input),
-      setKind: (input) => this.context.write("webPush.setKind", input),
-      readCursor: (input) => this.context.read("webPush.readCursor", input),
-      enqueue: (input) => this.context.write("webPush.enqueue", input),
-      listRecent: (input) => this.context.read("webPush.listRecent", input),
-      deferItem: (input) => this.context.write("webPush.deferItem", input),
-      listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
-      prune: (input) => this.context.write("webPush.prune", input),
+  pushOutbox(): PushOutboxStorePort {
+    return Object.freeze<PushOutboxStorePort>({
+      readKinds: (input) => this.context.read("pushOutbox.readKinds", input),
+      setKind: (input) => this.context.write("pushOutbox.setKind", input),
+      readCursor: (input) => this.context.read("pushOutbox.readCursor", input),
+      enqueue: (input) => this.context.write("pushOutbox.enqueue", input),
+      listRecent: (input) => this.context.read("pushOutbox.listRecent", input),
+      deferItem: (input) => this.context.write("pushOutbox.deferItem", input),
+      listFinishedRuns: (input) => this.context.read("pushOutbox.listFinishedRuns", input),
+      prune: (input) => this.context.write("pushOutbox.prune", input),
     });
   }
 

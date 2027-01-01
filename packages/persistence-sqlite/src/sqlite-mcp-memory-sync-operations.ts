@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { ExternalMemoryProposalRecord } from "@himawari-agent/application";
 import {
   MCP_SYNC_CLASSIFICATIONS,
   MCP_SYNC_KINDS,
@@ -101,48 +102,35 @@ export class SqliteMcpMemorySyncOperations {
     this.proposals = new SqliteExternalMemoryProposalOperations(database, fail, assertDiskHeadroom);
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "mcpMemorySync.push":
-        return this.push(payload as McpSyncPushInput);
-      case "mcpMemorySync.limits":
-        return this.limits(payload as Scope);
-      case "mcpMemorySync.projectNotes":
-        return this.projectNotes(
-          payload as Scope & {
-            projectName: string;
-            maxClassification: McpSyncClassification;
-            limit: number;
-          },
-        );
-      case "mcpMemorySync.replacedMemory":
-        return this.replacedMemory(payload as Scope & { proposalId: string });
-      case "mcpMemorySync.overview":
-        return this.overview(payload as Scope);
-      case "mcpMemorySync.decideProject":
-        return this.decideProject(
-          payload as Scope & {
-            connectionId: string;
-            projectId: string;
-            decision: McpSyncProjectDecision;
-            now: string;
-          },
-        );
-      case "mcpMemorySync.resolveAttention":
-        return this.resolveAttention(
-          payload as Scope & {
-            attentionId: string;
-            decision: McpSyncAttentionDecision;
-            now: string;
-          },
-        );
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown MCP memory sync operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "mcpMemorySync.push": (payload: McpSyncPushInput) => this.push(payload),
+    "mcpMemorySync.limits": (payload: Scope) => this.limits(payload),
+    "mcpMemorySync.projectNotes": (
+      payload: Scope & {
+        projectName: string;
+        maxClassification: McpSyncClassification;
+        limit: number;
+      },
+    ) => this.projectNotes(payload),
+    "mcpMemorySync.replacedMemory": (payload: Scope & { proposalId: string }) =>
+      this.replacedMemory(payload),
+    "mcpMemorySync.overview": (payload: Scope) => this.overview(payload),
+    "mcpMemorySync.decideProject": (
+      payload: Scope & {
+        connectionId: string;
+        projectId: string;
+        decision: McpSyncProjectDecision;
+        now: string;
+      },
+    ) => this.decideProject(payload),
+    "mcpMemorySync.resolveAttention": (
+      payload: Scope & {
+        attentionId: string;
+        decision: McpSyncAttentionDecision;
+        now: string;
+      },
+    ) => this.resolveAttention(payload),
+  };
 
   private invalid(): never {
     return this.fail("PORT_INVALID_OPERATION", "MCP_SYNC_INPUT_INVALID");
@@ -611,7 +599,7 @@ export class SqliteMcpMemorySyncOperations {
         previous.status === "rejected" ? "declined_before" : "unchanged";
       return this.result(status, item, existing.entryId, projectId, previous);
     }
-    const submitted = this.proposals.execute("externalMemoryProposal.submit", {
+    const submitted = this.proposals.operations["externalMemoryProposal.submit"]({
       ownerId: input.ownerId,
       agentId: input.agentId,
       id: item.proposalId,
@@ -621,10 +609,10 @@ export class SqliteMcpMemorySyncOperations {
       textSha256: item.textSha256,
       normalization: PROPOSAL_NORMALIZATION,
       contentRef: item.proposalContentRef,
-      category: item.category,
+      category: item.category as ExternalMemoryProposalRecord["category"],
       dataClassification: item.classification,
       receivedAt: input.now,
-    }) as { proposal: ProposalRow & { status: string } };
+    });
     const proposal = submitted.proposal;
     const replaces =
       previous?.status === "committed" && previous.memoryId !== null

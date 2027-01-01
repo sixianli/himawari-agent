@@ -39,32 +39,18 @@ export class SqliteToolRecoveryOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "toolRecovery.wait":
-        return this.wait(payload as Input<"wait">);
-      case "toolRecovery.read":
-        return this.read(payload as Input<"read">);
-      case "toolRecovery.open":
-        return this.open(payload as Input<"open">);
-      case "toolRecovery.list":
-        return this.list(payload as Input<"list">);
-      case "toolRecovery.startTry":
-        return this.startTry(payload as Input<"startTry">);
-      case "toolRecovery.endTry":
-        return this.endTry(payload as Input<"endTry">);
-      case "toolRecovery.hurry":
-        return this.hurry(payload as Input<"hurry">);
-      case "toolRecovery.expire":
-        return this.expire(payload as Input<"expire">);
-      case "toolRecovery.cancel":
-        return this.cancel(payload as Input<"cancel">);
-      case "toolRecovery.noteTold":
-        return this.noteTold(payload as Input<"noteTold">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown tool recovery operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "toolRecovery.wait": (payload: Input<"wait">) => this.wait(payload),
+    "toolRecovery.read": (payload: Input<"read">) => this.read(payload),
+    "toolRecovery.open": (payload: Input<"open">) => this.open(payload),
+    "toolRecovery.list": (payload: Input<"list">) => this.list(payload),
+    "toolRecovery.startTry": (payload: Input<"startTry">) => this.startTry(payload),
+    "toolRecovery.endTry": (payload: Input<"endTry">) => this.endTry(payload),
+    "toolRecovery.hurry": (payload: Input<"hurry">) => this.hurry(payload),
+    "toolRecovery.expire": (payload: Input<"expire">) => this.expire(payload),
+    "toolRecovery.cancel": (payload: Input<"cancel">) => this.cancel(payload),
+    "toolRecovery.noteTold": (payload: Input<"noteTold">) => this.noteTold(payload),
+  };
 
   private time(value: unknown): string {
     return valid(value)

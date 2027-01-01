@@ -109,5 +109,5 @@ export * from "./voice-call.js";
 export * from "./voice-credit.js";
 export * from "./voice-sight.js";
 export * from "./web-providers.js";
-export * from "./web-push.js";
+export * from "./push-outbox.js";
 export * from "./web-request-check.js";

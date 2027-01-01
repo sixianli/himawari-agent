@@ -1,13 +1,13 @@
 import { DevicePresence } from "@himawari-agent/platform-node";
 import { describe, expect, it } from "vitest";
-import { WebPushPresence } from "../src/production-web-push.js";
+import { PushPresence } from "../src/production-push-outbox.js";
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 29) + seconds * 1_000).toISOString();
 
 describe("用户是不是正看着、什么时候回来的", () => {
   const watched = () => {
     const macs = new DevicePresence();
-    const presence = new WebPushPresence((clientId, now) =>
+    const presence = new PushPresence((clientId, now) =>
       macs.idle(clientId.replace("device:", ""), now, 300_000),
     );
     let came = 0;

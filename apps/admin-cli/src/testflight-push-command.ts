@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { ApplePushEnvironment, WebPushLocale } from "@himawari-agent/application";
+import type { ApplePushEnvironment, PushLocale } from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const TESTFLIGHT_ALERT_PUSH_KIND = "testflight_alert";
@@ -48,7 +48,7 @@ const TEXT = {
         other: `毎日のビルド確認でエラーが出ました（${code}）`,
       })[reason],
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 function invalid(): never {
   throw new Error("PUSH_TESTFLIGHT_EVENT_INVALID");
@@ -92,7 +92,7 @@ function reasonOf(code: string): Reason {
   return "other";
 }
 
-export function testflightAlertPayload(event: TestflightAlertEvent, locale: WebPushLocale): string {
+export function testflightAlertPayload(event: TestflightAlertEvent, locale: PushLocale): string {
   const text = TEXT[locale];
   return JSON.stringify({
     aps: {

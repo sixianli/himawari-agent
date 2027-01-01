@@ -3,7 +3,7 @@ import path from "node:path";
 import type {
   ApplePushEnvironment,
   ApplePushSendResult,
-  WebPushLocale,
+  PushLocale,
 } from "@himawari-agent/application";
 import { readActiveAlertRegistrations } from "@himawari-agent/persistence-sqlite";
 import {
@@ -41,7 +41,7 @@ export const SERVER_OUTAGE_TEXT = {
     upTitle: "Himawari のサーバーが復旧しました",
     upBody: (minutes: number) => `最初の失敗から復旧まで約 ${minutes} 分`,
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 const TEST_PUSH_KIND = "push_test";
 const TEST_PUSH_COLLAPSE_ID = "push-test";
@@ -60,7 +60,7 @@ export const TEST_PUSH_TEXT = {
     title: "Himawari のテスト通知",
     body: "これはテスト通知です。届いていれば通知は正常です。操作は不要です",
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 export interface ServerOutageEvent {
   readonly state: "down" | "up";
@@ -104,7 +104,7 @@ export function parseServerOutageEvent(text: string): ServerOutageEvent {
   });
 }
 
-export function serverOutagePayload(event: ServerOutageEvent, locale: WebPushLocale): string {
+export function serverOutagePayload(event: ServerOutageEvent, locale: PushLocale): string {
   const text = SERVER_OUTAGE_TEXT[locale];
   const minutes = Math.max(
     1,
@@ -144,7 +144,7 @@ export interface AlertBroadcast {
   readonly secretDirectory: string;
   readonly collapseId: string;
   readonly expiresAtSeconds: number;
-  readonly payload: (locale: WebPushLocale) => string;
+  readonly payload: (locale: PushLocale) => string;
   readonly origins?: Readonly<Record<ApplePushEnvironment, string>>;
 }
 
@@ -161,7 +161,7 @@ type BroadcastOutcome =
 interface AlertDeviceOutcome {
   readonly environment: ApplePushEnvironment;
   readonly topic: string;
-  readonly locale: WebPushLocale;
+  readonly locale: PushLocale;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly lastDeliveredAt: string | null;
@@ -269,7 +269,7 @@ export async function runOutagePush(
   });
 }
 
-export function testPushPayload(locale: WebPushLocale): string {
+export function testPushPayload(locale: PushLocale): string {
   const text = TEST_PUSH_TEXT[locale];
   return JSON.stringify({
     aps: {

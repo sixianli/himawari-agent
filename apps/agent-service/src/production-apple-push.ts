@@ -19,8 +19,8 @@ import {
   type NotificationAction,
   type NotificationActionTokenInput,
   type PairedDeviceScope,
-  type WebPushLocale,
-  type WebPushOutboxItem,
+  type PushLocale,
+  type PushOutboxItem,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
@@ -40,8 +40,8 @@ import type { MemoryBackgroundAnnouncement } from "./production-memory-backgroun
 import {
   type PushCompanionChannel,
   type PushContent,
-  webPushTopic,
-} from "./production-web-push.js";
+  pushTopic,
+} from "./production-push-outbox.js";
 
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
 const RATE_LIMIT_DELAY_MS = 60_000;
@@ -92,7 +92,7 @@ const MODEL_REFUSAL_TEXT = {
         ? "モデルサービスがリクエストを拒否しました"
         : `モデルサービスがリクエストを拒否しました（HTTP ${status}）`,
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 interface RefusedCall {
   readonly httpStatus: number | null;
@@ -100,7 +100,7 @@ interface RefusedCall {
 }
 
 function modelRefusal(
-  locale: WebPushLocale,
+  locale: PushLocale,
   { httpStatus: status, quotaExceeded }: RefusedCall,
 ): string {
   const text = MODEL_REFUSAL_TEXT[locale];
@@ -213,7 +213,7 @@ export const APPLE_PUSH_TEXT = {
     memoryBackgroundUpBody: (minutes: number) =>
       `約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}止まっていました。止まっている間に積まれた分を続けて行います`,
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 export interface ApplePushAction {
   readonly action: NotificationAction;
@@ -245,7 +245,7 @@ export function applePushAlertPayload(input: {
   readonly body: string;
   readonly navigate: string;
   readonly tag: string;
-  readonly kind: WebPushOutboxItem["kind"];
+  readonly kind: PushOutboxItem["kind"];
   readonly approvalRequestId?: string | undefined;
   readonly badge?: number | undefined;
   readonly actions: readonly ApplePushAction[];
@@ -1011,7 +1011,7 @@ export class ProductionApplePush implements PushCompanionChannel {
   async #actions(
     entry: ApplePushDue,
     now: string,
-    locale: WebPushLocale,
+    locale: PushLocale,
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
@@ -1071,11 +1071,11 @@ export class ProductionApplePush implements PushCompanionChannel {
     now: string,
     content: Extract<PushContent, { expired: false }>,
     badge: number | undefined,
-    locale: WebPushLocale,
+    locale: PushLocale,
     approvals: readonly ApprovalRequest[],
   ): Promise<void> {
     const { item, registration, attempt } = entry;
-    const tag = webPushTopic(item.sourceKey);
+    const tag = pushTopic(item.sourceKey);
     const built = content.build(locale);
     const urgency = item.sourceKey.startsWith(HER_WORDS_PUSH_PREFIX)
       ? await this.#options.messageUrgency?.(item.sourceRef)
@@ -1152,7 +1152,7 @@ export class ProductionApplePush implements PushCompanionChannel {
       attempts,
       nextAttemptAt: retry ? new Date(Date.parse(now) + retry.delayMs).toISOString() : null,
       lastCode: code,
-      tag: webPushTopic(entry.item.sourceKey),
+      tag: pushTopic(entry.item.sourceKey),
       now,
     });
   }
@@ -1247,13 +1247,13 @@ export class ProductionApplePush implements PushCompanionChannel {
     }
   }
 
-  async #title(threadId: string, locale: WebPushLocale): Promise<string> {
+  async #title(threadId: string, locale: PushLocale): Promise<string> {
     return (await this.#options.threadTitle(threadId))?.title ?? APPLE_PUSH_TEXT[locale].untitled;
   }
 
   async #updateBackgroundActivities(
     now: string,
-    accountLocale: WebPushLocale | null,
+    accountLocale: PushLocale | null,
     visible: boolean,
   ): Promise<void> {
     const { store, backgroundWork } = this.#options;
@@ -1494,7 +1494,7 @@ export class ProductionApplePush implements PushCompanionChannel {
 
   async #updateActivities(
     now: string,
-    accountLocale: WebPushLocale | null,
+    accountLocale: PushLocale | null,
     visible: boolean,
   ): Promise<void> {
     const { store } = this.#options;

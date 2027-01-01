@@ -2598,7 +2598,7 @@ class StartupFailureEventTest(unittest.TestCase):
         service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
         marker = 'writeStartupStep(output, "' + namespace['BACKGROUND_WORK_STEP'] + '")'
         self.assertEqual(service.count(marker), 1)
-        for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
+        for start in ('proactive?.start()', 'pushOutbox?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
             self.assertGreater(service.index(start), service.index(marker), start)
         for event in namespace['OWN_FAILURE_EVENTS']:
             self.assertIn('"' + event + '"', service)

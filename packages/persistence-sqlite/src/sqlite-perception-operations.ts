@@ -119,15 +119,80 @@ export class SqlitePerceptionOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    const name = operation.slice("perception.".length) as keyof PerceptionStorePort;
-    const handler = (this as unknown as Record<string, ((input: unknown) => unknown) | undefined>)[
-      `op_${name}`
-    ];
-    if (!operation.startsWith("perception.") || typeof handler !== "function")
-      return this.fail("PORT_INVALID_OPERATION", `Unknown perception operation ${operation}`);
-    return handler.call(this, payload);
-  }
+  readonly operations = {
+    "perception.readSettings": (payload: Input<"readSettings">) => this.readSettings(payload),
+    "perception.writeSettings": (payload: Input<"writeSettings">) => this.writeSettings(payload),
+    "perception.knownRecordIds": (payload: Input<"knownRecordIds">) => this.knownRecordIds(payload),
+    "perception.releaseContent": (payload: Input<"releaseContent">) => this.releaseContent(payload),
+    "perception.knownMediaDigests": (payload: Input<"knownMediaDigests">) =>
+      this.knownMediaDigests(payload),
+    "perception.ingestRecords": (payload: Input<"ingestRecords">) => this.ingestRecords(payload),
+    "perception.countDay": (payload: Input<"countDay">) => this.countDay(payload),
+    "perception.listDay": (payload: Input<"listDay">) => this.listDay(payload),
+    "perception.readEpisode": (payload: Input<"readEpisode">) => this.readEpisode(payload),
+    "perception.searchRecords": (payload: Input<"searchRecords">) => this.searchRecords(payload),
+    "perception.listStaleSearchRecords": (payload: Input<"listStaleSearchRecords">) =>
+      this.listStaleSearchRecords(payload),
+    "perception.replaceSearchTerms": (payload: Input<"replaceSearchTerms">) =>
+      this.replaceSearchTerms(payload),
+    "perception.setRecordStatus": (payload: Input<"setRecordStatus">) =>
+      this.setRecordStatus(payload),
+    "perception.syncMirror": (payload: Input<"syncMirror">) => this.syncMirror(payload),
+    "perception.listMirror": (payload: Input<"listMirror">) => this.listMirror(payload),
+    "perception.insertTrackPoints": (payload: Input<"insertTrackPoints">) =>
+      this.insertTrackPoints(payload),
+    "perception.countTrackPoints": (payload: Input<"countTrackPoints">) =>
+      this.countTrackPoints(payload),
+    "perception.listTrackPoints": (payload: Input<"listTrackPoints">) =>
+      this.listTrackPoints(payload),
+    "perception.latestRecordBefore": (payload: Input<"latestRecordBefore">) =>
+      this.latestRecordBefore(payload),
+    "perception.namePlaces": (payload: Input<"namePlaces">) => this.namePlaces(payload),
+    "perception.createUploadGrant": (payload: Input<"createUploadGrant">) =>
+      this.createUploadGrant(payload),
+    "perception.readUploadGrant": (payload: Input<"readUploadGrant">) =>
+      this.readUploadGrant(payload),
+    "perception.completeUploadGrant": (payload: Input<"completeUploadGrant">) =>
+      this.completeUploadGrant(payload),
+    "perception.recordMedia": (payload: Input<"recordMedia">) => this.recordMedia(payload),
+    "perception.listMedia": (payload: Input<"listMedia">) => this.listMedia(payload),
+    "perception.readUsage": (payload: Input<"readUsage">) => this.readUsage(payload),
+    "perception.reserveUsage": (payload: Input<"reserveUsage">) => this.reserveUsage(payload),
+    "perception.reportDeviceUsage": (payload: Input<"reportDeviceUsage">) =>
+      this.reportDeviceUsage(payload),
+    "perception.markUsageWarned": (payload: Input<"markUsageWarned">) =>
+      this.markUsageWarned(payload),
+    "perception.listRecordsBetween": (payload: Input<"listRecordsBetween">) =>
+      this.listRecordsBetween(payload),
+    "perception.readRecords": (payload: Input<"readRecords">) => this.readRecords(payload),
+    "perception.listEpisodesToExtract": (payload: Input<"listEpisodesToExtract">) =>
+      this.listEpisodesToExtract(payload),
+    "perception.readExtraction": (payload: Input<"readExtraction">) => this.readExtraction(payload),
+    "perception.beginExtraction": (payload: Input<"beginExtraction">) =>
+      this.beginExtraction(payload),
+    "perception.settleExtraction": (payload: Input<"settleExtraction">) =>
+      this.settleExtraction(payload),
+    "perception.recordCommandUtterance": (payload: Input<"recordCommandUtterance">) =>
+      this.recordCommandUtterance(payload),
+    "perception.commandUtterances": (payload: Input<"commandUtterances">) =>
+      this.commandUtterances(payload),
+    "perception.recordUse": (payload: Input<"recordUse">) => this.recordUse(payload),
+    "perception.listUses": (payload: Input<"listUses">) => this.listUses(payload),
+    "perception.writeHealthFallback": (payload: Input<"writeHealthFallback">) =>
+      this.writeHealthFallback(payload),
+    "perception.readHealthFallback": (payload: Input<"readHealthFallback">) =>
+      this.readHealthFallback(payload),
+    "perception.deleteHealthFallback": (payload: Input<"deleteHealthFallback">) =>
+      this.deleteHealthFallback(payload),
+    "perception.prune": (payload: Input<"prune">) => this.prune(payload),
+    "perception.planDeletion": (payload: Input<"planDeletion">) => this.planDeletion(payload),
+    "perception.readDeletion": (payload: Input<"readDeletion">) => this.readDeletion(payload),
+    "perception.startDeletion": (payload: Input<"startDeletion">) => this.startDeletion(payload),
+    "perception.cleanDeletion": (payload: Input<"cleanDeletion">) => this.cleanDeletion(payload),
+    "perception.openDeletions": (payload: Input<"openDeletions">) => this.openDeletions(payload),
+    "perception.readDeletionScopes": (payload: Input<"readDeletionScopes">) =>
+      this.readDeletionScopes(payload),
+  };
 
   private time(value: string): string {
     if (!validTime(value)) this.fail("PORT_INVALID_OPERATION", "Perception time is invalid");
@@ -140,7 +205,7 @@ export class SqlitePerceptionOperations {
     return value;
   }
 
-  protected op_readSettings(input: Input<"readSettings">): PerceptionSettings {
+  protected readSettings(input: Input<"readSettings">): PerceptionSettings {
     const row = this.database
       .prepare(
         `SELECT revision, disabled_senses AS disabledSenses, paused_from AS pausedFrom,
@@ -180,7 +245,7 @@ export class SqlitePerceptionOperations {
     });
   }
 
-  protected op_writeSettings(input: Input<"writeSettings">): PerceptionSettings {
+  protected writeSettings(input: Input<"writeSettings">): PerceptionSettings {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
     for (const decision of input.decisions) {
@@ -188,7 +253,7 @@ export class SqlitePerceptionOperations {
       if (problem) this.fail("PORT_INVALID_OPERATION", problem);
     }
     return this.database.transaction(() => {
-      const current = this.op_readSettings(input);
+      const current = this.readSettings(input);
       if (current.revision !== input.expectedRevision)
         return this.fail("PORT_CONFLICT", "Perception settings changed");
       const values = [
@@ -213,11 +278,11 @@ export class SqlitePerceptionOperations {
         )
         .run(input.ownerId, input.agentId, ...values);
       for (const decision of input.decisions) insertLedgerRow(this.database, decision);
-      return this.op_readSettings(input);
+      return this.readSettings(input);
     })();
   }
 
-  protected op_knownRecordIds(input: Input<"knownRecordIds">): readonly string[] {
+  protected knownRecordIds(input: Input<"knownRecordIds">): readonly string[] {
     if (input.ids.length === 0) return [];
     return (
       this.database
@@ -229,7 +294,7 @@ export class SqlitePerceptionOperations {
     ).map((row) => row.id);
   }
 
-  protected op_releaseContent(input: Input<"releaseContent">): number {
+  protected releaseContent(input: Input<"releaseContent">): number {
     if (input.refs.length === 0) return 0;
     return this.database
       .prepare(
@@ -240,7 +305,7 @@ export class SqlitePerceptionOperations {
       .run(input.ownerId, input.agentId, JSON.stringify(input.refs)).changes;
   }
 
-  protected op_knownMediaDigests(input: Input<"knownMediaDigests">): readonly string[] {
+  protected knownMediaDigests(input: Input<"knownMediaDigests">): readonly string[] {
     if (input.digests.length === 0) return [];
     return this.database
       .prepare(
@@ -290,14 +355,14 @@ export class SqlitePerceptionOperations {
     return result.changes === 1;
   }
 
-  protected op_ingestRecords(input: Input<"ingestRecords">): PerceptionIngestResult {
+  protected ingestRecords(input: Input<"ingestRecords">): PerceptionIngestResult {
     this.assertDiskHeadroom();
     const now = Date.parse(this.time(input.now));
     const periodStart = this.time(input.periodStart);
     return this.database.transaction((): PerceptionIngestResult => {
       const outcomes = new Map<string, PerceptionIngestOutcome>();
       const known = new Set(
-        this.op_knownRecordIds({ ...input, ids: input.records.map((record) => record.id) }),
+        this.knownRecordIds({ ...input, ids: input.records.map((record) => record.id) }),
       );
       const fresh: PerceptionRecordInput[] = [];
       for (const record of input.records) {
@@ -557,14 +622,14 @@ export class SqlitePerceptionOperations {
     };
   }
 
-  protected op_countDay(input: Input<"countDay">): number {
+  protected countDay(input: Input<"countDay">): number {
     const row = this.database
       .prepare(`${dayRows(input.types)} SELECT COUNT(*) AS total FROM day_rows`)
       .get(this.dayParameters(input)) as { total: number };
     return row.total;
   }
 
-  protected op_listDay(input: Input<"listDay">): PerceptionDayPage {
+  protected listDay(input: Input<"listDay">): PerceptionDayPage {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 500)
       this.fail("PORT_INVALID_OPERATION", "Perception page size is invalid");
     const cursor = input.cursor === null ? null : decodeCursor(input.cursor);
@@ -609,7 +674,7 @@ export class SqlitePerceptionOperations {
     const last = page.at(-1);
     return Object.freeze({
       rows: Object.freeze(rows),
-      total: this.op_countDay(input),
+      total: this.countDay(input),
       nextCursor: found.length > input.limit && last ? encodeCursor(last.atMs, last.id) : null,
     });
   }
@@ -652,7 +717,7 @@ export class SqlitePerceptionOperations {
     });
   }
 
-  protected op_readEpisode(input: Input<"readEpisode">) {
+  protected readEpisode(input: Input<"readEpisode">) {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 500)
       this.fail("PORT_INVALID_OPERATION", "Perception page size is invalid");
     const cursor = input.cursor === null ? null : decodeCursor(input.cursor);
@@ -690,7 +755,7 @@ export class SqlitePerceptionOperations {
     });
   }
 
-  protected op_searchRecords(input: Input<"searchRecords">): readonly PerceptionRecord[] {
+  protected searchRecords(input: Input<"searchRecords">): readonly PerceptionRecord[] {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 200)
       this.fail("PORT_INVALID_OPERATION", "Perception search size is invalid");
     if (input.terms.length === 0 || input.terms.length > 64)
@@ -714,7 +779,7 @@ export class SqlitePerceptionOperations {
     return this.records(input, rows);
   }
 
-  protected op_listStaleSearchRecords(
+  protected listStaleSearchRecords(
     input: Input<"listStaleSearchRecords">,
   ): readonly PerceptionRecord[] {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 1000)
@@ -739,7 +804,7 @@ export class SqlitePerceptionOperations {
     return this.records(input, rows);
   }
 
-  protected op_replaceSearchTerms(input: Input<"replaceSearchTerms">): boolean {
+  protected replaceSearchTerms(input: Input<"replaceSearchTerms">): boolean {
     return this.database.transaction(() => {
       const row = this.database
         .prepare(
@@ -765,7 +830,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_setRecordStatus(input: Input<"setRecordStatus">): boolean {
+  protected setRecordStatus(input: Input<"setRecordStatus">): boolean {
     return this.database.transaction(() => {
       const row = this.database
         .prepare(
@@ -788,7 +853,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_syncMirror(input: Input<"syncMirror">) {
+  protected syncMirror(input: Input<"syncMirror">) {
     this.assertDiskHeadroom();
     const now = Date.parse(this.time(input.now));
     return this.database.transaction(() => {
@@ -851,7 +916,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_listMirror(input: Input<"listMirror">): readonly DeviceMirrorItem[] {
+  protected listMirror(input: Input<"listMirror">): readonly DeviceMirrorItem[] {
     return (
       this.database
         .prepare(
@@ -874,7 +939,7 @@ export class SqlitePerceptionOperations {
     );
   }
 
-  protected op_insertTrackPoints(input: Input<"insertTrackPoints">) {
+  protected insertTrackPoints(input: Input<"insertTrackPoints">) {
     this.assertDiskHeadroom();
     this.time(input.now);
     const periodStart = this.time(input.periodStart);
@@ -933,7 +998,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_countTrackPoints(input: Input<"countTrackPoints">): number {
+  protected countTrackPoints(input: Input<"countTrackPoints">): number {
     const row = this.database
       .prepare(
         `SELECT COUNT(*) AS total FROM location_track_points
@@ -943,7 +1008,7 @@ export class SqlitePerceptionOperations {
     return row.total;
   }
 
-  protected op_listTrackPoints(input: Input<"listTrackPoints">) {
+  protected listTrackPoints(input: Input<"listTrackPoints">) {
     return Object.freeze(
       (
         this.database
@@ -971,7 +1036,7 @@ export class SqlitePerceptionOperations {
     );
   }
 
-  protected op_latestRecordBefore(input: Input<"latestRecordBefore">): number | null {
+  protected latestRecordBefore(input: Input<"latestRecordBefore">): number | null {
     const row = this.database
       .prepare(
         `SELECT occurred_at_ms AS atMs FROM perception_records
@@ -1014,7 +1079,7 @@ export class SqlitePerceptionOperations {
         this.forgetPlaceName(scope, place);
   }
 
-  protected op_namePlaces(input: Input<"namePlaces">): number {
+  protected namePlaces(input: Input<"namePlaces">): number {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
     const ids = new Set(JSON.parse(this.ids(input.recordIds, 2000)) as string[]);
@@ -1050,7 +1115,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_createUploadGrant(input: Input<"createUploadGrant">): "created" | "batch_used" {
+  protected createUploadGrant(input: Input<"createUploadGrant">): "created" | "batch_used" {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
     const expiresAt = this.time(input.expiresAt);
@@ -1099,7 +1164,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_readUploadGrant(input: Input<"readUploadGrant">): UploadGrant | undefined {
+  protected readUploadGrant(input: Input<"readUploadGrant">): UploadGrant | undefined {
     const row = this.database
       .prepare(`SELECT ${grantColumns} FROM device_upload_grants WHERE token_hash = ?`)
       .get(input.tokenHash) as Omit<UploadGrant, "recordIds"> | undefined;
@@ -1113,7 +1178,7 @@ export class SqlitePerceptionOperations {
     return Object.freeze({ ...row, recordIds: Object.freeze(recordIds) });
   }
 
-  protected op_completeUploadGrant(input: Input<"completeUploadGrant">): void {
+  protected completeUploadGrant(input: Input<"completeUploadGrant">): void {
     const now = this.time(input.now);
     this.database
       .prepare(
@@ -1123,7 +1188,7 @@ export class SqlitePerceptionOperations {
       .run(now, input.result, input.tokenHash);
   }
 
-  protected op_recordMedia(input: Input<"recordMedia">) {
+  protected recordMedia(input: Input<"recordMedia">) {
     this.assertDiskHeadroom();
     const periodStart = this.time(input.periodStart);
     const receivedAt = this.time(input.item.receivedAt);
@@ -1183,7 +1248,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_listMedia(input: Input<"listMedia">): readonly PerceptionMediaItem[] {
+  protected listMedia(input: Input<"listMedia">): readonly PerceptionMediaItem[] {
     return this.database
       .prepare(
         `SELECT id, device_id AS deviceId, kind, bytes, sha256, milliseconds,
@@ -1194,7 +1259,7 @@ export class SqlitePerceptionOperations {
       .all(input.ownerId, input.agentId, input.status) as PerceptionMediaItem[];
   }
 
-  protected op_readUsage(input: Input<"readUsage">): readonly LimitUsageRow[] {
+  protected readUsage(input: Input<"readUsage">): readonly LimitUsageRow[] {
     return this.database
       .prepare(
         `SELECT key, device_id AS deviceId, period_start AS periodStart, used,
@@ -1205,12 +1270,12 @@ export class SqlitePerceptionOperations {
       .all(input.ownerId, input.agentId, this.time(input.periodStart)) as LimitUsageRow[];
   }
 
-  protected op_reserveUsage(input: Input<"reserveUsage">): boolean {
+  protected reserveUsage(input: Input<"reserveUsage">): boolean {
     this.assertDiskHeadroom();
     return this.reserve(input, input.key, this.time(input.periodStart), input.amount, input.limit);
   }
 
-  protected op_reportDeviceUsage(input: Input<"reportDeviceUsage">): void {
+  protected reportDeviceUsage(input: Input<"reportDeviceUsage">): void {
     this.assertDiskHeadroom();
     this.database
       .prepare(
@@ -1229,7 +1294,7 @@ export class SqlitePerceptionOperations {
       );
   }
 
-  protected op_markUsageWarned(input: Input<"markUsageWarned">): boolean {
+  protected markUsageWarned(input: Input<"markUsageWarned">): boolean {
     return (
       this.database
         .prepare(
@@ -1253,7 +1318,7 @@ export class SqlitePerceptionOperations {
     return JSON.stringify(values);
   }
 
-  protected op_listRecordsBetween(input: Input<"listRecordsBetween">) {
+  protected listRecordsBetween(input: Input<"listRecordsBetween">) {
     if (
       !Number.isSafeInteger(input.limit) ||
       input.limit < 1 ||
@@ -1293,7 +1358,7 @@ export class SqlitePerceptionOperations {
     return Object.freeze({ records: this.records(input, rows), total });
   }
 
-  protected op_readRecords(input: Input<"readRecords">): readonly PerceptionRecord[] {
+  protected readRecords(input: Input<"readRecords">): readonly PerceptionRecord[] {
     if (input.ids.length === 0) return Object.freeze([]);
     return this.records(
       input,
@@ -1329,7 +1394,7 @@ export class SqlitePerceptionOperations {
       .get(episodeId, scope.ownerId, scope.agentId) as PerceptionEpisode | undefined;
   }
 
-  protected op_listEpisodesToExtract(
+  protected listEpisodesToExtract(
     input: Input<"listEpisodesToExtract">,
   ): readonly PerceptionEpisode[] {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 500)
@@ -1364,13 +1429,11 @@ export class SqlitePerceptionOperations {
     );
   }
 
-  protected op_readExtraction(
-    input: Input<"readExtraction">,
-  ): PerceptionExtractionState | undefined {
+  protected readExtraction(input: Input<"readExtraction">): PerceptionExtractionState | undefined {
     return this.ownedEpisode(input, input.episodeId) ? this.extraction(input.episodeId) : undefined;
   }
 
-  protected op_beginExtraction(
+  protected beginExtraction(
     input: Input<"beginExtraction">,
   ): PerceptionExtractionState | undefined {
     this.assertDiskHeadroom();
@@ -1413,7 +1476,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_settleExtraction(input: Input<"settleExtraction">): PerceptionExtractionState {
+  protected settleExtraction(input: Input<"settleExtraction">): PerceptionExtractionState {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
     const waits = input.status === "retry" || input.status === "waiting_budget";
@@ -1450,7 +1513,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_recordCommandUtterance(input: Input<"recordCommandUtterance">): void {
+  protected recordCommandUtterance(input: Input<"recordCommandUtterance">): void {
     this.assertDiskHeadroom();
     if (input.utteranceId.length < 1 || input.utteranceId.length > 64)
       this.fail("PORT_INVALID_OPERATION", "Utterance id is invalid");
@@ -1462,7 +1525,7 @@ export class SqlitePerceptionOperations {
       .run(input.ownerId, input.agentId, input.utteranceId, this.time(input.now));
   }
 
-  protected op_commandUtterances(input: Input<"commandUtterances">): readonly string[] {
+  protected commandUtterances(input: Input<"commandUtterances">): readonly string[] {
     if (input.utteranceIds.length === 0) return Object.freeze([]);
     return Object.freeze(
       this.database
@@ -1477,7 +1540,7 @@ export class SqlitePerceptionOperations {
     );
   }
 
-  protected op_recordUse(input: Input<"recordUse">): void {
+  protected recordUse(input: Input<"recordUse">): void {
     this.assertDiskHeadroom();
     if (input.toolCallId.length < 1 || input.toolCallId.length > 300)
       this.fail("PORT_INVALID_OPERATION", "Tool call id is invalid");
@@ -1501,7 +1564,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_listUses(input: Input<"listUses">): readonly PerceptionUse[] {
+  protected listUses(input: Input<"listUses">): readonly PerceptionUse[] {
     return Object.freeze(
       (
         this.database
@@ -1568,7 +1631,7 @@ export class SqlitePerceptionOperations {
     return Object.freeze({ switchedOn: row?.switchedOn !== 0, asOfMs: row?.asOfMs ?? null });
   }
 
-  protected op_writeHealthFallback(input: Input<"writeHealthFallback">): HealthFallbackStatus {
+  protected writeHealthFallback(input: Input<"writeHealthFallback">): HealthFallbackStatus {
     this.assertDiskHeadroom();
     this.time(input.now);
     const day = this.database.prepare(
@@ -1598,7 +1661,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_readHealthFallback(input: Input<"readHealthFallback">): HealthFallback {
+  protected readHealthFallback(input: Input<"readHealthFallback">): HealthFallback {
     const rows = this.database
       .prepare(
         `SELECT day, figures FROM health_fallback_days
@@ -1622,7 +1685,7 @@ export class SqlitePerceptionOperations {
     });
   }
 
-  protected op_deleteHealthFallback(input: Input<"deleteHealthFallback">) {
+  protected deleteHealthFallback(input: Input<"deleteHealthFallback">) {
     return this.database.transaction(() => {
       const days = this.database
         .prepare("DELETE FROM health_fallback_days WHERE owner_id = ? AND agent_id = ?")
@@ -1634,7 +1697,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_prune(input: Input<"prune">) {
+  protected prune(input: Input<"prune">) {
     const now = this.time(input.now);
     return this.database.transaction(() => {
       const trackPoints = this.database
@@ -1932,7 +1995,7 @@ export class SqlitePerceptionOperations {
     });
   }
 
-  protected op_planDeletion(input: Input<"planDeletion">) {
+  protected planDeletion(input: Input<"planDeletion">) {
     const now = this.deletionTime(input.now);
     const expiresAt = this.deletionTime(input.expiresAt);
     const boundMs = Date.parse(now);
@@ -1987,11 +2050,11 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_readDeletion(input: Input<"readDeletion">) {
+  protected readDeletion(input: Input<"readDeletion">) {
     return this.readDeletionRow(input, input.id);
   }
 
-  protected op_startDeletion(input: Input<"startDeletion">) {
+  protected startDeletion(input: Input<"startDeletion">) {
     const now = this.deletionTime(input.now);
     return this.database.transaction(() => {
       const deletion = this.readDeletionRow(input, input.id);
@@ -2072,7 +2135,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_cleanDeletion(input: Input<"cleanDeletion">) {
+  protected cleanDeletion(input: Input<"cleanDeletion">) {
     const now = this.deletionTime(input.now);
     return this.database.transaction(() => {
       const row = this.database
@@ -2124,7 +2187,7 @@ export class SqlitePerceptionOperations {
     })();
   }
 
-  protected op_openDeletions(input: Input<"openDeletions">): readonly string[] {
+  protected openDeletions(input: Input<"openDeletions">): readonly string[] {
     return this.database
       .prepare(
         `SELECT id FROM perception_deletions
@@ -2134,7 +2197,7 @@ export class SqlitePerceptionOperations {
       .all(input.ownerId, input.agentId) as string[];
   }
 
-  protected op_readDeletionScopes(input: Input<"readDeletionScopes">) {
+  protected readDeletionScopes(input: Input<"readDeletionScopes">) {
     const rows = this.database
       .prepare(
         `SELECT revision, kind, device_id AS deviceId, local_day AS day, types,

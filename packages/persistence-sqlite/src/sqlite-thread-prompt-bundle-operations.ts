@@ -116,35 +116,26 @@ export class SqliteThreadPromptBundleOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "threadPromptBundle.latest":
-        return latestRow(this.database, payload as ThreadPromptBundleScope);
-      case "threadPromptBundle.get":
-        return generationRow(
-          this.database,
-          payload as ThreadPromptBundleScope & { readonly generation: number },
+  readonly operations = {
+    "threadPromptBundle.latest": (payload: ThreadPromptBundleScope) =>
+      latestRow(this.database, payload),
+    "threadPromptBundle.get": (
+      payload: ThreadPromptBundleScope & { readonly generation: number },
+    ) => generationRow(this.database, payload),
+    "threadPromptBundle.create": (payload: ThreadPromptBundleCreateInput) => this.create(payload),
+    "threadPromptBundle.requestRebuild": (payload: ThreadPromptBundleRebuildInput) => {
+      try {
+        return requestThreadPromptRebuild(this.database, payload);
+      } catch (error) {
+        return this.fail(
+          error instanceof Error && error.message === THREAD_PROMPT_REBUILD_ERROR_CODES.NOT_FOUND
+            ? "PORT_NOT_FOUND"
+            : "PORT_INVALID_OPERATION",
+          "Thread prompt rebuild was refused",
         );
-      case "threadPromptBundle.create":
-        return this.create(payload as ThreadPromptBundleCreateInput);
-      case "threadPromptBundle.requestRebuild":
-        try {
-          return requestThreadPromptRebuild(
-            this.database,
-            payload as ThreadPromptBundleRebuildInput,
-          );
-        } catch (error) {
-          return this.fail(
-            error instanceof Error && error.message === THREAD_PROMPT_REBUILD_ERROR_CODES.NOT_FOUND
-              ? "PORT_NOT_FOUND"
-              : "PORT_INVALID_OPERATION",
-            "Thread prompt rebuild was refused",
-          );
-        }
-      default:
-        return this.fail("PORT_INVALID_OPERATION", "Unknown thread prompt bundle operation");
-    }
-  }
+      }
+    },
+  };
 
   private create(input: ThreadPromptBundleCreateInput): ThreadPromptBundleCreateResult {
     if (

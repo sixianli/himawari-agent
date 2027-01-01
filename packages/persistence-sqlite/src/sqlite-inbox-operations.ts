@@ -69,40 +69,24 @@ export class SqliteInboxOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "inbox.enqueue":
-        return this.enqueue(payload as Input<"enqueue">);
-      case "inbox.claimBatch":
-        return this.claimBatch(payload as Input<"claimBatch">);
-      case "inbox.finish":
-        return this.finish(payload as Input<"finish">);
-      case "inbox.noteRun":
-        return this.noteRun(payload as Input<"noteRun">);
-      case "inbox.release":
-        return this.release(payload as Input<"release">);
-      case "inbox.recoverStalled":
-        return this.recoverStalled(payload as Input<"recoverStalled">);
-      case "inbox.releaseRunning":
-        return this.releaseRunning(payload as Input<"releaseRunning">);
-      case "inbox.usage":
-        return this.usage(payload as Input<"usage">);
-      case "inbox.settledSummaries":
-        return this.settledSummaries(payload as Input<"settledSummaries">);
-      case "inbox.summaryReferenced":
-        return this.summaryReferenced(payload as Input<"summaryReferenced">);
-      case "inbox.clearSummary":
-        return this.clearSummary(payload as Input<"clearSummary">);
-      case "inbox.recordUrgency":
-        return this.recordUrgency(payload as Input<"recordUrgency">);
-      case "inbox.readUrgency":
-        return this.readUrgency(payload as Input<"readUrgency">);
-      case "inbox.unhandled":
-        return this.unhandled(payload as Input<"unhandled">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown inbox operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "inbox.enqueue": (payload: Input<"enqueue">) => this.enqueue(payload),
+    "inbox.claimBatch": (payload: Input<"claimBatch">) => this.claimBatch(payload),
+    "inbox.finish": (payload: Input<"finish">) => this.finish(payload),
+    "inbox.noteRun": (payload: Input<"noteRun">) => this.noteRun(payload),
+    "inbox.release": (payload: Input<"release">) => this.release(payload),
+    "inbox.recoverStalled": (payload: Input<"recoverStalled">) => this.recoverStalled(payload),
+    "inbox.releaseRunning": (payload: Input<"releaseRunning">) => this.releaseRunning(payload),
+    "inbox.usage": (payload: Input<"usage">) => this.usage(payload),
+    "inbox.settledSummaries": (payload: Input<"settledSummaries">) =>
+      this.settledSummaries(payload),
+    "inbox.summaryReferenced": (payload: Input<"summaryReferenced">) =>
+      this.summaryReferenced(payload),
+    "inbox.clearSummary": (payload: Input<"clearSummary">) => this.clearSummary(payload),
+    "inbox.recordUrgency": (payload: Input<"recordUrgency">) => this.recordUrgency(payload),
+    "inbox.readUrgency": (payload: Input<"readUrgency">) => this.readUrgency(payload),
+    "inbox.unhandled": (payload: Input<"unhandled">) => this.unhandled(payload),
+  };
 
   private recordUrgency(input: Input<"recordUrgency">): void {
     if (!valid(input.now)) this.invalid("Message urgency time is invalid");

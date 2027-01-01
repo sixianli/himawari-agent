@@ -405,7 +405,7 @@ import {
   type ReplacedCard,
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
-import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
+import { ProductionPushOutbox, PushPresence } from "./production-push-outbox.js";
 import { firstRouteInCalls, quickestRouteOf, routeWhenStuck } from "./quick-routes.js";
 import { retiredMailAddresses } from "./retired-mail-addresses.js";
 import { ModelOutageBreaker } from "./retry-backoff.js";
@@ -1006,7 +1006,7 @@ export async function startTenantRuntime(
       ) => Promise<T>)
     | undefined;
   let requeueStaleMemoryVectors: () => Promise<void> = async () => {};
-  let webPush: ProductionWebPush | undefined;
+  let pushOutbox: ProductionPushOutbox | undefined;
   let reminderInbox: ProductionReminderInbox | undefined;
   let reviews: ProductionReviews | undefined;
   let owedThings: ProductionOwed | undefined;
@@ -1036,7 +1036,7 @@ export async function startTenantRuntime(
   let realEval: ProductionRealEval | RealEvalSampleExpiry | undefined;
   let perceptionExtraction: ProductionPerceptionExtraction | undefined;
   let perceptionInbox: ProductionPerceptionInbox | undefined;
-  const webPushPresence = new WebPushPresence((clientId, at) =>
+  const pushPresence = new PushPresence((clientId, at) =>
     devicePresence.idle(clientId.replace(/^device:/u, ""), at, MAC_PRESENCE_WINDOW_SECONDS * 1_000),
   );
   let durableMemory: DurableMemoryService | undefined;
@@ -1219,7 +1219,7 @@ export async function startTenantRuntime(
         await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
         await stopWithin(runs?.roundTitleBackground?.stop(), runStopTimeoutMs);
         await stopWithin(runs?.cacheKeepalive.stop(), runStopTimeoutMs);
-        await webPush?.stop();
+        await pushOutbox?.stop();
         modelRoute?.close();
         applePushSender?.close();
         await proactive?.stop();
@@ -2643,7 +2643,7 @@ export async function startTenantRuntime(
           authority: () => activeAuthority.authorityFence(),
         }),
         ledger: repository.decisionLedger(),
-        push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
+        push: { enqueue: (input) => requireValue(repository).pushOutbox().enqueue(input) },
         payloads,
         protector,
         clock: { now: () => clock.now() },
@@ -2839,7 +2839,7 @@ export async function startTenantRuntime(
           authority: () => invocationAuthority().lease,
           clock: { now: () => clock.now() },
         }),
-        push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
+        push: { enqueue: (input) => requireValue(repository).pushOutbox().enqueue(input) },
         urgency: {
           recordUrgency: (input) => requireValue(repository).inbox().recordUrgency(input),
         },
@@ -3089,13 +3089,13 @@ export async function startTenantRuntime(
             ledger: repository.actionLedger(),
             messenger: {
               commands: subthreadCommands,
-              push: { enqueue: (input) => requireValue(repository).webPush().enqueue(input) },
+              push: { enqueue: (input) => requireValue(repository).pushOutbox().enqueue(input) },
             },
             payloads,
             protector,
             clock: { now: () => clock.now() },
             modelBackAt: () => modelAllowance.backAt(),
-            ownerWatching: () => webPushPresence.ownerLooking(clock.now()),
+            ownerWatching: () => pushPresence.ownerLooking(clock.now()),
             choices: {
               under: (input) => messageOptions.offerUnder(input),
               ofRun: (runId) => messageOptions.labelsOfRun(runId),
@@ -3110,7 +3110,7 @@ export async function startTenantRuntime(
         : undefined;
       if (projectWork) {
         subthreads.attachProjects(projectWork);
-        webPushPresence.whenOwnerComes(() => void projectWork.ownerCame());
+        pushPresence.whenOwnerComes(() => void projectWork.ownerCame());
       }
       trials = new ProductionTrials({
         ownerId: configuration.ownerId,
@@ -3156,7 +3156,7 @@ export async function startTenantRuntime(
         protector: recallProtector,
         trials,
         checks: skillTrials.checks,
-        ownerWatching: () => webPushPresence.anyVisible(clock.now()),
+        ownerWatching: () => pushPresence.anyVisible(clock.now()),
         release: () => runningRelease(),
         timeZone: ownerTimeZone,
         clock: { now: () => clock.now() },
@@ -4396,13 +4396,13 @@ export async function startTenantRuntime(
             onDelivery: (outcome) => pushDelivered({ pushType: "liveactivity", ...outcome }),
           });
         }
-        webPush = new ProductionWebPush({
+        pushOutbox = new ProductionPushOutbox({
           placement: macPlacement,
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           messageUrgency,
-          store: pushRepository.webPush(),
-          presence: webPushPresence,
+          store: pushRepository.pushOutbox(),
+          presence: pushPresence,
           readLocale: async () =>
             (
               await pushRepository.ownerPreferences().read({
@@ -4478,22 +4478,22 @@ export async function startTenantRuntime(
           onGateFailure: ({ sourceKey }) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "web-push.gate-failed",
-              code: "WEB_PUSH_RULE_GATE_FAILED",
+              event: "push-outbox.gate-failed",
+              code: "PUSH_RULE_GATE_FAILED",
               sourceKey,
             }),
           now: () => clock.now(),
           onDelivery: (outcome) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "web-push.delivery",
+              event: "push-outbox.delivery",
               outcome: outcome.kind,
               ...(outcome.code ? { code: outcome.code } : {}),
             }),
           onFailure: (error) =>
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "web-push.failed",
+              event: "push-outbox.failed",
               code: stableErrorCode(error),
             }),
         });
@@ -5555,8 +5555,8 @@ export async function startTenantRuntime(
             }
           : {}),
         untoldResults,
-        webPush: {
-          presence: webPushPresence,
+        pushOutbox: {
+          presence: pushPresence,
           ...(applePush ? { applePush } : {}),
         },
         ...(deviceActions
@@ -5628,7 +5628,7 @@ export async function startTenantRuntime(
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,
-          settled: async (ids) => (await webPush?.settled(ids)) ?? [],
+          settled: async (ids) => (await pushOutbox?.settled(ids)) ?? [],
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
@@ -5925,7 +5925,7 @@ export async function startTenantRuntime(
           return reply.code(503).send({ error: "AUTHORITY_UNAVAILABLE" });
         }
       });
-      webPush?.start();
+      pushOutbox?.start();
       const probe = await protector.protect({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,

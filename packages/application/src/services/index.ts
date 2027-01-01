@@ -128,5 +128,5 @@ export * from "./voice-own-hearing.js";
 export * from "./voice-picture-secrets.js";
 export * from "./voice-sight.js";
 export * from "./voice-spoken-text.js";
-export * from "./web-push-gate.js";
+export * from "./push-gate.js";
 export * from "./web-request-judgment.js";

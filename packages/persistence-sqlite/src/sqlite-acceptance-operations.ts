@@ -62,24 +62,14 @@ export class SqliteAcceptanceOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "acceptance.begin":
-        return this.begin(payload as Input<"begin">);
-      case "acceptance.addRun":
-        return this.addRun(payload as Input<"addRun">);
-      case "acceptance.report":
-        return this.report(payload as Input<"report">);
-      case "acceptance.finish":
-        return this.finish(payload as Input<"finish">);
-      case "acceptance.read":
-        return this.read(payload as Input<"read">);
-      case "acceptance.list":
-        return this.list(payload as Input<"list">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown acceptance operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "acceptance.begin": (payload: Input<"begin">) => this.begin(payload),
+    "acceptance.addRun": (payload: Input<"addRun">) => this.addRun(payload),
+    "acceptance.report": (payload: Input<"report">) => this.report(payload),
+    "acceptance.finish": (payload: Input<"finish">) => this.finish(payload),
+    "acceptance.read": (payload: Input<"read">) => this.read(payload),
+    "acceptance.list": (payload: Input<"list">) => this.list(payload),
+  };
 
   private begin(input: Input<"begin">): AcceptanceCheckRecord {
     const ids = input.requirementIds;

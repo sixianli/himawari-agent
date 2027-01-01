@@ -13,8 +13,8 @@ import {
   type NotificationActionToken,
   type PairedDevice,
   type PairedDeviceScope,
-  WEB_PUSH_LOCALES,
-  type WebPushLocale,
+  PUSH_LOCALES,
+  type PushLocale,
 } from "@himawari-agent/application";
 
 export const DEVICE_PUSH_ERROR_CODES = Object.freeze({
@@ -177,7 +177,7 @@ export class DevicePushService implements DevicePushPort {
       typeof topic !== "string" ||
       !APPLE_PUSH_TOPIC_PATTERN.test(topic) ||
       typeof locale !== "string" ||
-      !(WEB_PUSH_LOCALES as readonly string[]).includes(locale)
+      !(PUSH_LOCALES as readonly string[]).includes(locale)
     )
       invalid();
     if (
@@ -191,7 +191,7 @@ export class DevicePushService implements DevicePushPort {
         token: token as string,
         environment: environment as ApplePushEnvironment,
         topic: topic as string,
-        locale: locale as WebPushLocale,
+        locale: locale as PushLocale,
         updatedAt: this.#options.now().toISOString(),
       });
       this.#options.onRegistered?.(device.id, "liveactivity");
@@ -218,7 +218,7 @@ export class DevicePushService implements DevicePushPort {
         token: token as string,
         environment: environment as ApplePushEnvironment,
         topic: topic as string,
-        locale: locale as WebPushLocale,
+        locale: locale as PushLocale,
         startedAt: null,
         activityLimit: configuration.liveActivityRegistrationsPerDevice,
         now: this.#options.now().toISOString(),
@@ -242,7 +242,7 @@ export class DevicePushService implements DevicePushPort {
       token: token as string,
       environment: environment as ApplePushEnvironment,
       topic: topic as string,
-      locale: locale as WebPushLocale,
+      locale: locale as PushLocale,
       activityLimit: configuration.liveActivityRegistrationsPerDevice,
       now: this.#options.now().toISOString(),
     });

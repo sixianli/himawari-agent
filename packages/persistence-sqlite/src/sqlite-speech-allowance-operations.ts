@@ -17,19 +17,10 @@ export class SqliteSpeechAllowanceOperations {
     this.fail = fail;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "speechAllowance.spend":
-        return this.spend(payload as Input<"spend">);
-      case "speechAllowance.used":
-        return this.used(payload as Input<"used">);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown speech allowance operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "speechAllowance.spend": (payload: Input<"spend">) => this.spend(payload),
+    "speechAllowance.used": (payload: Input<"used">) => this.used(payload),
+  };
 
   private month(value: unknown): string {
     if (typeof value !== "string" || !MONTH.test(value))
