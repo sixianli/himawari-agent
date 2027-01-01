@@ -228,3 +228,40 @@ it("[I-270101-37gt] what the service itself announces is in the chat before the 
     },
   ]);
 });
+
+it("[I-270101-37gt] a backup that is fine again leaves a line in the main chat and sends no push", async () => {
+  const s = await setup();
+  await s.send("backup", behind);
+  const before = s.apns.ofType("alert").length;
+  const file = path.join(s.host.root, "recovered.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      schemaVersion: 1,
+      state: "recovered",
+      copy: "follow",
+      since: AT,
+      steadyHours: 24,
+      at: "2026-11-30T03:00:00.000Z",
+    }),
+  );
+  await runBackupPush(
+    [
+      "push",
+      "backup",
+      "--config",
+      s.host.configPath,
+      "--secret-dir",
+      s.host.secrets,
+      "--event-file",
+      file,
+    ],
+    { origins: s.apns.origins },
+  );
+  expect(s.apns.ofType("alert")).toHaveLength(before);
+  await s.service().tick();
+  expect((await s.said()).map(({ text }) => text)).toEqual([
+    expect.stringContaining("跟写备份落后了"),
+    "11/30 12:00 Cloudflare 跟写的那份恢复正常了\n已经连续 24 小时没再落后",
+  ]);
+});

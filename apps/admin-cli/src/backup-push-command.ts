@@ -43,7 +43,14 @@ export type BackupAlertEvent =
       readonly lastSuccessAt: string | null;
       readonly at: string;
     }
-  | { readonly state: "uncovered"; readonly count: number; readonly at: string };
+  | { readonly state: "uncovered"; readonly count: number; readonly at: string }
+  | {
+      readonly state: "recovered";
+      readonly copy?: BackupCopy;
+      readonly since: string;
+      readonly steadyHours?: number;
+      readonly at: string;
+    };
 
 export const BACKUP_ALERT_TEXT = {
   "zh-CN": {
@@ -63,6 +70,9 @@ export const BACKUP_ALERT_TEXT = {
     behindBody: (minutes: number | null) =>
       `Cloudflare 跟写的那份${minutes === null ? "还没有传成功过" : `已经 ${minutes} 分钟没跟上`}。聊天不受影响，连上后会自己补齐，其他备份照常`,
     inCopy: (copy: string, body: string) => `${copy}：${body}`,
+    recoveredTitle: (copy: string | undefined) => `${copy ?? "每小时的备份"}恢复正常了`,
+    recoveredBody: (hours: number | undefined) =>
+      hours === undefined ? "又有成功的备份了" : `已经连续 ${hours} 小时没再落后`,
     uncoveredTitle: "Himawari 有文件没备份",
     uncoveredBody: (count: number) =>
       `${count} 个文件既没进备份，也没登记为不用备，需要检查。其他数据已经备好`,
@@ -86,6 +96,12 @@ export const BACKUP_ALERT_TEXT = {
     behindBody: (minutes: number | null) =>
       `The live copy at Cloudflare ${minutes === null ? "has not gone through yet" : `is ${minutes} minutes behind`}. Chatting is not affected, it catches up by itself, and the other backups go on.`,
     inCopy: (copy: string, body: string) => `${copy}: ${body}`,
+    recoveredTitle: (copy: string | undefined) =>
+      `${copy ?? "The hourly backup"} is back to normal`,
+    recoveredBody: (hours: number | undefined) =>
+      hours === undefined
+        ? "There is a successful backup again."
+        : `It has not fallen behind for ${hours} hours.`,
     uncoveredTitle: "Himawari left files out of the backup",
     uncoveredBody: (count: number) =>
       `${count} files are neither backed up nor listed as not needed, and need a look. Everything else is backed up.`,
@@ -109,6 +125,12 @@ export const BACKUP_ALERT_TEXT = {
     behindBody: (minutes: number | null) =>
       `Cloudflare の追従コピーは${minutes === null ? "まだ一度も送れていません" : ` ${minutes} 分遅れています`}。チャットに影響はなく、接続が戻れば自動で追いつきます。ほかのバックアップは通常どおりです`,
     inCopy: (copy: string, body: string) => `${copy}：${body}`,
+    recoveredTitle: (copy: string | undefined) =>
+      `${copy ?? "毎時のバックアップ"}が正常に戻りました`,
+    recoveredBody: (hours: number | undefined) =>
+      hours === undefined
+        ? "バックアップが再び成功しました"
+        : `${hours} 時間続けて遅れはありません`,
     uncoveredTitle: "Himawari のバックアップに漏れがあります",
     uncoveredBody: (count: number) =>
       `${count} 個のファイルがバックアップされておらず、対象外の登録もありません。確認が必要です。ほかのデータはバックアップ済みです`,
@@ -143,6 +165,14 @@ export function parseBackupAlertEvent(text: string): BackupAlertEvent {
     if (!Number.isSafeInteger(count) || (count as number) < 1) invalid();
     return Object.freeze({ state: "uncovered", count: count as number, at });
   }
+  if (event["state"] === "recovered") {
+    const since = event["since"];
+    const hours = event["steadyHours"];
+    if (!isoTime(since) || Date.parse(since) > Date.parse(at)) invalid();
+    if (hours !== undefined && (!Number.isSafeInteger(hours) || (hours as number) < 1)) invalid();
+    const steady = hours === undefined ? {} : { steadyHours: hours as number };
+    return Object.freeze({ state: "recovered", since, at, ...steady, ...named });
+  }
   if (event["state"] !== "failed" || typeof event["code"] !== "string" || !CODE.test(event["code"]))
     invalid();
   const code = event["code"] as string;
@@ -164,6 +194,11 @@ function longAgo(event: { lastSuccessAt: string | null; at: string }, unitMs: nu
 
 function backupAlertWords(event: BackupAlertEvent, locale: PushLocale): OwnerNoticeWords {
   const text = BACKUP_ALERT_TEXT[locale];
+  if (event.state === "recovered")
+    return {
+      title: text.recoveredTitle(event.copy && text.copies[event.copy]),
+      body: text.recoveredBody(event.steadyHours),
+    };
   const followBehind = event.state === "stale" && event.copy === "follow";
   const written =
     event.state === "stale"
@@ -183,6 +218,7 @@ function backupAlertWords(event: BackupAlertEvent, locale: PushLocale): OwnerNot
 }
 
 function occurrenceOf(event: BackupAlertEvent): string {
+  if (event.state === "recovered") return `recovered:${event.copy ?? ""}:${event.since}`;
   return event.state === "stale"
     ? `stale:${event.copy ?? ""}:${event.lastSuccessAt}`
     : JSON.stringify(event);
@@ -208,6 +244,7 @@ export async function runBackupPush(
     occurrence: occurrenceOf(event),
     at: event.at,
     state: event.state,
+    onlyInChat: event.state === "recovered",
     words: (locale) => backupAlertWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });

@@ -138,6 +138,7 @@ export interface AlertBroadcast {
   readonly at: string;
   readonly state?: string;
   readonly urgent?: boolean;
+  readonly onlyInChat?: boolean;
   readonly words: (locale: PushLocale) => OwnerNoticeWords;
   readonly origins?: Readonly<Record<ApplePushEnvironment, string>>;
 }
@@ -204,6 +205,8 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
     : undefined;
   if (!applePush || !secret) return { skipped: "APPLE_PUSH_NOT_CONFIGURED" };
   const landing = await keepInChat(configuration.stateRoot, broadcast);
+  if (broadcast.onlyInChat)
+    return { registrations: 0, sent: 0, failures: [], retryable: false, devices: [] };
   const registrations = readActiveAlertRegistrations(
     path.join(configuration.stateRoot, "data", "product.sqlite"),
     { ownerId: configuration.ownerId, agentId: configuration.agentId },
