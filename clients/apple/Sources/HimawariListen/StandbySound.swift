@@ -24,6 +24,7 @@ final class StandbySound: @unchecked Sendable {
 
     private static let remembersSeconds: TimeInterval = 4
     private static let nameLasts: TimeInterval = 1.3
+    private static let listensEvery: TimeInterval = 0.1
 
     private struct Call {
         let hear: Hear
@@ -187,11 +188,21 @@ final class StandbySound: @unchecked Sendable {
             woken?.append((samples, rate))
             return (nil, nil, [])
         }
+        var names: [NameHeard] = []
+        let step = max(1, Int(rate * Self.listensEvery))
+        for from in stride(from: 0, to: samples.count, by: step) {
+            let piece = Array(samples[from ..< min(samples.count, from + step)])
+            if woken == nil { names += listen(piece, rate: rate) } else { woken?.append((piece, rate)) }
+        }
+        return (nil, woken == nil ? listener : nil, names)
+    }
+
+    private func listen(_ samples: [Float], rate: Double) -> [NameHeard] {
         if recent?.rate != rate { recent = RecentSound(rate: rate, keepsSeconds: Self.remembersSeconds) }
         recent?.hear(samples)
-        guard wantsName else { return (nil, listener, []) }
+        guard wantsName else { return [] }
         let names = ear?.hear(VoicePCM.samples(packer.pack(samples, rate: rate))) ?? []
-        guard let name = names.first(where: \.isCall), let ear, let recent else { return (nil, listener, names) }
+        guard let name = names.first(where: \.isCall), let ear, let recent else { return names }
         nameAgo = max(0, ear.heardSeconds - name.endsAt)
         let now = recent.endsAt
         let kept = recent.since(now - nameAgo - Self.nameLasts)
@@ -199,7 +210,7 @@ final class StandbySound: @unchecked Sendable {
         woken = [(kept, rate)]
         self.recent = nil
         retireEar()
-        return (nil, nil, [name])
+        return [name]
     }
 
     private func microphone(_ news: VoiceGearNews) {

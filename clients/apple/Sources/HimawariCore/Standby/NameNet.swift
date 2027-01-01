@@ -1,3 +1,6 @@
+#if canImport(Accelerate)
+import Accelerate
+#endif
 import Foundation
 
 public enum NameNetError: Error, Equatable {
@@ -158,6 +161,11 @@ public struct NameListening: Sendable {
     ) -> Float {
         left.withUnsafeBufferPointer { left in
             right.withUnsafeBufferPointer { right in
+                #if canImport(Accelerate)
+                var sum: Float = 0
+                vDSP_dotpr(left.baseAddress! + leftFrom, 1, right.baseAddress! + rightFrom, 1, &sum, vDSP_Length(count))
+                return sum
+                #else
                 var sums = SIMD8<Float>.zero
                 var index = 0
                 while index + 8 <= count {
@@ -176,6 +184,7 @@ public struct NameListening: Sendable {
                     index += 1
                 }
                 return sum
+                #endif
             }
         }
     }
