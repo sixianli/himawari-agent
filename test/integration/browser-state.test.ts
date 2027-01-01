@@ -1,7 +1,7 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CALL_MS } from "../fixtures/browser-tool-harness.ts";
-import { LiveBrowser, type LiveMessage, WATCH } from "../fixtures/live-browser.ts";
+import { descendantsOf, LiveBrowser, type LiveMessage, WATCH } from "../fixtures/live-browser.ts";
 
 const SITE = "http://www.states.invalid";
 const NAME = "states.invalid";
@@ -35,6 +35,11 @@ const site: RequestListener = (request, response) => {
       response.end("<button onclick=\"this.textContent='hit'\">late page</button>");
     return;
   }
+  if (pathname === "/moving")
+    return html(
+      response,
+      "<title>moving</title><style>@keyframes glow{to{background:red}}body{animation:glow 1s infinite alternate}</style>",
+    );
   if (pathname === "/leads-on")
     return html(
       response,
@@ -69,6 +74,19 @@ async function watching<T>(use: (live: ReturnType<LiveBrowser["watch"]>) => Prom
 beforeAll(() => browser.start(site), CALL_MS);
 afterAll(() => browser.stop(), CALL_MS);
 
+describe("[I-270101-izvc] the processes of the browser under test", () => {
+  it("finds a page's process that was numbered before its parent, once the numbers start over", () => {
+    const processes = [
+      { pid: "12", parent: "32001" },
+      { pid: "31990", parent: "1" },
+      { pid: "32000", parent: "31990" },
+      { pid: "32001", parent: "32000" },
+      { pid: "32002", parent: "1" },
+    ];
+    expect(descendantsOf(processes, "31990")).toEqual(["32000", "32001", "12"]);
+  });
+});
+
 describe("[ADR-0392] one state of the browser for the phone, the model and the log", () => {
   it(
     "says which site is opening, then that it can be seen, and sends no blank picture before that",
@@ -80,7 +98,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         const opening = open("/never");
         const state = (await live.next(inPhase("opening"))).state;
         expect(state).toMatchObject({ site: NAME, attempt: 1, slowMs: 500, driver: "himawari" });
-        live.messages.splice(0);
+        live.forget();
         await live.next((message) => message.state?.attempt === 2);
         const over = (await live.next(inPhase("unanswered"))).state;
         expect(over).toMatchObject({ site: NAME, attempt: 2 });
@@ -190,7 +208,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         live.send({ type: "control", mode: "takeover" });
         await live.next((message) => message.type === "control");
         await live.picturesUntilStill(400);
-        live.messages.splice(0);
+        live.forget();
         live.send({ type: "tap", x: 0.5, y: 0.5 });
         await expect.poll(() => asked.get("/late")).toBe(1);
         await new Promise((resolve) => setTimeout(resolve, REOPEN_MS));
@@ -201,17 +219,34 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         expect(said.map(({ state }) => state)).toEqual(
           said.map(() => expect.objectContaining({ phase: "shown", loading: expect.anything() })),
         );
-        live.messages.splice(0);
+        live.forget();
         finishLate();
         const { state } = await live.next(
           (message) => message.type === "state" && message.state?.loading === undefined,
         );
         expect(state).toMatchObject({ phase: "shown" });
-        await live.next(({ type, url }) => type === "frame" && url === `${SITE}/late`);
+        await live.frameOf(`${SITE}/late`);
       });
       const read = JSON.stringify(await browser.act({ action: "read" }));
       expect(read).toContain("late page");
       expect(read).not.toContain("hit");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-270101-izvc] keeps showing a page that never stops moving after the watcher skipped the pictures so far",
+    async () => {
+      await open("/moving");
+      await watching(async (live) => {
+        await live.next(inPhase("shown"));
+        await live.frame();
+        await expect
+          .poll(() => live.messages.filter(({ type }) => type === "frame").length)
+          .toBeGreaterThan(1);
+        live.forget();
+        await live.frameOf(`${SITE}/moving`);
+      });
     },
     CALL_MS,
   );
@@ -280,7 +315,7 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
         await watching(async (live) => {
           await live.next(inPhase("shown"));
           await live.frame();
-          live.messages.splice(0);
+          live.forget();
           browser.kill(part);
           const over = (await live.next(inPhase("failed"))).state;
           expect(over).toMatchObject({ site: NAME, why: "stopped" });
