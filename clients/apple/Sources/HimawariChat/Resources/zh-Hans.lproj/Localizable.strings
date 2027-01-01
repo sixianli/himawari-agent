@@ -526,3 +526,7 @@
 "phone.live.ask.wait" = "店家在等。%d 秒后没回应，就说问过你再打来";
 "phone.live.ask.no" = "不要，先挂";
 "phone.live.ask.yes" = "要，订 %@";
+"chat.drawing" = "图";
+"chat.drawing.zoom" = "放大";
+"chat.drawing.close" = "关闭";
+"chat.drawing.wake" = "点一下，接着用";

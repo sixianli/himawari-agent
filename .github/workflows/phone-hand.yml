@@ -1,0 +1,64 @@
+name: Phone hand
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - .github/workflows/phone-hand.yml
+      - hardware/phone-hand/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phone-hand-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  walk:
+    name: phone-hand/walk
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        timeout-minutes: 3
+        with:
+          node-version: 22.22.3
+      - name: 装编译板子的工具和假 iPhone 用的蓝牙程序
+        timeout-minutes: 2
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet --requirement hardware/phone-hand/virtual/requirements.txt
+      - name: 照装进板子的样子编一次
+        timeout-minutes: 7
+        run: '"$RUNNER_TEMP/python/bin/pio" run --project-dir hardware/phone-hand'
+      - name: 假 iPhone 和同一份程序、同一份蓝牙库走一遍：找到、配对、点、打字、休息、叫醒、重新认出
+        timeout-minutes: 3
+        run: |
+          hardware/phone-hand/virtual/build.sh hardware/phone-hand/.pio/libdeps/luxiaoban/NimBLE-Arduino "$RUNNER_TEMP/board"
+          "$RUNNER_TEMP/python/bin/python" hardware/phone-hand/virtual/phone.py "$RUNNER_TEMP/board/board"

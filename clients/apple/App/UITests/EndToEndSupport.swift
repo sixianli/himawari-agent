@@ -28,6 +28,8 @@ struct EndToEndBackend: Sendable {
         let notSent: String
         let fileRequest: String
         let fileBody: String
+        let drawRequest: String
+        let drawnCaption: String
         let browseRequest: String
         let browseActivity: String
         let handOverRequest: String

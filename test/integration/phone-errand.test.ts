@@ -60,6 +60,7 @@ const NUMBERS = {
   longestPictureGapMs: 900,
   refusals: { oldPicture: 1 },
 };
+const TROUBLE = { why: "notPaired", fault: "CBATTErrorDomain 15" };
 
 async function setup(eye: PhoneErrandEye) {
   const h = await harness({ phoneEye: eye });
@@ -133,7 +134,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
           (
             await devicePost(h, client, "actions/phone-errand/numbers", {
               actionId,
-              numbers: NUMBERS,
+              numbers: { ...NUMBERS, ...TROUBLE },
             })
           ).status,
         ).toBe(200);
@@ -158,7 +159,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     );
     expect(seen[0]?.tail).toContain("1 [200,263] 通用\n2 [200,888] 登出");
     const kept = await h.repository.readScopedState(ownerId, agentId, PHONE_ERRAND_NUMBERS_KEY);
-    expect(kept?.value["errands"]).toEqual([expect.objectContaining(NUMBERS)]);
+    expect(kept?.value["errands"]).toEqual([expect.objectContaining({ ...NUMBERS, ...TROUBLE })]);
     expect(JSON.stringify(kept)).not.toContain("设置");
     await device.close();
     await h.repository.close();
@@ -231,14 +232,15 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
         expect((await devicePost(h, client, "actions/phone-errand/step", body)).status).toBe(
           status,
         );
-      expect(
-        (
-          await devicePost(h, client, "actions/phone-errand/numbers", {
-            actionId,
-            numbers: { ...NUMBERS, hits: 9 },
-          })
-        ).status,
-      ).toBe(400);
+      for (const wrong of [{ hits: 9 }, { why: "" }, { fault: { code: 15 } }])
+        expect(
+          (
+            await devicePost(h, client, "actions/phone-errand/numbers", {
+              actionId,
+              numbers: { ...NUMBERS, ...wrong },
+            })
+          ).status,
+        ).toBe(400);
       return { outcome: "succeeded", readBack: false, evidence: { done: { answer: "好了" } } };
     });
     await lookUp(ERRAND);

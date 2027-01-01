@@ -245,41 +245,46 @@ describe("[IOS-4] push channels", () => {
       ...appleOptions,
     });
     const awaiting: { value: number | undefined; calls: number } = { value: 1, calls: 0 };
-    const push = new ProductionPushOutbox({
-      ...scope,
-      store,
-      presence,
-      ...pushOptions,
-      awaitingCount: async () => {
-        awaiting.calls += 1;
-        return awaiting.value;
-      },
-      companion: applePush,
-      reminders: {
-        listDue: async ({ now }) =>
-          reminders.filter(
-            (reminder) => reminder.status === "scheduled" && reminder.remindAt <= now,
-          ),
-        read: async (id) => reminders.find((reminder) => reminder.id === id),
-      },
-      memories: {
-        readMany: async ({ memoryIds }) => memories.filter(({ id }) => memoryIds.includes(id)),
-      },
-      readMemoryText: async (memory) => `text of ${memory.id}`,
-      listApprovals: async () => approvals,
-      runThread: async () => "thread-1",
-      threadTitle: async () => ({ title: "查下周东京天气" }),
-      readMessage:
-        pushOptions.readMessage ??
-        (async (threadId, messageId) =>
-          threadId === "thread-1" && messageId === "assistant:said"
-            ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
-            : undefined),
-      projectOfThread: async (threadId) => (threadId === "thread-project" ? "project-1" : null),
-      timeZone: fixedTimeZone("Asia/Shanghai"),
-      now: () => clock,
-      onFailure: (error) => failures.push(error),
-    });
+    const outbox = (
+      restartOptions: Partial<ConstructorParameters<typeof ProductionPushOutbox>[0]> = {},
+    ) =>
+      new ProductionPushOutbox({
+        ...scope,
+        store,
+        presence,
+        ...pushOptions,
+        ...restartOptions,
+        awaitingCount: async () => {
+          awaiting.calls += 1;
+          return awaiting.value;
+        },
+        companion: applePush,
+        reminders: {
+          listDue: async ({ now }) =>
+            reminders.filter(
+              (reminder) => reminder.status === "scheduled" && reminder.remindAt <= now,
+            ),
+          read: async (id) => reminders.find((reminder) => reminder.id === id),
+        },
+        memories: {
+          readMany: async ({ memoryIds }) => memories.filter(({ id }) => memoryIds.includes(id)),
+        },
+        readMemoryText: async (memory) => `text of ${memory.id}`,
+        listApprovals: async () => approvals,
+        runThread: async () => "thread-1",
+        threadTitle: async () => ({ title: "查下周东京天气" }),
+        readMessage:
+          pushOptions.readMessage ??
+          (async (threadId, messageId) =>
+            threadId === "thread-1" && messageId === "assistant:said"
+              ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
+              : undefined),
+        projectOfThread: async (threadId) => (threadId === "thread-project" ? "project-1" : null),
+        timeZone: fixedTimeZone("Asia/Shanghai"),
+        now: () => clock,
+        onFailure: (error) => failures.push(error),
+      });
+    const push = outbox();
     const register = (
       deviceId: string,
       pushType: "alert" | "widgets" | "liveactivity",
@@ -344,6 +349,7 @@ describe("[IOS-4] push channels", () => {
       pairedDevices: repository.pairedDevices(),
       applePush,
       push,
+      restart: outbox,
       presence,
       failures,
       deliveries,
@@ -1638,6 +1644,52 @@ describe("[IOS-4] push channels", () => {
       "notification.deliver",
       "notification.withdraw",
     ]);
+  });
+
+  it("[I-270102-cpw6] what the Mac already showed stays off the iPhone after the service restarts, and is still withdrawn when settled", async () => {
+    const before = macSetup();
+    const context = await setup({}, { placement: before.placement });
+    context.device(IPHONE, "iphone");
+    context.device(SECOND, "iphone");
+    await context.register(IPHONE, "alert");
+    await context.register(SECOND, "alert");
+    context.reminder("shown-on-mac");
+    context.setClock(T0);
+    before.connect("dev_mac");
+    before.presence.record("dev_mac", Date.parse(T0) - 1_000);
+    await context.push.tick();
+    await settle();
+    expect(before.frames).toHaveLength(1);
+
+    const after = macSetup(() => Date.parse(at(T0, 1_475)));
+    const restarted = context.restart({ placement: after.placement });
+    context.setClock(at(T0, 1_475));
+    await restarted.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+
+    after.connect("dev_mac");
+    const [reminder] = context.reminders;
+    if (reminder) Object.assign(reminder, { status: "done" });
+    await restarted.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(after.frames).toEqual([
+      { event: "notification.withdraw", data: { id: pushTopic(`reminder:shown-on-mac:${T0}`) } },
+    ]);
+  });
+
+  it("[I-270102-cpw6] REVERSE: what no device showed before the restart still reaches the iPhone", async () => {
+    const before = macSetup();
+    const context = await setup({}, { placement: before.placement });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.push.tick();
+    context.reminder("new", at(T0, 60));
+    context.setClock(at(T0, 60));
+    await context.restart({ placement: macSetup().placement }).tick();
+    expect(context.apns.ofType("alert")).toHaveLength(1);
   });
 
   it("[IOS-9] sends to only the Mac with the newest input when two Macs qualify", async () => {

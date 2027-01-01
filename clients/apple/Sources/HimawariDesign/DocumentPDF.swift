@@ -251,6 +251,8 @@ public enum MarkdownHTML {
             "<table><thead><tr>" + header.map { "<th>\(inline($0))</th>" }.joined() + "</tr></thead><tbody>"
                 + rows.map { "<tr>" + $0.map { "<td>\(inline($0))</td>" }.joined() + "</tr>" }.joined()
                 + "</tbody></table>"
+        case let .drawing(drawing):
+            drawing.caption.isEmpty ? "" : "<p>\(inline(drawing.caption))</p>"
         case .rule:
             "<hr>"
         }

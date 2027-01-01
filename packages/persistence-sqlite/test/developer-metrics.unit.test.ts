@@ -78,6 +78,13 @@ function seed(database: SqliteDatabase): void {
              1, ?)`,
         )
         .run(owner, agentOf(owner), runId, invocation, at);
+    database
+      .prepare(
+        `INSERT INTO picture_drawings (id, owner_id, agent_id, drawn_at, model, cost_micros, confirmed)
+         VALUES ('drawn-in', 'o', ?, '2026-12-04T10:00:00.000Z', 'muse-image-2.0', 10000, 1),
+                ('drawn-early', 'o', ?, '2026-07-01T10:00:00.000Z', 'muse-image-2.0', 10000, 1)`,
+      )
+      .run(agentOf("o"), agentOf("o"));
     usage("o", "r-before", "call-two-hours-early", "2026-11-30T22:00:00.000Z");
     usage("o", "r-before", "call-half-hour-early", "2026-11-30T23:30:00.000Z");
     usage("o", "r-first", "call-in", "2026-12-01T00:00:02.000Z");
@@ -370,6 +377,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "schedule",
           runId: "r-inbox",
           model: "m",
+          pricedAs: null,
+        },
+        {
+          at: "2026-12-04T10:00:00.000Z",
+          costMicros: 10_000,
+          confirmed: true,
+          source: "look-drawing",
+          runId: null,
+          model: "muse-image-2.0",
           pricedAs: null,
         },
       ]);

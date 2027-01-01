@@ -24,6 +24,7 @@ import {
   type AppReport,
   type AppScrollReport,
   CACHE_KEEPALIVE_SPEND,
+  LOOK_DRAWING_SPEND,
 } from "@himawari-agent/application/developer-metrics";
 import {
   MODEL_REQUEST_PART_SECTIONS,
@@ -681,6 +682,76 @@ export class SqliteDeveloperMetricsOperations {
     };
   }
 
+  private spendFacts(
+    scope: Readonly<Record<string, string>>,
+    spendSince: string,
+  ): DeveloperFacts["spend"] {
+    return (
+      this.database
+        .prepare(
+          `WITH prices AS (
+             SELECT provider, model, pricing_input AS input, pricing_output AS output,
+                    pricing_cache_read AS cacheRead, pricing_cache_write AS cacheWrite,
+                    max(reserved_at) AS at
+               FROM model_invocation_identities
+              WHERE owner_id = @ownerId AND agent_id = @agentId
+              GROUP BY provider, model
+           )
+           SELECT a.reserved_at AS at,
+                coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
+                a.actual_cost_micros IS NOT NULL AS confirmed,
+                t.source_type AS source, b.run_id AS runId, a.model_ref AS model,
+                i.model AS pricedModel, i.pricing_input AS input, i.pricing_output AS output,
+                i.pricing_cache_read AS cacheRead, i.pricing_cache_write AS cacheWrite
+           FROM model_budget_allocations a
+           LEFT JOIN model_budget_accounts b
+             ON b.owner_id = a.owner_id AND b.agent_id = a.agent_id AND b.account_id = a.account_id
+           LEFT JOIN runs r ON r.owner_id = b.owner_id AND r.agent_id = b.agent_id AND r.id = b.run_id
+           LEFT JOIN triggers t ON t.id = r.trigger_id
+           LEFT JOIN model_invocation_identities i
+             ON i.owner_id = a.owner_id AND i.agent_id = a.agent_id
+            AND i.invocation_id = substr(a.operation_key, length(@operationPrefix) + 1)
+            AND i.budget_operation_key = a.operation_key
+          WHERE a.owner_id = @ownerId AND a.agent_id = @agentId
+            AND a.status IN ('settled', 'unknown', 'started')
+            AND a.reserved_at >= @spendSince AND a.reserved_at < @until
+          UNION ALL
+          SELECT u.occurred_at,
+                 CAST(ceil(u.cache_read_tokens * p.cacheRead
+                   + coalesce(u.cache_write_1h_tokens, 0) * p.input * @oneHourWriteMultiplier
+                   + (u.cache_write_tokens - coalesce(u.cache_write_1h_tokens, 0)) * p.cacheWrite
+                   + (u.input_tokens - u.cache_read_tokens - u.cache_write_tokens) * p.input
+                   + u.output_tokens * p.output) AS INTEGER),
+                 1, u.purpose, NULL, u.model, NULL, NULL, NULL, NULL, NULL
+            FROM model_usage_observations u
+            JOIN prices p ON p.provider = u.provider AND p.model = u.model
+           WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
+             AND u.purpose = @unbudgetedPurpose
+             AND u.occurred_at >= @spendSince AND u.occurred_at < @until
+          UNION ALL
+          SELECT d.drawn_at, d.cost_micros, d.confirmed, @drawingPurpose, NULL, d.model,
+                 NULL, NULL, NULL, NULL, NULL
+            FROM picture_drawings d
+           WHERE d.owner_id = @ownerId AND d.agent_id = @agentId
+             AND d.drawn_at >= @spendSince AND d.drawn_at < @until
+          ORDER BY 1`,
+        )
+        .all({
+          ...scope,
+          spendSince: spendSince,
+          unbudgetedPurpose: CACHE_KEEPALIVE_SPEND,
+          drawingPurpose: LOOK_DRAWING_SPEND,
+          oneHourWriteMultiplier: ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
+          operationPrefix: MODEL_INVOCATION_OPERATION_PREFIX,
+        }) as SpendRow[]
+    ).map(({ pricedModel, input, output, cacheRead, cacheWrite, ...entry }) => ({
+      ...entry,
+      confirmed: entry.confirmed === 1,
+      pricedAs:
+        pricedModel === null ? null : { model: pricedModel, input, output, cacheRead, cacheWrite },
+    }));
+  }
+
   private readFacts(input: DeveloperFactsInput): DeveloperFacts {
     const scope = {
       ownerId: input.ownerId,
@@ -807,63 +878,7 @@ export class SqliteDeveloperMetricsOperations {
           ORDER BY occurred_at, run_id, tool_call_id`,
       )
       .all(scope) as DeveloperFacts["tools"][number][];
-    const spend = (
-      this.database
-        .prepare(
-          `WITH prices AS (
-             SELECT provider, model, pricing_input AS input, pricing_output AS output,
-                    pricing_cache_read AS cacheRead, pricing_cache_write AS cacheWrite,
-                    max(reserved_at) AS at
-               FROM model_invocation_identities
-              WHERE owner_id = @ownerId AND agent_id = @agentId
-              GROUP BY provider, model
-           )
-           SELECT a.reserved_at AS at,
-                coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
-                a.actual_cost_micros IS NOT NULL AS confirmed,
-                t.source_type AS source, b.run_id AS runId, a.model_ref AS model,
-                i.model AS pricedModel, i.pricing_input AS input, i.pricing_output AS output,
-                i.pricing_cache_read AS cacheRead, i.pricing_cache_write AS cacheWrite
-           FROM model_budget_allocations a
-           LEFT JOIN model_budget_accounts b
-             ON b.owner_id = a.owner_id AND b.agent_id = a.agent_id AND b.account_id = a.account_id
-           LEFT JOIN runs r ON r.owner_id = b.owner_id AND r.agent_id = b.agent_id AND r.id = b.run_id
-           LEFT JOIN triggers t ON t.id = r.trigger_id
-           LEFT JOIN model_invocation_identities i
-             ON i.owner_id = a.owner_id AND i.agent_id = a.agent_id
-            AND i.invocation_id = substr(a.operation_key, length(@operationPrefix) + 1)
-            AND i.budget_operation_key = a.operation_key
-          WHERE a.owner_id = @ownerId AND a.agent_id = @agentId
-            AND a.status IN ('settled', 'unknown', 'started')
-            AND a.reserved_at >= @spendSince AND a.reserved_at < @until
-          UNION ALL
-          SELECT u.occurred_at,
-                 CAST(ceil(u.cache_read_tokens * p.cacheRead
-                   + coalesce(u.cache_write_1h_tokens, 0) * p.input * @oneHourWriteMultiplier
-                   + (u.cache_write_tokens - coalesce(u.cache_write_1h_tokens, 0)) * p.cacheWrite
-                   + (u.input_tokens - u.cache_read_tokens - u.cache_write_tokens) * p.input
-                   + u.output_tokens * p.output) AS INTEGER),
-                 1, u.purpose, NULL, u.model, NULL, NULL, NULL, NULL, NULL
-            FROM model_usage_observations u
-            JOIN prices p ON p.provider = u.provider AND p.model = u.model
-           WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
-             AND u.purpose = @unbudgetedPurpose
-             AND u.occurred_at >= @spendSince AND u.occurred_at < @until
-          ORDER BY 1`,
-        )
-        .all({
-          ...scope,
-          spendSince: input.spendSince,
-          unbudgetedPurpose: CACHE_KEEPALIVE_SPEND,
-          oneHourWriteMultiplier: ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
-          operationPrefix: MODEL_INVOCATION_OPERATION_PREFIX,
-        }) as SpendRow[]
-    ).map(({ pricedModel, input, output, cacheRead, cacheWrite, ...entry }) => ({
-      ...entry,
-      confirmed: entry.confirmed === 1,
-      pricedAs:
-        pricedModel === null ? null : { model: pricedModel, input, output, cacheRead, cacheWrite },
-    }));
+    const spend = this.spendFacts(scope, input.spendSince);
     const releases = this.database
       .prepare(
         `SELECT release, started_at AS startedAt FROM service_release_starts

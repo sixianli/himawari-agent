@@ -180,6 +180,32 @@ import Testing
         #expect(held.rows(expanded: [], beforeLines: nil).count == 1)
     }
 
+    private func heldFile(_ path: String, recoverable: Bool = true, state: String = "pending") -> HeldFile {
+        HeldFile(path: path, state: state, recoverable: recoverable, current: nil)
+    }
+
+    @Test func theFilesOfADeletionAreReadWithWhetherEachCanComeBack() throws {
+        let files = #""added":0,"removed":0,"beforeLineCount":0,"afterLineCount":0,"hunks":[],"files":[{"path":"design/a.png","state":"pending","recoverable":true,"current":\#(Self.fileJSON("f1", version: 1))},{"path":"design/b.png","state":"applied","recoverable":false,"current":null}]"#
+        let held = try #require(try HeldFileChange.decode(Self.heldJSON(change: "deleted", state: "pending", body: files)).files)
+        #expect(held.map(\.path) == ["design/a.png", "design/b.png"])
+        #expect(held.map(\.recoverable) == [true, false])
+        #expect(held[0].current?.fileId == "f1")
+        #expect(held[1].name == "b.png" && held[1].deleted && !held[1].waiting)
+    }
+
+    @Test func keepingAFileTakesItOutOfWhatGoesAndOutOfTheWarning() {
+        let files = [heldFile("a.png"), heldFile("x/b.png", recoverable: false)]
+        #expect(HeldDeletion(files: files).recovery == .some(lost: ["b.png"]))
+        let keepsB = HeldDeletion(files: files, kept: ["x/b.png", "gone.png"])
+        #expect(keepsB.going.map(\.path) == ["a.png"])
+        #expect(keepsB.keptPaths == ["x/b.png"])
+        #expect(keepsB.recovery == .all)
+        #expect(HeldDeletion(files: files, kept: ["a.png"]).recovery == HeldDeletion.Recovery.none(["b.png"]))
+        let keepsAll = HeldDeletion(files: files, kept: ["a.png", "x/b.png"])
+        #expect(keepsAll.going.isEmpty && keepsAll.recovery == nil)
+        #expect(HeldDeletion(files: [heldFile("a.png", state: "applied")]).going.isEmpty)
+    }
+
     @Test func aDiffThatIsNotByLineHasNoRowsAndUnknownKindsReadAsUnavailable() throws {
         let counts = #""added":0,"removed":0,"beforeLineCount":0,"afterLineCount":0,"hunks":[]"#
         for (kind, expected) in [("side_by_side", OwnerFileDiff.Kind.sideBySide), ("too_large", .tooLarge), ("unavailable", .unavailable), ("hologram", .unavailable)] {

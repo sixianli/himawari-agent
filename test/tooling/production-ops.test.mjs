@@ -2200,6 +2200,12 @@ db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:
     });
     expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
     expect(good.all).not.toContain("dact_1");
+    expect(good.all).toContain('"refusals":{"moved":1},"why":null,"fault":null}');
+    expect(
+      says([
+        { ...errand(0, 0, 0), end: "boardGone", why: "notPaired", fault: "CBATTErrorDomain 15" },
+      ]).all,
+    ).toContain('"why":"notPaired","fault":"CBATTErrorDomain 15"}');
     expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 50, 4001)]).sum.proven_on_the_phone).toBe(false);
@@ -3155,6 +3161,39 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(wrong.stderr).toContain("OPS_REFUSED VOICE_FRONT_KEY_INVALID");
     expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
     expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
+  });
+
+  it("[ADR-0445] puts the key of the drawing service among the service's secrets and never prints it", () => {
+    const directory = temporary();
+    const stateRoot = path.join(directory, "state-root");
+    const secrets = path.join(stateRoot, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const chown = path.join(directory, "chown");
+    writeFileSync(
+      chown,
+      `#!/bin/bash\necho "$1" > ${JSON.stringify(path.join(directory, "owner"))}\n`,
+    );
+    chmodSync(chown, 0o755);
+    const settings = { HIMAWARI_OPS_STATE_ROOT: stateRoot, HIMAWARI_OPS_CHOWN: chown };
+    const key = `LLM|1234567890|${"aB3x".repeat(6)}`;
+    const { child } = run("picture-maker-install", directory, settings, `${key}\n`);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_PICTURE_MAKER_INSTALLED secret=picture-maker.v1 bytes=${key.length} mode=600`,
+    );
+    expect(child.stdout).not.toContain("aB3x");
+    expect(readFileSync(path.join(secrets, "picture-maker.v1"), "utf8")).toBe(key);
+    expect(readFileSync(path.join(directory, "owner"), "utf8")).toBe(
+      "himawari-prod:himawari-prod\n",
+    );
+
+    const wrong = run("picture-maker-install", directory, settings, "hunter2 hunter2\n").child;
+    expect(wrong.status).toBe(70);
+    expect(wrong.stderr).toContain("OPS_REFUSED PICTURE_MAKER_KEY_INVALID");
+    expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
+    expect(readFileSync(path.join(secrets, "picture-maker.v1"), "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["picture-maker.v1"]);
   });
 
   it("[ADR-0402] asks the phone line program from main how it is doing", () => {

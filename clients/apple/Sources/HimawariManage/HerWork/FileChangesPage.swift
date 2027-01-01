@@ -254,18 +254,13 @@ struct DiffLinesList: View {
     let lineCount: Int
     let added: Int
     let removed: Int
-    var counts: AnyView? = nil
     let expand: (Int) -> Void
 
     var body: some View {
         let digits = String(max(lineCount, 1)).count
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                if let counts {
-                    counts
-                } else {
-                    DiffCounts(added: added, removed: removed)
-                }
+                DiffCounts(added: added, removed: removed)
                 Spacer()
             }
             .padding(.horizontal)

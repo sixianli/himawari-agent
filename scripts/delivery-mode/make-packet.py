@@ -595,8 +595,34 @@ def projects_github_target(target):
     return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None, projects_github=None, phone=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + phone_target(phone)[1]
+PICTURE_MAKER_SECRET_PURPOSE = 'picture-maker'
+PICTURE_MAKER_SECRET_SCOPE = 'agent'
+PICTURE_MAKER_SETTINGS = {
+    'company': lambda value: isinstance(value, str) and re.fullmatch(r'\S(?:.{0,62}\S)?', value),
+    'baseUrl': lambda value: isinstance(value, str) and re.fullmatch(r'https://[A-Za-z0-9.-]+(?::\d+)?(?:/[A-Za-z0-9._~/-]*)?', value),
+    'secret': lambda value: isinstance(value, dict) and set(value) == {'ref', 'version'} and all(isinstance(part, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', part) for part in value.values()),
+    'model': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
+    'size': lambda value: isinstance(value, str) and re.fullmatch(r'([1-9][0-9]{2,3})x\1', value),
+    'timeoutMs': lambda value: type(value) is int and 1000 <= value <= 300000,
+    'usdMicrosPerPicture': lambda value: type(value) is int and 0 <= value <= 10000000,
+    'mostUsdCentsAMonth': lambda value: type(value) is int and 1 <= value <= 100000,
+}
+
+
+def picture_maker_target(target, judgments=None):
+    if target is None:
+        return None, []
+    if not accepted(target, PICTURE_MAKER_SETTINGS):
+        refuse('PACKET_PICTURE_MAKER_TARGET_INVALID', target)
+    if 'lookAllowed' not in (judgments or {}):
+        refuse('PACKET_PICTURE_MAKER_NOT_LOOKED_AT', 'every photo and every drawing is looked at first: set configTargets.judgments.lookAllowed')
+    secret = target['secret']
+    settings = {key: value for key, value in target.items() if key != 'secret'}
+    return {**settings, 'secretRef': secret['ref']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PICTURE_MAKER_SECRET_PURPOSE, 'scope': PICTURE_MAKER_SECRET_SCOPE}]
+
+
+def secret_references_target(app_connections, apple_push=None, projects_github=None, phone=None, picture_maker=None, judgments=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1] + phone_target(phone)[1] + picture_maker_target(picture_maker, judgments)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -804,8 +830,9 @@ def base_parameters(instance, commit, release_commit, date, discovered):
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
         'TARGET_VOICE_CALL_JSON': voice_call_target(targets.get('voiceCall')),
+        'TARGET_PICTURE_MAKER_JSON': json.dumps(picture_maker_target(targets.get('pictureMaker'), targets.get('judgments'))[0], sort_keys=True, separators=(',', ':'), ensure_ascii=False),
         'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings'), targets.get('projectPace'), targets.get('phone')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone'), targets.get('pictureMaker'), targets.get('judgments')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance),

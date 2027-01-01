@@ -409,6 +409,7 @@ export const messageFileV3Schema = object({
   mediaType: boundedString(128),
   sizeBytes: integer(0),
   version: integer(1),
+  path: boundedString(4096),
 });
 export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
 
