@@ -350,10 +350,15 @@
         "units": [
           "build"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53196667238",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "build",
+            "state": "passed"
+          }
+        ]
       },
       {
         "id": "audit-1",
@@ -5965,7 +5970,8 @@
     "53167130601",
     "53182339969",
     "53182337308",
-    "53192225547"
+    "53192225547",
+    "53196667238"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
