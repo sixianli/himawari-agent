@@ -134,6 +134,8 @@ const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
 const SEQUENCE_SEGMENT = "[1-9][0-9]{0,14}";
 const ACTION_ID_SEGMENT = "dact_[0-9a-f]{32}";
+const LOOK_PICTURE_SEGMENT = "[0-9a-f]{64}";
+const LOOK_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 
 export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "sign-in", signed: false },
@@ -256,6 +258,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "chat-apps/connect", signed: true },
   { method: "POST", path: "chat-apps/disconnect", signed: true },
   { method: "POST", path: "services/logo", signed: true },
+  { method: "GET", path: "looks", signed: true },
+  { method: "POST", path: "looks/choose", signed: true },
+  { method: "GET", path: "looks/pictures/{digest}", signed: true },
 ] as const);
 
 export const DEVICE_UPLOAD_GRANT_HEADER = "himawari-upload-grant" as const;
@@ -269,7 +274,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT).replace("{digest}", LOOK_PICTURE_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -561,6 +566,40 @@ export interface DeviceServiceLogosPort {
   read(service: OutsideService): Promise<ServiceLogo>;
 }
 
+export const LOOK_PICTURES = Object.freeze([
+  "idle",
+  "blink",
+  "talk1",
+  "talk2",
+  "think",
+  "hold",
+  "listen",
+  "ask",
+  "cheer",
+  "sad",
+  "sleep",
+] as const);
+
+export type LookPicture = (typeof LOOK_PICTURES)[number];
+
+export interface DeviceLook {
+  readonly id: string;
+  readonly name: Readonly<Record<"zh" | "en" | "ja", string>>;
+  readonly pictures: Readonly<Record<LookPicture, string>> | null;
+}
+
+export interface DeviceLooks {
+  readonly current: string;
+  readonly firstMeeting: boolean;
+  readonly looks: readonly DeviceLook[];
+}
+
+export interface DeviceLooksPort {
+  list(): Promise<DeviceLooks>;
+  choose(lookId: string): Promise<DeviceLooks | undefined>;
+  picture(digest: string): Promise<Uint8Array | undefined>;
+}
+
 export interface DeviceChatAppDetail extends DeviceChatApp {
   readonly fields: readonly ChatAppField[];
   readonly setupUrl: string;
@@ -630,6 +669,7 @@ export interface DeviceApiRouteOptions {
   readonly account?: AccountDeletion;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
   readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
+  readonly looks?: (scope: PairedDeviceScope) => DeviceLooksPort | undefined;
   readonly serviceLogos?: (scope: PairedDeviceScope) => DeviceServiceLogosPort | undefined;
   readonly publicOrigin: URL;
   readonly devices: PairedDeviceService;
@@ -2458,6 +2498,38 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           options.serviceLogos?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
         return options.sendJson(reply, 200, await logos.read(outsideService(json(request))));
       });
+
+      const looks = (authenticated: AuthenticatedDeviceRequest): DeviceLooksPort =>
+        options.looks?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+
+      device.get("/looks", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(reply, 200, await looks(authenticated).list());
+      });
+
+      device.post("/looks/choose", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["look"]);
+        const { look } = body;
+        if (typeof look !== "string" || !LOOK_ID.test(look)) return options.rejectBody(400);
+        const chosen = await looks(authenticated).choose(look);
+        if (!chosen) return options.sendJson(reply, 404, { code: "LOOK_NOT_FOUND" });
+        return options.sendJson(reply, 200, chosen);
+      });
+
+      device.get("/looks/pictures/:digest", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const { digest } = request.params as { readonly digest: string };
+        const picture = await looks(authenticated).picture(digest);
+        if (!picture) return options.sendJson(reply, 404, { code: "LOOK_PICTURE_NOT_FOUND" });
+        return reply
+          .code(200)
+          .header("cache-control", "private, max-age=31536000, immutable")
+          .type("image/webp")
+          .send(Buffer.from(picture.buffer, picture.byteOffset, picture.byteLength));
+      });
+
       const outsideService = (body: Readonly<Record<string, unknown>>): OutsideService => {
         only(body, ["kind", "name", "host"]);
         const { kind, name, host } = body;

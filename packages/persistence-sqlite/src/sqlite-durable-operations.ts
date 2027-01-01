@@ -98,6 +98,7 @@ import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-oper
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
 import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
+import { SqliteOwnerLookOperations } from "./sqlite-owner-look-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
@@ -429,6 +430,7 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
+  private readonly ownerLooks: SqliteOwnerLookOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelAvailability: SqliteModelAvailabilityOperations;
   private readonly modelJobEvents: SqliteModelJobEventOperations;
@@ -571,6 +573,7 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
+    this.ownerLooks = new SqliteOwnerLookOperations(database, fail, assertDiskHeadroom);
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -801,6 +804,7 @@ export class SqliteDurableOperations {
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
+    if (operation.startsWith("ownerLooks.")) return this.ownerLooks.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelJobEvents."))

@@ -53,6 +53,7 @@ import type {
   ModelRouteAlertPort,
   ModelUsageStorePort,
   OwedStorePort,
+  OwnerLookStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerSkillStorePort,
@@ -887,6 +888,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
+  }
+
+  ownerLooks(): OwnerLookStorePort {
+    return this.durable.ownerLooks();
   }
 
   ownerPreferences(): OwnerPreferencesStorePort {

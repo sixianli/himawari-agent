@@ -58,6 +58,7 @@ export * from "./outbound-content-check.js";
 export * from "./owed-things.js";
 export * from "./own-mailbox.js";
 export * from "./owner-intent-check.js";
+export * from "./owner-looks.js";
 export * from "./owner-preferences.js";
 export * from "./owner-rules.js";
 export * from "./owner-skills.js";

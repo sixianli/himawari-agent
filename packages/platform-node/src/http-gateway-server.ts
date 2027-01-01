@@ -138,6 +138,7 @@ export interface HttpGatewayServerOptions {
     readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
     readonly connections?: DeviceApiRouteOptions["connections"];
     readonly chatApps?: DeviceApiRouteOptions["chatApps"];
+    readonly looks?: DeviceApiRouteOptions["looks"];
     readonly serviceLogos?: DeviceApiRouteOptions["serviceLogos"];
     readonly threadSignals?: DeviceApiRouteOptions["threadSignals"];
     readonly actions?: {
@@ -769,6 +770,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.chatApps ? { chatApps: options.devices.chatApps } : {}),
+      ...(options.devices.looks ? { looks: options.devices.looks } : {}),
       ...(options.devices.serviceLogos ? { serviceLogos: options.devices.serviceLogos } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),

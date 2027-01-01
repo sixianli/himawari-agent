@@ -210,6 +210,7 @@ import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
+import { ProductionLooks } from "./production-looks.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
 import { type MacChromeCards, macBackTo } from "./production-mac-chrome-cards.js";
 import {
@@ -2465,6 +2466,12 @@ export async function createProductionHttpComposition(
         }
       : {}),
   });
+  const looks = new ProductionLooks({
+    configuration,
+    store: repository.ownerLooks(),
+    clock: { now: clock },
+    onChanged: () => options.threadSignals?.lookChanged(),
+  });
   const passwordSaid = passwordLines({
     ownerId,
     agentId,
@@ -2649,6 +2656,8 @@ export async function createProductionHttpComposition(
                 : undefined,
           }
         : {}),
+      looks: (scope: PairedDeviceScope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId ? looks : undefined,
       ...(options.serviceLogos
         ? {
             serviceLogos: (scope: PairedDeviceScope) =>
