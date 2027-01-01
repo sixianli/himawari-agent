@@ -121,6 +121,29 @@ describe("the pictures of a call live only in memory", () => {
     expect(view.wentWith(["typed"])).toBeUndefined();
   });
 
+  it("[ADR-0401-D11] holds the one picture it last looked at, so keeping it saves that one, REVERSE: not after the view is off", () => {
+    const clock = { at: 0 };
+    const view = viewAt(clock);
+    expect(view.lastLooked()).toBeUndefined();
+    view.show(pictureAt(1));
+    expect(view.lastLooked()?.takenAtMs).toBe(1);
+    view.goesWith("keep this", pictureAt(1));
+    view.wentWith(["keep this"]);
+    for (let second = 1; second <= 20; second += 1) {
+      clock.at = second * 1_000;
+      view.show(pictureAt(1 + second));
+    }
+    expect(view.lastLooked()?.takenAtMs).toBe(1);
+    expect(view.look()?.takenAtMs).toBe(21);
+    expect(view.lastLooked()?.takenAtMs).toBe(21);
+    view.close();
+    expect(view.lastLooked()).toBeUndefined();
+    view.show(pictureAt(30));
+    view.look();
+    view.turnOff();
+    expect(view.lastLooked()).toBeUndefined();
+  });
+
   it("[ADR-0401-D11] words that waited too long get what is in front of the camera now, and nothing once it is off", () => {
     const clock = { at: 0 };
     const view = viewAt(clock);

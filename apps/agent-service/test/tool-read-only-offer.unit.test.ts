@@ -55,7 +55,7 @@ describe("read-only tool offer", () => {
       "web_fetch",
       "web_search",
     ]);
-    for (const name of ["reminder_create", "bash", "write", "device_action"])
+    for (const name of ["reminder_create", "bash", "write", "device_action", "view_keep"])
       expect(readOnly).not.toContain(name);
   });
 });

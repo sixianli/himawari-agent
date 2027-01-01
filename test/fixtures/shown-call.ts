@@ -7,9 +7,12 @@ import type {
 import { vi } from "vitest";
 import {
   ProductionViewLook,
+  type SavePhoto,
   VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_KEEP_CAPABILITY_REF,
   VIEW_LOOK_CAPABILITY_REF,
   viewCloseDescriptor,
+  viewKeepDescriptor,
   viewLookDescriptor,
 } from "../../apps/agent-service/src/production-view-look.ts";
 import { answeredCall } from "./answered-call.ts";
@@ -39,14 +42,14 @@ export interface ReadByPhone {
 
 export async function callThatShows(
   replies: Replies,
-  options: CallOptions & { readonly acceptsImages?: boolean } = {},
+  options: CallOptions & { readonly acceptsImages?: boolean; readonly savePhoto?: SavePhoto } = {},
 ) {
   let viewLook: ProductionViewLook | undefined;
   const marked: string[] = [];
   const mark = vi.fn(async (_runId: string, origin: string) => void marked.push(origin));
   const call = await answeredCall(replies, {
     sees: true,
-    tools: [viewLookDescriptor(), viewCloseDescriptor()],
+    tools: [viewLookDescriptor(), viewCloseDescriptor(), viewKeepDescriptor()],
     externalContent: {
       mark,
       markRunSource: async () => undefined,
@@ -56,6 +59,10 @@ export async function callThatShows(
       if (!viewLook) throw new Error("VIEW_LOOK_MISSING");
       if (invocation.capabilityRef === VIEW_CLOSE_CAPABILITY_REF)
         return { modelContent: JSON.stringify((await viewLook.close(invocation)).value) };
+      if (invocation.capabilityRef === VIEW_KEEP_CAPABILITY_REF && options.savePhoto)
+        return {
+          modelContent: JSON.stringify((await viewLook.keep(invocation, options.savePhoto)).value),
+        };
       if (invocation.capabilityRef !== VIEW_LOOK_CAPABILITY_REF)
         return { modelContent: (await options.returns?.(invocation)) ?? "晴" };
       const { value, passingImage } = await viewLook.look(invocation);
@@ -134,7 +141,7 @@ export async function answerWhileShown(
   const { call, shows } = await callThatShows(replies, {
     ...options,
     reviewsEndings: () => asking,
-    tools: [viewLookDescriptor(), viewCloseDescriptor(), ...tools],
+    tools: [viewLookDescriptor(), viewCloseDescriptor(), viewKeepDescriptor(), ...tools],
     returns: ({ capabilityRef, arguments: given }) => {
       const tool = names.get(capabilityRef) ?? capabilityRef;
       did.push(`${tool} ${JSON.stringify(given)}`);

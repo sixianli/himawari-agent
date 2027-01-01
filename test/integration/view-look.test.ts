@@ -5,6 +5,7 @@ import {
   CHAT_PICTURE_WORDS,
   CHAT_SCREEN_PICTURE,
   TOOL_RESULT_VIEW_CLOSED,
+  TOOL_RESULT_VIEW_KEPT,
   TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
   TOOL_RESULT_VIEW_NOT_SHOWN,
   TOOL_RESULT_VIEW_SHOWN,
@@ -228,6 +229,70 @@ describe("the main conversation sees what the owner shows it during a call", () 
     );
     expect(call.phone.told.filter(({ type }) => type === "view")).toHaveLength(1);
     await call.hangUp();
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D11] told to keep this one, it saves exactly the picture his words came with, even when the answer takes longer than pictures are held", async () => {
+    const kept: { name: string; bytes: Uint8Array }[] = [];
+    const { call, shows, answers, written } = await callThatShows(
+      [
+        {
+          tools: [{ name: "weather", id: "slow", arguments: { city: "东京" } }],
+        },
+        { tools: [{ name: "view_keep", id: "keep", arguments: { name: "水管接头" } }] },
+        { text: "留下了。" },
+      ],
+      {
+        returns: async () => {
+          for (const at of [2_000, 3_000, 4_000, 5_000, 6_000, 7_000]) {
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            await shows(LATER, at);
+          }
+          return "晴";
+        },
+        savePhoto: async ({ name, bytes }) => {
+          kept.push({ name, bytes });
+          return `/srv/work/downloads/${name}`;
+        },
+      },
+    );
+    await shows(NEWEST, 1_000);
+    call.phone.says("留下这张");
+    const told = JSON.stringify(await answers("留下了"));
+    await call.hangUp();
+
+    expect(kept.map(({ name }) => name)).toEqual(["水管接头.jpg"]);
+    expect(Buffer.from(kept[0]?.bytes ?? [])).toEqual(NEWEST);
+    expect(told).toContain(TOOL_RESULT_VIEW_KEPT.text);
+    expect(written()).not.toContain(base64(NEWEST).slice(0, 60));
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D11] REVERSE: nothing is kept once the view is off, or for a round that was not spoken in this call", async () => {
+    const kept: string[] = [];
+    const savePhoto = async ({ name }: { readonly name: string }) => {
+      kept.push(name);
+      return name;
+    };
+    const { call, viewLook, shows, answers } = await callThatShows(
+      [
+        { text: "是牛奶。" },
+        { tools: [{ name: "view_keep", id: "keep", arguments: { name: "牛奶" } }] },
+        { text: "我现在看不见。" },
+      ],
+      { savePhoto },
+    );
+    await shows(NEWEST, 1_000);
+    call.phone.says("这是什么");
+    await answers("是牛奶");
+    expect(
+      await viewLook.keep({ runId: "run:elsewhere" as never, arguments: { name: "x" } }, savePhoto),
+    ).toEqual({ value: { kept: false, note: TOOL_RESULT_VIEW_NOT_SHOWN.text } });
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("留下刚才那张");
+    expect(JSON.stringify(await answers("看不见"))).toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    await call.hangUp();
+    expect(kept).toEqual([]);
     expect(call.failures()).toEqual([]);
   }, 60_000);
 

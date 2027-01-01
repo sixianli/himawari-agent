@@ -19,6 +19,7 @@ export class CallView {
   #confirmedAt = Number.NEGATIVE_INFINITY;
   #turnedOffUntil = Number.NEGATIVE_INFINITY;
   readonly #words = new Map<string, Kept | null>();
+  #looked: CallPicture | null = null;
   #read: { readonly takenAtMs: number; readonly words: string } | null = null;
 
   constructor(options: CallViewOptions) {
@@ -74,13 +75,28 @@ export class CallView {
     this.#dropOld();
     const last = messageIds.findLast((id) => this.#words.has(id));
     if (last === undefined) return undefined;
-    return this.#words.get(last)?.picture ?? this.latest(1)[0];
+    return this.#lookedAt(this.#words.get(last)?.picture ?? this.latest(1)[0]);
+  }
+
+  look(): CallPicture | undefined {
+    return this.#lookedAt(this.latest(1)[0]);
+  }
+
+  lastLooked(): CallPicture | undefined {
+    this.#dropOld();
+    return this.#looked ?? this.latest(1)[0];
+  }
+
+  #lookedAt(picture: CallPicture | undefined): CallPicture | undefined {
+    if (picture) this.#looked = picture;
+    return picture;
   }
 
   #forget(): void {
     this.#kept = [];
     this.#read = null;
     this.#words.clear();
+    this.#looked = null;
     this.#confirmedAt = Number.NEGATIVE_INFINITY;
   }
 
