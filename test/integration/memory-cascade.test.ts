@@ -888,7 +888,6 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
           purpose: "memory-consolidation",
           invocationId: `memory-consolidation:${batchId}`,
           maxOutputTokens: 1024,
-          reasoningOutputTokens: 4096,
           disableThinking: true,
           requestTimeoutMs: 45000,
           errorPrefix: "MEMORY_CAPTURE",

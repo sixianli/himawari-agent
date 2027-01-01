@@ -3,7 +3,6 @@ import type { ModelJob } from "./model-jobs.js";
 
 export interface ModelCallLimits {
   readonly maxOutputTokens: number;
-  readonly reasoningOutputTokens: number;
   readonly requestTimeoutMs: number;
 }
 
@@ -22,20 +21,13 @@ const JOB_ANSWERS: Readonly<
 
 export function modelJobLimits(job: ModelJob, items = 0): ModelCallLimits {
   const { tokens, tokensPerItem, requestTimeoutMs } = JOB_ANSWERS[job];
-  const maxOutputTokens = tokens + items * tokensPerItem;
-  return {
-    maxOutputTokens,
-    reasoningOutputTokens: maxOutputTokens + THINKING_TOKENS,
-    requestTimeoutMs,
-  };
+  return { maxOutputTokens: tokens + items * tokensPerItem, requestTimeoutMs };
 }
 
 export function outputCeiling(
   model: { readonly reasoning: boolean; readonly maxTokens: number },
-  limits: Pick<ModelCallLimits, "maxOutputTokens" | "reasoningOutputTokens">,
+  answer: { readonly maxOutputTokens: number; readonly omitThinking?: boolean },
 ): number {
-  return Math.min(
-    model.maxTokens,
-    model.reasoning ? limits.reasoningOutputTokens : limits.maxOutputTokens,
-  );
+  const thinking = model.reasoning && answer.omitThinking !== true ? THINKING_TOKENS : 0;
+  return Math.min(model.maxTokens, answer.maxOutputTokens + thinking);
 }
