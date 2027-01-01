@@ -1,6 +1,7 @@
 #if canImport(Vision) && canImport(CoreGraphics) && !os(watchOS)
 import CoreGraphics
 import CoreVideo
+import Dispatch
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -21,9 +22,13 @@ public actor SystemLookFinder: LookFinding {
     private static let heaviestBytes = 2 * 1024 * 1024
     private static let solid: Float = 0.5
 
+    private static let waitingPlace = DispatchSerialQueue(label: "win.siyi.himawari.look-finder", qos: .userInitiated)
+
     private var seen: Seen?
 
     public init() {}
+
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.waitingPlace.asUnownedSerialExecutor() }
 
     public func photo(_ data: Data, asSeen: Bool) throws -> LookPhoto {
         let options: [CFString: Any] = [
