@@ -1,0 +1,64 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "8a52d9ccdf621bc0bea64636ba5e8716f859f19f",
+    "units": [
+      "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo",
+      "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
+    ],
+    "known": [],
+    "id": "53069692232",
+    "nightly": true,
+    "at": "2027-01-01T01:32:49.492Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-2",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
