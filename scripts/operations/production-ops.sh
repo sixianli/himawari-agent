@@ -571,7 +571,7 @@ fi
 if [[ "$action" == testflight-daily-status ]]; then
   "$systemctl_bin" list-timers 'himawari-testflight-daily-*.timer' --no-pager 2>&1 | sed 's/^/OPS_TESTFLIGHT_DAILY_TIMER /'
   echo "OPS_TESTFLIGHT_DAILY_PUSH $("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
-  for name in trigger verify nightly audit; do
+  for name in trigger verify follow-up nightly audit; do
     "$journalctl_bin" -u "himawari-testflight-daily-$name.service" -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | sed "s/^/OPS_TESTFLIGHT_DAILY_LOG $name /" || true
   done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -4554,6 +4554,7 @@ const report = (name, prefix, fields) => {
 report("listed", "app-tools-listed:", ["app", "labels"]);
 report("read", "app-tool-reading:", ["app", "label", "reading", "tool", "confidence"]);
 report("agreed", "app-tool-agreed:", ["app", "tool"]);
+report("words", "app-tool-words:", ["app", "tool", "words"]);
 JS
   ) 2>&1
 }

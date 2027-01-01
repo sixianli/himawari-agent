@@ -289,6 +289,8 @@ describe("[ADR-0388] 上线后在生产机上读回聊天软件和语音转文�
       ],
       ["app-tools-listed:trips", { app: "trips", labels: { find: "nothing" }, x: "secret" }],
       ["app-tool-agreed:1", { app: "trips", tool: "query" }],
+      ["app-tool-words:1", { app: "trips", tool: "book", words: { action: { zh: "订一张票" } } }],
+      ["app-thing-names:trips", { ref: "secret" }],
       ["something-else:1", { app: "secret" }],
     ])
       insert.run(key, JSON.stringify(value));
@@ -300,6 +302,9 @@ describe("[ADR-0388] 上线后在生产机上读回聊天软件和语音转文�
     );
     expect(stdout).toContain('OPS_APP_TOOLS listed {"app":"trips","labels":{"find":"nothing"}}');
     expect(stdout).toContain('OPS_APP_TOOLS agreed {"app":"trips","tool":"query"}');
+    expect(stdout).toContain(
+      'OPS_APP_TOOLS words {"app":"trips","tool":"book","words":{"action":{"zh":"订一张票"}}}',
+    );
     expect(stdout).not.toContain("secret");
   });
 });

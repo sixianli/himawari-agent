@@ -455,6 +455,47 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("the line the notification is about", app: app)
     }
 
+    func testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother() async throws {
+        let outage = try await backend.serverOutage()
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_NOTICE_CHANGES"] = outage.changes
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+
+        func entries(_ title: String) -> XCUIElementQuery {
+            springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
+        }
+        XCTAssertTrue(app.waitFor(30) { entries(outage.downTitle).firstMatch.exists }, "the notice that the server is down never appeared")
+        XCTAssertTrue(app.waitFor(30) { !entries(outage.downTitle).firstMatch.exists }, "the banner never went away by itself")
+        XCTAssertTrue(openNotificationList(springboard) { entries(outage.downTitle).firstMatch.exists }, "the notice is not in the list")
+        try await Task.sleep(for: .seconds(2))
+        let whileDown = entries(outage.downTitle).count
+        attachScreenshot("the server is down", app: springboard)
+
+        XCTAssertTrue(app.waitFor(120) { entries(outage.upTitle).firstMatch.exists }, "the notice never said the server is back")
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the same notice once the server is back", app: springboard)
+        XCTAssertEqual(entries(outage.downTitle).count, 0, "the old notice still says the server is down")
+        XCTAssertEqual(entries(outage.upTitle).count, whileDown, "the recovery is not the same one entry")
+    }
+
+    private func openNotificationList(_ springboard: XCUIApplication, isOpen: () -> Bool) -> Bool {
+        for _ in 0..<3 {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0)).press(
+                forDuration: 0.1,
+                thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+            )
+            if app.waitFor(5, isOpen) { return true }
+        }
+        return false
+    }
+
     func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()

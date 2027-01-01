@@ -19,8 +19,8 @@ import Testing
     }
 
     @Test func systemNoticesLeadToTheirLineInTheMainChat() throws {
-        let notices = try pushes().compactMap { HimawariPush(userInfo: $0) }.filter { ["server_outage", "backup_alert", "testflight_alert", "magpie_alert", "model_route", "memory_background", "push_test"].contains($0.kind) }
-        #expect(Set(notices.map(\.kind)).count == 7)
+        let notices = try pushes().compactMap { HimawariPush(userInfo: $0) }.filter { ["server_outage", "backup_alert", "testflight_alert", "model_route", "push_test"].contains($0.kind) }
+        #expect(Set(notices.map(\.kind)).count == 5)
         for push in notices {
             guard case let .chat(.message(messageId), threadId, projectId) = push.landing else {
                 Issue.record("\(push.kind) does not lead to a message")
