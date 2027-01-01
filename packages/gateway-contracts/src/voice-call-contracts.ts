@@ -42,7 +42,7 @@ export const voicePhoneFrameSchemas = {
   }),
   view: object({
     type: literal("view"),
-    state: enumeration(["first_time", "unchanged", "closed"]),
+    state: enumeration(["opened", "first_time", "unchanged", "closed"]),
   }),
   end: object({ type: literal("end") }),
 } as const;

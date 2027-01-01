@@ -8,6 +8,7 @@ import {
   TOOL_RESULT_VIEW_KEPT,
   TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
   TOOL_RESULT_VIEW_NOT_SHOWN,
+  TOOL_RESULT_VIEW_ON_ITS_WAY,
   TOOL_RESULT_VIEW_SHOWN,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
@@ -197,6 +198,58 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(JSON.stringify(answered)).toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
     expect(JSON.stringify(answered)).not.toContain("<call-sight>");
     expect(marked).toEqual([]);
+  }, 60_000);
+
+  it("words sent as a message while the call is on carry the picture too, and looking again works for them, REVERSE: not once the camera is off", async () => {
+    const { call, shows, sends, answers, marked } = await callThatShows([
+      { text: "我再看一眼。", tools: [look("again")] },
+      { text: "是一双白袜子。" },
+      { text: "现在看不见。" },
+    ]);
+    await shows(NEWEST, 1_000);
+    await sends("现在摄像头里面的是什么");
+    await until("the message to be answered", () => call.requests.length === 2);
+    const [first, second] = call.requests;
+    expect(picturesIn(first)).toEqual([base64(NEWEST)]);
+    expect(JSON.stringify(first)).toContain(CHAT_CALL_SIGHT_RULES.text.slice(0, 20));
+    expect(picturesIn(second)).toEqual([base64(NEWEST), base64(NEWEST)]);
+    expect(JSON.stringify(second)).not.toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    expect(marked).toContain("view_look");
+
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("那这个呢");
+    expect(picturesIn(await answers("看不见"))).toEqual([]);
+    await call.hangUp();
+    await until("the call to be over", () => call.sights.length === 1);
+    expect(call.sights).toEqual([{ pictures: 1, wordsWithPicture: 1, wordsWithoutPicture: 0 }]);
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D5] words said the moment the camera opens wait for its first picture", async () => {
+    const { call, shows, answers } = await callThatShows([{ text: "是一双白袜子。" }]);
+    call.phone.tell({ type: "view", state: "opened" });
+    call.phone.says("图中是什么");
+    await call.phone.hears("state", ({ now }) => now === "thinking");
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await shows(NEWEST, 1_000);
+    expect(picturesIn(await answers("白袜子"))).toEqual([base64(NEWEST)]);
+    await call.hangUp();
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("an open camera whose picture never arrives is never called off", async () => {
+    const { call, answers } = await callThatShows([
+      { tools: [look("waiting")] },
+      { text: "画面还没传过来。" },
+    ]);
+    call.phone.tell({ type: "view", state: "opened" });
+    call.phone.says("图中是什么");
+    const answered = JSON.stringify(await answers("还没传过来"));
+    expect(answered).toContain(TOOL_RESULT_VIEW_ON_ITS_WAY.text);
+    expect(answered).not.toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    expect(call.phone.told.filter(({ type }) => type === "saying")).not.toHaveLength(0);
+    await call.hangUp();
+    expect(call.failures()).toEqual([]);
   }, 60_000);
 
   it("REVERSE: a round that was not spoken in this call sees nothing, even while a picture is shown", async () => {

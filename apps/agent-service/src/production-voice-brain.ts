@@ -124,7 +124,9 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const ahead = this.#ahead;
     const shown = this.#shown();
     const same =
-      ahead?.turnId === turnId && ahead.text === text && !(ahead.picture && shown === undefined);
+      ahead?.turnId === turnId &&
+      ahead.text === text &&
+      (ahead.picture === undefined) === (shown === undefined);
     if (ahead && !same) this.dropAhead();
     this.#ahead = null;
     const occurredAt = same && ahead ? ahead.occurredAt : clock.now();
@@ -193,6 +195,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#tell = tell;
     const closed = this.#options.calls.open({
       callId: this.#options.callId,
+      threadId: this.#options.threadId,
       view: this.#options.view,
       stopLooking: () => tell({ type: "stops_looking" }),
       hangUp: (runId) => tell({ type: "hangs_up", runId }),

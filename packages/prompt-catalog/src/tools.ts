@@ -500,6 +500,15 @@ export const TOOL_RESULT_VIEW_NOT_SHOWN = fixedPrompt({
   text: "现在没有画面：用户没有打开，或者已经关掉了。不要猜画面里有什么，也不要把之前看到的当成现在的。直接告诉用户你现在看不见；用户想给你看的话，在通话里点“画面”。",
 });
 
+export const TOOL_RESULT_VIEW_ON_ITS_WAY = fixedPrompt({
+  id: "tool-result.view-on-its-way",
+  purpose: "看画面时用户已经打开了画面、但手机的画面还没传到，工具结果里的说明",
+  usedBy: ["apps/agent-service/src/production-view-look.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "用户已经打开了画面，但画面还没传到你这里。不要说用户没打开，也不要叫用户去点“画面”；不要猜画面里有什么，也不要拿以前看到的图来答。告诉用户画面还没传过来，过几秒再问一次。",
+});
+
 export const TOOL_RESULT_VIEW_SHOWN = fixedPrompt({
   id: "tool-result.view-shown",
   purpose: "再看一眼时，跟着新画面一起给主模型的一句；画面从历史里拿掉以后这句还留着",

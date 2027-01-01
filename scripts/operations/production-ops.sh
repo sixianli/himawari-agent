@@ -4481,7 +4481,7 @@ for (const row of rows) console.log(`OPS_VOICE_CALLS ${JSON.stringify(row)}`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null \
-    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(voice_call\.(ended|phone|failed)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
+    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(voice_call\.(ended|phone|failed|sight)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
 }
 
 if [[ "$action" == voice-calls ]]; then

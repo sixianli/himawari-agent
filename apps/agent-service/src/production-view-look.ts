@@ -5,6 +5,7 @@ import {
   TOOL_RESULT_VIEW_KEPT,
   TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
   TOOL_RESULT_VIEW_NOT_SHOWN,
+  TOOL_RESULT_VIEW_ON_ITS_WAY,
   TOOL_RESULT_VIEW_SHOWN,
   TOOL_VIEW_CLOSE,
   TOOL_VIEW_KEEP,
@@ -94,8 +95,11 @@ export class ProductionViewLook {
     context,
   }: Pick<RuntimeToolInvocation, "runId" | "context">): Promise<ViewLooked> {
     const { calls, acceptsImages } = this.#options;
-    const passingImage = await calls.pictureShownTo(runId);
-    if (!passingImage) return { value: { shown: false, note: TOOL_RESULT_VIEW_NOT_SHOWN.text } };
+    const { sight, picture: passingImage } = await calls.pictureShownTo(runId);
+    if (!passingImage) {
+      const note = sight === "off" ? TOOL_RESULT_VIEW_NOT_SHOWN : TOOL_RESULT_VIEW_ON_ITS_WAY;
+      return { value: { shown: false, note: note.text } };
+    }
     if (!(await acceptsImages(context?.modelRef ?? "")))
       return { value: { shown: false, note: TOOL_RESULT_VIEW_MODEL_CANNOT_SEE.text } };
     return { value: { shown: true, note: TOOL_RESULT_VIEW_SHOWN.text }, passingImage };
