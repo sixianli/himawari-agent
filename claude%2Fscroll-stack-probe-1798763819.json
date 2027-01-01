@@ -17,7 +17,7 @@
       },
       "waiting": 431,
       "oldest": null,
-      "told": false,
+      "told": true,
       "at": "2027-01-01T01:24:58.804Z"
     }
   ],
