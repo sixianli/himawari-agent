@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import xml.etree.ElementTree
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
@@ -99,16 +100,16 @@ class Store:
         raise BackupError("BACKUP_FOLLOW_STORE_NOT_STARTED")
 
     def clear_unfinished(self):
-        self.ask("DELETE", UNFINISHED).read()
-        self.folder(UNFINISHED)
-
-    def folder(self, place):
-        answer = self.ask("MKCOL", place)
-        answer.read()
-        return answer.status
+        answer = self.ask("PROPFIND", "/", headers={"Depth": "1"})
+        listed = answer.read()
+        if answer.status != http.HTTPStatus.MULTI_STATUS:
+            raise BackupError("BACKUP_FOLLOW_STORE_NOT_LISTED", str(answer.status))
+        for place in xml.etree.ElementTree.fromstring(listed).iter("{DAV:}href"):
+            if place.text.startswith(UNFINISHED):
+                self.ask("DELETE", place.text).read()
 
     def put_whole(self, place, source, size):
-        unfinished = UNFINISHED + "/" + secrets.token_hex(16)
+        unfinished = UNFINISHED + "-" + secrets.token_hex(16)
         connection = http.client.HTTPConnection(LOCAL, self.port, timeout=600)
         left = size
         try:

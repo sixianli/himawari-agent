@@ -230,6 +230,44 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
   }, 110_000);
 
+  it("keeps sending after the storage program has read its folders again in the middle of an upload", async () => {
+    const host = await serverWithCloudflare();
+    const settings = JSON.parse(readFileSync(host.settings, "utf8"));
+    const forgetful = path.join(host.root, "rclone-that-reads-folders-again-every-second");
+    writeFileSync(
+      forgetful,
+      `#!/bin/bash\n[ "$1" = serve ] && set -- "$@" --dir-cache-time 1s\nexec ${settings.rclonePath} "$@"\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(host.settings, JSON.stringify({ ...settings, rclonePath: forgetful }));
+    host.r2.slowWhen(({ method }) => (method === "PUT" ? 1200 : 0));
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    for (let time = 0; time < 3; time += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      write(host, 1);
+      await caughtUp(host, follower);
+    }
+    expect(follower.said).not.toContain("409");
+    await follower.stop();
+    host.r2.slowWhen(null);
+    expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
+  }, 120_000);
+
+  it("clears away what was sent but not yet put in its place when it was cut off", async () => {
+    const host = await serverWithCloudflare();
+    const atTheTop = () => [...host.followed.objects.keys()].filter((key) => !key.includes("/"));
+    host.r2.slowWhen(({ copying }) => (copying ? 60_000 : 0));
+    const first = followerOf(host);
+    await vi.waitFor(() => expect(atTheTop(), first.said).toHaveLength(1), 25_000);
+    await first.kill();
+    host.r2.slowWhen(null);
+    const again = followerOf(host);
+    await caughtUp(host, again);
+    await again.stop();
+    expect(atTheTop()).toEqual([]);
+  }, 90_000);
+
   it("does not call a deploy's pause late until an hour has passed", async () => {
     const host = await serverWithCloudflare();
     const follower = followerOf(host);
