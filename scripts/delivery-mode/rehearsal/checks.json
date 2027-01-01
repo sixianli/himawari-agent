@@ -464,6 +464,12 @@
       "log": "rollback.log",
       "what": "退回换了数据库以后，跟写份重新存一份整的，恢复出来是退回后的库",
       "line": "^REHEARSAL_FOLLOW_RESTORED when=rollback "
+    },
+    {
+      "id": "restored-from-cloudflare",
+      "log": "restore.log",
+      "what": "只用 Cloudflare 上的备份就能把 Himawari 重新跑起来，刚说的话、刚传的文件和电脑里的文件都读得回来",
+      "line": "^REHEARSAL_RESTORED messages=[1-9][0-9]* attachments=[1-9][0-9]* computerFiles=[1-9][0-9]*$"
     }
   ]
 }

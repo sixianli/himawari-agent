@@ -68,6 +68,7 @@
     {
       "path": "/var/lib/himawari/state/models",
       "reason": "从公开地址下载的模型文件，启动时按固定版本重新下载。",
+      "downloadedAgain": true,
       "madeBy": {
         "file": "packages/platform-node/src/local-onnx-embedding.ts",
         "text": "\"models\""
@@ -79,6 +80,14 @@
       "madeBy": {
         "file": "packages/platform-node/src/state-root-layout.ts",
         "text": "path.join(stateRoot, \"runtime\")"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/.himawari-*lock*",
+      "reason": "记着此刻是哪台机器上的哪个程序正在用这些数据。带到新机器上，Himawari 会以为旧机器还在用而拒绝启动。",
+      "madeBy": {
+        "file": "packages/persistence-sqlite/src/state-root-lock.ts",
+        "text": "\".himawari-state-root.lock\""
       }
     },
     {

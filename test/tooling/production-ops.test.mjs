@@ -121,6 +121,8 @@ function mirrorOfMain(directory) {
     "scripts/phone-line",
     "scripts/operations/backup",
     "scripts/operations/computers/settings.json",
+    "packages/testing/src/device-test-client.ts",
+    "packages/testing/src/passkey-authenticator.ts",
     "scripts/operations/connection-trial.mjs",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -5100,7 +5102,7 @@ esac
     const directory = temporary();
     const { settings, tool, calls, systemdRun } = backupTool(
       directory,
-      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}, "locked": {"state": "read", "count": 3, "oldest": "2026-11-27T18:41:02Z", "newest": "2026-11-29T18:41:02Z"}, "follow": {"state": "read", "followedAt": "2026-11-29T18:59:50Z", "behindSeconds": 10}}))`,
+      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}, "locked": {"state": "read", "count": 3, "oldest": "2026-11-27T18:41:02Z", "newest": "2026-11-29T18:41:02Z"}, "follow": {"state": "read", "followedAt": "2026-11-29T18:59:50Z", "behindSeconds": 10}, "restoreDrill": {"state": "passed", "at": "2026-11-29T19:00:00.000Z", "oldCopyToo": False}}))`,
     );
     const restic = path.join(directory, "restic");
     writeFileSync(
@@ -5129,10 +5131,27 @@ esac
       listedButNotHere: ["/var/lib/himawari/release-cleanup"],
       backupId: "secret dinner",
     };
+    const restored = {
+      newest: {
+        database: "follow",
+        takenAt: "2026-11-29T18:41:02.000Z",
+        newestMessageAt: "2026-11-29T18:59:40.000Z",
+        messages: 812,
+        newestMessageCharacters: 9,
+        memories: 40,
+        attachments: 3,
+        attachmentBytes: 1500,
+        attachmentSha256: "f".repeat(64),
+        computerFiles: 7,
+        computerFileBytes: 12,
+        readyMs: 2500,
+      },
+      oldest: null,
+    };
     const journalctl = path.join(directory, "journalctl-with-backup");
     writeFileSync(
       journalctl,
-      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nTEXT\n`,
+      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\nTEXT\n`,
     );
     chmodSync(journalctl, 0o755);
     const { child } = run("backup-status", directory, {
@@ -5162,6 +5181,13 @@ esac
     expect(child.stdout).toContain(
       "OPS_BACKUP_FOLLOW state=read followedAt=2026-11-29T18:59:50Z behindSeconds=10",
     );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_RESTORE_DRILL state=passed at=2026-11-29T19:00:00.000Z code=none oldCopyToo=False",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_RESTORED newest database=follow takenAt=2026-11-29T18:41:02.000Z newestMessageAt=2026-11-29T18:59:40.000Z messages=812 newestMessageCharacters=9 memories=40 attachments=3 attachmentBytes=1500 computerFiles=7 computerFileBytes=12 readyMs=2500",
+    );
+    expect(child.stdout).not.toContain("f".repeat(64));
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
