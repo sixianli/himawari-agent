@@ -30,10 +30,51 @@ it("has an entitlements file for both signing variants, the keychain-only one wi
     const keychainOnly = readFileSync(path.join(app, resolve(template, ".keychain-only")), "utf8");
     expect(full).toContain("com.apple.security.application-groups");
     expect(keychainOnly).not.toContain("application-groups");
-    const readsKeychain = !template.startsWith("ListenActivity/");
-    expect(full.includes("keychain-access-groups")).toBe(readsKeychain);
-    expect(keychainOnly.includes("keychain-access-groups")).toBe(readsKeychain);
+    expect(full).toContain("keychain-access-groups");
+    expect(keychainOnly).toContain("keychain-access-groups");
   }
+});
+
+const allowedByApple: Record<string, readonly string[]> = {
+  iOS: [
+    "aps-environment",
+    "com.apple.developer.associated-domains",
+    "com.apple.developer.healthkit",
+    "com.apple.developer.healthkit.access",
+    "com.apple.developer.healthkit.background-delivery",
+    "com.apple.developer.homekit",
+    "com.apple.developer.usernotifications.time-sensitive",
+    "com.apple.security.application-groups",
+    "keychain-access-groups",
+  ],
+  ShareExtension: ["com.apple.security.application-groups", "keychain-access-groups"],
+  SafariExtension: ["com.apple.security.application-groups", "keychain-access-groups"],
+};
+
+const askedFor = (entitlements: string) =>
+  [...entitlements.matchAll(/<key>([^<]+)<\/key>/gu)].flatMap((m) => m[1] ?? []);
+
+const notYetAllowed = (target: string, entitlements: string) =>
+  askedFor(entitlements).filter((key) => !allowedByApple[target]?.includes(key));
+
+const HOW_TO_ALLOW =
+  "苹果网站上还没给这个目标开这项权限，出包的钥匙开不了，合进 main 后每个 TestFlight 包都会在上传时失败。先请 Andy 在 developer.apple.com 的 Identifiers 里给它开，再用 testflight-trial.yml 从分支出一个试验包，传上去了才把它加进 allowedByApple";
+
+it("[I-270102-4ag8] 每个目标只要苹果网站上已经开过的签名权限，没开过的合并前就拦下", () => {
+  for (const template of templates) {
+    const target = template.split("/")[0] ?? "";
+    const entitlements = readFileSync(path.join(app, resolve(template, "")), "utf8");
+    expect(notYetAllowed(target, entitlements), `${target}：${HOW_TO_ALLOW}`).toEqual([]);
+  }
+});
+
+it("[I-270102-4ag8] 反向：PR 2238 给锁屏小组件加的共用文件夹权限会被拦；已有目标多要一项也会被拦", () => {
+  const group = "<dict><key>com.apple.security.application-groups</key><array/></dict>";
+  expect(notYetAllowed("ListenActivity", group)).toEqual(["com.apple.security.application-groups"]);
+  expect(notYetAllowed("ShareExtension", group)).toEqual([]);
+  expect(notYetAllowed("ShareExtension", "<key>com.apple.developer.siri</key>")).toEqual([
+    "com.apple.developer.siri",
+  ]);
 });
 
 it("lets the app ask for health data in both variants, so the simulator tests reach the system permission page", () => {
@@ -51,9 +92,9 @@ it("defaults the signing variant to the full App Group build in every project-le
   expect(new Set(defaults)).toEqual(new Set(['""']));
 });
 
-it("covers exactly the four signed targets, each configuration declaring the entitlements key once", () => {
+it("covers exactly the three signed targets, each configuration declaring the entitlements key once", () => {
   expect(new Set(templates.map((t) => t.split("/")[0]))).toEqual(
-    new Set(["iOS", "ShareExtension", "SafariExtension", "ListenActivity"]),
+    new Set(["iOS", "ShareExtension", "SafariExtension"]),
   );
   expect([...project.matchAll(/CODE_SIGN_ENTITLEMENTS =/gu)].length).toBe(lines.length + 2);
 });
