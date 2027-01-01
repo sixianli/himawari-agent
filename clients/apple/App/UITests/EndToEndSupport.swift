@@ -71,6 +71,7 @@ struct EndToEndBackend: Sendable {
         let macBack: String
         let macNotUsed: String
         let seatsFound: String
+        let nothingShown: String
     }
 
     struct Login: Decodable, Sendable {
@@ -200,6 +201,31 @@ struct EndToEndBackend: Sendable {
     func goOnline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "online")
+    }
+
+    func prepareCall() async throws -> String {
+        struct Prepared: Decodable { let folder: String }
+        let prepared: Prepared = try await call("POST", "call/prepare", timeout: 400)
+        return prepared.folder
+    }
+
+    enum Shown: String, Sendable {
+        case camera
+        case screen
+    }
+
+    func show(_ picture: String, on shown: Shown) async throws -> String {
+        struct Staged: Decodable { let says: String }
+        let staged: Staged = try await call(
+            "POST", "call/show",
+            query: [URLQueryItem(name: "where", value: shown.rawValue), URLQueryItem(name: "picture", value: picture)]
+        )
+        return staged.says
+    }
+
+    func say(_ question: String) async throws {
+        struct Said: Decodable { let said: Bool }
+        let _: Said = try await call("POST", "call/say", query: [URLQueryItem(name: "question", value: question)])
     }
 
     func connectMac() async throws {

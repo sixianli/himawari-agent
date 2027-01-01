@@ -67,7 +67,7 @@ export interface ScriptedReply {
   readonly text?: string;
   readonly tools?: readonly FauxTool[];
   readonly failsWith?: string;
-  readonly before?: () => void;
+  readonly before?: () => unknown;
   readonly silentForMs?: number;
 }
 
@@ -107,7 +107,7 @@ export async function createScriptedModelFixture(
     replies.map((reply) => async (context: unknown, options?: { signal?: AbortSignal }) => {
       const { thinking, text, tools = [], failsWith, before, silentForMs } = reply;
       observed.push(observedRequest(context));
-      before?.();
+      await before?.();
       if (silentForMs !== undefined)
         await sleep(silentForMs, undefined, { signal: options?.signal }).catch(() => undefined);
       if (failsWith !== undefined)

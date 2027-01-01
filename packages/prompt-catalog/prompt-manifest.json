@@ -5314,6 +5314,11 @@
     "changedIn": "ADR 0432",
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
+  "chat.call-aloud-rules": {
+    "sha256": "25ebeab662da39d6e488968b6f8d525d11084ca1b13dad49d8818245c8cb03d3",
+    "changedIn": "ADR 0444 决定 5、6",
+    "reason": "没戴耳机时答案从喇叭放出来，旁人听得到：算不算私事只由主对话凭内容判断，是就写进聊天、只念“发到聊天里了”；手机听不准是不是本人时照样答，只有私事不出声。通话里第一次没戴耳机才附一次，戴耳机的通话不带"
+  },
   "chat.call-sight-rules": {
     "sha256": "574e7c4a09f59f83bf871647937d51390329bdbbcc2ae5b629c0631fe68970f5",
     "changedIn": "ADR 0401 决定 6、8、13",

@@ -30,3 +30,6 @@ jobs:
           node-version: 22.22.3
       - name: 已同意 ADR 的实现对照表里，过了到期日还没做的行让 main 变红
         run: node scripts/check-adr-implementation.mjs --all-overdue
+      - name: 已知例外名单里，过了到期日还没改掉的让 main 变红
+        if: ${{ !cancelled() }}
+        run: node scripts/check-exception-deadlines.mjs --all-overdue

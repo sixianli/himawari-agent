@@ -981,6 +981,14 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
+    func testAVoiceCallAnswersFromWhatTheCameraAndTheScreenShowWhenOpenedWhenItChangesAndWhenOpenedAgain() async throws {
+        executionTimeAllowance = 900
+        let call = StagedCall(test: self, app: app, backend: backend, origin: origin)
+        try await call.goThrough { answer, expected, moment in
+            XCTAssertEqual(answer, expected ?? self.answers.nothingShown, "\(moment), the answer did not come from what was shown")
+        }
+    }
+
     func testAFileHimawariWroteOpensFromItsAnswer() async throws {
         let tag = String(UUID().uuidString.prefix(6))
         let name = "e2e-\(tag).txt"

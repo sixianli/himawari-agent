@@ -136,7 +136,7 @@ private struct ChromeRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            Icon(.world, size: DesignTokens.Mac.settingsIcon)
+            InstalledAppIcon(bundleId: MacChromeInstaller.chromeBundleId, fallback: .world, size: DesignTokens.Mac.settingsIcon)
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
                 Text(L.text("settings.chrome.extension"))

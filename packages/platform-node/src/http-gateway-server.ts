@@ -1,7 +1,6 @@
 import type { Socket } from "node:net";
 import { type Duplex, Readable } from "node:stream";
 import {
-  type AgentGatewayPort,
   type AgentGatewayV2Port,
   type AgentThreadGatewayPort,
   ApplicationPortError,
@@ -116,7 +115,6 @@ export interface HttpGatewayClosedConnections {
 export interface HttpGatewayServerOptions {
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
-  readonly gateway?: AgentGatewayPort;
   readonly gatewayV2?: AgentGatewayV2Port;
   readonly threadGateway?: AgentThreadGatewayPort;
   readonly payloadAdmission?: HttpGatewayPayloadAdmissionPort;
@@ -140,6 +138,7 @@ export interface HttpGatewayServerOptions {
     readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
     readonly connections?: DeviceApiRouteOptions["connections"];
     readonly chatApps?: DeviceApiRouteOptions["chatApps"];
+    readonly serviceLogos?: DeviceApiRouteOptions["serviceLogos"];
     readonly threadSignals?: DeviceApiRouteOptions["threadSignals"];
     readonly actions?: {
       readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
@@ -770,6 +769,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.chatApps ? { chatApps: options.devices.chatApps } : {}),
+      ...(options.devices.serviceLogos ? { serviceLogos: options.devices.serviceLogos } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
@@ -817,7 +817,6 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       },
       threadGateway: options.threadGateway,
       gateways: {
-        ...(options.gateway ? { v1: options.gateway } : {}),
         ...(options.gatewayV2 ? { v2: options.gatewayV2 } : {}),
         "thread-v3": options.threadGateway,
       },

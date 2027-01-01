@@ -7,6 +7,7 @@ import type {
   VoiceCallState,
   VoiceClock,
   VoiceEarPort,
+  VoiceHeardAloud,
   VoicePhone,
   VoicePhoneMessage,
   VoiceReadingPort,
@@ -40,6 +41,7 @@ export interface VoiceCallPace {
   readonly playedReportMs: number;
   readonly resultComingMs: number;
   readonly quietMs: number;
+  readonly called: { readonly quietMs: number; readonly nothingSaidMs: number };
   readonly phoneGoneMs: number;
   readonly millisecondsPerLetter: number;
   readonly paceLetters: number;
@@ -54,6 +56,8 @@ export interface VoiceCallWords {
   readonly notKept: string;
   readonly firstLook: string;
   readonly asksOwner: (title: string) => string;
+  readonly asksOwnerAloud: string;
+  readonly answerIsWritten: string;
 }
 
 export type VoiceCallFailureStage = "ask" | "keep" | "hear";
@@ -162,11 +166,16 @@ export class VoiceCall {
   #live = false;
   #told = "";
   #ended = false;
+  #called = false;
+  #aloud: VoiceHeardAloud | null = null;
+  #lastSpokeAt = 0;
+  #voiceAt = Number.NEGATIVE_INFINITY;
   #micMs = 0;
   #words = "";
   #wordsAt = 0;
   #ahead: VoiceSentence | null = null;
   #settleThroughMs = -1;
+  #pausedAtMs: number | null = null;
   #reply: Reply | null = null;
   #sentences = 0;
   #replies = 0;
@@ -190,6 +199,7 @@ export class VoiceCall {
         this.#heard(piece);
       },
       onSpeaking: () => this.#ownerStillSpeaks(),
+      onWritten: () => this.#finishWhenWritten(),
       onFailure: (error) => options.onFailure("hear", error),
     });
   }
@@ -239,6 +249,14 @@ export class VoiceCall {
     this.#finishReply();
   }
 
+  phoneCalledByName(aloud: VoiceHeardAloud | null): void {
+    if (this.#ended) return;
+    const first = !this.#called;
+    this.#called = true;
+    this.#aloud = aloud;
+    if (first) this.#waitForQuiet();
+  }
+
   phoneShowsForTheFirstTime(): void {
     if (!this.#ended) this.#say(this.#options.words.firstLook);
   }
@@ -286,7 +304,7 @@ export class VoiceCall {
       await lastHeard;
       const text = this.#hearing.take(Number.MAX_SAFE_INTEGER);
       if (from !== "himawari" && spokenLetters(text) > 0)
-        await this.#options.brain.ask({ turnId: this.#nextTurnId(), text }).kept;
+        await this.#options.brain.ask(this.#sentence(text)).kept;
     });
     const goodbye = () => this.#options.phone.send({ type: "ended", reason });
     if (from !== "phone") goodbye();
@@ -393,13 +411,14 @@ export class VoiceCall {
     const askedAhead = this.#ahead !== null;
     this.#dropAhead();
     const sameSpeech = piece.final && middleOf(piece) <= this.#settleThroughMs;
-    if (sameSpeech && spokenLetters(words) > 0 && this.#timers.has("pause")) {
+    if (sameSpeech && spokenLetters(words) > 0 && this.#pausing()) {
       if (askedAhead) this.#askAhead();
       return;
     }
     if (spokenLetters(words) === 0) {
       this.#cancel("ahead");
       this.#cancel("pause");
+      this.#pausedAtMs = null;
       this.#next();
       return;
     }
@@ -409,6 +428,7 @@ export class VoiceCall {
   }
 
   #ownerStillSpeaks(): void {
+    this.#voiceAt = this.#options.clock.now();
     if (this.#words === "" || !this.#timers.has("pause")) return;
     if (this.#options.clock.now() - this.#wordsAt < this.#options.pace.speakingWithoutWordsMs)
       this.#waitForPause();
@@ -417,11 +437,26 @@ export class VoiceCall {
   #waitForPause(): void {
     const { askAheadMs, pauseMs } = this.#options.pace;
     if (!this.#ahead) this.#after("ahead", askAheadMs, () => this.#askAhead());
-    this.#after("pause", pauseMs, () => this.#ownerFinished());
+    this.#pausedAtMs = null;
+    this.#after("pause", pauseMs, () => {
+      this.#pausedAtMs = this.#micMs;
+      this.#finishWhenWritten();
+    });
+  }
+
+  #pausing(): boolean {
+    return this.#timers.has("pause") || this.#pausedAtMs !== null;
+  }
+
+  #finishWhenWritten(): void {
+    const pausedAtMs = this.#pausedAtMs;
+    if (this.#ended || pausedAtMs === null || this.#own.stillWriting(pausedAtMs)) return;
+    this.#pausedAtMs = null;
+    this.#ownerFinished(pausedAtMs);
   }
 
   #askAhead(): void {
-    this.#ahead = { turnId: this.#nextTurnId(), text: this.#words };
+    this.#ahead = this.#sentence(this.#words);
     this.#options.brain.askAhead(this.#ahead);
     if (this.#settleThroughMs >= this.#micMs) return;
     this.#settleThroughMs = this.#micMs;
@@ -434,19 +469,23 @@ export class VoiceCall {
     this.#options.brain.dropAhead();
   }
 
-  #nextTurnId(): string {
-    return `${this.#options.id}:${this.#sentences + 1}`;
+  #sentence(text: string): VoiceSentence {
+    return {
+      turnId: `${this.#options.id}:${this.#sentences + 1}`,
+      text,
+      ...(this.#aloud === null ? {} : { aloud: this.#aloud }),
+    };
   }
 
-  #ownerFinished(): void {
-    const sentence = this.#ahead ?? { turnId: this.#nextTurnId(), text: this.#words };
-    const throughMs = Math.round(this.#micMs);
+  #ownerFinished(pausedAtMs: number): void {
+    const sentence = this.#sentence(this.#words);
+    const throughMs = Math.round(pausedAtMs);
     this.#ahead = null;
     this.#words = "";
-    this.#hearing.take(this.#micMs);
+    this.#hearing.take(pausedAtMs);
     this.#sentences += 1;
     const { runId, kept } = this.#options.brain.ask(sentence);
-    const round = this.#round(runId);
+    const round = this.#round(runId, sentence.aloud !== undefined);
     round.waitedFrom = this.#wordsAt;
     this.#lastAsked = { runId, wordsAt: this.#wordsAt };
     this.#tellNow();
@@ -469,12 +508,15 @@ export class VoiceCall {
     this.#next();
   }
 
-  #round(runId: string): Round {
+  #round(runId: string, aloud = this.#aloud !== null): Round {
     const known = this.#rounds.get(runId);
     if (known) return known;
     const round: Round = {
       runId,
-      reader: new VoiceAnswerReader(this.#options.words.restIsWritten),
+      reader: new VoiceAnswerReader(
+        this.#options.words.restIsWritten,
+        aloud ? this.#options.words.answerIsWritten : null,
+      ),
       place: this.#rounds.size,
       running: true,
       started: false,
@@ -613,7 +655,9 @@ export class VoiceCall {
     for (const { approvalId, runId, title } of approvals) {
       if (this.#askedAbout.has(approvalId)) continue;
       this.#askedAbout.add(approvalId);
-      if (!this.#rounds.get(runId)?.spokeSinceStep) this.#say(this.#options.words.asksOwner(title));
+      if (this.#rounds.get(runId)?.spokeSinceStep) continue;
+      const { asksOwner, asksOwnerAloud } = this.#options.words;
+      this.#say(this.#aloud === null ? asksOwner(title) : asksOwnerAloud);
     }
   }
 
@@ -780,7 +824,37 @@ export class VoiceCall {
   }
 
   #someoneSpoke(): void {
-    this.#after("quiet", this.#options.pace.quietMs, () => this.end("quiet"));
+    this.#lastSpokeAt = this.#options.clock.now();
+    this.#waitForQuiet();
+  }
+
+  #waitForQuiet(longest = this.#quietAllowed()): void {
+    const { called, quietMs } = this.#options.pace;
+    const left = this.#lastSpokeAt + longest - this.#options.clock.now();
+    this.#after("quiet", Math.max(0, left), () => {
+      if (longest < quietMs && this.#owesWords())
+        this.#waitForQuiet(Math.min(quietMs, longest + called.quietMs));
+      else this.end("quiet");
+    });
+  }
+
+  #quietAllowed(): number {
+    const { called, quietMs } = this.#options.pace;
+    if (!this.#called) return quietMs;
+    return this.#firstWordsMs === null ? called.nothingSaidMs : called.quietMs;
+  }
+
+  #owesWords(): boolean {
+    const { clock, pace } = this.#options;
+    const voiceWithoutWords =
+      this.#firstWordsMs === null && clock.now() - this.#voiceAt < pace.called.nothingSaidMs;
+    return (
+      voiceWithoutWords ||
+      this.#words !== "" ||
+      this.#reply !== null ||
+      this.#toRead.length > 0 ||
+      [...this.#rounds.values()].some(({ running }) => running)
+    );
   }
 
   #after(name: string, milliseconds: number, run: () => void): void {

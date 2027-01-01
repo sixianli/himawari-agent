@@ -46,6 +46,7 @@ extension SenseItem {
 
 struct HerLinkLabel: View {
     let title: String
+    var service: OutsideService? = nil
     var icon: IconName? = nil
     var value: String? = nil
 
@@ -59,7 +60,11 @@ struct HerLinkLabel: View {
                 Label {
                     Text(title).foregroundStyle(Color.hmText)
                 } icon: {
-                    RowIcon(icon)
+                    if let service {
+                        ServiceLogo(service, fallback: icon)
+                    } else {
+                        RowIcon(icon)
+                    }
                 }
             } else {
                 Text(title).foregroundStyle(Color.hmText)
@@ -199,7 +204,7 @@ struct DataAndAppsPage: View {
                 Section {
                     ForEach(chatApps.apps) { app in
                         NavigationLink(value: HerPage.Page.chatApp(app.name)) {
-                            HerLinkLabel(title: app.title, icon: .message, value: app.connected ? M.connectionConnected : M.gmailNotConnected)
+                            HerLinkLabel(title: app.title, service: .chatApp(app.name), icon: .message, value: app.connected ? M.connectionConnected : M.gmailNotConnected)
                         }
                     }
                 } header: {
@@ -212,7 +217,7 @@ struct DataAndAppsPage: View {
                 Section {
                     ForEach(agents.shown) { agent in
                         NavigationLink(value: HerPage.Page.agent(agent.id)) {
-                            HerLinkLabel(title: agent.name, icon: .affiliate, value: agent.status == .paused ? M.agentStatus(.paused) : nil)
+                            HerLinkLabel(title: agent.name, service: agent.clientHost.map(OutsideService.site), icon: .affiliate, value: agent.status == .paused ? M.agentStatus(.paused) : nil)
                         }
                     }
                     if agents.address != nil {
@@ -337,11 +342,7 @@ private struct ConnectionLabel: View {
                     }
                 }
             } icon: {
-                AppLogo(
-                    light: connection.logo?.light,
-                    dark: connection.logo?.dark,
-                    fallback: connection.name == GmailStore.source ? .mail : .apps
-                )
+                ConnectionLogo(app: connection)
             }
         }
         .contentShape(Rectangle())

@@ -64,6 +64,7 @@ public final class AppModel {
     @ObservationIgnored public let api: DeviceAPI
     public var confirmKey: DeviceKeySigner { keys.signer(.confirm) }
     public var passkeyCeremony: PasskeyCeremony? { passkeys }
+    @ObservationIgnored public private(set) lazy var serviceLogos = ServiceLogos(api: api)
     @ObservationIgnored public let vault: SharedVault
     @ObservationIgnored private let keys: SecureEnclaveKeyStore
     @ObservationIgnored private let keychain: KeychainValueStore
@@ -436,6 +437,7 @@ public final class AppModel {
     private func emptyStore() -> Bool {
         chat?.stop()
         chat = nil
+        serviceLogos.forget()
         timeZones?.stop()
         timeZones = nil
         senses?.suspend()

@@ -6,10 +6,8 @@ import {
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
-  createIdempotencyKey,
   createMessageId,
   createOwnerId,
-  createProductThread,
   createSessionId,
   createThreadId,
   type ProductAuthorityFence,
@@ -281,59 +279,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     ).toEqual(latest);
     expect((await history.load(older, "private")).messages).toHaveLength(1);
     expect(JSON.stringify(await history.load(latest, "private"))).not.toContain("FUTURE");
-    const db = openQualifiedDatabase(setup.databasePath);
-    db.prepare("UPDATE turns SET committed_at = ? WHERE id = ?").run(
-      CLOCK.now(),
-      first.message.turnId,
-    );
-    db.close();
-    if (!first.message.turnId) throw new Error("Missing source Turn");
-    const fork = await setup.repository.threadRepository().fork({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      sourceThreadId: setup.threadId,
-      sourceTurnId: first.message.turnId,
-      sourceWatermark: first.message.sequence,
-      targetThread: createProductThread({
-        id: createThreadId("native-fork"),
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        createdAt: CLOCK.now(),
-      }),
-      summaryRefs: [],
-      policyRefs: [],
-      idempotencyKey: createIdempotencyKey("native-fork"),
-      semanticFingerprint: "native-fork",
-      resultRef: "payload-result",
-      authority: AUTHORITY,
-    });
-    await history.save({
-      runId: first.message.runId,
-      dataClassification: "private",
-      messages: [{ role: "user", content: "LATE PARENT", timestamp: 8 }],
-    });
-    const commands = new ThreadCommandService({
-      repository: setup.repository.threadRepository(),
-      clock: CLOCK,
-      authority: () => AUTHORITY,
-    });
-    const next = await commands.admitOwnerMessage({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      threadId: fork.thread.id,
-      expectedThreadRevision: fork.thread.revision,
-      sessionId: createSessionId("native-fork-session"),
-      idempotencyKey: "native-fork-message",
-      contentRef: "payload-message-2",
-      sourceProofRef: "proof:fork",
-      dataClassification: "private",
-      resultRef: "payload-result",
-    });
-    if (!next.message.runId) throw new Error("Missing Fork run");
-    const forkSnapshot = await setup.repository
-      .threadRepository()
-      .readContextSnapshot(query(fork.thread.id, next.message.runId));
-    expect(forkSnapshot?.runtimeHistory?.reference).toEqual(latest);
   });
 
   it("[ADR-0387-D1] a history shortened after its run finished is what the next run reads, also after a restart", async () => {

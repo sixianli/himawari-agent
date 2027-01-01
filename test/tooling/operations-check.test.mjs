@@ -19,12 +19,19 @@ const b = object({ ...commandEnvelope("demo.write") });
 const c = object({ ...envelope("snapshot", "demo.snapshot") });
 `;
 
+function because(reasons) {
+  return Object.fromEntries(Object.entries(reasons).map(([name, why]) => [name, { why }]));
+}
+
 function tree(files, ledger = {}, notInstalled = {}) {
   const root = mkdtempSync(join(tmpdir(), "operations-check-"));
   roots.push(root);
   const all = {
     "packages/gateway-contracts/src/contracts-v2.ts": contract,
-    "ci/operations-pending.json": JSON.stringify({ operations: ledger, notInstalled }),
+    "ci/operations-pending.json": JSON.stringify({
+      operations: because(ledger),
+      notInstalled: because(notInstalled),
+    }),
     "ci/operations-removed.json": JSON.stringify({ removed: {} }),
     ...files,
   };

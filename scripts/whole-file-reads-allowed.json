@@ -2,161 +2,191 @@
   "apps/admin-cli/src/backup-push-command.ts": [
     {
       "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
-      "reason": "备份脚本写的一条推送事件 JSON，几百字节"
+      "reason": "备份脚本写的一条推送事件 JSON，几百字节",
+      "lasting": true
     }
   ],
   "apps/admin-cli/src/magpie-push-command.ts": [
     {
       "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
-      "reason": "Magpie 升级脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB"
+      "reason": "Magpie 升级脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB",
+      "lasting": true
     }
   ],
   "apps/admin-cli/src/outage-push-command.ts": [
     {
       "call": "readFile(eventFile)",
-      "reason": "心跳脚本写的一条停服事件 JSON，几百字节"
+      "reason": "心跳脚本写的一条停服事件 JSON，几百字节",
+      "lasting": true
     }
   ],
   "apps/admin-cli/src/testflight-push-command.ts": [
     {
       "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
-      "reason": "出包自查脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB"
+      "reason": "出包自查脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB",
+      "lasting": true
     }
   ],
   "packages/persistence-sqlite/src/data-export/directory.ts": [
     {
       "call": "readFile(full)",
-      "reason": "上一行已拒绝超过 MAXIMUM_FILE_BYTES（512 MiB）的文件，并限制总大小"
+      "reason": "上一行已拒绝超过 MAXIMUM_FILE_BYTES（512 MiB）的文件，并限制总大小",
+      "lasting": true
     }
   ],
   "packages/persistence-sqlite/src/sqlite-authority-transfer.ts": [
     {
       "call": "readFile(\n              path.join(\n                dataRoot,\n                \"payload-ciphertext\",\n                safeLogicalPath(`data/payload-ciphertext/${row.ciphertextPath ?? \"\"}`).replace(\n                  \"data/payload-ciphertext/\",\n                  \"\",\n                ),\n              ),\n            )",
-      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库"
+      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库",
+      "lasting": true
     }
   ],
   "packages/persistence-sqlite/src/sqlite-recovery-point.ts": [
     {
       "call": "readFile(\n                path.join(\n                  restoredRoot,\n                  safeLogicalPath(`data/payload-ciphertext/${row.ciphertextPath ?? \"\"}`),\n                ),\n              )",
-      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库"
+      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/packet-template/maintenance/maintenance-common.mjs": [
     {
       "call": "readFileSync(filename)",
       "reason": "S0 读回和刚写下的报告这类 JSON，几 KB 到几百 KB",
-      "count": 2
+      "count": 2,
+      "lasting": true
     },
     {
       "call": "readFileSync(fixed.configuration)",
       "reason": "服务配置 config.json，几十 KB",
-      "count": 2
+      "count": 2,
+      "lasting": true
     },
     {
       "call": "readFileSync(node)",
-      "reason": "锁定版本的 node 可执行文件，约 120 MB，大小随 Node 版本固定，不随数据增长"
+      "reason": "锁定版本的 node 可执行文件，约 120 MB，大小随 Node 版本固定，不随数据增长",
+      "lasting": true
     },
     {
       "call": "readFileSync(originalPath)",
-      "reason": "交接时保存的原配置 config.json，几十 KB"
+      "reason": "交接时保存的原配置 config.json，几十 KB",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/packet-template/maintenance/run-maintenance.mjs": [
     {
       "call": "readFileSync(`${operations}/inputs/bindings.json`)",
-      "reason": "上线包的 bindings.json，几十 KB"
+      "reason": "上线包的 bindings.json，几十 KB",
+      "lasting": true
     },
     {
       "call": "readFileSync(configPath)",
       "reason": "服务配置 config.json，几十 KB",
-      "count": 2
+      "count": 2,
+      "lasting": true
     },
     {
       "call": "readFileSync(fixed.configuration)",
-      "reason": "服务配置 config.json，几十 KB"
+      "reason": "服务配置 config.json，几十 KB",
+      "lasting": true
     },
     {
       "call": "readFileSync(nextPath)",
-      "reason": "刚写下的 config.json.next，几十 KB"
+      "reason": "刚写下的 config.json.next，几十 KB",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs": [
     {
       "call": "readFileSync(filename)",
-      "reason": "unit 文件和 pair-supervisor.mjs，几 KB"
+      "reason": "unit 文件和 pair-supervisor.mjs，几 KB",
+      "lasting": true
     },
     {
       "call": "readFileSync(fixed.configuration)",
-      "reason": "服务配置 config.json，几十 KB"
+      "reason": "服务配置 config.json，几十 KB",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/packet-template/systemd/S7-handover.py": [
     {
       "call": "return filename.read_bytes()",
-      "reason": "unit、配置、bindings、交接用的上线包脚本和固定版本的 node 可执行文件（最大，约 120 MB）；数据库不经过这里"
+      "reason": "unit、配置、bindings、交接用的上线包脚本和固定版本的 node 可执行文件（最大，约 120 MB）；数据库不经过这里",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs": [
     {
       "call": "readFileSync(filename)",
-      "reason": "上线包脚本、bindings、原配置和 node 可执行文件；最大的是固定版本的 node，约 120 MB"
+      "reason": "上线包脚本、bindings、原配置和 node 可执行文件；最大的是固定版本的 node，约 120 MB",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/release-cleanup-remote.py": [
     {
       "call": "arguments = (Path(proc_root) / pid / 'cmdline').read_bytes().split(b'\\0')",
-      "reason": "/proc 里一个进程的命令行，内核限制在几页以内"
+      "reason": "/proc 里一个进程的命令行，内核限制在几页以内",
+      "lasting": true
     },
     {
       "call": "references.append((base / 'cmdline').read_bytes().replace(b'\\0', b' ').decode(errors='replace'))",
-      "reason": "/proc 里一个进程的命令行，内核限制在几页以内"
+      "reason": "/proc 里一个进程的命令行，内核限制在几页以内",
+      "lasting": true
     }
   ],
   "scripts/delivery-mode/rollback-remote.py": [
     {
       "call": "return sha(Path(plan['config']).read_bytes()) == plan['oldConfigSha256'] and sha(Path(plan['unitPath']).read_bytes()) == plan['oldUnitSha256']",
       "reason": "服务配置 config.json 几十 KB，systemd unit 几 KB",
-      "count": 2
+      "count": 2,
+      "lasting": true
     },
     {
       "call": "if sha(Path(plan['unitPath']).read_bytes()) != plan['oldUnitSha256']:",
-      "reason": "systemd unit，几 KB"
+      "reason": "systemd unit，几 KB",
+      "lasting": true
     },
     {
       "call": "unit = (evidence / 'original-unit.service').read_bytes()",
-      "reason": "交接时留下的旧 systemd 单元文件，几 KB"
+      "reason": "交接时留下的旧 systemd 单元文件，几 KB",
+      "lasting": true
     },
     {
       "call": "config = (evidence / 'original-config.json').read_bytes()",
-      "reason": "交接时留下的旧服务配置 config.json，几十 KB"
+      "reason": "交接时留下的旧服务配置 config.json，几十 KB",
+      "lasting": true
     }
   ],
   "scripts/disk-hygiene/prune-local.py": [
     {
       "call": "config_text = Path(options.config).read_bytes()",
-      "reason": "清理规则配置，几 KB"
+      "reason": "清理规则配置，几 KB",
+      "lasting": true
     },
     {
       "call": "script_text = Path(__file__).read_bytes()",
-      "reason": "这个脚本自己"
+      "reason": "这个脚本自己",
+      "lasting": true
     }
   ],
   "scripts/operations/account/himawari-account-erase.py": [
     {
       "call": "record = json.loads(handle.read())",
-      "reason": "服务写的删账号记录 account-deletion.json，几百字节，读之前还限制了不超过 RECORD_MAXIMUM_BYTES（4096 字节）"
+      "reason": "服务写的删账号记录 account-deletion.json，几百字节，读之前还限制了不超过 RECORD_MAXIMUM_BYTES（4096 字节）",
+      "lasting": true
     }
   ],
   "scripts/operations/project-github-probe.mjs": [
     {
       "call": "readFileSync(file)",
-      "reason": "GitHub App 的私钥，2 KB 左右"
+      "reason": "GitHub App 的私钥，2 KB 左右",
+      "lasting": true
     }
   ],
   "scripts/operations/sight-probe.mjs": [
     {
       "call": "readFileSync(path.join(photos, photo))",
-      "reason": "仓库里固定的几张考题照片，每张一百来 KB，不会变大"
+      "reason": "仓库里固定的几张考题照片，每张一百来 KB，不会变大",
+      "lasting": true
     }
   ]
 }

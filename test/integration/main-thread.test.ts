@@ -8,7 +8,6 @@ import {
   type RecentAuthenticationGuardPort,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
-  ThreadForkService,
   ThreadQueryService,
 } from "@himawari-agent/application";
 import {
@@ -134,7 +133,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       repository: threads,
       commands,
       queries: new ThreadQueryService(threads),
-      forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
       deletion: new ThreadDeletionCoordinationService({
         repository: threads,
         clock,
@@ -216,7 +214,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     expect(await threads.readMain(ownerId, agentId)).toBe(main.thread.id);
   });
 
-  it("refuses to archive, trash or delete the main conversation", async () => {
+  it("refuses to trash or delete the main conversation", async () => {
     const { threads, commands, clock } = await fixture();
     const main = await commands.create({
       ownerId,
@@ -225,20 +223,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       resultRef: "payload-main",
     });
     await threads.claimMain({ ownerId, agentId, threadId: main.thread.id, claimedAt: clock.now() });
-    await expect(
-      commands.setLifecycle({
-        ownerId,
-        agentId,
-        threadId: main.thread.id,
-        expectedRevision: main.thread.revision,
-        status: "archived",
-        idempotencyKey: "archive-main",
-        resultRef: "payload-archive",
-      }),
-    ).rejects.toMatchObject({
-      code: "PORT_CONFLICT",
-      details: { reasonCode: "THREAD_MAIN_PROTECTED" },
-    });
     const coordinator = new ThreadDeletionCoordinationService({
       repository: threads,
       clock,

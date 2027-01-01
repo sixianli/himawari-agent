@@ -210,7 +210,8 @@
         "test/integration/product-path-release-acceptance.test.ts",
         "test/integration/browser-tool-real-sites.test.ts",
         "test/integration/browser-vault.test.ts",
-        "test/integration/web-fetch-real-sites.test.ts"
+        "test/integration/web-fetch-real-sites.test.ts",
+        "test/integration/service-logos-real-sites.test.ts"
       ],
       "fileParallelism": true,
       "workerLimits": {
@@ -294,6 +295,13 @@
       "kind": "qualification",
       "project": "qualification-web-fetch-real-sites",
       "reason": "用真的抓取服务 Exa 读一个 60 多 KB 的固定网页，核对没读完时不说读完了；外网慢或服务改规则会让和本 PR 无关的合并被拦；只在 main 推送后由 real-sites.yml 跑，失败在合进来的 PR 上留言认领",
+      "allowedModifiers": []
+    },
+    {
+      "path": "test/integration/service-logos-real-sites.test.ts",
+      "kind": "qualification",
+      "project": "qualification-service-logos-real-sites",
+      "reason": "到真网站和苹果的 App 目录里给“添加应用”和“聊天软件”里的每一个找图标，核对都够清楚；外网慢或网站改版会让和本 PR 无关的合并被拦；由 real-sites.yml 在 main 推送后跑，失败在合进来的 PR 上留言认领",
       "allowedModifiers": []
     },
     {

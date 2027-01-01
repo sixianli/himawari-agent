@@ -36,6 +36,7 @@ struct MacMainView: View {
                     .onAppear { dismissWindow(id: MacScenes.mainWindow) }
             }
         }
+        .environment(\.serviceLogos, main.app.serviceLogos)
         .onAppear { register(openWindow, openSettings) }
         .task(id: main.app.phase) { await main.syncWithSignIn() }
     }

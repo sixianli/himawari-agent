@@ -7,7 +7,6 @@ import {
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
-  ThreadForkService,
   ThreadQueryService,
   type ThreadRunSelection,
 } from "@himawari-agent/application";
@@ -260,7 +259,6 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         repository: threads,
         commands,
         queries: new ThreadQueryService(threads),
-        forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
         deletion: new ThreadDeletionCoordinationService({
           repository: threads,
           clock,

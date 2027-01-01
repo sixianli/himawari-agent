@@ -1,0 +1,24 @@
+{
+  "pictures": {
+    "broccoli": {
+      "says": "西兰花",
+      "colour": [116, 81, 48],
+      "source": "CaptainCook4D（Apache-2.0）23_41_360p.mp4 第 93 到 96 秒，裁成竖的，每秒取 5 张，https://huggingface.co/datasets/SabrianLinnn/captain_cook_4d/tree/2197af74d6083478cb92c5cefc4b93a1d6e141e2/resolution_360p"
+    },
+    "laptop": {
+      "says": "笔记本电脑",
+      "colour": [80, 93, 111],
+      "source": "CaptainCook4D（Apache-2.0）23_41_360p.mp4 第 248 到 251 秒，裁成竖的，每秒取 5 张，https://huggingface.co/datasets/SabrianLinnn/captain_cook_4d/tree/2197af74d6083478cb92c5cefc4b93a1d6e141e2/resolution_360p"
+    },
+    "weather": {
+      "says": "天气",
+      "colour": [93, 156, 230],
+      "source": "自己画的一页东京天气，当手机屏幕用"
+    }
+  },
+  "questions": {
+    "what-is-this-1": "Common Voice 25 zh-TW（CC0），common_voice_zh-TW_17433992，“看看是什麼東西”，https://huggingface.co/datasets/JacobLinCool/common_voice_25_zh-TW_taiwan_accent",
+    "what-is-this-2": "Common Voice 25 zh-TW（CC0），common_voice_zh-TW_17431064，“看看是什麼東西”，https://huggingface.co/datasets/JacobLinCool/common_voice_25_zh-TW_taiwan_accent",
+    "what-is-this-3": "Common Voice 25 zh-TW（CC0），common_voice_zh-TW_17617537，“看看是什麼東西”，https://huggingface.co/datasets/JacobLinCool/common_voice_25_zh-TW_taiwan_accent"
+  }
+}

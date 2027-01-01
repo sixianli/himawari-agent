@@ -15,8 +15,6 @@ const LEGACY_CONTINUATION = '"version":"pi-tool-batch.v3"';
 export interface LegacyRunStorageConversionResult {
   readonly snapshotsConverted: number;
   readonly snapshotsUnreadable: number;
-  readonly forkPinsRepointed: number;
-  readonly forkPinsDropped: number;
 }
 
 interface SnapshotEntry {
@@ -47,18 +45,6 @@ function sameEntry(left: SnapshotEntry | undefined, right: SnapshotEntry | undef
 
 function nonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
-}
-
-function legacyReference(value: unknown): LegacySnapshotReference | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const item = value as Record<string, unknown>;
-  return nonEmpty(item["runId"]) &&
-    nonEmpty(item["operationKey"]) &&
-    item["operationKey"].startsWith("snapshot:") &&
-    nonEmpty(item["payloadRef"]) &&
-    nonEmpty(item["dataClassification"])
-    ? (item as unknown as LegacySnapshotReference)
-    : undefined;
 }
 
 export class LegacyRunStorageConversion {
@@ -109,44 +95,7 @@ export class LegacyRunStorageConversion {
         previous = recorded;
       } else snapshotsUnreadable += 1;
     }
-    let forkPinsRepointed = 0;
-    let forkPinsDropped = 0;
-    for (const pin of await this.#legacy.legacyForkPins(scope)) {
-      const repointed = await this.#repointedPin(pin.runtimeHistoryJson).catch(() => null);
-      const changed = await this.#legacy.repointForkPin({
-        ...scope,
-        threadId: pin.threadId,
-        expectedJson: pin.runtimeHistoryJson,
-        runtimeHistoryJson: repointed,
-      });
-      if (!changed) continue;
-      if (repointed) forkPinsRepointed += 1;
-      else forkPinsDropped += 1;
-    }
-    return { snapshotsConverted, snapshotsUnreadable, forkPinsRepointed, forkPinsDropped };
-  }
-
-  async #repointedPin(json: string): Promise<string | null> {
-    const pinned = JSON.parse(json) as { reference?: unknown; runState?: unknown };
-    const reference = legacyReference(pinned.reference);
-    if (!reference) return null;
-    const manifest = await this.#manifest(reference);
-    const head = await this.#artifacts.conversationHead(reference.runId);
-    if (!head || head.length < manifest.entries.length) return null;
-    const recorded = await this.#artifacts.readConversation(head);
-    const prefix = manifest.entries.every(
-      (entry, index) =>
-        recorded.items[index]?.messageRunId === entry.runId &&
-        recorded.items[index]?.operationKey === entry.operationKey,
-    );
-    if (!prefix) return null;
-    const repointed: ConversationHead = {
-      runId: head.runId,
-      segmentId: head.segmentId,
-      length: manifest.entries.length,
-      dataClassification: reference.dataClassification,
-    };
-    return JSON.stringify({ reference: repointed, runState: pinned.runState });
+    return { snapshotsConverted, snapshotsUnreadable };
   }
 
   async #record(

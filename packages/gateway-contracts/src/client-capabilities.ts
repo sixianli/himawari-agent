@@ -1,9 +1,4 @@
 import {
-  GATEWAY_MESSAGE_TYPES,
-  GATEWAY_SCHEMA_VERSION,
-  gatewayMessageSchema,
-} from "./contracts.js";
-import {
   GATEWAY_V2_MESSAGE_TYPES,
   GATEWAY_V2_SCHEMA_VERSION,
   gatewayV2MessageSchema,
@@ -14,7 +9,7 @@ import {
   threadGatewayMessageSchema,
 } from "./thread-contracts-v3.js";
 
-export const CLIENT_GATEWAYS = ["v1", "v2", "thread-v3"] as const;
+export const CLIENT_GATEWAYS = ["v2", "thread-v3"] as const;
 export type ClientGateway = (typeof CLIENT_GATEWAYS)[number];
 
 export const CLIENT_CAPABILITY_TIERS = [
@@ -91,22 +86,11 @@ function notOnPhone(
 
 const VIA_DEVICE_MESSAGES = "手机发消息走设备接口 POST messages，和网页进同一个对话";
 const INTERNAL_ONLY = "只由服务器内部在回答生成完成时调用，网页也不直接发";
-const NO_V1_IN_PRODUCTION =
-  "生产服务没有装最早那套网关（v1），网页也已改用对话网关和 v2；手机走同样的两套";
 const WEB_OPERATIONS_ONLY = "多端分工：运维类页面留在网页（Andy 2026-11-12）";
 const WEB_TASKS_ONLY =
   "网页的任务页约定还没定（contractStatus 是 missing），这条命令只在那一页用；网页定了约定后再补原生页";
 
 export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.freeze([
-  notOnPhone("v1", "trigger.admit", "command", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "thread.create", "command", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "thread.close", "command", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "run.cancel", "command", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "approval.respond", "command", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "thread.get_snapshot", "query", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "run.get_snapshot", "query", NO_V1_IN_PRODUCTION),
-  notOnPhone("v1", "trace.query", "query", NO_V1_IN_PRODUCTION),
-
   notOnPhone("v2", "thread.message.submit", "command", VIA_DEVICE_MESSAGES),
   tighten("v2", "approval.respond"),
   change("v2", "approval.allowance.set"),
@@ -195,7 +179,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "memory.create"),
   change("v2", "memory.category.set"),
   tightenOrChange("v2", "memory.settings.set", { capturePaused: true }),
-  routine("v2", "memory.page.viewed"),
   change("v2", "memory.person.respond"),
   tightenOrChange("v2", "memory.external.respond", { keep: false }, [
     "connectionId",
@@ -283,11 +266,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   routine("thread-v3", "thread.run.retry"),
   routine("thread-v3", "thread.words.place"),
   notOnPhone("thread-v3", "thread.message.commit_assistant", "command", INTERNAL_ONLY),
-  routine("thread-v3", "thread.rename"),
-  routine("thread-v3", "thread.pin"),
-  routine("thread-v3", "thread.archive"),
   routine("thread-v3", "thread.restore"),
-  routine("thread-v3", "thread.fork"),
   routine("thread-v3", "thread.set_answer_locale"),
   routine("thread-v3", "thread.trash"),
   change("thread-v3", "thread.delete_permanently"),
@@ -304,12 +283,10 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("thread-v3", "thread.online_computer"),
   query("thread-v3", "thread.rounds"),
   query("thread-v3", "thread.step_results"),
-  query("thread-v3", "thread.lineage"),
 ]);
 
 export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly string[]>> =
   Object.freeze({
-    v1: ["events.subscribe", "thread.snapshot", "run.snapshot", "stream.event"],
     v2: GATEWAY_V2_MESSAGE_TYPES.filter(
       (type) => type.endsWith(".snapshot") || type === "stream.event",
     ),
@@ -326,7 +303,6 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.online_computer_snapshot",
       "thread.rounds_snapshot",
       "thread.step_results_snapshot",
-      "thread.lineage_snapshot",
       "thread.main_snapshot",
       "thread.deletion_impact_snapshot",
       "thread.command_result",
@@ -341,13 +317,11 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
 
 export const CLIENT_GATEWAY_MESSAGE_TYPES: Readonly<Record<ClientGateway, readonly string[]>> =
   Object.freeze({
-    v1: GATEWAY_MESSAGE_TYPES,
     v2: GATEWAY_V2_MESSAGE_TYPES,
     "thread-v3": THREAD_GATEWAY_MESSAGE_TYPES,
   });
 
 export const CLIENT_GATEWAY_SCHEMAS = Object.freeze({
-  v1: { schemaVersion: GATEWAY_SCHEMA_VERSION, schema: gatewayMessageSchema },
   v2: { schemaVersion: GATEWAY_V2_SCHEMA_VERSION, schema: gatewayV2MessageSchema },
   "thread-v3": { schemaVersion: THREAD_GATEWAY_SCHEMA_VERSION, schema: threadGatewayMessageSchema },
 } as const);

@@ -10,7 +10,7 @@ const pinned = {
   "CamPlusPreprocessor_v2.mlmodelc/weights/weight.bin":
     "24c77ee75e17819622b3a69eeaccd57c6f6f05b0f5747c807a6540f032d3f1fb",
   "CamPlusPlus_v2.mlmodelc/weights/weight.bin":
-    "3e5bafbc3d3faa94aff8c72afd22ffae97ce31d87ce70c000585e055cd776c18",
+    "42e26b373cfd9eb735313db1685c130c4c7200304f5c590d4cadcbd904c2bf08",
 };
 
 function swiftFiles(directory) {
@@ -45,6 +45,14 @@ it("[I-261129-030c] the voiceprint models ship inside the app with the pinned we
   expect(readFileSync(path.join(apple, "Package.swift"), "utf8")).toContain(
     '.copy("SpeakerModels")',
   );
+});
+
+it("the voiceprint network carries its convolution weights at half precision", () => {
+  const network = path.join(models, "CamPlusPlus_v2.mlmodelc");
+  const program = readFileSync(path.join(network, "model.mil"), "utf8");
+  expect(program.match(/tensor<fp32, \[\d+(?:, \d+){2,}\]> \w+ = const\(\)/gu)).toBeNull();
+  expect(program.match(/= constexpr_cast\(\)/gu)).toHaveLength(225);
+  expect(statSync(path.join(network, "weights/weight.bin")).size).toBeLessThan(15_000_000);
 });
 
 it("[I-261129-030c] no app code downloads a speech model while the owner waits", () => {

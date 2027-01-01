@@ -14,7 +14,7 @@
         "type" : "MultiArray"
       }
     ],
-    "storagePrecision" : "Float32",
+    "storagePrecision" : "Mixed (Float16, Float32)",
     "modelParameters" : [
 
     ],

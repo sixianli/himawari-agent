@@ -48,7 +48,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 2. **删除 `rebuildSearch`**：端口方法、SQLite 实现、适配器和唯一的集成测试调用。线程搜索投影按需写入，没有任何生产、脚本或模型工具需要重建它。
 3. **从约定里删除 18 个操作和 8 个只服务它们的回执**（见下节）。
 4. **新增检查 `npm run check:operations`**（`scripts/check-operations.mjs`，属于 `npm run check`）：对约定里每个查询和命令，要求同时有后端实现（`apps/*/src`、`packages/*/src` 里有它的字面量，生产安装名单本身不算）、调用方（苹果客户端 `clients/apple/Sources`、`scripts`、`apps/admin-cli/src` 里有人发送它，界面文案 id 不算）、测试（真正的测试文件里引用它，夹具不算）。缺一项就报红并写明缺哪项。生产安装名单（`PRODUCTION_*_OPERATIONS`）里出现约定里没有的名字也报红。
-5. **待接入名单 `ci/operations-pending.json`**：缺项但暂时保留的操作逐项登记，理由必须写明缺什么、为什么留着。名单里的操作一旦补齐，检查要求移出；名单外新增的缺项直接报红；名单里写了约定里没有的操作、或没写理由，都报红。名单里的条目和理由以 `ci/operations-pending.json` 为准，这里不抄数目。
+5. **待接入名单 `ci/operations-pending.json`**：缺项但暂时保留的操作逐项登记，理由必须写明缺什么、为什么留着。名单里的操作一旦补齐，检查要求移出；名单外新增的缺项直接报红；名单里写了约定里没有的操作、或没写理由，都报红。每条还要写明是一直成立，还是到哪天、由哪条线程接上或删掉；过了那天没处理就报红（`npm run check:exception-deadlines`，2027-01-01 加）。名单里的条目和理由以 `ci/operations-pending.json` 为准，这里不抄数目。
 6. **已删除名单 `ci/operations-removed.json`**：记下删出约定的名字。检查要求它们不得回到约定里，也不得在后端、前端、脚本和测试里再以带引号的字面量出现（界面文案 id 的 `message("名字")` 和计时标签 `measure(…, "名字")` 除外）；删掉这份名单文件本身也会报红。
 
 <a id="implementation-map"></a>

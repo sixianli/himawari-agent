@@ -7,7 +7,6 @@ import {
   ProductThreadGatewayAdapter,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
-  ThreadForkService,
   ThreadQueryService,
 } from "@himawari-agent/application";
 import {
@@ -99,7 +98,10 @@ function envelope(kind: "command" | "query" | "subscription", type: string) {
   };
 }
 
-function command(type: "thread.create" | "thread.pin", payload: unknown): ThreadGatewayCommand {
+function command(
+  type: "thread.create" | "thread.set_answer_locale",
+  payload: unknown,
+): ThreadGatewayCommand {
   const parsed = threadGatewayMessageSchema.parse({
     ...envelope("command", type),
     idempotencyKey: `idempotency:${type}`,
@@ -135,7 +137,6 @@ function adapter(repository: SqliteProductStateRepository, clock: ManualClock) {
     repository: threads,
     commands,
     queries: new ThreadQueryService(threads),
-    forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
     deletion: new ThreadDeletionCoordinationService({
       repository: threads,
       clock,
@@ -178,33 +179,33 @@ describe("Thread Gateway control-center adapter", () => {
     });
     expect(replayed).toMatchObject({ payload: { replayed: true } });
     clock.advance(1000);
-    const pinned = await gateway.execute({
+    const localized = await gateway.execute({
       authentication,
-      command: command("thread.pin", {
+      command: command("thread.set_answer_locale", {
         threadId: "thread-gateway-01",
         expectedRevision: 1,
-        pinOrder: 0,
+        answerLocale: "ja",
         resultRef: "payload:pin",
       }),
     });
-    expect(pinned).toMatchObject({ payload: { threadRevision: 2 } });
+    expect(localized).toMatchObject({ payload: { threadRevision: 2 } });
     const conflict = await gateway.execute({
       authentication,
       command: threadGatewayMessageSchema.parse({
-        ...envelope("command", "thread.pin"),
-        messageId: "message:thread.pin.stale",
-        idempotencyKey: "idempotency:thread.pin.stale",
+        ...envelope("command", "thread.set_answer_locale"),
+        messageId: "message:thread.locale.stale",
+        idempotencyKey: "idempotency:thread.locale.stale",
         payload: {
           threadId: "thread-gateway-01",
           expectedRevision: 1,
-          pinOrder: null,
+          answerLocale: "en",
           resultRef: "payload:pin-stale",
         },
       }) as ThreadGatewayCommand,
     });
     expect(conflict).toMatchObject({
       type: "thread.conflict",
-      payload: { reasonCode: "PORT_CONFLICT", latest: { revision: 2, pinOrder: 0 } },
+      payload: { reasonCode: "PORT_CONFLICT", latest: { revision: 2, answerLocale: "ja" } },
     });
     await expect(
       gateway.query({
@@ -311,10 +312,10 @@ describe("Thread Gateway control-center adapter", () => {
       await expect(
         gateway.request(
           deviceB,
-          command("thread.pin", {
+          command("thread.set_answer_locale", {
             threadId: "thread-gateway-01",
             expectedRevision: 1,
-            pinOrder: 0,
+            answerLocale: "ja",
             resultRef: "payload:pin",
           }),
         ),
@@ -332,7 +333,7 @@ describe("Thread Gateway control-center adapter", () => {
       ]);
       expect(snapshotA).toEqual(snapshotB);
       expect(snapshotA).toMatchObject({
-        payload: { threads: [{ threadId: "thread-gateway-01", revision: 2, pinOrder: 0 }] },
+        payload: { threads: [{ threadId: "thread-gateway-01", revision: 2, answerLocale: "ja" }] },
       });
       await expect(gateway.request(unauthorizedDevice, listQuery)).rejects.toThrow(
         /device is not authorized/i,
@@ -459,7 +460,7 @@ it("rejects uninstalled model selection and cancellation outside the selected Th
 });
 
 describe("Thread Gateway lifecycle and empty projections", () => {
-  it("keeps rename, locale and archive changes visible through authoritative snapshots", async () => {
+  it("keeps locale and trash changes visible through authoritative snapshots", async () => {
     const paths = await seedState();
     const clock = new ManualClock("2026-08-28T00:00:00.000Z");
     const repository = await SqliteProductStateRepository.open({
@@ -488,32 +489,23 @@ describe("Thread Gateway lifecycle and empty projections", () => {
       };
       const threadId = "thread-lifecycle";
       await send("thread.create", { threadId, answerLocale: "zh-CN", resultRef: "payload:create" });
-      await send("thread.rename", {
-        threadId,
-        expectedRevision: 1,
-        titleRef: "payload:pin",
-        titleSource: "owner",
-        resultRef: "payload:pin",
-      });
       await send("thread.set_answer_locale", {
         threadId,
-        expectedRevision: 2,
+        expectedRevision: 1,
         answerLocale: "ja",
         resultRef: "payload:pin",
       });
       expect(await read("thread.detail", { threadId, afterSequence: 0, limit: 10 })).toMatchObject({
         payload: {
           thread: {
-            revision: 3,
-            titleRef: "payload:pin",
-            titleSource: "owner",
+            revision: 2,
             answerLocale: "ja",
           },
         },
       });
-      await send("thread.archive", {
+      await send("thread.trash", {
         threadId,
-        expectedRevision: 3,
+        expectedRevision: 2,
         reasonCode: "owner_requested",
         resultRef: "payload:pin",
       });
@@ -527,17 +519,17 @@ describe("Thread Gateway lifecycle and empty projections", () => {
       ).toMatchObject({ payload: { threads: [], nextCursor: null } });
       expect(
         await read("thread.list", {
-          statuses: ["archived"],
+          statuses: ["trashed"],
           pinnedOnly: false,
           afterCursor: null,
           limit: 1,
         }),
       ).toMatchObject({
-        payload: { threads: [{ threadId, status: "archived" }], nextCursor: threadId },
+        payload: { threads: [{ threadId, status: "trashed" }], nextCursor: threadId },
       });
       expect(
         await read("thread.list", {
-          statuses: ["archived"],
+          statuses: ["trashed"],
           pinnedOnly: false,
           afterCursor: threadId,
           limit: 1,
@@ -545,21 +537,9 @@ describe("Thread Gateway lifecycle and empty projections", () => {
       ).toMatchObject({ payload: { threads: [], nextCursor: null } });
       await send("thread.restore", {
         threadId,
-        expectedRevision: 4,
+        expectedRevision: 3,
         reasonCode: "owner_requested",
         resultRef: "payload:pin",
-      });
-      expect(await read("thread.lineage", { threadId })).toMatchObject({
-        payload: {
-          threadId,
-          sourceThreadId: null,
-          sourceTurnId: null,
-          sourceWatermark: null,
-          summaryRefs: [],
-          policyRefs: [],
-          sourceContentAvailable: false,
-          forkedAt: null,
-        },
       });
       await expect(
         read("thread.execution_state", { threadId, runId: "missing-run" }),
@@ -595,7 +575,7 @@ describe("Thread Gateway lifecycle and empty projections", () => {
           }),
         ).toMatchObject({
           payload: {
-            thread: { revision: 5, status: "active", answerLocale: "ja", titleSource: "owner" },
+            thread: { revision: 4, status: "active", answerLocale: "ja" },
           },
         });
       } finally {

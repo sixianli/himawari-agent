@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   ThreadCommandService,
-  ThreadForkService,
+  ThreadDeletionCoordinationService,
   ThreadQueryService,
 } from "@himawari-agent/application";
 import {
@@ -314,86 +314,54 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         }),
       ).resolves.toEqual(renamed);
       await expect(
-        command.pin({
+        command.setAnswerLocale({
           ownerId,
           agentId,
           threadId: created.thread.id,
           expectedRevision: 3,
-          pinOrder: 0,
-          idempotencyKey: "thread-pin-stale",
+          answerLocale: "ja",
+          idempotencyKey: "thread-locale-stale",
           resultRef: "payload-result-pin",
         }),
       ).rejects.toThrow(/revision conflict/);
 
-      const pinned = await command.pin({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        expectedRevision: 4,
-        pinOrder: 0,
-        idempotencyKey: "thread-pin-01",
-        resultRef: "payload-result-pin",
-      });
       const localized = await command.setAnswerLocale({
         ownerId,
         agentId,
         threadId: created.thread.id,
-        expectedRevision: pinned.thread.revision,
+        expectedRevision: renamed.thread.revision,
         answerLocale: "ja",
         idempotencyKey: "thread-locale-01",
         resultRef: "payload-result-locale",
       });
-      const archived = await command.setLifecycle({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        expectedRevision: localized.thread.revision,
-        status: "archived",
-        idempotencyKey: "thread-archive-01",
-        resultRef: "payload-result-archive",
-      });
-      expect(await query.list({ ownerId, agentId, statuses: ["active"], limit: 10 })).toEqual([]);
-      const restored = await command.setLifecycle({
-        ownerId,
-        agentId,
-        threadId: created.thread.id,
-        expectedRevision: archived.thread.revision,
-        status: "active",
-        idempotencyKey: "thread-restore-01",
-        resultRef: "payload-result-restore",
-      });
-      expect(restored.thread).toMatchObject({ status: "active", answerLocale: "ja", pinOrder: 0 });
-
-      const fork = new ThreadForkService({
+      const trashed = await new ThreadDeletionCoordinationService({
         repository: threadRepository,
         clock,
         authority: () => authority,
-      });
-      const forkInput = {
+        recentAuthentication: {
+          assertRecentAuthentication: async () => {
+            throw new Error("Moving a thread to the trash asks for no recent sign-in");
+          },
+        },
+      }).trash({
         ownerId,
         agentId,
-        sourceThreadId: created.thread.id,
-        sourceTurnId: admittedTurnId,
-        sourceWatermark: 2,
-        summaryRefs: ["payload-summary"],
-        policyRefs: ["policy:answer-locale:ja"],
-        idempotencyKey: "thread-fork-01",
-        resultRef: "payload-result-fork",
-      } as const;
-      const forked = await fork.fork(forkInput);
-      await expect(fork.fork(forkInput)).resolves.toEqual(forked);
-      expect(forked.thread).toMatchObject({
-        revision: 1,
-        messageWatermark: 0,
-        lineage: {
-          sourceThreadId: created.thread.id,
-          sourceTurnId: admitted.message.turnId,
-          sourceWatermark: 2,
-        },
+        threadId: created.thread.id,
+        expectedThreadRevision: localized.thread.revision,
+        reasonCode: "owner_requested",
+        idempotencyKey: "thread-trash-01",
+        resultRef: "payload-result-archive",
       });
-      expect(
-        await threadRepository.listMessages(ownerId, agentId, forked.thread.id, 0, 10),
-      ).toEqual([]);
+      expect(await query.list({ ownerId, agentId, statuses: ["active"], limit: 10 })).toEqual([]);
+      const restored = await command.restore({
+        ownerId,
+        agentId,
+        threadId: created.thread.id,
+        expectedRevision: trashed.thread.revision,
+        idempotencyKey: "thread-restore-01",
+        resultRef: "payload-result-restore",
+      });
+      expect(restored.thread).toMatchObject({ status: "active", answerLocale: "ja" });
 
       await repository.close();
       repository = await SqliteProductStateRepository.open({
@@ -406,16 +374,9 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
       await expect(
         restartedQuery.detail(ownerId, agentId, created.thread.id),
       ).resolves.toMatchObject({
-        thread: { revision: 8, answerLocale: "ja", titleSource: "owner", messageWatermark: 2 },
+        thread: { revision: 7, answerLocale: "ja", titleSource: "owner", messageWatermark: 2 },
         messages: [{ sequence: 1 }, { sequence: 2 }],
       });
-      await expect(
-        restartedQuery.detail(ownerId, agentId, forked.thread.id),
-      ).resolves.toMatchObject({
-        thread: { lineage: { sourceThreadId: created.thread.id, sourceWatermark: 2 } },
-        messages: [],
-      });
-
       const staleCommand = new ThreadCommandService({
         repository: threadRepository,
         clock,
@@ -444,7 +405,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
             (SELECT COUNT(*) FROM reliable_events WHERE topic = 'thread.changed') AS events`,
           )
           .get(),
-      ).toEqual({ triggers: 1, runs: 1, turns: 1, messages: 2, receipts: 9, events: 9 });
+      ).toEqual({ triggers: 1, runs: 1, turns: 1, messages: 2, receipts: 7, events: 7 });
       database
         .prepare(
           `INSERT INTO scheduled_jobs (
@@ -469,46 +430,9 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         ),
       ).resolves.toMatchObject({ thread: { id: created.thread.id, titleSource: "owner" } });
       await repository.close();
-
-      const deletionDatabase = openQualifiedDatabase(paths.databasePath);
-      deletionDatabase.prepare("DELETE FROM threads WHERE id = ?").run(created.thread.id);
-      deletionDatabase.close();
-      repository = await SqliteProductStateRepository.open({
-        ...paths,
-        minimumFreeBytes: 0,
-        now: () => clock.now(),
-      });
-      await expect(
-        new ThreadQueryService(repository.threadRepository()).detail(
-          ownerId,
-          agentId,
-          forked.thread.id,
-        ),
-      ).resolves.toMatchObject({
-        thread: {
-          lineage: {
-            sourceThreadId: created.thread.id,
-            sourceWatermark: 2,
-            sourceContentAvailable: false,
-            summaryRefs: [],
-          },
-        },
-        messages: [],
-      });
-      await expect(
-        new ThreadForkService({
-          repository: repository.threadRepository(),
-          clock,
-          authority: () => authority,
-        }).fork(forkInput),
-      ).resolves.toMatchObject({
-        receipt: forked.receipt,
-        thread: { id: forked.thread.id, lineage: { sourceContentAvailable: false } },
-      });
-      await repository.close();
     });
 
-    it("paginates equal-timestamp lifecycle results without omission", async () => {
+    it("lists threads pinned or archived by an earlier version in order without omission", async () => {
       const paths = await seedState();
       const clock = new ManualClock("2026-08-28T00:00:00.000Z");
       const repository = await SqliteProductStateRepository.open({
@@ -562,29 +486,14 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
             resultRef: "payload-result-commit",
           });
         }
-        for (const [pinOrder, threadId] of [threadIds[4], threadIds[1]].entries()) {
-          if (!threadId) throw new Error("Thread pagination pin fixture is incomplete");
-          await commands.pin({
-            ownerId,
-            agentId,
-            threadId,
-            expectedRevision: 3,
-            pinOrder,
-            idempotencyKey: `thread-pagination-pin-${pinOrder}`,
-            resultRef: "payload-result-pin",
-          });
-        }
-        const archivedId = threadIds[3];
-        if (!archivedId) throw new Error("Thread pagination archive fixture is incomplete");
-        await commands.setLifecycle({
-          ownerId,
-          agentId,
-          threadId: archivedId,
-          expectedRevision: 3,
-          status: "archived",
-          idempotencyKey: "thread-pagination-archive",
-          resultRef: "payload-result-archive",
-        });
+        const earlier = openQualifiedDatabase(paths.databasePath);
+        const pin = earlier.prepare("UPDATE threads SET pin_order = ? WHERE id = ?");
+        pin.run(0, threadIds[4]);
+        pin.run(1, threadIds[1]);
+        earlier
+          .prepare("UPDATE threads SET archived_at = updated_at WHERE id = ?")
+          .run(threadIds[3]);
+        earlier.close();
 
         const query = new ThreadQueryService(threads);
         const listedIds = [];

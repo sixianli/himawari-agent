@@ -160,6 +160,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the data page has no list")
         let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "LINE")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the data page has no LINE row")
+        attachScreenshot("聊天软件那一组，LINE 是自己的图标", app: app)
         row.tap()
         let open = app.buttons["打开 LINE"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 10), "the LINE page has no button that opens LINE")

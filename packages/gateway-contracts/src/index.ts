@@ -7,6 +7,7 @@ export * from "./contracts-v2.js";
 export * from "./developer-screens.js";
 export * from "./memory-source.js";
 export * from "./process-step.js";
+export * from "./standby-contracts.js";
 export * from "./step-fields.js";
 export type { ThreadExecutionRecord } from "./thread-contracts-v3.js";
 export * from "./thread-contracts-v3.js";
