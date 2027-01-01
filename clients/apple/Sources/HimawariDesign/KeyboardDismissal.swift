@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 #if os(iOS)
@@ -70,6 +71,47 @@ final class OutsideTapRecognizer: UITapGestureRecognizer, UIGestureRecognizerDel
         recognizer.delaysTouchesEnded = false
         recognizer.delegate = recognizer
         return recognizer
+    }
+
+    private static let log = Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe")
+    private var rivals: [UIGestureRecognizer] = []
+
+    private func note(_ moment: String, _ touch: UITouch) {
+        var names: [String] = []
+        var current = touch.view
+        while let here = current, names.count < 7 {
+            names.append(String(String(describing: type(of: here)).prefix(50)))
+            current = here.superview
+        }
+        let chain = names.joined(separator: " < ")
+        rivals = touch.gestureRecognizers ?? []
+        Self.log.notice("TAP_PROBE touch \(moment, privacy: .public) at=\(String(describing: touch.location(in: nil)), privacy: .public) phase=\(touch.phase.rawValue, privacy: .public) view=\(chain, privacy: .public)")
+        states(moment)
+    }
+
+    private func states(_ moment: String) {
+        let all = rivals.map { (rival: UIGestureRecognizer) -> String in
+            let owner = rival.view.map { String(String(describing: type(of: $0)).prefix(30)) } ?? "-"
+            return "\(String(describing: type(of: rival)).prefix(60))=\(rival.state.rawValue)/\(rival.isEnabled ? 1 : 0)@\(owner)"
+        }.joined(separator: " | ")
+        Self.log.notice("TAP_PROBE rivals \(moment, privacy: .public) \(all, privacy: .public)")
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        if let touch = touches.first { note("began", touch) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { note("ended", touch) }
+        super.touchesEnded(touches, with: event)
+        states("ended-after")
+        DispatchQueue.main.async { self.states("next-turn") }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { note("cancelled", touch) }
+        super.touchesCancelled(touches, with: event)
     }
 
     @objc private func dismiss() {

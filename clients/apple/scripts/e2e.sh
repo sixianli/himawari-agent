@@ -123,6 +123,19 @@ pkill -f "sample-busy-app.sh" 2>/dev/null || true
     "$here/stall-sampler.sh" "$work"
 ) &
 stall_watch_pid=$!
+(
+  rm -f /tmp/himawari-probe-*
+  while [ ! -e "$stop" ]; do
+    for mark in /tmp/himawari-probe-*; do
+      [ -e "$mark" ] || continue
+      pid="$(pgrep -x Himawari | head -1)"
+      ps -M -p "$pid" >"$work/$(basename "$mark").threads.log" 2>&1
+      sample "$pid" 2 -file "$work/$(basename "$mark").log" >/dev/null 2>&1
+      rm -f "$mark"
+    done
+    sleep 1
+  done
+) &
 
 set +e
 tests_started=$SECONDS
@@ -132,7 +145,7 @@ TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   "${selected[@]}" \
   -resultBundlePath "$result" \
   -test-timeouts-enabled YES \
-  -default-test-execution-time-allowance 300 \
+  -default-test-execution-time-allowance 660 \
   >"$work/test.log" 2>&1
 status=$?
 tests_seconds=$((SECONDS - tests_started))

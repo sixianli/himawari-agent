@@ -1,3 +1,4 @@
+import OSLog
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -84,8 +85,8 @@ struct ChatPuck: View {
     var body: some View {
         Group {
             if let open {
-                Button(action: open) { disc }
-                    .buttonStyle(.pressable)
+                Button { Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe").notice("TAP_PROBE puck"); open() } label: { disc }
+                    .buttonStyle(ProbePressable())
                     .contentShape(Circle())
                     .accessibilityLabel(Text(L.text("chat.herPage")))
                     .accessibilityAddTraits(.isHeader)
@@ -193,5 +194,16 @@ struct EmptyChatMark: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+
+struct ProbePressable: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PressableButtonStyle().makeBody(configuration: configuration)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe").notice("TAP_PROBE pressed=\(pressed, privacy: .public)")
+            }
+            .onAppear { Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe").notice("TAP_PROBE puck appears") }
+            .onDisappear { Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe").notice("TAP_PROBE puck disappears") }
     }
 }

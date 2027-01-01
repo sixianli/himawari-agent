@@ -551,6 +551,47 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(saved, "sunflower", "the server did not go back to the sunflower")
     }
 
+    private func probeTap(_ step: String) -> Bool {
+        let puck = app.buttons[AppStrings.text("chat.herPage")].firstMatch
+        print("UI_PROBE \(step) mood=\(puck.identifier) frame=\(puck.frame)")
+        puck.tap()
+        let opened = app.waitFor(6) { self.app.himawariPageList.exists }
+        print("UI_PROBE \(step) opened=\(opened)")
+        if !opened { attachScreenshot("probe-\(step)", app: app) }
+        return opened
+    }
+
+    func testProbe277TapRightAfterEveryLaunch() async throws {
+        var missed = 0
+        for round in 0..<24 {
+            app.terminate()
+            app.launch()
+            _ = app.composer.waitForExistence(timeout: 60)
+            try await Task.sleep(for: .milliseconds(round % 4 * 700))
+            if !probeTap("launch-\(round)") { missed += 1 }
+        }
+        print("UI_PROBE launch missed=\(missed)")
+        XCTFail("probe")
+    }
+
+    func testProbe278TapAfterEveryAnswer() async throws {
+        var missed = 0
+        for round in 0..<14 {
+            let plain = "plain \(UUID().uuidString.prefix(6))"
+            sendWithKeyboardAway(plain)
+            _ = app.waitFor(60) { self.answerFinished(to: plain) }
+            try await Task.sleep(for: .milliseconds(round % 7 * 900))
+            if probeTap("answer-\(round)") {
+                app.navigationBars.buttons.firstMatch.tap()
+                _ = app.waitFor(8) { !self.app.himawariPageList.exists }
+            } else {
+                missed += 1
+            }
+        }
+        print("UI_PROBE answer missed=\(missed)")
+        XCTFail("probe")
+    }
+
     func testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
         let first = "A\(UUID().uuidString.prefix(6))"
         let second = "B\(UUID().uuidString.prefix(6))"
