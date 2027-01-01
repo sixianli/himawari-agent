@@ -177,6 +177,11 @@ describe("[ADR-0431] model connections", () => {
       id: "jev/jev-1.16",
       baseUrl: "http://127.0.0.1:3425/v1",
     });
+    for (const ref of ["go:jev-1.16", "magpie:jev/jev-1.16"])
+      expect((await binding.resolveClassifier(ref)).model.input).toContain("image");
+    expect((await binding.resolveClassifier("magpie:jev/no-such-judge")).model.input).toEqual([
+      "text",
+    ]);
     await expect(binding.resolveClassifier("elsewhere:jev-1.16")).rejects.toThrow(
       "PI_MODEL_REF_NOT_CONFIGURED",
     );

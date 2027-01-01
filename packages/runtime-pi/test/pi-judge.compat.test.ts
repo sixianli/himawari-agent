@@ -223,6 +223,37 @@ describe("PiJudge", () => {
     expect(JSON.stringify(service.seen[0]?.body)).not.toContain(secret);
   });
 
+  const PICTURE = { mimeType: "image/jpeg", data: "/9j/4AAQSkZJRg==" };
+
+  it("shows the pictures before what is said about them, unchanged, and still masks the words", async () => {
+    const secret = `ghp_${"a1B2".repeat(9)}`;
+    const service = await modelService(decides({ judgment: { explicit: 0.1, not_explicit: 0.9 } }));
+    const { judge } = judgeOn(service.baseUrl);
+    const later = { mimeType: "image/png", data: "iVBORw0KGgo=" };
+
+    await judge.judge({
+      ...QUESTION,
+      data: { step: `令牌是 ${secret}` },
+      pictures: [PICTURE, later],
+    });
+
+    const [asked] = service.seen;
+    expect(asked?.body["state"]).toEqual([
+      { type: "image_url", image_url: { url: `data:image/jpeg;base64,${PICTURE.data}` } },
+      { type: "image_url", image_url: { url: `data:image/png;base64,${later.data}` } },
+      { step: expect.stringContaining("令牌是") },
+    ]);
+    expect(JSON.stringify(asked?.body)).not.toContain(secret);
+  });
+
+  it("REVERSE: without pictures, or with an empty list of them, what is sent stays as it was", async () => {
+    const service = await modelService(decides({ judgment: { explicit: 0.1, not_explicit: 0.9 } }));
+    const { judge } = judgeOn(service.baseUrl);
+    await judge.judge(QUESTION);
+    await judge.judge({ ...QUESTION, pictures: [] });
+    expect(service.seen.map(({ body }) => body["state"])).toEqual([QUESTION.data, QUESTION.data]);
+  });
+
   const SEVERAL = {
     kind: "importDuplicate",
     instructions: "每一条各问一次",

@@ -1,0 +1,38 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "“盯着”：判断模型看连着的几张画面，像是错了由主模型再看一眼，做错了 3 秒内叫住，做对了一次不叫，平常做饭不当成危险（ADR 0401 决定 7）",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/view-watch-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/view-watch-judgment.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/runtime-pi/src/picture-glance.ts",
+    "packages/application/src/services/judgment-answer.ts",
+    "scripts/evals/judge-under-test.ts",
+    "scripts/evals/view-watch-score.mjs",
+    "scripts/evals/view-watch-clips.mjs"
+  ],
+  "prompts": [
+    "view.danger-question",
+    "view.watch-confirm",
+    "view.watch-confirm-asked",
+    "view.watch-doing-question",
+    "view.watch-waiting-question"
+  ],
+  "judges": ["scripts/evals/view-watch-live.eval.ts", "scripts/evals/view-watch-score.mjs"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/view-watch-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 0.3
+  }
+}

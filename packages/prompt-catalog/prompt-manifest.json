@@ -5318,5 +5318,30 @@
     "sha256": "c4e27f03e07a87fec2a6aa071001dd4653f85f892aa246d290a774a22c1feafe",
     "changedIn": "ADR 0401 决定 5、12",
     "reason": "再看一眼拿到的是一张新画面，不再是别的模型写的文字"
+  },
+  "view.danger-question": {
+    "sha256": "d070abb95ec2e83a17dfc6187a2fa02133a8e0ca5cea4f16829ab81fc4d17ca4",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：画面开着时固定多问的一件，有没有正在发生的危险；平常做饭、可能会危险都不算，免得乱叫"
+  },
+  "view.watch-doing-question": {
+    "sha256": "526d9e2fae6dd2faba6c0a3b7dde1d053da3697f0754e4e8363fa3c077857872",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：他一步一步动手时，看连着的几张画面判断这一步是不是正在做错；还没动手、拿不准都不算错"
+  },
+  "view.watch-waiting-question": {
+    "sha256": "483c59a5adda2a321fcb7d82b419a6ab5755a2518491f53458f494bf37a9ab65",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：他托 Himawari 看住一件事时，看连着的几张画面判断等的事发生了没有；看着像的不算"
+  },
+  "view.watch-confirm": {
+    "sha256": "10d9372a64f25c2a5107910de380dc8572f36d3996f45b3deec93163c27d7873",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：判断模型常把看不清的工具当成徒手，所以由主模型再看一眼，真错了才写要说的那一句"
+  },
+  "view.watch-confirm-asked": {
+    "sha256": "8eb1b66c8823bf910d0d28ca0d8c56dcf245bcc310fd097a4a89efb67bd20f3d",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：再看一眼时跟在图片后面的这一句"
   }
 }

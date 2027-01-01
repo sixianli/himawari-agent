@@ -706,11 +706,36 @@ function redactEmbeddings(body: unknown, redactor: TextRedactor): unknown {
   return refuse("embeddings input is not text");
 }
 
+const PICTURE_IN_PLACE = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/u;
+
+function isPicture(part: unknown): boolean {
+  if (!isRecord(part) || part["type"] !== "image_url" || Object.keys(part).length !== 2)
+    return false;
+  const image = part["image_url"];
+  return (
+    isRecord(image) &&
+    Object.keys(image).length === 1 &&
+    typeof image["url"] === "string" &&
+    PICTURE_IN_PLACE.test(image["url"])
+  );
+}
+
 function redactSystemOne(body: unknown, redactor: TextRedactor): unknown {
   if (!isRecord(body) || body["state"] === undefined || !isRecord(body["questions"]))
     return refuse("decision request has an unknown shape");
+  if (body["assets"] !== undefined)
+    return refuse("decision request carries pictures in an unknown place");
+  const state = body["state"];
   return withField(
-    withField(body, "state", redactor.fields(body["state"], "owner_message")),
+    withField(
+      body,
+      "state",
+      Array.isArray(state)
+        ? mapArray(state, (part) =>
+            isPicture(part) ? part : redactor.fields(part, "owner_message"),
+          )
+        : redactor.fields(state, "owner_message"),
+    ),
     "questions",
     maskTree(body["questions"], redactor, "system"),
   );
