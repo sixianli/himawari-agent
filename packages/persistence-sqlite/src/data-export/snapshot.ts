@@ -216,7 +216,7 @@ export function readSnapshot(
         ),
         deviceActions: all(
           `SELECT id, device_id, action, schema_version, action_kind, risk, owner_presence,
-            approval_id, access_id, data_classification, state, reason_code, created_at, expires_at,
+            approval_id, data_classification, state, reason_code, created_at, expires_at,
             delivered_at, finished_at, arguments_ref, result_ref
           FROM device_actions WHERE ${scoped} ORDER BY created_at, id`,
         ),
