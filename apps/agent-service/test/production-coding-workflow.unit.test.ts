@@ -545,6 +545,44 @@ describe("工具在主人自己的电脑里跑", () => {
     },
   );
 
+  it.each([
+    ["ls", "/tmp", ""],
+    ["ls", "/tmp/page-check-a1/", "page-check-a1"],
+    ["read", "/tmp/page-check-a1/phone.png", "page-check-a1/phone.png"],
+    ["write", "/tmp/draft.md", "draft.md"],
+  ] as const)(
+    "[I-SELF-CHECK] 自己检查用的文件留在草稿区：%s %s 直接交给电脑，不用先抄进工作目录",
+    async (tool, path, relativePath) => {
+      const f = fixture();
+      const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+        async () => ({ modelContent: "pi-result.v1", isError: false, errorCode: null }),
+      );
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      await executeProductionCodingRequest(
+        { ...f.call, capabilityRef: `coding.${tool}`, arguments: { path, content: "hello" } },
+        tool,
+        services,
+        f.ctx,
+      );
+      expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool, root: "scratch", relativePath });
+    },
+  );
+
+  it.each(["/tmp/../etc/passwd", "/tmpfoo/a.txt"])(
+    "[I-SELF-CHECK][reverse] 借草稿区绕出去的路径 %s 照旧拒绝",
+    async (path) => {
+      const f = fixture();
+      const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>();
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      const call = { ...f.call, capabilityRef: "coding.read", arguments: { path } };
+      expect(await executeProductionCodingRequest(call, "read", services, f.ctx)).toMatchObject({
+        errorCode: "CODING_PATH_OUTSIDE_SCOPE",
+        dispatchState: "not_sent",
+      });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["/home/himawari/other.html", "/home/himawari/workspace/../escape.html"])(
     "[I-WS-PATH][reverse] 电脑里工作目录之外的路径 %s 照旧拒绝",
     async (path) => {

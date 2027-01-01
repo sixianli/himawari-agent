@@ -31,6 +31,7 @@ import {
 } from "../../apps/agent-service/src/production-chat-files.ts";
 import {
   type ComputerToolName,
+  computerFilePlace,
   createProductionComputerTools,
   type PicturePart,
   type ProductionComputerTools,
@@ -986,7 +987,9 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       hostId: grant.hostId,
       grant,
       parameters,
-      relativePath: typeof parameters["path"] === "string" ? String(parameters["path"]) : null,
+      ...(typeof parameters["path"] === "string"
+        ? computerFilePlace(grant, parameters["path"])
+        : { relativePath: null }),
       maximumOutputBytes: 256 * 1024,
       deadlineAt: new Date(Date.now() + 120_000).toISOString(),
     });
@@ -1053,7 +1056,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     const read = await call(grantA, "read", { path: "docs/plan.md" });
     expect(read.isError).toBe(false);
     expect(text(read)).toContain("向日葵 sunflower");
-    const listed = await call(grantA, "ls", { path: "" });
+    const listed = await call(grantA, "ls", { path: "." });
     expect(text(listed)).toContain("docs/");
     const found = await call(grantA, "find", { pattern: "*.md" });
     expect(text(found)).toContain("docs/plan.md");
@@ -1124,6 +1127,24 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     });
     expect(text(checked)).toContain('"sound":{"phone":"blocked","desktop":"on"}');
     expect(text(checked)).toContain("exit=1");
+    const report = JSON.parse(text(checked).split("\n")[0] ?? "") as {
+      readonly pictures: { readonly phone: string; readonly desktop: string };
+    };
+    for (const picture of Object.values(report.pictures)) {
+      expect(picture).toMatch(/^\/tmp\/page-check-/u);
+      const place = computerFilePlace(grantA, picture);
+      const seen = await tools.lookAtPicture?.({
+        ownerId: owner,
+        runId: `run-${run}`,
+        ...place,
+        limits: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 },
+        deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      });
+      expect(seen).toMatchObject({ mediaType: expect.stringMatching(/^image\//u) });
+      expect((await call(grantA, "read", { path: picture })).picture).toBe(true);
+    }
+    const folder = path.posix.dirname(report.pictures.phone);
+    expect(text(await call(grantA, "ls", { path: folder }))).toContain("phone.png");
   }, 300_000);
 
   it("[I-COMPUTER-HOME] 用 pip、npm 装的软件落在家目录，这一轮的电脑收掉、下一轮另开以后照样能用；放进 /tmp 的东西跟着这一轮没了", async () => {

@@ -587,7 +587,7 @@ export const TOOL_BUILTIN_READ = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "读工作目录里的文本文件，或者看里面的图片。文本太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。图片会直接给你看；字小、横着或倒着时，填 picture 裁出那一块、转正、放大，每次都从原图裁，可以看几次。用户在对话里发的图片会直接附在消息里给你，不用 read 去读。目录之外的路径会被拒绝。",
+  text: "读工作目录或草稿区 /tmp 里的文本文件，或者看里面的图片。文本太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。图片会直接给你看；字小、横着或倒着时，填 picture 裁出那一块、转正、放大，每次都从原图裁，可以看几次。用户在对话里发的图片会直接附在消息里给你，不用 read 去读。其他路径会被拒绝。",
 });
 
 export const TOOL_BUILTIN_READ_PICTURE = fixedPrompt({
@@ -642,7 +642,7 @@ export const TOOL_BUILTIN_READONLY_SUFFIX = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "只能查看用户授权的工作目录，目录之外的路径会被拒绝。",
+  text: "只能查看用户授权的工作目录和草稿区 /tmp，其他路径会被拒绝。",
 });
 
 export const TOOL_BUILTIN_WRITE_SUFFIX = fixedPrompt({
@@ -651,7 +651,7 @@ export const TOOL_BUILTIN_WRITE_SUFFIX = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在隔离沙箱里执行，只能改用户授权的工作目录里的文件，目录之外的路径会被拒绝。",
+  text: "在隔离沙箱里执行，只能改用户授权的工作目录和草稿区 /tmp 里的文件，其他路径会被拒绝。",
 });
 
 export const CHAT_TOOL_SNIPPETS_HEADER = fixedPrompt({

@@ -133,7 +133,8 @@ async function noticeProblems(browser, url) {
 async function check(file) {
   const url = pathToFileURL(path.resolve(file)).href;
   const source = readFileSync(file, "utf8");
-  const pictures = mkdtempSync(path.join(tmpdir(), "page-check-"));
+  const folder = mkdtempSync(path.join(tmpdir(), "page-check-"));
+  const pictures = {};
   const found = new Set();
   const sound = {};
   const browser = await chromium.launch({
@@ -144,7 +145,8 @@ async function check(file) {
   try {
     for (const problem of await noticeProblems(browser, url)) found.add(problem);
     for (const visit of VISITS) {
-      const picture = path.join(pictures, `${visit.name}.png`);
+      const picture = path.join(folder, `${visit.name}.png`);
+      pictures[visit.name] = picture;
       const heard = await soundAfterOnePress(browser, visit, url, found, picture);
       sound[visit.name] = heard.on ? "on" : heard.used ? "blocked" : "none";
       if (heard.used && !heard.on)

@@ -3,6 +3,7 @@ import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import {
+  PI_COMPUTER_SCRATCH,
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   piContainerRunnerInputSchema,
 } from "@himawari-agent/execution-contracts";
@@ -20,7 +21,7 @@ const COMPUTER_ENVIRONMENT = Object.freeze({ ...process.env });
 const CONTAINER_COMMAND_PATH =
   process.env["HIMAWARI_COMMAND_PATH"] ||
   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-const PRIVATE_DIRECTORY = "/tmp";
+const PRIVATE_DIRECTORY = PI_COMPUTER_SCRATCH;
 const WRITE_OPERATIONS = [
   "read",
   "create",

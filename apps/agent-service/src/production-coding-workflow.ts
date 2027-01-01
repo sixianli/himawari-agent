@@ -10,7 +10,6 @@ import {
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type RuntimeToolSettledResult,
-  resolveHostFileReadPath,
   runtimeToolAuthorizationResult,
   type ThreadArtifactSource,
   WEB_FETCH_MAXIMUM_OFFSET,
@@ -23,7 +22,8 @@ import { PICTURE_COMPUTER_UNAVAILABLE } from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
 import { callAsFingerprinted } from "./parameter-fingerprint.js";
 import {
-  computerWorkspaceTarget,
+  type ComputerFilePlace,
+  computerFilePlace,
   isComputerTool,
   type ProductionComputerToolResult,
   type ProductionDraftSettled,
@@ -104,12 +104,6 @@ async function commitDispatch(
   } catch {
     return false;
   }
-}
-
-function targetsGrantRoot(grant: HostDirectoryGrant, target: string): boolean {
-  const root = grant.displayPath.replace(/\/+$/, "") || "/";
-  const candidate = target.replace(/\/+$/, "");
-  return candidate === "." || (candidate.length > 0 && candidate === root);
 }
 
 const directoryTargetResult = (): RuntimeToolExecutionResult => ({
@@ -222,21 +216,19 @@ export async function executeProductionCodingRequest(
       return failed("WEB_FETCH_INPUT_INVALID");
     }
   }
+  let place: ComputerFilePlace | undefined;
   if (tool !== "bash" && !webTool(tool)) {
     if (!grant) return failed("CODING_DIRECTORY_UNAVAILABLE");
     const requested =
       args["path"] ?? (tool === "ls" || tool === "find" || tool === "grep" ? "." : undefined);
     if (typeof requested !== "string") return failed("CODING_PATH_REQUIRED");
-    const target = computerWorkspaceTarget(requested);
-    if (["read", "write", "edit"].includes(tool) && targetsGrantRoot(grant, target))
-      return directoryTargetResult();
     try {
-      const rootQuery =
-        ["ls", "find", "grep"].includes(tool) && (target === "." || target === grant.displayPath);
-      if (!rootQuery) resolveHostFileReadPath(grant, target);
+      place = computerFilePlace(grant, requested);
     } catch {
       return failed("CODING_PATH_OUTSIDE_SCOPE");
     }
+    if (["read", "write", "edit"].includes(tool) && place.relativePath === "")
+      return directoryTargetResult();
   }
   const wantedPart = tool === "read" && args["picture"] !== undefined;
   const part = wantedPart ? picturePart(args["picture"]) : null;
@@ -385,18 +377,6 @@ export async function executeProductionCodingRequest(
         });
       return saveUnknownResult(target);
     }
-    let relativePath: string | null = null;
-    if (tool !== "bash") {
-      const target = typeof args["path"] === "string" ? computerWorkspaceTarget(args["path"]) : ".";
-      try {
-        relativePath =
-          target === "." || target === grant.displayPath
-            ? ""
-            : resolveHostFileReadPath(grant, target);
-      } catch {
-        return failed("CODING_PATH_OUTSIDE_SCOPE");
-      }
-    }
     if (!(await commitDispatch(services, permission, intent.id)))
       return failed("AUTHORIZATION_COMMIT_FAILED");
     await ctx.save("computer-dispatched", { at: ctx.now() });
@@ -416,7 +396,8 @@ export async function executeProductionCodingRequest(
           hostId: binding.hostId,
           grant,
           parameters: args,
-          relativePath,
+          ...(place ? { root: place.root } : {}),
+          relativePath: place?.relativePath ?? null,
           maximumOutputBytes: binding.maximumBytes,
           deadlineAt,
           ...(ctx.signal ? { signal: ctx.signal } : {}),
@@ -425,7 +406,7 @@ export async function executeProductionCodingRequest(
       ? await openPicture(services.pictures?.(), {
           runId: call.runId,
           modelRef: binding.modelRef,
-          relativePath: relativePath ?? "",
+          ...(place ?? { relativePath: "" }),
           shownPath: String(args["path"]),
           ...(part ? { part } : {}),
           deadlineAt,
