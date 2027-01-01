@@ -17,6 +17,13 @@ interface Grant {
 
 export type LoopbackRegistration = "preregistered" | "dynamic" | "metadata_document" | "none";
 
+export interface LoopbackAppTool {
+  readonly name: string;
+  readonly description: string;
+  readonly fields?: readonly string[];
+  readonly labels?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
+}
+
 export function loopbackMcpApp(
   client: { readonly id: string; readonly secret: string },
   options: {
@@ -30,6 +37,7 @@ export function loopbackMcpApp(
       theme?: "light" | "dark";
     }[];
     readonly readOnly?: boolean;
+    readonly tools?: readonly LoopbackAppTool[];
     readonly websiteUrl?: string;
     readonly confirms?: "choice" | "form" | "always";
     readonly legacy?: boolean;
@@ -70,6 +78,24 @@ export function loopbackMcpApp(
         return { content: [{ type: "text", text: "andy" }] };
       },
     );
+    for (const tool of options.tools ?? [])
+      server.registerTool(
+        tool.name,
+        {
+          description: tool.description,
+          inputSchema: fromJsonSchema<Record<string, unknown>>({
+            type: "object",
+            properties: Object.fromEntries(
+              (tool.fields ?? []).map((field) => [field, { type: "string" }]),
+            ),
+          }),
+          ...(tool.labels === undefined ? {} : { annotations: tool.labels }),
+        },
+        async (values) => {
+          calls.push(`${tool.name}:${Object.values(values).join(",")}`);
+          return { content: [{ type: "text", text: "ok" }] };
+        },
+      );
     if (options.readOnly) return server;
     server.registerTool(
       "create_issue",

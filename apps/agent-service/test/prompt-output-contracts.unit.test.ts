@@ -85,6 +85,8 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "steps.results",
         "judgment.one-of-several",
         "judgment.own-record",
+        "judgment.app-tool",
+        "judgment.app-tool-call",
         "judgment.opening-words",
         "judgment.opening-words-covered",
         "view.danger-question",

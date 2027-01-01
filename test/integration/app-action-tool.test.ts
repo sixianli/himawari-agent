@@ -68,13 +68,12 @@ async function setup(options: Parameters<typeof loopbackMcpApp>[1] = {}) {
   const advance = (milliseconds: number) => {
     now = new Date(Date.parse(now) + milliseconds).toISOString();
   };
-  const definition = (name: string, title: string, trustsReadOnlyLabels: boolean) => ({
+  const definition = (name: string, title: string) => ({
     name,
     title,
     serverUrl: `${app.origin}/mcp`,
     clientId: CLIENT.id,
     clientSecret: secret,
-    trustsReadOnlyLabels,
   });
   const connections = new ProductionAppConnections({
     scope,
@@ -85,9 +84,9 @@ async function setup(options: Parameters<typeof loopbackMcpApp>[1] = {}) {
       ids: new DeterministicIdGenerator(),
     }),
     definitions: [
-      definition("github", "GitHub", true),
-      definition("notes", "Notes", false),
-      definition("drive", "Drive", true),
+      definition("github", "GitHub"),
+      definition("notes", "Notes"),
+      definition("drive", "Drive"),
     ],
     publicOrigin: "https://himawari.example",
     now: () => clock.now(),
@@ -240,7 +239,7 @@ it("[APP-1] offers one fixed app_action tool, lists connected apps and their too
       status: "connected",
       tools: [
         { name: "create_issue", description: "Open an issue", asksOwner: true },
-        { name: "get_me", description: "Who is signed in", asksOwner: true },
+        { name: "get_me", description: "Who is signed in", asksOwner: false },
       ],
     },
   ]);
@@ -306,15 +305,20 @@ it("[APP-2] asks the owner before a tool that is not officially read-only, runs 
   expect(s.app.calls).toEqual(["create_issue:Fix login"]);
 });
 
-it("[APP-3][reverse] an app added without trusted labels asks even for a read, a no from the owner sends nothing, and unknown or unconnected apps and bad input never reach the app", async () => {
+it("[APP-3][reverse] a no from the owner sends nothing, and unknown or unconnected apps and bad input never reach the app", async () => {
   const s = await setup();
-  const read = s.call("call:notes-read", { action: "call", app: "notes", tool: "get_me" });
-  expect((await s.tools.execute(read)).outcome).toBe("awaiting_approval");
+  const create = s.call("call:notes-create", {
+    action: "call",
+    app: "notes",
+    tool: "create_issue",
+    arguments: { title: "Packing list" },
+  });
+  expect((await s.tools.execute(create)).outcome).toBe("awaiting_approval");
   const [pending] = await s.approvals();
-  expect(pending?.display?.displayTitle).toBe("Notes · Get me");
+  expect(pending?.display?.displayTitle).toBe("Notes · Create issue");
   await s.answer(pending, false);
   s.advance(1_000);
-  expect((await s.tools.execute(read)).outcome).not.toBe("succeeded");
+  expect((await s.tools.execute(create)).outcome).not.toBe("succeeded");
 
   const failures = await Promise.all(
     [

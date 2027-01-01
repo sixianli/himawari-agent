@@ -8,7 +8,11 @@ import type {
 import type { RuntimeRequest } from "@himawari-agent/application/runtime-port";
 import type { MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import type { ProductionAppConnections, RuntimeHealthModel } from "@himawari-agent/platform-node";
+import type {
+  ProductionAppConnections,
+  ProductionAppConnectionsOptions,
+  RuntimeHealthModel,
+} from "@himawari-agent/platform-node";
 import type { getPiModelPresentation } from "@himawari-agent/runtime-pi";
 import type { BrowserWarmth } from "./browser-warmth.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
@@ -124,6 +128,7 @@ export interface TenantParts {
   applePush?: ProductionApplePush | undefined;
   proactive?: ProductionProactive | undefined;
   appConnections?: ProductionAppConnections | undefined;
+  appToolsListed?: ProductionAppConnectionsOptions["onToolsListed"];
   ownMailbox?: ProductionOwnMailbox | undefined;
   ownMailSending?: ProductionOwnMailSending | undefined;
   memoryClassifier?: ProductionMemoryClassifier | undefined;

@@ -601,8 +601,11 @@ function appCallTargets(access: AppCallAccess) {
   ];
 }
 
+const changesOwnThingsOnly = ({ effect }: AppCallAccess) => effect !== "outside";
+
 function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtras {
   return {
+    ownThingsOnly: changesOwnThingsOnly(access),
     ...(step === undefined ? {} : { step }),
     targets: appCallTargets(access),
     display: async () => ({
@@ -645,6 +648,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
     covers: rows.map(({ step, access }) => ({
       step,
       targets: appCallTargets(access),
+      ownThingsOnly: changesOwnThingsOnly(access),
       title: `${access.title} · ${access.toolTitle}`,
       preview: appCallPreview(access),
     })),
@@ -1573,6 +1577,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       apps
         ? async (call) => {
             const value = await apps.run(call, {
+              refuseSecrets: async (access) => {
+                if (this.#appValuesCarrySecret(access.title, access.arguments))
+                  throw new OwnerScopeStop(outboundRefusal("secret", "typed_text"));
+              },
               authorize: async (access, step, batch) => {
                 if (!gate) reject();
                 const stopped = await gate({
@@ -2904,6 +2912,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
   }
 
+  #appValuesCarrySecret(to: string, values: RuntimeToolInvocation["arguments"]): boolean {
+    return this.#options.outboundContent.carriesSecret({
+      kind: "typed_text",
+      to,
+      content: JSON.stringify(values),
+    });
+  }
+
   #readTool(value: RuntimeToolInvocation): ReadTool | undefined {
     const named = this.#codingTool(value);
     const row = named
@@ -2912,7 +2928,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (!row || row.executor === RUNTIME_CONTEXT_EXECUTOR) return undefined;
     const { apps } = this.#options;
     if (row.targetType === "owner-app" && apps)
-      return { tool: row.tool, onlyReads: () => apps.onlyReads(value.arguments) };
+      return {
+        tool: row.tool,
+        onlyReads: async () =>
+          !this.#appValuesCarrySecret(row.tool, value.arguments) &&
+          (await apps.onlyReads(value.arguments)),
+      };
     return row.actionKind === "READ" &&
       row.sideEffect === "none" &&
       row.family !== "task_management"

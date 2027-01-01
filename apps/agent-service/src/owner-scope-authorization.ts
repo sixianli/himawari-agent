@@ -100,6 +100,7 @@ export interface OwnerScopeCoveredStep {
   readonly targets: readonly IntentTarget[];
   readonly title: string | null;
   readonly preview: string | null;
+  readonly ownThingsOnly?: boolean;
 }
 
 export interface OwnerScopeAsk {
@@ -121,6 +122,7 @@ export interface OwnerScopeIntentExtras {
   readonly ownerChoice?: OwnerScopeAbilityChoice;
   readonly tellFirst?: () => boolean;
   readonly alwaysAsk?: true;
+  readonly ownThingsOnly?: boolean;
 }
 
 function handOverDisplay(
@@ -385,7 +387,10 @@ export class OwnerScopeAuthorization {
       alwaysAsk || extras.onceOnly ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX,
     );
     const externalSources = await this.#externalSources(invocation, source);
-    const factCodes = [...deterministicFactCodes(row, source, externalSources)];
+    const factCodes = [
+      ...deterministicFactCodes(row, source, externalSources),
+      ...(extras.ownThingsOnly ? [POLICY_FACT_CODES.ownAppThings] : []),
+    ];
     const build = (codes: readonly PolicyFactCode[]) =>
       this.#proposed({ invocation, row, source, extras, id, now, expiresAt }, codes);
     let proposed = build(factCodes);
@@ -583,7 +588,7 @@ export class OwnerScopeAuthorization {
   ): Promise<void> {
     const ledger = this.#options.ledger;
     if (!ledger || row.undo === undefined || row.undo === "not_listed") return;
-    const holdUntil = await this.#holdUntil(row.sideEffect, basis);
+    const hold = await this.#holdUntil(row.sideEffect, basis);
     const createdAt = this.#options.clock.now();
     const detail = Object.fromEntries(
       ACTION_LEDGER_LOCALES.map((locale) => [
@@ -611,7 +616,7 @@ export class OwnerScopeAuthorization {
         state: "started",
         basis: basis?.basis ?? "policy",
         basisRef: batch.id,
-        holdUntil,
+        holdUntil: covered.ownThingsOnly ? null : hold,
       });
   }
 
@@ -632,6 +637,16 @@ export class OwnerScopeAuthorization {
       return undefined;
     if (!(await this.#held(entry, signal))) return withdrawnDecision();
     return allowedAs(intent, entry);
+  }
+
+  async #holdFor(
+    intent: GovernedActionIntent,
+    basis: DecisionBasis | null,
+  ): Promise<string | null> {
+    const ownOnly = intent.deterministicFacts.some(
+      ({ code }) => code === POLICY_FACT_CODES.ownAppThings,
+    );
+    return ownOnly ? null : this.#holdUntil(intent.sideEffect, basis);
   }
 
   async #holdUntil(
@@ -710,7 +725,7 @@ export class OwnerScopeAuthorization {
             state: "started",
             basis: basis?.basis ?? "policy",
             basisRef: bounded(basis?.ref, 300),
-            holdUntil: await this.#holdUntil(intent.sideEffect, basis),
+            holdUntil: await this.#holdFor(intent, basis),
           }
         : { ...common, state: "asked" },
     );
@@ -839,10 +854,7 @@ export class OwnerScopeAuthorization {
           ...scope,
           basis: basis.basis,
           basisRef: basis.ref,
-          holdUntil: await this.#holdUntil(
-            (approval.intentSnapshot as GovernedActionIntent).sideEffect,
-            basis,
-          ),
+          holdUntil: await this.#holdFor(approval.intentSnapshot as GovernedActionIntent, basis),
           at: clock.now(),
         });
       if (withdrawn(entry)) return { kind: "denied" };
