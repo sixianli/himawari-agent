@@ -27,7 +27,8 @@
     "claim": "",
     "runs": [
       "53054689818",
-      "53058896004"
+      "53058896004",
+      "53061677233"
     ],
     "tasks": [
       {
@@ -69,8 +70,8 @@
         "units": [
           "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53061677233",
         "failures": 0,
         "results": null
       }
