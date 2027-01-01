@@ -9,7 +9,6 @@ import type {
   FoldedOwnerMessage,
   FoldOwnerRunsInput,
   FoldOwnerRunsResult,
-  ForkThreadInput,
   MakeWayInput,
   MakeWayResult,
   MoveOwnerWordsInput,
@@ -52,7 +51,6 @@ import type {
   ProductThreadMessage,
   RecordedClassification,
   RunId,
-  ThreadForkLineage,
   ThreadId,
   TurnId,
 } from "@himawari-agent/domain";
@@ -107,18 +105,6 @@ interface ThreadRow {
   readonly origin: string;
   readonly createdAt: string;
   readonly updatedAt: string;
-}
-
-interface LineageRow {
-  readonly sourceThreadId: string | null;
-  readonly sourceTurnId: string | null;
-  readonly sourceThreadMarker: string;
-  readonly sourceTurnMarker: string;
-  readonly sourceWatermark: number;
-  readonly summaryRefsJson: string;
-  readonly policyRefsJson: string;
-  readonly sourceContentAvailable: number;
-  readonly forkedAt: string;
 }
 
 interface ReceiptRow {
@@ -543,8 +529,6 @@ export class SqliteThreadOperations {
         return this.commitAssistantMessage(
           (payload as { input: CommitAssistantMessageInput }).input,
         );
-      case "thread.fork":
-        return this.fork((payload as { input: ForkThreadInput }).input);
       case "thread.list":
         return this.list((payload as { query: ThreadListQuery }).query);
       case "thread.listMessages": {
@@ -674,29 +658,6 @@ export class SqliteThreadOperations {
     }
   }
 
-  private lineage(threadId: string): ThreadForkLineage | null {
-    const row = this.database
-      .prepare(
-        `SELECT source_thread_id AS sourceThreadId, source_turn_id AS sourceTurnId,
-          source_thread_marker AS sourceThreadMarker, source_turn_marker AS sourceTurnMarker,
-          source_watermark AS sourceWatermark, summary_refs_json AS summaryRefsJson,
-          policy_refs_json AS policyRefsJson, source_content_available AS sourceContentAvailable,
-          forked_at AS forkedAt FROM thread_fork_lineage WHERE thread_id = ?`,
-      )
-      .get(threadId) as LineageRow | undefined;
-    if (!row) return null;
-    return {
-      sourceThreadId: (row.sourceThreadId ?? row.sourceThreadMarker) as ThreadId,
-      sourceTurnId: (row.sourceTurnId ?? row.sourceTurnMarker) as TurnId,
-      sourceWatermark: row.sourceWatermark,
-      summaryRefs:
-        row.sourceContentAvailable === 1 ? (JSON.parse(row.summaryRefsJson) as string[]) : [],
-      policyRefs: JSON.parse(row.policyRefsJson) as string[],
-      sourceContentAvailable: row.sourceContentAvailable === 1,
-      forkedAt: row.forkedAt,
-    };
-  }
-
   private fromThreadRow(row: ThreadRow): ProductThread {
     const status: ProductThread["status"] =
       row.status === "open" ? (row.archivedAt === null ? "active" : "archived") : row.status;
@@ -713,7 +674,6 @@ export class SqliteThreadOperations {
       answerLocale: row.answerLocale,
       messageWatermark: row.messageWatermark,
       ...(row.removalRevision > 0 ? { removalRevision: row.removalRevision } : {}),
-      lineage: this.lineage(row.id),
       ...(row.origin === "think" ? { origin: "think" as const } : {}),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -2393,92 +2353,6 @@ export class SqliteThreadOperations {
       .run(asked.messageId, ownerId, agentId);
   }
 
-  private fork(input: ForkThreadInput) {
-    this.assertDiskHeadroom();
-    const transaction = this.database.transaction(() => {
-      const replay = this.replay(
-        input.ownerId,
-        input.agentId,
-        input.idempotencyKey,
-        "thread.fork",
-        input.semanticFingerprint,
-      );
-      if (replay) {
-        const thread = this.read(input.ownerId, input.agentId, replay.threadId);
-        if (!thread) this.fail("PORT_NOT_FOUND", "Replayed Fork state is missing");
-        return { thread, receipt: replay };
-      }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
-      this.assertPayload(input.ownerId, input.agentId, input.resultRef);
-      for (const summaryRef of input.summaryRefs)
-        this.assertPayload(input.ownerId, input.agentId, summaryRef);
-      const source = this.read(input.ownerId, input.agentId, input.sourceThreadId);
-      const sourceTurn = this.database
-        .prepare(
-          `SELECT committed_at AS committedAt FROM turns
-          WHERE id = ? AND thread_id = ? AND owner_id = ? AND agent_id = ?`,
-        )
-        .get(input.sourceTurnId, input.sourceThreadId, input.ownerId, input.agentId) as
-        | { committedAt: string | null }
-        | undefined;
-      if (
-        !source ||
-        source.status === "deleted_verified" ||
-        source.messageWatermark < input.sourceWatermark ||
-        !sourceTurn?.committedAt
-      ) {
-        this.fail("PORT_INVALID_OPERATION", "Fork source is not a committed snapshot");
-      }
-      this.insertThread(input.targetThread);
-      this.database
-        .prepare(
-          `INSERT INTO thread_fork_lineage (
-            thread_id, owner_id, agent_id, source_thread_id, source_turn_id,
-            source_thread_marker, source_turn_marker, source_watermark,
-            summary_refs_json, policy_refs_json, source_content_available, forked_at, runtime_history_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-        )
-        .run(
-          input.targetThread.id,
-          input.ownerId,
-          input.agentId,
-          input.sourceThreadId,
-          input.sourceTurnId,
-          input.sourceThreadId,
-          input.sourceTurnId,
-          input.sourceWatermark,
-          JSON.stringify(input.summaryRefs),
-          JSON.stringify(input.policyRefs),
-          input.targetThread.createdAt,
-          JSON.stringify(
-            this.readNativeHistory(
-              input.ownerId,
-              input.agentId,
-              source,
-              input.sourceWatermark,
-              new Set(),
-            ) ?? null,
-          ),
-        );
-      const receipt = this.writeReceipt({
-        ownerId: input.ownerId,
-        agentId: input.agentId,
-        idempotencyKey: input.idempotencyKey,
-        commandType: "thread.fork",
-        semanticFingerprint: input.semanticFingerprint,
-        threadId: input.targetThread.id,
-        threadRevision: input.targetThread.revision,
-        resultRef: input.resultRef,
-        committedAt: input.targetThread.createdAt,
-        authority: input.authority,
-      });
-      const thread = this.read(input.ownerId, input.agentId, input.targetThread.id);
-      if (!thread) this.fail("PORT_NOT_FOUND", "Fork target state is missing");
-      return { thread, receipt };
-    });
-    return transaction.immediate();
-  }
-
   private assertLimit(limit: number): void {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
       this.fail("PORT_INVALID_OPERATION", "Thread query limit must be between 1 and 1000");
@@ -2852,13 +2726,12 @@ export class SqliteThreadOperations {
           return state;
         },
       );
-      const runtimeHistory = this.readNativeHistory(
+      const runtimeHistory = this.readNewestHead(
         query.ownerId,
         query.agentId,
-        thread,
+        thread.id,
         watermark.sourceWatermark ?? 0,
-        new Set(),
-      );
+      )?.history;
       return {
         thread,
         messages,
@@ -3008,31 +2881,6 @@ export class SqliteThreadOperations {
       : null;
   }
 
-  private readNativeHistory(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    thread: ProductThread,
-    watermark: number,
-    visited: Set<string>,
-  ): ThreadContextSnapshot["runtimeHistory"] {
-    if (visited.has(thread.id))
-      this.fail("PORT_INVALID_OPERATION", "Thread lineage contains a cycle");
-    visited.add(thread.id);
-    const newest = this.readNewestHead(ownerId, agentId, thread.id, watermark);
-    if (newest) return newest.history;
-    if (thread.lineage?.sourceContentAvailable) {
-      const parent = this.read(ownerId, agentId, thread.lineage.sourceThreadId);
-      if (parent && (parent.status === "active" || parent.status === "archived")) {
-        const pinned = this.database
-          .prepare(`SELECT runtime_history_json AS json FROM thread_fork_lineage
-          WHERE thread_id = ? AND owner_id = ? AND agent_id = ?`)
-          .get(thread.id, ownerId, agentId) as { json: string | null } | undefined;
-        if (pinned?.json) return JSON.parse(pinned.json) as ThreadContextSnapshot["runtimeHistory"];
-      }
-    }
-    return undefined;
-  }
-
   private readIdleHead(
     ownerId: OwnerId,
     agentId: AgentId,
@@ -3055,7 +2903,7 @@ export class SqliteThreadOperations {
       .get(ownerId, agentId, runId) as { threadId: ThreadId; turnIndex: number } | undefined;
     const thread = turn && this.read(ownerId, agentId, turn.threadId);
     if (!turn || !thread) return undefined;
-    return this.readNativeHistory(ownerId, agentId, thread, turn.turnIndex - 1, new Set());
+    return this.readNewestHead(ownerId, agentId, thread.id, turn.turnIndex - 1)?.history;
   }
 
   private readNewestHead(

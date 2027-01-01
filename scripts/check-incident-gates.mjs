@@ -12,6 +12,7 @@ const HARD_GATE_STATES = new Set(["已落门槛", "等 Andy", "仓库外"]);
 const OPEN_STATES = new Set(INCIDENT_STATES.filter((state) => state !== "已落门槛"));
 const SHORT_SYMPTOM_LENGTH = 80;
 const COLUMNS = ["编号", "日期", "现象", "根因", "次数", "门槛（文件或命令）", "状态"];
+const ROW_IN_LIST = /^[ \t]*\|[ \t]*(I-[^|\s]+)[ \t]*\|/gm;
 const REPOSITORY_PATH = /`((?:\.?[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)+[A-Za-z0-9_.-]+)`/g;
 export const REPEAT_LIMIT = 2;
 export const RULE_FILE = "scripts/check-incident-gates.mjs";
@@ -78,7 +79,14 @@ export function readIncidentFile(name, text) {
   return { incidents, errors: found };
 }
 
-function combineIncidents(table, files) {
+function rowsInList(text) {
+  return [...text.matchAll(ROW_IN_LIST)].map(
+    ([, id]) =>
+      `INCIDENT_ROW_IN_LIST ${id} 事故一件一个文件，把这一行搬进 ${INCIDENT_DIRECTORY}/${id}.md`,
+  );
+}
+
+function combineIncidents(files, table = { incidents: [], errors: [] }) {
   const incidents = [...table.incidents];
   const errors = [...table.errors];
   for (const { name, text } of files) {
@@ -145,6 +153,10 @@ function treeEntries(tree) {
   return entries;
 }
 
+function tableBeforeTheSplit(text) {
+  return rowsInList(text).length > 0 ? readIncidents(text) : undefined;
+}
+
 export function readIncidentsAtEach(root, refs) {
   const found = resolveObjects(
     root,
@@ -171,11 +183,11 @@ export function readIncidentsAtEach(root, refs) {
   return refs.map((_, index) =>
     lists[index]
       ? combineIncidents(
-          readIncidents(text(lists[index])),
           (trees.get(directories[index]) ?? []).map(({ name, object }) => ({
             name,
             text: text(object),
           })),
+          tableBeforeTheSplit(text(lists[index])),
         )
       : null,
   );
@@ -211,14 +223,12 @@ export function checkIncidentGates({ root = repositoryRoot } = {}) {
   } catch {
     return { incidents: [], errors: [`INCIDENT_LIST_UNREADABLE ${INCIDENT_LIST}`] };
   }
-  const { incidents, errors } = combineIncidents(readIncidents(text), files);
+  const { incidents, errors } = combineIncidents(files);
+  errors.unshift(...rowsInList(text));
   const runners = runnerText(root);
-  const seen = new Set();
   for (const incident of incidents) {
     const where = incident.id || "(no id)";
     if (!INCIDENT_ID.test(incident.id ?? "")) errors.push(`INCIDENT_ID_INVALID ${where}`);
-    if (seen.has(incident.id)) errors.push(`INCIDENT_ID_REPEATED ${where}`);
-    seen.add(incident.id);
     if (!/^\d{4}-\d{2}-\d{2}/.test(incident.date ?? ""))
       errors.push(`INCIDENT_DATE_INVALID ${where}`);
     for (const [name, value] of [
@@ -247,7 +257,7 @@ export function checkIncidentGates({ root = repositoryRoot } = {}) {
     )
       errors.push(`INCIDENT_GATE_NOT_AUTOMATIC ${where}`);
   }
-  if (incidents.length === 0) errors.push("INCIDENT_TABLE_EMPTY");
+  if (incidents.length === 0) errors.push(`INCIDENT_FILES_MISSING ${INCIDENT_DIRECTORY}`);
   return { incidents, errors };
 }
 

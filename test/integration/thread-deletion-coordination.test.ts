@@ -288,37 +288,15 @@ describe.each(["worker", "direct"] as const)(
           scheduledJob("task-rebind-before-delete", source.thread.id, "payload-task-rebind"),
           null,
         );
-        const approvalBeforeArchive = await authorization.getApproval(approval.id);
-        const grantsBeforeArchive = await authorization.listGrants(ownerId, agentId);
+        const approvalBefore = await authorization.getApproval(approval.id);
+        const grantsBefore = await authorization.listGrants(ownerId, agentId);
 
-        const archived = await commands.setLifecycle({
-          ownerId,
-          agentId,
-          threadId: source.thread.id,
-          expectedRevision: admitted.thread.revision,
-          status: "archived",
-          idempotencyKey: "archive-source-thread",
-          resultRef: "payload-archive-result",
-        });
-        expect(await scheduler.read(pauseTask.id)).toEqual(pauseTask);
-        expect(await authorization.getApproval(approval.id)).toEqual(approvalBeforeArchive);
-        expect(await authorization.listGrants(ownerId, agentId)).toEqual(grantsBeforeArchive);
-
-        const restored = await commands.setLifecycle({
-          ownerId,
-          agentId,
-          threadId: source.thread.id,
-          expectedRevision: archived.thread.revision,
-          status: "active",
-          idempotencyKey: "restore-source-thread",
-          resultRef: "payload-restore-result",
-        });
         await expect(
           coordinator.trash({
             ownerId,
             agentId,
             threadId: source.thread.id,
-            expectedThreadRevision: restored.thread.revision,
+            expectedThreadRevision: admitted.thread.revision,
             reasonCode: "owner_requested",
             idempotencyKey: "trash-source-before-task-resolution",
             resultRef: "payload-trash-result",
@@ -363,22 +341,21 @@ describe.each(["worker", "direct"] as const)(
           ownerId,
           agentId,
           threadId: source.thread.id,
-          expectedThreadRevision: restored.thread.revision,
+          expectedThreadRevision: admitted.thread.revision,
           reasonCode: "owner_requested",
           idempotencyKey: "trash-source-after-task-resolution",
           resultRef: "payload-trash-result",
         });
         expect(trashed.thread.status).toBe("trashed");
         expect(await scheduler.read(pauseTask.id)).toMatchObject({ status: "paused" });
-        expect(await authorization.getApproval(approval.id)).toEqual(approvalBeforeArchive);
-        expect(await authorization.listGrants(ownerId, agentId)).toEqual(grantsBeforeArchive);
+        expect(await authorization.getApproval(approval.id)).toEqual(approvalBefore);
+        expect(await authorization.listGrants(ownerId, agentId)).toEqual(grantsBefore);
 
-        const activeAgain = await commands.setLifecycle({
+        const activeAgain = await commands.restore({
           ownerId,
           agentId,
           threadId: source.thread.id,
           expectedRevision: trashed.thread.revision,
-          status: "active",
           idempotencyKey: "restore-source-after-trash",
           resultRef: "payload-post-trash-restore-result",
         });

@@ -88,7 +88,6 @@ export interface MemoryBookStorePort {
   writeSettings(
     input: MemoryBookScope & { readonly capturePaused: boolean; readonly updatedAt: string },
   ): Promise<void>;
-  markViewed(input: MemoryBookScope & { readonly viewedAt: string }): Promise<void>;
   setProfilePin(
     input: MemoryBookScope & {
       readonly memoryId: MemoryId;

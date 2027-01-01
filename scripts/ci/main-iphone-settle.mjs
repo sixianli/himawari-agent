@@ -13,7 +13,7 @@ import {
   CHANGES_DIRECTORY,
   NO_CHANGE,
 } from "../../clients/apple/scripts/changelog-fragment-files.mjs";
-import { INCIDENT_DIRECTORY, INCIDENT_LIST, readIncidentsAt } from "../check-incident-gates.mjs";
+import { INCIDENT_DIRECTORY, readIncidentsAt } from "../check-incident-gates.mjs";
 import { addIncident, jstDate } from "../new-incident.mjs";
 import { getJson, gh } from "./main-green.mjs";
 import {
@@ -128,7 +128,7 @@ const GATE_CELL = 6;
 const isIncidentRecord = (file) => INCIDENT_RECORDS.some((pattern) => pattern.test(file));
 
 function repointLostGates({ directory, git, gone, pull }) {
-  const records = git(["ls-files", "--", INCIDENT_LIST, INCIDENT_DIRECTORY]).split("\n");
+  const records = git(["ls-files", "--", INCIDENT_DIRECTORY]).split("\n");
   for (const file of records.filter((name) => name.endsWith(".md"))) {
     const full = path.join(directory, file);
     const text = readFileSync(full, "utf8");

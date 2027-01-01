@@ -16,7 +16,6 @@ import {
   renameProductThread,
   type SessionId,
   setThreadAnswerLocale,
-  setThreadPinOrder,
   type ThreadId,
   type TurnId,
   transitionProductThread,
@@ -137,20 +136,6 @@ export class ThreadCommandService {
     );
   }
 
-  pin(input: {
-    readonly ownerId: OwnerId;
-    readonly agentId: AgentId;
-    readonly threadId: ThreadId;
-    readonly expectedRevision: number;
-    readonly pinOrder: number | null;
-    readonly idempotencyKey: string;
-    readonly resultRef: PayloadRef;
-  }) {
-    return this.update(input, "thread.pin", { pinOrder: input.pinOrder }, (thread) =>
-      setThreadPinOrder(thread, input.pinOrder, this.dependencies.clock.now()),
-    );
-  }
-
   setAnswerLocale(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -168,21 +153,20 @@ export class ThreadCommandService {
     );
   }
 
-  setLifecycle(input: {
+  restore(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly threadId: ThreadId;
     readonly expectedRevision: number;
-    readonly status: "active" | "archived";
     readonly reasonCode?: string;
     readonly idempotencyKey: string;
     readonly resultRef: PayloadRef;
   }) {
     return this.update(
       input,
-      input.status === "active" ? "thread.restore" : "thread.archive",
-      { status: input.status, reasonCode: input.reasonCode ?? "unspecified" },
-      (thread) => transitionProductThread(thread, input.status, this.dependencies.clock.now()),
+      "thread.restore",
+      { status: "active", reasonCode: input.reasonCode ?? "unspecified" },
+      (thread) => transitionProductThread(thread, "active", this.dependencies.clock.now()),
     );
   }
 

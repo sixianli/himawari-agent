@@ -41,7 +41,6 @@ function camel(value: string): string {
 }
 
 const GATEWAY_CASES: Readonly<Record<ClientCapabilityEntry["gateway"], string>> = {
-  v1: "v1",
   v2: "v2",
   "thread-v3": "threadV3",
 };
@@ -83,7 +82,6 @@ function renderSwift(
   return `import Foundation
 
 public enum ClientGateway: String, Sendable, CaseIterable {
-    case v1 = "v1"
     case v2 = "v2"
     case threadV3 = "thread-v3"
 }

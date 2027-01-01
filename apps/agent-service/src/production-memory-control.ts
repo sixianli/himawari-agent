@@ -103,7 +103,6 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.create",
   "memory.category.set",
   "memory.settings.set",
-  "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
   "memory.import.paste",
@@ -1649,13 +1648,6 @@ export class ProductionMemoryControl {
         updatedAt: this.options.clock.now(),
       });
       return { resultRef: "memory-settings", replayed: false };
-    }
-    if (command.type === "memory.page.viewed") {
-      await this.options.book.markViewed({
-        ...this.#scope(),
-        viewedAt: this.options.clock.now(),
-      });
-      return { resultRef: "memory-page", replayed: false };
     }
     if (command.type === "memory.person.respond") {
       const decided = await this.options.book.decidePersonSuggestion({

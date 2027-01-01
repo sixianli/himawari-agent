@@ -1,9 +1,8 @@
 import {
-  archiveThreadV3CommandSchema,
+  trashThreadV3CommandSchema,
   ContractValidationError,
   chooseThreadOptionV3CommandSchema,
   deleteThreadPermanentlyV3CommandSchema,
-  forkThreadV3CommandSchema,
   messageOptionsV3Schema,
   resolveThreadTaskV3CommandSchema,
   setThreadAnswerLocaleV3CommandSchema,
@@ -461,12 +460,12 @@ describe("Thread Gateway v3 contracts", () => {
     ).toMatchObject({ type: "thread.message.submit", payload: { expectedRevision: 1 } });
   });
 
-  it("freezes lifecycle, locale, and Fork contracts", () => {
+  it("freezes lifecycle and locale contracts", () => {
     expect(
-      archiveThreadV3CommandSchema.parse({
+      trashThreadV3CommandSchema.parse({
         ...envelope,
         kind: "command",
-        type: "thread.archive",
+        type: "thread.trash",
         idempotencyKey: "archive-s2",
         payload: {
           threadId: "thread-s2",
@@ -475,7 +474,7 @@ describe("Thread Gateway v3 contracts", () => {
           resultRef: "payload:archive-result",
         },
       }),
-    ).toMatchObject({ type: "thread.archive" });
+    ).toMatchObject({ type: "thread.trash" });
     expect(
       setThreadAnswerLocaleV3CommandSchema.parse({
         ...envelope,
@@ -490,23 +489,6 @@ describe("Thread Gateway v3 contracts", () => {
         },
       }),
     ).toMatchObject({ payload: { answerLocale: "ja" } });
-    expect(
-      forkThreadV3CommandSchema.parse({
-        ...envelope,
-        kind: "command",
-        type: "thread.fork",
-        idempotencyKey: "fork-s2",
-        payload: {
-          sourceThreadId: "thread-s2",
-          sourceTurnId: "turn-s2",
-          sourceWatermark: 2,
-          targetThreadId: "thread-fork-s2",
-          summaryRefs: ["payload:summary-s2"],
-          policyRefs: ["policy:answer-locale:ja"],
-          resultRef: "payload:fork-result",
-        },
-      }),
-    ).toMatchObject({ payload: { sourceWatermark: 2 } });
   });
 
   it("[OPTIONS-CONTRACT] carries options under a message and the owner's choice of one", () => {
@@ -740,7 +722,7 @@ describe("Thread Gateway v3 contracts", () => {
         type: "thread.conflict",
         actor: { actorType: "system", actorId: "thread-gateway" },
         payload: {
-          commandType: "thread.pin",
+          commandType: "thread.trash",
           threadId: "thread-s2",
           reasonCode: "PORT_CONFLICT",
           latest: thread,

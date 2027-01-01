@@ -2,11 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  ThreadCommandService,
-  ThreadForkService,
-  ThreadQueryService,
-} from "@himawari-agent/application";
+import { ThreadCommandService, ThreadQueryService } from "@himawari-agent/application";
 import {
   createAgentId,
   createDeploymentId,
@@ -250,15 +246,15 @@ async function qualifyThreadScale() {
       clock,
       authority: () => AUTHORITY,
     });
-    const pinTiming = await measure(20, async (index) => {
+    const localeTiming = await measure(20, async (index) => {
       const id = threadId(3 + index * 10);
-      await commands.pin({
+      await commands.setAnswerLocale({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         threadId: id,
         expectedRevision: 1,
-        pinOrder: 100 + index,
-        idempotencyKey: `thread-scale-pin-${index}`,
+        answerLocale: "ja",
+        idempotencyKey: `thread-scale-locale-${index}`,
         resultRef: "payload-thread-scale-result",
       });
     });
@@ -279,7 +275,7 @@ async function qualifyThreadScale() {
     }
     const sourceTurnId = admitted.message.turnId;
     const sourceRunId = admitted.message.runId;
-    const committed = await commands.commitAssistantMessage({
+    await commands.commitAssistantMessage({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       threadId: admitted.thread.id,
@@ -291,28 +287,9 @@ async function qualifyThreadScale() {
       dataClassification: "private",
       resultRef: "payload-thread-scale-result",
     });
-    const forks = new ThreadForkService({
-      repository: threadRepository,
-      clock,
-      authority: () => AUTHORITY,
-    });
-    const forkTiming = await measure(20, async (index) => {
-      await forks.fork({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        sourceThreadId: admitted.thread.id,
-        sourceTurnId,
-        sourceWatermark: committed.message.sequence,
-        targetThreadId: createThreadId(`thread-scale-fork-${index.toString().padStart(2, "0")}`),
-        summaryRefs: ["payload-thread-scale-summary"],
-        policyRefs: ["policy:thread-scale-v1"],
-        idempotencyKey: `thread-scale-fork-${index}`,
-        resultRef: "payload-thread-scale-result",
-      });
-    });
     const events = await threadRepository.listGatewayEvents(OWNER_ID, AGENT_ID, null, 1000);
     const resumeCursor = events.at(Math.floor(events.length / 2))?.cursor ?? null;
-    expect(events).toHaveLength(42);
+    expect(events).toHaveLength(22);
 
     await repository.close();
     const recoveryStarted = performance.now();
@@ -342,7 +319,7 @@ async function qualifyThreadScale() {
     );
     expect(resumedEvents.length).toBe(events.length - Math.floor(events.length / 2) - 1);
 
-    for (const timing of [...Object.values(queryTimings), pinTiming, forkTiming]) {
+    for (const timing of [...Object.values(queryTimings), localeTiming]) {
       expect(timing.p95Ms).toBeLessThan(2_000);
     }
     expect(recoveryMs).toBeLessThan(120_000);
@@ -368,8 +345,7 @@ async function qualifyThreadScale() {
       },
       timings: {
         ...queryTimings,
-        pin: pinTiming,
-        fork: forkTiming,
+        locale: localeTiming,
         normalRestartMs: recoveryMs,
       },
       resources: {

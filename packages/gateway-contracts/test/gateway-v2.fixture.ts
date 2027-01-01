@@ -2515,7 +2515,6 @@ export const governanceMessages = [
     category: "preference",
   }),
   fixture("command", "memory.settings.set", { capturePaused: true }),
-  fixture("command", "memory.page.viewed", {}),
   fixture("command", "app.report.submit", {
     platform: "ios",
     appVersion: "2026.1209.3",

@@ -22,13 +22,23 @@ afterEach(() => {
 const header = `| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |`;
 
+function writeIncidents(root, rows) {
+  rmSync(join(root, INCIDENT_DIRECTORY), { recursive: true, force: true });
+  mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+  writeFileSync(join(root, INCIDENT_LIST), "# 清单\n\n规则\n");
+  for (const line of rows) {
+    const id = line.split("|")[1].trim();
+    writeFileSync(join(root, INCIDENT_DIRECTORY, `${id}.md`), `${header}\n${line}\n`);
+  }
+}
+
 function fixture(rows, { files = ["scripts/gate.mjs"] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "incident-gates-"));
   roots.push(root);
   mkdirSync(join(root, "docs"), { recursive: true });
   mkdirSync(join(root, "scripts"), { recursive: true });
   for (const file of files) writeFileSync(join(root, file), "");
-  writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${rows.join("\n")}\n\n后文\n`);
+  writeIncidents(root, rows);
   return root;
 }
 
@@ -70,16 +80,15 @@ describe("incident and gate list check", () => {
     expect(checkIncidentGates({ root: unnamed }).errors).toEqual(["INCIDENT_GATE_NOT_NAMED I-01"]);
   });
 
-  it("refuses unknown states, repeated ids and empty fields", () => {
-    const root = fixture([row({ state: "已关闭" }), row({ cause: "" })]);
+  it("refuses unknown states and empty fields", () => {
+    const root = fixture([row({ state: "已关闭" }), row({ id: "I-02", cause: "" })]);
     expect(checkIncidentGates({ root }).errors).toEqual([
       "INCIDENT_STATE_INVALID I-01 已关闭",
-      "INCIDENT_ID_REPEATED I-01",
-      "INCIDENT_FIELD_EMPTY I-01 cause",
+      "INCIDENT_FIELD_EMPTY I-02 cause",
     ]);
   });
 
-  it("reads incidents kept one per file next to the table and checks them like table rows", () => {
+  it("reads every incident from a file of its own and refuses a file that is not exactly that", () => {
     const root = fixture([row({})]);
     mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
     const put = (name, text) => writeFileSync(join(root, INCIDENT_DIRECTORY, name), text);
@@ -93,42 +102,32 @@ describe("incident and gate list check", () => {
     put("I-03.md", `${header}\n${row({ id: "I-04" })}\n`);
     put("I-05.md", `${header}\n${row({ id: "I-05" })}\n${row({ id: "I-06" })}\n`);
     put("I-07.md", "没有表格\n");
-    put("I-01.md", `${header}\n${row({ id: "I-01" })}\n`);
     const errors = checkIncidentGates({ root }).errors;
     expect(errors).toContain("INCIDENT_FILE_INVALID I-03.md the file name must be the incident id");
     expect(errors).toContain("INCIDENT_FILE_INVALID I-05.md one incident per file");
     expect(errors).toContain("INCIDENT_FILE_INVALID I-07.md INCIDENT_TABLE_MISSING");
-    expect(errors).toContain("INCIDENT_ID_REPEATED I-01");
   });
 
-  it("refuses incident rows left outside the incident table", () => {
-    const root = mkdtempSync(join(tmpdir(), "incident-gates-"));
-    roots.push(root);
-    mkdirSync(join(root, "docs"), { recursive: true });
-    mkdirSync(join(root, "scripts"), { recursive: true });
-    writeFileSync(join(root, "scripts/gate.mjs"), "");
+  it("refuses an incident row put back into the shared list and says which file it belongs in", () => {
+    const root = fixture([row({})]);
     writeFileSync(
       join(root, INCIDENT_LIST),
-      `# 清单\n\n${header}\n${row({})}\n\n## 另一节\n\n说明\n${row({ id: "I-02", gate: "`scripts/gone.mjs`" })}\n`,
-    );
-    expect(checkIncidentGates({ root }).errors).toEqual(["INCIDENT_ROW_OUTSIDE_TABLE I-02"]);
-    writeFileSync(
-      join(root, INCIDENT_LIST),
-      `# 清单\n\n${row({ id: "I-03" })}\n\n${header}\n${row({})}\n\n说明\n  ${row({ id: "I-04" })}\n`,
+      `# 清单\n\n${header}\n${row({ id: "I-02" })}\n  ${row({ id: "I-261209-twrk" })}\n\n| 状态 | 意思 |\n| --- | --- |\n| 缺门槛 | 提到 I-03 |\n`,
     );
     expect(checkIncidentGates({ root }).errors).toEqual([
-      "INCIDENT_ROW_OUTSIDE_TABLE I-03",
-      "INCIDENT_ROW_OUTSIDE_TABLE I-04",
+      "INCIDENT_ROW_IN_LIST I-02 事故一件一个文件，把这一行搬进 docs/incidents/I-02.md",
+      "INCIDENT_ROW_IN_LIST I-261209-twrk 事故一件一个文件，把这一行搬进 docs/incidents/I-261209-twrk.md",
     ]);
   });
 
-  it("reads indented rows inside the table as part of the table", () => {
-    const root = fixture([row({}), `  ${row({ id: "I-02" })}`, row({ id: "I-03" })]);
-    expect(checkIncidentGates({ root })).toMatchObject({ errors: [] });
-    expect(checkIncidentGates({ root }).incidents.map((incident) => incident.id)).toEqual([
-      "I-01",
-      "I-02",
-      "I-03",
+  it("refuses incident rows left outside the table of their file", () => {
+    const root = fixture([row({})]);
+    writeFileSync(
+      join(root, INCIDENT_DIRECTORY, "I-01.md"),
+      `${header}\n${row({})}\n\n说明\n  ${row({ id: "I-04" })}\n`,
+    );
+    expect(checkIncidentGates({ root }).errors).toEqual([
+      "INCIDENT_FILE_INVALID I-01.md INCIDENT_ROW_OUTSIDE_TABLE I-04",
     ]);
   });
 
@@ -359,17 +358,13 @@ function commit(root, message, { file = "work.txt", committer } = {}) {
   return git(root, ["rev-parse", "HEAD"]).trim();
 }
 
-function setList(root, rows) {
-  writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${rows.join("\n")}\n`);
-}
-
 function historyFixture(rows = [row({})]) {
   const root = mkdtempSync(join(tmpdir(), "incident-history-"));
   roots.push(root);
   mkdirSync(join(root, "docs"), { recursive: true });
   mkdirSync(join(root, "scripts"), { recursive: true });
   writeFileSync(join(root, "scripts/gate.mjs"), "");
-  setList(root, rows);
+  writeIncidents(root, rows);
   git(root, ["init", "-q", "-b", "main"]);
   commit(root, "before the rule, no Incident line");
   copyFileSync(RULE_FILE, join(root, RULE_FILE));
@@ -425,7 +420,7 @@ describe("repeat counts come from the commit history", () => {
     expect(history(root)).toEqual([
       `INCIDENT_COUNT_BELOW_HISTORY I-01 table=1 commits=2 ${second.slice(0, 12)},${first.slice(0, 12)}`,
     ]);
-    setList(root, [row({ count: "2" })]);
+    writeIncidents(root, [row({ count: "2" })]);
     expect(history(root)).toEqual([]);
   });
 
@@ -484,10 +479,10 @@ describe("repeat counts come from the commit history", () => {
   it("refuses a recorded second occurrence whose commit names no wrong assumption", () => {
     const root = historyFixture();
     commit(root, "fix: one\n\nIncident: I-01");
-    setList(root, [row({ count: "2" })]);
+    writeIncidents(root, [row({ count: "2" })]);
     const missing = commit(root, "fix: two\n\nIncident: I-01");
     expect(history(root)).toEqual([`INCIDENT_PREMISE_MISSING ${missing.slice(0, 12)} I-01`]);
-    setList(root, [row({ count: "3" })]);
+    writeIncidents(root, [row({ count: "3" })]);
     commit(root, "fix: three\n\nIncident: I-01\nPremise: 以为缓存每次都清空");
     expect(history(root)).toEqual([`INCIDENT_PREMISE_MISSING ${missing.slice(0, 12)} I-01`]);
   });
@@ -498,7 +493,7 @@ describe("repeat counts come from the commit history", () => {
     mkdirSync(join(root, "docs"), { recursive: true });
     mkdirSync(join(root, "scripts"), { recursive: true });
     writeFileSync(join(root, "scripts/gate.mjs"), "");
-    setList(root, [row({ count: "2" })]);
+    writeIncidents(root, [row({ count: "2" })]);
     git(root, ["init", "-q", "-b", "main"]);
     writeFileSync(
       join(root, RULE_FILE),
@@ -514,7 +509,7 @@ describe("repeat counts come from the commit history", () => {
   it("replays PR 809: a missed Premise line is supplied by a later commit instead of a rewrite", () => {
     const root = historyFixture();
     commit(root, "fix: one\n\nIncident: I-01");
-    setList(root, [row({ count: "2" })]);
+    writeIncidents(root, [row({ count: "2" })]);
     const missing = commit(root, "fix: two\n\nIncident: I-01");
     expect(history(root)).toEqual([`INCIDENT_PREMISE_MISSING ${missing.slice(0, 12)} I-01`]);
     commit(

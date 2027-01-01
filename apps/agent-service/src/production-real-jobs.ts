@@ -30,6 +30,7 @@ import {
   type TrialCheckResult,
 } from "./production-trial-checks.js";
 import type { ProductionTrials, TrialReport } from "./production-trials.js";
+import { WakeableSweep } from "./repeating-work.js";
 
 export const REAL_JOB_KIND = "real_job";
 export const REAL_JOBS_SUITE = "real-jobs";
@@ -85,47 +86,28 @@ function shortfall(made: TrialReport, checked: TrialCheckResult): string | null 
 
 export class ProductionRealJobs {
   readonly #options: ProductionRealJobsOptions;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #sweeping: Promise<void> | undefined;
-  #again = false;
-  #stopped = false;
+  readonly #sweeps: WakeableSweep;
 
   constructor(options: ProductionRealJobsOptions) {
     this.#options = options;
+    const pollMs = options.pollMs ?? POLL_MS;
+    this.#sweeps = new WakeableSweep({
+      sweep: () => this.#advance().then(() => pollMs),
+      onFailure: options.onFailure,
+      afterFailureMs: pollMs,
+    });
   }
 
   wake(): void {
-    if (this.#stopped) return;
-    if (this.#sweeping) {
-      this.#again = true;
-      return;
-    }
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    this.#sweeping = this.#advance()
-      .catch((error: unknown) => this.#options.onFailure(error))
-      .then(() => {
-        this.#sweeping = undefined;
-        if (this.#stopped) return;
-        if (this.#again) {
-          this.#again = false;
-          this.wake();
-          return;
-        }
-        this.#timer = setTimeout(() => this.wake(), this.#options.pollMs ?? POLL_MS);
-        this.#timer.unref?.();
-      });
+    this.#sweeps.wake();
   }
 
   stopAccepting(): void {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
+    this.#sweeps.stopAccepting();
   }
 
-  async close(): Promise<void> {
-    this.stopAccepting();
-    await this.#sweeping;
+  close(): Promise<void> {
+    return this.#sweeps.close();
   }
 
   async #advance(): Promise<void> {

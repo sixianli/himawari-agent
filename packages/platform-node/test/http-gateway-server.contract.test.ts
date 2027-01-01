@@ -1,16 +1,11 @@
 import { get as httpGet, type IncomingMessage } from "node:http";
 import { connect as connectSocket, type Socket } from "node:net";
 import {
-  AgentGatewayService,
   type AgentGatewayV2Port,
   type AgentThreadGatewayPort,
   ApplicationPortError,
   DEVICE_CONFIGURATION_DEFAULTS,
-  type GatewayAccessPolicyPort,
   type GatewayAuthenticationContext,
-  type GatewayCommandExecution,
-  type GatewayControlPlanePort,
-  type GatewayReadModelPort,
   type PayloadProtectorPort,
   type PayloadRecord,
   type PayloadStorePort,
@@ -18,16 +13,6 @@ import {
   type ThreadArtifact,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
-import type {
-  EventSubscription,
-  GatewayCommand,
-  GetRunSnapshotQuery,
-  GetThreadSnapshotQuery,
-  RunSnapshot,
-  StreamEvent,
-  ThreadSnapshot,
-  TraceQuery,
-} from "@himawari-agent/gateway-contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
@@ -40,142 +25,6 @@ import {
 
 const ORIGIN = "https://agent.example.test";
 const NOW = "2026-08-27T00:00:00.000Z";
-function envelope(kind: "command" | "query" | "subscription", type: string) {
-  return {
-    schemaVersion: "gateway.v1" as const,
-    kind,
-    type,
-    messageId: `message:${type}`,
-    correlationId: "correlation-01",
-    causationId: null,
-    dataClassification: "private" as const,
-    scope: { ownerId: "owner-01", agentId: "agent-01" },
-    actor: { actorType: "owner" as const, actorId: "owner-01" },
-  };
-}
-
-function command(overrides: Partial<GatewayCommand> = {}): GatewayCommand {
-  return {
-    ...envelope("command", "trigger.admit"),
-    kind: "command",
-    type: "trigger.admit",
-    idempotencyKey: "idempotency-01",
-    payload: {
-      triggerId: "trigger-01",
-      sourceType: "user_message",
-      sourceId: "source-01",
-      occurredAt: NOW,
-      threadId: "thread-01",
-      payloadRef: "payload-01",
-      sourceProofRef: "proof-01",
-    },
-    ...overrides,
-  } as GatewayCommand;
-}
-
-function event(cursor: string, sequence: number): StreamEvent {
-  return {
-    ...envelope("subscription", "events.subscribe"),
-    kind: "event",
-    type: "stream.event",
-    messageId: `event:${cursor}`,
-    causationId: "message:events.subscribe",
-    payload: {
-      cursor,
-      sessionId: "session-01",
-      threadId: "thread-01",
-      runId: "run-01",
-      turnId: null,
-      parentEventId: null,
-      sequence,
-      occurredAt: NOW,
-      recordedAt: NOW,
-      eventType: "run.changed",
-      payloadRef: null,
-    },
-  };
-}
-
-class AccessPolicy implements GatewayAccessPolicyPort {
-  readonly observed: string[] = [];
-
-  async authorize(input: { readonly message: { readonly type: string } }) {
-    this.observed.push(input.message.type);
-    return { allowed: true, reasonCode: "OWNER_DEVICE_AUTHORIZED" };
-  }
-}
-
-class ControlPlane implements GatewayControlPlanePort {
-  readonly executions: GatewayCommandExecution[] = [];
-  private readonly accepted = new Map<string, string>();
-
-  async execute(input: GatewayCommandExecution) {
-    this.executions.push(input);
-    const existing = this.accepted.get(input.command.idempotencyKey);
-    if (existing) return { resultRef: existing, replayed: true };
-    const resultRef = "run:run-01";
-    this.accepted.set(input.command.idempotencyKey, resultRef);
-    return { resultRef, replayed: false };
-  }
-}
-
-class ReadModel implements GatewayReadModelPort {
-  staleCursor = false;
-  delayMilliseconds = 0;
-  events: readonly StreamEvent[] = [event("cursor-02", 2)];
-
-  async getThreadSnapshot(query: GetThreadSnapshotQuery): Promise<ThreadSnapshot> {
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "thread.snapshot",
-      messageId: "snapshot:thread-01",
-      causationId: query.messageId,
-      payload: {
-        threadId: query.payload.threadId,
-        status: "open",
-        revision: 3,
-        sessionIds: ["session-01"],
-        runIds: ["run-01"],
-      },
-    };
-  }
-
-  async getRunSnapshot(query: GetRunSnapshotQuery): Promise<RunSnapshot> {
-    return {
-      ...query,
-      kind: "snapshot",
-      type: "run.snapshot",
-      messageId: "snapshot:run-01",
-      causationId: query.messageId,
-      payload: {
-        runId: query.payload.runId,
-        threadId: "thread-01",
-        sessionId: "session-01",
-        triggerId: "trigger-01",
-        status: "completed",
-        revision: 4,
-        latestSequence: 2,
-        activeApprovalRequestId: null,
-      },
-    };
-  }
-
-  async queryTrace(_query: TraceQuery): Promise<readonly StreamEvent[]> {
-    return this.events;
-  }
-
-  async *subscribe(_subscription: EventSubscription): AsyncIterable<StreamEvent> {
-    if (this.staleCursor) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "cursor outside retention");
-    }
-    if (this.delayMilliseconds > 0) {
-      await new Promise((resolve) => setTimeout(resolve, this.delayMilliseconds));
-    }
-    for (const item of this.events) yield item;
-  }
-}
-
 function requestHeaders(idempotencyKey = "idempotency-01") {
   return {
     host: "agent.example.test",
@@ -200,12 +49,7 @@ function createFixture(
     | "onClosed"
   > = {},
 ) {
-  const access = new AccessPolicy();
-  const controlPlane = new ControlPlane();
-  const reads = new ReadModel();
-  const gateway = new AgentGatewayService({ access, controlPlane, reads });
   const app = buildHttpGatewayServer({
-    gateway,
     ...(gatewayV2 ? { gatewayV2 } : {}),
     ...(threadGateway ? { threadGateway } : {}),
     ...extensions,
@@ -213,7 +57,7 @@ function createFixture(
     maximumBodyBytes: 2048,
     heartbeatMilliseconds: extensions.heartbeatMilliseconds ?? 20,
   });
-  return { access, controlPlane, reads, app };
+  return { app };
 }
 
 describe("HTTP Gateway contract and security boundary", () => {
@@ -365,7 +209,7 @@ describe("HTTP Gateway contract and security boundary", () => {
         method,
         url,
         headers: requestHeaders(),
-        ...(method === "POST" ? { payload: command() } : {}),
+        ...(method === "POST" ? { payload: { kind: "command" } } : {}),
       });
       expect(response.statusCode, url).toBe(404);
     }

@@ -1,7 +1,6 @@
 import type { Socket } from "node:net";
 import { type Duplex, Readable } from "node:stream";
 import {
-  type AgentGatewayPort,
   type AgentGatewayV2Port,
   type AgentThreadGatewayPort,
   ApplicationPortError,
@@ -116,7 +115,6 @@ export interface HttpGatewayClosedConnections {
 export interface HttpGatewayServerOptions {
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
-  readonly gateway?: AgentGatewayPort;
   readonly gatewayV2?: AgentGatewayV2Port;
   readonly threadGateway?: AgentThreadGatewayPort;
   readonly payloadAdmission?: HttpGatewayPayloadAdmissionPort;
@@ -819,7 +817,6 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       },
       threadGateway: options.threadGateway,
       gateways: {
-        ...(options.gateway ? { v1: options.gateway } : {}),
         ...(options.gatewayV2 ? { v2: options.gatewayV2 } : {}),
         "thread-v3": options.threadGateway,
       },

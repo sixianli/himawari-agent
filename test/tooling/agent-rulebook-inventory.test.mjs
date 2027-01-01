@@ -15,7 +15,8 @@ function fixture(inventory) {
   mkdirSync(join(root, "docs/adr"), { recursive: true });
   mkdirSync(join(root, "packages/demo/test"), { recursive: true });
   writeFileSync(join(root, "docs/adr/0001-demo.md"), '<a id="decision"></a>\n# ADR\n');
-  writeFileSync(join(root, "docs/incidents-and-gates.md"), "| I-7 | row |\n");
+  mkdirSync(join(root, "docs/incidents"));
+  writeFileSync(join(root, "docs/incidents/I-7.md"), "| I-7 | row |\n");
   writeFileSync(
     join(root, "packages/demo/test/demo.unit.test.ts"),
     'it("[PG-8] keeps the list", () => {});\n',

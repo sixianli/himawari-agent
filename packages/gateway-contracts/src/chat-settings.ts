@@ -68,7 +68,6 @@ const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出�
 const CHAT_DELETION = "删聊天要看过单子再刷脸，不是设置；开口让它删时它只准备同一张单子";
 const ACTS_ON_ONE_PROJECT =
   "对一个具体的项目做一次操作，不是设置；聊天里用 project_manage 工具做同样的事";
-const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
 const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
 const APP_SCROLL = "App 自己上报的滚动掉帧比例，不是设置";
 const APP_DIAGNOSTIC = "App 自己上报的闪退和卡死时的调用栈，不是设置";
@@ -258,7 +257,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Pause or resume memory",
     ja: "記憶の一時停止・再開",
   }),
-  notSetting("memory.page.viewed", PAGE_SIGNAL),
   notSetting("app.report.submit", APP_REPORT),
   notSetting("app.diagnostic.submit", APP_DIAGNOSTIC),
   notSetting("app.scroll.submit", APP_SCROLL),

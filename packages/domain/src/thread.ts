@@ -1,5 +1,5 @@
 import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
-import type { AgentId, OwnerId, ThreadId, TurnId } from "./identifiers.ts";
+import type { AgentId, OwnerId, ThreadId } from "./identifiers.ts";
 
 export const THREAD_STATUSES = [
   "active",
@@ -12,16 +12,6 @@ export type ThreadStatus = (typeof THREAD_STATUSES)[number];
 
 export const ANSWER_LOCALES = ["zh-CN", "en", "ja"] as const;
 export type AnswerLocale = (typeof ANSWER_LOCALES)[number];
-
-export interface ThreadForkLineage {
-  readonly sourceThreadId: ThreadId;
-  readonly sourceTurnId: TurnId;
-  readonly sourceWatermark: number;
-  readonly summaryRefs: readonly string[];
-  readonly policyRefs: readonly string[];
-  readonly sourceContentAvailable: boolean;
-  readonly forkedAt: string;
-}
 
 export interface ProductThread {
   readonly id: ThreadId;
@@ -36,7 +26,6 @@ export interface ProductThread {
   readonly answerLocale: AnswerLocale;
   readonly messageWatermark: number;
   readonly removalRevision?: number;
-  readonly lineage: ThreadForkLineage | null;
   readonly origin?: "think";
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -56,7 +45,6 @@ export function createProductThread(input: {
   readonly agentId: AgentId;
   readonly createdAt: string;
   readonly answerLocale?: AnswerLocale;
-  readonly lineage?: ThreadForkLineage | null;
   readonly origin?: "think";
 }): ProductThread {
   return Object.freeze({
@@ -71,7 +59,6 @@ export function createProductThread(input: {
     pinOrder: null,
     answerLocale: input.answerLocale ?? "zh-CN",
     messageWatermark: 0,
-    lineage: input.lineage ?? null,
     ...(input.origin === "think" ? { origin: "think" as const } : {}),
     createdAt: input.createdAt,
     updatedAt: input.createdAt,
@@ -152,28 +139,6 @@ export function setThreadAnswerLocale(
     ...current,
     revision: current.revision + 1,
     answerLocale,
-    updatedAt,
-  });
-}
-
-export function setThreadPinOrder(
-  current: ProductThread,
-  pinOrder: number | null,
-  updatedAt: string,
-): ProductThread {
-  if (
-    (pinOrder !== null && (!Number.isSafeInteger(pinOrder) || pinOrder < 0)) ||
-    current.status === "deleted_verified"
-  ) {
-    throw new DomainError(DOMAIN_ERROR_CODES.INVALID_STATE_VALUE, "Thread pin order is invalid", {
-      threadId: current.id,
-      pinOrder: String(pinOrder),
-    });
-  }
-  return Object.freeze({
-    ...current,
-    revision: current.revision + 1,
-    pinOrder,
     updatedAt,
   });
 }

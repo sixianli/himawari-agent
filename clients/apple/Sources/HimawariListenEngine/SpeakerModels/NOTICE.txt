@@ -14,4 +14,10 @@ Copyright Alibaba, Inc. and its affiliates (3D-Speaker, ModelScope)
 Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
 
 Fluid Inference converted the weights to Core ML and split the log mel
-filterbank from the network. The files are bundled here without changes.
+filterbank from the network.
+
+Changes made for this app
+CamPlusPreprocessor_v2.mlmodelc is bundled without changes. In
+CamPlusPlus_v2.mlmodelc the 225 convolution weights are stored as 16-bit
+floats and expanded to 32-bit when the model loads (constexpr_cast), which
+halves the file. Every other weight and every operation is unchanged.

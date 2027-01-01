@@ -1,7 +1,6 @@
 import Foundation
 
 public enum ClientGateway: String, Sendable, CaseIterable {
-    case v1 = "v1"
     case v2 = "v2"
     case threadV3 = "thread-v3"
 }
@@ -50,14 +49,6 @@ public enum NativePage: String, Sendable, CaseIterable {
 
 public enum ClientCapabilities {
     public static let all: [ClientCapability] = [
-        ClientCapability(gateway: .v1, type: "trigger.admit", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "thread.create", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "thread.close", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "run.cancel", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "approval.respond", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "thread.get_snapshot", kind: .query, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "run.get_snapshot", kind: .query, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "trace.query", kind: .query, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "thread.message.submit", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "approval.respond", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "approval.allowance.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
@@ -146,7 +137,6 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "memory.create", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.category.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": [.bool(true)]], tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.page.viewed", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.person.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.external.respond", kind: .command, tier: .change, tightenPayload: ["keep": [.bool(false)]], tightenOpenKeys: ["connectionId", "through", "total", "except"]),
         ClientCapability(gateway: .v2, type: "memory.external.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
@@ -225,11 +215,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.run.retry", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.words.place", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.message.commit_assistant", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.rename", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.pin", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.archive", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.restore", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.fork", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.set_answer_locale", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.trash", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.delete_permanently", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
@@ -246,7 +232,6 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.online_computer", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.rounds", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.step_results", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.lineage", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
     ]
 
     public static let referencePlaceholder = "device"

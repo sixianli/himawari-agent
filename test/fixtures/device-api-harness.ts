@@ -34,7 +34,6 @@ import {
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
-  ThreadForkService,
   type ThreadMessageFilesPort,
   ThreadQueryService,
   VaultService,
@@ -507,7 +506,6 @@ export async function harness(
         repository: threads,
         commands,
         queries: new ThreadQueryService(threads),
-        forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
         deletion: new ThreadDeletionCoordinationService({
           repository: threads,
           clock,
