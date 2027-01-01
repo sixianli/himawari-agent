@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53136940294",
-    "53139366351"
+    "53139366351",
+    "53145781438"
   ],
   "current": {
     "base": null,
@@ -94,9 +95,9 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Point",
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Shape"
         ],
-        "state": "running",
-        "run": "53145781438",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       }
     ],
