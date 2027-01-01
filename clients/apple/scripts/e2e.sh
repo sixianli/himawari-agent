@@ -145,7 +145,7 @@ TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   "${selected[@]}" \
   -resultBundlePath "$result" \
   -test-timeouts-enabled YES \
-  -default-test-execution-time-allowance 1200 \
+  -default-test-execution-time-allowance 660 \
   >"$work/test.log" 2>&1
 status=$?
 tests_seconds=$((SECONDS - tests_started))

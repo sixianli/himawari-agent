@@ -536,13 +536,13 @@ final class EndToEndTests: XCTestCase {
         let plain = "plain \(UUID().uuidString.prefix(6))"
         sendWithKeyboardAway(plain)
         _ = app.waitFor(60) { self.answerFinished(to: plain) }
-        Thread.sleep(forTimeInterval: 8)
+        try await Task.sleep(for: .seconds(8))
         tapAndSay("idle-after-answer")
         for wait in [0, 1, 2, 4, 8, 12] {
             app.terminate()
             app.launch()
             XCTAssertTrue(app.composer.waitForExistence(timeout: 60))
-            Thread.sleep(forTimeInterval: Double(wait))
+            try await Task.sleep(for: .seconds(wait))
             print("UI_PROBE mood=\(puck.identifier) frame=\(puck.frame)")
             tapAndSay("idle-wait-\(wait)")
         }
