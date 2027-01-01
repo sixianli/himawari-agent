@@ -35,6 +35,7 @@ struct PlacesMap: View {
             ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
                 Annotation(PlaceText.name(place), coordinate: place.spot.coordinate, anchor: .center) {
                     PlaceDot(number: places.count > 1 ? index + 1 : nil)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
                 .annotationTitles(.hidden)
             }
@@ -57,18 +58,18 @@ struct PlacesMap: View {
 
 private struct PlaceDot: View {
     let number: Int?
+    @ScaledMetric(relativeTo: .footnote) private var side = PageLayout.mapDot
 
     var body: some View {
         Circle()
             .fill(Color.hmText)
             .strokeBorder(Color.hmPageCard, lineWidth: PageLayout.mapDotEdge)
-            .frame(width: PageLayout.mapDot, height: PageLayout.mapDot)
+            .frame(width: side, height: side)
             .overlay {
                 if let number {
                     Text(number.formatted())
                         .font(.footnote.bold())
                         .foregroundStyle(Color.hmPageCard)
-                        .dynamicTypeSize(.large)
                 }
             }
     }

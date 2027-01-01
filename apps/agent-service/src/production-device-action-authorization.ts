@@ -38,6 +38,7 @@ function approvalDisplay(
       (intent.card?.body ?? intent.detail)[locale] ?? "",
       APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
     ),
+    bodyQuotes: true,
     origin: null,
     ...(intent.card ? { macApp: { deviceId: intent.deviceId, ...intent.card.macApp } } : {}),
   });

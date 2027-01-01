@@ -32,8 +32,21 @@ import {
 } from "./action-intent-snapshot.js";
 import { isModelVisible } from "./model-visibility.js";
 import { actionIntentFingerprint } from "./permission-service.js";
+import {
+  type CardInWords,
+  type CardWordsProblem,
+  checkedCard,
+  UNNAMED_CARD,
+} from "./plain-card-words.js";
 import { assertPolicyFactCodes, POLICY_FACT_CODES } from "./policy-fact-registry.js";
 import { RESULTS_NOT_TOLD } from "./run-account.js";
+
+const TOOL_TARGETS: ReadonlySet<string> = new Set(["tool", "app-tool"]);
+
+export interface CardReworded {
+  readonly problem: CardWordsProblem | "untitled";
+  readonly capabilityRef: string;
+}
 
 const RISK_RANK: Readonly<Record<ActionRiskLevel, number>> = Object.freeze({
   LOW: 0,
@@ -220,6 +233,18 @@ export interface AuthorizationDecisionTracePort {
   }): Promise<void>;
 }
 
+export interface ActionPolicyEvaluation {
+  readonly uiAvailable: boolean;
+  readonly mayAsk?: boolean;
+  readonly approvalExpiresAt: string;
+  readonly answerGoesTo?: ApprovalAnswerGoesTo;
+  readonly display?: () => Promise<ApprovalDisplayInput>;
+  readonly inWords?: () => Promise<CardInWords>;
+  readonly askedBecause?: ApprovalAskedBecause;
+  readonly tellFirst?: () => boolean;
+  readonly signal?: AbortSignal;
+}
+
 export interface ActionPolicyServiceDependencies {
   readonly store: AuthorizationStorePort;
   readonly capabilities: CapabilityAuthorizationFactsPort;
@@ -228,6 +253,7 @@ export interface ActionPolicyServiceDependencies {
   readonly policy: PermissionPolicy;
   readonly trace?: AuthorizationDecisionTracePort;
   readonly automaticReview?: AutomaticActionReviewPort;
+  readonly onCardReworded?: (card: CardReworded) => void;
 }
 
 export function capabilityDenial(
@@ -266,16 +292,7 @@ export class ActionPolicyService {
 
   async evaluate(
     source: GovernedActionIntent,
-    options: {
-      readonly uiAvailable: boolean;
-      readonly mayAsk?: boolean;
-      readonly approvalExpiresAt: string;
-      readonly answerGoesTo?: ApprovalAnswerGoesTo;
-      readonly display?: () => Promise<ApprovalDisplayInput>;
-      readonly askedBecause?: ApprovalAskedBecause;
-      readonly tellFirst?: () => boolean;
-      readonly signal?: AbortSignal;
-    },
+    options: ActionPolicyEvaluation,
   ): Promise<PermissionDecision> {
     const current = { ...options };
     const decision = await this.evaluateCurrent(source, current, true);
@@ -290,17 +307,7 @@ export class ActionPolicyService {
 
   private async evaluateCurrent(
     source: GovernedActionIntent,
-    options: {
-      readonly uiAvailable: boolean;
-      readonly mayAsk?: boolean;
-      readonly approvalExpiresAt: string;
-      readonly answerGoesTo?: ApprovalAnswerGoesTo;
-      readonly display?: () => Promise<ApprovalDisplayInput>;
-      readonly askedBecause?: ApprovalAskedBecause;
-      readonly tellFirst?: () => boolean;
-      builtDisplay?: ApprovalDisplay;
-      readonly signal?: AbortSignal;
-    },
+    options: ActionPolicyEvaluation & { builtDisplay?: ApprovalDisplay },
     allowReview: boolean,
   ): Promise<PermissionDecision> {
     let intent: GovernedActionIntent;
@@ -491,7 +498,7 @@ export class ActionPolicyService {
       options.signal?.throwIfAborted();
       if (options.tellFirst?.()) return this.finish(intent, "DENY", RESULTS_NOT_TOLD, now, true);
       if (!options.builtDisplay) {
-        options.builtDisplay = await this.approvalDisplay(options.display, options.askedBecause);
+        options.builtDisplay = await this.approvalDisplay(intent, options);
         options.signal?.throwIfAborted();
         return this.evaluateCurrent(intent, options, allowReview);
       }
@@ -540,8 +547,16 @@ export class ActionPolicyService {
   }
 
   private async approvalDisplay(
-    build: (() => Promise<ApprovalDisplayInput>) | undefined,
-    askedBecause: ApprovalAskedBecause | undefined,
+    intent: GovernedActionIntent,
+    {
+      display: build,
+      inWords,
+      askedBecause,
+    }: {
+      readonly display?: () => Promise<ApprovalDisplayInput>;
+      readonly inWords?: () => Promise<CardInWords>;
+      readonly askedBecause?: ApprovalAskedBecause;
+    },
   ): Promise<ApprovalDisplay> {
     let input: ApprovalDisplayInput = { displayTitle: null, bodyPreview: null, origin: null };
     if (build) {
@@ -549,9 +564,25 @@ export class ActionPolicyService {
         input = await build();
       } catch {}
     }
+    const instead = await (async () => inWords?.())().catch(() => undefined);
+    const programNames = [
+      intent.capabilityRef,
+      ...intent.targets.flatMap(({ type, ref }) => (TOOL_TARGETS.has(type) ? [ref] : [])),
+    ];
+    const { title, body, problem } = checkedCard(
+      {
+        title: input.displayTitle,
+        body: input.bodyPreview,
+        ...(input.bodyQuotes ? { bodyQuotes: true } : {}),
+      },
+      programNames,
+      instead ?? { title: UNNAMED_CARD.zh, locale: "zh" },
+    );
+    if (problem)
+      this.dependencies.onCardReworded?.({ problem, capabilityRef: intent.capabilityRef });
     return Object.freeze({
-      displayTitle: input.displayTitle,
-      bodyPreview: input.bodyPreview,
+      displayTitle: title,
+      bodyPreview: body,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
       ...(input.purchase

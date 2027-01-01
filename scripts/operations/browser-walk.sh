@@ -4,6 +4,7 @@ umask 077
 
 node_bin="${HIMAWARI_OPS_NODE:-/opt/himawari/node/bin/node}"
 config="${HIMAWARI_OPS_CONFIG:-/etc/himawari/config.json}"
+config="$(readlink -e "$config" || printf '%s' "$config")"
 computers_socket="${HIMAWARI_OPS_COMPUTERS_SOCKET:-/run/himawari-computers/computers.sock}"
 unit="${HIMAWARI_OPS_UNIT:-himawari-prod.service}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
@@ -21,6 +22,14 @@ seal_key="$here/eval-export.pub.pem"
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit 70
+}
+
+serving_release() {
+  if [[ -L "$install_root/current" ]]; then
+    readlink -e "$install_root/current"
+  else
+    grep -oE "$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}" "$unit_path" 2> /dev/null | head -1
+  fi
 }
 
 same_questions=0
@@ -49,9 +58,8 @@ trap 'rm -rf "$work"' EXIT
 
 serving=""
 read_what_he_used() {
-  local pattern serving_path days since staging outcome status
-  pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$pattern" "$unit_path" 2> /dev/null | head -1)"
+  local serving_path days since staging outcome status
+  serving="$(serving_release)"
   [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse BROWSER_WALK_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases"
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
   [[ -n "$serving_path" ]] || refuse BROWSER_WALK_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH"

@@ -72,7 +72,7 @@ verified_at: "b05988a45"
 
 ### 什么时候先问
 
-9. 不改 ADR 0311 第 6、7 条：只有上线配置里标了信任的官方服务器上自称只读的工具直接用；用户自己加的应用，所有工具先问。
+9. 用户自己加的应用和上线配置里的应用用同一条规则：只是看的不问，其余先问，见 [ADR 0450](0450-one-judgement-decides-ask-wait-and-card.md#decisions) 决定 1、2、3。
 
 <a id="implementation-map"></a>
 
@@ -88,7 +88,7 @@ verified_at: "b05988a45"
 | 6 | 已做 | `test/integration/app-connections-added.test.ts`「uses its client ID metadata document when the sign-in server accepts one, without registering」 | |
 | 7 | 已做 | `test/integration/app-connections-added.test.ts`「registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in」 | |
 | 8 | 已做 | `test/integration/app-connections-added.test.ts`「registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in」 | |
-| 9 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
+| 9 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a changing call never goes out without a yes」 | |
 
 <a id="differences"></a>
 

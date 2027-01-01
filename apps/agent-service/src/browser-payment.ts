@@ -347,6 +347,7 @@ export function paymentDisplay(
         ...rows.map(({ label, value }) => `${label}${wording.colon}${value}`),
       ].join("\n"),
     ),
+    bodyQuotes: true,
     origin: null,
     card: {
       rows,
@@ -376,6 +377,7 @@ export function paidDisplay(
         purchase.site,
       ].join("\n"),
     ),
+    bodyQuotes: true,
     origin: null,
   };
 }
@@ -388,6 +390,7 @@ export function notPlacedDisplay(
   return {
     displayTitle: shownText(wording.notPlaced(shop, total)),
     bodyPreview: shownText([wording.noOrder, site].join("\n")),
+    bodyQuotes: true,
     origin: null,
   };
 }

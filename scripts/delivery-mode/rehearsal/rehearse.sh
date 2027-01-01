@@ -8,6 +8,7 @@ usage: rehearse.sh host <old commit> <checkout> [<release package of the old com
        rehearse.sh backup-storm
        rehearse.sh deploy <commit> <checkout> [<release package of the commit>]
        rehearse.sh rollback
+       rehearse.sh break <install|start|power> <commit> <checkout> <release package of the commit>
        rehearse.sh restore <checkout>
        rehearse.sh erase-account <checkout>
        rehearse.sh status
@@ -20,7 +21,9 @@ rollback restores the release that ran before the last deploy; restore says some
 weekly drill starts Himawari from Cloudflare alone, cut off from this machine and the network, and reads both back (ADR 0441); erase-account proves that a backup holds a folder nobody
 registered and a computer whose disk is not mounted, and leaves out what is registered (ADR 0441), then pretends the owner deleted the
 account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
-timer-started backup ran while they were changing the database.
+timer-started backup ran while they were changing the database. break spoils a deploy from outside (ADR 0447): install kills it while
+the new release is being unpacked, start makes the new release unable to start, power kills it and the service after the old
+release has left and before the pointer moves; the release that ran before has to answer afterwards each time.
 TEXT
   exit 64
 }
@@ -236,7 +239,70 @@ same_content_as() {
 }
 
 running_release() {
-  grep -o -m1 -E "$release_pattern" "$unit_path"
+  if [[ -L /opt/himawari/current ]]; then
+    readlink -e /opt/himawari/current
+  else
+    grep -o -m1 -E "$release_pattern" "$unit_path"
+  fi
+}
+
+deploy_as_github_does() {
+  SSH_ORIGINAL_COMMAND="deploy $1 - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 < "$2"
+}
+
+go_back() {
+  local running packet
+  if [[ -L /opt/himawari/current ]]; then
+    /usr/bin/python3 -I /opt/himawari/current/deploy/deploy.py go-back
+    return
+  fi
+  running="$(running_release)"
+  packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name "${running##*/}-change-packet-*" | sort | tail -1)"
+  [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
+  PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet"
+}
+
+wait_for_line() {
+  local file="$1" wanted="$2"
+  for _ in $(seq 1 1200); do
+    grep -qE "$wanted" "$file" && return 0
+    sleep 0.25
+  done
+  return 1
+}
+
+spoil() {
+  local how="$1" log="$2" since="$3" newest
+  case "$how" in
+    install)
+      wait_for_line "$log" '^DEPLOY_STEP_START S1_INSTALL ' || return 1
+      for _ in $(seq 1 100); do
+        newest="$(find /opt/himawari/releases -mindepth 1 -maxdepth 1 -name '.unfinished-*' | head -1)"
+        [[ -z "$newest" ]] || break
+        sleep 0.1
+      done
+      [[ -n "$newest" ]] || return 1
+      pkill -KILL -f '(scripts/deploy/deploy\.py deploy|scripts/delivery-mode/handoff_probe\.py run)'
+      ;;
+    start)
+      wait_for_line "$log" '^DEPLOY_STEP_PASSED S1_INSTALL$' || return 1
+      newest="$(ls -1dt /opt/himawari/releases/*/ | head -1)"
+      printf '#!/bin/sh\nexit 1\n' > "${newest}bin/himawari-agent-service"
+      ;;
+    power)
+      for _ in $(seq 1 1200); do
+        if journalctl --no-pager -o cat -u himawari-prod.service --since "@$since" | grep -q '"event":"pair.retired"'; then
+          pkill -KILL -f '(scripts/deploy/deploy\.py deploy|scripts/delivery-mode/handoff_probe\.py run)'
+          systemctl kill --signal=KILL himawari-prod.service
+          systemctl restart himawari-prod.service
+          systemctl list-unit-files --no-legend --state=enabled 'himawari-*.timer' | awk '{print $1}' | xargs -r systemctl start
+          return 0
+        fi
+        sleep 0.25
+      done
+      return 1
+      ;;
+  esac
 }
 
 leave_an_unmounted_computer() {
@@ -456,7 +522,7 @@ case "$mode" in
     marks="$(mktemp -d)"
     began="$(date +%s)"
     : > "$marks/window"
-    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 < "$package" | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
+    deploy_as_github_does "$commit" "$package" | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
     code="${PIPESTATUS[0]}"
     backups_during DEPLOY - "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
@@ -468,18 +534,38 @@ case "$mode" in
     echo "REHEARSAL_DEPLOY_RESULT {\"commit\":\"$commit\",\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\"}"
     exit "$code"
     ;;
+  break)
+    [[ "$#" -eq 4 && "$1" =~ ^(install|start|power)$ ]] || usage
+    how="$1"
+    checkout="$(cd "$3" && pwd)"
+    package="$(realpath -e "$4")" || refuse PACKAGE_MISSING "$4"
+    commit="$(same_content_as "$checkout" "$2")" || refuse RELEASE_COMMIT_FAILED "$2"
+    step "break $how"
+    publish "$checkout" "$commit"
+    before="$(running_release)"
+    log="$(mktemp)"
+    spoil "$how" "$log" "$(date +%s)" &
+    spoiling=$!
+    deploy_as_github_does "$commit" "$package" | tee "$log"
+    code="${PIPESTATUS[0]}"
+    spoiled=yes
+    wait "$spoiling" || spoiled=no
+    rm -f "$log"
+    ready=yes
+    wait_ready || ready=no
+    after="$(running_release)"
+    echo "REHEARSAL_BREAK_RESULT {\"how\":\"$how\",\"spoiled\":\"$spoiled\",\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
+    [[ "$spoiled" == yes && "$code" -ne 0 && "$ready" == yes && "$after" == "$before" ]]
+    ;;
   rollback)
     [[ "$#" -eq 0 ]] || usage
-    running="$(running_release)"
-    packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name "${running##*/}-change-packet-*" | sort | tail -1)"
-    [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
-    step "rollback $packet"
+    step rollback
     before="$(running_release)"
     require_storm_alive
     marks="$(mktemp -d)"
     began="$(date +%s)"
     : > "$marks/window"
-    PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet" 2>&1 | mark_window "$marks/window" '^ROLLBACK_REMOTE_RESULT ' '^ROLLBACK_(PASSED|FALLBACK_START)' | tee "$marks/output"
+    go_back 2>&1 | mark_window "$marks/window" '^ROLLBACK_REMOTE_RESULT ' '^ROLLBACK_(PASSED|FALLBACK_START)' | tee "$marks/output"
     code="${PIPESTATUS[0]}"
     backups_during ROLLBACK "$marks/output" "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
@@ -508,7 +594,7 @@ case "$mode" in
     install -D -m 0644 "$here/leave-something-to-read.mjs" "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs"
     chmod -R a+rX "$speaker"
     said="$(runuser -u himawari-prod -- env -i HOME="$state_root" PATH="/opt/himawari/node/bin:/usr/bin:/bin" LANG=C.UTF-8 \
-      node "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs" "$(running_release)" /etc/himawari/config.json)" || refuse NOTHING_SAID "$checkout"
+      node "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs" "$(running_release)" "$(readlink -e /etc/himawari/config.json)")" || refuse NOTHING_SAID "$checkout"
     leave_an_unmounted_computer /var/lib/himawari-computers/computers/rehearsal-restore rehearsal-restore
     flock /var/lib/himawari-backup/backup.lock rm -rf "$cloudflare_store/himawari-backup-locked"
     /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason hourly --wait-seconds 600 || refuse BACKUP_FAILED "the backup before restoring"

@@ -96,6 +96,9 @@ const said = (value: unknown, limit: number): value is string =>
 const plain = (words: string): string =>
   approvalBodyPreview(words.trim(), APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "";
 
+export const fieldLabel = (field: string): string =>
+  plain(/"((?:[^"\\]|\\.)+)"/u.exec(field)?.[1] ?? field);
+
 const saidAll = (value: unknown): value is readonly string[] =>
   Array.isArray(value) && value.every((one) => said(one, APPROVAL_CARD_TEXT_MAX_CHARACTERS));
 
@@ -148,7 +151,7 @@ export function submissionDisplay(
   ];
   const line = (label: string, value: string) => `${label}${wording.colon}${value}`;
   const filled = fields.flatMap(({ field, words, checked }) => {
-    const label = plain(/"((?:[^"\\]|\\.)+)"/u.exec(field)?.[1] ?? field);
+    const label = fieldLabel(field);
     const value = checked === undefined ? plain(words) : wording.ticks[checked ? 0 : 1];
     return label && value ? [{ label, value }] : [];
   });
@@ -164,6 +167,7 @@ export function submissionDisplay(
       ].join("\n"),
       MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
     ),
+    bodyQuotes: true,
     origin: null,
     card: {
       rows,
@@ -192,7 +196,11 @@ export async function judgeSubmission(
 ): Promise<SubmissionFinding | "not_checked"> {
   if (!judge) return "not_checked";
   try {
-    return submissionFinding(await judge.check.check(request, signal), judge.minConfidence);
+    return submissionFinding(
+      await judge.check.check(request, signal),
+      judge.minConfidence,
+      request.signsUp,
+    );
   } catch {
     signal?.throwIfAborted();
     return "not_checked";

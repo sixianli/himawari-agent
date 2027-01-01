@@ -15,7 +15,7 @@ import type {
   VoiceCallWords,
   VoiceEarPort,
 } from "@himawari-agent/application";
-import { CallView } from "@himawari-agent/application";
+import { CallView, UNNAMED_CARD } from "@himawari-agent/application";
 import {
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayCommand,
@@ -106,7 +106,7 @@ export interface ProductionVoice {
 }
 
 function approvalTitle(approval: GovernedApprovalRequest): string {
-  return approval.display?.displayTitle ?? approval.intentSnapshot.capabilityRef;
+  return approval.display?.displayTitle ?? UNNAMED_CARD.zh;
 }
 
 export function createProductionVoice(options: ProductionVoiceOptions): ProductionVoice | null {

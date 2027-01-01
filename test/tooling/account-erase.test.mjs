@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -363,6 +364,25 @@ describe("到期后清空整个账号", () => {
     ]);
     expect(host.check().text).toContain("ACCOUNT_ERASE_NOTHING_ASKED");
     expect(host.commands()).toHaveLength(2);
+  });
+
+  it("[ADR 0447] 现用哪一版看指向时，用那一版的程序和它自己的配置重新装库", async () => {
+    const host = await machine(overdue());
+    const release = host.at("opt/himawari/releases/2026-12-22-abc1234");
+    renameSync(host.at("etc/config.json"), path.join(release, "config.json"));
+    symlinkSync(path.join(release, "config.json"), host.at("etc/config.json"));
+    symlinkSync(release, host.at("opt/himawari/current"));
+    put(
+      host.at("unit.service"),
+      `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=node --prefix ${host.at("opt/himawari/current")}\n`,
+    );
+
+    const result = host.check();
+
+    expect(result.text).toContain("ACCOUNT_ERASE_DONE");
+    expectNothingLeft(host);
+    for (const command of host.commands())
+      expect(command[command.indexOf("--config") + 1]).toBe(path.join(release, "config.json"));
   });
 
   it("Himawari 用过的邮箱地址清空后都不再发出去，文件里只有哈希；中途断了再来也不丢", async () => {

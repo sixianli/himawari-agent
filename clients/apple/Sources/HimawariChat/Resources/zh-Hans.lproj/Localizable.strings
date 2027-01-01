@@ -280,7 +280,8 @@
 "chat.soul.open" = "看 Soul";
 "process.file.writing" = "正在写";
 "process.file.open" = "点开看已写的部分";
-"held.bar" = "%1$d 秒后发出 %2$d 件";
+"held.bar" = "%1$d 秒后：%2$@";
+"held.barSeveral" = "%1$d 秒后：%2$@，等 %3$d 件";
 "held.withdraw" = "撤回";
 "held.collapse" = "收起";
 "held.withdrawAll" = "全部撤回，一件都不做";

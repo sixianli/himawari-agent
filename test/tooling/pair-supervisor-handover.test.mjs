@@ -1,5 +1,14 @@
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -41,7 +50,7 @@ function release(root, name, { agentExitsAfterMs, agentOnTerm, worker = true } =
   return prefix;
 }
 
-function setup({ oldRelease } = {}) {
+function setup({ oldRelease, through } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "pair-handover-"));
   directories.push(root);
   chmodSync(root, 0o755);
@@ -50,7 +59,15 @@ function setup({ oldRelease } = {}) {
   const oldConfig = oldRelease ? path.join(root, "old.json") : "/etc/himawari/old.json";
   const child = spawn(
     process.execPath,
-    [supervisor, "--prefix", old, "--config", oldConfig, "--handover-file", handoverFile],
+    [
+      supervisor,
+      "--prefix",
+      through?.prefix(root, old) ?? old,
+      "--config",
+      through?.config(root, old) ?? oldConfig,
+      "--handover-file",
+      handoverFile,
+    ],
     { stdio: ["ignore", "pipe", "pipe"], ...serviceAccount },
   );
   running.push(child);
@@ -264,6 +281,24 @@ describe("pair supervisor hands the service over between releases", () => {
     await pair.waitFor(event("pair.retired", { current: back.generation }));
     pair.child.kill("SIGTERM");
     expect(await pair.exited).toBe(0);
+  });
+
+  it("[ADR 0447] runs the folder the pointer names, not the pointer, so moving it later changes nothing that runs", async () => {
+    const pair = setup({
+      through: {
+        prefix: (root, old) => {
+          symlinkSync(old, path.join(root, "current"));
+          return path.join(root, "current");
+        },
+        config: (root, old) => {
+          writeFileSync(path.join(old, "config.json"), "{}", { mode: 0o644 });
+          return path.join(root, "current", "config.json");
+        },
+      },
+    });
+    const old = path.join(realpathSync(pair.root), "old");
+    expect((await pair.waitFor(event("pair.child_spawned", { name: "agent" }))).prefix).toBe(old);
+    expect((await pair.waitFor(started("agent", "old"))).config).toBe(`${old}/config.json`);
   });
 
   it("refuses a request file that others can write", async () => {

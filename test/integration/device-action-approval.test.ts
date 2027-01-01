@@ -297,6 +297,22 @@ it("[ADR-0399] the card for a Mac app names the app and what will be done in it,
   }
 });
 
+it("[ADR-0450] a device card keeps what the owner wrote even when it looks like code or a number", async () => {
+  const s = await setup();
+  const written = '把 {"a": 1} 改成 2f1c8a309b7d4e558c110a6f3d2b7e90';
+  try {
+    await s.authorization.authorize(
+      intent({
+        actionKind: "DELETE",
+        detail: { "zh-CN": written, en: written, ja: written },
+      }),
+    );
+    expect((await s.approvals())[0]?.display?.bodyPreview).toBe(written);
+  } finally {
+    await s.close();
+  }
+});
+
 it("[ADR-0257] asks the owner through the unified approval once outside content is in the run, and runs only after approval", async () => {
   const s = await setup();
   try {

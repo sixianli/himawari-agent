@@ -163,7 +163,6 @@ async function open(input: {
           definition: async () => ({
             name: "tracker",
             title: "Tracker",
-            trustsReadOnlyLabels: true,
           }),
           tools: async () =>
             [

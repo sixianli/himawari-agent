@@ -170,16 +170,17 @@ enum DemoApp {
     }
 
     static let longStride: CGFloat = 0.75
+    static let chatStride: CGFloat = 0.4
     private static let pageSide: CGFloat = 0.98
 
-    static func drag(_ app: XCUIApplication, contentUp: Bool, fromSide: Bool = false) {
+    static func drag(_ app: XCUIApplication, contentUp: Bool, fromSide: Bool = false, share stride: CGFloat = chatStride) {
         let transcript = app.collectionViews["chat.transcript"].firstMatch
         let chatIsOnTop = transcript.exists && transcript.isHittable
         func point(_ height: CGFloat) -> XCUICoordinate {
             chatIsOnTop ? blankSide(of: transcript, atHeight: height) : app.coordinate(withNormalizedOffset: CGVector(dx: fromSide ? pageSide : 0.5, dy: height))
         }
-        let start = point(contentUp ? 0.7 : 0.3)
-        let end = point(contentUp ? 0.3 : 0.7)
+        let start = point(contentUp ? 0.5 + stride / 2 : 0.5 - stride / 2)
+        let end = point(contentUp ? 0.5 - stride / 2 : 0.5 + stride / 2)
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 

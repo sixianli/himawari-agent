@@ -303,6 +303,17 @@ class OutagePushScriptTest(unittest.TestCase):
             self.assertEqual(outage_push.main(self.arguments() + ["--kind", kind]), 3)
             self.assertEqual(self.record.read_text().splitlines()[-9:][1:3], ["push", kind])
 
+    def test_adr_0447_it_runs_the_release_the_pointer_names_with_its_own_configuration_file(self):
+        (self.releases.parent / "current").symlink_to(self.release)
+        (self.release / "config.json").write_text("{}")
+        link = self.releases.parent / "config.json"
+        link.symlink_to(self.release / "config.json")
+        self.unit.write_text("[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=node pair-supervisor.mjs --prefix %s\n" % (self.releases.parent / "current"))
+        arguments = self.arguments()
+        arguments[arguments.index("--config") + 1] = str(link)
+        self.assertEqual(outage_push.main(arguments), 3)
+        self.assertEqual(self.record.read_text().splitlines()[3:5], ["--config", str((self.release / "config.json").resolve())])
+
     def test_I120_it_finds_a_release_that_a_packet_deploy_named_by_date_and_label(self):
         labelled = self.releases / "2026-11-29-first"
         self.release.rename(labelled)

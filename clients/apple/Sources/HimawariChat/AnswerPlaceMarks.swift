@@ -14,7 +14,7 @@ struct AnsweredBelowLine: View {
             }
             .foregroundStyle(Color.hmMuted)
             .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)

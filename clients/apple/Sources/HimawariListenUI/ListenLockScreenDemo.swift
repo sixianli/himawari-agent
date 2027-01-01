@@ -30,13 +30,9 @@ public struct ListenIslandCompact: View {
 }
 
 public struct LockScreenBackdrop<Content: View>: View {
-    private let time: String
-    private let date: String
     private let content: Content
 
-    public init(clock: Date, @ViewBuilder content: () -> Content) {
-        time = clock.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
-        date = clock.formatted(.dateTime.month().day().weekday(.abbreviated))
+    public init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
@@ -58,13 +54,6 @@ public struct LockScreenBackdrop<Content: View>: View {
                 endRadius: 400
             )
             VStack(spacing: 0) {
-                Text(date)
-                    .font(.system(size: 20))
-                    .foregroundStyle(.white.opacity(0.88))
-                Text(time)
-                    .font(.rounded(96, weight: .bold))
-                    .tracking(-2)
-                    .foregroundStyle(.white)
                 Spacer(minLength: 0)
                 content
                     .padding(.horizontal, 12)

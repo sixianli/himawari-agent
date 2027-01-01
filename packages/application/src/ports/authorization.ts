@@ -291,7 +291,9 @@ export interface ApprovalDisplay {
   readonly phoneCallId?: string;
 }
 
-export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;
+export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause"> & {
+  readonly bodyQuotes?: true;
+};
 
 export interface GovernedApprovalRequest extends ApprovalRequest {
   readonly ownerOpens?: true;

@@ -52,7 +52,7 @@ export const requiredContexts = [
     kind: "check",
     passOnSkipped: false,
     workflow: "ci.yml",
-    entryJob: "tooling",
+    entryJob: "security",
   },
   {
     name: "apple/iphone",
@@ -87,6 +87,15 @@ export const requiredContexts = [
     queueOnly: true,
     workflow: "real-iphone-build.yml",
     entryJob: "real-iphone/build",
+  },
+  {
+    name: "phone-hand/walk",
+    kind: "check",
+    passOnSkipped: false,
+    optional: true,
+    queueOnly: true,
+    workflow: "phone-hand.yml",
+    entryJob: "phone-hand/walk",
   },
 ];
 export const undecidedLimit = 3;

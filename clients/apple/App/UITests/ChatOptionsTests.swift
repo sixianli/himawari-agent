@@ -230,7 +230,7 @@ final class ChatOptionsTests: XCTestCase {
         let app = DemoApp.launch("next-16-chat-held")
         let bar = app.staticTexts["held-bar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "three waiting mails show no countdown above the composer")
-        XCTAssertTrue(bar.label.hasSuffix("秒后发出 3 件"), "the countdown does not say how many will go out: \(bar.label)")
+        XCTAssertTrue(bar.label.hasSuffix("秒后：给田中发邀请信，等 3 件"), "the countdown does not say which mail goes out first and how many there are: \(bar.label)")
         let takeBack = app.buttons["held-withdraw"].frame
         XCTAssertTrue(DemoApp.isFingerSized(min(takeBack.width, takeBack.height)), "the take-back button is only \(takeBack.size) points, smaller than a 44-point finger target")
         app.buttons["held-withdraw"].tap()
@@ -241,9 +241,17 @@ final class ChatOptionsTests: XCTestCase {
         app.buttons["held-pick-held-1"].tap()
         XCTAssertEqual(app.buttons["held-withdraw-picked"].label, "撤回 1 件，其余照做")
         app.buttons["held-withdraw-picked"].tap()
-        let fewer = NSPredicate(format: "label ENDSWITH %@", "秒后发出 2 件")
+        let fewer = NSPredicate(format: "label ENDSWITH %@", "秒后：给田中发邀请信，等 2 件")
         expectation(for: fewer, evaluatedWith: app.staticTexts["held-bar"])
         waitForExpectations(timeout: 5)
+        app.buttons["held-withdraw"].tap()
+        XCTAssertTrue(app.buttons["held-pick-held-0"].waitForExistence(timeout: 5), "taking back two mails does not let the owner pick which")
+        app.buttons["held-pick-held-0"].tap()
+        app.buttons["held-withdraw-picked"].tap()
+        let onlyOne = NSPredicate(format: "label ENDSWITH %@", "秒后：给田中发邀请信")
+        expectation(for: onlyOne, evaluatedWith: app.staticTexts["held-bar"])
+        waitForExpectations(timeout: 5)
+        attachScreenshot("one waiting mail named in the countdown", app: app)
         app.terminate()
 
         let plain = DemoApp.launch("04-chat")

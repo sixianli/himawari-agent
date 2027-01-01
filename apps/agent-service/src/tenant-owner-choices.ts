@@ -20,6 +20,7 @@ import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { announcingHolds } from "./production-action-control.js";
 import { ProductionApprovalBoard } from "./production-approval-board.js";
+import { ownerLocaleReader } from "./production-approval-display.js";
 import { ProductionChatDays } from "./production-chat-days.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
@@ -157,10 +158,12 @@ export function startOwnerChoices(
         repository.threadRepository().readMain(configuration.ownerId, configuration.agentId),
     },
     owed: () => parts.owedThings,
-    app: async (name, tool) => {
+    app: async (name, tool, values) => {
       const definition = await parts.appConnections?.definition(name);
       const found = (await parts.appConnections?.tools(name))?.find((entry) => entry.name === tool);
-      return definition && found ? { title: definition.title, toolTitle: found.title } : undefined;
+      if (!definition || !found) return undefined;
+      const subject = { app: definition.name, title: definition.title, tool: found };
+      return (await parts.appWording?.card(subject, values, "outside"))?.line;
     },
   });
   parts.messageOptions = messageOptions;
@@ -188,6 +191,13 @@ export function startOwnerChoices(
     ids,
     intentLifetimeMs: configuration.deadlines.approvalWaitMs ?? APPROVAL_WAIT_DEFAULT_MS,
     allowances: ownerAllowances,
+    readLocale: ownerLocaleReader(repository, configuration),
+    onCardReworded: ({ problem, capabilityRef }) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "approval-card.reworded",
+        code: `${problem}:${capabilityRef}`,
+      }),
   });
   const soul = createProductionSoul({
     configuration,

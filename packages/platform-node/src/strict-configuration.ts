@@ -1073,7 +1073,6 @@ function parseAppConnections(
         ...(item["clientSecretRef"] === undefined
           ? {}
           : { clientSecretRef: safeReference(item["clientSecretRef"], `${at}.clientSecretRef`) }),
-        trustsReadOnlyLabels: boolean(item["trustsReadOnlyLabels"], `${at}.trustsReadOnlyLabels`),
       });
     }),
   );

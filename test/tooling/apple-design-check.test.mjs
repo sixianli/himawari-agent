@@ -15,6 +15,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
+  findFadedWords,
   findFontViolations,
   findForgetfulSwitches,
   findLooseSegments,
@@ -24,6 +25,7 @@ import {
   findPasteboardWrites,
   findPhoneOnTheMac,
   findPronounViolations,
+  findRedOnGlass,
   findReturningScrollers,
   findSilentCopies,
   findSqueezedButtons,
@@ -687,7 +689,7 @@ it("rejects a hidden system navigation bar, an app-only appearance and fixed fon
 
 it("measures text contrast of the approved tokens in light and dark", () => {
   expect(contrastRatio([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 5);
-  const ownColors = { ...TEXT_CONTRAST, systemBackgrounds: {} };
+  const ownColors = { ...TEXT_CONTRAST, systemBackgrounds: {}, glass: undefined };
   const palette = {
     bg: "#ffffff",
     surface: "#ffffff",
@@ -1682,6 +1684,56 @@ it("rejects a text color that is hard to read on the system grouped page colors"
     { ...TEXT_CONTRAST, foregrounds: ["muted"], pairs: [] },
   );
   expect(problems.map(({ fg, bg }) => [fg, bg])).toEqual([["muted", "systemGroupedBackground"]]);
+});
+
+it("catches the page red on glass and words faded below 2:1 (nightly audit of 2027-01-01)", () => {
+  const file = "Sources/HimawariChat/PhoneCallScreen.swift";
+  const hangUp = (red, style) => `    private var buttons: some View {
+        HStack {
+            Button(role: .destructive) {
+                Task { await model.hangUp() }
+            } label: {
+                face(.phoneOff, L.text("phone.live.hangUp")).foregroundStyle(Color.${red})
+            }
+            .disabled(model.hangingUp)
+        }
+        .buttonStyle(.${style})
+    }`;
+  expect(findRedOnGlass(hangUp("hmDanger", "glass"), file).map((v) => [v.code, v.line])).toEqual([
+    ["danger-on-glass", 6],
+  ]);
+  expect(findRedOnGlass(hangUp("hmDangerOnGlass", "glass"), file)).toEqual([]);
+  expect(findRedOnGlass(hangUp("hmDanger", "plain"), file)).toEqual([]);
+  const beside = `        VStack {
+            Text(problem)
+                .foregroundStyle(Color.hmDanger)
+            Button(title, action: send)
+                .buttonStyle(.glass)
+        }
+    }`;
+  expect(findRedOnGlass(beside, file)).toEqual([]);
+
+  const faded = `                Text(words)
+                    .foregroundStyle(Color.hmDanger)
+                    .opacity(count == 0 ? DesignTokens.Options.staleOpacity : 1)`;
+  expect(findFadedWords(faded, file).map((v) => [v.code, v.line])).toEqual([["faded-words", 3]]);
+  const picture = `                Image(uiImage: photo)
+                    .resizable()
+                    .opacity(full ? DesignTokens.Options.staleOpacity : 1)`;
+  expect(findFadedWords(picture, file)).toEqual([]);
+});
+
+it("rejects a red that is hard to read on dark glass", () => {
+  const onGlass = (dangerOnGlass) =>
+    findContrastProblems(
+      { color: { dark: { bg: "#000000", surface: "#1c1c1e", dangerOnGlass } } },
+      { ...TEXT_CONTRAST, foregrounds: [], pairs: [] },
+    ).map(({ fg, bg }) => [fg, bg]);
+  expect(onGlass("#ff6961")).toEqual([
+    ["dangerOnGlass", "glass(#3b3b3b)"],
+    ["dangerOnGlass", "glass(#474747)"],
+  ]);
+  expect(onGlass("#ffa8a3")).toEqual([]);
 });
 
 it("catches a file tile squeezed into a smaller frame, which spilled over the edge of the card", () => {

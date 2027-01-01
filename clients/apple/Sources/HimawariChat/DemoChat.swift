@@ -711,6 +711,14 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func appPage() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: todayAt(18, 2))],
+            runs: [.waiting(bookingRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": "把周末要买的东西记成一页，放进笔记里的那个清单"]
+        )
+    }
+
     public static let paymentRunId = "run:own:demo-payment"
 
     public static func payment() -> DemoChatState {

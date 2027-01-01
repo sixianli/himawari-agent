@@ -100,8 +100,11 @@ enum DemoScene: String, CaseIterable {
     case herChatAppSetup = "next-20-her-chat-app-setup"
     case herOfferedApps = "next-20-her-offered-apps"
     case herAppClient = "next-20-her-app-client"
+    case herAppUnheard = "next-28-her-app-unheard"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
+    case chatAppCard = "next-33-chat-app-card"
+    case chatAppCardNamed = "next-33-chat-app-card-named"
     case chatLetter = "next-20-chat-letter"
     case chatPaymentCard = "next-23-chat-payment-card"
     case chatPaymentChanged = "next-23-chat-payment-changed"
@@ -672,6 +675,10 @@ struct DemoSceneView: View {
             DemoBookingChat()
         case .chatSignUpCard:
             DemoBookingChat(actions: .demoSignUp(), asked: DemoChatFixtures.signUp())
+        case .chatAppCard:
+            DemoBookingChat(actions: .demoAppPage(named: false), asked: DemoChatFixtures.appPage())
+        case .chatAppCardNamed:
+            DemoBookingChat(actions: .demoAppPage(named: true), asked: DemoChatFixtures.appPage())
         case .chatLetter:
             chat(DemoChatFixtures.forwardedLetter()).modifier(OpensLetters(mailbox: MailboxDemo.store()))
         case .chatPaymentCard:
@@ -1094,7 +1101,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .vaultPayments, .vaultNoPayments, .vaultFiles, .vaultNoFiles:
             EmptyView()
-        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient:
+        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient, .herAppUnheard:
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
@@ -1730,7 +1737,7 @@ struct ListenDemoScene: View {
     }
 
     private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(clock: time, content: content)
+        LockScreenBackdrop(content: content)
     }
 }
 

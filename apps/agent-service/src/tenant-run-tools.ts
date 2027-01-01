@@ -51,6 +51,7 @@ import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import type { ProductionViewLook } from "./production-view-look.js";
+import { startAppCallWords } from "./tenant-app-wording.js";
 import { outwardToolOptions } from "./tenant-run-outward-tools.js";
 import type { TenantContext } from "./tenant-runtime-parts.js";
 import { requireValue } from "./tenant-runtime-support.js";
@@ -182,6 +183,11 @@ export function startRunTools(
     chatDays,
     messageOptions,
   });
+  const { appEffects, appWording } = startAppCallWords(tenant, {
+    judge,
+    readLocale,
+    authority: () => invocationAuthority().lease,
+  });
   const tools = new ProductionRuntimeTools({
     timeZone: ownerTimeZone,
     ...(phone ? { phoneCalls: phone.tool } : {}),
@@ -244,6 +250,8 @@ export function startRunTools(
         call: async (...input) => parts.appConnections?.call(...input),
       },
       ...(appCode === undefined ? {} : { code: appCode }),
+      effects: appEffects,
+      wording: appWording,
     }),
     skills: skills.tools,
     skillWriter: skills.writer,
