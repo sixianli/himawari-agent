@@ -5,7 +5,7 @@ import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
-  openQualifiedDatabase,
+  type openQualifiedDatabase,
 } from "../src/index.ts";
 import { databaseBuiltOnce } from "./support/database-built-once.ts";
 
