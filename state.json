@@ -5979,7 +5979,8 @@
     "53192225547",
     "53196667238",
     "53202299052",
-    "53196741115"
+    "53196741115",
+    "53204765249"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -6819,10 +6820,141 @@
           "ui:HimawariUITests/SettingsPagesTests/testNoDaysAreOfferedWhenThereIsNoChat",
           "ui:HimawariUITests/SettingsPagesTests/testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53204765249",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAChangedFileShowsItsChangesOnceOpenedAndTheChatKeepsOnlyTheCard",
+            "state": "passed",
+            "seconds": 216.105
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
+            "state": "passed",
+            "seconds": 45.112
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAFinishedProjectOpensAndShowsItsProofAndAnUnfinishedOneSaysWhatIsMissing",
+            "state": "passed",
+            "seconds": 52.85
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAProjectOpensAsAConversationWithOneLineAboutHowFarItIsAndThePlanBehindIt",
+            "state": "passed",
+            "seconds": 39.589
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall",
+            "state": "passed",
+            "seconds": 37.714
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAnAnswerHimawariRefusedDoesNotBlameTheNetwork",
+            "state": "passed",
+            "seconds": 20.077
+          },
+          {
+            "unit": "ui:HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredCanBeOpenedOnThePhoneAndAnOrdinaryPageOffersItInTheMenu",
+            "state": "passed",
+            "seconds": 27.525
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot",
+            "state": "passed",
+            "seconds": 23.655
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testTheWelcomePageExplainsAMissingPasskeyAndARemovedDevice",
+            "state": "passed",
+            "seconds": 24.643
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testAPlainWordStopsWhileACardWaitsAndGoesIntoThatCard",
+            "state": "passed",
+            "seconds": 41.653
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat",
+            "state": "passed",
+            "seconds": 21.314
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysThePhoneIsOffAndHidesItWhereThereIsNone",
+            "state": "passed",
+            "seconds": 21
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
+            "state": "passed",
+            "seconds": 26.263
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar",
+            "state": "passed",
+            "seconds": 17.706
+          },
+          {
+            "unit": "ui:HimawariUITests/PhoneCallTests/testTakingOverHidesTheWriterAndHandsBack",
+            "state": "passed",
+            "seconds": 32.808
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheVaultListsFilePasswordsThatCanBeReplacedOrDeletedButNotSeen",
+            "state": "passed",
+            "seconds": 26.667
+          },
+          {
+            "unit": "ui:HimawariUITests/BrowserSightTests/testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack",
+            "state": "passed",
+            "seconds": 13.76
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt",
+            "state": "passed",
+            "seconds": 19.181
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
+            "state": "passed",
+            "seconds": 17.214
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize",
+            "state": "passed",
+            "seconds": 16.996
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
+            "state": "passed",
+            "seconds": 14.637
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testTheSetupCodePageWaitsForACodeBeforeItCanContinue",
+            "state": "passed",
+            "seconds": 13.232
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAMessageThatNamedASkillShowsItAndNeverTheTag",
+            "state": "passed",
+            "seconds": 14.238
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testAReminderWithoutANameShowsItsWordsInsteadOfBeingCutByCounting",
+            "state": "passed",
+            "seconds": 11.546
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testNoDaysAreOfferedWhenThereIsNoChat",
+            "state": "passed",
+            "seconds": 14.033
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt",
+            "state": "passed",
+            "seconds": 12.44
+          }
+        ]
       },
       {
         "id": "part-6",
