@@ -165,16 +165,12 @@ struct AttachSheet: View {
 
     private func row(_ source: AttachSource, _ icon: IconName, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label {
-                HStack {
-                    Text(title)
-                        .hmType(DesignTokens.TypeScale.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if reading == source { ProgressView() }
-                }
-            } icon: {
+            HStack(spacing: DesignTokens.Size.rowGap) {
                 Icon(icon, size: DesignTokens.Chat.attachRowIcon)
+                Text(title)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if reading == source { ProgressView() }
             }
             .foregroundStyle(Color.hmText)
         }

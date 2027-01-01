@@ -232,7 +232,7 @@ final class VoiceCallTests: XCTestCase {
     func testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt() {
         let app = DemoApp.launch("voice-7-lock-screen")
         XCTAssertTrue(labelled("4:12", in: app).waitForExistence(timeout: 10), "the card does not say how long the call has been")
-        checkTouchSizes(["voice.card.mute", "voice.card.end", "voice.card.stopShowing"], in: app)
+        checkTouchSizes(["voice.card.mute", "voice.card.end", "voice.card.stopShowing", "voice.card.screen.end"], in: app)
         attachScreenshot("voice-lock-screen", app: app)
     }
 

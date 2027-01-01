@@ -15,7 +15,7 @@ struct ScreenPixels {
     static let shadingContrast = 1.1
     static let outlineSides = 2
     static let outlineFill = 0.5
-    static let dashSide: CGFloat = 4
+    static let dashSide: CGFloat = 6
     static let fewestDashes = 12
     static let dotShare = 0.3
     static let dotLikeness = 0.35

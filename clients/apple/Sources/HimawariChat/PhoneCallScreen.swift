@@ -67,11 +67,16 @@ struct PhoneCallScreen: View {
         }
     }
 
+    private func elapsed(since start: Date) -> Text {
+        guard let clock else { return Text(timerInterval: start...Date.distantFuture, countsDown: false) }
+        return Text(Duration.seconds(clock.timeIntervalSince(start).rounded()).formatted(.time(pattern: .minuteSecond)))
+    }
+
     private var status: some View {
         HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
             Text(statusWords)
             if model.phase == .live, let since = model.call?.talkingSince {
-                Text(timerInterval: since...Date.distantFuture, pauseTime: clock, countsDown: false).monospacedDigit()
+                elapsed(since: since).monospacedDigit()
             }
         }
         .hmType(DesignTokens.TypeScale.caption)

@@ -248,7 +248,7 @@
   {
     "file": "Sources/HimawariListenUI/ListenLockScreenDemo.swift",
     "code": "color-literal",
-    "count": 17,
+    "count": 15,
     "why": "只在演示场景里用：照着锁屏、灵动岛和系统通知画的样子，给截图和原型对照，不是 App 真页面；真页面在 ListenLiveViews/ListenActivityWidget",
     "only": "demo",
     "lasting": true
@@ -256,7 +256,7 @@
   {
     "file": "Sources/HimawariListenUI/ListenLockScreenDemo.swift",
     "code": "fixed-font",
-    "count": 8,
+    "count": 6,
     "why": "只在演示场景里用：照着锁屏、灵动岛和系统通知画的样子，给截图和原型对照，不是 App 真页面；真页面在 ListenLiveViews/ListenActivityWidget",
     "only": "demo",
     "lasting": true
@@ -272,7 +272,7 @@
   {
     "file": "Sources/HimawariListenUI/ListenLockScreenDemo.swift",
     "code": "number-literal",
-    "count": 22,
+    "count": 19,
     "why": "只在演示场景里用：照着锁屏、灵动岛和系统通知画的样子，给截图和原型对照，不是 App 真页面；真页面在 ListenLiveViews/ListenActivityWidget",
     "only": "demo",
     "lasting": true

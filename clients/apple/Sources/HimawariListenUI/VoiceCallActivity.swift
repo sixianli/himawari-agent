@@ -114,7 +114,7 @@ public struct VoiceScreenCard<Stop: View, End: View>: View {
             }
             HStack(spacing: DesignTokens.Size.rowGap) {
                 stop.accessibilityIdentifier("voice.card.stopShowing")
-                end.accessibilityIdentifier("voice.card.end")
+                end.accessibilityIdentifier("voice.card.screen.end")
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)

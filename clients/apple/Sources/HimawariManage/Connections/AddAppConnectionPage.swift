@@ -86,9 +86,11 @@ struct AppClientFields: View {
     var body: some View {
         VaultFieldRow(label: M.connectionAddClientId) {
             TextField(M.connectionAddClientId, text: $app.clientId, prompt: Text(prompt))
+                .accessibilityLabel(M.connectionAddClientId)
         }
         VaultFieldRow(label: M.connectionAddClientSecret) {
             SecureField(M.connectionAddClientSecret, text: $app.clientSecret, prompt: Text(prompt))
+                .accessibilityLabel(M.connectionAddClientSecret)
         }
     }
 }
