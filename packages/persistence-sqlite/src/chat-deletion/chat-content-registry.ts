@@ -176,7 +176,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...kept(
     "done-for-the-owner",
     `scheduled_jobs projects project_repositories project_orders project_notes project_letters project_questions project_drops own_mails own_mail_files
-    owner_skills owed_things owed_changes phone_calls phone_call_cards phone_shops_refusing_ai`,
+    owner_skills owed_things owed_changes made_looks made_look_pictures phone_calls phone_call_cards phone_shops_refusing_ai`,
   ),
   ...kept(
     "deletion-record",
@@ -197,7 +197,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
     reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
     schema_migration_ledger main_threads
-    memory_import_batches
+    memory_import_batches picture_drawings
    
    `,
   ),

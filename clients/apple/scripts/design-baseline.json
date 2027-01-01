@@ -85,6 +85,13 @@
     "lasting": true
   },
   {
+    "file": "Sources/HimawariManage/LookCameraPage.swift",
+    "code": "pressable-button",
+    "count": 2,
+    "why": "照片上圈出的那样东西和相机的圆快门当按钮，系统没有这两种样式，套上会给照片加底；按下变淡和整块可点由这个样式给（ADR 0445 决定 6）",
+    "lasting": true
+  },
+  {
     "file": "Sources/HimawariManage/ChatDeletion/ChatDeletionSheet.swift",
     "code": "pressable-button",
     "count": 1,

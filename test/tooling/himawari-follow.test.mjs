@@ -130,6 +130,15 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     }
   }, 60_000);
 
+  it("lets the service account reach its own files however strict the administrator's session is", async () => {
+    const host = await serverWithCloudflare();
+    const usual = process.umask(0o077);
+    const follower = followerOf(host);
+    process.umask(usual);
+    await caughtUp(host, follower);
+    expect(statSync(home(host)).mode & 0o777).toBe(0o711);
+  }, 40_000);
+
   it("never leaves half a file behind when it is cut off in the middle of sending one", async () => {
     const host = await serverWithCloudflare();
     const follower = followerOf(host);
@@ -206,7 +215,8 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     await caughtUp(host, follower);
     const fine = await run(host, "check-follow");
     expect(fine.status, fine.stderr).toBe(0);
-    expect(existsSync(path.join(home(host), "told.json"))).toBe(false);
+    expect(fine.stderr).not.toContain("BACKUP_ALERT");
+    expect(existsSync(path.join(home(host), "told.json"))).toBe(true);
     expect(reported(fine, "BACKUP_FOLLOW_OK").behindSeconds).toBeLessThan(30);
     await follower.stop();
     expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
@@ -230,15 +240,71 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
   }, 110_000);
 
+  it("keeps sending after the storage program has read its folders again in the middle of an upload", async () => {
+    const host = await serverWithCloudflare();
+    const settings = JSON.parse(readFileSync(host.settings, "utf8"));
+    const forgetful = path.join(host.root, "rclone-that-reads-folders-again-every-second");
+    writeFileSync(
+      forgetful,
+      `#!/bin/bash\n[ "$1" = serve ] && set -- "$@" --dir-cache-time 1s\nexec ${settings.rclonePath} "$@"\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(host.settings, JSON.stringify({ ...settings, rclonePath: forgetful }));
+    host.r2.slowWhen(({ method }) => (method === "PUT" ? 1200 : 0));
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    for (let time = 0; time < 3; time += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      write(host, 1);
+      await caughtUp(host, follower);
+    }
+    expect(follower.said).not.toContain("409");
+    await follower.stop();
+    host.r2.slowWhen(null);
+    expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
+  }, 120_000);
+
+  it("clears away what was sent but not yet put in its place when it was cut off", async () => {
+    const host = await serverWithCloudflare();
+    const atTheTop = () => [...host.followed.objects.keys()].filter((key) => !key.includes("/"));
+    host.r2.slowWhen(({ copying }) => (copying ? 60_000 : 0));
+    const first = followerOf(host);
+    await vi.waitFor(() => expect(atTheTop(), first.said).toHaveLength(1), 25_000);
+    await first.kill();
+    host.r2.slowWhen(null);
+    const again = followerOf(host);
+    await caughtUp(host, again);
+    await again.stop();
+    expect(atTheTop()).toEqual([]);
+  }, 90_000);
+
   it("does not call a deploy's pause late until an hour has passed", async () => {
     const host = await serverWithCloudflare();
     const follower = followerOf(host);
     await caughtUp(host, follower);
     await follower.stop();
-    systemctlSays(host, 3);
+    systemctlSays(host, "inactive");
     expect((await runOn(host, new Date(Date.now() + 50 * 60_000), "check-follow")).status).toBe(0);
     const late = await runOn(host, new Date(Date.now() + 61 * 60_000), "check-follow");
     expect(late.stdout, late.stderr).toContain("BACKUP_FOLLOW_BEHIND");
+  }, 60_000);
+
+  it("gives it time to catch up once a deploy has started it again, and still says so when it never does", async () => {
+    const host = await serverWithCloudflare();
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    await follower.stop();
+    const stopped = followedAt(host) * 1000;
+    const minutesIn = (minutes) => new Date(stopped + minutes * 60_000);
+    systemctlSays(host, "active", minutesIn(8));
+    for (const minutes of [8.2, 9, 12.9]) {
+      const early = await runOn(host, minutesIn(minutes), "check-follow");
+      expect(early.stdout, early.stderr).toContain("BACKUP_FOLLOW_OK");
+      expect(early.stderr).not.toContain("BACKUP_ALERT");
+    }
+    const never = await runOn(host, minutesIn(13.2), "check-follow");
+    expect(never.stdout, never.stderr).toContain("BACKUP_FOLLOW_BEHIND");
+    expect(never.stderr).toContain("BACKUP_ALERT");
   }, 60_000);
 
   it.each([["while it runs"], ["while it is stopped"]])(

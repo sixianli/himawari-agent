@@ -73,6 +73,7 @@ export const TENANT_STOP_ORDER = Object.freeze([
   "apple-push-sender",
   "model-route",
   "push-outbox",
+  "owner-notices",
   "runs",
   "http",
   "machine-sampler",

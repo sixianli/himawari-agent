@@ -696,7 +696,7 @@ it("[ADR-0313] the card lists only the calls no allowance covers, and nothing go
   const [card, ...others] = await pendingCards(s);
   expect(others).toEqual([]);
   expect(card?.display?.displayTitle).toBe("要做 1 件事");
-  expect(card?.display?.bodyPreview).toContain("Notes · get_me");
+  expect(card?.display?.bodyPreview).toContain("Notes · Get me");
   expect(card?.display?.bodyPreview).not.toContain("Allowed one");
   expect(s.app.calls).toEqual([]);
   await s.answer(card, true);
@@ -712,7 +712,7 @@ it("[ADR-0313][ADR-0322] choosing this task on the code card allows each app too
   await s.tools.execute(job);
   await s.allow((await pendingCards(s))[0]);
   expect((await s.tools.execute(job)).outcome).toBe("succeeded");
-  expect((await s.allowances.list()).map(({ title }) => title)).toEqual(["GitHub · create_issue"]);
+  expect((await s.allowances.list()).map(({ title }) => title)).toEqual(["GitHub · Create issue"]);
 
   expect((await s.tools.execute(s.run("call:code-card-later", CHAIN))).outcome).toBe("succeeded");
   const direct = s.call("call:direct-later", {

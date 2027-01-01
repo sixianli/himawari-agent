@@ -1,13 +1,20 @@
 import type { PairedDeviceScope, ThreadExecutionProjection } from "@himawari-agent/application";
-import type { buildHttpGatewayServer, DevicePasswordsPort } from "@himawari-agent/platform-node";
+import {
+  type buildHttpGatewayServer,
+  type DevicePasswordsPort,
+  ImagesApiPictureMaker,
+} from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { deviceConnections } from "./http-app.js";
 import type { HttpContext } from "./http-context.js";
+import { MadeLooks } from "./made-looks.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { deviceBrowser, deviceBrowserLive } from "./production-browser-tools.js";
 import type { ProductionChatApps } from "./production-chat-apps.js";
 import { ProductionLooks } from "./production-looks.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
+import { resolveConfiguredSecretRequirement } from "./production-model-composition.js";
+import type { SecretReader } from "./production-speech.js";
 import type { ProductionVoice } from "./production-voice.js";
 
 export interface DeviceWorkPortsNeeds {
@@ -15,15 +22,44 @@ export interface DeviceWorkPortsNeeds {
   readonly passwords: DevicePasswordsPort;
   readonly chatApps: ProductionChatApps | undefined;
   readonly voice: ProductionVoice | null;
+  readonly secrets: SecretReader;
+}
+
+function createMadeLooks(
+  { configuration, options, ownerId, agentId, repository, clock, payloadProtector }: HttpContext,
+  secrets: SecretReader,
+): MadeLooks | undefined {
+  const { pictureMaker } = configuration;
+  const { judge } = options;
+  if (!pictureMaker || !judge) return undefined;
+  const secret = resolveConfiguredSecretRequirement(configuration, pictureMaker.secretRef);
+  if (secret === null) throw new Error("PICTURE_MAKER_SECRET_MISSING");
+  return new MadeLooks({
+    configuration,
+    maker: new ImagesApiPictureMaker({
+      configuration: pictureMaker,
+      key: async () => (await secrets.resolve(secret.secretRef, secret.secretVersion)).trim(),
+    }),
+    drawing: pictureMaker,
+    judge,
+    store: repository.madeLooks(),
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    clock: { now: clock },
+    onPictures: () => options.threadSignals?.lookChanged(),
+    onFailure: (failure) => options.onHomeDiagnostic?.({ event: "look.not_drawn", ...failure }),
+  });
 }
 
 export function deviceWorkPorts(
   http: HttpContext,
-  { execution, passwords, chatApps, voice }: DeviceWorkPortsNeeds,
+  { execution, passwords, chatApps, voice, secrets }: DeviceWorkPortsNeeds,
 ) {
   const { configuration, options, ownerId, agentId, repository, clock } = http;
+  const made = createMadeLooks(http, secrets);
   const looks = new ProductionLooks({
     configuration,
+    ...(made ? { made } : {}),
     store: repository.ownerLooks(),
     clock: { now: clock },
     onChanged: () => options.threadSignals?.lookChanged(),

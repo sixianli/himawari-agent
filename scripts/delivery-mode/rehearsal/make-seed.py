@@ -78,6 +78,7 @@ TARGETS_BY_PARAMETER = {
     'judgments': 'judgments',
     'mailbox': 'mailbox',
     'run_endings': 'runEndings',
+    'picture_maker': 'pictureMaker',
 }
 
 

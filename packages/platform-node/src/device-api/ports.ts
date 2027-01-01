@@ -34,6 +34,7 @@ import type { DeviceProgramPort } from "../device-program.js";
 import type { DevicePushPort } from "../device-push.js";
 import { DEVICE_SHARE_HEADER_MAXIMUM_BYTES } from "../device-shares.js";
 import type { DeviceSignInService } from "../device-sign-in.js";
+import type { LookFrame } from "../look-cutting.js";
 import type { PairedDeviceError, PairedDeviceService } from "../paired-device-service.js";
 import type { PerceptionService } from "../perception-service.js";
 import type { SpeechSynthesisPort } from "../speech-synthesis.js";
@@ -268,17 +269,51 @@ export interface DeviceLook {
   readonly id: string;
   readonly name: Readonly<Record<"zh" | "en" | "ja", string>>;
   readonly pictures: Readonly<Record<LookPicture, string>> | null;
+  readonly madeAt?: string;
 }
 
 export interface DeviceLooks {
   readonly current: string;
   readonly firstMeeting: boolean;
   readonly looks: readonly DeviceLook[];
+  readonly making: { readonly company: string } | null;
+}
+
+export const LOOK_PROBLEMS = Object.freeze({
+  UNAVAILABLE: "LOOK_MAKER_UNAVAILABLE",
+  BUSY: "LOOK_BEING_DRAWN",
+  MONTH_USED_UP: "LOOK_MONTH_USED_UP",
+  NOT_ALLOWED: "LOOK_NOT_ALLOWED",
+  UNREADABLE: "LOOK_PHOTO_UNREADABLE",
+  NOT_DRAWN: "LOOK_NOT_DRAWN",
+  GONE: "LOOK_NOT_FOUND",
+} as const);
+
+export type LookProblemCode = (typeof LOOK_PROBLEMS)[keyof typeof LOOK_PROBLEMS];
+export type LookRefusal = "someone_elses_character" | "real_person" | "sexual" | "gory";
+
+export class LookProblem extends Error {
+  readonly code: LookProblemCode;
+  readonly refusal: LookRefusal | undefined;
+
+  constructor(code: LookProblemCode, refusal?: LookRefusal) {
+    super(code);
+    this.name = "LookProblem";
+    this.code = code;
+    this.refusal = refusal;
+  }
+}
+
+export interface DeviceFreshLook {
+  readonly look: DeviceLook;
+  readonly frame: LookFrame;
 }
 
 export interface DeviceLooksPort {
   list(): Promise<DeviceLooks>;
   choose(lookId: string): Promise<DeviceLooks | undefined>;
+  make(photo: Uint8Array, signal: AbortSignal): Promise<DeviceFreshLook>;
+  remove(lookId: string): Promise<DeviceLooks | undefined>;
   picture(digest: string): Promise<Uint8Array | undefined>;
 }
 

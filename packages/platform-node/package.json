@@ -28,6 +28,7 @@
     "modal": "0.12.0",
     "onnxruntime-node": "1.30.0",
     "postal-mime": "4.2.1",
+    "sharp": "0.35.6",
     "tldts": "7.4.13",
     "undici": "8.10.2",
     "ws": "8.21.3"
