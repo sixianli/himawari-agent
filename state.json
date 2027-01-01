@@ -3850,7 +3850,8 @@
     "53111635054",
     "53116129359",
     "53116388640",
-    "53122087159"
+    "53122087159",
+    "53122088864"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -6783,10 +6784,61 @@
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
           "e2e:HimawariUITests/EndToEndTests/testSendingSeveralPhotosAndAFileMovesTheChatUpOnceAndNeverBackDown"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53122088864",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+            "state": "passed",
+            "seconds": 74.935
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+            "state": "passed",
+            "seconds": 112.935
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+            "state": "passed",
+            "seconds": 148.835
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAnAnswerThatUsedAToolOpensItsSteps",
+            "state": "passed",
+            "seconds": 76.556
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
+            "state": "passed",
+            "seconds": 65.249
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+            "state": "passed",
+            "seconds": 71.756
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAMessageWrittenOfflineIsSentOnceTheServerIsBack",
+            "state": "passed",
+            "seconds": 74.125
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 34.703
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingSeveralPhotosAndAFileMovesTheChatUpOnceAndNeverBackDown",
+            "state": "passed",
+            "seconds": 117.298
+          }
+        ]
       },
       {
         "id": "part-17",
