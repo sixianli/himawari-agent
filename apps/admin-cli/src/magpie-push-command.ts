@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { ApplePushEnvironment, WebPushLocale } from "@himawari-agent/application";
+import type { ApplePushEnvironment, PushLocale } from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const MAGPIE_ALERT_PUSH_KIND = "magpie_alert";
@@ -45,7 +45,7 @@ const TEXT = {
       body: "3 日続けて確認に失敗しました。元のバージョンを使っています。チャットに影響はありません",
     },
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 function invalid(): never {
   throw new Error("PUSH_MAGPIE_EVENT_INVALID");
@@ -82,7 +82,7 @@ export function parseMagpieAlertEvent(text: string): MagpieAlertEvent {
   });
 }
 
-export function magpieAlertPayload(event: MagpieAlertEvent, locale: WebPushLocale): string {
+export function magpieAlertPayload(event: MagpieAlertEvent, locale: PushLocale): string {
   const text = TEXT[locale][event.code === "MAGPIE_CHECK_FAILED" ? "unchecked" : "refused"];
   return JSON.stringify({
     aps: {

@@ -249,13 +249,13 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
 
   it("Web Push 测试向量只在两个已审阅的文件里被放行", () => {
     const block = scoped[0];
-    expect(
-      matches(block.paths, "/tmp/x/test/integration/production-web-push-control.test.ts"),
-    ).toBe(true);
+    expect(matches(block.paths, "/tmp/x/test/integration/production-push-control.test.ts")).toBe(
+      true,
+    );
     expect(matches(block.paths, "packages/gateway-contracts/test/gateway-v2.fixture.ts")).toBe(
       true,
     );
-    expect(matches(block.paths, "test/integration/production-web-push-control.test.ts.bak")).toBe(
+    expect(matches(block.paths, "test/integration/production-push-control.test.ts.bak")).toBe(
       false,
     );
     expect(matches(block.regexes, "BTBZMqHH6r4Tts7J_aSIgg")).toBe(true);

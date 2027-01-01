@@ -108,7 +108,7 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
-import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
+import { PushPresence } from "../../apps/agent-service/src/production-push-outbox.ts";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
@@ -633,7 +633,7 @@ export async function projectLineBench(
       now,
       onFailure: (error) => failures.push({ allowance: String(error) }),
     });
-    const presence = new WebPushPresence();
+    const presence = new PushPresence();
     const messageOptions = new ProductionMessageOptions({
       ...common,
       timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -657,7 +657,7 @@ export async function projectLineBench(
       acceptance,
       repository: projectFiles,
       ledger: repository.actionLedger(),
-      messenger: { commands, push: repository.webPush() },
+      messenger: { commands, push: repository.pushOutbox() },
       payloads,
       protector,
       clock,

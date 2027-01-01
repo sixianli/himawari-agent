@@ -54,7 +54,7 @@ import {
   GMAIL_COMPOSE_SCOPE,
   type GoogleOAuth,
 } from "@himawari-agent/platform-node";
-import type { ProactivePushSource } from "./production-web-push.js";
+import type { ProactivePushSource } from "./production-push-outbox.js";
 
 export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
   "proactive.overview.read",

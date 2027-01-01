@@ -10,7 +10,7 @@ import {
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
-import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
+import { ProductionPushControl } from "../../apps/agent-service/src/production-push-control.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-web-push-control");
@@ -60,14 +60,14 @@ describe("[WP-5] push kinds gateway control", () => {
       now: () => T0,
     });
     closers.push(() => repository.close());
-    return new ProductionWebPushControl({
+    return new ProductionPushControl({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      store: repository.webPush(),
+      store: repository.pushOutbox(),
       clock: { now: () => T0 },
     });
   }
 
-  const status = async (control: ProductionWebPushControl) => {
+  const status = async (control: ProductionPushControl) => {
     const snapshot = await control.query(
       message("query", "push.status.read", {}) as GatewayV2Query,
     );
@@ -99,7 +99,7 @@ describe("[WP-5] push kinds gateway control", () => {
           "client",
         ) as GatewayV2Command,
       ),
-    ).rejects.toThrow("WEB_PUSH_OWNER_REQUIRED");
+    ).rejects.toThrow("PUSH_OWNER_REQUIRED");
     expect((await status(control)).kinds).toEqual(["approval"]);
   });
 

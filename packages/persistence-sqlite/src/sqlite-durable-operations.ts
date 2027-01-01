@@ -130,7 +130,7 @@ import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
-import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
+import { SqlitePushOutboxOperations } from "./sqlite-push-outbox-operations.ts";
 
 export type SqliteApplicationFailure = (
   code: string,
@@ -416,7 +416,7 @@ export class SqliteDurableOperations {
   private readonly runLogRetention: SqliteRunLogRetentionOperations;
   private readonly legacyRunStorage: SqliteLegacyRunStorageOperations;
   private readonly realEval: SqliteRealEvalOperations;
-  private readonly webPush: SqliteWebPushOperations;
+  private readonly pushOutbox: SqlitePushOutboxOperations;
   private readonly pairedDevices: SqlitePairedDeviceOperations;
   private readonly deviceActions: SqliteDeviceActionOperations;
   private readonly applePush: SqliteApplePushOperations;
@@ -575,7 +575,7 @@ export class SqliteDurableOperations {
     );
     this.legacyRunStorage = new SqliteLegacyRunStorageOperations(database, fail);
     this.realEval = new SqliteRealEvalOperations(database, fail, assertDiskHeadroom);
-    this.webPush = new SqliteWebPushOperations(database, fail, assertDiskHeadroom);
+    this.pushOutbox = new SqlitePushOutboxOperations(database, fail, assertDiskHeadroom);
     this.pairedDevices = new SqlitePairedDeviceOperations(database, fail, assertDiskHeadroom);
     this.deviceActions = new SqliteDeviceActionOperations(database, fail, assertDiskHeadroom);
     this.applePush = new SqliteApplePushOperations(database, fail, assertDiskHeadroom);
@@ -943,7 +943,7 @@ export class SqliteDurableOperations {
       this.runLogRetention.operations,
       this.legacyRunStorage.operations,
       this.realEval.operations,
-      this.webPush.operations,
+      this.pushOutbox.operations,
       this.applePush.operations,
       this.pairedDevices.operations,
       this.deviceActions.operations,

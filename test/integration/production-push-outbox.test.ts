@@ -16,10 +16,10 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  ProductionWebPush,
-  WebPushPresence,
-  webPushTopic,
-} from "../../apps/agent-service/src/production-web-push.ts";
+  ProductionPushOutbox,
+  PushPresence,
+  pushTopic,
+} from "../../apps/agent-service/src/production-push-outbox.ts";
 import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -77,7 +77,7 @@ describe("[WP-3] push dispatch", () => {
         createdAt: START,
       }),
     );
-    const store = repository.webPush();
+    const store = repository.pushOutbox();
     const protector = createReferenceAdapterSet().payloadProtector;
     const finishRun = (
       id: string,
@@ -189,7 +189,7 @@ describe("[WP-3] push dispatch", () => {
     const memories: ProductMemoryRecord[] = [];
     const approvals: ApprovalRequest[] = [];
     const titles = new Map<string, string | null>([["thread-1", "查下周东京天气"]]);
-    const presence = new WebPushPresence();
+    const presence = new PushPresence();
     const failures: unknown[] = [];
     const apple = await startApnsCompanion({
       repository,
@@ -206,8 +206,8 @@ describe("[WP-3] push dispatch", () => {
     const devices = new Map<string, string>();
     const sent = () =>
       apple.alerts().map((alert) => ({ device: devices.get(alert.token) ?? "", ...alert }));
-    const create = (extra: Partial<ConstructorParameters<typeof ProductionWebPush>[0]> = {}) =>
-      new ProductionWebPush({
+    const create = (extra: Partial<ConstructorParameters<typeof ProductionPushOutbox>[0]> = {}) =>
+      new ProductionPushOutbox({
         ...scope,
         store,
         companion: apple.applePush,
@@ -435,9 +435,9 @@ describe("[WP-3] push dispatch", () => {
     expect(phone.find(({ kind }) => kind === "approval")).toMatchObject({
       navigate: "/threads/thread-1",
       interruptionLevel: "time-sensitive",
-      tag: webPushTopic("approval:a1"),
+      tag: pushTopic("approval:a1"),
     });
-    expect(webPushTopic("approval:a1")).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(pushTopic("approval:a1")).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(phone.find(({ title }) => title === "已完成")?.interruptionLevel).toBe("active");
     const laptop = sent.filter(({ device }) => device === "laptop");
     expect(laptop.map(({ title }) => title).sort()).toEqual([
@@ -450,11 +450,7 @@ describe("[WP-3] push dispatch", () => {
     expect(
       context
         .delivered()
-        .map(({ kind, devices, tag, sourceKey }) => [
-          kind,
-          devices,
-          tag === webPushTopic(sourceKey),
-        ]),
+        .map(({ kind, devices, tag, sourceKey }) => [kind, devices, tag === pushTopic(sourceKey)]),
     ).toEqual([
       ["approval", 2, true],
       ["reminder", 2, true],
@@ -894,9 +890,7 @@ describe("[WP-3] push dispatch", () => {
     await push.tick();
     const bodies = () => context.sent().map(({ body }) => body);
     expect(bodies()).toEqual(["这一条照常推。"]);
-    const brokenId = webPushTopic(
-      await herWordsPushKey({ messageId: "assistant:run-broken:agent" }),
-    );
+    const brokenId = pushTopic(await herWordsPushKey({ messageId: "assistant:run-broken:agent" }));
     expect(await push.settled([brokenId])).toEqual([]);
     context.setClock(at(T0, 61));
     await push.tick();

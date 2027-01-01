@@ -8,7 +8,7 @@ import {
   ruleType,
   unreadablePushRule,
 } from "../src/rules/rule-types.js";
-import { PushGate, pushClassOf, pushDeliveryFacts } from "../src/services/web-push-gate.js";
+import { PushGate, pushClassOf, pushDeliveryFacts } from "../src/services/push-gate.js";
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const NIGHT = {

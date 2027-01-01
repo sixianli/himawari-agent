@@ -1,8 +1,8 @@
 import type {
   PairedDeviceScope,
-  WebPushAttempt,
-  WebPushAttemptStatus,
-  WebPushOutboxItem,
+  PushAttempt,
+  PushAttemptStatus,
+  PushOutboxItem,
 } from "@himawari-agent/application";
 import {
   APPLE_PUSH_ACTIVITY_REF_PATTERN,
@@ -43,7 +43,7 @@ const ELIGIBLE_ALERT_REGISTRATION = `r.push_type = 'alert' AND r.status = 'activ
 
 const LOCALES: readonly ApplePushRegistration["locale"][] = ["zh-CN", "en", "ja"];
 
-const ATTEMPT_STATUSES: readonly WebPushAttemptStatus[] = [
+const ATTEMPT_STATUSES: readonly PushAttemptStatus[] = [
   "pending",
   "sent",
   "suppressed",
@@ -363,13 +363,13 @@ export class SqliteApplePushOperations {
       .all(input.ownerId, input.agentId, input.now, input.now, input.limit) as Array<
       ApplePushRegistration & {
         sourceKey: string;
-        kind: WebPushOutboxItem["kind"];
+        kind: PushOutboxItem["kind"];
         sourceRef: string;
         threadId: string | null;
         itemCreatedAt: string;
         expiresAt: string;
         deferUntil: string | null;
-        attemptStatus: WebPushAttemptStatus | null;
+        attemptStatus: PushAttemptStatus | null;
         attemptCount: number | null;
         nextAttemptAt: string | null;
         lastCode: string | null;
@@ -416,7 +416,7 @@ export class SqliteApplePushOperations {
               nextAttemptAt: row.nextAttemptAt,
               lastCode: row.lastCode,
               updatedAt: row.attemptUpdatedAt ?? row.itemCreatedAt,
-            } satisfies WebPushAttempt),
+            } satisfies PushAttempt),
     }));
   }
 

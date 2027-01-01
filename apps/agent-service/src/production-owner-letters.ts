@@ -3,7 +3,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   ThreadCommandService,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import { herWordsPushKey } from "@himawari-agent/application";
 import { putPayloadOnce } from "./payload-once.js";
@@ -18,7 +18,7 @@ export interface ProductionOwnerLettersOptions {
   readonly agentId: string;
   readonly mailbox: () => Pick<ProductionOwnMailbox, "unopened" | "subject"> | undefined;
   readonly commands: Pick<ThreadCommandService, "postAgentMessage">;
-  readonly push: Pick<WebPushStorePort, "enqueue">;
+  readonly push: Pick<PushOutboxStorePort, "enqueue">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;

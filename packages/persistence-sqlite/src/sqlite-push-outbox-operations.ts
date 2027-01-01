@@ -1,18 +1,18 @@
 import { createHash } from "node:crypto";
 import type {
-  WebPushFinishedRun,
-  WebPushKind,
-  WebPushOutboxItem,
-  WebPushScope,
-  WebPushStorePort,
+  PushFinishedRun,
+  PushKind,
+  PushOutboxItem,
+  PushOutboxScope,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import { insertLedgerRow } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
-type Input<TName extends keyof WebPushStorePort> = Parameters<WebPushStorePort[TName]>[0];
+type Input<TName extends keyof PushOutboxStorePort> = Parameters<PushOutboxStorePort[TName]>[0];
 
-const WEB_PUSH_KINDS: readonly WebPushKind[] = ["reminder", "approval", "run"];
+const PUSH_KINDS: readonly PushKind[] = ["reminder", "approval", "run"];
 
 type KindsRow = { reminder: number; approval: number; run: number };
 
@@ -21,7 +21,7 @@ function valid(value: string): boolean {
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
 }
 
-export class SqliteWebPushOperations {
+export class SqlitePushOutboxOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
   private readonly assertDiskHeadroom: () => void;
@@ -37,44 +37,44 @@ export class SqliteWebPushOperations {
   }
 
   readonly operations = {
-    "webPush.readKinds": (payload: WebPushScope) => this.readKinds(payload),
-    "webPush.setKind": (payload: Input<"setKind">) => this.setKind(payload),
-    "webPush.readCursor": (payload: Input<"readCursor">) => this.readCursor(payload),
-    "webPush.enqueue": (payload: Input<"enqueue">) => this.enqueue(payload),
-    "webPush.listRecent": (payload: Input<"listRecent">) => this.listRecent(payload),
-    "webPush.deferItem": (payload: Input<"deferItem">) => this.deferItem(payload),
-    "webPush.listFinishedRuns": (payload: Input<"listFinishedRuns">) =>
+    "pushOutbox.readKinds": (payload: PushOutboxScope) => this.readKinds(payload),
+    "pushOutbox.setKind": (payload: Input<"setKind">) => this.setKind(payload),
+    "pushOutbox.readCursor": (payload: Input<"readCursor">) => this.readCursor(payload),
+    "pushOutbox.enqueue": (payload: Input<"enqueue">) => this.enqueue(payload),
+    "pushOutbox.listRecent": (payload: Input<"listRecent">) => this.listRecent(payload),
+    "pushOutbox.deferItem": (payload: Input<"deferItem">) => this.deferItem(payload),
+    "pushOutbox.listFinishedRuns": (payload: Input<"listFinishedRuns">) =>
       this.listFinishedRuns(payload),
-    "webPush.prune": (payload: Input<"prune">) => this.prune(payload),
+    "pushOutbox.prune": (payload: Input<"prune">) => this.prune(payload),
   };
 
   private time(value: string) {
-    if (!valid(value)) this.fail("PORT_INVALID_OPERATION", "Web push time is invalid");
+    if (!valid(value)) this.fail("PORT_INVALID_OPERATION", "Push outbox time is invalid");
   }
 
   private limit(value: number) {
     if (!Number.isSafeInteger(value) || value < 1 || value > 500)
-      this.fail("PORT_INVALID_OPERATION", "Web push limit is invalid");
+      this.fail("PORT_INVALID_OPERATION", "Push outbox limit is invalid");
   }
 
-  private readKinds(scope: WebPushScope): readonly WebPushKind[] {
+  private readKinds(scope: PushOutboxScope): readonly PushKind[] {
     const row = this.database
       .prepare(
         `SELECT notify_reminder AS reminder, notify_approval AS approval, notify_run AS run
          FROM web_push_account_kinds WHERE owner_id = ? AND agent_id = ?`,
       )
       .get(scope.ownerId, scope.agentId) as KindsRow | undefined;
-    if (!row) return WEB_PUSH_KINDS;
+    if (!row) return PUSH_KINDS;
     const enabled = [row.reminder, row.approval, row.run];
-    return WEB_PUSH_KINDS.filter((_, index) => enabled[index] === 1);
+    return PUSH_KINDS.filter((_, index) => enabled[index] === 1);
   }
 
-  private setKind(input: Input<"setKind">): readonly WebPushKind[] {
+  private setKind(input: Input<"setKind">): readonly PushKind[] {
     this.assertDiskHeadroom();
     this.time(input.now);
-    const index = WEB_PUSH_KINDS.indexOf(input.kind);
+    const index = PUSH_KINDS.indexOf(input.kind);
     if (index < 0 || typeof input.enabled !== "boolean")
-      this.fail("PORT_INVALID_OPERATION", "Web push kind is invalid");
+      this.fail("PORT_INVALID_OPERATION", "Push outbox kind is invalid");
     const column = ["notify_reminder", "notify_approval", "notify_run"][index] as string;
     const flags = [1, 1, 1];
     flags[index] = input.enabled ? 1 : 0;
@@ -135,7 +135,7 @@ export class SqliteWebPushOperations {
     })();
   }
 
-  private assertItem(scope: WebPushScope, item: WebPushOutboxItem) {
+  private assertItem(scope: PushOutboxScope, item: PushOutboxItem) {
     if (
       item.ownerId !== scope.ownerId ||
       item.agentId !== scope.agentId ||
@@ -147,10 +147,10 @@ export class SqliteWebPushOperations {
       !valid(item.createdAt) ||
       !valid(item.expiresAt)
     )
-      this.fail("PORT_INVALID_OPERATION", "Web push item is invalid");
+      this.fail("PORT_INVALID_OPERATION", "Push outbox item is invalid");
   }
 
-  private listRecent(input: Input<"listRecent">): readonly WebPushOutboxItem[] {
+  private listRecent(input: Input<"listRecent">): readonly PushOutboxItem[] {
     this.time(input.since);
     this.limit(input.limit);
     return this.database
@@ -163,7 +163,7 @@ export class SqliteWebPushOperations {
          ORDER BY created_at DESC, source_key
          LIMIT ?`,
       )
-      .all(input.ownerId, input.agentId, input.since, input.limit) as WebPushOutboxItem[];
+      .all(input.ownerId, input.agentId, input.since, input.limit) as PushOutboxItem[];
   }
 
   private deferItem(input: Input<"deferItem">): boolean {
@@ -176,7 +176,7 @@ export class SqliteWebPushOperations {
       input.ruleRefs.some((ref) => ref.length < 1 || ref.length > 256) ||
       new Set(input.ruleRefs).size !== input.ruleRefs.length
     )
-      this.fail("PORT_INVALID_OPERATION", "Web push deferral rule references are invalid");
+      this.fail("PORT_INVALID_OPERATION", "Push outbox deferral rule references are invalid");
     const refs = [...input.ruleRefs].sort();
     const digest = createHash("sha256")
       .update(JSON.stringify([input.ownerId, input.agentId, input.sourceKey, input.deferUntil]))
@@ -235,7 +235,7 @@ export class SqliteWebPushOperations {
       .immediate();
   }
 
-  private listFinishedRuns(input: Input<"listFinishedRuns">): readonly WebPushFinishedRun[] {
+  private listFinishedRuns(input: Input<"listFinishedRuns">): readonly PushFinishedRun[] {
     this.limit(input.limit);
     const separator = input.afterCursor.indexOf("|");
     const after = separator < 0 ? input.afterCursor : input.afterCursor.slice(0, separator);
@@ -276,7 +276,7 @@ export class SqliteWebPushOperations {
            ORDER BY updated_at, id LIMIT ?`,
         )
         .all(input.ownerId, input.agentId, after, after, afterId, input.limit) as Array<
-        Omit<WebPushFinishedRun, "cursor" | "resultUnconfirmed" | "answersOwner"> & {
+        Omit<PushFinishedRun, "cursor" | "resultUnconfirmed" | "answersOwner"> & {
           resultUnconfirmed: number;
           answersOwner: number;
         }

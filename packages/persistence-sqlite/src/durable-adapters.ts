@@ -83,7 +83,7 @@ import type {
   TrialStorePort,
   VaultStorePort,
   VoiceCallStorePort,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
@@ -1475,16 +1475,16 @@ export class SqliteDurableAdapters {
     });
   }
 
-  webPush(): WebPushStorePort {
-    return Object.freeze<WebPushStorePort>({
-      readKinds: (input) => this.context.read("webPush.readKinds", input),
-      setKind: (input) => this.context.write("webPush.setKind", input),
-      readCursor: (input) => this.context.read("webPush.readCursor", input),
-      enqueue: (input) => this.context.write("webPush.enqueue", input),
-      listRecent: (input) => this.context.read("webPush.listRecent", input),
-      deferItem: (input) => this.context.write("webPush.deferItem", input),
-      listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
-      prune: (input) => this.context.write("webPush.prune", input),
+  pushOutbox(): PushOutboxStorePort {
+    return Object.freeze<PushOutboxStorePort>({
+      readKinds: (input) => this.context.read("pushOutbox.readKinds", input),
+      setKind: (input) => this.context.write("pushOutbox.setKind", input),
+      readCursor: (input) => this.context.read("pushOutbox.readCursor", input),
+      enqueue: (input) => this.context.write("pushOutbox.enqueue", input),
+      listRecent: (input) => this.context.read("pushOutbox.listRecent", input),
+      deferItem: (input) => this.context.write("pushOutbox.deferItem", input),
+      listFinishedRuns: (input) => this.context.read("pushOutbox.listFinishedRuns", input),
+      prune: (input) => this.context.write("pushOutbox.prune", input),
     });
   }
 

@@ -16,9 +16,9 @@ import {
   pushClassOf,
   type RuleRecord,
   type RuntimeRequest,
-  type WebPushLocale,
-  type WebPushOutboxItem,
-  type WebPushStorePort,
+  type PushLocale,
+  type PushOutboxItem,
+  type PushOutboxStorePort,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
@@ -41,7 +41,7 @@ const MAX_BATCH = 500;
 const ROWS_PER_HELD_ITEM = 4;
 const FINISHED_RUN_BATCH = 100;
 
-export const WEB_PUSH_TEXT = {
+export const PUSH_TEXT = {
   "zh-CN": {
     reminder: "Himawari 提醒",
     privateReminder: "你有一条私密提醒",
@@ -90,11 +90,11 @@ export const WEB_PUSH_TEXT = {
     mailCheck: "重要かもしれないメールがあります。原文をご確認ください",
     mailMore: (count: number) => `ほか ${count} 件`,
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
-type RiskLevel = keyof (typeof WEB_PUSH_TEXT)["en"]["risk"];
+type RiskLevel = keyof (typeof PUSH_TEXT)["en"]["risk"];
 
-export class WebPushPresence {
+export class PushPresence {
   readonly #seen = new Map<string, number>();
   readonly #leftOn: (clientId: string, now: number) => boolean;
   #came: () => void = () => undefined;
@@ -138,16 +138,16 @@ export class WebPushPresence {
   }
 }
 
-export interface WebPushNotification {
+export interface PushNotification {
   readonly title: string;
   readonly body: string;
   readonly navigate: string;
-  readonly lang: WebPushLocale;
+  readonly lang: PushLocale;
   readonly tag: string;
   readonly badge: number;
 }
 
-export function webPushTopic(sourceKey: string): string {
+export function pushTopic(sourceKey: string): string {
   return createHash("sha256").update(sourceKey).digest().subarray(0, 24).toString("base64url");
 }
 
@@ -165,7 +165,7 @@ export type PushContent =
   | { readonly expired: true }
   | {
       readonly expired: false;
-      readonly build: (locale: WebPushLocale) => Omit<WebPushNotification, "badge" | "tag">;
+      readonly build: (locale: PushLocale) => Omit<PushNotification, "badge" | "tag">;
     };
 
 export interface PushCompanionChannel {
@@ -173,11 +173,11 @@ export interface PushCompanionChannel {
     readonly now: string;
     readonly approvals: readonly ApprovalRequest[];
     readonly badge: () => Promise<number | undefined>;
-    readonly kinds: readonly WebPushOutboxItem["kind"][];
-    readonly accountLocale: WebPushLocale | null;
+    readonly kinds: readonly PushOutboxItem["kind"][];
+    readonly accountLocale: PushLocale | null;
     readonly visible: boolean;
-    readonly content: (item: WebPushOutboxItem) => Promise<PushContent>;
-    readonly deferred: (item: WebPushOutboxItem) => Promise<boolean>;
+    readonly content: (item: PushOutboxItem) => Promise<PushContent>;
+    readonly deferred: (item: PushOutboxItem) => Promise<boolean>;
     readonly batch: number;
   }): Promise<void>;
   maintain(input: {
@@ -185,17 +185,17 @@ export interface PushCompanionChannel {
     readonly approvals: readonly ApprovalRequest[];
     readonly reminders: readonly MemoryReminder[];
     readonly badge: () => Promise<number | undefined>;
-    readonly accountLocale: WebPushLocale | null;
+    readonly accountLocale: PushLocale | null;
     readonly visible: boolean;
   }): Promise<void>;
 }
 
-export interface ProductionWebPushOptions {
+export interface ProductionPushOutboxOptions {
   readonly companion?: PushCompanionChannel;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
-  readonly store: WebPushStorePort;
-  readonly presence: WebPushPresence;
+  readonly store: PushOutboxStorePort;
+  readonly presence: PushPresence;
   readonly reminders: Pick<MemoryReminderStorePort, "listDue" | "read">;
   readonly remindersViaInbox?: boolean;
   readonly memories: Pick<ProductMemoryStatePort, "readMany">;
@@ -203,7 +203,7 @@ export interface ProductionWebPushOptions {
   readonly listApprovals: () => Promise<readonly ApprovalRequest[]>;
   readonly awaitingCount: () => Promise<number | undefined>;
   readonly proactive?: ProactivePushSource;
-  readonly readLocale?: () => Promise<WebPushLocale | null>;
+  readonly readLocale?: () => Promise<PushLocale | null>;
   readonly runThread: (runId: string) => Promise<string | null>;
   readonly threadTitle: (threadId: string) => Promise<{ readonly title: string | null } | null>;
   readonly readMessage: (
@@ -249,13 +249,13 @@ type Content = PushContent;
 
 const SETTLED_LOOKUP_LIMIT = 500;
 
-export class ProductionWebPush {
-  readonly #options: ProductionWebPushOptions;
+export class ProductionPushOutbox {
+  readonly #options: ProductionPushOutboxOptions;
   readonly #runThreads = new Map<string, string | null>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> | undefined;
 
-  constructor(options: ProductionWebPushOptions) {
+  constructor(options: ProductionPushOutboxOptions) {
     this.#options = options;
   }
 
@@ -328,7 +328,7 @@ export class ProductionWebPush {
   ): Promise<void> {
     const { ownerId, agentId, store } = this.#options;
     const scope = { ownerId, agentId };
-    const items: WebPushOutboxItem[] = [];
+    const items: PushOutboxItem[] = [];
     for (const reminder of this.#options.remindersViaInbox ? [] : reminders)
       items.push({
         ...scope,
@@ -428,12 +428,12 @@ export class ProductionWebPush {
     const contents = new Map<string, Content>();
     const gated = new Map<string, boolean>();
     const decisions = new Map<string, PushGateDecision>();
-    const contentOf = async (item: WebPushOutboxItem): Promise<Content> => {
+    const contentOf = async (item: PushOutboxItem): Promise<Content> => {
       const cached = contents.get(item.sourceKey);
       if (cached) return cached;
       const built = await this.#content(item, approvals, now);
       contents.set(item.sourceKey, built);
-      if (built.expired) this.#options.placement?.withdraw(webPushTopic(item.sourceKey));
+      if (built.expired) this.#options.placement?.withdraw(pushTopic(item.sourceKey));
       return built;
     };
     this.#options.placement?.withdrawExpired(Date.parse(now));
@@ -441,8 +441,8 @@ export class ProductionWebPush {
       MAX_BATCH,
       SEND_BATCH + ROWS_PER_HELD_ITEM * (this.#options.placement?.heldCount() ?? 0),
     );
-    const gate = async (item: WebPushOutboxItem): Promise<boolean> => {
-      if (this.#options.placement?.holds(webPushTopic(item.sourceKey))) return true;
+    const gate = async (item: PushOutboxItem): Promise<boolean> => {
+      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return true;
       if (visible) return false;
       if (await this.#deferred(item, now, gated, decisions)) return true;
       return !visible && (await this.#place(item, contentOf, accountLocale));
@@ -463,9 +463,9 @@ export class ProductionWebPush {
   }
 
   async #place(
-    item: WebPushOutboxItem,
-    contentOf: (item: WebPushOutboxItem) => Promise<Content>,
-    accountLocale: WebPushLocale | null,
+    item: PushOutboxItem,
+    contentOf: (item: PushOutboxItem) => Promise<Content>,
+    accountLocale: PushLocale | null,
   ): Promise<boolean> {
     const placement = this.#options.placement;
     if (!placement) return false;
@@ -475,7 +475,7 @@ export class ProductionWebPush {
       const built = content.build(accountLocale ?? "en");
       return placement.place(
         {
-          id: webPushTopic(item.sourceKey),
+          id: pushTopic(item.sourceKey),
           kind: item.kind,
           title: clip(built.title, MAC_TITLE_BYTES),
           body: clip(built.body, MAC_BODY_BYTES),
@@ -500,7 +500,7 @@ export class ProductionWebPush {
     const approvals = await this.#options.listApprovals();
     const settled: string[] = [];
     for (const item of recent) {
-      const id = webPushTopic(item.sourceKey);
+      const id = pushTopic(item.sourceKey);
       if (!wanted.has(id)) continue;
       if (Date.parse(now) >= Date.parse(item.expiresAt)) {
         settled.push(id);
@@ -516,7 +516,7 @@ export class ProductionWebPush {
   }
 
   async #deferred(
-    item: WebPushOutboxItem,
+    item: PushOutboxItem,
     now: string,
     gated: Map<string, boolean>,
     decisions: Map<string, PushGateDecision>,
@@ -579,7 +579,7 @@ export class ProductionWebPush {
   }
 
   async #content(
-    item: WebPushOutboxItem,
+    item: PushOutboxItem,
     approvals: readonly ApprovalRequest[],
     now: string,
   ): Promise<Content> {
@@ -597,8 +597,8 @@ export class ProductionWebPush {
       return {
         expired: false,
         build: (locale) => ({
-          title: WEB_PUSH_TEXT[locale].herWords,
-          body: hidden ? WEB_PUSH_TEXT[locale].privateMessage : (text as string),
+          title: PUSH_TEXT[locale].herWords,
+          body: hidden ? PUSH_TEXT[locale].privateMessage : (text as string),
           navigate: threadUrl(item.threadId),
           lang: locale,
         }),
@@ -610,7 +610,7 @@ export class ProductionWebPush {
       return {
         expired: false,
         build: (locale) => {
-          const text = WEB_PUSH_TEXT[locale];
+          const text = PUSH_TEXT[locale];
           const lines = [
             mail.dueAt ? `${mail.text}\n${this.#formatTime(mail.dueAt, locale)}` : mail.text,
             ...(mail.more > 0 ? [text.mailMore(mail.more)] : []),
@@ -646,9 +646,9 @@ export class ProductionWebPush {
       return {
         expired: false,
         build: (locale) => ({
-          title: WEB_PUSH_TEXT[locale].reminder,
+          title: PUSH_TEXT[locale].reminder,
           body: hidden
-            ? WEB_PUSH_TEXT[locale].privateReminder
+            ? PUSH_TEXT[locale].privateReminder
             : `${text}\n${this.#formatTime(reminder.dueAt, locale)}`,
           navigate: `${origin}/memory`,
           lang: locale,
@@ -667,8 +667,8 @@ export class ProductionWebPush {
         return {
           expired: false,
           build: (locale) => ({
-            title: WEB_PUSH_TEXT[locale].handOver,
-            body: handOver.bodyPreview ?? title ?? WEB_PUSH_TEXT[locale].untitled,
+            title: PUSH_TEXT[locale].handOver,
+            body: handOver.bodyPreview ?? title ?? PUSH_TEXT[locale].untitled,
             navigate: threadUrl(item.threadId),
             lang: locale,
           }),
@@ -677,8 +677,8 @@ export class ProductionWebPush {
         return {
           expired: false,
           build: (locale) => ({
-            title: WEB_PUSH_TEXT[locale].handOver,
-            body: handOver?.displayTitle ?? title ?? WEB_PUSH_TEXT[locale].untitled,
+            title: PUSH_TEXT[locale].handOver,
+            body: handOver?.displayTitle ?? title ?? PUSH_TEXT[locale].untitled,
             navigate: threadUrl(item.threadId),
             lang: locale,
           }),
@@ -687,9 +687,9 @@ export class ProductionWebPush {
         expired: false,
         build: (locale) => ({
           title: risk
-            ? `${WEB_PUSH_TEXT[locale].approval} · ${WEB_PUSH_TEXT[locale].risk[risk]}`
-            : WEB_PUSH_TEXT[locale].approval,
-          body: title ?? WEB_PUSH_TEXT[locale].untitled,
+            ? `${PUSH_TEXT[locale].approval} · ${PUSH_TEXT[locale].risk[risk]}`
+            : PUSH_TEXT[locale].approval,
+          body: title ?? PUSH_TEXT[locale].untitled,
           navigate: threadUrl(item.threadId),
           lang: locale,
         }),
@@ -703,11 +703,11 @@ export class ProductionWebPush {
       expired: false,
       build: (locale) => ({
         title: unconfirmed
-          ? WEB_PUSH_TEXT[locale].unconfirmed
+          ? PUSH_TEXT[locale].unconfirmed
           : failed
-            ? WEB_PUSH_TEXT[locale].failed
-            : WEB_PUSH_TEXT[locale].completed,
-        body: title ?? WEB_PUSH_TEXT[locale].untitled,
+            ? PUSH_TEXT[locale].failed
+            : PUSH_TEXT[locale].completed,
+        body: title ?? PUSH_TEXT[locale].untitled,
         navigate: threadUrl(item.threadId),
         lang: locale,
       }),
@@ -720,7 +720,7 @@ export class ProductionWebPush {
     return thread ? thread.title : undefined;
   }
 
-  #formatTime(at: string, locale: WebPushLocale): string {
+  #formatTime(at: string, locale: PushLocale): string {
     return new Intl.DateTimeFormat(locale, {
       timeZone: this.#options.timeZone.current(),
       month: "numeric",

@@ -41,10 +41,10 @@ import {
 } from "../../apps/agent-service/src/production-apple-push.ts";
 import {
   clip,
-  ProductionWebPush,
-  WebPushPresence,
-  webPushTopic,
-} from "../../apps/agent-service/src/production-web-push.ts";
+  ProductionPushOutbox,
+  PushPresence,
+  pushTopic,
+} from "../../apps/agent-service/src/production-push-outbox.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -79,7 +79,7 @@ describe("[IOS-4] push channels", () => {
 
   async function setup(
     overrides: Partial<ApplePushConfiguration> = {},
-    pushOptions: Partial<ConstructorParameters<typeof ProductionWebPush>[0]> = {},
+    pushOptions: Partial<ConstructorParameters<typeof ProductionPushOutbox>[0]> = {},
     appleOptions: Partial<ConstructorParameters<typeof ProductionApplePush>[0]> = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-push-channels-"));
@@ -225,10 +225,10 @@ describe("[IOS-4] push channels", () => {
     const reminders: MemoryReminder[] = [];
     const memories: ProductMemoryRecord[] = [];
     const approvals: ApprovalRequest[] = [];
-    const presence = new WebPushPresence();
+    const presence = new PushPresence();
     const failures: unknown[] = [];
     const deliveries: { pushType: string; kind: string; code?: string }[] = [];
-    const store = repository.webPush();
+    const store = repository.pushOutbox();
     const appleStore = repository.applePush();
     const applePush = new ProductionApplePush({
       ...scope,
@@ -243,7 +243,7 @@ describe("[IOS-4] push channels", () => {
       ...appleOptions,
     });
     const awaiting: { value: number | undefined; calls: number } = { value: 1, calls: 0 };
-    const push = new ProductionWebPush({
+    const push = new ProductionPushOutbox({
       ...scope,
       store,
       presence,
@@ -541,7 +541,7 @@ describe("[IOS-4] push channels", () => {
       ":method": "POST",
       "apns-topic": TOPIC,
       "apns-priority": "10",
-      "apns-collapse-id": webPushTopic("reminder:r1:2026-11-01T01:00:00.000Z"),
+      "apns-collapse-id": pushTopic("reminder:r1:2026-11-01T01:00:00.000Z"),
     });
     const [head, claims, signature] = String(alert?.headers["authorization"])
       .replace(/^bearer /u, "")
@@ -763,7 +763,7 @@ describe("[IOS-4] push channels", () => {
     const labels = alerts
       .map((alert, index) => ({
         approval:
-          (alert.headers["apns-collapse-id"] as string) === webPushTopic("approval:present:1")
+          (alert.headers["apns-collapse-id"] as string) === pushTopic("approval:present:1")
             ? "present"
             : "plain",
         actions: actionsOf(index).map(({ action, label, ownerPresence, labelBasis, polarity }) => [
@@ -855,7 +855,7 @@ describe("[IOS-4] push channels", () => {
     const alerts = context.apns.ofType("alert");
     expect(alerts).toHaveLength(2);
     const handOver = alerts.find(
-      (alert) => alert.headers["apns-collapse-id"] === webPushTopic("approval:hand-over"),
+      (alert) => alert.headers["apns-collapse-id"] === pushTopic("approval:hand-over"),
     );
     const plain = alerts.find((alert) => alert !== handOver);
     expect(handOver?.json["aps"]).toMatchObject({
@@ -1580,7 +1580,7 @@ describe("[IOS-4] push channels", () => {
     expect(mac.frames).toHaveLength(1);
     expect(mac.frames[0]).toMatchObject({
       event: "notification.deliver",
-      data: { id: webPushTopic(`reminder:mac:${T0}`), kind: "reminder" },
+      data: { id: pushTopic(`reminder:mac:${T0}`), kind: "reminder" },
     });
   });
 
@@ -1676,7 +1676,7 @@ describe("[IOS-4] push channels", () => {
     await context.push.tick();
     expect(context.apns.ofType("alert")).toHaveLength(1);
     expect(context.apns.ofType("alert")[0]?.json).toMatchObject({
-      notificationId: webPushTopic(`reminder:late:${at(T0, 60)}`),
+      notificationId: pushTopic(`reminder:late:${at(T0, 60)}`),
     });
   });
 
@@ -1758,8 +1758,8 @@ describe("[IOS-4] push channels", () => {
     context.reminder("done");
     context.setClock(T0);
     await context.push.tick();
-    const liveId = webPushTopic(`reminder:live:${T0}`);
-    const doneId = webPushTopic(`reminder:done:${T0}`);
+    const liveId = pushTopic(`reminder:live:${T0}`);
+    const doneId = pushTopic(`reminder:done:${T0}`);
     const reminder = context.reminders.find(({ id }) => id === "done");
     if (reminder) Object.assign(reminder, { status: "done" });
     expect(await context.push.settled([liveId, doneId, "unknown_id"])).toEqual([doneId]);
@@ -1774,7 +1774,7 @@ describe("[IOS-4] push channels", () => {
     context.setClock(T0);
     await context.push.tick();
     const [alert] = context.apns.ofType("alert");
-    expect(alert?.json["notificationId"]).toBe(webPushTopic(`reminder:id:${T0}`));
+    expect(alert?.json["notificationId"]).toBe(pushTopic(`reminder:id:${T0}`));
   });
   describe("[IOS-4] background work Live Activity", () => {
     type Work = ThreadBackgroundWork;

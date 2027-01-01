@@ -97,7 +97,7 @@ import type {
   TrialStorePort,
   VaultStorePort,
   VoiceCallStorePort,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -807,8 +807,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.decisionLedger();
   }
 
-  webPush(): WebPushStorePort {
-    return this.durable.webPush();
+  pushOutbox(): PushOutboxStorePort {
+    return this.durable.pushOutbox();
   }
 
   applePush(): ApplePushStorePort {
