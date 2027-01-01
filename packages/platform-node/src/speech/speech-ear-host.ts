@@ -14,6 +14,10 @@ export interface SpeechEarSound {
   readonly sound: Uint8Array;
 }
 
+export interface SpeechEarReady {
+  readonly ready: true;
+}
+
 export type SpeechEarReply =
   | { readonly id: number; readonly ok: true; readonly text: string }
   | { readonly id: number; readonly ok: false; readonly code: string };
@@ -55,6 +59,9 @@ process.on("message", (message: SpeechEarRequest | SpeechEarSound) => {
     model.catch(() => undefined);
     if (message.humanVoice !== null) humanVoice = loadHumanVoice(message.humanVoice);
     humanVoice.catch(() => undefined);
+    void Promise.allSettled([model, humanVoice]).then(() => {
+      process.send?.({ ready: true } satisfies SpeechEarReady);
+    });
     return;
   }
   line = line.then(async () => {

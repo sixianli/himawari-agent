@@ -226,4 +226,29 @@ describe("服务器自己听麦克风的声音", () => {
     r.hearing.close();
     expect(r.closed()).toBe(1);
   });
+
+  it("一句话定稿时没写成，声音还留着，再写一遍就送出去", async () => {
+    const r = room((_seconds, count) =>
+      count === 1 ? new Error("SPEECH_EAR_TOO_SLOW") : "看看这是什么",
+    );
+    r.hearing.phoneHeard({ fromMs: 0, toMs: 10, text: "喂", final: true });
+    await r.hears(1_000, 0.0005);
+    await r.hears(1_000, 0.05);
+    await r.hears(3_000, 0.0005);
+    expect(r.failures).toEqual(["SPEECH_EAR_TOO_SLOW"]);
+    expect(r.pieces).toMatchObject([{ text: "看看这是什么", final: true }]);
+  });
+
+  it("反向：再写一遍还是写不成，就不再写，后面的话照常听", async () => {
+    const r = room((_seconds, count) => (count <= 2 ? new Error("SPEECH_FAILED") : "下一句"));
+    r.hearing.phoneHeard({ fromMs: 0, toMs: 10, text: "喂", final: true });
+    await r.hears(1_000, 0.0005);
+    await r.hears(1_000, 0.05);
+    await r.hears(3_000, 0.0005);
+    expect(r.written).toHaveLength(2);
+    expect(r.pieces).toEqual([]);
+    await r.hears(1_000, 0.05);
+    await r.hears(3_000, 0.0005);
+    expect(r.pieces).toMatchObject([{ text: "下一句", final: true }]);
+  });
 });

@@ -3,10 +3,11 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { decodedRecording } from "../src/speech/aac-decoder.js";
 import { LocalSpeech, type SpeechModelSource } from "../src/speech/local-speech.js";
+import { SpeechEar, type SpeechEarLimits } from "../src/speech/speech-ear.js";
 import {
   resampled,
   SPEECH_SAMPLE_RATE,
@@ -81,6 +82,23 @@ function strongestBin(samples: Float32Array): number {
   return frame.indexOf(Math.max(...frame));
 }
 
+async function slowToLoad(limits: SpeechEarLimits) {
+  const { source, stateRoot, directory } = await modelServer();
+  const speech = new LocalSpeech({ stateRoot, source });
+  await speech.transcribe({ bytes: await recordingFile(), signal: signal() });
+  const ear = new SpeechEar({
+    directory,
+    threads: 1,
+    humanVoice: null,
+    prepare: async () => undefined,
+    limits,
+    host: pathToFileURL(path.join(FIXTURE, "slow-to-load-ear-host.mjs")),
+  });
+  const samples = tone(LOW, 1, SPEECH_SAMPLE_RATE);
+  const sound = new Uint8Array(Int16Array.from(samples, (sample) => sample * 32_767).buffer);
+  return { ear, sound };
+}
+
 describe("[ADR-0388] a voice message becomes text on this machine", () => {
   it("fetches the model once, reads the recording and writes down what it hears in order", async () => {
     const { requested, source, stateRoot } = await modelServer();
@@ -104,6 +122,18 @@ describe("[ADR-0388] a voice message becomes text on this machine", () => {
     expect([low.split(" ")[0], high.split(" ")[0]]).toEqual(["低", "高"]);
     ear.close();
     await expect(ear.writeDown(said(LOW))).rejects.toThrow("SPEECH_EAR_CLOSED");
+  });
+
+  it("loading the model does not use up the time for writing, however busy the machine is", async () => {
+    const { ear, sound } = await slowToLoad({ loadMs: 30_000, writeMs: 1_000 });
+    expect((await ear.writeDown(sound)).split(" ")[0]).toBe("低");
+    ear.close();
+  });
+
+  it("REVERSE: a model that never finishes loading is given up on, and the reason says loading", async () => {
+    const { ear, sound } = await slowToLoad({ loadMs: 300, writeMs: 30_000 });
+    await expect(ear.writeDown(sound)).rejects.toThrow("SPEECH_EAR_LOADS_TOO_SLOWLY");
+    ear.close();
   });
 
   it("REVERSE: a model that cannot be read says so instead of leaving the call waiting", async () => {
