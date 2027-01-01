@@ -1,6 +1,5 @@
 #if canImport(Vision)
 import CoreGraphics
-import Dispatch
 import Foundation
 import HimawariCore
 import Vision
@@ -9,35 +8,29 @@ public enum PhotoReader {
     static let scenePrecision: Float = 0.1
     static let sceneRecall: Float = 0.8
 
-    private static let oneAtATime = DispatchQueue(label: "himawari.photo-reader")
+    private static let lane = PictureLane("photo-reader", qos: .unspecified)
 
     public static func sceneNames() async throws -> [String] {
-        try await outsideTasks { try VNClassifyImageRequest().supportedIdentifiers().sorted() }
+        try await lane.run { try VNClassifyImageRequest().supportedIdentifiers().sorted() }
     }
 
     public static func read(_ image: CGImage, orientation: CGImagePropertyOrientation = .up, preferredLanguages: [String] = Locale.preferredLanguages) async throws -> PhotoReadout {
-        try await outsideTasks { try recognize(image, orientation, preferredLanguages) }
+        try await lane.run { try recognize(image, orientation, preferredLanguages) }
     }
 
     public static func wordsBlockingThisThread(in image: CGImage, preferredLanguages: [String] = Locale.preferredLanguages) throws -> String {
         assert(withUnsafeCurrentTask { $0 == nil }, "blocking on Vision inside a task can use up the threads Vision waits for")
-        return try oneAtATime.sync {
+        return try lane.queue.sync {
             let words = try textRequest(preferredLanguages)
-            try VNImageRequestHandler(cgImage: image).perform([words])
+            try lane.look(with: VNImageRequestHandler(cgImage: image), for: [words])
             return text(words)
-        }
-    }
-
-    private static func outsideTasks<Answer: Sendable>(_ work: @escaping @Sendable () throws -> Answer) async throws -> Answer {
-        try await withCheckedThrowingContinuation { waiting in
-            oneAtATime.async { waiting.resume(with: Result(catching: work)) }
         }
     }
 
     private static func recognize(_ image: CGImage, _ orientation: CGImagePropertyOrientation, _ preferredLanguages: [String]) throws -> PhotoReadout {
         let words = try textRequest(preferredLanguages)
         let scenes = VNClassifyImageRequest()
-        try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([words, scenes])
+        try lane.look(with: VNImageRequestHandler(cgImage: image, orientation: orientation), for: [words, scenes])
         let seen = (scenes.results ?? []).filter { $0.hasMinimumPrecision(scenePrecision, forRecall: sceneRecall) }
         return PhotoReadout(
             text: text(words),

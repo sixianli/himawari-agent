@@ -1,7 +1,6 @@
 #if canImport(Vision) && canImport(CoreGraphics) && !os(watchOS)
 import CoreGraphics
 import CoreVideo
-import Dispatch
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -22,13 +21,13 @@ public actor SystemLookFinder: LookFinding {
     private static let heaviestBytes = 2 * 1024 * 1024
     private static let solid: Float = 0.5
 
-    private static let waitingPlace = DispatchSerialQueue(label: "win.siyi.himawari.look-finder", qos: .userInitiated)
+    private static let lane = PictureLane("look-finder")
 
     private var seen: Seen?
 
     public init() {}
 
-    public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.waitingPlace.asUnownedSerialExecutor() }
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.lane.queue.asUnownedSerialExecutor() }
 
     public func photo(_ data: Data, asSeen: Bool) throws -> LookPhoto {
         let options: [CFString: Any] = [
@@ -51,7 +50,7 @@ public actor SystemLookFinder: LookFinding {
         guard try !Self.hasFace(image) else { throw LookProblem.face }
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         let request = VNGenerateForegroundInstanceMaskRequest()
-        try handler.perform([request])
+        try Self.lane.look(with: handler, for: [request])
         guard let found = request.results?.first else { throw LookProblem.nothingThere }
         seen = Seen(photo: photo.id, image: image, handler: handler, things: found)
         return Self.things(in: found, width: image.width, height: image.height)
@@ -77,7 +76,7 @@ public actor SystemLookFinder: LookFinding {
 
     private static func hasFace(_ image: CGImage) throws -> Bool {
         let faces = VNDetectFaceRectanglesRequest()
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([faces])
+        try lane.look(with: VNImageRequestHandler(cgImage: image, options: [:]), for: [faces])
         return !(faces.results ?? []).isEmpty
     }
 
