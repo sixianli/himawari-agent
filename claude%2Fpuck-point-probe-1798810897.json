@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53146636662",
-    "53150914053"
+    "53150914053",
+    "53152753892"
   ],
   "current": {
     "base": null,
@@ -57,8 +58,37 @@
           "e2e:HimawariUITests/EndToEndTests/testPuckProbeB",
           "e2e:HimawariUITests/EndToEndTests/testPuckProbeC"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53152753892",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testPuckProbeA",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testPuckProbeB",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testPuckProbeC",
+            "state": "failed",
+            "why": "没有轮到跑"
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testPuckProbeA",
+          "e2e:HimawariUITests/EndToEndTests/testPuckProbeB",
+          "e2e:HimawariUITests/EndToEndTests/testPuckProbeC"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
