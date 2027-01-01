@@ -8,7 +8,7 @@ approved_at: "2027-01-01T15:56:06Z"
 approved_choice: "同意，照方案做"
 supersedes: ""
 superseded_by: ""
-amends: ""
+amends: "docs/adr/0441-a-second-copy-nobody-can-delete.md"
 date: "2027-01-01"
 covers: "packages/application/src/ports/push-landing.ts, apps/admin-cli/src/outage-push-command.ts, apps/admin-cli/src/backup-push-command.ts, apps/agent-service/src/production-apple-push.ts, apps/agent-service/src/production-push-outbox.ts, clients/apple/Sources/HimawariCore/Notifications/NotificationSettling.swift"
 verified_at: 9cd619b86441b26a65f73cbd9b49ff48e4d287a0
