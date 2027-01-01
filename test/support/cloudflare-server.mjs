@@ -71,7 +71,7 @@ export async function serverWithCloudflare({ locks = true } = {}) {
       },
     }),
   });
-  systemctlSays(host, 0);
+  systemctlSays(host, "active");
   writeFileSync(
     path.join(host.root, "rclone-cloudflare.conf"),
     `[himawari-cloudflare]\ntype = s3\nprovider = Cloudflare\naccess_key_id = id\nsecret_access_key = secret\nendpoint = ${r2.endpoint}\nregion = auto\nno_check_bucket = true\n`,
@@ -88,9 +88,14 @@ export async function serverWithCloudflare({ locks = true } = {}) {
 export const systemctlCalls = (host) =>
   readFileSync(path.join(host.root, "systemctl-calls"), "utf8");
 
-export function systemctlSays(host, status) {
+export function systemctlSays(host, state, since = new Date(0)) {
   const program = path.join(host.root, "systemctl");
-  writeFileSync(program, `#!/bin/sh\necho "$*" >> "$0-calls"\nexit ${status}\n`, { mode: 0o755 });
+  const shown = `ActiveState=${state}\nActiveEnterTimestamp=@${Math.floor(since.getTime() / 1000)}`;
+  writeFileSync(
+    program,
+    `#!/bin/sh\n[ "$1" = show ] && echo "${shown}" || echo "$*" >> "$0-calls"\n`,
+    { mode: 0o755 },
+  );
 }
 
 export const run = (host, ...arguments_) => commandMeanwhile(host, arguments_);
