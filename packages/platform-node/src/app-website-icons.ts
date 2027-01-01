@@ -16,6 +16,7 @@ const STORE_BYTES_MAXIMUM = 1024 * 1024;
 const BUNDLES_MAXIMUM = 50;
 const SEARCH_RESULTS = "25";
 const BUNDLE_OF_WEBSITE = /"[A-Z0-9]{10}\.([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)"/gu;
+const OPENS_HOME = /^(?!$)\**[/?]?\**$/u;
 const PREFERENCE = ["icon", "manifest", "apple-touch-icon", "fluid-icon", "mask-icon"];
 
 interface IconLink {
@@ -232,10 +233,53 @@ async function askStore(
   );
 }
 
+interface LinkedPage {
+  readonly "/"?: unknown;
+  readonly "?"?: unknown;
+  readonly "#"?: unknown;
+  readonly exclude?: unknown;
+}
+
+interface LinkedApp {
+  readonly components?: unknown;
+  readonly paths?: unknown;
+}
+
+function opensHome({ components, paths }: LinkedApp): boolean {
+  const pages: readonly LinkedPage[] = Array.isArray(components)
+    ? components
+    : (Array.isArray(paths) ? paths : []).map((path) => {
+        const [, not, page] = /^(NOT )?(.*)$/su.exec(String(path)) ?? [];
+        return { "/": page, exclude: not !== undefined };
+      });
+  const home = pages.find(
+    (page) =>
+      page["?"] === undefined &&
+      page["#"] === undefined &&
+      OPENS_HOME.test(String(page["/"] ?? "*")),
+  );
+  return home !== undefined && home.exclude !== true;
+}
+
+const bundlesIn = (text: string) =>
+  Array.from(text.matchAll(BUNDLE_OF_WEBSITE), ([, bundle]) => bundle ?? "");
+
+function homeBundlesIn(text: string): readonly string[] {
+  try {
+    const { applinks } = JSON.parse(text) as {
+      readonly applinks?: { readonly details?: unknown };
+    };
+    const details: readonly LinkedApp[] = Array.isArray(applinks?.details) ? applinks.details : [];
+    return bundlesIn(JSON.stringify(details.filter(opensHome)));
+  } catch {
+    return [];
+  }
+}
+
 async function bundlesOf(
   websites: readonly URL[],
   fetchIcon: AppIconFetch,
-): Promise<readonly string[]> {
+): Promise<{ readonly bundles: readonly string[]; readonly home: readonly string[] }> {
   const hosts = new Set(
     websites.flatMap(({ hostname }) => {
       const host = hostname.replace(/^(?:www|m)\./u, "");
@@ -245,10 +289,10 @@ async function bundlesOf(
   const linked = await Promise.all(
     [...hosts].map((host) => readText(new URL(host, WEBSITE_APPS_URL), fetchIcon)),
   );
-  const bundles = linked.flatMap((text) =>
-    Array.from((text ?? "").matchAll(BUNDLE_OF_WEBSITE), ([, bundle]) => bundle ?? ""),
-  );
-  return [...new Set(bundles)].slice(0, BUNDLES_MAXIMUM);
+  const texts = linked.map((text) => text ?? "");
+  const home = texts.flatMap(homeBundlesIn);
+  const bundles = [...new Set([...home, ...texts.flatMap(bundlesIn)])].slice(0, BUNDLES_MAXIMUM);
+  return { bundles, home: home.map((bundle) => bundle.toLowerCase()) };
 }
 
 export interface PhoneAppIcons {
@@ -297,7 +341,7 @@ export async function readPhoneAppIcons(
     const named = apps.find(sameName) ?? apps.find(sameFirstPart);
     return named && { named: iconOf(named), likely: undefined, refused: false };
   };
-  const bundles = await bundlesOf(app.websites, fetchIcon);
+  const { bundles, home } = await bundlesOf(app.websites, fetchIcon);
   const answers =
     bundles.length === 0
       ? []
@@ -307,12 +351,18 @@ export async function readPhoneAppIcons(
           ),
         );
   let refused = answers.includes(undefined);
-  const linked = answers.flatMap((apps) => apps ?? []);
+  const places = new Map(bundles.map((bundle, place) => [bundle.toLowerCase(), place]));
+  const placeOf = ({ bundle }: PhoneApp) => places.get(bundle) ?? bundles.length;
+  const linked = answers
+    .flatMap((apps) => apps ?? [])
+    .sort((left, right) => placeOf(left) - placeOf(right));
   const own = found(linked);
   if (own) return own;
-  const likely = linked.find(({ title }) =>
-    names.some((name) => plainName(title).startsWith(name)),
-  );
+  const startsAlike = ({ title }: PhoneApp) =>
+    names.some((name) => plainName(title).startsWith(name));
+  const likely =
+    linked.find(startsAlike) ??
+    (app.searchesStore ? undefined : linked.find(({ bundle }) => home.includes(bundle)));
   if (likely || !app.searchesStore) return { named: undefined, likely: iconOf(likely), refused };
   const made: PhoneApp[] = [];
   for (const term of app.names)
