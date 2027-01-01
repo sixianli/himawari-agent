@@ -891,10 +891,54 @@
         "units": [
           "audit:7/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53078424337",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:7/15",
+            "state": "failed",
+            "scenes": [
+              "next-21-chat-delete-offered",
+              "next-21-chat-pick-rounds",
+              "next-21-her-chat-days"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-18-her-file-changes-image": 56,
+              "next-18-her-file-changes-too-large": 47,
+              "next-10-her-transfer": 36,
+              "next-20-her-export": 32,
+              "next-20-her-export-ready": 53,
+              "next-20-her-export-failed": 35,
+              "next-21-chat-delete-rounds": 45,
+              "next-21-chat-delete-offered": 84,
+              "next-21-chat-delete-real-length": 195,
+              "next-21-chat-pick-rounds": 58,
+              "next-21-her-chat-days": 94,
+              "next-21-her-chat-days-empty": 36,
+              "next-21-her-chat-trash": 40,
+              "next-21-her-chat-trash-empty": 37,
+              "next-21-her-chat-trash-real-length": 35,
+              "next-21-her-trashed-chat": 37,
+              "next-22-her-delete-account": 57,
+              "next-22-account-closing": 35,
+              "next-22-account-erasing": 33,
+              "next-22-account-erased": 36,
+              "next-10-her-import-preview": 67,
+              "next-10-her-server-status": 63,
+              "next-10-her-server-status-model-down": 68,
+              "next-17-her-server-status-memory-stopped": 69,
+              "next-17-memory-background": 64,
+              "next-17-memory-background-backlog": 64,
+              "next-17-memory-background-retry": 63,
+              "next-17-memory-background-stopped": 60,
+              "next-14-her-developer": 81,
+              "next-14-her-no-developer": 66
+            }
+          }
+        ],
         "scenes": [
           "next-18-her-file-changes-image",
           "next-18-her-file-changes-too-large",
@@ -3514,7 +3558,8 @@
     "53076036132",
     "53072702174",
     "53077334732",
-    "53080315479"
+    "53080315479",
+    "53078424337"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
