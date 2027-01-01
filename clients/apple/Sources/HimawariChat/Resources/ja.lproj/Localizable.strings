@@ -434,6 +434,7 @@
 "voice.sight.light.off" = "ライトを消す";
 "voice.sight.enlarge" = "映像を大きくする";
 "voice.sight.shrink" = "映像を小さくする";
+"voice.sight.passwords" = "パスワードを書いた紙があれば、先にどけてください";
 "voice.sight.denied" = "カメラを許可すると Himawari が見られます";
 "voice.sight.failed" = "カメラを開始できませんでした。もう一度お試しください";
 "voice.sight.unsent" = "映像を送れなかったので、カメラを閉じました";

@@ -13,6 +13,7 @@ public enum DeviceStreamEvent: Sendable, Equatable {
     case deviceActions
     case actionsHeld(threadId: String)
     case noticesChanged(threadId: String)
+    case looksChanged
     case sessionInvalid
     case unavailable
     case disconnected
@@ -62,6 +63,8 @@ public enum DeviceEventDecoder {
             return signalled(data).map { .actionsHeld(threadId: $0) }
         case "thread.notices_changed":
             return signalled(data).map { .noticesChanged(threadId: $0) }
+        case "look.changed":
+            return .looksChanged
         case "thread.snapshot_required":
             return .resyncRequired
         case "thread.execution_unavailable":

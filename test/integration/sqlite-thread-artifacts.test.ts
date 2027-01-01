@@ -316,10 +316,9 @@ describe("[FD-1] thread artifact storage", () => {
       const first = await store.hold({ ...scope, change: held });
       expect(first).toMatchObject({ created: true, change: { state: "pending", settledAt: null } });
       expect((await store.hold({ ...scope, change: held })).created).toBe(false);
-      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject({
-        path: "plants-vs-zombies.html",
-        kind: "deleted",
-      });
+      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject([
+        { path: "plants-vs-zombies.html", kind: "deleted" },
+      ]);
 
       const later = "2026-10-28T06:00:00.000Z";
       await store.hold({
@@ -336,10 +335,9 @@ describe("[FD-1] thread artifact storage", () => {
           createdAt: later,
         },
       });
-      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject({
-        state: "replaced",
-        settledAt: later,
-      });
+      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject([
+        { state: "replaced", settledAt: later },
+      ]);
 
       const applied = await store.settleHeld({
         ...scope,
@@ -366,7 +364,7 @@ describe("[FD-1] thread artifact storage", () => {
     }
   });
 
-  it("[FD-1] hides a file after it is deleted and registers it again when it comes back", async () => {
+  it("[FD-1] hides a file after it is deleted, whichever conversation wrote it, and registers it again when it comes back", async () => {
     const { repository, store } = await open();
     try {
       await store.register({ ...scope, artifact: artifact("d1", { path: "a.docx" }) });
@@ -374,7 +372,6 @@ describe("[FD-1] thread artifact storage", () => {
       expect(
         await store.markDeleted({
           ...scope,
-          threadId: "thread-1",
           paths: ["a.docx", "missing.docx"],
           deletedAt: "2026-10-28T05:05:00.000Z",
           runId: "run-1",
@@ -413,13 +410,12 @@ describe("[FD-1] thread artifact storage", () => {
       expect(
         await store.markDeleted({
           ...scope,
-          threadId: "thread-2",
           paths: ["a.docx"],
           deletedAt: "2026-10-28T05:06:00.000Z",
           runId: "run-1",
           toolCallId: "call-rm",
         }),
-      ).toBe(0);
+      ).toBe(1);
     } finally {
       await repository.close();
     }
@@ -573,7 +569,6 @@ describe("[FD-1] thread artifact storage", () => {
       });
       await store.markDeleted({
         ...scope,
-        threadId: "thread-2",
         paths: ["notes/plan.md"],
         deletedAt: "2026-10-28T05:03:00.000Z",
         runId: "run-1",

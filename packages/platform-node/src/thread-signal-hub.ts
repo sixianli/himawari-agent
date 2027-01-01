@@ -2,6 +2,8 @@ export type ThreadSignal = "actions.held" | "thread.notices_changed";
 
 const QUEUE_LIMIT = 50;
 
+const LOOK_CHANGED = "event: look.changed\ndata: {}\n\n";
+
 function signalFrame(signal: ThreadSignal, threadId: string): string {
   return `event: ${signal}\ndata: ${JSON.stringify({ threadId })}\n\n`;
 }
@@ -17,9 +19,16 @@ export class ThreadSignalHub {
     return this.#send("thread.notices_changed", threadId);
   }
 
+  lookChanged(): number {
+    return this.#broadcast(LOOK_CHANGED);
+  }
+
   #send(signal: ThreadSignal, threadId: string): number {
+    return this.#broadcast(signalFrame(signal, threadId));
+  }
+
+  #broadcast(frame: string): number {
     const listeners = [...this.#listeners];
-    const frame = signalFrame(signal, threadId);
     for (const listener of listeners) listener(frame);
     return listeners.length;
   }

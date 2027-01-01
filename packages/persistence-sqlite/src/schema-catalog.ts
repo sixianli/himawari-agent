@@ -168,13 +168,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with permanent Thread deletion",
   ),
   entry(
-    "thread_fork_lineage",
-    "ThreadRepositoryPort",
-    "immutable Fork snapshot and non-content lineage marker",
-    "metadata_only",
-    "retain marker while removing source content resolution",
-  ),
-  entry(
     "thread_command_receipts",
     "ThreadRepositoryPort",
     "immutable idempotent command receipt",
@@ -1974,6 +1967,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "owner_looks",
+    "OwnerLookStorePort",
+    "one row per Agent: which look the owner chose for Himawari and when; no row until the owner chooses",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "owner_preferences",
     "OwnerPreferencesStorePort",
     "one row per Agent: the name Himawari calls the owner, the page language, accent color, theme and last chosen model and thinking depth, with a revision, shared by every signed-in device",
@@ -2086,6 +2086,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward and, once a payment is matched against the shop's order, what was confirmed",
   ),
   entry(
+    "action_ledger_put_away",
+    "ActionLedgerStorePort",
+    "one row per ledger entry about a file Himawari made and removed again within the same matter: the entry stays in the ledger and is left out of the list the owner sees",
+    "none",
+    "removed with its ledger entry",
+  ),
+  entry(
     "decision_ledger",
     "ProactiveStorePort, DecisionLedgerPort",
     "one row per model gate decision (proactive check, memory candidate, consolidation change, context truncation, retrieval degrade, external read, hard rule review, failed memory capture): inputs as ids, cost and the owner's rating; text only as protected payload references",
@@ -2163,38 +2170,10 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "purge with recovery point",
   ),
   entry(
-    "gateway_thread_snapshots",
-    "none since the first gateway left the code",
-    "replaceable bounded Thread projection",
-    "payload_reference",
-    "cascade with projected Thread deletion",
-  ),
-  entry(
-    "gateway_run_snapshots",
-    "none since the first gateway left the code",
-    "replaceable bounded Run projection",
-    "payload_reference",
-    "cascade with projected Run deletion",
-  ),
-  entry(
-    "gateway_stream_events",
-    "none since the first gateway left the code",
-    "cursor-ordered retained event projection",
-    "payload_reference",
-    "purge below retention watermark",
-  ),
-  entry(
     "reliable_event_consumptions",
     "ReliableEventConsumerDeduplicator",
     "append-only consumer receipt",
     "none",
     "cascade with Reliable Event retention",
-  ),
-  entry(
-    "gateway_read_model_metadata",
-    "none since the first gateway left the code",
-    "projection and retention watermarks",
-    "none",
-    "replace only through projection transaction",
   ),
 ]);

@@ -42,6 +42,7 @@ import type {
   ModelRouteAlertPort,
   ModelUsageStorePort,
   OwedStorePort,
+  OwnerLookStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerSkillStorePort,
@@ -58,6 +59,7 @@ import type {
   ProductMemoryStatePort,
   ProjectGithubStorePort,
   ProjectStorePort,
+  PushOutboxStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   RunCheckpointStore,
@@ -83,7 +85,6 @@ import type {
   TrialStorePort,
   VaultStorePort,
   VoiceCallStorePort,
-  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
@@ -455,6 +456,7 @@ export class SqliteDurableAdapters {
         }),
       approvalChangeMarker: (ownerId, agentId) =>
         this.context.read("authorization.approvalChangeMarker", { ownerId, agentId }),
+      amendApproval: (input) => this.context.write("authorization.amendApproval", { input }),
       resolveApproval: (input) => this.context.write("authorization.resolveApproval", { input }),
       listGrants: (ownerId, agentId) =>
         this.context.read("authorization.listGrants", { ownerId, agentId }),
@@ -1188,6 +1190,7 @@ export class SqliteDurableAdapters {
       settle: (input) => this.context.write("actionLedger.settle", input),
       confirm: (input) => this.context.write("actionLedger.confirm", input),
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
+      putAway: (input) => this.context.write("actionLedger.putAway", input),
       get: (input) => this.context.read("actionLedger.get", input),
       latestUndo: (input) => this.context.read("actionLedger.latestUndo", input),
       list: (input) => this.context.read("actionLedger.list", input),
@@ -1262,6 +1265,13 @@ export class SqliteDurableAdapters {
       read: (input) => this.context.read("modelRouteAlerts.read", input),
       alert: (input) => this.context.read("modelRouteAlerts.alert", input),
       recordAlert: (input) => this.context.write("modelRouteAlerts.recordAlert", input),
+    });
+  }
+
+  ownerLooks(): OwnerLookStorePort {
+    return Object.freeze<OwnerLookStorePort>({
+      read: (input) => this.context.read("ownerLooks.read", input),
+      choose: (input) => this.context.write("ownerLooks.choose", input),
     });
   }
 
@@ -1532,9 +1542,11 @@ export class SqliteDurableAdapters {
       versions: (input) => this.context.read("threadArtifact.versions", input),
       list: (input) => this.context.read("threadArtifact.list", input),
       handedBack: (input) => this.context.read("threadArtifact.handedBack", input),
+      madeInSameMatter: (input) => this.context.read("threadArtifact.madeInSameMatter", input),
       markDeleted: (input) => this.context.write("threadArtifact.markDeleted", input),
       hold: (input) => this.context.write("threadArtifact.hold", input),
       held: (input) => this.context.read("threadArtifact.held", input),
+      deletionCard: (input) => this.context.read("threadArtifact.deletionCard", input),
       settleHeld: (input) => this.context.write("threadArtifact.settleHeld", input),
     });
   }

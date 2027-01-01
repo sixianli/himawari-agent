@@ -34,6 +34,7 @@ public final class CallSight {
     public private(set) var lit = false
     public private(set) var seeing = false
     public private(set) var sharesScreen = false
+    public private(set) var remindsPasswords = false
     public var notice: Notice?
 
     @ObservationIgnored private let server: LivePictureServer
@@ -41,10 +42,12 @@ public final class CallSight {
     @ObservationIgnored private let makeScreen: (@MainActor () -> CallCamera)?
     @ObservationIgnored private let takeFirstTime: @MainActor () -> Bool
     @ObservationIgnored private let giveUpSeconds: TimeInterval
+    @ObservationIgnored private let reminderSeconds: TimeInterval
     @ObservationIgnored private var line: (callId: String, tell: Tell)?
     @ObservationIgnored private var sender: LivePictureSender?
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var unseen: Task<Void, Never>?
+    @ObservationIgnored private var reminding: Task<Void, Never>?
     @ObservationIgnored private var telling: Task<Void, Never>?
 
     public init(
@@ -52,13 +55,15 @@ public final class CallSight {
         camera: @escaping @MainActor () -> CallCamera,
         screen: (@MainActor () -> CallCamera)? = nil,
         takeFirstTime: @escaping @MainActor () -> Bool,
-        giveUpSeconds: TimeInterval = 15
+        giveUpSeconds: TimeInterval = 15,
+        reminderSeconds: TimeInterval = 6
     ) {
         self.server = server
         makeCamera = camera
         makeScreen = screen
         self.takeFirstTime = takeFirstTime
         self.giveUpSeconds = giveUpSeconds
+        self.reminderSeconds = reminderSeconds
     }
 
     public var isOpen: Bool { camera != nil }
@@ -104,6 +109,8 @@ public final class CallSight {
         hasLight = false
         lit = false
         sharesScreen = false
+        reminding?.cancel()
+        remindsPasswords = false
         stopSending()
     }
 
@@ -134,8 +141,16 @@ public final class CallSight {
         hasLight = camera.hasLight
         sharesScreen = camera.source == .screen
         startSending()
-        if !sharesScreen, takeFirstTime() { tell(.firstTime) }
+        if !sharesScreen, takeFirstTime() { remind() }
         return true
+    }
+
+    private func remind() {
+        remindsPasswords = true
+        reminding = Task { [weak self, reminderSeconds] in
+            try? await Task.sleep(for: .seconds(reminderSeconds))
+            if !Task.isCancelled { self?.remindsPasswords = false }
+        }
     }
 
     private func lose(_ camera: CallCamera, _ notice: Notice?) {

@@ -5,6 +5,7 @@ import {
   type FileLabel,
   type FileLabelStorePort,
   type GatewayV2QueryContext,
+  type HeldFileChange,
   type PayloadProtectorPort,
   type PayloadStorePort,
   PORT_ERROR_CODES,
@@ -21,6 +22,7 @@ import {
 } from "@himawari-agent/gateway-contracts";
 import { LEGACY_PLACE_MAXIMUM_BYTES, legacySharedPlace } from "@himawari-agent/platform-node";
 import { fileByteDiff } from "./file-diff.js";
+import { savedCopyHolds } from "./production-file-changes.js";
 
 export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
   "files.list.read",
@@ -307,17 +309,34 @@ export class ProductionFilesControl {
 
   async #held(approvalRequestId: string) {
     const { ownerId, agentId } = this.#options.configuration;
-    const held = await this.#options.store.held({
+    const all = await this.#options.store.held({
       ownerId,
       agentId,
       approvalId: approvalRequestId,
     });
+    const listed = all.filter(({ state }) => state !== "replaced");
+    const shown = listed.length > 0 ? listed : all;
+    const [held] = shown;
     if (!held)
       throw new ContractValidationError("payload.approvalRequestId", "no file change waits on it");
-    const current =
-      held.beforeArtifactId === null
-        ? null
-        : await this.#options.store.get({ ownerId, agentId, id: held.beforeArtifactId });
+    const before = await Promise.all(
+      shown.map(({ beforeArtifactId }) =>
+        beforeArtifactId === null
+          ? null
+          : this.#options.store.get({ ownerId, agentId, id: beforeArtifactId }),
+      ),
+    );
+    const [current = null] = before;
+    const listedFiles = await Promise.all(
+      before.map(async (file) =>
+        file === null ? null : ((await this.#entries([file]))[0] ?? null),
+      ),
+    );
+    const stateOf = (change: HeldFileChange) =>
+      change.state === "pending" &&
+      Date.parse(change.expiresAt) <= Date.parse(this.#options.clock.now())
+        ? ("expired" as const)
+        : change.state;
     const proposed = async (): Promise<Uint8Array | null> => {
       if (held.kind === "deleted") return new Uint8Array();
       const contentSearch = this.#options.contentSearch;
@@ -334,12 +353,14 @@ export class ProductionFilesControl {
     return {
       approvalRequestId,
       change: held.kind,
-      state:
-        held.state === "pending" &&
-        Date.parse(held.expiresAt) <= Date.parse(this.#options.clock.now())
-          ? "expired"
-          : held.state,
-      current: current === null ? null : ((await this.#entries([current]))[0] ?? null),
+      state: stateOf(held),
+      current: listedFiles[0] ?? null,
+      files: shown.map((change, index) => ({
+        path: change.path,
+        state: stateOf(change),
+        recoverable: savedCopyHolds(before[index] ?? null, change.sha256Before),
+        current: listedFiles[index] ?? null,
+      })),
       proposedSizeBytes: held.sizeBytes,
       expiresAt: held.expiresAt,
       ...lines,

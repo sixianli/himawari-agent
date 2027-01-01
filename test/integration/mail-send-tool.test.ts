@@ -128,7 +128,6 @@ async function setup(
       await repository.threadArtifacts().markDeleted({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
-        threadId,
         paths: [filePath],
         runId: "run-capability-invocation",
         toolCallId: "call-delete",

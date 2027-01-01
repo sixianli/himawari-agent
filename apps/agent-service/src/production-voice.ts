@@ -67,7 +67,6 @@ export const CALL_WORDS: VoiceCallWords = {
   tryingAgain: "刚才没连上，我再试一次。",
   failed: "这次没答上来。你那句话留在聊天里，点一下就能再试。",
   notKept: "刚才那句没存下来，你再说一遍。",
-  firstLook: "旁边要是有写着密码的纸，先挪开。",
   asksOwner: (title) => `在等你同意：${title}。你说同意，或者在手机上点同意都行。`,
   asksOwnerAloud: "有一件事等你同意，在手机上看一眼再点。",
   answerIsWritten: "发到聊天里了。",

@@ -583,7 +583,7 @@ struct AvatarPlaybackTests {
 
     @Test(.timeLimit(.minutes(2))) func onScreenTheFlowerStopsWhenCoveredOrScrolledAndMovesAgainAfterwards() async throws {
         _ = NSApplication.shared
-        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174))
+        let host = NSHostingView(rootView: AvatarCanvas(look: .sunflower, mood: .thinking, step: .unlisted, still: false, pixels: 174))
         host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -594,7 +594,7 @@ struct AvatarPlaybackTests {
         let view = try #require(surface(in: host))
 
         for scrolled in [false, true, false] {
-            host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174)
+            host.rootView = AvatarCanvas(look: .sunflower, mood: .thinking, step: .unlisted, still: false, pixels: 174)
             var last = try shapes(in: view)
             var moves = 0
             try await waitUntil {
@@ -605,7 +605,7 @@ struct AvatarPlaybackTests {
             }
             #expect(view.isPlaying)
 
-            host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: !scrolled, paused: scrolled, pixels: 174)
+            host.rootView = AvatarCanvas(look: .sunflower, mood: .thinking, step: .unlisted, still: !scrolled, paused: scrolled, pixels: 174)
             try await waitUntil { !view.isPlaying && !view.rendersContinuously }
         }
     }

@@ -12,7 +12,6 @@ import {
   TOOL_RESULT_VIEW_SHOWN,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
-import { CALL_WORDS } from "../../apps/agent-service/src/production-voice.ts";
 import { createScriptedModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { answeredCall } from "../fixtures/answered-call.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
@@ -398,23 +397,15 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(JSON.stringify(answered)).toContain(TOOL_RESULT_VIEW_MODEL_CANNOT_SEE.text);
   }, 60_000);
 
-  it("[ADR-0401-D10] asks for written passwords to be put away the first time the view is opened, REVERSE: not on a call that cannot see", async () => {
-    const said = ({ told }: Pick<Awaited<ReturnType<typeof answeredCall>>["phone"], "told">) =>
-      told.flatMap((message) => (message.type === "saying" ? [message.text] : []));
-    const { call } = await callThatShows([]);
-    expect(call.phone.told[0]).toMatchObject({ type: "state", sees: true });
+  it("[ADR-0401-D10] an older phone that still announces the first look gets no words in the chat, REVERSE: the picture still counts as opened", async () => {
+    const { call } = await callThatShows([{ text: "晴。" }]);
     call.phone.tell({ type: "view", state: "first_time" });
+    call.phone.says("天气怎么样");
     await call.phone.hears("said");
-    expect(said(call.phone)).toEqual([CALL_WORDS.firstLook]);
+    expect(
+      call.phone.told.flatMap((message) => (message.type === "saying" ? [message.text] : [])),
+    ).toEqual(["晴。"]);
     await call.hangUp();
-
-    const blind = await answeredCall([{ text: "晴。" }]);
-    expect(blind.phone.told[0]).not.toHaveProperty("sees");
-    blind.phone.tell({ type: "view", state: "first_time" });
-    blind.phone.says("天气怎么样");
-    await blind.phone.hears("said");
-    expect(said(blind.phone)).toEqual(["晴。"]);
-    await blind.hangUp();
   }, 60_000);
 
   it("answers a question from the exam the way the phone hears it, and says what it wrote down for a job", async () => {

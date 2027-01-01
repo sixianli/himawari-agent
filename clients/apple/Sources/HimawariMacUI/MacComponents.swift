@@ -75,11 +75,11 @@ struct InstalledAppIcon: View {
     }
 }
 
-struct SunflowerBadge: View {
+struct LookBadge: View {
     let size: CGFloat
 
     var body: some View {
-        SunflowerMark()
+        LookMark()
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

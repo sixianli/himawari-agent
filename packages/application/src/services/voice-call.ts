@@ -54,7 +54,6 @@ export interface VoiceCallWords {
   readonly tryingAgain: string;
   readonly failed: string;
   readonly notKept: string;
-  readonly firstLook: string;
   readonly asksOwner: (title: string) => string;
   readonly asksOwnerAloud: string;
   readonly answerIsWritten: string;
@@ -255,10 +254,6 @@ export class VoiceCall {
     this.#called = true;
     this.#aloud = aloud;
     if (first) this.#waitForQuiet();
-  }
-
-  phoneShowsForTheFirstTime(): void {
-    if (!this.#ended) this.#say(this.#options.words.firstLook);
   }
 
   phoneGone(): void {

@@ -7,6 +7,9 @@ on:
       - packages/runtime-sandbox/src/network-egress.ts
       - test/qualification/user-computer-qualification.ts
       - test/qualification/draft-saves-qualification.ts
+      - test/qualification/own-files-qualification.ts
+      - test/fixtures/file-change-round.ts
+      - apps/agent-service/src/production-file-changes.ts
       - test/qualification/project-computer-qualification.ts
       - apps/agent-service/src/production-project-model-relay.ts
       - apps/agent-service/src/production-project-pi.ts
@@ -37,6 +40,9 @@ on:
       - packages/runtime-sandbox/src/network-egress.ts
       - test/qualification/user-computer-qualification.ts
       - test/qualification/draft-saves-qualification.ts
+      - test/qualification/own-files-qualification.ts
+      - test/fixtures/file-change-round.ts
+      - apps/agent-service/src/production-file-changes.ts
       - test/qualification/project-computer-qualification.ts
       - apps/agent-service/src/production-project-model-relay.ts
       - apps/agent-service/src/production-project-pi.ts

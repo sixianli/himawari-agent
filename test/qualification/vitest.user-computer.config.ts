@@ -8,6 +8,7 @@ export default defineConfig({
       "test/qualification/user-computer-qualification.ts",
       "test/qualification/project-computer-qualification.ts",
       "test/qualification/draft-saves-qualification.ts",
+      "test/qualification/own-files-qualification.ts",
     ],
     fileParallelism: false,
     allowOnly: false,

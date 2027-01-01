@@ -340,6 +340,8 @@ const approvalPurchaseSchema = object({
   paidWith: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
 });
 
+export const HELD_FILE_PATH_MAX_CHARACTERS = 1_024;
+
 export const respondApprovalV2CommandSchema = object({
   ...commandEnvelope("approval.respond"),
   payload: object({
@@ -350,6 +352,7 @@ export const respondApprovalV2CommandSchema = object({
     editedPayloadRef: nullable(machineString),
     recentAuthenticationRef: nullable(machineString),
     purchase: optional(nullable(approvalPurchaseSchema)),
+    keptFiles: optional(array(boundedString(HELD_FILE_PATH_MAX_CHARACTERS))),
   }),
 });
 
@@ -2491,6 +2494,16 @@ const filesHeldSnapshotSchema = object({
     state: enumeration(FILE_HELD_STATES),
     current: nullable(fileListItemSchema),
     proposedSizeBytes: nullable(integer(0)),
+    files: optional(
+      array(
+        object({
+          path: boundedString(HELD_FILE_PATH_MAX_CHARACTERS),
+          state: enumeration(FILE_HELD_STATES),
+          recoverable: booleanValue,
+          current: nullable(fileListItemSchema),
+        }),
+      ),
+    ),
     expiresAt: timestamp,
     kind: enumeration(FILE_DIFF_KINDS),
     added: integer(0),

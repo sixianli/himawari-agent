@@ -622,6 +622,9 @@ describe("same-artifact verification", () => {
     const skills = path.join(temporary, "apps/agent-service/src/skills/fixture");
     await mkdir(skills, { recursive: true });
     await writeFile(path.join(skills, "SKILL.md"), "# fixture skill\n");
+    const looks = path.join(temporary, "apps/agent-service/src/looks/fixture");
+    await mkdir(looks, { recursive: true });
+    await writeFile(path.join(looks, "look.json"), '{"place":1}\n');
     const nativeSource = "packages/platform-node/src/files/rename-native.c";
     await mkdir(path.join(temporary, path.dirname(nativeSource)), { recursive: true });
     await cp(path.join(repositoryRoot, nativeSource), path.join(temporary, nativeSource));
@@ -700,6 +703,15 @@ describe("same-artifact verification", () => {
         "utf8",
       ),
     ).toBe("# fixture skill\n");
+    expect(
+      await readFile(
+        path.join(
+          output,
+          "node_modules/@himawari-agent/agent-service/dist/looks/fixture/look.json",
+        ),
+        "utf8",
+      ),
+    ).toBe('{"place":1}\n');
     const manifest = JSON.parse(await readFile(path.join(output, "runtime-manifest.json"), "utf8"));
     const shipped = await collectArtifactFiles(path.join(output, "node_modules/outer-fixture"));
     expect(shipped.map((file) => file.path)).toEqual([

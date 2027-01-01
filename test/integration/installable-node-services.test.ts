@@ -523,7 +523,7 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     const changed = openQualifiedDatabase(databasePath);
     changed
       .prepare(
-        `INSERT INTO gateway_read_model_metadata (key, value, updated_at)
+        `INSERT INTO schema_metadata (key, value, updated_at)
         VALUES ('installed-restore-proof', 'after-backup', '2026-08-27T00:00:00.000Z')`,
       )
       .run();
@@ -549,9 +549,7 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     try {
       expect(
         restoredDatabase
-          .prepare(
-            "SELECT value FROM gateway_read_model_metadata WHERE key = 'installed-restore-proof'",
-          )
+          .prepare("SELECT value FROM schema_metadata WHERE key = 'installed-restore-proof'")
           .pluck()
           .get(),
       ).toBeUndefined();

@@ -379,5 +379,6 @@ export function announcingHolds(
     get: (input) => ledger.get(input),
     latestUndo: (input) => ledger.latestUndo(input),
     list: (input) => ledger.list(input),
+    putAway: (input) => ledger.putAway(input),
   };
 }

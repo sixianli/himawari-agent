@@ -1858,13 +1858,14 @@ function memoryArtifactStore() {
     latest: async ({ threadId, path }) => latest(threadId, path),
     get: async ({ id }) => rows.find((row) => row.id === id) ?? null,
     versions: async ({ threadId, path }) =>
-      rows.filter((row) => row.threadId === threadId && row.path === path),
+      rows.filter((row) => (threadId === null || row.threadId === threadId) && row.path === path),
     list: async () => ({ items: rows, nextCursor: null }),
     handedBack: async () => [],
-    markDeleted: async ({ threadId, paths, deletedAt, runId, toolCallId }) => {
+    madeInSameMatter: async () => [],
+    markDeleted: async ({ paths, deletedAt, runId, toolCallId }) => {
       let changed = 0;
       rows.forEach((row, index) => {
-        if (row.threadId === threadId && paths.includes(row.path) && row.deletedAt === null) {
+        if (paths.includes(row.path) && row.deletedAt === null) {
           rows[index] = { ...row, deletedAt, deletedRunId: runId, deletedToolCallId: toolCallId };
           changed++;
         }
@@ -1873,16 +1874,20 @@ function memoryArtifactStore() {
     },
     hold: async ({ change }) => {
       const existing = held.find((row) => row.id === change.id);
-      if (existing) return { change: existing, created: false };
+      if (existing) return { change: existing, created: false, replacedOn: [] };
       held.forEach((row, index) => {
         if (row.path === change.path && row.state === "pending")
           held[index] = { ...row, state: "replaced", settledAt: change.createdAt };
       });
       const row: HeldFileChange = { ...change, state: "pending", settledAt: null };
       held.push(row);
-      return { change: row, created: true };
+      return { change: row, created: true, replacedOn: [] };
     },
-    held: async ({ approvalId }) => held.find((row) => row.approvalId === approvalId) ?? null,
+    held: async (wanted) =>
+      held.filter((row) =>
+        "ids" in wanted ? wanted.ids.includes(row.id) : row.approvalId === wanted.approvalId,
+      ),
+    deletionCard: async () => null,
     settleHeld: async ({ id, state, settledAt }) => {
       const index = held.findIndex((row) => row.id === id);
       const row = held[index];

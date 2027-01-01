@@ -1,0 +1,21 @@
+{
+  "alters": [
+    "gateway_read_model_metadata",
+    "gateway_run_snapshots",
+    "gateway_stream_events",
+    "gateway_stream_events_fk_thread_id",
+    "gateway_stream_events_scope_cursor_index",
+    "gateway_thread_snapshots",
+    "thread_fork_lineage",
+    "thread_fork_lineage_fk_source_thread_id",
+    "thread_fork_lineage_fk_source_turn_id",
+    "thread_fork_source_deleted"
+  ],
+  "retires": [
+    "gateway_read_model_metadata",
+    "gateway_run_snapshots",
+    "gateway_stream_events",
+    "gateway_thread_snapshots",
+    "thread_fork_lineage"
+  ]
+}

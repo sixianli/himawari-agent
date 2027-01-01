@@ -1827,6 +1827,10 @@ export async function startE2eBackend(
         });
         return reply(200, { name: saved.name });
       }
+      if (route === "GET /look")
+        return reply(200, {
+          look: (await h.repository.ownerLooks().read({ ownerId, agentId })).lookId,
+        });
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /file-limit")
         return reply(200, { bytes: h.configuration.current.limits["device.upload.file_bytes"] });

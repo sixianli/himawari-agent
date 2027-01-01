@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  AmendApprovalInput,
   ApprovalChangeMarker,
   ApprovalRequest,
   ApprovedOnCreation,
@@ -32,6 +33,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   APPROVAL_RUN_OVER,
+  amendedApproval,
   approvalMatchesIntent,
   approvalOutlivesRun,
   isApprovalResolutionReplay,
@@ -96,6 +98,7 @@ import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { joinSqliteOperations, performSqliteOperation } from "./sqlite-operation-table.ts";
 import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
 import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
+import { SqliteOwnerLookOperations } from "./sqlite-owner-look-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
@@ -110,6 +113,7 @@ import {
 } from "./sqlite-proactive-operations.ts";
 import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
+import { SqlitePushOutboxOperations } from "./sqlite-push-outbox-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
@@ -130,7 +134,6 @@ import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
-import { SqlitePushOutboxOperations } from "./sqlite-push-outbox-operations.ts";
 
 export type SqliteApplicationFailure = (
   code: string,
@@ -403,6 +406,7 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
+  private readonly ownerLooks: SqliteOwnerLookOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelAvailability: SqliteModelAvailabilityOperations;
   private readonly modelJobEvents: SqliteModelJobEventOperations;
@@ -546,6 +550,7 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
+    this.ownerLooks = new SqliteOwnerLookOperations(database, assertDiskHeadroom);
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -776,6 +781,8 @@ export class SqliteDurableOperations {
     }) => this.listApprovals(payload),
     "authorization.approvalChangeMarker": (payload: { ownerId: string; agentId: string }) =>
       this.approvalChangeMarker(payload),
+    "authorization.amendApproval": (payload: { input: AmendApprovalInput }) =>
+      this.amendApproval(payload.input),
     "authorization.resolveApproval": (payload: { input: ResolveApprovalInput }) =>
       this.resolveApproval(payload.input),
     "authorization.listGrants": (payload: { ownerId: string; agentId: string }) =>
@@ -930,6 +937,7 @@ export class SqliteDurableOperations {
       this.subthreads.operations,
       this.correctionReview.operations,
       this.decisionLedger.operations,
+      this.ownerLooks.operations,
       this.ownerPreferences.operations,
       this.modelJobEvents.operations,
       this.modelAvailability.operations,
@@ -1934,6 +1942,25 @@ export class SqliteDurableOperations {
       );
   }
 
+  private amendApproval(input: AmendApprovalInput): ApprovalRequest {
+    this.assertDiskHeadroom();
+    return this.database
+      .transaction(() => {
+        const current = this.approvalRow(input.approvalRequestId);
+        if (!current) this.fail("PORT_NOT_FOUND", `Approval ${input.approvalRequestId} not found`);
+        const amended = amendedApproval(current, input);
+        if (!amended) this.fail("PORT_CONFLICT", `Approval ${current.id} cannot be amended`);
+        this.database
+          .prepare(
+            `UPDATE approval_requests SET revision = ?, semantic_snapshot_hash = ?, record_json = ?
+             WHERE id = ?`,
+          )
+          .run(amended.revision, amended.semanticSnapshotHash, JSON.stringify(amended), amended.id);
+        return amended;
+      })
+      .immediate();
+  }
+
   private resolveApproval(input: ResolveApprovalInput): ApprovalRequest {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -1991,6 +2018,7 @@ export class SqliteDurableOperations {
           ? { recentAuthenticationRef: input.recentAuthenticationRef }
           : {}),
         ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
+        ...(input.keptFiles?.length ? { keptFiles: input.keptFiles } : {}),
       };
       if (input.grant) this.insertGrant(input.grant);
       this.database

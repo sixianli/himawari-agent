@@ -71,6 +71,20 @@
     "lasting": true
   },
   {
+    "file": "Sources/HimawariManage/HerPortrait.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "形象和样子的圆图当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5、ADR 0445 决定 7）",
+    "lasting": true
+  },
+  {
+    "file": "Sources/HimawariManage/LookPicker.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "形象和样子的圆图当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5、ADR 0445 决定 7）",
+    "lasting": true
+  },
+  {
     "file": "Sources/HimawariManage/ChatDeletion/ChatDeletionSheet.swift",
     "code": "pressable-button",
     "count": 1,

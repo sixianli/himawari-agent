@@ -438,6 +438,7 @@ public final class AppModel {
         chat?.stop()
         chat = nil
         serviceLogos.forget()
+        Looks.shared.forget()
         timeZones?.stop()
         timeZones = nil
         senses?.suspend()
@@ -496,12 +497,15 @@ public final class AppModel {
             #else
             macSources = MacSourcesReporter(transport: api)
             #endif
+            Looks.shared.connect(api)
+            Task { await Looks.shared.refresh() }
             let chat = ChatStore(
                 api: api,
                 store: store,
                 heartbeatSeconds: { heartbeat.seconds },
                 onSessionInvalid: { [weak self] in self?.checkRevoked() },
                 onDeviceActions: { [weak actions] in actions?.deviceActionsChanged() },
+                onLooks: { Task { await Looks.shared.refresh() } },
                 images: Self.imageFitter
             )
             chat.onNotification = onDeviceNotification

@@ -125,6 +125,7 @@ import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
 } from "../../apps/agent-service/src/production-http-composition.ts";
+import { type LookShelf, ProductionLooks } from "../../apps/agent-service/src/production-looks.ts";
 import type {
   MacChromeBridge,
   MacChromeIdentity,
@@ -236,6 +237,7 @@ export async function harness(
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
     readonly chatApps?: DeviceChatAppsPort;
+    readonly looks?: LookShelf;
     readonly serviceLogos?: DeviceServiceLogosPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
@@ -691,6 +693,13 @@ export async function harness(
   await perception.prepareDirectories();
   const hub = new DeviceActionHub();
   const threadSignals = new ThreadSignalHub();
+  const looks = new ProductionLooks({
+    configuration: { ownerId, agentId },
+    store: repository.ownerLooks(),
+    clock: { now: () => now().toISOString() },
+    onChanged: () => threadSignals.lookChanged(),
+    ...(options.looks ? { shelf: options.looks } : {}),
+  });
   const notifications = {
     hub: new DeviceNotificationHub(),
     presence: new DevicePresence(),
@@ -942,6 +951,8 @@ export async function harness(
                 : undefined,
           }
         : {}),
+      looks: (scope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId ? looks : undefined,
       ...(options.serviceLogos
         ? {
             serviceLogos: (scope) =>

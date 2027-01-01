@@ -43,7 +43,7 @@ public struct ListenActivityWidget: Widget {
                         .frame(maxWidth: DesignTokens.Chat.liveActivityIslandTrailing)
                 }
             } minimal: {
-                SunflowerMark()
+                LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             }
         }
@@ -53,7 +53,7 @@ public struct ListenActivityWidget: Widget {
 struct ListenStoppedView: View {
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
                 .accessibilityHidden(true)
             Text(L.text("live.stopped"))

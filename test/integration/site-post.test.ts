@@ -241,7 +241,6 @@ describe("[ADR 0391] a post is kept once", () => {
     expect(await find()).toBe(path);
     await store.markDeleted({
       ...scope,
-      threadId,
       paths: [path],
       deletedAt: T1,
       runId: RUN_ID,

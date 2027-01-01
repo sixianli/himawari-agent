@@ -2535,6 +2535,31 @@ backup_code() {
   echo "${code:-UNKNOWN}"
 }
 
+follow_troubles() {
+  "$python_bin" -I -c 'import collections, json, re, sys
+kinds = collections.OrderedDict()
+for line in sys.stdin:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        event = None
+    if isinstance(event, dict):
+        if event.get("level") not in ("WARN", "ERROR"):
+            continue
+        at, said = str(event.get("time", ""))[:19], " ".join(str(event[name]) for name in ("level", "msg", "attempts", "error") if name in event)
+    elif line.startswith("BACKUP_FOLLOW_") or "every-line" in sys.argv:
+        at, said = "", line
+    else:
+        continue
+    said = re.sub(r"[^A-Za-z0-9 :/._=-]", "", re.sub(r"https?://\S+", "address", said)).strip()
+    kind = re.sub(r"[0-9a-f]*[0-9][0-9a-f]*", "N", said)
+    count, first, _, _ = kinds.get(kind, (0, at, "", ""))
+    kinds[kind] = (count + 1, first, at, said)
+print("%s total=%d kinds=%d" % (sys.argv[1], sum(kind[0] for kind in kinds.values()), len(kinds)))
+for count, first, last, said in sorted(kinds.values(), key=lambda kind: -kind[0])[:12]:
+    print("%s count=%d first=%s last=%s said=%s" % (sys.argv[1], count, first or "unknown", last or "unknown", said[:400]))' "$@"
+}
+
 backup_report() {
   local timer service
   for timer in himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-restore-drill.timer himawari-backup-check.timer; do
@@ -2546,10 +2571,7 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-restore-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL|RESTORE)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
-  "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import re, sys
-troubles = [line for line in sys.stdin if line.startswith("BACKUP_FOLLOW_") or "\"level\":\"ERROR\"" in line or "\"level\":\"WARN\"" in line]
-last = re.sub(r"https?://\S+", "address", troubles[-1]) if troubles else "none"
-print("OPS_BACKUP_FOLLOW_TROUBLES lastHour=%d last=%s" % (len(troubles), re.sub(r"[^A-Za-z0-9 :/._=-]", "", last)[:400]))'
+  "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | follow_troubles OPS_BACKUP_FOLLOW_TROUBLES
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:
@@ -2701,6 +2723,7 @@ for hour, events in sorted(days.items()):
     read -r -a proof <<< "$part"
     (cd /tmp && "$python_bin" -I "${proof[0]}" --settings "$backup_settings" "${proof[@]:1}") > "$prove_work/out" 2> "$prove_work/err" && proof_exit=0 || proof_exit=$?
     grep -E '^BACKUP_(FOLLOW_PROOF|SOURCES_PROVED) ' "$prove_work/out" | sed 's/^/OPS_/' || true
+    [[ "${proof[0]}" != "$follow_bin" ]] || follow_troubles OPS_BACKUP_PROOF_TROUBLES every-line < "$prove_work/err"
     [[ "$proof_exit" -eq 0 ]] || refuse BACKUP_NOT_PROVED "code=$(backup_code "$prove_work/err")" 70
   done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -3784,7 +3807,7 @@ const counted = (sql) => {
     return "absent";
   }
 };
-console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
+console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")}`);
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
 console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);

@@ -82,7 +82,7 @@ Oracle 账号没了，或者有人进了服务器把备份也删了，还有这�
 
 - 常驻服务 `himawari-follow.service` 用 Litestream（边写边备 SQLite 数据库的程序）每 4 秒读一次写入日志，每 10 秒传一次；每天另存一份整的，留 3 天。
 - 传出去之前先在服务器上加密（rclone 的 `crypt`），密码就是 restic 那个。Litestream 0.5 起自己不会加密，所以不能让它直接连 Cloudflare。
-- 文件先传到 `/unfinished/`，传完整了才改名放到正式位置，断在一半的文件不会混进来。
+- 文件先以 `unfinished-` 开头的名字传到最上层，传完整了才改名放到正式位置，断在一半的文件不会混进来。
 - 它不跟写入抢数据库：不许强行清空写入日志（`npm run check:database-log` 拦），存整份时也不挡住聊天写入。后一条靠我们给 Litestream 加的一处小修改，见[更新](#update)。
 - 上线和退回停 `himawari-backup.timer` 时，它跟着停；定时器打开时跟着开。退回换了数据库文件，它认得出来，会重新存一份整的再接着跟。
 - 每分钟查一次进度（`himawari-follow-check.timer`）：开着却落后超过 5 分钟，或者停了超过 1 小时，推送到 Andy 的 iPhone；同一次落后只推一条。连不上 Cloudflare 时聊天照常，恢复后自己补传。
@@ -213,7 +213,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - `himawari-restore drill` 打印 `RESTORE_DRILL_PASSED`，说明只用 Cloudflare 就能重新跑起来；运维入口选 `backup-restore-drill` 随时跑一次。
 - 改了备份程序以后，运维入口选 `backup-prove` 验收一遍：`lostSeconds` 是写到一半突然停掉时丢的秒数（超过 15 就报错），`quiet` 和 `following` 是没有跟写、有跟写时写一次数据库的耗时。它只用自己造的数据。
 - `himawari-backup prove-locked` 往 Cloudflare 写一个小文件，再试着删掉和改写，都被拒、内容还在，才打印 `BACKUP_LOCK_PROVED`。
-- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行；紧跟着的 `OPS_BACKUP_FOLLOW_TROUBLES` 是最近一小时报错的次数和最后一句。
+- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行；紧跟着的 `OPS_BACKUP_FOLLOW_TROUBLES` 先给最近一小时报错的总次数，再按报错的种类各写一行：几次、第一次和最后一次的时间、最后一句。
 - `himawari-follow restore --target <空目录>` 从 Cloudflare 取回跟写份，做完整检查后打印 `BACKUP_FOLLOW_RESTORED`；它不碰正在用的数据库。
 - `himawari-backup status` 的 `locked` 是上锁份：有几份、最老和最新的时间；运维入口里是 `OPS_BACKUP_LOCKED` 一行。
 - `himawari-backup status` 里能看到 hourly、pre-deploy、drill 等快照。

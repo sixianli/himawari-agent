@@ -447,13 +447,15 @@ describe("HTTP Gateway contract and security boundary", () => {
       versions: async ({ path }) => artifacts.filter((artifact) => artifact.path === path),
       list: async () => ({ items: artifacts, nextCursor: null }),
       handedBack: async () => [],
+      madeInSameMatter: async () => [],
       markDeleted: async () => {
         throw new Error("unused");
       },
       hold: async () => {
         throw new Error("unused");
       },
-      held: async () => null,
+      held: async () => [],
+      deletionCard: async () => null,
       settleHeld: async () => null,
     };
     const payloads = {

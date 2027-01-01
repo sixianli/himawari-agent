@@ -4,6 +4,8 @@ import {
   type HeldFileChange,
   type HeldFileChangeRegistration,
   type HeldFileChangeState,
+  type HeldFileRegistration,
+  type MatterFile,
   THREAD_ARTIFACT_KINDS,
   THREAD_ARTIFACT_LIST_LIMIT,
   THREAD_ARTIFACT_ORIGINS,
@@ -15,9 +17,17 @@ import {
   type ThreadArtifactRegistration,
   type ThreadArtifactScope,
   type ThreadArtifactSection,
+  type ThreadArtifactSource,
 } from "@himawari-agent/application/thread-artifacts";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { matterRounds } from "./sqlite-round-questions.ts";
+
+type LiveVersion = Pick<ThreadArtifact, "path" | "source" | "runId" | "toolCallId"> & {
+  readonly beganFile: 0 | 1;
+};
+
+const OWNER_SOURCES: ReadonlySet<ThreadArtifactSource> = new Set(["upload", "undo"]);
 
 export const threadArtifactColumns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_id AS toolCallId,
   a.source, a.path, a.kind, a.media_type AS mediaType, a.size_bytes AS sizeBytes, a.sha256,
@@ -109,15 +119,17 @@ export class SqliteThreadArtifactOperations {
     "threadArtifact.get": (payload: ThreadArtifactScope & { readonly id: string }) =>
       this.get(payload),
     "threadArtifact.versions": (
-      payload: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
+      payload: ThreadArtifactScope & { readonly threadId: string | null; readonly path: string },
     ) => this.versions(payload),
     "threadArtifact.list": (payload: ThreadArtifactListQuery) => this.list(payload),
     "threadArtifact.handedBack": (
       payload: ThreadArtifactScope & { readonly runIds: readonly string[] },
     ) => this.handedBack(payload),
+    "threadArtifact.madeInSameMatter": (
+      payload: ThreadArtifactScope & { readonly runId: string },
+    ) => this.madeInSameMatter(payload),
     "threadArtifact.markDeleted": (
       payload: ThreadArtifactScope & {
-        readonly threadId: string;
         readonly paths: readonly string[];
         readonly deletedAt: string;
         readonly runId: string;
@@ -127,8 +139,13 @@ export class SqliteThreadArtifactOperations {
     "threadArtifact.hold": (
       payload: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
     ) => this.hold(payload),
-    "threadArtifact.held": (payload: ThreadArtifactScope & { readonly approvalId: string }) =>
-      this.held(payload),
+    "threadArtifact.held": (
+      payload: ThreadArtifactScope &
+        ({ readonly approvalId: string } | { readonly ids: readonly string[] }),
+    ) => this.held(payload),
+    "threadArtifact.deletionCard": (
+      payload: ThreadArtifactScope & { readonly runId: string; readonly now: string },
+    ) => this.deletionCard(payload),
     "threadArtifact.settleHeld": (
       payload: ThreadArtifactScope & {
         readonly id: string;
@@ -182,8 +199,9 @@ export class SqliteThreadArtifactOperations {
           .prepare(
             `INSERT INTO thread_artifacts (
                id, owner_id, agent_id, thread_id, run_id, tool_call_id, source, path, kind,
-               media_type, size_bytes, sha256, version, copy_ref, overlapped, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               media_type, size_bytes, sha256, version, copy_ref, overlapped, created_at,
+               began_file
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             artifact.id,
@@ -202,6 +220,7 @@ export class SqliteThreadArtifactOperations {
             artifact.copyRef,
             artifact.overlapped ? 1 : 0,
             artifact.createdAt,
+            artifact.beganFile ? 1 : 0,
           );
         const created = this.get({
           ownerId: input.ownerId,
@@ -214,9 +233,54 @@ export class SqliteThreadArtifactOperations {
       .immediate();
   }
 
+  private madeInSameMatter(
+    input: ThreadArtifactScope & { readonly runId: string },
+  ): readonly MatterFile[] {
+    const matter = matterRounds(this.database, [input.runId]).get(input.runId);
+    const began = this.database
+      .prepare(
+        `SELECT min(created_at) FROM runs
+         WHERE owner_id = ? AND agent_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      )
+      .pluck()
+      .get(input.ownerId, input.agentId, JSON.stringify([...(matter ?? [])])) as string | null;
+    if (!matter || began === null) return [];
+    const files = new Map<string, Omit<LiveVersion, "path">[]>();
+    for (const { path, ...version } of this.database
+      .prepare(
+        `SELECT live.path, live.source, live.run_id AS runId, live.tool_call_id AS toolCallId,
+                live.began_file AS beganFile
+         FROM thread_artifacts live
+         WHERE live.owner_id = @ownerId AND live.agent_id = @agentId AND live.deleted_at IS NULL
+           AND live.path IN (
+             SELECT path FROM thread_artifacts
+             WHERE owner_id = @ownerId AND agent_id = @agentId AND deleted_at IS NULL
+             GROUP BY path HAVING min(created_at) >= @began
+           )
+         ORDER BY live.created_at, live.version, live.rowid`,
+      )
+      .all({ ownerId: input.ownerId, agentId: input.agentId, began }) as LiveVersion[])
+      files.set(path, [...(files.get(path) ?? []), version]);
+    const written = [...files].filter(
+      ([, versions]) =>
+        versions[0]?.beganFile === 1 && versions.every(({ source }) => !OWNER_SOURCES.has(source)),
+    );
+    const makers = matterRounds(
+      this.database,
+      written.flatMap(([, [first]]) => (first ? [first.runId] : [])),
+    );
+    return written
+      .filter(([, [first]]) =>
+        [...((first && makers.get(first.runId)) ?? [])].some((round) => matter.has(round)),
+      )
+      .map(([path, versions]) => ({
+        path,
+        writes: versions.map(({ runId, toolCallId }) => ({ runId, toolCallId })),
+      }));
+  }
+
   private markDeleted(
     input: ThreadArtifactScope & {
-      readonly threadId: string;
       readonly paths: readonly string[];
       readonly deletedAt: string;
       readonly runId: string;
@@ -229,7 +293,7 @@ export class SqliteThreadArtifactOperations {
       .transaction(() => {
         const update = this.database.prepare(
           `UPDATE thread_artifacts SET deleted_at = ?, deleted_run_id = ?, deleted_tool_call_id = ?
-           WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND path = ? AND deleted_at IS NULL`,
+           WHERE owner_id = ? AND agent_id = ? AND path = ? AND deleted_at IS NULL`,
         );
         let changed = 0;
         for (const path of input.paths)
@@ -239,7 +303,6 @@ export class SqliteThreadArtifactOperations {
             input.toolCallId,
             input.ownerId,
             input.agentId,
-            input.threadId,
             path,
           ).changes;
         return changed;
@@ -247,10 +310,9 @@ export class SqliteThreadArtifactOperations {
       .immediate();
   }
 
-  private hold(input: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration }): {
-    readonly change: HeldFileChange;
-    readonly created: boolean;
-  } {
+  private hold(
+    input: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
+  ): HeldFileRegistration {
     const change = input.change;
     if (
       (change.kind !== "modified" && change.kind !== "deleted") ||
@@ -271,7 +333,18 @@ export class SqliteThreadArtifactOperations {
     return this.database
       .transaction(() => {
         const existing = this.heldById(input, change.id);
-        if (existing) return { change: existing, created: false };
+        if (existing) return { change: existing, created: false, replacedOn: [] };
+        const answered = this.database
+          .prepare("SELECT 1 FROM approval_requests WHERE id = ? AND status <> 'pending'")
+          .get(change.approvalId);
+        if (answered) return { change: null, created: false, replacedOn: [] };
+        const replacedOn = this.database
+          .prepare(
+            `SELECT DISTINCT approval_id FROM held_file_changes
+             WHERE owner_id = ? AND agent_id = ? AND path = ? AND state = 'pending'`,
+          )
+          .pluck()
+          .all(input.ownerId, input.agentId, change.path) as string[];
         this.database
           .prepare(
             `UPDATE held_file_changes SET state = 'replaced', settled_at = ?
@@ -303,21 +376,54 @@ export class SqliteThreadArtifactOperations {
             change.createdAt,
             change.expiresAt,
           );
-        return { change: this.heldById(input, change.id) as HeldFileChange, created: true };
+        return {
+          change: this.heldById(input, change.id),
+          created: true,
+          replacedOn: replacedOn.filter((approvalId) => approvalId !== change.approvalId),
+        };
       })
       .immediate();
   }
 
   private held(
-    input: ThreadArtifactScope & { readonly approvalId: string },
-  ): HeldFileChange | null {
-    const row = this.database
+    input: ThreadArtifactScope &
+      ({ readonly approvalId: string } | { readonly ids: readonly string[] }),
+  ): readonly HeldFileChange[] {
+    const [wanted, key] =
+      "ids" in input
+        ? ["id IN (SELECT value FROM json_each(?))", JSON.stringify(input.ids)]
+        : ["approval_id = ?", input.approvalId];
+    return (
+      this.database
+        .prepare(
+          `SELECT ${heldColumns} FROM held_file_changes
+           WHERE owner_id = ? AND agent_id = ? AND ${wanted} ORDER BY created_at, rowid`,
+        )
+        .all(input.ownerId, input.agentId, key) as HeldFileChange[]
+    ).map((row) => Object.freeze({ ...row }));
+  }
+
+  private deletionCard(
+    input: ThreadArtifactScope & { readonly runId: string; readonly now: string },
+  ): string | null {
+    const waiting = this.database
       .prepare(
-        `SELECT ${heldColumns} FROM held_file_changes
-         WHERE owner_id = ? AND agent_id = ? AND approval_id = ?`,
+        `SELECT DISTINCT held.approval_id AS approvalId, held.run_id AS runId
+         FROM held_file_changes held
+         JOIN approval_requests card ON card.id = held.approval_id AND card.status = 'pending'
+         WHERE held.owner_id = ? AND held.agent_id = ? AND held.state = 'pending'
+           AND held.kind = 'deleted' AND held.expires_at > ?
+         ORDER BY held.created_at DESC, held.rowid DESC`,
       )
-      .get(input.ownerId, input.agentId, input.approvalId) as HeldFileChange | undefined;
-    return row ? Object.freeze({ ...row }) : null;
+      .all(input.ownerId, input.agentId, input.now) as { approvalId: string; runId: string }[];
+    if (waiting.length === 0) return null;
+    const rounds = matterRounds(this.database, [input.runId, ...waiting.map(({ runId }) => runId)]);
+    const matter = rounds.get(input.runId);
+    return (
+      waiting.find(({ runId }) =>
+        [...(rounds.get(runId) ?? [])].some((round) => matter?.has(round)),
+      )?.approvalId ?? null
+    );
   }
 
   private settleHeld(
@@ -378,16 +484,17 @@ export class SqliteThreadArtifactOperations {
   }
 
   private versions(
-    input: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
+    input: ThreadArtifactScope & { readonly threadId: string | null; readonly path: string },
   ): readonly ThreadArtifact[] {
     return (
       this.database
         .prepare(
           `SELECT ${columns} FROM ${source}
-           WHERE a.owner_id = ? AND a.agent_id = ? AND a.thread_id = ? AND a.path = ?
-           ORDER BY a.version`,
+           WHERE a.owner_id = ? AND a.agent_id = ? AND (? IS NULL OR a.thread_id = ?)
+             AND a.path = ?
+           ORDER BY ${input.threadId === null ? "a.created_at, a.rowid" : "a.version"}`,
         )
-        .all(input.ownerId, input.agentId, input.threadId, input.path) as Row[]
+        .all(input.ownerId, input.agentId, input.threadId, input.threadId, input.path) as Row[]
     ).map(threadArtifactFromRow);
   }
 

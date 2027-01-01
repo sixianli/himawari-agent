@@ -115,12 +115,15 @@ describe("the Himawari page information architecture check", () => {
     changed.groups = changed.groups.filter((group) => !["matters", "kept"].includes(group.id));
     for (const entry of changed.entries) entry.group = before.get(entry.id) ?? entry.group;
     const source = entrySource
-      .replace("    case matters\n    case own\n    case kept\n", "    case own\n")
+      .replace(
+        "    case matters\n    case portrait\n    case own\n    case kept\n",
+        "    case portrait\n    case own\n",
+      )
       .replace("    static let onTasksPage: [HerEntryGroup] = [.matters]\n", "")
       .replace("[.own, .kept, .more]", "[.own, .more]")
       .replace(
         /case \.ahead, \.past: \.matters[\s\S]*?case \.settings: \.more/u,
-        `case ${own.map((id) => `.${id}`).join(", ")}: .own\n        case .settings, .developer: .more`,
+        `case .look: .portrait\n        case ${own.map((id) => `.${id}`).join(", ")}: .own\n        case .settings, .developer: .more`,
       )
       .replace("case .about, .developer: .about", "case .about: .about");
     expect(checkTable({ table: changed, code: entriesInCode(source), pageSource })).toEqual(

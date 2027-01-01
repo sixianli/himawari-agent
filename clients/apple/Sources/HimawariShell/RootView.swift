@@ -161,6 +161,7 @@ struct MainShell: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { lookupAttempt += 1 }
         }
+        .asksForAFirstLook()
         .sheet(item: $herSheet) { sheet in
             StableContent(key: herSheetKey(sheet.opening)) {
                 herPage(sheet.opening)

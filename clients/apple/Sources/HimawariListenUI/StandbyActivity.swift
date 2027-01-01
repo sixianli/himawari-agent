@@ -153,7 +153,7 @@ public struct StandbyActivityWidget: Widget {
             } compactTrailing: {
                 EmptyView()
             } minimal: {
-                SunflowerMark()
+                LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             }
         }
