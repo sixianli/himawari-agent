@@ -1,0 +1,56 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "43d9335e1e24648a77e25b8bbb5b2a9046a8b0f6",
+    "units": [
+      "e2e:HimawariUITests/EndToEndTests/testPuckProbeA",
+      "e2e:HimawariUITests/EndToEndTests/testPuckProbeB",
+      "e2e:HimawariUITests/EndToEndTests/testPuckProbeC"
+    ],
+    "known": [],
+    "id": "53146636662",
+    "nightly": true,
+    "at": "2027-01-01T13:42:54.908Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testPuckProbeA",
+          "e2e:HimawariUITests/EndToEndTests/testPuckProbeB",
+          "e2e:HimawariUITests/EndToEndTests/testPuckProbeC"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
