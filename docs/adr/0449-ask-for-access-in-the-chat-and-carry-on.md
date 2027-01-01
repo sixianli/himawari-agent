@@ -6,7 +6,7 @@ approved_version: "e21211ec28ca"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6ojJyLf3pf44UVwEcZCVUN"
 approved_at: "2027-01-01T14:28:53Z"
 approved_choice: "同意，照方案做"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: ""
