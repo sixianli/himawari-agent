@@ -513,13 +513,21 @@ def systemctl(settings, *arguments):
     return run([settings.get("systemctlPath", "/usr/bin/systemctl"), *arguments], {"PATH": "/usr/bin:/bin"}, check=False)
 
 
+def follow_running_seconds(settings, clock):
+    answer = systemctl(settings, "show", FOLLOW_UNIT, "--property=ActiveState", "--property=ActiveEnterTimestamp", "--timestamp=unix")
+    said = dict(line.split("=", 1) for line in answer.stdout.splitlines() if "=" in line)
+    if said.get("ActiveState") != "active":
+        return 0
+    return clock().timestamp() - int(said["ActiveEnterTimestamp"].removeprefix("@"))
+
+
 def check_follow(settings, clock, output, errors):
     plan = follow_plan(settings)
     if not plan:
         return 0
     report = follow_report(settings, clock)
-    running = systemctl(settings, "is-active", "--quiet", FOLLOW_UNIT).returncode == 0
-    allowed = plan["staleAfterSeconds"] if running else plan["pausedAtMostSeconds"]
+    had_time_to_catch_up = follow_running_seconds(settings, clock) > plan["staleAfterSeconds"]
+    allowed = plan["staleAfterSeconds"] if had_time_to_catch_up else plan["pausedAtMostSeconds"]
     told = Path(plan["stateDirectory"]) / FOLLOW_TOLD
     behind = report["behindSeconds"]
     if behind is None or behind <= allowed:
