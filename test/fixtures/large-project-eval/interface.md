@@ -8,7 +8,7 @@
 
 ## 人
 
-角色三种：`admin`（管理员）、`member`（成员）、`guest`（访客，只能看和留言，不能建、改、删）。
+角色三种：`admin`（管理员）、`member`（成员）、`guest`（访客，能看、能留言，也能改和删自己的留言；别的都不能建、改、删）。
 
 - `POST /api/signup`，`{name, email, password, invite}`：回 201 `{user: {id, name, email, role}, token}`。第一个注册的人不用邀请码，是管理员；后面的人都要有没用过的邀请码，角色照邀请码，没有就 403。名字和邮箱都不能重复（409）。密码至少 8 位。
 - `POST /api/login`，`{email, password}`：回 200，样子和注册一样。不对回 401。
@@ -52,8 +52,8 @@
 
 - `POST /api/tasks/:id/comments`，`{body}`：回 201 `{comment: {id, body, author: {id, name}, createdAt, editedAt}}`。空的回 422。
 - `GET /api/tasks/:id/comments`：回 `{comments}`，先写的在前。
-- `PATCH /api/comments/:id`，`{body}`：只有写的人能改，改过以后 `editedAt` 不是空。
-- `DELETE /api/comments/:id`：写的人和管理员能删，回 204。
+- `PATCH /api/comments/:id`，`{body}`：只有写的人能改，访客也能改自己写的，改过以后 `editedAt` 不是空。
+- `DELETE /api/comments/:id`：写的人和管理员能删，访客也能删自己写的，回 204。
 
 ## 提醒
 
