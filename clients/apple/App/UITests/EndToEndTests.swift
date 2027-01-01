@@ -432,6 +432,9 @@ final class EndToEndTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["HIMAWARI_E2E_LOCAL_NOTIFICATION"] = notice.push
         app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
         let newest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
         XCTAssertTrue(app.waitFor(60) { app.shows(newest) }, "the newest message is not on screen after opening")
@@ -443,7 +446,6 @@ final class EndToEndTests: XCTestCase {
         let page = app.collectionViews.buttons["tasks.past"].firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the tasks page did not open")
 
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "e2e-notification-tap")).firstMatch
         XCTAssertTrue(app.waitFor(30) { banner.exists }, "the notification banner never appeared")
         banner.tap()
