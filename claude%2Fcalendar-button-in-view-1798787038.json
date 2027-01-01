@@ -26,7 +26,8 @@
   "reverts": [],
   "settledRuns": [
     "53104541030",
-    "53105380936"
+    "53105380936",
+    "53108639306"
   ],
   "current": {
     "base": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
@@ -50,10 +51,15 @@
         "units": [
           "build"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53108639306",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "build",
+            "state": "passed"
+          }
+        ]
       },
       {
         "id": "part-1",
