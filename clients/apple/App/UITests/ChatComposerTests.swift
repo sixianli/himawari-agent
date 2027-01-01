@@ -650,6 +650,8 @@ final class ChatComposerTests: XCTestCase {
         }
         let terms = app.descendants(matching: .any)["approval.link"].firstMatch
         XCTAssertTrue(terms.exists, "the terms on the card are not a link")
+        XCTAssertTrue(said("weather.example.com").exists, "the card does not say which site the link opens")
+        XCTAssertFalse(said("weather.example.com/terms").exists, "the card prints the whole address")
         XCTAssertTrue(DemoApp.isFingerSized(terms.frame.height), "the terms link is too small to tap")
         XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
         attachScreenshot("sign-up card", app: app)

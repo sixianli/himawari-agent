@@ -617,6 +617,7 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
       bodyPreview: appCallPreview(access),
       bodyQuotes: true,
       origin: null,
+      ...(access.card?.card ? { card: access.card.card } : {}),
     }),
   };
 }
@@ -661,6 +662,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
       bodyPreview: approvalBodyPreview(card.body, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
       bodyQuotes: true,
       origin: null,
+      ...(card.card ? { card: card.card } : {}),
     }),
   };
 }

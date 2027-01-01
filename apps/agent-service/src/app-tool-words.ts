@@ -1,4 +1,4 @@
-import type { AppToolEffect, JsonObject } from "@himawari-agent/application";
+import type { ApprovalCard, AppToolEffect, JsonObject } from "@himawari-agent/application";
 import {
   CARD_LOCALES,
   type CardLocale,
@@ -6,6 +6,10 @@ import {
   cardWordsProblem,
   rawCardProblem,
 } from "@himawari-agent/application";
+import {
+  APPROVAL_CARD_LABEL_MAX_CHARACTERS,
+  APPROVAL_PAGE_URL_MAX_CHARACTERS,
+} from "@himawari-agent/gateway-contracts";
 import type { AppTool } from "@himawari-agent/platform-node";
 import { APP_TOOL_WORDS } from "@himawari-agent/prompt-catalog";
 
@@ -31,6 +35,7 @@ export interface AppCardText {
   readonly line: string;
   readonly body: string;
   readonly after: string;
+  readonly card?: ApprovalCard;
   readonly locale: CardLocale;
 }
 
@@ -140,6 +145,10 @@ const SAID = Object.freeze({
     joined: "、",
     between: "，",
     several: (count: number) => `要做 ${count} 件事`,
+    openIn: (app: string) => `在 ${app} 里打开`,
+    onAgree: "点了之后",
+    confirm: "同意",
+    decline: "不同意",
     own: "点了马上做。",
     look: "只是看，不改东西。同意后，以后这样看不再问你。",
     outside: (seconds: number) =>
@@ -154,6 +163,10 @@ const SAID = Object.freeze({
     joined: "、",
     between: "、",
     several: (count: number) => `${count} 件のことをします`,
+    openIn: (app: string) => `${app} で開く`,
+    onAgree: "押したあと",
+    confirm: "許可",
+    decline: "許可しない",
     own: "押すとすぐに行います。",
     look: "見るだけで、何も変えません。許可すると、次からは聞きません。",
     outside: (seconds: number) =>
@@ -170,6 +183,10 @@ const SAID = Object.freeze({
     joined: ", ",
     between: ", ",
     several: (count: number) => `${count} things to do`,
+    openIn: (app: string) => `Open in ${app}`,
+    onAgree: "After you agree",
+    confirm: "Agree",
+    decline: "Don't agree",
     own: "Done as soon as you agree.",
     look: "Only looks, changes nothing. Once you agree, looking this way won't ask again.",
     outside: (seconds: number) =>
@@ -178,6 +195,16 @@ const SAID = Object.freeze({
         : "Done as soon as you agree, and can't be taken back.",
   },
 });
+
+interface CardRow {
+  readonly label: string | null;
+  readonly value: string;
+}
+
+const cardLabel = (text: string) =>
+  text.length > APPROVAL_CARD_LABEL_MAX_CHARACTERS
+    ? `${text.slice(0, APPROVAL_CARD_LABEL_MAX_CHARACTERS - 1)}…`
+    : text;
 
 export interface AppCallSaid {
   readonly app: string;
@@ -198,11 +225,14 @@ export function appCallTitle({
   return words ? said.title(app, words.action[locale]) : said.unread(app, effect);
 }
 
-export function appCallRows(call: AppCallSaid): readonly string[] {
+function appCallRows(call: AppCallSaid): readonly CardRow[] {
   const { words, locale, nameOf } = call;
   const said = SAID[locale];
-  if (!words) return sentencesIn(call.arguments).slice(0, VALUES_LIMIT);
-  const rows: string[] = [];
+  if (!words)
+    return sentencesIn(call.arguments)
+      .slice(0, VALUES_LIMIT)
+      .map((value) => ({ label: null, value }));
+  const rows: CardRow[] = [];
   if (words.object) {
     const { path, kind } = words.object;
     const things = valuesAt(call.arguments, path).slice(0, VALUES_LIMIT);
@@ -216,7 +246,7 @@ export function appCallRows(call: AppCallSaid): readonly string[] {
         ),
       ),
     ];
-    if (names.length > 0) rows.push(said.row(kind[locale], names.join(said.joined)));
+    if (names.length > 0) rows.push({ label: kind[locale], value: names.join(said.joined) });
   }
   for (const { path, label } of words.shown) {
     const values = valuesAt(call.arguments, path)
@@ -226,9 +256,21 @@ export function appCallRows(call: AppCallSaid): readonly string[] {
           (typeof value === "string" ? nameOf(value)?.name : undefined) ?? readable(value);
         return text === undefined ? [] : [text];
       });
-    if (values.length > 0) rows.push(said.row(label[locale], values.join(said.joined)));
+    if (values.length > 0) rows.push({ label: label[locale], value: values.join(said.joined) });
   }
   return rows;
+}
+
+function unnamedPage({ words, arguments: values, nameOf }: AppCallSaid): string | undefined {
+  if (!words?.object) return undefined;
+  return valuesAt(values, words.object.path).find(
+    (thing): thing is string =>
+      typeof thing === "string" &&
+      thing.startsWith("https://") &&
+      URL.canParse(thing) &&
+      thing.length <= APPROVAL_PAGE_URL_MAX_CHARACTERS &&
+      nameOf(thing) === undefined,
+  );
 }
 
 export function afterAgreeing(
@@ -244,13 +286,32 @@ export function appCallCard(call: AppCallSaid, holdSeconds: number): AppCardText
   const title = appCallTitle(call);
   const rows = appCallRows(call);
   const said = SAID[call.locale];
+  const lines = rows.map(({ label, value }) => (label === null ? value : said.row(label, value)));
+  const page = unnamedPage(call);
   const after = afterAgreeing(call.effect, call.locale, holdSeconds);
   return {
     title,
-    line: [title, ...rows.slice(0, 1)].join(said.between),
-    body: [...rows, after].join("\n"),
+    line: [title, ...lines.slice(0, 1)].join(said.between),
+    body: [...lines, after].join("\n"),
     after,
     locale: call.locale,
+    ...(page === undefined
+      ? {}
+      : {
+          card: {
+            rows: [
+              ...rows.flatMap(({ label, value }) =>
+                label === null ? [] : [{ label: cardLabel(label), value }],
+              ),
+              { label: cardLabel(said.openIn(call.app)), value: page },
+              { label: said.onAgree, value: after },
+            ],
+            warnings: [],
+            fields: [],
+            confirm: said.confirm,
+            decline: said.decline,
+          },
+        }),
   };
 }
 
@@ -260,9 +321,9 @@ export function appBatchCard(
     readonly effect: AppToolEffect;
     readonly card: AppCardText | null;
   }[],
-): Pick<AppCardText, "title" | "body"> {
+): Pick<AppCardText, "title" | "body" | "card"> {
   const [only] = calls;
-  if (calls.length === 1 && only?.card) return { title: only.card.title, body: only.card.body };
+  if (calls.length === 1 && only?.card) return only.card;
   const heaviest =
     calls.find(({ effect }) => effect === "outside") ??
     calls.find(({ effect }) => effect === "own") ??

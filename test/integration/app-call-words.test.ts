@@ -127,6 +127,27 @@ it("[ADR-0450][reverse] a thing the app never named is called by its kind, never
   for (const inside of INSIDE) expect(`${card.title}\n${card.body}`).not.toContain(inside);
 });
 
+it("[ADR-0450] a page the app never named can be opened from the card, and one it named or only numbered offers no link", async () => {
+  const s = await notes();
+  const page = `https://notes.example/${UNSEEN.replaceAll("-", "")}`;
+  const unseen = await s.ask({ ...SHAPE, parent: { data_source_id: page } });
+  const rows = (await s.approvals()).at(-1)?.display?.card?.rows;
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      { label: "数据库", value: "一个数据库" },
+      { label: "在 Notes 里打开", value: page },
+      { label: "点了之后", value: "点了 10 秒后才做，这段时间能撤回。" },
+    ]),
+  );
+  expect(unseen.body).not.toContain(page);
+  await s.ask({ ...SHAPE, parent: { data_source_id: UNSEEN } });
+  expect((await s.approvals()).at(-1)?.display?.card).toBeUndefined();
+  await s.tools.execute(s.use("find-pages", { query: "旅行" }));
+  const named = `https://notes.example/${DATABASE.replaceAll("-", "")}`;
+  expect((await s.ask({ ...SHAPE, parent: { data_source_id: named } })).body).toContain("旅行清单");
+  expect((await s.approvals()).at(-1)?.display?.card).toBeUndefined();
+});
+
 it("[ADR-0450][reverse] with no description written yet the card still says something readable, never the program's own words", async () => {
   const s = await notes({ written: false });
   const card = await s.ask(SHAPE);
