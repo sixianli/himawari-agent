@@ -16,9 +16,11 @@ export const RUN_TRACE_WINDOW_MS = 3 * 3600 * 1000;
 export const RUN_TRACE_MAXIMUM_RUNS = 40;
 export const RUN_TRACE_FILE = "run-trace.json";
 
-export interface RunTraceExportOptions extends PayloadTextOptions {
-  readonly since: string;
-}
+export type RunTraceChoice = { readonly since: string } | { readonly realJobs: string };
+
+export type RunTraceExportOptions = PayloadTextOptions & RunTraceChoice;
+
+const REAL_JOB_KIND = "real_job";
 
 export interface TracedText {
   readonly text: string | null;
@@ -87,26 +89,43 @@ export function payloadTextReader(options: PayloadTextOptions) {
   return { read, counts: () => ({ withheld, unreadable }) };
 }
 
+function windowFrom(text: string): { readonly from: string; readonly until: string } {
+  const since = new Date(text);
+  if (!Number.isFinite(since.getTime())) throw new Error("RUN_TRACE_SINCE_INVALID");
+  return {
+    from: since.toISOString(),
+    until: new Date(since.getTime() + RUN_TRACE_WINDOW_MS).toISOString(),
+  };
+}
+
 export async function buildRunTraceExport(options: RunTraceExportOptions) {
   const { database, scope, policy } = options;
-  const since = new Date(options.since);
-  if (!Number.isFinite(since.getTime())) throw new Error("RUN_TRACE_SINCE_INVALID");
-  const from = since.toISOString();
-  const until = new Date(since.getTime() + RUN_TRACE_WINDOW_MS).toISOString();
   const all = (sql: string, ...values: unknown[]): Row[] =>
     database.prepare(sql).all(...values) as Row[];
   const texts = payloadTextReader(options);
   const text = texts.read;
-  const runs = all(
-    `SELECT id, thread_id, status, created_at, updated_at FROM runs
-    WHERE owner_id = ? AND agent_id = ? AND created_at >= ? AND created_at < ?
-    ORDER BY created_at LIMIT ?`,
-    scope.ownerId,
-    scope.agentId,
-    from,
-    until,
-    RUN_TRACE_MAXIMUM_RUNS,
-  );
+  const chosen = (where: string, ...values: string[]) =>
+    all(
+      `SELECT id, thread_id, status, created_at, updated_at FROM runs
+      WHERE owner_id = ? AND agent_id = ? AND ${where}
+      ORDER BY created_at LIMIT ?`,
+      scope.ownerId,
+      scope.agentId,
+      ...values,
+      RUN_TRACE_MAXIMUM_RUNS,
+    );
+  const asked = "realJobs" in options ? { realJobs: options.realJobs } : windowFrom(options.since);
+  const runs =
+    "realJobs" in asked
+      ? chosen(
+          `thread_id IN (SELECT thread_id FROM trials
+            WHERE owner_id = ? AND agent_id = ? AND kind = ? AND subject_ref = ?)`,
+          scope.ownerId,
+          scope.agentId,
+          REAL_JOB_KIND,
+          asked.realJobs,
+        )
+      : chosen("created_at >= ? AND created_at < ?", asked.from, asked.until);
   const exported = [];
   for (const run of runs) {
     const runId = run["id"];
@@ -208,7 +227,7 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
   }
   return {
     file: new TextEncoder().encode(
-      JSON.stringify({ from, until, egressRuleset: policy.rulesetVersion, runs: exported }),
+      JSON.stringify({ ...asked, egressRuleset: policy.rulesetVersion, runs: exported }),
     ),
     counts: { runs: exported.length, ...texts.counts() },
   };

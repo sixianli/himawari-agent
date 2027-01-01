@@ -43,7 +43,9 @@ import { ProductionSkillTools } from "../src/production-skills.js";
 import { TELL_OWNER_CAPABILITY_REF, TellOwnerInputError } from "../src/production-tell-owner.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
 import {
+  ProductionViewLook,
   VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_KEEP_CAPABILITY_REF,
   VIEW_LOOK_CAPABILITY_REF,
 } from "../src/production-view-look.js";
 import { loadSkillCatalog } from "../src/skill-catalog.js";
@@ -529,7 +531,7 @@ it("[ADR-0428-D17] [ADR-0401-D13] looks at the shown picture as outside content,
   const mark = vi.fn(async () => undefined);
   const tools = new ProductionRuntimeTools({
     ...f.options,
-    viewLook: { look, close },
+    viewLook: { look, close, keep: vi.fn() },
     externalContent: {
       mark,
       read: async () => [],
@@ -568,6 +570,57 @@ it("[ADR-0428-D17] [ADR-0401-D13] looks at the shown picture as outside content,
     modelContent: expect.stringContaining("不要猜画面里有什么"),
   });
   expect(await names(new ProductionRuntimeTools(fixture().options))).not.toContain("view_look");
+});
+
+it("[ADR-0401-D11] saves the picture the owner told it to keep through the same files as everything else, REVERSE: says it was not saved when that fails", async () => {
+  const f = fixture();
+  const bytes = Buffer.from("PICTURE-SHOWN");
+  const save = vi.fn(async () => ({
+    card: "/srv/work/downloads/水管接头.jpg",
+    relativePath: "downloads/水管接头.jpg",
+    shownPath: "/srv/work/downloads/水管接头.jpg",
+  }));
+  const pictureToKeep = vi.fn(async () => ({
+    mimeType: "image/jpeg" as const,
+    bytes,
+    width: 1080,
+    height: 1920,
+    scale: 0.5,
+    takenAtMs: 1,
+    shows: "camera" as const,
+    orientation: "up" as const,
+    covered: [],
+  }));
+  const tools = new ProductionRuntimeTools({
+    ...hostOptions(f, vi.fn()),
+    viewLook: new ProductionViewLook({
+      calls: { pictureShownTo: vi.fn(), pictureToKeep, stopLooking: vi.fn() },
+      acceptsImages: async () => true,
+    }),
+    workspaceFiles: { save, read: vi.fn() },
+    ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+  });
+  expect((await tools.listAuthorized(invocation.runId)).map(({ name }) => name)).toContain(
+    "view_keep",
+  );
+  const call = {
+    ...invocation,
+    capabilityRef: VIEW_KEEP_CAPABILITY_REF,
+    arguments: { name: "水管接头" },
+  };
+  expect((await tools.preflight(call)).allowed).toBe(true);
+  const kept = await tools.execute(call);
+  expect(kept).toMatchObject({ outcome: "succeeded" });
+  expect(kept.modelContent).toContain("/srv/work/downloads/水管接头.jpg");
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: "水管接头.jpg", bytes }));
+  await tools.execute({ ...call });
+  expect(save).toHaveBeenCalledTimes(1);
+  save.mockRejectedValueOnce(new Error("COMPUTER_DOWN"));
+  expect(await tools.execute({ ...call, toolCallId: "keep-again" })).toMatchObject({
+    outcome: "failed",
+    errorCode: "VIEW_KEEP_FAILED",
+    modelContent: expect.stringContaining("不要说留下了"),
+  });
 });
 
 it("[ADR-0286] does not offer conversation tools when the conversation index is not configured", async () => {
@@ -1567,6 +1620,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "subthread_send",
     "subthread_stop",
     "user_notify",
+    "view_keep",
     "workspace_file_apply",
   ]);
   expect(
@@ -1772,11 +1826,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "bb0c97912b68f6598cdbcd20e9a1c6a326ea164c3307e75f03b6bef9659241d9";
+  "7f1096191c8e450f2196e7d5bfd38f517826dca32583c4ea23ff92a2b2201618";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "85eaa7a7641024ba35c34f73f933054467a25ba2070acd68e3003f29668e2732";
+  "46fb03c3fe8e837e5ee58df730bfae9221be6eb74fa2dac6bcff5e4827ddfb77";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "a506d536fd839dea1ce66d995eb7946e4b3d778d472012db4b17a202aeb1bd48";
+  "1b55014116edad45de1e20419f5a082979596f7503dc2d982f0aa395ac3d2de2";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {

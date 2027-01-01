@@ -442,6 +442,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
+  readonly onVoiceSight?: ProductionVoiceOptions["onSight"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
@@ -864,11 +865,10 @@ function deviceConnections(
   const gmail = async (source: ProductionProactive) => {
     const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
     const profile = known?.get(GMAIL_SOURCE.name);
-    if (connection.status === "connected")
-      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
-        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
-        canChange: null,
-      }));
+    profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
+      icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
+      canChange: null,
+    }));
     return { ...connection, mark: connectionMark(profile) };
   };
   return {
@@ -1868,6 +1868,7 @@ export async function createProductionHttpComposition(
     onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
     onReport: options.onVoiceReport,
     onPhoneCondition: options.onVoicePhoneCondition,
+    onSight: options.onVoiceSight,
     ear: options.voiceEar,
   });
   const pushPresence = options.webPush?.presence ?? new WebPushPresence();

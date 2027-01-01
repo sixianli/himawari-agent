@@ -346,6 +346,7 @@ export class ProductionFileChanges {
             !known || (previous.copyRef !== null && previous.sha256 === change.sha256Before);
         }
       }
+      if (input.source === "web") continue;
       await this.#writeEntry(input, change.path, kind, undoable);
       recorded++;
     }

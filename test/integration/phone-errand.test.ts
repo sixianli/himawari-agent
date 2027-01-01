@@ -94,6 +94,7 @@ async function setup(eye: PhoneErrandEye) {
         markExternalContent: () => h.externalContent.mark(createRunId("run-1"), "perception_read"),
         readFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
         saveFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
+        keepPicture: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
       },
     ) as Promise<PerceptionToolResult & { value: Record<string, unknown> }>;
   return { h, client, lookUp };
