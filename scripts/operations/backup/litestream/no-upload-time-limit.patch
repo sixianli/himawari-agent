@@ -1,0 +1,5 @@
+--- a/webdav/replica_client.go
++++ b/webdav/replica_client.go
+@@ -32,1 +32,1 @@
+-	DefaultTimeout = 30 * time.Second
++	DefaultTimeout = time.Duration(0)

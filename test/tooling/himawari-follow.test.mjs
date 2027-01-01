@@ -56,9 +56,9 @@ const followedAt = (host) => {
   const file = path.join(home(host), "status.json");
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")).followedAt ?? 0) : 0;
 };
-const caughtUp = (host, follower, since = Date.now()) =>
+const caughtUp = (host, follower, since = Date.now(), within = 25_000) =>
   vi.waitFor(() => expect(followedAt(host) * 1000, follower.said).toBeGreaterThan(since), {
-    timeout: 25_000,
+    timeout: within,
     interval: 100,
   });
 const write = (host, count) => {
@@ -211,6 +211,24 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     await follower.stop();
     expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
   }, 90_000);
+
+  it("sends a file that takes Cloudflare longer than half a minute, in one go", async () => {
+    const host = await serverWithCloudflare();
+    const started = Date.now();
+    let files = 0;
+    host.r2.slowWhen(({ copying }) => {
+      if (!copying) return 0;
+      files += 1;
+      return 32_000;
+    });
+    const follower = followerOf(host);
+    await caughtUp(host, follower, started, 60_000);
+    host.r2.slowWhen(null);
+    expect(files).toBe(1);
+    expect(follower.said).not.toContain("error");
+    await follower.stop();
+    expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
+  }, 110_000);
 
   it("does not call a deploy's pause late until an hour has passed", async () => {
     const host = await serverWithCloudflare();
