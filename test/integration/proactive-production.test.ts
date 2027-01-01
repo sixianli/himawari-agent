@@ -329,7 +329,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       threadTitle: async () => null,
       readMessage: async () => undefined,
       proactive: createProactivePushSource({ scope, store, seal }),
-      publicOrigin: ORIGIN,
+      projectOfThread: async () => null,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => clock.now(),
       onFailure: (error) => failures.push(error),

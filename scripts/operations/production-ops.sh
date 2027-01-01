@@ -2585,6 +2585,7 @@ backup_report() {
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-restore-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL|RESTORE)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
   "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | follow_troubles OPS_BACKUP_FOLLOW_TROUBLES
+  echo "OPS_BACKUP_FOLLOW_CHECKS lastHour $("$journalctl_bin" -t himawari-follow-check --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^[A-Za-z_]+' | sort | uniq -c | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:

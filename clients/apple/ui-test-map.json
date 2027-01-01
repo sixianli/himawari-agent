@@ -53,6 +53,16 @@
         "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
         "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked"
       ]
+    },
+    {
+      "why": "I-270101-37gt：连续几个版本点开推送都找不到它说的那件事。落点要在真模拟器上点系统横幅才看得出来，改到这几个文件就在合并前跑",
+      "changed": [
+        "clients/apple/Sources/HimawariCore/Notifications/PushLanding.swift",
+        "clients/apple/Sources/HimawariShell/NotificationRouter.swift"
+      ],
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
+      ]
     }
   ],
   "features": [
@@ -697,6 +707,14 @@
       "checks": "带着那件事的编号打开 Himawari 页，直接到那件事的详情；返回后停在“等你同意”列表，不会自己又弹开",
       "tests": [
         "HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"
+      ]
+    },
+    {
+      "feature": "点系统提醒的通知，回到主会话里说同一件事的那一行",
+      "scenes": [],
+      "checks": "那一行在屏幕外、上面还盖着任务页时，点系统横幅：任务页关掉，聊天滚到那一行",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
       ]
     },
     {

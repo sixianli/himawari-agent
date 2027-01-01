@@ -13,12 +13,13 @@ import {
   PUSH_RULE_PROTECTED_CLASSES,
   PushGate,
   type PushGateDecision,
-  pushClassOf,
-  type RuleRecord,
-  type RuntimeRequest,
+  type PushLanding,
   type PushLocale,
   type PushOutboxItem,
   type PushOutboxStorePort,
+  pushClassOf,
+  type RuleRecord,
+  type RuntimeRequest,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
@@ -141,7 +142,7 @@ export class PushPresence {
 export interface PushNotification {
   readonly title: string;
   readonly body: string;
-  readonly navigate: string;
+  readonly landing: PushLanding;
   readonly lang: PushLocale;
   readonly tag: string;
   readonly badge: number;
@@ -217,7 +218,7 @@ export interface ProductionPushOutboxOptions {
       }
     | undefined
   >;
-  readonly publicOrigin: string;
+  readonly projectOfThread: (threadId: string) => Promise<string | null>;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
   readonly timeZone: OwnerTimeZoneReader;
   readonly readPushRules?: () => Promise<readonly RuleRecord[]>;
@@ -235,7 +236,6 @@ export interface ProactivePushSource {
   markEnqueued(pushId: string, now: string): Promise<void>;
   content(pushId: string): Promise<
     | {
-        readonly insightId: string;
         readonly result: "act" | "know" | "check";
         readonly text: string;
         readonly dueAt: string | null;
@@ -583,9 +583,6 @@ export class ProductionPushOutbox {
     approvals: readonly ApprovalRequest[],
     now: string,
   ): Promise<Content> {
-    const origin = this.#options.publicOrigin;
-    const threadUrl = (threadId: string | null) =>
-      threadId ? `${origin}/threads/${encodeURIComponent(threadId)}` : `${origin}/`;
     if (pushClassOf(item) === "her_words") {
       const message = item.threadId
         ? await this.#options.readMessage(item.threadId, item.sourceRef)
@@ -594,12 +591,17 @@ export class ProductionPushOutbox {
       const hidden = !isModelVisible(message.dataClassification);
       const text = hidden ? undefined : (await message.readText())?.trim();
       if (!hidden && !text) return { expired: true };
+      const landing: PushLanding = {
+        to: "message",
+        messageId: item.sourceRef,
+        ...(await this.#whereabouts(item.threadId as string)),
+      };
       return {
         expired: false,
         build: (locale) => ({
           title: PUSH_TEXT[locale].herWords,
           body: hidden ? PUSH_TEXT[locale].privateMessage : (text as string),
-          navigate: threadUrl(item.threadId),
+          landing,
           lang: locale,
         }),
       };
@@ -618,7 +620,7 @@ export class ProductionPushOutbox {
           return {
             title: mail.result === "check" ? text.mailCheck : text.mailAct,
             body: lines.join("\n"),
-            navigate: `${origin}/?reminder=${encodeURIComponent(mail.insightId)}`,
+            landing: { to: "tasks" },
             lang: locale,
           };
         },
@@ -650,7 +652,7 @@ export class ProductionPushOutbox {
           body: hidden
             ? PUSH_TEXT[locale].privateReminder
             : `${text}\n${this.#formatTime(reminder.dueAt, locale)}`,
-          navigate: `${origin}/memory`,
+          landing: { to: "tasks" },
           lang: locale,
         }),
       };
@@ -669,7 +671,7 @@ export class ProductionPushOutbox {
           build: (locale) => ({
             title: PUSH_TEXT[locale].handOver,
             body: handOver.bodyPreview ?? title ?? PUSH_TEXT[locale].untitled,
-            navigate: threadUrl(item.threadId),
+            landing: { to: "approval", approvalRequestId: approval.id },
             lang: locale,
           }),
         };
@@ -679,7 +681,7 @@ export class ProductionPushOutbox {
           build: (locale) => ({
             title: PUSH_TEXT[locale].handOver,
             body: handOver?.displayTitle ?? title ?? PUSH_TEXT[locale].untitled,
-            navigate: threadUrl(item.threadId),
+            landing: { to: "approval", approvalRequestId: approval.id },
             lang: locale,
           }),
         };
@@ -690,13 +692,16 @@ export class ProductionPushOutbox {
             ? `${PUSH_TEXT[locale].approval} · ${PUSH_TEXT[locale].risk[risk]}`
             : PUSH_TEXT[locale].approval,
           body: title ?? PUSH_TEXT[locale].untitled,
-          navigate: threadUrl(item.threadId),
+          landing: { to: "approval", approvalRequestId: approval.id },
           lang: locale,
         }),
       };
     }
     const title = await this.#title(item.threadId);
     if (title === undefined) return { expired: true };
+    const landing: PushLanding = item.threadId
+      ? { to: "run", runId: item.sourceRef, ...(await this.#whereabouts(item.threadId)) }
+      : { to: "tasks" };
     const unconfirmed = item.sourceKey.endsWith(":failed:unconfirmed");
     const failed = unconfirmed || item.sourceKey.endsWith(":failed");
     return {
@@ -708,10 +713,17 @@ export class ProductionPushOutbox {
             ? PUSH_TEXT[locale].failed
             : PUSH_TEXT[locale].completed,
         body: title ?? PUSH_TEXT[locale].untitled,
-        navigate: threadUrl(item.threadId),
+        landing,
         lang: locale,
       }),
     };
+  }
+
+  async #whereabouts(
+    threadId: string,
+  ): Promise<{ readonly threadId: string; readonly projectId?: string }> {
+    const projectId = await this.#options.projectOfThread(threadId);
+    return { threadId, ...(projectId === null ? {} : { projectId }) };
   }
 
   async #title(threadId: string | null): Promise<string | null | undefined> {
