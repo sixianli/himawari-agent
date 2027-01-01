@@ -100,6 +100,79 @@ export function disablePushForRevokedDevices(
   }
 }
 
+const DUE_COLUMNS = `SELECT o.source_key AS sourceKey, o.kind, o.source_ref AS sourceRef,
+           o.thread_id AS threadId, o.created_at AS itemCreatedAt, o.expires_at AS expiresAt,
+           o.defer_until AS deferUntil,
+           ${registrationColumns},
+           a.status AS attemptStatus, a.attempts AS attemptCount,
+           a.next_attempt_at AS nextAttemptAt, a.last_code AS lastCode,
+           a.updated_at AS attemptUpdatedAt
+         FROM web_push_outbox o
+         JOIN apns_registrations r ON r.owner_id = o.owner_id AND r.agent_id = o.agent_id
+           AND ${ELIGIBLE_ALERT_REGISTRATION}
+         LEFT JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id
+           AND a.source_key = o.source_key AND a.channel = 'apns' AND a.subscription_id = r.id`;
+
+type DueRow = ApplePushRegistration & {
+  sourceKey: string;
+  kind: PushOutboxItem["kind"];
+  sourceRef: string;
+  threadId: string | null;
+  itemCreatedAt: string;
+  expiresAt: string;
+  deferUntil: string | null;
+  attemptStatus: PushAttemptStatus | null;
+  attemptCount: number | null;
+  nextAttemptAt: string | null;
+  lastCode: string | null;
+  attemptUpdatedAt: string | null;
+};
+
+function dueOf(row: DueRow): ApplePushDue {
+  return {
+    item: {
+      ownerId: row.ownerId,
+      agentId: row.agentId,
+      sourceKey: row.sourceKey,
+      kind: row.kind,
+      sourceRef: row.sourceRef,
+      threadId: row.threadId,
+      createdAt: row.itemCreatedAt,
+      expiresAt: row.expiresAt,
+      deferUntil: row.deferUntil,
+    },
+    registration: {
+      id: row.id,
+      ownerId: row.ownerId,
+      agentId: row.agentId,
+      deviceId: row.deviceId,
+      pushType: row.pushType,
+      activityRef: row.activityRef,
+      token: row.token,
+      environment: row.environment,
+      topic: row.topic,
+      locale: row.locale,
+      status: row.status,
+      failureCode: row.failureCode,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      lastDeliveredAt: row.lastDeliveredAt,
+    },
+    attempt:
+      row.attemptStatus === null
+        ? null
+        : ({
+            sourceKey: row.sourceKey,
+            subscriptionId: row.id,
+            status: row.attemptStatus,
+            attempts: row.attemptCount ?? 0,
+            nextAttemptAt: row.nextAttemptAt,
+            lastCode: row.lastCode,
+            updatedAt: row.attemptUpdatedAt ?? row.itemCreatedAt,
+          } satisfies PushAttempt),
+  };
+}
+
 export class SqliteApplePushOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -126,6 +199,8 @@ export class SqliteApplePushOperations {
       this.markRegistration(payload),
     "applePush.routeOutbox": (payload: Input<"routeOutbox">) => this.routeOutbox(payload),
     "applePush.listDue": (payload: Input<"listDue">) => this.listDue(payload),
+    "applePush.listShown": (payload: Input<"listShown">) => this.listShown(payload),
+    "applePush.concludeShown": (payload: Input<"concludeShown">) => this.concludeShown(payload),
     "applePush.recordAttempt": (payload: Input<"recordAttempt">) => this.recordAttempt(payload),
     "applePush.issueActionTokens": (payload: Input<"issueActionTokens">) =>
       this.issueActionTokens(payload),
@@ -339,85 +414,52 @@ export class SqliteApplePushOperations {
     this.time(input.now);
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 500)
       this.fail("PORT_INVALID_OPERATION", "Apple push limit is invalid");
-    const rows = this.database
-      .prepare(
-        `SELECT o.source_key AS sourceKey, o.kind, o.source_ref AS sourceRef,
-           o.thread_id AS threadId, o.created_at AS itemCreatedAt, o.expires_at AS expiresAt,
-           o.defer_until AS deferUntil,
-           ${registrationColumns},
-           a.status AS attemptStatus, a.attempts AS attemptCount,
-           a.next_attempt_at AS nextAttemptAt, a.last_code AS lastCode,
-           a.updated_at AS attemptUpdatedAt
-         FROM web_push_outbox o
-         JOIN apns_registrations r ON r.owner_id = o.owner_id AND r.agent_id = o.agent_id
-           AND ${ELIGIBLE_ALERT_REGISTRATION}
-         LEFT JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id
-           AND a.source_key = o.source_key AND a.channel = 'apns' AND a.subscription_id = r.id
+    return (
+      this.database
+        .prepare(
+          `${DUE_COLUMNS}
          WHERE o.owner_id = ? AND o.agent_id = ? AND o.channel = 'apns'
            AND (o.defer_until IS NULL OR o.defer_until <= ?)
            AND (a.status IS NULL OR (a.status = 'pending'
              AND (a.next_attempt_at IS NULL OR a.next_attempt_at <= ?)))
          ORDER BY o.created_at, o.source_key, r.created_at, r.id
          LIMIT ?`,
-      )
-      .all(input.ownerId, input.agentId, input.now, input.now, input.limit) as Array<
-      ApplePushRegistration & {
-        sourceKey: string;
-        kind: PushOutboxItem["kind"];
-        sourceRef: string;
-        threadId: string | null;
-        itemCreatedAt: string;
-        expiresAt: string;
-        deferUntil: string | null;
-        attemptStatus: PushAttemptStatus | null;
-        attemptCount: number | null;
-        nextAttemptAt: string | null;
-        lastCode: string | null;
-        attemptUpdatedAt: string | null;
-      }
-    >;
-    return rows.map((row) => ({
-      item: {
-        ownerId: row.ownerId,
-        agentId: row.agentId,
-        sourceKey: row.sourceKey,
-        kind: row.kind,
-        sourceRef: row.sourceRef,
-        threadId: row.threadId,
-        createdAt: row.itemCreatedAt,
-        expiresAt: row.expiresAt,
-        deferUntil: row.deferUntil,
-      },
-      registration: {
-        id: row.id,
-        ownerId: row.ownerId,
-        agentId: row.agentId,
-        deviceId: row.deviceId,
-        pushType: row.pushType,
-        activityRef: row.activityRef,
-        token: row.token,
-        environment: row.environment,
-        topic: row.topic,
-        locale: row.locale,
-        status: row.status,
-        failureCode: row.failureCode,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        lastDeliveredAt: row.lastDeliveredAt,
-      },
-      attempt:
-        row.attemptStatus === null
-          ? null
-          : ({
-              sourceKey: row.sourceKey,
-              subscriptionId: row.id,
-              status: row.attemptStatus,
-              attempts: row.attemptCount ?? 0,
-              nextAttemptAt: row.nextAttemptAt,
-              lastCode: row.lastCode,
-              updatedAt: row.attemptUpdatedAt ?? row.itemCreatedAt,
-            } satisfies PushAttempt),
-    }));
+        )
+        .all(input.ownerId, input.agentId, input.now, input.now, input.limit) as DueRow[]
+    ).map(dueOf);
+  }
+
+  private listShown(input: Input<"listShown">): readonly ApplePushDue[] {
+    this.time(input.since);
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 500)
+      this.fail("PORT_INVALID_OPERATION", "Apple push limit is invalid");
+    return (
+      this.database
+        .prepare(
+          `${DUE_COLUMNS}
+         WHERE o.owner_id = ? AND o.agent_id = ? AND o.channel = 'apns'
+           AND a.status = 'sent' AND a.last_code IS NULL AND a.updated_at >= ?
+         ORDER BY a.updated_at DESC, o.source_key, r.id
+         LIMIT ?`,
+        )
+        .all(input.ownerId, input.agentId, input.since, input.limit) as DueRow[]
+    ).map(dueOf);
+  }
+
+  private concludeShown(input: Input<"concludeShown">): boolean {
+    const now = this.time(input.now);
+    if (!/^[A-Z][A-Z0-9_]{2,63}$/u.test(input.code))
+      this.fail("PORT_INVALID_OPERATION", "Apple push conclusion is invalid");
+    return (
+      this.database
+        .prepare(
+          `UPDATE web_push_attempts SET last_code = ?, updated_at = ?
+            WHERE owner_id = ? AND agent_id = ? AND source_key = ? AND channel = 'apns'
+              AND subscription_id = ? AND status = 'sent' AND last_code IS NULL`,
+        )
+        .run(input.code, now, input.ownerId, input.agentId, input.sourceKey, input.registrationId)
+        .changes > 0
+    );
   }
 
   private recordAttempt(input: Input<"recordAttempt">): boolean {

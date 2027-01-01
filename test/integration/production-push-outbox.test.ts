@@ -223,7 +223,8 @@ describe("[WP-3] push dispatch", () => {
           readMany: async ({ memoryIds }) => memories.filter(({ id }) => memoryIds.includes(id)),
         },
         readMemoryText: async (memory) => `text of ${memory.id}`,
-        listApprovals: async () => approvals,
+        listApprovals: async () => approvals.filter(({ status }) => status === "pending"),
+        readApproval: async (id) => approvals.find((approval) => approval.id === id),
         awaitingCount: async () => 7,
         runThread: async () => "thread-1",
         threadTitle: async (threadId) =>

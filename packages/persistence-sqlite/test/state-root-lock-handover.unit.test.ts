@@ -87,6 +87,6 @@ it("[I-261229-5ik5] hands the state root from one owner to the next again and ag
       holder = await next;
     }
     await holder.release();
-    expect(await readdir(stateRoot)).toEqual([]);
+    expect(await readdir(stateRoot)).toEqual([".himawari-writer.lock"]);
   });
 }, 30_000);

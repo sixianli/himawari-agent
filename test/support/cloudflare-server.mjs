@@ -10,8 +10,8 @@ import {
   pins,
   realLitestream,
   realRclone,
-  realRestic,
   removeServers,
+  resticWithCheapKeys,
 } from "./backup-server.mjs";
 import { startFakeR2 } from "./fake-r2.mjs";
 
@@ -26,7 +26,7 @@ let litestream;
 
 export function prepareCloudflare() {
   buildSqliteRsync();
-  restic = realRestic();
+  restic = resticWithCheapKeys();
   rclone = realRclone();
   litestream = realLitestream();
 }

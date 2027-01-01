@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   type AgentId,
+  DEVICE_ACTION_OPEN_STATES,
   type OwnerId,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ToolActionRegistry,
@@ -75,6 +76,25 @@ export function startDeviceWork(
     now: () => new Date(clock.now()),
   });
   const deviceActionStore = repository.deviceActions();
+  const requestScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+  parts.phoneRequests.watch("vault_approval", async () =>
+    (await repository.vault().listPendingRequests({ ...requestScope, now: clock.now() })).map(
+      ({ id }) => id,
+    ),
+  );
+  parts.phoneRequests.watch("vault_code", async () =>
+    vault.pendingCodes(requestScope).map(({ id }) => id),
+  );
+  parts.phoneRequests.watch("device_action", async () =>
+    (
+      await deviceActionStore.list({
+        ...requestScope,
+        deviceId: null,
+        states: DEVICE_ACTION_OPEN_STATES,
+        limit: 200,
+      })
+    ).map(({ id }) => id),
+  );
   const perceptionConfiguration = () =>
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
   const deviceActionFiles = new ProductionDeviceActionFiles({
