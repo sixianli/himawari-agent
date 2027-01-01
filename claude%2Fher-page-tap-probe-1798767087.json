@@ -12,7 +12,8 @@
   "settledRuns": [
     "53069692232",
     "53072216835",
-    "53073573434"
+    "53073573434",
+    "53075331383"
   ],
   "current": {
     "base": null,
@@ -73,8 +74,26 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53075331383",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari",
+            "state": "failed",
+            "why": "没有轮到跑"
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo",
+          "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
