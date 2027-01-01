@@ -196,6 +196,12 @@
 ----
 这次没有查到保险箱，原因见 error。不要猜保险箱里有什么，也不要向用户要密码原文；如实告诉用户现在查不了。
 
+== tool-result.view-keep-failed ==
+用途：用户说留下这张、但照片没存成时工具结果里的说明
+位置：tool-result　输出：free-text
+----
+照片没有存成。不要说留下了；告诉用户刚才没存成，想留的话对着它再说一遍。
+
 == tool-result.view-look-failed ==
 用途：画面开着、但这一次没看成时工具结果里的说明
 位置：tool-result　输出：free-text

@@ -45,6 +45,7 @@ public final class CallSight {
     @ObservationIgnored private var sender: LivePictureSender?
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var unseen: Task<Void, Never>?
+    @ObservationIgnored private var telling: Task<Void, Never>?
 
     public init(
         server: LivePictureServer,
@@ -72,6 +73,7 @@ public final class CallSight {
         notice = nil
         let camera = make()
         self.camera = camera
+        tell(.opened)
         looking = Task { [weak self] in
             guard await camera.mayLook() else {
                 self?.lose(camera, source == .camera ? .cameraDenied : nil)
@@ -118,6 +120,7 @@ public final class CallSight {
         if let sender { Task { await sender.abandon() } }
         sender = nil
         seeing = false
+        self.tell(.opened)
         startSending()
     }
 
@@ -131,7 +134,7 @@ public final class CallSight {
         hasLight = camera.hasLight
         sharesScreen = camera.source == .screen
         startSending()
-        if !sharesScreen, takeFirstTime(), let line { Task { await line.tell(.firstTime) } }
+        if !sharesScreen, takeFirstTime() { tell(.firstTime) }
         return true
     }
 
@@ -156,9 +159,24 @@ public final class CallSight {
         unseen?.cancel()
         unseen = nil
         seeing = false
-        guard let sender else { return }
+        guard let sender else {
+            tell(.closed)
+            return
+        }
         self.sender = nil
-        Task { await sender.stop() }
+        inTurn { await sender.stop() }
+    }
+
+    private func tell(_ state: PictureViewState) {
+        guard let line else { return }
+        inTurn { await line.tell(state) }
+    }
+
+    private func inTurn(_ step: @escaping @Sendable () async -> Void) {
+        telling = Task { [telling] in
+            await telling?.value
+            await step()
+        }
     }
 
     private func hear(_ news: LivePictureSender.News, from sender: LivePictureSender) {
