@@ -9,12 +9,16 @@ public struct HimawariLook: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: [String: String]
     public let pictures: [String: String]?
+    public let madeAt: String?
 
-    public init(id: String, name: [String: String], pictures: [String: String]?) {
+    public init(id: String, name: [String: String], pictures: [String: String]?, madeAt: String? = nil) {
         self.id = id
         self.name = name
         self.pictures = pictures
+        self.madeAt = madeAt
     }
+
+    public var isMine: Bool { madeAt != nil }
 
     public func name(in language: String) -> String {
         name[String(language.prefix(2))] ?? name["en"] ?? id
@@ -27,11 +31,13 @@ public struct LooksAnswer: Codable, Equatable, Sendable {
     public let current: String
     public let firstMeeting: Bool
     public let looks: [HimawariLook]
+    public let making: LookMaking?
 
-    public init(current: String, firstMeeting: Bool, looks: [HimawariLook]) {
+    public init(current: String, firstMeeting: Bool, looks: [HimawariLook], making: LookMaking? = nil) {
         self.current = current
         self.firstMeeting = firstMeeting
         self.looks = looks
+        self.making = making
     }
 
     var chosen: HimawariLook? { looks.first { $0.id == current } }
@@ -55,6 +61,8 @@ public protocol LookSource: Sendable {
     func looks() async throws -> LooksAnswer
     func choose(look: String) async throws -> LooksAnswer
     func lookPicture(_ digest: String) async throws -> Data
+    func make(lookFrom thing: Data) async throws -> FreshLook
+    func delete(look: String) async throws -> LooksAnswer
 }
 
 extension DeviceAPI: LookSource {
@@ -70,11 +78,22 @@ extension DeviceAPI: LookSource {
     public func lookPicture(_ digest: String) async throws -> Data {
         try await http.send(DeviceRequest(method: "GET", path: "looks/pictures/\(digest)"))
     }
+
+    public func make(lookFrom thing: Data) async throws -> FreshLook {
+        let request = DeviceRequest(method: "POST", path: "looks/make", body: thing, contentType: "image/png", idleTimeout: LookMaking.longestWait)
+        return try decode(FreshLook.self, try await http.send(request))
+    }
+
+    public func delete(look: String) async throws -> LooksAnswer {
+        let body = try JSONEncoder().encode(["look": look])
+        return try decode(LooksAnswer.self, try await http.send(DeviceRequest(method: "POST", path: "looks/delete", body: body)))
+    }
 }
 
 public struct LookShelf: Sendable {
     private static let folder = "himawari-looks"
     private static let list = "looks.json"
+    private static let agreed = "agreed.txt"
 
     private let directory: URL
 
@@ -96,12 +115,20 @@ public struct LookShelf: Sendable {
         (try? Data(contentsOf: directory.appendingPathComponent(Self.list))).flatMap { try? JSONDecoder().decode(LooksAnswer.self, from: $0) }
     }
 
-    func keep(_ answer: LooksAnswer) {
+    var agreedCompany: String? {
+        try? String(contentsOf: directory.appendingPathComponent(Self.agreed), encoding: .utf8)
+    }
+
+    func agree(to company: String) {
+        try? write(Data(company.utf8), named: Self.agreed)
+    }
+
+    func keep(_ answer: LooksAnswer, and fresh: HimawariLook? = nil) {
         guard let data = try? JSONEncoder().encode(answer) else { return }
         try? write(data, named: Self.list)
-        let wanted = Set(answer.looks.flatMap { ($0.pictures ?? [:]).values })
+        let wanted = Set((answer.looks + [fresh].compactMap { $0 }).flatMap { ($0.pictures ?? [:]).values })
         for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] {
-            guard file.lastPathComponent != Self.list, !wanted.contains(file.deletingPathExtension().lastPathComponent) else { continue }
+            guard ![Self.list, Self.agreed].contains(file.lastPathComponent), !wanted.contains(file.deletingPathExtension().lastPathComponent) else { continue }
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -155,6 +182,7 @@ public final class Looks {
     public private(set) var couldNotChange = false
     public private(set) var asksForAFirst = false
     private var pictures: [String: ShownLook] = [:]
+    private var fresh: HimawariLook?
 
     @ObservationIgnored private let shelf: LookShelf
     @ObservationIgnored private var source: (any LookSource)?
@@ -185,6 +213,7 @@ public final class Looks {
         source = nil
         listed = nil
         pictures = [:]
+        fresh = nil
         choosing = nil
         couldNotChange = false
         asksForAFirst = false
@@ -239,6 +268,57 @@ public final class Looks {
         if chosen || look.id == ShownLook.sunflower.id { asksForAFirst = false }
     }
 
+    public var making: LookMaking? { listed?.making }
+
+    public var agreedToSend: Bool { making != nil && making?.company == shelf.agreedCompany }
+
+    public func agreeToSend() {
+        if let making { shelf.agree(to: making.company) }
+    }
+
+    public func bringToLife(_ thing: Data) async throws(LookProblem) -> LivingLook {
+        guard let source else { throw .offline }
+        do {
+            let made = try await source.make(lookFrom: thing)
+            guard !Task.isCancelled else {
+                leave(made.look)
+                throw CancellationError()
+            }
+            fresh = made.look
+            for digest in Set((made.look.pictures ?? [:]).values) {
+                _ = shelf.put(try await source.lookPicture(digest), digest: digest)
+            }
+            guard let ready = shelf.shown(made.look) else { throw LookProblem.notDrawn }
+            pictures[made.look.id] = ready
+            return LivingLook(look: made.look, shown: ready, frame: made.frame)
+        } catch {
+            throw LookProblem(error)
+        }
+    }
+
+    public func leave(_ unkept: HimawariLook) {
+        if fresh?.id == unkept.id { fresh = nil }
+        pictures[unkept.id] = nil
+        guard let source else { return }
+        Task { _ = try? await source.delete(look: unkept.id) }
+    }
+
+    @discardableResult
+    public func remove(_ look: HimawariLook) async -> Bool {
+        guard let source, look.isMine else { return false }
+        turn += 1
+        let mine = turn
+        couldNotChange = false
+        guard let answer = try? await source.delete(look: look.id) else {
+            couldNotChange = true
+            return false
+        }
+        guard turn == mine else { return true }
+        pictures[look.id] = nil
+        await take(answer, from: source, turn: mine)
+        return true
+    }
+
     private func take(_ answer: LooksAnswer, from source: any LookSource, turn mine: Int) async {
         listed = answer
         asksForAFirst = answer.firstMeeting && answer.looks.count > 1
@@ -255,7 +335,7 @@ public final class Looks {
         guard let ready = shelf.shown(look) else { return false }
         confirmed = ready
         shown = ready
-        shelf.keep(answer)
+        shelf.keep(answer, and: fresh)
         return true
     }
 

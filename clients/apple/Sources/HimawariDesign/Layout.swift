@@ -66,6 +66,21 @@ public enum LookLayout {
     public static let sheetHeight: CGFloat = 190
     public static let firstSide: CGFloat = 270
     public static let firstGap: CGFloat = 24
+    public static let makeHeight: CGFloat = 74
+    public static let askHeight: CGFloat = 250
+    public static let shutter: CGFloat = 74
+    public static let shutterRim: CGFloat = 3
+    public static let shutterGap: CGFloat = 4
+    public static let aimWidth: CGFloat = 2.5
+    public static let aimRadius: CGFloat = 26
+    public static let aimStart: CGFloat = 0.18
+    public static let aimShare: CGFloat = 0.64
+    public static let blur: CGFloat = 7
+    public static let dimmed: Double = 0.5
+    public static let bornSeconds: Double = 0.8
+    public static let centredStart: CGFloat = 0.1
+    public static let centredShare: CGFloat = 0.8
+    public static let figurePixels = 720
 }
 
 public enum ButtonPairLayout {
