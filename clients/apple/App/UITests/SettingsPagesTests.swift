@@ -230,9 +230,10 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-22-her-delete-account")
         let what = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "全部删掉")).firstMatch
         XCTAssertTrue(what.waitForExistence(timeout: 10), "the page does not say what is deleted")
-        for line in ["彻底删完", "已经发出去的邮件、建好的日程不会撤回"] {
+        for line in ["只剩一份上锁的备份，Himawari 没法提前删，最迟", "已经发出去的邮件、建好的日程不会撤回"] {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", line)).firstMatch.exists, "the page does not say \(line)")
         }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "备份也在那天一起删")).firstMatch.exists, "the page promises the locked backup goes the same day")
         let delete = app.buttons["删除账号"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app), "the account cannot be deleted")
         app.buttons["先导出一份"].firstMatch.tap()

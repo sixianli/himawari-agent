@@ -38,7 +38,6 @@ import {
   parsePhoneErrandNumbers,
   parsePhoneErrandView,
   secretsInPicture,
-  wordsLeftToRead,
   supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
@@ -50,6 +49,7 @@ import {
   type VoiceEvidence,
   type VoiceGates,
   type VoiceTrigger,
+  wordsLeftToRead,
 } from "@himawari-agent/application";
 import { CHAT_APP_NAME } from "@himawari-agent/domain";
 import {
@@ -1374,7 +1374,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
 
       device.get("/account", async (request, reply) => {
         await authenticate(request);
-        return options.sendJson(reply, 200, account().preview());
+        return options.sendJson(reply, 200, await account().preview());
       });
 
       device.post("/account/close", async (request, reply) => {

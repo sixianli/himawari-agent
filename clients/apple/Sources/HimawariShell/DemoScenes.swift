@@ -1016,7 +1016,7 @@ struct DemoSceneView: View {
         case .accountErasing:
             SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost, account: .demoClosing(erasing: true)), path: [], quietAttempt: false)
         case .accountErased:
-            SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost, accountErased: true), path: [], quietAttempt: false)
+            SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost, account: .demoErased(), accountErased: true), path: [], quietAttempt: false)
         case .sensesOverview:
             DemoSensesHost(scene: .overview)
         case .sensesIntro:

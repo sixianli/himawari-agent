@@ -116,8 +116,13 @@ public struct SignInView: View {
         return L.format("account.closed.title", day.formatted(.dateTime.month().day()))
     }
 
+    static func erasedNote(lockedBackupsGoneAt goneAt: Date?) -> String {
+        guard let goneAt else { return L.text("account.erased") }
+        return L.format("account.erased.lockedBackups", goneAt.formatted(.dateTime.month().day()))
+    }
+
     private var banner: String? {
-        if model.accountErased { return L.text("account.erased") }
+        if model.accountErased { return Self.erasedNote(lockedBackupsGoneAt: model.account?.lockedBackupsGoneDate) }
         return model.signedOutProblem == .removed ? L.text("signIn.removed") : nil
     }
 
