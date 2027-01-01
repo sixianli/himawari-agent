@@ -33,7 +33,6 @@ import { ProductionPerceptionTools } from "../../apps/agent-service/src/producti
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
 import {
   agentId,
-  authorityLease,
   type Harness,
   harness,
   ownerId,
@@ -121,15 +120,13 @@ async function owner(options: { access?: undefined; answersOwner?: boolean } = {
   const ids = { next: (scope: string) => `${scope}:access:${++sequence}` };
   const configuration = { ownerId, agentId };
   const registry = productionToolActionRegistry();
-  const authority = () => authorityLease;
   const ownerScope = new OwnerScopeAuthorization({
     externalContent: h.externalContent,
-    allowances: new OwnerAllowances({ configuration, state: repository, store, authority, clock }),
+    allowances: new OwnerAllowances({ configuration, state: repository, store, clock }),
     configuration,
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority,
     source: repository.runExecutionSource(ownerId, agentId),
     registry,
     ledger: repository.actionLedger(),
