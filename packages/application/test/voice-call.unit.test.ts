@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   VoiceBrainNews,
   VoiceCallReport,
+  VoiceEarPort,
   VoicePhone,
   VoicePhoneMessage,
   VoiceSentence,
@@ -89,7 +90,7 @@ class HandClock {
   }
 }
 
-function setup(options: { readonly cannotKeep?: boolean } = {}) {
+function setup(options: { readonly cannotKeep?: boolean; readonly ear?: VoiceEarPort } = {}) {
   const clock = new HandClock();
   const log: string[] = [];
   const phoneGot: VoicePhoneMessage[] = [];
@@ -106,6 +107,7 @@ function setup(options: { readonly cannotKeep?: boolean } = {}) {
     id: "call",
     pace: PACE,
     clock,
+    ear: options.ear,
     words: WORDS,
     phone,
     brain: {
@@ -244,6 +246,56 @@ describe("你说完一句，直接交给主对话", () => {
     expect(failures).toEqual(["ask"]);
     expect(said()).toBe(WORDS.notKept);
     expect(now().at(-1)).toBe("speaking");
+  });
+});
+
+describe("服务器自己听，写字比说话慢", () => {
+  const SPEECH = new Int16Array(320).fill(3_000);
+  const QUIET = new Int16Array(320).fill(3);
+
+  function slowEar(writingMs: number, writes: (soundMs: number) => string) {
+    const waiting: { clock: HandClock | null } = { clock: null };
+    const ear: VoiceEarPort = {
+      open: () => ({
+        writeDown: (sound) => {
+          const text = writes(sound.byteLength / 32);
+          return new Promise((resolve) => waiting.clock?.after(writingMs, () => resolve(text)));
+        },
+        close: () => undefined,
+      }),
+    };
+    const made = setup({ ear });
+    waiting.clock = made.clock;
+    const hears = async (block: Int16Array, milliseconds: number) => {
+      for (let at = 0; at < milliseconds; at += 20) {
+        made.call.micSound(new Uint8Array(block.buffer));
+        await made.clock.pass(20);
+      }
+    };
+    return { ...made, hears };
+  }
+
+  it("[ADR-0428-D10] 前半句先写出来、后半句还在写：等写完，整句才交", async () => {
+    const { hears, asked } = slowEar(3_000, (ms) => (ms < 1_200 ? "看看。" : "看看是什么东西。"));
+    await hears(QUIET, 400);
+    await hears(SPEECH, 1_800);
+    await hears(QUIET, 8_000);
+    expect(asked).toEqual(["看看是什么东西。"]);
+  });
+
+  it("[ADR-0428-D10] 反向：说完以后只剩杂音，不等它，照样交", async () => {
+    let noise = false;
+    const { hears, asked } = slowEar(700, () => (noise ? "" : "几点了"));
+    await hears(QUIET, 400);
+    await hears(SPEECH, 760);
+    await hears(QUIET, 1_200);
+    noise = true;
+    expect(asked).toEqual([]);
+    for (let time = 0; time < 6; time += 1) {
+      await hears(QUIET, 540);
+      await hears(SPEECH, 200);
+    }
+    expect(asked).toEqual(["几点了"]);
   });
 });
 

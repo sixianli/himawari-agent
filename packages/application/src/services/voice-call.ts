@@ -167,6 +167,7 @@ export class VoiceCall {
   #wordsAt = 0;
   #ahead: VoiceSentence | null = null;
   #settleThroughMs = -1;
+  #pausedAtMs: number | null = null;
   #reply: Reply | null = null;
   #sentences = 0;
   #replies = 0;
@@ -190,6 +191,7 @@ export class VoiceCall {
         this.#heard(piece);
       },
       onSpeaking: () => this.#ownerStillSpeaks(),
+      onWritten: () => this.#finishWhenWritten(),
       onFailure: (error) => options.onFailure("hear", error),
     });
   }
@@ -393,13 +395,14 @@ export class VoiceCall {
     const askedAhead = this.#ahead !== null;
     this.#dropAhead();
     const sameSpeech = piece.final && middleOf(piece) <= this.#settleThroughMs;
-    if (sameSpeech && spokenLetters(words) > 0 && this.#timers.has("pause")) {
+    if (sameSpeech && spokenLetters(words) > 0 && this.#pausing()) {
       if (askedAhead) this.#askAhead();
       return;
     }
     if (spokenLetters(words) === 0) {
       this.#cancel("ahead");
       this.#cancel("pause");
+      this.#pausedAtMs = null;
       this.#next();
       return;
     }
@@ -417,7 +420,22 @@ export class VoiceCall {
   #waitForPause(): void {
     const { askAheadMs, pauseMs } = this.#options.pace;
     if (!this.#ahead) this.#after("ahead", askAheadMs, () => this.#askAhead());
-    this.#after("pause", pauseMs, () => this.#ownerFinished());
+    this.#pausedAtMs = null;
+    this.#after("pause", pauseMs, () => {
+      this.#pausedAtMs = this.#micMs;
+      this.#finishWhenWritten();
+    });
+  }
+
+  #pausing(): boolean {
+    return this.#timers.has("pause") || this.#pausedAtMs !== null;
+  }
+
+  #finishWhenWritten(): void {
+    const pausedAtMs = this.#pausedAtMs;
+    if (this.#ended || pausedAtMs === null || this.#own.stillWriting(pausedAtMs)) return;
+    this.#pausedAtMs = null;
+    this.#ownerFinished(pausedAtMs);
   }
 
   #askAhead(): void {
@@ -438,12 +456,12 @@ export class VoiceCall {
     return `${this.#options.id}:${this.#sentences + 1}`;
   }
 
-  #ownerFinished(): void {
+  #ownerFinished(pausedAtMs: number): void {
     const sentence = this.#ahead ?? { turnId: this.#nextTurnId(), text: this.#words };
-    const throughMs = Math.round(this.#micMs);
+    const throughMs = Math.round(pausedAtMs);
     this.#ahead = null;
     this.#words = "";
-    this.#hearing.take(this.#micMs);
+    this.#hearing.take(pausedAtMs);
     this.#sentences += 1;
     const { runId, kept } = this.#options.brain.ask(sentence);
     const round = this.#round(runId);
