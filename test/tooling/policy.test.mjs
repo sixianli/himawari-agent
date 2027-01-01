@@ -192,7 +192,7 @@ function workflow() {
                   "fail-fast": false,
                   matrix: {
                     include: check.members.every((member) => member.events?.[0] === "pull_request")
-                      ? check.members
+                      ? check.members.map(({ key, runner, node }) => ({ key, runner, node }))
                       : eventMatrixInclude(check),
                   },
                 },
