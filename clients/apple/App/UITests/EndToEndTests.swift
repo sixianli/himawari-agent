@@ -508,29 +508,44 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    func testProbe274TapHimawari() async throws {
+    func testProbe275TapHimawariOverAFullChat() async throws {
         let puck = app.buttons[AppStrings.text("chat.herPage")].firstMatch
-        func state(_ step: String) {
-            Thread.sleep(forTimeInterval: 4)
-            print("UI_PROBE \(step) bar=\(app.navigationBars[AppStrings.text("chat.herPage")].exists) list=\(app.himawariPageList.exists) bars=\(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) puck=\(puck.exists ? "\(puck.frame) hit=\(puck.isHittable)" : "none")")
+        func tapAndSay(_ step: String) {
+            puck.tap()
+            let opened = app.waitFor(8) { self.app.himawariPageList.exists }
+            print("UI_PROBE \(step) opened=\(opened) bars=\(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) puck=\(puck.exists ? "\(puck.frame) hit=\(puck.isHittable)" : "none")")
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "probe-\(step)"
             shot.lifetime = .keepAlways
             add(shot)
+            if !opened {
+                puck.tap()
+                print("UI_PROBE \(step) again opened=\(app.waitFor(8) { self.app.himawariPageList.exists })")
+            }
         }
-        state("start")
-        puck.tap()
-        state("tap-1")
-        if !app.himawariPageList.exists { puck.tap(); state("tap-2") }
-        if !app.himawariPageList.exists { puck.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap(); state("offset") }
-        if !app.himawariPageList.exists { puck.press(forDuration: 0.2); state("press") }
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.composer.waitForExistence(timeout: 60))
-        state("relaunched")
-        puck.tap()
-        state("after-relaunch")
-        print("UI_PROBE tree \(app.debugDescription)")
+        func again() {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.composer.waitForExistence(timeout: 60))
+            Thread.sleep(forTimeInterval: 5)
+        }
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(plain)
+        _ = app.waitFor(60) { self.answerFinished(to: plain) }
+        tapAndSay("one-answer")
+        again()
+        tapAndSay("one-answer-relaunched")
+        again()
+        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(text)
+        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
+        print("UI_PROBE browser asked=\(agreeToSites(until: typeLogin))")
+        tapAndSay("browser-open")
+        again()
+        tapAndSay("browser-open-relaunched")
+        _ = try await backend.seedMainThread(messages: 30)
+        again()
+        tapAndSay("thirty-messages")
         XCTFail("probe")
     }
 
