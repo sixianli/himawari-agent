@@ -11,6 +11,7 @@ export interface RunEndingReview {
   readonly stepsAtNote: number | null;
   readonly unshownReply: string | null;
   readonly skipped?: true;
+  readonly heldStepDropped?: true;
 }
 
 export type RunEndingVerdict =

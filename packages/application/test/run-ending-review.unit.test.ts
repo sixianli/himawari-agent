@@ -4,6 +4,7 @@ import {
   RUN_GAP_PROMISED,
   RUN_GAP_UNPROVEN,
   RUN_GAP_UNTRIED,
+  RUN_HELD_STEP_DROPPED,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import type {
@@ -173,6 +174,16 @@ describe("[ADR-0400] reviewing how a run ends", () => {
 
   const saidOnly = (choice: RunEndingChoice, confidence: number, ending = 900) =>
     answer(choice, ending, undefined, { choice: "only_said", confidence });
+
+  it("[I-270102-p4lj] has it ask again for the step that was held until the owner was told, whatever the answer sounds like, and only once", async () => {
+    const { service, asked, records } = reviewer([answer("needs_user")]);
+    const dropped = { reply: "注册页打开了，等你接手。", heldStepDropped: true as const };
+    expect((await service.review(review(dropped))).goOn).toBe(RUN_HELD_STEP_DROPPED.text);
+    expect(asked).toEqual([]);
+    expect(records).toMatchObject([{ ending: "promised", confidence: 1000, wentOn: true }]);
+    await service.review(review({ ...dropped, unshownReply: "等你接手。", stepsAtNote: 1 }));
+    expect(asked).toHaveLength(1);
+  });
 
   it("[I-261231-7b1y] has it do what it said it did, even when nothing else was left to do", async () => {
     const { service, records } = reviewer([saidOnly("delivered", 950)]);

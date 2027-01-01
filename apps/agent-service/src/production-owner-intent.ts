@@ -17,6 +17,7 @@ import {
   OutboundContentJudgment,
   OwnerIntentJudgment,
   PurchaseJudgment,
+  type SubmissionCheckAnswer,
   SubmissionJudgment,
   TaskBriefJudgment,
 } from "@himawari-agent/application";
@@ -304,10 +305,21 @@ export function productionOutboundContentGate(
 
 export function productionSubmissionCheck(
   judge: JudgmentPort | undefined,
+  onAnswer: (answer: SubmissionCheckAnswer) => void,
 ): BrowserSubmissionCheck | undefined {
   const settings = judge?.settings("browserSubmission");
   if (!judge || !settings) return undefined;
-  return { check: new SubmissionJudgment(judge), minConfidence: settings.minConfidence };
+  const submission = new SubmissionJudgment(judge);
+  return {
+    check: {
+      check: async (request, signal) => {
+        const answer = await submission.check(request, signal);
+        onAnswer(answer);
+        return answer;
+      },
+    },
+    minConfidence: settings.minConfidence,
+  };
 }
 
 export function productionPurchaseCheck(

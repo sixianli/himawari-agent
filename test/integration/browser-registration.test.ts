@@ -30,7 +30,13 @@ import {
   use,
 } from "../fixtures/browser-tool-harness.ts";
 import { Live, WATCH } from "../fixtures/live-browser.ts";
-import { SIGN_UP_SITE, SIGN_UP_SITE_HOST, startSignUpSite } from "../fixtures/sign-up-site.ts";
+import {
+  HUMAN_BOX_AT,
+  HUMAN_SUBMIT_AT,
+  SIGN_UP_SITE,
+  SIGN_UP_SITE_HOST,
+  startSignUpSite,
+} from "../fixtures/sign-up-site.ts";
 import { AGENT_ID, OWNER_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 installBrowserToolHarness();
@@ -449,7 +455,91 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
   );
 
   it(
-    "REVERSE: a no on the card, a no on the phone, or a step that is the owner's leaves nothing on the site",
+    "[I-270102-p4lj] a question only a person may answer leaves the owner that one box and the last tap: the address and the phone-made password are already in, and the mailed code still finishes it",
+    async () => {
+      judge = ({ press }) => ({
+        ...VERDICTS,
+        step: { verdict: press?.includes("Sign up") ? "owner" : "agent", confidence: 980 },
+      });
+      const joined = site.joined.length;
+      const { text } = await act(step({ action: "open", url: `${SIGN_UP_SITE}/signup` }));
+      const ref = (pattern: RegExp) => refOf(text, pattern);
+      const invocation = step({
+        action: "sign_up",
+        ref: ref(/^button Sign up$/u),
+        fields: {
+          username: ref(/^textbox Email$/u),
+          password: ref(/^textbox Password$/u),
+          password_again: ref(/^textbox Retype Password$/u),
+        },
+        entries: [{ ref: ref(/^checkbox I have read/u), checked: true }],
+        accepts: [ref(/^link T&C's$/u)],
+        card: CARD,
+      });
+      await expect(act(invocation)).rejects.toBeInstanceOf(Stopped);
+      const approval = await pending();
+      expect(approval.display?.card?.rows).toContainEqual({
+        label: "最后一步",
+        value: "要你本人来：我填好以后，请你过完网页的验证，再点提交",
+      });
+      await respond(approval, "approved");
+      const left = (await act(invocation)) as unknown as { readonly outcome: string };
+      expect(left.outcome).toBe("left");
+      expect(site.joined).toHaveLength(joined);
+      expect(vaultAsked).toHaveLength(1);
+
+      const { threadId } = step({}).context as { readonly threadId: string };
+      const [card] = await handOvers.waiting(threadId);
+      if (!card) throw new Error("no card left");
+      expect(card.handOver).toMatchObject({ own: true, url: `${SIGN_UP_SITE}/signup` });
+      const asked = await pending();
+      expect(asked.display?.bodyPreview).toContain("地址和密码都填好了");
+      expect(asked.display?.bodyPreview).toContain("Sign up");
+
+      const { session, open } = await tools.openingAgain(card);
+      const owner = new Live(
+        {
+          PATH: process.env["PATH"] ?? "",
+          HOME: computer.home,
+          HTTP_PROXY: site.proxy,
+          HTTPS_PROXY: site.proxy,
+          HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
+          ...chromiumEnv(),
+        },
+        { ...WATCH, session, open },
+      );
+      await owner.next(({ type }) => type === "ready");
+      const { width = 1, height = 1 } = await owner.frame();
+      const tap = ({ x, y }: { readonly x: number; readonly y: number }) =>
+        owner.send({ type: "tap", x: x / width, y: y / height });
+      owner.send({ type: "control", mode: "takeover" });
+      await owner.next(({ type }) => type === "control");
+      tap(HUMAN_BOX_AT);
+      await owner.next(({ type, editable }) => type === "focus" && editable === true);
+      owner.send({ type: "text", text: "6" });
+      tap(HUMAN_SUBMIT_AT);
+      await expect.poll(() => site.joined.length, { timeout: 30_000 }).toBe(joined + 1);
+      owner.send({ type: "control", mode: "view" });
+      await owner.next(({ type }) => type === "control");
+      await owner.close();
+      await respond(asked, "approved");
+      expect(site.joined.at(-1)).toMatchObject({
+        email: await mailbox.addressForSite(SITE),
+        password: madeOnPhone.at(-1),
+        terms: true,
+      });
+
+      const back = await act(step({ action: "read" }));
+      expect(back.text).toContain("Check your email");
+      expect((await act(await code(back.text))).text).toContain("Your free plan is ready");
+      expect(await pendingCount()).toBe(0);
+      expectNothingSecretGiven();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: a no on the card, a no on the phone, or a step that costs money leaves nothing on the site",
     async () => {
       const joined = site.joined.length;
       const refused = await signUp("denied");
@@ -462,9 +552,14 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
       const asked = await signUp("denied");
       await expect(asked.finish()).rejects.toThrow(/DENY/u);
 
-      judge = () => ({ ...VERDICTS, step: { verdict: "owner", confidence: 980 } });
+      judge = () => ({
+        ...VERDICTS,
+        step: { verdict: "owner", confidence: 980 },
+        unsaid: { verdict: "something", confidence: 980 },
+      });
       await expect(act(step(await signUpForm()))).rejects.toMatchObject({
-        code: "BROWSER_CARD_OWNERS_STEP",
+        code: "BROWSER_SIGN_UP_REFUSED",
+        note: expect.stringContaining("不要用 hand_over"),
       });
       expect(await pendingCount()).toBe(0);
       expect(site.joined).toHaveLength(joined);
