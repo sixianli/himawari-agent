@@ -1,51 +1,34 @@
 {
-  "audits": [],
-  "audit": {
-    "id": "53117300109",
-    "base": null,
-    "head": "56e7c9f1662a414a350b6ed69809539bb37f4f9e",
-    "units": [
-      "scroll"
-    ],
-    "known": [],
-    "nightly": true,
-    "onlyReports": true,
-    "at": "2027-01-01T09:09:30.475Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "53117456819"
-    ],
-    "tasks": [
-      {
-        "id": "scroll",
-        "kind": "scroll",
-        "units": [
-          "scroll"
-        ],
-        "state": "done",
-        "run": "53117456819",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "scroll",
-            "state": "failed"
-          }
-        ]
+  "audits": [
+    {
+      "sha": "56e7c9f1662a414a350b6ed69809539bb37f4f9e",
+      "startedAt": "2027-01-01T09:09:30.475Z",
+      "red": [
+        "scroll"
+      ],
+      "unrun": [],
+      "scenes": [],
+      "unfinished": [],
+      "left": [],
+      "id": "53117300109",
+      "fresh": {
+        "scenes": [],
+        "scroll": null
       },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "53117456819",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
+      "waiting": 431,
+      "oldest": null,
+      "told": false,
+      "at": "2027-01-01T09:48:41.378Z"
+    }
+  ],
+  "audit": null,
+  "audited": {
+    "scroll": {
+      "sha": "56e7c9f1662a414a350b6ed69809539bb37f4f9e",
+      "at": "2027-01-01T09:09:30.475Z",
+      "over": true
+    }
   },
-  "audited": {},
   "version": 1,
   "rounds": [
     {
