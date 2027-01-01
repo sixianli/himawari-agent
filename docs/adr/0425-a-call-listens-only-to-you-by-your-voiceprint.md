@@ -98,7 +98,7 @@ verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7
 | 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「speechStopsForAVoiceNotYetKnownAndGoesOnWhenItIsNotTheOwners」「speechGoesOnByItselfWhenTheServerDoesNotStopIt」 |  |
 | 6 | 已做 | `test/tooling/voiceprint-bundled-models.test.mjs`「[I-261129-030c] the voiceprint models ship inside the app with the pinned weights」；旧模型录的声纹不再用，设置里写“要重录” |  |
 | 7 | 已做 | 声纹和打分都在 `clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift`；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「wordsOfSomeoneElseAreNeverSentAndAreShownAsIgnored」证明别人的话只传静音 |  |
-| 8 | 没做 | 先在 Mac 上用同一段代码量（`.github/workflows/voice-front-phone.yml` 选 owner），过线再出包；真 iPhone 上的结果和“是我说的”的次数上线后读回 | 2027-01-31 |
+| 8 | 没做 | 先在 Mac 上用同一段代码量（`.github/workflows/voice-front-phone.yml` 选 owner），过线再出包；真 iPhone 上的结果和“是我说的”的次数上线后读回；Andy 2027-01-01 说语音先搁置，到期日顺延，他重新提起时再做 | 2027-03-31 |
 
 <a id="consequences"></a>
 

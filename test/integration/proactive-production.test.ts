@@ -32,8 +32,13 @@ import {
   ScriptedModelPort,
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerProactiveRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
+import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import {
+  InboxLoop,
+  ProductionInboxWorker,
+} from "../../apps/agent-service/src/production-inbox-worker.ts";
 import {
   createProactivePushSource,
   PROACTIVE_GOOGLE_CALLBACK_PATH,
@@ -90,6 +95,7 @@ function message(kind: "command" | "query", type: string, payload: unknown) {
 
 function fakeGoogle() {
   const calls: { url: string; method: string; body: string }[] = [];
+  const refused = new Set<string>();
   const fetch = async (url: string, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : "";
     calls.push({ url, method: init.method ?? "GET", body });
@@ -104,6 +110,8 @@ function fakeGoogle() {
               scope: GMAIL_READONLY_SCOPE,
             })
           : json({ error: "invalid_grant" }, 400);
+      if (refused.has(form.get("refresh_token") ?? ""))
+        return json({ error: "invalid_grant" }, 400);
       return json({ access_token: "access-1", expires_in: 3600 });
     }
     if (target.href === "https://oauth2.googleapis.com/revoke") return json({});
@@ -160,7 +168,7 @@ function fakeGoogle() {
       });
     return json({}, 404);
   };
-  return { calls, fetch };
+  return { calls, refused, fetch };
 }
 
 describe("[PG-12] proactive Gmail checks in the running service", () => {
@@ -294,6 +302,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         submitted.push(input);
         return { accepted: true };
       },
+      wake: () => undefined,
     });
     const apple = await startApnsCompanion({
       repository,
@@ -365,6 +374,9 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       stateRoot,
       close,
       webPushStore,
+      repository,
+      payloadStore,
+      protector,
     };
   }
 
@@ -449,6 +461,80 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: "andy@example.com",
     });
     expect(h.failures).toEqual([]);
+  });
+
+  async function twoMailboxesBeingWatched() {
+    const h = await setup();
+    await storeConnectedGmail(h);
+    const now = h.clock.now();
+    await h.store.saveConnection({
+      ...scope,
+      connection: {
+        source: GMAIL_SOURCE.name,
+        accountKey: "work1",
+        accountRef: await h.seal.seal({ ...scope, text: "andy@work.example", at: now }),
+        tokenRef: await h.seal.seal({ ...scope, text: "refresh-work", at: now }),
+        cursor: null,
+        status: "connected",
+        connectedAt: now,
+        updatedAt: now,
+      },
+    });
+    const store = h.repository.inbox();
+    const shared = { scope, store, payloads: h.payloadStore, protector: h.protector };
+    const inbox = new ProductionInbox({ ...shared, clock: h.clock });
+    for (const [kind, fromOwner] of [
+      ["mail", false],
+      ["owner_message", true],
+    ] as const)
+      inbox.sources.register({
+        kind,
+        describe: kind,
+        externalContent: !fromOwner,
+        fromOwner,
+        priority: 5,
+      });
+    const looks: string[][] = [];
+    const loop = new InboxLoop({
+      worker: new ProductionInboxWorker({
+        ...shared,
+        inbox,
+        clock: h.clock,
+        delivery: {
+          deliver: async ({ events }) => {
+            looks.push(events.map(({ entry }) => entry.sourceRef).sort());
+            return {
+              status: "handled",
+              outcome: "silent",
+              reasonCode: "kept_silent",
+              runId: "run-1",
+            };
+          },
+        },
+      }),
+      intervalMs: 86_400_000,
+      onFailure: (error) => h.failures.push(error),
+    });
+    inbox.onQueued(() => loop.wake());
+    h.proactive.attachInbox(inbox);
+    closers.unshift(() => loop.stop());
+    loop.start();
+    return { h, inbox, looks };
+  }
+
+  it("mail that one check finds in two mailboxes is looked at together, so a charge and its receipt are not told twice", async () => {
+    const { h, looks } = await twoMailboxesBeingWatched();
+    await h.proactive.tick();
+    await vi.waitFor(() => expect(looks.flat()).toHaveLength(2), { timeout: 10_000 });
+    expect(looks).toEqual([["invoice", "work1:invoice"]]);
+    expect(h.failures).toEqual([]);
+  });
+
+  it("REVERSE: a mailbox that cannot be read does not hold back the mail found in the other one", async () => {
+    const { h, looks } = await twoMailboxesBeingWatched();
+    h.google.refused.add("refresh-work");
+    await h.proactive.tick();
+    await vi.waitFor(() => expect(looks).toEqual([["invoice"]]), { timeout: 10_000 });
   });
 
   it("[ADR-0382] counts only the mailboxes that are connected right now as the owner's own", async () => {

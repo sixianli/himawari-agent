@@ -17,6 +17,7 @@ import {
   findEndlessPictures,
   findFontViolations,
   findForgetfulSwitches,
+  findLooseSegments,
   findMainOnlyComparisons,
   findMainThreadReads,
   findPageSkeletonViolations,
@@ -1700,4 +1701,32 @@ it("catches a file tile squeezed into a smaller frame, which spilled over the ed
                 }
                 .frame(width: 80)`;
   expect(findSqueezedTiles(natural, file)).toEqual([]);
+});
+
+it("rejects a segmented switch loose in the page, whose first tap iOS 27 loses (I-270101-w9zf)", () => {
+  const picker = (pad) =>
+    [
+      'Picker(L.text("delete.title"), selection: $model.segment) {',
+      "    ForEach(PerceptionDeletionSegment.allCases, id: \\.self) { segment in",
+      "        Text(segment.rawValue).tag(segment)",
+      "    }",
+      "}",
+      ".pickerStyle(.segmented)",
+    ].map((line) => pad + line);
+  const shipped = ['GroupedPage(L.text("delete.title")) {', ...picker("    "), "    content", "}"];
+  const fixed = [
+    'GroupedPage(L.text("delete.title")) {',
+    "    Section {",
+    ...picker("        "),
+    "    }",
+    "    content",
+    "}",
+  ];
+  const codes = (lines) => findLooseSegments(lines.join("\n"), "X.swift").map((v) => v.code);
+  expect(codes(shipped)).toEqual(["segments-outside-section"]);
+  expect(
+    codes(["GroupedPage(title) {", "    SegmentPicker(selection: $part, options: parts)", "}"]),
+  ).toEqual(["segments-outside-section"]);
+  expect(codes(fixed)).toEqual([]);
+  expect(codes(["VStack(spacing: 0) {", ...picker("    "), "}"])).toEqual([]);
 });

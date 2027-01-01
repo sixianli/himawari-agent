@@ -166,7 +166,7 @@ describe("install-backup.sh", () => {
     );
     expect(statSync(path.join(units, "himawari-backup-check.timer")).mode & 0o777).toBe(0o644);
     expect(readFileSync(calls, "utf8")).toContain(
-      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path himawari-follow-check.timer himawari-follow.service",
+      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-restore-drill.timer himawari-backup-check.timer himawari-backup-deletions.path himawari-follow-check.timer himawari-follow.service",
     );
     expect(readFileSync(path.join(units, "himawari-backup-deletions.path"), "utf8")).toContain(
       "PathChanged=/var/lib/himawari/state/data/chat-deletions.json",
@@ -179,10 +179,11 @@ describe("install-backup.sh", () => {
       stateRoot: "/var/lib/himawari/state",
       retention: pins.retention,
       sources: listed.sources,
-      notBackedUp: listed.notBackedUp.map(({ path: place, reason }) => ({ path: place, reason })),
+      notBackedUp: listed.notBackedUp.map(({ madeBy, ...entry }) => entry),
       computersDirectory: "/var/lib/himawari-computers",
       locked: {
         bucket: storage.locked.bucket,
+        lockDays: storage.locked.lockDays,
         repositories: storage.locked.repositories,
         weeklyRepositories: storage.locked.weeklyRepositories,
         everyHours: storage.locked.everyHours,
@@ -253,5 +254,60 @@ describe("install-backup.sh", () => {
     expect(
       JSON.parse(readFileSync(path.join(settingsDirectory, "settings.json"), "utf8")).locked.bucket,
     ).toBe(storage.locked.bucket);
+  });
+  it("[ADR-0441] makes a new machine able to fetch the data with only the kept password and a Cloudflare key, without Oracle", () => {
+    const shape = productionShape();
+    const litestream = path.join(shape.root, "usr/local/bin/litestream");
+    writeFileSync(litestream, `#!/bin/sh\necho '${pins.litestream.version}'\n`);
+    chmodSync(litestream, 0o755);
+    const key = JSON.stringify({
+      accountId: "a1".repeat(16),
+      accessKeyId: "b2".repeat(16),
+      secretAccessKey: "c3".repeat(32),
+    });
+    const restoreOnly = () =>
+      spawnSync("bash", [installer, "restore-only"], {
+        encoding: "utf8",
+        input: key,
+        env: {
+          ...process.env,
+          BACKUP_ROOT: shape.root,
+          BACKUP_SYSTEMCTL: "false",
+          BACKUP_METADATA_URL: "file:///nowhere",
+        },
+      });
+    const settingsDirectory = path.join(shape.root, "etc/himawari-backup");
+    const refused = restoreOnly();
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("PASSWORD_MISSING");
+    expect(existsSync(path.join(settingsDirectory, "settings.json"))).toBe(false);
+
+    writeFileSync(path.join(settingsDirectory, "restic-password"), "kept");
+    const ready = restoreOnly();
+    expect(ready.stderr).toBe("");
+    expect(ready.stdout).toBe("BACKUP_READY_TO_RESTORE run himawari-restore list\n");
+    expect(readFileSync(path.join(settingsDirectory, "restic-password"), "utf8")).toBe("kept");
+    const settings = JSON.parse(
+      readFileSync(path.join(settingsDirectory, "settings.json"), "utf8"),
+    );
+    expect(settings).toMatchObject({
+      stateRoot: "/var/lib/himawari/state",
+      locked: { bucket: storage.locked.bucket },
+      follow: { bucket: storage.follow.bucket },
+    });
+    expect(existsSync(path.join(shape.root, "etc/systemd/system"))).toBe(false);
+    const library = path.join(shape.root, "usr/local/lib/himawari-restore");
+    expect(statSync(library).mode & 0o777).toBe(0o755);
+    const reader = spawnSync(
+      process.execPath,
+      [path.join(library, "scripts/operations/backup/start-and-read.mjs"), "/none", "/none"],
+      { encoding: "utf8" },
+    );
+    expect(reader.stdout).toMatch(/^READ_BACK_FAILED /u);
+    expect(reader.stderr).not.toContain("ERR_MODULE_NOT_FOUND");
+    const restore = path.join(shape.root, "usr/local/sbin/himawari-restore");
+    expect(spawnSync("python3", ["-I", restore, "--help"], { encoding: "utf8" }).stdout).toContain(
+      "fetch",
+    );
   });
 });

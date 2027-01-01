@@ -59,7 +59,9 @@ export interface MailInboxPort {
     readonly sourceVersion: string;
     readonly summary: string;
     readonly externalContent: true;
+    readonly wake: false;
   }): Promise<{ readonly accepted: boolean }>;
+  wake(): void;
 }
 
 export interface ProactiveMailCheckOptions {
@@ -262,17 +264,30 @@ export class ProactiveMailCheckService {
       ({ status }) => status === "connected",
     );
     const decisions: ProactiveDecision[] = [];
-    for (const connection of connections) {
-      const startedAt = this.#options.clock.now();
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.#options.perCheckMs);
-      try {
-        decisions.push(
-          await this.#check(connection, connections.length > 1, startedAt, controller.signal),
-        );
-      } finally {
-        clearTimeout(timer);
+    let queued = false;
+    try {
+      for (const connection of connections) {
+        const startedAt = this.#options.clock.now();
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.#options.perCheckMs);
+        try {
+          decisions.push(
+            await this.#check(
+              connection,
+              connections.length > 1,
+              startedAt,
+              controller.signal,
+              () => {
+                queued = true;
+              },
+            ),
+          );
+        } finally {
+          clearTimeout(timer);
+        }
       }
+    } finally {
+      if (queued) this.#options.inbox.wake();
     }
     return decisions;
   }
@@ -578,6 +593,7 @@ export class ProactiveMailCheckService {
     multiple: boolean,
     startedAt: string,
     signal: AbortSignal,
+    onQueued: () => void,
   ) {
     const { store, scope, reader, seal } = this.#options;
     const key = connection.accountKey;
@@ -644,12 +660,14 @@ export class ProactiveMailCheckService {
           sourceVersion: scoped(item.messageId),
           summary: mailInboxSummary(item, this.#options.timeZone.current(), accountEmail),
           externalContent: true,
+          wake: false,
         })
         .catch(() => ({ accepted: false }));
       if (!submitted.accepted) {
         failed += 1;
         continue;
       }
+      onQueued();
       handed += 1;
       processed.push({
         source: item.source,

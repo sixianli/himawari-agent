@@ -50,6 +50,7 @@
     "backup": "*-*-* *:20:00 Asia/Tokyo",
     "maintain": "*-*-* 04:40:00 Asia/Tokyo",
     "drill": "Sun *-*-* 04:30:00 Asia/Tokyo",
+    "restoreDrill": "Wed *-*-* 05:20:00 Asia/Tokyo",
     "check": "*-*-* 00/3:50:00 Asia/Tokyo",
     "checkMaxAgeHours": 3
   }

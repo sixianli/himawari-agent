@@ -19,6 +19,7 @@ const ANSWER = "今天下午三点有牙医，四点半以后都空着。";
 async function round(options: {
   readonly replies: readonly ScriptedReply[];
   readonly expired?: (text: string) => Promise<boolean>;
+  readonly covered?: (text: string, answer: string) => Promise<boolean>;
   readonly threadId?: null;
 }) {
   const model = await createScriptedModelFixture(options.replies, 2_000);
@@ -76,7 +77,8 @@ async function round(options: {
     atOnce.push([...shown.values()].filter(Boolean).join("\n\n"));
   };
   const judged: string[] = [];
-  const { expired } = options;
+  const compared: [string, string][] = [];
+  const { expired, covered = async () => false } = options;
   const adapter = new PiAgentRuntimeAdapter({
     timeZone: fixedTimeZone("Asia/Tokyo"),
     egress: testModelEgress(),
@@ -94,6 +96,10 @@ async function round(options: {
             expired: (_request, text) => {
               judged.push(text);
               return expired(text);
+            },
+            covered: (_request, text, answer) => {
+              compared.push([text, answer]);
+              return covered(text, answer);
             },
             withdrawn: (_request, { timestamp }) => show(timestamp, ""),
           },
@@ -118,7 +124,14 @@ async function round(options: {
   } as unknown as RuntimeRequest))
     events.push(event);
   expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
-  return { answers, judged, atOnce, history: histories.at(-1) ?? "", sent: model.observed };
+  return {
+    answers,
+    judged,
+    compared,
+    atOnce,
+    history: histories.at(-1) ?? "",
+    sent: model.observed,
+  };
 }
 
 const looking = { text: OPENING, tools: [{ name: "calendar_read", id: "look", arguments: {} }] };
@@ -202,4 +215,52 @@ it("[ADR-0390] takes back every expired sentence said between steps, and only th
   expect(atOnce.at(-1)).toBe(kept);
   expect(atOnce.some((shown) => shown.includes(OPENING) && shown.includes("再看"))).toBe(false);
   expect(history).toContain("再看下路况。");
+});
+
+const HALFWAY = "牙医的时间查到了，我再核对下路况。";
+const says = (text: string, id: string) => ({
+  text,
+  tools: [{ name: "calendar_read", id, arguments: {} }],
+});
+
+it("[ADR-0390] once the answer is written, takes back what it already says, judged against that answer", async () => {
+  const { answers, judged, compared, atOnce, history } = await round({
+    replies: [looking, says(HALFWAY, "traffic"), { text: ANSWER }],
+    expired: async (text) => text === OPENING,
+    covered: async () => true,
+  });
+  expect(judged).toEqual([OPENING, HALFWAY]);
+  expect(compared).toEqual([[HALFWAY, ANSWER]]);
+  expect(answers).toEqual([ANSWER]);
+  expect(atOnce.at(-1)).toBe(ANSWER);
+  expect(history).toContain(HALFWAY);
+});
+
+it("[ADR-0390] REVERSE: keeps what the answer leaves out, and what could not be compared with it", async () => {
+  const warning = "先说一声：那天你还约了牙医。我去改日历。";
+  for (const covered of [
+    async (text: string) => text !== warning,
+    async (text: string) => {
+      if (text === warning) throw new Error("JUDGMENT_TIMED_OUT");
+      return true;
+    },
+  ]) {
+    const { answers, atOnce } = await round({
+      replies: [says(warning, "change"), says(HALFWAY, "traffic"), { text: ANSWER }],
+      expired: async () => false,
+      covered,
+    });
+    expect(answers).toEqual([`${warning}\n\n${ANSWER}`]);
+    expect(atOnce.at(-1)).toBe(`${warning}\n\n${ANSWER}`);
+  }
+});
+
+it("[ADR-0390] REVERSE: with no answer after it there is nothing to compare, so the sentence stays", async () => {
+  const { answers, compared } = await round({
+    replies: [says(HALFWAY, "traffic"), { text: "" }],
+    expired: async () => false,
+    covered: async () => true,
+  });
+  expect(compared).toEqual([]);
+  expect(answers).toEqual([HALFWAY]);
 });
