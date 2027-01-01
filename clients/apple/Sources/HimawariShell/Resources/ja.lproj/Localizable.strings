@@ -11,13 +11,14 @@
 "signIn.serverMissing" = "サーバ：未設定";
 "signIn.server.hint" = "サーバを変更";
 "signIn.removed" = "このデバイスはデバイス一覧から削除されました。もう一度サインインすれば続けて使えます。";
-"account.closed.title" = "アカウントは %@ に完全に消えます";
+"account.closed.title" = "アカウントは %@ に削除されます";
 "account.closed.detail" = "Himawari は止まっています。お知らせも、新しい受け取りもしません。";
 "account.closed.restore" = "パスキーでサインインして元に戻す";
 "account.closed.noPasskey" = "このデバイスには使えるパスキーがありません。Himawari にサインインしていたデバイスで元に戻してください。";
 "account.erasing.title" = "アカウントを完全に削除しています";
 "account.erasing.detail" = "もう元には戻せません。終わると、このデバイスにあるパスワードの鍵も消えます。";
 "account.erased" = "アカウントと中身をすべて削除しました。始め直すには、新しいセットアップコードを入力してください。";
+"account.erased.lockedBackups" = "アカウントと中身をすべて削除しました。ロックされたバックアップは遅くとも%@に自動で消えます。始め直すには、新しいセットアップコードを入力してください。";
 "signIn.retry" = "もう一度";
 "signIn.cancel" = "キャンセル";
 "signIn.done" = "完了";

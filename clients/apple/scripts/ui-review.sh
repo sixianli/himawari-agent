@@ -7,7 +7,6 @@ mode="record"
 out="$himawari_apple_cache/ui-review/latest"
 snapshots="$root/Tests/Snapshots/iPhone-390"
 device_name="Himawari 390pt"
-device_type="com.apple.CoreSimulator.SimDeviceType.iPhone-16e"
 expected_width=1170
 only=""
 text_size=""
@@ -101,15 +100,11 @@ fi
 command -v xcrun >/dev/null && xcodebuild -version >/dev/null 2>&1 || { echo "UI_REVIEW_FAILED needs Xcode on a Mac (xcodebuild -version failed)" >&2; exit 1; }
 
 use_the_review_simulator() {
-  xcrun simctl list devicetypes | grep -q "iPhone-16e" || { echo "UI_REVIEW_FAILED iPhone 16e simulator (390 pt wide) is not installed; add it in Xcode > Settings > Components" >&2; exit 1; }
-  if ! runtime="$(xcrun simctl list runtimes available | grep -E '^iOS ' | tail -1 | sed -E 's/.* - (com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+).*/\1/')" || [ -z "$runtime" ]; then
-    echo "UI_REVIEW_FAILED no iOS simulator runtime installed; add one in Xcode > Settings > Components" >&2
-    exit 1
-  fi
-
   udid="$(xcrun simctl list devices available | grep -F "$device_name (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)"
   if [ -z "$udid" ]; then
-    udid="$(xcrun simctl create "$device_name" "$device_type" "$runtime")"
+    local picked
+    picked="$("$root/scripts/review-iphone.sh")"
+    udid="$(xcrun simctl create "$device_name" ${picked% *} ${picked#* })"
   fi
 }
 

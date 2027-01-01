@@ -1374,7 +1374,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
 
       device.get("/account", async (request, reply) => {
         await authenticate(request);
-        return options.sendJson(reply, 200, account().preview());
+        return options.sendJson(reply, 200, await account().preview());
       });
 
       device.post("/account/close", async (request, reply) => {

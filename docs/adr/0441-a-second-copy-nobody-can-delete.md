@@ -6,7 +6,6 @@ approved_version: "7a04b4d20e0f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrHPBXMjg29Dssy2UFXxLtdY"
 approved_at: "2026-12-31T17:50:20Z"
 approved_choice: "三样都做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0375-take-everything-with-you-and-delete-chats-or-the-whole-account.md"
@@ -193,4 +192,4 @@ flowchart LR
 | 7 | 已做 | `test/tooling/himawari-backup-everything.test.mjs`「copies small databases whole while they are being written, on the server and inside a computer」；`test/tooling/himawari-backup-everything.test.mjs`「does not follow a link out of a computer」。没挂上的电脑硬盘由上线演练的 erase-account 一步在真机器上核对（`REHEARSAL_EVERYTHING_BACKED_UP`） | |
 | 8 | 已做 | `test/tooling/himawari-restore.test.mjs`「runs the newest data in a place with nothing else of the server's and no way out, and the 21-day-old data too」；`test/integration/production-http-composition-process.test.ts`「[ADR-0441] 从备份取回的 Himawari 自己启动起来，像手机那样登录进去，读到最近的聊天、记忆和一个附件」。在真机器上隔开、启动、读回由上线演练核对（`REHEARSAL_RESTORED`） | |
 | 9 | 已做 | [取回手册](../runbooks/get-everything-back-runbook.md)；`test/tooling/install-backup.test.mjs`「[ADR-0441] makes a new machine able to fetch the data with only the kept password and a Cloudflare key, without Oracle」 | |
-| 10 | 没做 | 等写代码的线程，含删账号页的文字 | 2027-01-15 |
+| 10 | 已做 | `test/tooling/account-erase.test.mjs`「到期就把库、文件、电脑、备份全删掉，只留服务器自己的东西，钥匙换新，服务重新可用」；`test/tooling/himawari-backup-locked.test.mjs`「tells the app how many days locked copies stay, only while there can be any」；`test/integration/account-closing.test.ts`「[ADR-0441] says by when the locked backups are gone too, before closing and after erasing」；`clients/apple/App/UITests/SettingsPagesTests.swift` 的 `testDeletingTheAccountSaysWhatGoesWhenAndLetsYouExportFirst` | |

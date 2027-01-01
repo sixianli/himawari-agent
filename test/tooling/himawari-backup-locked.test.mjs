@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { put, reported, rows } from "../support/backup-server.mjs";
+import { pins, put, reported, rows } from "../support/backup-server.mjs";
 import {
   locked,
   prepareCloudflare,
@@ -44,6 +44,18 @@ describe("[ADR-0441] a copy at Cloudflare that nobody can delete for 28 days", (
     expect(
       readFileSync(at("var/lib/himawari-computers/computers/one/home/workspace/plan.txt"), "utf8"),
     ).toBe("from a computer");
+  });
+
+  it("tells the app how many days locked copies stay, only while there can be any", async () => {
+    const host = await serverWithCloudflare();
+    const note = path.join(host.state, "locked-backups.json");
+    expect((await run(host, "run", "--reason", "hourly")).status).toBe(0);
+    const { goneWithinDays } = JSON.parse(readFileSync(note, "utf8"));
+    expect(goneWithinDays).toBe(pins.retention.maxDays);
+    expect(goneWithinDays).toBeGreaterThan(locked.lockDays);
+    rmSync(path.join(host.root, "rclone-cloudflare.conf"));
+    expect((await run(host, "run", "--reason", "hourly")).status).toBe(0);
+    expect(existsSync(note)).toBe(false);
   });
 
   it("holds nothing readable: neither names nor content", async () => {
