@@ -186,13 +186,58 @@ function run(repo, environment, input = releasePackage({ tree: treeOf(repo) })) 
   return spawnSync("bash", [path.join(repo, "scripts/delivery-mode/ci-deploy.sh")], {
     encoding: "utf8",
     input,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...environment },
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      HIMAWARI_DEPLOY_PROGRAM: "packet",
+      ...environment,
+    },
   });
 }
 
 afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
+});
+
+describe("[ADR-0447] ci-deploy.sh 用哪种上线做法看实例文件", () => {
+  function withProgram(written) {
+    const { repo, first, fakeSsh } = workspace();
+    mkdirSync(path.join(repo, "scripts/deploy"), { recursive: true });
+    writeFileSync(
+      path.join(repo, "scripts/deploy/deploy.py"),
+      "import sys\nprint('FOLDER_PROGRAM', *sys.argv[1:], len(sys.stdin.buffer.read()))\n",
+    );
+    const instance = path.join(repo, "scripts/delivery-mode/instances/andy-production.json");
+    const settings = JSON.parse(readFileSync(instance, "utf8"));
+    writeFileSync(instance, JSON.stringify({ ...settings, ...written }));
+    return run(
+      repo,
+      {
+        HIMAWARI_DEPLOY_PROGRAM: "",
+        HIMAWARI_PACKET_HOST: "198.51.100.9",
+        HIMAWARI_PACKET_SSH: fakeSsh,
+        HIMAWARI_DEPLOY_COMMIT: first,
+      },
+      Buffer.from("package"),
+    );
+  }
+
+  it("生产现在用一个版本一个文件夹的做法，安装包原样交给它", () => {
+    const deployed = withProgram({});
+    expect(deployed.stdout).toBe("FOLDER_PROGRAM deploy 7\n");
+    expect(deployed.status).toBe(0);
+  });
+
+  it("实例文件改回 packet 就走旧做法", () => {
+    expect(withProgram({ deployProgram: "packet" }).stdout).toContain("CI_DEPLOY_RUNNING ");
+  });
+
+  it("写了不认识的做法就不上线", () => {
+    const refused = withProgram({ deployProgram: "other" });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain("CI_DEPLOY_REFUSED PROGRAM_UNKNOWN");
+  });
 });
 
 describe("ci-deploy.sh", () => {

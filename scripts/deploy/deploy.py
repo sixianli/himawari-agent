@@ -89,6 +89,7 @@ class Host:
         self.socket = place(instance['door']['socket'])
         self.handover_file = self.config.parent / 'handover.json'
         self.runtimes = self.state / 'runtime'
+        self.operations = place(fixed['operationsRoot'])
         self.own = place('/var/lib/himawari-deploy')
         self.backup_settings = place('/etc/himawari-backup/settings.json')
         self.heartbeat_url = place('/etc/himawari-heartbeat/healthcheck-url')
@@ -650,6 +651,27 @@ def go_back(host):
             warn('ROLLBACK_BACKUP_TIMERS_NOT_RESUMED: start ' + ' '.join(timers) + ' by hand')
 
 
+def leave_folders(host):
+    serving = host.serving()
+    if not serving.pointed:
+        return 0
+    folder, pointed = serving.folder, '/opt/himawari/current'
+    operations = host.operations / ('folders-' + folder.name[:10].replace('-', ''))
+    operations.mkdir(parents=True, exist_ok=True)
+    release.write(operations / 'pair-supervisor.mjs', (folder / 'deploy/pair-supervisor.mjs').read_text(), 0o644)
+    unit = (HERE / 'himawari-prod.service').read_text()
+    for before, after in ((pointed + '/deploy/', str(operations) + '/'), (pointed + '/config.json', str(host.config)), (pointed, str(folder))):
+        unit = unit.replace(before, after)
+    settings = folder / 'config.json'
+    release.write(host.config, settings.read_text(), 0o600)
+    os.chown(host.config, *host.identity())
+    release.write(host.unit_path, unit, 0o644)
+    for name in ('previous', 'current'):
+        release.pointer(host.releases, name).unlink(missing_ok=True)
+    say('DEPLOY_FOLDERS_LEFT ' + str(folder))
+    return 0 if host.run(['/usr/bin/systemctl', 'daemon-reload']) == 0 else 1
+
+
 @contextlib.contextmanager
 def undisturbed():
     signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
@@ -671,10 +693,12 @@ def main(arguments):
         signal.signal(name, interrupted)
     if arguments == ['go-back']:
         return go_back(Host(json.loads((HERE / 'instance.json').read_text())))
-    if len(arguments) != 1 or arguments[0] != 'deploy':
-        raise SystemExit('usage: deploy.py deploy | go-back')
+    if arguments not in (['deploy'], ['leave-folders']):
+        raise SystemExit('usage: deploy.py deploy | go-back | leave-folders')
     repo = HERE.parents[1]
     instance = repo / 'scripts/delivery-mode/instances' / (os.environ.get('HIMAWARI_DEPLOY_INSTANCE', 'andy-production') + '.json')
+    if arguments == ['leave-folders']:
+        return leave_folders(Host(json.loads(instance.read_text())))
     return Deployment(Host(json.loads(instance.read_text())), repo, instance, os.environ['HIMAWARI_DEPLOY_COMMIT'], os.environ.get('HIMAWARI_DEPLOY_SINCE', ''), os.environ.get('HIMAWARI_DEPLOY_FORCE') == '1').perform()
 
 

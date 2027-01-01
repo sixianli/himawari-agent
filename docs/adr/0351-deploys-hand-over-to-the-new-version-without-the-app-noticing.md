@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md"
 date: "2026-12-17"
-covers: "scripts/delivery-mode/deploy.sh, scripts/delivery-mode/rollback.sh, scripts/delivery-mode/packet-template/systemd/**, scripts/delivery-mode/packet-template/maintenance/**, apps/agent-service/src/service-main.ts, packages/platform-node/src/device-api-routes.ts, .github/workflows/deploy-rehearsal.yml"
+covers: "scripts/deploy/handover.py, scripts/delivery-mode/deploy.sh, scripts/delivery-mode/rollback.sh, scripts/delivery-mode/packet-template/systemd/**, scripts/delivery-mode/packet-template/maintenance/**, apps/agent-service/src/service-main.ts, packages/platform-node/src/device-api-routes.ts, .github/workflows/deploy-rehearsal.yml"
 verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 ---
 
@@ -134,6 +134,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 
 ## 实现说明
 
+- **生产的交接现在由 `scripts/deploy/handover.py` 做。** 2027-01-02 起上线换成[一个版本一个文件夹](0447-deploy-is-one-folder-and-one-pointer.md#decisions)，交接的规矩不变；下面几条里点名的旧脚本留到切回期结束。
 - **等租约到期在回退脚本里。** 决定 6 写的“等租约到期保留给回退脚本”由 `scripts/delivery-mode/rollback-remote.py` 的 `wait_out_unreleased_lease` 做：启动旧版本之前读 `authority_leases`，没释放的租约等到它到期，最多 60 秒。停服步骤里原来那个函数还会把 `-wal` 并回主文件，回退不需要：旧版本打开数据库时 SQLite 自己会并。
 - **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原。上线只剩 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER`；正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。
 - **回退只剩两条路。** 配置和服务单元还是旧的，直接启动旧版本；已经换过，先放回原来的再启动。两条都不还原数据库，依据是决定 4 的检查。
