@@ -508,7 +508,7 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    func testProbe275TapHimawariOverAFullChat() async throws {
+    func testProbe276TapIdleHimawariOverAFullChat() async throws {
         let puck = app.buttons[AppStrings.text("chat.herPage")].firstMatch
         func tapAndSay(_ step: String) {
             puck.tap()
@@ -531,23 +531,21 @@ final class EndToEndTests: XCTestCase {
             XCTAssertTrue(app.composer.waitForExistence(timeout: 60))
             Thread.sleep(forTimeInterval: 5)
         }
-        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
-        sendWithKeyboardAway(text)
-        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
-        print("UI_PROBE browser asked=\(agreeToSites(until: typeLogin))")
-        tapAndSay("browser-open")
-        again()
-        tapAndSay("browser-open-relaunched")
         _ = try await backend.seedMainThread(messages: 30)
-        again()
-        tapAndSay("thirty-messages")
         again()
         let plain = "plain \(UUID().uuidString.prefix(6))"
         sendWithKeyboardAway(plain)
         _ = app.waitFor(60) { self.answerFinished(to: plain) }
-        tapAndSay("one-answer")
-        again()
-        tapAndSay("one-answer-relaunched")
+        Thread.sleep(forTimeInterval: 8)
+        tapAndSay("idle-after-answer")
+        for wait in [0, 1, 2, 4, 8, 12] {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.composer.waitForExistence(timeout: 60))
+            Thread.sleep(forTimeInterval: Double(wait))
+            print("UI_PROBE mood=\(puck.identifier) frame=\(puck.frame)")
+            tapAndSay("idle-wait-\(wait)")
+        }
         XCTFail("probe")
     }
 
