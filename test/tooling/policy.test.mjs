@@ -646,6 +646,18 @@ describe("CI policy contract", () => {
       },
     ],
     [
+      "工具测试少开一份",
+      (value) => {
+        value.jobs.tooling.strategy.matrix.include.pop();
+      },
+    ],
+    [
+      "工具测试的一份换了机器",
+      (value) => {
+        value.jobs.tooling.strategy.matrix.include[1].runner = "ubuntu-24.04";
+      },
+    ],
+    [
       "matrix early stop",
       (value) => {
         value.jobs.tests.strategy["fail-fast"] = true;
