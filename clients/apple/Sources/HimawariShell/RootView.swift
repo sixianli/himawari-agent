@@ -64,6 +64,7 @@ public struct HimawariRootView: View {
                 SignInView(model: model)
             }
         }
+        .environment(\.serviceLogos, model.serviceLogos)
         #if os(iOS)
         .overlay {
             if launchCovered {

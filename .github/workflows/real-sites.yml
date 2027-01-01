@@ -19,10 +19,15 @@ on:
       - apps/agent-service/src/production-browser-files.ts
       - apps/agent-service/src/production-browser-hand-overs.ts
       - apps/agent-service/src/production-browser-tools.ts
+      - apps/agent-service/src/production-chat-app-connections.ts
       - apps/agent-service/src/production-host-web.ts
       - apps/agent-service/src/production-mac-chrome-cards.ts
       - apps/agent-service/src/production-purchases.ts
       - apps/agent-service/src/production-tool-actions.ts
+      - packages/platform-node/src/app-connection-profiles.ts
+      - packages/platform-node/src/app-connections.ts
+      - packages/platform-node/src/app-picture.ts
+      - packages/platform-node/src/ready-apps.ts
       - packages/runtime-sandbox/computer-image/himawari-browser.mjs
       - packages/runtime-sandbox/src/network-egress.ts
       - packages/runtime-sandbox/src/user-computer/egress.ts
@@ -34,6 +39,7 @@ on:
       - test/fixtures/sqlite-capability-invocation-fixture.ts
       - test/integration/browser-tool-real-sites.test.ts
       - test/integration/browser-vault.test.ts
+      - test/integration/service-logos-real-sites.test.ts
       - test/integration/web-fetch-real-sites.test.ts
       - test/support/answer-approval.ts
   workflow_dispatch:
@@ -72,7 +78,7 @@ jobs:
       - name: 安装浏览器工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 让浏览器和读网页的工具访问真实外网
-        run: .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-browser-real-sites --project qualification-browser-vault-real-sites --project qualification-web-fetch-real-sites --retry 0
+        run: .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-browser-real-sites --project qualification-browser-vault-real-sites --project qualification-web-fetch-real-sites --project qualification-service-logos-real-sites --retry 0
   claim:
     name: real-sites/claim
     needs: run
