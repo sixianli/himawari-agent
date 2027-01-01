@@ -861,6 +861,14 @@ final class EndToEndTests: XCTestCase {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "the card did not open the settings")
         let calendars = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@", "日历", "Calendar", "カレンダー")).firstMatch
+        if !calendars.waitForExistence(timeout: 20) {
+            attachScreenshot("where the settings opened the first time", app: settings)
+            app.activate()
+            XCTAssertTrue(accessButtonSays("access.openSettings"), "the card did not stay after coming back with nothing changed: \(outline(of: app))")
+            accessButton.tap()
+            XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "the card did not open the settings again")
+        }
+        if !calendars.waitForExistence(timeout: 20) { followThePathOnTheCard(in: settings) }
         XCTAssertTrue(calendars.waitForExistence(timeout: 20), "the settings page has no calendar row: \(outline(of: settings))")
         attachScreenshot("the app's page in the settings", app: settings)
         calendars.tap()
@@ -930,6 +938,15 @@ final class EndToEndTests: XCTestCase {
         return accessButtons.count
     }
 
+    private func followThePathOnTheCard(in settings: XCUIApplication) {
+        for name in ["Apps", "Himawari"] {
+            let row = settings.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label ==[c] %@ OR label ==[c] %@", name, name == "Apps" ? "App" : name, name == "Apps" ? "アプリ" : name)).firstMatch
+            for _ in 0 ..< 12 where !(row.exists && row.isHittable) { settings.swipeUp() }
+            XCTAssertTrue(row.exists && row.isHittable, "the settings have no row \(name): \(outline(of: settings))")
+            row.tap()
+        }
+    }
+
     private func openAFolderInThePicker() {
         let open = app.buttons.matching(NSPredicate(format: "label IN %@", ["打开", "Open", "開く"])).firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 30), "the folder picker has no open button: \(outline(of: app))")
@@ -961,7 +978,9 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func outline(of app: XCUIApplication) -> String {
-        String(app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(12000))
+        let named = app.debugDescription.split(separator: "\n").filter { line in ["label:", "identifier:", "value:"].contains { line.contains($0) } }
+        let rows = named.map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "0x[0-9a-f]+, ", with: "", options: .regularExpression) }
+        return String(rows.joined(separator: " ⏎ ").prefix(12000))
     }
 
     private func forgetWhatTheSystemWasTold(about permission: XCUIProtectedResource) {
