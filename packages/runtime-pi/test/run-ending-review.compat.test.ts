@@ -10,7 +10,11 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
-import { fixedTimeZone, PASSED_OVER } from "@himawari-agent/application/runtime-port";
+import {
+  fixedTimeZone,
+  PASSED_OVER,
+  RESULTS_NOT_TOLD,
+} from "@himawari-agent/application/runtime-port";
 import {
   CHAT_TOOL_LOOP_STOPPED,
   CHAT_TOOL_PATH_CLOSED,
@@ -137,6 +141,7 @@ class Tools implements RuntimeToolPort {
 
   async execute(
     invocation: Parameters<RuntimeToolPort["execute"]>[0],
+    options?: Parameters<RuntimeToolPort["execute"]>[1],
   ): Promise<RuntimeToolExecutionResult> {
     if (invocation.capabilityRef === "owner.options.offer")
       return {
@@ -148,6 +153,14 @@ class Tools implements RuntimeToolPort {
         ...(invocation.arguments["answer_done"] === true ? { answerDone: true as const } : {}),
       };
     const { site } = invocation.arguments as { site: string };
+    if (site === this.approvalFor && options?.tellFirst)
+      return {
+        outcome: "failed",
+        resultRef: null,
+        errorCode: RESULTS_NOT_TOLD,
+        externalActionId: null,
+        modelContent: "先告诉用户，再重新发起这一步。",
+      };
     if (site === this.approvalFor) {
       this.approvalFor = undefined;
       return {
@@ -299,6 +312,26 @@ it("[ADR-0400] goes on in the same answer when the run stopped short, and stops 
   const [, answered, goingOn] = round.model.observed as { transcript: unknown[] }[];
   expect(goingOn?.transcript.slice(0, answered?.transcript.length)).toEqual(answered?.transcript);
   expect(JSON.stringify(goingOn?.transcript.at(-1))).toContain(NOTE);
+});
+
+it("[I-270102-p4lj] the card the owner was told to wait for is really sent: a held step that was only talked about is asked again", async () => {
+  const round = await running(
+    [
+      { tools: [open("page", "signup")] },
+      { tools: [open("owner-1", "owners-part")] },
+      { text: "注册页打开了，等你接手。" },
+      { tools: [open("owner-2", "owners-part")] },
+    ],
+    [GO_ON],
+  );
+  round.tools.approvalFor = "owners-part";
+  const events = await round.run();
+  expect(round.reviews).toHaveLength(1);
+  expect(round.reviews[0]).toMatchObject({
+    reply: "注册页打开了，等你接手。",
+    heldStepDropped: true,
+  });
+  expect(events.at(-1)).toMatchObject({ type: "runtime.suspended" });
 });
 
 const skip = (id: string) => ({ name: "reply_skip", id, arguments: {} });

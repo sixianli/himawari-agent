@@ -180,67 +180,89 @@
       "id": "packet-checks",
       "log": "deploy-new.log",
       "what": "出包检查全过",
-      "line": "^PACKET_STEP packet-checks "
+      "line": "^PACKET_STEP packet-checks ",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "packet-check-source-cache-fixtures",
       "log": "deploy-new.log",
       "what": "安装程序认得出被改过的缓存",
-      "line": "^PACKET_CHECK install/verify-source-cache-fixtures\\.mjs passed$"
+      "line": "^PACKET_CHECK install/verify-source-cache-fixtures\\.mjs passed$",
+      "way": "packet",
+      "why": "拿固定样例查程序本身，同一份代码每次结果一样；新做法改在合并前的普通测试里查"
     },
     {
       "id": "packet-check-fixtures",
       "log": "deploy-new.log",
       "what": "维护步骤的固定样例",
-      "line": "^PACKET_CHECK maintenance/verify-fixtures\\.mjs passed$"
+      "line": "^PACKET_CHECK maintenance/verify-fixtures\\.mjs passed$",
+      "way": "packet",
+      "why": "拿固定样例查程序本身，同一份代码每次结果一样；新做法改在合并前的普通测试里查"
     },
     {
       "id": "packet-check-startup-failure-events-fixtures",
       "log": "deploy-new.log",
       "what": "启动失败的事件记得下来",
-      "line": "^PACKET_CHECK systemd/verify-startup-failure-events-fixtures\\.mjs passed$"
+      "line": "^PACKET_CHECK systemd/verify-startup-failure-events-fixtures\\.mjs passed$",
+      "way": "packet",
+      "why": "拿固定样例查程序本身，同一份代码每次结果一样；新做法改在合并前的普通测试里查"
     },
     {
       "id": "packet-check-doctor-fixtures",
       "log": "deploy-new.log",
       "what": "健康检查的固定样例",
-      "line": "^PACKET_CHECK systemd/fixtures/verify-doctor-fixtures\\.mjs passed$"
+      "line": "^PACKET_CHECK systemd/fixtures/verify-doctor-fixtures\\.mjs passed$",
+      "way": "packet",
+      "why": "拿固定样例查程序本身，同一份代码每次结果一样；新做法改在合并前的普通测试里查"
     },
     {
       "id": "packet-check-finalize-bindings",
       "log": "deploy-new.log",
       "what": "冻结时填进去的值核对得出错",
-      "line": "^PACKET_CHECK inputs/verify-finalize-bindings\\.py passed$"
+      "line": "^PACKET_CHECK inputs/verify-finalize-bindings\\.py passed$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "packet-check-packet-consistency",
       "log": "deploy-new.log",
       "what": "一致性检查自己抓得住错",
-      "line": "^PACKET_CHECK inputs/verify-packet-consistency\\.py passed$"
+      "line": "^PACKET_CHECK inputs/verify-packet-consistency\\.py passed$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "packet-check-this-packet-consistent",
       "log": "deploy-new.log",
       "what": "这份包前后一致",
-      "line": "^PACKET_CHECK inputs/check-packet-consistency\\.py passed$"
+      "line": "^PACKET_CHECK inputs/check-packet-consistency\\.py passed$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "packet-check-steps",
       "log": "deploy-new.log",
       "what": "每个上线步骤的固定样例",
-      "line": "^PACKET_CHECK steps/verify-steps\\.py passed$"
+      "line": "^PACKET_CHECK steps/verify-steps\\.py passed$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "packet-frozen",
       "log": "deploy-new.log",
       "what": "按生产现状冻结安装包，并在生产数据上试跑授权和维护步骤",
-      "line": "^PACKET_STEP freeze "
+      "line": "^PACKET_STEP freeze ",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "packet-ready",
       "log": "deploy-new.log",
       "what": "安装包就绪",
-      "line": "^PACKET_READY \\{"
+      "line": "^PACKET_READY \\{",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "door-installed",
@@ -252,13 +274,17 @@
       "id": "generated-packet",
       "log": "deploy-new.log",
       "what": "包是程序生成的，没人手改",
-      "line": "^GENERATED_PACKET passed$"
+      "line": "^GENERATED_PACKET passed$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "script-checkout",
       "log": "deploy-new.log",
       "what": "上线脚本和包是同一个版本",
-      "line": "^SCRIPT_CHECKOUT passed$"
+      "line": "^SCRIPT_CHECKOUT passed$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "preflight-root",
@@ -294,19 +320,25 @@
       "id": "preflight-config",
       "log": "deploy-new.log",
       "what": "上线前检查：配置没变",
-      "line": "^PREFLIGHT_CHECK CONFIG_UNCHANGED_SINCE_FREEZE passed$"
+      "line": "^PREFLIGHT_CHECK CONFIG_UNCHANGED_SINCE_FREEZE passed$",
+      "way": "packet",
+      "why": "查的是冻结之后有没有被改过；新做法不冻结，配置由新版本当场算"
     },
     {
       "id": "preflight-unit",
       "log": "deploy-new.log",
       "what": "上线前检查：服务定义没变",
-      "line": "^PREFLIGHT_CHECK UNIT_UNCHANGED_SINCE_FREEZE passed$"
+      "line": "^PREFLIGHT_CHECK UNIT_UNCHANGED_SINCE_FREEZE passed$",
+      "way": "packet",
+      "why": "查的是冻结之后有没有被改过；新做法不冻结，配置由新版本当场算"
     },
     {
       "id": "preflight-authority",
       "log": "deploy-new.log",
       "what": "上线前检查：授权没变",
-      "line": "^PREFLIGHT_CHECK AUTHORITY_UNCHANGED_SINCE_FREEZE passed$"
+      "line": "^PREFLIGHT_CHECK AUTHORITY_UNCHANGED_SINCE_FREEZE passed$",
+      "way": "packet",
+      "why": "查的是冻结之后有没有被改过；新做法不冻结，配置由新版本当场算"
     },
     {
       "id": "preflight-room-after",
@@ -337,7 +369,9 @@
       "id": "step-transport",
       "log": "deploy-new.log",
       "what": "安装包逐个文件核对着送到位",
-      "line": "^DEPLOY_STEP_PASSED S1_TRANSPORT$"
+      "line": "^DEPLOY_STEP_PASSED S1_TRANSPORT$",
+      "way": "packet",
+      "why": "查的是出包、冻结、传送这一层；新做法没有这一层，安装包收到时逐个文件核对一次"
     },
     {
       "id": "step-install",
@@ -470,6 +504,41 @@
       "log": "restore.log",
       "what": "只用 Cloudflare 上的备份就能把 Himawari 重新跑起来，刚说的话、刚传的文件和电脑里的文件都读得回来",
       "line": "^REHEARSAL_RESTORED messages=[1-9][0-9]* attachments=[1-9][0-9]* computerFiles=[1-9][0-9]*$"
+    },
+    {
+      "id": "folder-old-release-adopted",
+      "log": "deploy-new.log",
+      "what": "旧版本的配置放进它自己的文件夹，现用版本改由一个指向决定",
+      "line": "^DEPLOY_FOLDERS_ADOPTED /opt/himawari/releases/",
+      "way": "folder"
+    },
+    {
+      "id": "broken-install",
+      "log": "broken.log",
+      "what": "解开新版本到一半被强行停掉，旧版照常能用",
+      "line": "^REHEARSAL_BREAK_RESULT \\{\"how\":\"install\",\"spoiled\":\"yes\",.*\"ready\":\"yes\"\\}$",
+      "way": "folder"
+    },
+    {
+      "id": "broken-start",
+      "log": "broken.log",
+      "what": "新版本起不来，旧版照常能用",
+      "line": "^REHEARSAL_BREAK_RESULT \\{\"how\":\"start\",\"spoiled\":\"yes\",.*\"ready\":\"yes\"\\}$",
+      "way": "folder"
+    },
+    {
+      "id": "broken-power",
+      "log": "broken.log",
+      "what": "交接之后、换指向之前断电，旧版照常能用",
+      "line": "^REHEARSAL_BREAK_RESULT \\{\"how\":\"power\",\"spoiled\":\"yes\",.*\"ready\":\"yes\"\\}$",
+      "way": "folder"
+    },
+    {
+      "id": "deploy-after-breaks",
+      "log": "deploy-after-breaks.log",
+      "what": "弄坏三次之后，下一次上线照常成功",
+      "line": "^DEPLOY_RESULT \\{\"result\":\"passed\",\"stoppedAt\":\"\",\"exit\":0",
+      "way": "folder"
     }
   ]
 }

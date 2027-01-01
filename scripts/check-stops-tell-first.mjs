@@ -17,6 +17,7 @@ export const APPROVAL_CREATORS = Object.freeze({
 export const WAITING_RESULT_FILE =
   "packages/application/src/services/runtime-tool-authorization.ts";
 const OWNER_WAIT_ASK = "hooks.tellBeforeOwnerWait()";
+const METHOD_HOLDING_THE_END = /\n {2}(?:async )?#?\w+(?:<[^\n]*>)?\((?![\s\S]*\n {2}\}\n)/;
 const NOT_A_TOOL_RESULT = new Set([
   "packages/application/src/ports/intelligence.ts",
   "apps/agent-service/src/production-inbox-delivery.ts",
@@ -69,7 +70,8 @@ export function findSilentStops(file, text) {
   }
   let waited = 0;
   for (const match of text.matchAll(/\.request(?:Release|Code)\(/g)) {
-    const before = text.slice(waited, match.index);
+    const method = text.slice(0, match.index).search(METHOD_HOLDING_THE_END);
+    const before = text.slice(Math.max(waited, method), match.index);
     waited = match.index;
     if (!before.includes(OWNER_WAIT_ASK))
       found.push(

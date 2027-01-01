@@ -67,6 +67,16 @@ export const RUN_DO_WHAT_WAS_SAID = fixedPrompt({
   text: "你刚才对用户说一件事已经做好了，或者说这就去做，可是你没有调用任何工具去做它，所以它没有做成。现在就调工具把它真的做成。做成了，刚才那句话就是真的，不用再说一遍：只调用 reply_skip，一个字也不写；去查的事，查到了再说结果。没有能做这件事的工具，或者没做成，就用一句话把刚才那句收回来。要花钱、对外发送、删改外面的东西，照样先问用户。如果你其实没有说过要做什么，也只调用 reply_skip。",
 });
 
+export const RUN_HELD_STEP_DROPPED = fixedPrompt({
+  id: "run-ending.held-step-dropped",
+  purpose:
+    "要用户来的一步先被拦下、让模型先说结果，模型说完就停、没有重新发起时，在对话末尾追加的一条说明（ADR 0397 决定 2，ADR 0400 决定 3）",
+  usedBy: ["packages/application/src/services/run-ending-review.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "刚才被拦下的那一步你还没有重新发起，所以用户没有收到要点的卡，只看到你说的话，会一直等不到。用户已经知道前面的结果了，现在就用同样的参数再调用一次那个工具，不用把刚才的话再说一遍。如果这一步其实不该做了，就用一句话说清现在停在哪里，并收回请用户来做的那句话。",
+});
+
 export const RUN_GO_ON = templatePrompt({
   id: "run-ending.go-on",
   purpose:

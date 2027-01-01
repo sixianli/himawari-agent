@@ -657,6 +657,7 @@ export class PiRound {
         stepsAtNote: this.stepsAtNote,
         unshownReply: unshown ? saidInMessage(unshown.content) : null,
         ...(endsQuietly(this.endedByTool) ? { skipped: true as const } : {}),
+        ...(this.shown.account.heldStepDropped ? { heldStepDropped: true as const } : {}),
       }),
     );
     if (!this.stillWorking()) return undefined;

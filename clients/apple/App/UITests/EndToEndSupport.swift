@@ -63,6 +63,11 @@ struct EndToEndBackend: Sendable {
         let paidEntry: String
         let shopName: String
         let shopTotal: String
+        let signUpRequest: String
+        let signUpCard: String
+        let signUpLeft: String
+        let signUpHost: String
+        let signedUp: String
         let fillRequest: String
         let filled: String
         let notFilled: String
@@ -79,6 +84,17 @@ struct EndToEndBackend: Sendable {
     struct Login: Decodable, Sendable {
         let username: String
         let password: String
+    }
+
+    struct SignUps: Decodable, Sendable {
+        struct Joined: Decodable, Sendable {
+            let email: String
+            let password: String
+        }
+
+        let joined: [Joined]
+        let confirmed: [String]
+        let codes: [String]
     }
 
     struct Approval: Decodable, Sendable {
@@ -163,6 +179,10 @@ struct EndToEndBackend: Sendable {
         struct Listed: Decodable { let approvals: [Approval] }
         let listed: Listed = try await call("GET", "approvals")
         return listed.approvals
+    }
+
+    func signUps() async throws -> SignUps {
+        try await call("GET", "sign-ups")
     }
 
     func orders() async throws -> [String] {

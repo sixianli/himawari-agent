@@ -26,6 +26,7 @@ DEFAULT_SETTINGS = "/etc/himawari-backup/settings.json"
 SCHEDULED_TAGS = ("hourly", "daily", "pre-deploy", "manual")
 LIVE_DATABASES = "live-databases"
 REPLICA_DATABASE = Path("state") / "data" / "product.sqlite"
+CONFIGURATION = "configuration.json"
 DELETION_LIST = Path("data") / "chat-deletions.json"
 DELETION_LIST_TAG = "chat-deletions"
 LOCK = "backup.lock"
@@ -98,6 +99,15 @@ def run(command, environment=None, capture=True, check=True, input_text=None):
 
 
 def serving_release(settings):
+    current = Path(settings["releasesRoot"]).parent / "current"
+    release = current.resolve() if current.is_symlink() else release_named_by_the_unit(settings)
+    cli = release / "bin" / "himawari"
+    if not cli.is_file():
+        raise BackupError("BACKUP_CLI_MISSING", str(cli))
+    return release, cli
+
+
+def release_named_by_the_unit(settings):
     try:
         unit = Path(settings["unitPath"]).read_text(encoding="utf-8")
     except OSError as error:
@@ -106,11 +116,7 @@ def serving_release(settings):
     match = re.search(pattern, unit)
     if not match:
         raise BackupError("BACKUP_RELEASE_UNKNOWN", "no release path in " + settings["unitPath"])
-    release = Path(match.group(0))
-    cli = release / "bin" / "himawari"
-    if not cli.is_file():
-        raise BackupError("BACKUP_CLI_MISSING", str(cli))
-    return release, cli
+    return Path(match.group(0))
 
 
 def secret_directory(settings):
@@ -413,7 +419,17 @@ def stage_bundle(settings, reason, clock):
         "rowCounts": inspected["rowCounts"],
     }
     (root / "backup-info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    shutil.copyfile(settings["config"], root / CONFIGURATION)
     return root, info
+
+
+def put_configuration_back(settings, target, bundle):
+    kept = bundle / CONFIGURATION
+    place = Path(str(target) + settings["config"])
+    if kept.is_file():
+        place.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(kept, place)
+    return place
 
 
 def newest_snapshot(settings):
@@ -888,7 +904,7 @@ def alert(settings, event, errors, runner=run):
         with open(event_file, "w", encoding="utf-8") as handle:
             json.dump(dict(event, schemaVersion=1), handle, sort_keys=True)
         os.chmod(event_file, 0o644)
-        result = runner(as_service(settings, [str(cli), "push", "backup", "--config", settings["config"], "--secret-dir", secret_directory(settings), "--event-file", event_file]), service_environment(settings), check=False)
+        result = runner(as_service(settings, [str(cli), "push", "backup", "--config", os.path.realpath(settings["config"]), "--secret-dir", secret_directory(settings), "--event-file", event_file]), service_environment(settings), check=False)
         if result.returncode != 0:
             print("BACKUP_ALERT_FAILED exit=" + str(result.returncode), file=errors)
             return False
@@ -1059,7 +1075,7 @@ def drill(settings, summary, clock, output):
         if sum(restored["rowCounts"].values()) == 0:
             raise BackupError("DRILL_EMPTY_DATABASE")
         lists = [Path(str(target) + settings["stateRoot"]) / DELETION_LIST] if (Path(settings["stateRoot"]) / DELETION_LIST).is_file() else []
-        config = Path(str(target) + settings["config"])
+        config = put_configuration_back(settings, target, bundle)
         for required in (Path(str(target) + secret_directory(settings)), config, *lists, *(bundle / (LIVE_DATABASES + path) for path in info["liveDatabases"])):
             if not required.exists():
                 raise BackupError("DRILL_FILE_MISSING", str(required.relative_to(target)))

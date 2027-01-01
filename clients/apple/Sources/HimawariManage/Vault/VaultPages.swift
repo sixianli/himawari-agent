@@ -175,7 +175,9 @@ struct VaultListPage: View {
 
     private func detail(_ item: VaultStoredItem) -> String {
         if item.kind == .file { return lastUse(item.id).map(M.vaultFileUsed) ?? M.vaultUsageEmpty }
-        return M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id))
+        let sites = item.origins.map(VaultAssembly.host)
+        if sites == [item.name] { return lastUse(item.id).map(M.vaultFileUsed) ?? M.vaultUsageEmpty }
+        return M.vaultUsedLine(sites.joined(separator: " · "), lastUse(item.id))
     }
 
     private func lastUse(_ itemId: String) -> String? {

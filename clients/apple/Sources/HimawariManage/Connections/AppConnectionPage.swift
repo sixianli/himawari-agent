@@ -156,6 +156,7 @@ private struct ConnectionProblemAlert: ViewModifier {
     private var heading: String {
         switch problem {
         case .denied: M.connectionDenied(title)
+        case .unheard: M.connectionUnheard(title)
         case .clientRequired: M.connectionClientRequired(title)
         default: M.connectionFailed(title)
         }

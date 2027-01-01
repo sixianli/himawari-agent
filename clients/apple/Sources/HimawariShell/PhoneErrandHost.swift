@@ -34,19 +34,19 @@ final class PhoneErrandHost: PhoneErrandRunning {
         guard task.again || !route.isPaused(appVersion: version) else { return PhoneErrandTold.stopped("paused", why: route.end) }
         let sitting = PhoneErrandSitting(task: task, server: server)
         let report: PhoneLookUpReport
-        let why: String?
+        let trouble: PhoneHandTrouble?
         do {
             guard !talking(), !PhoneCallWatch.onCall else { throw PhoneErrandOver(end: .phoneCall) }
             guard await waitUntilOnScreen(before: task.expiry) else { throw PhoneErrandOver(end: .notShared) }
-            (report, why) = await sitting.run(sharesWithin: Self.sharesWithin)
+            (report, trouble) = await sitting.run(sharesWithin: Self.sharesWithin)
         } catch let over as PhoneErrandOver {
-            (report, why) = (PhoneLookUpReport(ended: over.end), nil)
+            (report, trouble) = (PhoneLookUpReport(ended: over.end), nil)
         }
         var health = route
         health.note(report.end, appVersion: version)
         route = health
-        await keep(PhoneErrandNumbers(report, appVersion: version, boardVersion: sitting.boardVersion), for: task.id)
-        return PhoneErrandTold.done(report, why: why)
+        await keep(PhoneErrandNumbers(report, appVersion: version, boardVersion: sitting.boardVersion, trouble: trouble), for: task.id)
+        return PhoneErrandTold.done(report, why: trouble?.problem.rawValue)
     }
 
     private var route: PhoneRouteHealth {
@@ -104,22 +104,22 @@ private final class PhoneErrandSitting {
         self.server = server
     }
 
-    func run(sharesWithin: TimeInterval) async -> (PhoneLookUpReport, String?) {
+    func run(sharesWithin: TimeInterval) async -> (PhoneLookUpReport, PhoneHandTrouble?) {
         let report: PhoneLookUpReport
-        var why: String?
         do {
             try await board.connect()
             report = try await share(within: sharesWithin)
-        } catch let problem as PhoneHandProblem {
-            report = PhoneLookUpReport(ended: .boardGone)
-            why = problem.rawValue
+        } catch let trouble as PhoneHandTrouble {
+            await clear()
+            return (PhoneLookUpReport(ended: .boardGone), trouble)
         } catch let over as PhoneErrandOver {
             report = PhoneLookUpReport(ended: over.end)
         } catch {
             report = PhoneLookUpReport(ended: .noPictures)
         }
+        let trouble = report.end == .boardGone ? board.trouble : nil
         await clear()
-        return (report, why)
+        return (report, trouble)
     }
 
     private func share(within limit: TimeInterval) async throws -> PhoneLookUpReport {

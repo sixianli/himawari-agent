@@ -8,7 +8,7 @@ struct DemoPhoneAppLockScreen: View {
     let clock: Date
 
     var body: some View {
-        LockScreenBackdrop(clock: clock) {
+        LockScreenBackdrop {
             VStack(spacing: DesignTokens.Size.rowGap) {
                 card(PhoneErrandLiveState(startedAt: clock.addingTimeInterval(-24)))
                 card(nil)

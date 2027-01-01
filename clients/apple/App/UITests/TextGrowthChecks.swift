@@ -6,6 +6,10 @@ extension AccessibilityAuditTests {
         TextGrowth(standard: CGSize(width: standard.0, height: standard.1), largest: CGSize(width: largest.0, height: largest.1))
     }
 
+    private func box(at place: (CGFloat, CGFloat), _ size: (CGFloat, CGFloat)) -> CGRect {
+        CGRect(x: place.0, y: place.1, width: size.0, height: size.1)
+    }
+
     func testTextThatGrewButLostItsWordsIsNotTakenForReadable() {
         let taskName = growth(from: (139, 17), to: (30, 47))
         XCTAssertTrue(taskName.lettersGrew, "the letters did grow, only the words are gone")
@@ -133,5 +137,16 @@ extension AccessibilityAuditTests {
         XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "花了不到 0.01 美元", identifier: "", barTitle: bar), "our own words in a bar must still grow")
         XCTAssertFalse(Self.isDrawnBySystemBar(.button, label: "完成", identifier: "", barTitle: bar), "our own button in a bar must still grow")
         XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "", identifier: "", barTitle: ""), "a bar without a title proves nothing")
+    }
+
+    func testOnlyWordsOutsideTheStatusBarAndWithoutANameCountAsUnread() {
+        let bar = box(at: (0, 0), (402, 54))
+        let clock = SeenWords.Word(text: "4:11", frame: box(at: (63, 24), (33, 15)))
+        let shop = SeenWords.Word(text: "鮨みなと", frame: box(at: (90, 560), (80, 20)))
+        let row = box(at: (80, 550), (200, 60))
+        XCTAssertTrue(SeenWords(words: [clock, shop], named: [row], statusBar: bar).everyWordIsReadAloud, "the system's own clock was taken for words of ours that nobody reads aloud (run 53156839685, next-23-phone-lock-screen)")
+        XCTAssertEqual(SeenWords(words: [clock, shop], named: [], statusBar: bar).unread.map(\.text), ["鮨みなと"], "words of ours without a name must be reported")
+        XCTAssertFalse(SeenWords(words: [clock], named: [], statusBar: .null).everyWordIsReadAloud, "without knowing where the status bar is, nothing is forgiven")
+        XCTAssertFalse(SeenWords(words: [], named: [row], statusBar: bar).everyWordIsReadAloud, "seeing no words at all proves nothing")
     }
 }
