@@ -39,6 +39,10 @@ if [[ -d "$entry_source" && -d "$entry_library" ]] && ! diff -r -q "$entry_sourc
   fi
 fi
 
+if [[ "${HIMAWARI_DEPLOY_PROGRAM:-}" == folder ]]; then
+  exec /usr/bin/python3 -I "$repo/scripts/deploy/deploy.py" deploy <&3 3<&-
+fi
+
 remote() {
   "$ssh_bin" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "root@$host" "$@"
 }
