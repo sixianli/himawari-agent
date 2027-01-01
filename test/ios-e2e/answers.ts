@@ -180,6 +180,18 @@ export const CART_CARD = {
   also: [],
 };
 export const CART_CLEARED = "清掉了。";
+export const SIGN_UP_REQUEST = "请用你自己的名义注册测试站";
+export const SIGN_UP_CARD = {
+  title: "用我自己的名义注册测试站？",
+  rows: [{ label: "显示的名字", value: "Himawari" }],
+  shares: [],
+  also: ["注册会接受这个网站的服务条款。"],
+};
+export const SIGN_UP_LEFT = "地址和密码都填好了，最后一格等你来。";
+export const SIGN_UP_SENT = "Check your email";
+export const SIGN_UP_READY = "Your free plan is ready";
+export const SIGNED_UP = "注册好了，网页上写着：";
+export const NOT_SIGNED_UP = "没有注册。";
 export const APP_SIGN_IN_REQUEST = "请用手机帮我登录测试站";
 export { SIGN_IN_SITE as APP_SIGN_IN_SITE } from "../fixtures/sign-in-site.ts";
 export const SIGNED_IN_FROM_APP = "你在手机上填好了，我接着办。页面地址：";
@@ -235,6 +247,11 @@ export function handOverEvent(text: string): HandOverEvent | null {
   return { asked, answered };
 }
 
+export function signUpEvent(text: string, asked: string | null): HandOverEvent | null {
+  if (!asked || !text.includes("只差最后一步要你本人来")) return null;
+  return { asked, answered: text.includes("已经交还给你") ? "handed_back" : "declined" };
+}
+
 export interface MacChromeEvent {
   readonly task: string;
   readonly said: "waits" | "owner_opens" | "declined" | "back";
@@ -281,11 +298,15 @@ export function handOverEventAnswer({ asked, answered }: HandOverEvent, result: 
   const said =
     answered === "cleared"
       ? CART_CLEARED
-      : answered === "declined"
-        ? HAND_OVER_DECLINED
-        : asked.startsWith(APP_SIGN_IN_REQUEST)
-          ? `${SIGNED_IN_FROM_APP}${found("url")}`
-          : `${HANDED_BACK}${found("title")}`;
+      : asked.startsWith(SIGN_UP_REQUEST)
+        ? result.includes(SIGN_UP_READY)
+          ? `${SIGNED_UP}${SIGN_UP_READY}`
+          : NOT_SIGNED_UP
+        : answered === "declined"
+          ? HAND_OVER_DECLINED
+          : asked.startsWith(APP_SIGN_IN_REQUEST)
+            ? `${SIGNED_IN_FROM_APP}${found("url")}`
+            : `${HANDED_BACK}${found("title")}`;
   return `${said}（${asked}）${ANSWER_ENDING}`;
 }
 
@@ -297,6 +318,8 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? `${BOOKED}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。` : NOT_BOOKED}${ANSWER_ENDING}`;
   if (text.startsWith(PAY_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? PAID : NOT_PAID}${ANSWER_ENDING}`;
+  if (text.startsWith(SIGN_UP_REQUEST))
+    return `${ANSWER_OPENING}“${text}”。${result.includes('"left"') ? SIGN_UP_LEFT : NOT_SIGNED_UP}${ANSWER_ENDING}`;
   if (text.startsWith(FILL_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;
   if (

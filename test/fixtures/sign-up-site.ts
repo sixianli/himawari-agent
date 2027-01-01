@@ -55,8 +55,11 @@ export interface SignedUp {
   readonly terms: boolean;
 }
 
-export async function startSignUpSite(sendMail: (to: string, body: string) => Promise<void>) {
-  const { key, cert, spki } = await siteCertificate(SIGN_UP_SITE_HOST);
+export async function startSignUpSite(
+  sendMail: (to: string, body: string) => Promise<void>,
+  certificate?: Awaited<ReturnType<typeof siteCertificate>>,
+) {
+  const { key, cert, spki } = certificate ?? (await siteCertificate(SIGN_UP_SITE_HOST));
   const joined: SignedUp[] = [];
   const confirmed: string[] = [];
   const sent: { readonly code: string; readonly token: string }[] = [];
