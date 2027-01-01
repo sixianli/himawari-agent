@@ -505,8 +505,8 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
       client,
       gatewayBody({ gateway: "v1", type: "trace.query", command: false, payload: {} }),
     );
-    expect(legacy.statusCode).toBe(403);
-    expect(legacy.json()).toEqual({ error: { code: "DEVICE_GATEWAY_NOT_ON_PHONE" } });
+    expect(legacy.statusCode).toBe(400);
+    expect(legacy.json()).toEqual({ error: { code: "DEVICE_GATEWAY_REQUEST_INVALID" } });
 
     const issued = await challenge(h, client);
     const commit = await gateway(

@@ -119,7 +119,6 @@ import type {
 } from "@himawari-agent/domain";
 import {
   SqliteDurableAdapters,
-  type SqliteGatewayReadModel,
   type SqliteRecoveryAuthorityScope,
   type SqliteReliableEventConsumerDeduplicator,
   type SqliteReliableEventOutbox,
@@ -939,10 +938,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     authority: ProductAuthorityFence,
   ): RunLifecyclePort {
     return this.durable.runLifecycle(ownerId, agentId, authority, this.now);
-  }
-
-  gatewayReadModel(): SqliteGatewayReadModel {
-    return this.durable.gatewayReadModel();
   }
 
   recoverySnapshot(): Promise<SqliteStartupRecovery> {

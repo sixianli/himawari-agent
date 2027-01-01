@@ -1,6 +1,5 @@
 export * from "./action-policy-service.js";
 export * from "./address-appearance.js";
-export * from "./agent-gateway-service.js";
 export * from "./agent-gateway-v2-service.js";
 export * from "./agent-thread-gateway-service.js";
 export * from "./application-service-identity-factory.js";

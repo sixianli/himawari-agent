@@ -1,7 +1,6 @@
 import Foundation
 
 public enum ClientGateway: String, Sendable, CaseIterable {
-    case v1 = "v1"
     case v2 = "v2"
     case threadV3 = "thread-v3"
 }
@@ -50,14 +49,6 @@ public enum NativePage: String, Sendable, CaseIterable {
 
 public enum ClientCapabilities {
     public static let all: [ClientCapability] = [
-        ClientCapability(gateway: .v1, type: "trigger.admit", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "thread.create", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "thread.close", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "run.cancel", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "approval.respond", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "thread.get_snapshot", kind: .query, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "run.get_snapshot", kind: .query, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v1, type: "trace.query", kind: .query, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "thread.message.submit", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "approval.respond", kind: .command, tier: .tighten, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "approval.allowance.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),

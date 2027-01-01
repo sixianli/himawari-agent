@@ -5,7 +5,6 @@ import type {
   OwnerId,
   ThreadId,
 } from "@himawari-agent/domain";
-import type { AdmitTriggerCommand } from "@himawari-agent/gateway-contracts";
 import type { DataClassification, PayloadRef } from "./common.js";
 
 export interface ScheduledJob {
@@ -40,15 +39,6 @@ export interface SchedulerPort {
   upsert(job: ScheduledJobWrite, expectedRevision: number | null): Promise<ScheduledJob>;
   listDue(at: string, limit: number): Promise<readonly ScheduledJob[]>;
   cancel(jobId: string, expectedRevision: number): Promise<ScheduledJob>;
-}
-
-export interface TriggerAdmissionResult {
-  readonly resultRef: string;
-  readonly replayed: boolean;
-}
-
-export interface TriggerAdmissionPort {
-  admit(command: AdmitTriggerCommand): Promise<TriggerAdmissionResult>;
 }
 
 export interface AuthorityLeaseRecord {

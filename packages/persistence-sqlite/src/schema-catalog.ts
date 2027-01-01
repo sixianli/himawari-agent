@@ -2164,21 +2164,21 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "gateway_thread_snapshots",
-    "GatewayReadModelPort",
+    "none since the first gateway left the code",
     "replaceable bounded Thread projection",
     "payload_reference",
     "cascade with projected Thread deletion",
   ),
   entry(
     "gateway_run_snapshots",
-    "GatewayReadModelPort",
+    "none since the first gateway left the code",
     "replaceable bounded Run projection",
     "payload_reference",
     "cascade with projected Run deletion",
   ),
   entry(
     "gateway_stream_events",
-    "GatewayReadModelPort",
+    "none since the first gateway left the code",
     "cursor-ordered retained event projection",
     "payload_reference",
     "purge below retention watermark",
@@ -2192,7 +2192,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "gateway_read_model_metadata",
-    "GatewayReadModelPort",
+    "none since the first gateway left the code",
     "projection and retention watermarks",
     "none",
     "replace only through projection transaction",

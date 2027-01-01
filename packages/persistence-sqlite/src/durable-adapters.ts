@@ -16,7 +16,6 @@ import type {
   DeviceActionStorePort,
   ExternalMemoryProposalStorePort,
   FileLabelStorePort,
-  GatewayReadModelPort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
@@ -95,26 +94,15 @@ import type { DeveloperMetricsPort } from "@himawari-agent/application/developer
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
-import type {
-  EventSubscription,
-  RunSnapshot,
-  StreamEvent,
-  ThreadSnapshot,
-} from "@himawari-agent/gateway-contracts";
+import type {} from "@himawari-agent/gateway-contracts";
 import { batchedReads } from "./batched-reads.js";
 import type {
-  GatewayProjectionMetadata,
   ReliableEventClaim,
   SqliteRecoveryAuthorityScope,
   SqliteStartupRecovery,
 } from "./sqlite-durable-operations.js";
 
-export type {
-  GatewayProjectionMetadata,
-  ReliableEventClaim,
-  SqliteRecoveryAuthorityScope,
-  SqliteStartupRecovery,
-};
+export type { ReliableEventClaim, SqliteRecoveryAuthorityScope, SqliteStartupRecovery };
 
 export interface SqliteDurableAdapterContext {
   read<TResult>(operation: string, payload: unknown): Promise<TResult>;
@@ -144,14 +132,6 @@ export interface SqliteReliableEventConsumerDeduplicator {
     readonly eventId: string;
     readonly processedAt: string;
   }): Promise<boolean>;
-}
-
-export interface SqliteGatewayReadModel extends GatewayReadModelPort {
-  upsertThreadSnapshot(snapshot: ThreadSnapshot): Promise<ThreadSnapshot>;
-  upsertRunSnapshot(snapshot: RunSnapshot): Promise<RunSnapshot>;
-  appendEvent(event: StreamEvent): Promise<StreamEvent>;
-  setRetentionWatermark(sequence: number, updatedAt: string): Promise<GatewayProjectionMetadata>;
-  metadata(): Promise<GatewayProjectionMetadata>;
 }
 
 const PAYLOADS_READ_TOGETHER = 200;
@@ -1712,27 +1692,6 @@ export class SqliteDurableAdapters {
       stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
       readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
-    });
-  }
-
-  gatewayReadModel(): SqliteGatewayReadModel {
-    const context = this.context;
-    return Object.freeze<SqliteGatewayReadModel>({
-      upsertThreadSnapshot: (snapshot) => context.write("gateway.upsertThread", { snapshot }),
-      upsertRunSnapshot: (snapshot) => context.write("gateway.upsertRun", { snapshot }),
-      appendEvent: (event) => context.write("gateway.appendEvent", { event }),
-      getThreadSnapshot: (query) => context.read("gateway.getThread", { query }),
-      getRunSnapshot: (query) => context.read("gateway.getRun", { query }),
-      queryTrace: (query) => context.read("gateway.queryTrace", { query }),
-      async *subscribe(subscription: EventSubscription): AsyncIterable<StreamEvent> {
-        const events = await context.read<readonly StreamEvent[]>("gateway.subscribe", {
-          subscription,
-        });
-        for (const event of events) yield event;
-      },
-      setRetentionWatermark: (sequence, updatedAt) =>
-        context.write("gateway.setRetentionWatermark", { sequence, updatedAt }),
-      metadata: () => context.read("gateway.metadata", {}),
     });
   }
 

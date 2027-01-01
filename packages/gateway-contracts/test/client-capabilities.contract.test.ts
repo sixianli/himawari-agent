@@ -224,11 +224,6 @@ describe("[第11批] 客户端能力表", () => {
     expect(findClientCapability("v2", "memory.page.viewed")?.tier).toBe("routine");
   });
 
-  it("生产没有装的 v1 网关整套手机上不做", () => {
-    for (const entry of CLIENT_CAPABILITY_TABLE.filter((item) => item.gateway === "v1"))
-      expect(entry.tier, entry.type).toBe("not_on_phone");
-  });
-
   it("一个主对话以后：审批和建议进主对话，能力和改进这一版手机上不做", () => {
     const page = (webPage: string) => CLIENT_PAGE_TABLE.find((entry) => entry.webPage === webPage);
     for (const webPage of ["approvals", "suggestions"]) {
