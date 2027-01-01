@@ -718,10 +718,53 @@
         "units": [
           "audit:5/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53061704564",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:5/15",
+            "state": "failed",
+            "scenes": [
+              "next-31-vault-files",
+              "next-31-vault-no-files"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-22-her-model-job": 76,
+              "next-14-her-appearance": 42,
+              "next-14-her-bubble-color": 58,
+              "next-15-her-files": 80,
+              "next-19-projects": 37,
+              "next-19-her-with-projects": 66,
+              "next-19-project-done": 86,
+              "next-19-project-lacking": 72,
+              "next-19-project-working": 99,
+              "next-19-project-output": 49,
+              "next-19-project-changes": 62,
+              "next-19-project-lines": 64,
+              "next-19-project-plan": 66,
+              "next-19-project-plan-empty": 34,
+              "next-19-project-talk": 47,
+              "next-19-project-talk-planning": 62,
+              "next-19-project-line-talk": 62,
+              "next-19-project-line-talk-done": 42,
+              "next-19-chat-project-led": 50,
+              "next-19-project-line-asking": 66,
+              "next-19-project-line-ready": 71,
+              "next-19-chat-project-lines": 84,
+              "next-15-her-files-photos": 59,
+              "next-15-her-files-working": 52,
+              "next-15-her-file-info": 59,
+              "next-23-vault-payments": 54,
+              "next-23-vault-no-payments": 47,
+              "next-31-vault-files": 72,
+              "next-31-vault-no-files": 63,
+              "next-16-done-actions": 83
+            }
+          }
+        ],
         "scenes": [
           "next-22-her-model-job",
           "next-14-her-appearance",
@@ -3420,7 +3463,8 @@
     "53054626169",
     "53055644267",
     "53056576808",
-    "53060578057"
+    "53060578057",
+    "53061704564"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
