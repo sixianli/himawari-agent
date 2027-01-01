@@ -30,11 +30,15 @@ const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid
 const git = (root, args) =>
   execFileSync("git", [...identity, ...args], { cwd: root, encoding: "utf8" });
 
-function writeList(root, ids) {
-  writeFileSync(
-    join(root, INCIDENT_LIST),
-    `# 清单\n\n${header}\n${ids.map(row).join("\n")}\n\n后文\n`,
-  );
+function writeIncidentFile(root, id) {
+  mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+  writeFileSync(join(root, INCIDENT_DIRECTORY, `${id}.md`), `${header}\n${row(id)}\n`);
+}
+
+function writeIncidents(root, ids) {
+  rmSync(join(root, INCIDENT_DIRECTORY), { recursive: true, force: true });
+  writeFileSync(join(root, INCIDENT_LIST), "# 清单\n\n规则\n");
+  for (const id of ids) writeIncidentFile(root, id);
 }
 
 function commit(root, message) {
@@ -47,7 +51,7 @@ function repository(ids) {
   roots.push(root);
   mkdirSync(join(root, "docs"), { recursive: true });
   mkdirSync(join(root, "scripts"), { recursive: true });
-  writeList(root, ids);
+  writeIncidents(root, ids);
   git(root, ["init", "-q", "-b", "main"]);
   commit(root, "list before the id rule\n\nIncident: none");
   return root;
@@ -57,18 +61,6 @@ function addRule(root) {
   copyFileSync(RULE_FILE, join(root, RULE_FILE));
   copyFileSync(NEW_INCIDENT, join(root, NEW_INCIDENT));
   commit(root, "add the id rule\n\nIncident: none");
-}
-
-function appendRow(root, id) {
-  const file = join(root, INCIDENT_LIST);
-  const lines = readFileSync(file, "utf8").split("\n");
-  lines.splice(lines.findLastIndex((line) => line.startsWith("| I-")) + 1, 0, row(id));
-  writeFileSync(file, lines.join("\n"));
-}
-
-function writeIncidentFile(root, id) {
-  mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
-  writeFileSync(join(root, INCIDENT_DIRECTORY, `${id}.md`), `${header}\n${row(id)}\n`);
 }
 
 const history = (root) =>
@@ -123,7 +115,7 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     addRule(root);
     for (const branch of ["iphone", "other"]) {
       git(root, ["checkout", "-q", "-b", branch, "main"]);
-      appendRow(root, "I-129");
+      writeIncidentFile(root, "I-129");
       commit(root, `record I-129 on ${branch}\n\nIncident: I-129`);
     }
     git(root, ["checkout", "-q", "main"]);
@@ -150,15 +142,6 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     expect(history(root)).toEqual([]);
   });
 
-  it("refuses a hand-picked number written as an incident file too", () => {
-    const root = repository(["I-127"]);
-    addRule(root);
-    git(root, ["checkout", "-q", "-b", "side", "main"]);
-    writeIncidentFile(root, "I-128");
-    commit(root, "record I-128 by hand\n\nIncident: I-128");
-    expect(picked(root)).toEqual([expect.stringMatching(/^INCIDENT_ID_HAND_PICKED I-128 /)]);
-  });
-
   it("reads incidents from a git ref the same way as from the work tree", () => {
     const root = repository(["I-01"]);
     writeIncidentFile(root, "I-02");
@@ -167,6 +150,27 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
       "I-01",
       "I-02",
     ]);
+  });
+
+  it("still reads commits from when old incidents were rows of one shared table", () => {
+    const root = repository([]);
+    writeFileSync(
+      join(root, INCIDENT_LIST),
+      `# 清单\n\n${header}\n${row("I-01")}\n${row("I-02")}\n\n后文\n`,
+    );
+    writeIncidentFile(root, "I-03");
+    commit(root, "one shared table\n\nIncident: none");
+    const before = git(root, ["rev-parse", "HEAD"]).trim();
+    addRule(root);
+    writeIncidents(root, ["I-01", "I-02", "I-03"]);
+    commit(root, "one file per incident\n\nIncident: none");
+    const ids = ({ incidents }) => incidents.map(({ id }) => id).sort();
+    expect(readIncidentsAtEach(root, [before, "HEAD"]).map(ids)).toEqual([
+      ["I-01", "I-02", "I-03"],
+      ["I-01", "I-02", "I-03"],
+    ]);
+    expect(checkIncidentGates({ root }).errors).toEqual([]);
+    expect(history(root)).toEqual([]);
   });
 
   it("reads every incident file of every ref with three git processes, however many there are", () => {
@@ -206,7 +210,7 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
   it("keeps old numbers and a numbered row a branch added before the rule", () => {
     const root = repository(["I-01"]);
     git(root, ["checkout", "-q", "-b", "older"]);
-    appendRow(root, "I-02");
+    writeIncidentFile(root, "I-02");
     commit(root, "record I-02 before the rule\n\nIncident: none");
     git(root, ["checkout", "-q", "main"]);
     addRule(root);
@@ -223,7 +227,7 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     writeFileSync(join(root, "older.txt"), "older\n");
     commit(root, "older work\n\nIncident: none");
     git(root, ["merge", "-q", "--no-ff", "--no-commit", "side"]);
-    appendRow(root, "I-02");
+    writeIncidentFile(root, "I-02");
     commit(root, "Merge side, recording I-02 while resolving");
     git(root, ["checkout", "-q", "main"]);
     addRule(root);
@@ -234,7 +238,7 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
   it("refuses a hand-picked row in the commit hook before it is committed", () => {
     const root = repository(["I-01"]);
     addRule(root);
-    appendRow(root, "I-02");
+    writeIncidentFile(root, "I-02");
     const message = join(root, "message.txt");
     writeFileSync(message, "record\n\nIncident: none\n");
     const refused = spawnSync("node", [join(root, RULE_FILE), "--commit-msg", message], {
@@ -243,7 +247,7 @@ describe("a number picked by hand cannot enter the list once the id rule is in",
     });
     expect(refused.status).toBe(1);
     expect(refused.stderr).toContain(`${HAND_PICKED_MARK} I-02`);
-    writeList(root, ["I-01"]);
+    writeIncidents(root, ["I-01"]);
     addIncident("现象", { root });
     const accepted = spawnSync("node", [join(root, RULE_FILE), "--commit-msg", message], {
       cwd: root,
