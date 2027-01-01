@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SqliteProductStateRepository } from "../src/product-state-repository.js";
 import { SqliteExecutionContext } from "../src/sqlite-execution-context.js";
@@ -36,12 +37,16 @@ async function anotherProcess(): Promise<{ child: ChildProcess; said: string }> 
   return { child, said: String(said) };
 }
 
-async function openDatabaseFiles(): Promise<string[]> {
-  const descriptors = await readdir("/proc/self/fd");
-  const files = await Promise.all(
-    descriptors.map((descriptor) => readlink(`/proc/self/fd/${descriptor}`).catch(() => "")),
-  );
-  return files.filter((file) => file.startsWith(path.join(stateRoot, "product.sqlite")));
+function nobodyElseHasTheDatabaseOpen(): boolean {
+  const database = new Database(path.join(stateRoot, "product.sqlite"), { timeout: 0 });
+  try {
+    database.pragma("journal_mode = DELETE");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    database.close();
+  }
 }
 
 async function kill(child: ChildProcess): Promise<void> {
@@ -135,29 +140,26 @@ describe("[ADR-0448] the operating system holds the lock on the state root", () 
     expect(await readdir(stateRoot)).toEqual([".himawari-writer.lock"]);
   });
 
-  it.runIf(process.platform === "linux")(
-    "lets go of the state root only after every connection to the database is closed, even when one refuses to close",
-    async () => {
-      const repository = await SqliteProductStateRepository.open({ stateRoot });
-      expect(await openDatabaseFiles()).not.toEqual([]);
-      const request = SqliteExecutionContext.prototype.request;
-      let refusals = 0;
-      const asked = vi
-        .spyOn(SqliteExecutionContext.prototype, "request")
-        .mockImplementation(function (this: SqliteExecutionContext, operation, payload) {
-          if (operation === "close" && refusals++ === 0)
-            return Promise.reject(new Error("CLOSE_REFUSED"));
-          return request.call(this, operation, payload) as never;
-        });
-      try {
-        await expect(repository.close()).rejects.toThrow("CLOSE_REFUSED");
-      } finally {
-        asked.mockRestore();
-      }
-      expect(await openDatabaseFiles()).toEqual([]);
-      await (await acquireStateRootLock(stateRoot)).release();
-    },
-  );
+  it("lets go of the state root only after every connection to the database is closed, even when one refuses to close", async () => {
+    const repository = await SqliteProductStateRepository.open({ stateRoot });
+    expect(nobodyElseHasTheDatabaseOpen()).toBe(false);
+    const request = SqliteExecutionContext.prototype.request;
+    let refusals = 0;
+    const asked = vi
+      .spyOn(SqliteExecutionContext.prototype, "request")
+      .mockImplementation(function (this: SqliteExecutionContext, operation, payload) {
+        if (operation === "close" && refusals++ === 0)
+          return Promise.reject(new Error("CLOSE_REFUSED"));
+        return request.call(this, operation, payload) as never;
+      });
+    try {
+      await expect(repository.close()).rejects.toThrow("CLOSE_REFUSED");
+    } finally {
+      asked.mockRestore();
+    }
+    expect(nobodyElseHasTheDatabaseOpen()).toBe(true);
+    await (await acquireStateRootLock(stateRoot)).release();
+  });
 
   it("takes over from a release from before this lock that no longer runs", async () => {
     const gone = spawn(process.execPath, ["-e", ""]);
