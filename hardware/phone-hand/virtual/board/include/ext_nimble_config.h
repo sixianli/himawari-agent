@@ -1,0 +1,3 @@
+#pragma once
+#define CONFIG_NIMBLE_CPP_LOG_LEVEL 3
+#define CONFIG_BT_NIMBLE_LOG_LEVEL 3

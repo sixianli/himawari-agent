@@ -88,6 +88,15 @@ export const requiredContexts = [
     workflow: "real-iphone-build.yml",
     entryJob: "real-iphone/build",
   },
+  {
+    name: "phone-hand/walk",
+    kind: "check",
+    passOnSkipped: false,
+    optional: true,
+    queueOnly: true,
+    workflow: "phone-hand.yml",
+    entryJob: "phone-hand/walk",
+  },
 ];
 export const undecidedLimit = 3;
 export const regenerationLimit = 3;

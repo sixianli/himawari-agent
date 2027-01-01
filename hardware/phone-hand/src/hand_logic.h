@@ -8,7 +8,7 @@
 
 namespace hand {
 
-static constexpr const char* PROGRAM = "finger-1";
+static constexpr const char* PROGRAM = "finger-2";
 static constexpr int FULL_SCALE = 10000;
 static constexpr int TAP_MS = 50;
 static constexpr int SHORTEST_PRESS_MS = 50;
