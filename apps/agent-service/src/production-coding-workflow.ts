@@ -76,6 +76,7 @@ function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) 
     },
   };
 }
+
 const failed = (code: ToolFailureCode): RuntimeToolExecutionResult => ({
   dispatchState: "not_sent",
   outcome: "failed",

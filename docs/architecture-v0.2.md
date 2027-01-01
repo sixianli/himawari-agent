@@ -5,7 +5,7 @@ version: "0.2"
 supersedes: ""
 superseded_by: ""
 date: "2026-12-17"
-covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-model-connections.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
+covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/service-main.ts, apps/agent-service/src/production-run-composition.ts, packages/runtime-pi/src/pi-round.ts, packages/runtime-pi/src/model-ask.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-model-connections.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
 verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 ---
 
@@ -83,6 +83,16 @@ admin-cli          → application、persistence-sqlite、platform-node
 | `prompt-catalog` | 发给模型的固定文案和提示清单 |
 | `sensitive-capture` | 密钥识别和遮盖 |
 | `calibration` | 判断门槛和校准 |
+
+改这几样东西时先看哪些文件（一个函数最多 200 行，`scripts/check-function-length.mjs` 拦新写的长函数，也拦旧的长函数再变长）：
+
+| 要改的事 | 入口 | 分出去的文件 |
+| --- | --- | --- |
+| 服务启动：按什么先后开哪些功能 | `apps/agent-service/src/service-main.ts` 的 `startTenantRuntime` | 每一步一个 `tenant-` 开头的文件 |
+| 网络接口的组装 | `apps/agent-service/src/production-http-composition.ts` | `http-` 开头的文件 |
+| 一轮运行的组装：准备资料、派工、起标题、后台记忆 | `apps/agent-service/src/production-run-composition.ts` | `run-` 开头的文件 |
+| 手机和 Mac 调的接口 | `packages/platform-node/src/device-api-routes.ts` | `packages/platform-node/src/device-api/`，一类接口一个文件 |
+| 模型的一轮运行 | `packages/runtime-pi/src/pi-runtime-adapter.ts` | 整轮在 `packages/runtime-pi/src/pi-round.ts`，一次提问在 `packages/runtime-pi/src/model-ask.ts` |
 | `testing` | 测试用的参考实现 |
 
 [返回目录](#contents)

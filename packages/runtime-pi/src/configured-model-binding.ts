@@ -22,13 +22,13 @@ import {
   DEFAULT_MODEL_GATEWAY,
   type ModelGatewayKind,
 } from "@himawari-agent/application/runtime-port";
-import { type ModelGateway, modelGateway } from "./model-gateway.js";
 import type {
   PiClassifierBinding,
   PiClassifierBindingPort,
   PiModelBinding,
   PiModelBindingPort,
-} from "./pi-runtime-adapter.js";
+} from "./model-binding.js";
+import { type ModelGateway, modelGateway } from "./model-gateway.js";
 
 const PI_CLAUDE_PROVIDER = "anthropic";
 const PI_PROVIDER_NAMES: ReadonlySet<string> = new Set(getBuiltinProviders());

@@ -141,4 +141,20 @@ describe("production service lifecycle", () => {
     expect(killedAfterMs).toBeGreaterThan(0);
     expect(SERVICE_STOP_LIMIT_MS).toBeLessThan(killedAfterMs);
   });
+
+  it("stops parts in the order written down, whenever each of them was built", async () => {
+    const stopped: string[] = [];
+    const lifecycle = new ProductionServiceLifecycle({ order: ["repository", "reviews", "http"] });
+    for (const name of ["http", "repository", "reviews"])
+      lifecycle.register({ name, close: () => void stopped.push(name) });
+    await lifecycle.shutdown();
+    expect(stopped).toEqual(["http", "reviews", "repository"]);
+  });
+
+  it("refuses a part whose place in the stop order nobody decided", () => {
+    const lifecycle = new ProductionServiceLifecycle({ order: ["repository"] });
+    expect(() => lifecycle.register({ name: "reviews", close() {} })).toThrow(
+      "SERVICE_LIFECYCLE_RESOURCE_NOT_ORDERED:reviews",
+    );
+  });
 });

@@ -6,6 +6,7 @@ type RestorableMessage = Message | Extract<NativeMessage, { role: "custom" }>;
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
 function content(value: unknown, allowed: readonly string[], text = false): boolean {
   return (
     (text && typeof value === "string") ||
@@ -26,6 +27,7 @@ function content(value: unknown, allowed: readonly string[], text = false): bool
       ))
   );
 }
+
 function toolChange(item: Record<string, unknown>): boolean {
   const added = item["toolsAdded"];
   const removed = item["toolsRemoved"];

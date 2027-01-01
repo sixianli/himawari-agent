@@ -159,7 +159,7 @@ export const UNTOLD_RESULTS_EARLIER_STEPS = templatePrompt({
 export const TOOL_TALK_ONLY_RUN = fixedPrompt({
   id: "tools.policy-blocked.talk-only-run",
   purpose: "在只补说结果、不重做任何一步的那种轮次里调用工具时的结果",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "没有执行：这一轮只把已经有的结果告诉用户，不重做任何一步，也不接着往下做。直接写回答，要不要接着做由用户决定。",

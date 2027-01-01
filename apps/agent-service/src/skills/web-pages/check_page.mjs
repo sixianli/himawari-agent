@@ -169,6 +169,7 @@ if (files.length !== 1 || !/\.html?$/iu.test(files[0])) {
   console.error("用法：node check_page.mjs 文件名.html");
   process.exit(2);
 }
+
 const report = await check(files[0]);
 console.log(JSON.stringify(report));
 process.exitCode = report.problems.length > 0 ? 1 : 0;

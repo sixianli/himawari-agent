@@ -22,7 +22,7 @@ import {
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerAppConnectionRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
+import { registerAppConnectionRoutes } from "../../apps/agent-service/src/http-app.ts";
 import { type LoopbackRegistration, loopbackMcpApp } from "../fixtures/loopback-mcp-app.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 

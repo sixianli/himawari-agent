@@ -4,7 +4,7 @@ import {
   type Model,
   type ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
-import type { PiModelBinding } from "./pi-runtime-adapter.js";
+import type { PiModelBinding } from "./model-binding.js";
 
 export function leastThinkingLevel(model: Model<Api>) {
   return getSupportedThinkingLevels(model)[0] ?? "off";

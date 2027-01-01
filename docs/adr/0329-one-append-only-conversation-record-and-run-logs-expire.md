@@ -9,7 +9,7 @@ approved_choice: "同意(版本 4f594ef4c188)"
 supersedes: ""
 superseded_by: ""
 date: "2026-12-12"
-covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-tool-batch-continuation.ts, packages/application/src/services/runtime-history-service.ts, packages/application/src/services/context-projection-service.ts, packages/platform-node/src/payload-protector.ts, packages/persistence-sqlite/src/sqlite-durable-operations.ts, scripts/operations/production-ops.sh"
+covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/rebuilt-session.ts, packages/runtime-pi/src/pi-round.ts, packages/runtime-pi/src/pi-tool-batch-continuation.ts, packages/application/src/services/runtime-history-service.ts, packages/application/src/services/context-projection-service.ts, packages/platform-node/src/payload-protector.ts, packages/persistence-sqlite/src/sqlite-durable-operations.ts, scripts/operations/production-ops.sh"
 verified_at: "9d3219b54cbfaaee3aaa4af3c884241d3f98a0cc"
 ---
 
@@ -41,10 +41,10 @@ verified_at: "9d3219b54cbfaaee3aaa4af3c884241d3f98a0cc"
 
 1. Andy 2026-12-12 13:21 JST 在决策卡“同意按方案（12-12 13:20 版）清理产品库吗？”上选“同意，并删掉约 1.1 GB 旧记录”，13:30 JST 在线程里说“要我定的那两条，我都同意”（保留期正常 14 天、出问题的 90 天；一次删掉约 1.1 GB 旧过程记录）。方案：[产品库 2 GB 的原因和清理方案](https://claude.ai/artifact/Nx9cAVYKTJ8Zce6CEJrk4a)。
 2. 生产只读实测（运维动作 `db-size`，Actions 运行 48885167452）：库 2104 MB；工具恢复检查点 `runtime-continuation` 556 MB / 694 条，单条最大 2.3 MB；`runtime:` 键（整份请求和逐条消息副本）665 MB / 75,357 条；`runtime_history` 快照 91.8 MB、逐条消息 26.9 MB；`context.formed` 57.5 MB（生产不传工具和规则清单，见 `apps/agent-service/src/production-run-policy.ts` 的 `capabilities: []`、`policies: []`，所以主要是候选消息清单）；最终回答 0.2 MB。
-3. 整份请求没有读取方：`pi-runtime-adapter.ts` 的 `before_provider_request` 是唯一写入点，全仓库 grep `provider_request` 没有读的地方（2026-12-12 提交 75aae8c6d 已停写）。
+3. 整份请求没有读取方：`pi-round.ts` 的 `before_provider_request` 是唯一写入点，全仓库 grep `provider_request` 没有读的地方（2026-12-12 提交 75aae8c6d 已停写）。
 4. 检查点只在一轮没跑完时有人读：[sqlite-queued-tool-batch.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/persistence-sqlite/src/sqlite-queued-tool-batch.ts) 只查 `r.status='running'` 且 `c.terminal_status IS NULL` 的轮次；它存的是 `capturePiToolBatch`（`pi-tool-batch-continuation.ts`）给的整段会话条目加系统提示。
-5. 历史快照在每条消息结束时整份重写：`pi-runtime-adapter.ts` 在每个 `message_end`、`compaction_end` 调 `captureHistory`，`runtime-history-service.ts` 的 `save` 每次写一份列出全部消息引用的 `snapshot`。
-6. Pi 的会话本来就是只追加的条目：`SessionManager._appendEntry` 只往 `fileEntries` 末尾加，`appendCompaction` 记 `firstKeptEntryId`（`node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js`）。Himawari 每轮新建会话时按消息重建历史（`pi-runtime-adapter.ts` 的 `prehydrateSession` 对 `nativeHistory.messages` 逐条 `appendMessage`），检查点截取时也核对按条目重建和按消息看到的模型内容一致（`pi-tool-batch-continuation.ts` 的 `PI_CONTINUATION_PREFIX_INVALID`）。所以按消息只追加，和现在模型看到的内容完全一致。
+5. 历史快照在每条消息结束时整份重写：`pi-round.ts` 在每个 `message_end`、`compaction_end` 调 `captureHistory`，`runtime-history-service.ts` 的 `save` 每次写一份列出全部消息引用的 `snapshot`。
+6. Pi 的会话本来就是只追加的条目：`SessionManager._appendEntry` 只往 `fileEntries` 末尾加，`appendCompaction` 记 `firstKeptEntryId`（`node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js`）。Himawari 每轮新建会话时按消息重建历史（`rebuilt-session.ts` 的 `prehydrateSession` 对 `nativeHistory.messages` 逐条 `appendMessage`），检查点截取时也核对按条目重建和按消息看到的模型内容一致（`pi-tool-batch-continuation.ts` 的 `PI_CONTINUATION_PREFIX_INVALID`）。所以按消息只追加，和现在模型看到的内容完全一致。
 7. 记忆每次修改都留旧版本：`memory_history_events` 表每行记 `memory_id`、`kind`（created、updated、edited、restored 等）和那一版内容的 `content_ref`（`packages/persistence-sqlite/src/migrations/0065_memory_history.sql`）。
 8. 载荷加密不压缩：`payload-protector.ts` 的 `protect` 直接对明文做 AES-256-GCM（2026-12-12 提交 10f532f49 起能读压缩格式）。
 9. 业界来源：<https://code.claude.com/docs/en/claude-directory>（会话存成 JSONL，`cleanupPeriodDays` 默认 30 天）、<https://docs.temporal.io/workflow-execution/event>（事件历史只追加，按历史重放）、<https://developers.openai.com/api/docs/guides/conversation-state>（对话条目存一次，响应默认留 30 天）、<https://docs.langchain.com/oss/python/langgraph/checkpointers>（默认每步存全量）、<https://docs.langchain.com/langsmith/usage-and-billing>（运行记录基础保留 14 天）。

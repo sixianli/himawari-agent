@@ -17,9 +17,9 @@ import {
   type PictureGlanceWritten,
 } from "@himawari-agent/application/runtime-port";
 import { PICTURE_ASKED, renderPrompt } from "@himawari-agent/prompt-catalog";
+import type { PiModelBinding } from "./model-binding.js";
 import type { JudgmentUsage } from "./pi-judge.js";
 import { askedOnce, leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
-import type { PiModelBinding } from "./pi-runtime-adapter.js";
 import {
   answeredPricing,
   observeAnsweringModel,
