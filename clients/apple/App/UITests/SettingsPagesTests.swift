@@ -7,6 +7,17 @@ final class SettingsPagesTests: XCTestCase {
         continueAfterFailure = true
     }
 
+    func testProbe274TapHimawariInTheDemo() {
+        let app = DemoApp.launch("next-23-jobs-finished")
+        let puck = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        puck.tap()
+        Thread.sleep(forTimeInterval: 4)
+        print("UI_PROBE demo bar=\(app.navigationBars["Himawari"].exists) bars=\(app.navigationBars.allElementsBoundByIndex.map(\.identifier))")
+        XCTFail("probe")
+    }
+
     func testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch

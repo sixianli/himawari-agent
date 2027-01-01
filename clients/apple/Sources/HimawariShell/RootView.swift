@@ -1,3 +1,4 @@
+import OSLog
 import HimawariChat
 import HimawariCore
 import HimawariDesign
@@ -160,6 +161,7 @@ struct MainShell: View {
             }
         }
         .sheet(item: $herSheet) { sheet in
+            let _ = TapProbe.log.notice("TAP_PROBE sheet content")
             StableContent(key: herSheetKey(sheet.opening)) {
                 herPage(sheet.opening)
                     .sheetHeights([.large])
@@ -182,9 +184,10 @@ struct MainShell: View {
         #if os(iOS)
         .onAppear { NotificationRouter.shared.mainChatOnScreen = !herOpen }
         .onDisappear { NotificationRouter.shared.mainChatOnScreen = false }
+        .onChange(of: herOpen) { _, open in TapProbe.log.notice("TAP_PROBE herOpen=\(open, privacy: .public)") }
         .onChange(of: herOpen) { _, open in NotificationRouter.shared.mainChatOnScreen = !open }
         .onChange(of: chat.revealRequest) { _, request in
-            if request != nil { herSheet = nil }
+            if request != nil { TapProbe.log.notice("TAP_PROBE closed by reveal"); herSheet = nil }
         }
         .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
             guard let asked else { return }
@@ -212,7 +215,9 @@ struct MainShell: View {
     private var doors: MainChatDoors {
         MainChatDoors(
             herPage: {
+                TapProbe.log.notice("TAP_PROBE door before=\(herSheet != nil, privacy: .public)")
                 herSheet = HerSheet(opening: nil)
+                TapProbe.log.notice("TAP_PROBE door after=\(herSheet != nil, privacy: .public)")
             },
             tasks: { openHer(.tasks) },
             approvals: { openHer(.approvals(approvalId: nil)) },
@@ -529,3 +534,7 @@ struct MainThreadConnecting: View {
 }
 
 extension ListeningController: HerListening {}
+
+enum TapProbe {
+    static let log = Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe")
+}

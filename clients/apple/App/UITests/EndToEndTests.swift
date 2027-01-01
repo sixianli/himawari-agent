@@ -508,6 +508,32 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
+    func testProbe274TapHimawari() async throws {
+        let puck = app.buttons[AppStrings.text("chat.herPage")].firstMatch
+        func state(_ step: String) {
+            Thread.sleep(forTimeInterval: 4)
+            print("UI_PROBE \(step) bar=\(app.navigationBars[AppStrings.text("chat.herPage")].exists) list=\(app.himawariPageList.exists) bars=\(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) puck=\(puck.exists ? "\(puck.frame) hit=\(puck.isHittable)" : "none")")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "probe-\(step)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        state("start")
+        puck.tap()
+        state("tap-1")
+        if !app.himawariPageList.exists { puck.tap(); state("tap-2") }
+        if !app.himawariPageList.exists { puck.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap(); state("offset") }
+        if !app.himawariPageList.exists { puck.press(forDuration: 0.2); state("press") }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60))
+        state("relaunched")
+        puck.tap()
+        state("after-relaunch")
+        print("UI_PROBE tree \(app.debugDescription)")
+        XCTFail("probe")
+    }
+
     func testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
         let first = "A\(UUID().uuidString.prefix(6))"
         let second = "B\(UUID().uuidString.prefix(6))"

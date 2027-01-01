@@ -1,3 +1,4 @@
+import OSLog
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -84,7 +85,7 @@ struct ChatPuck: View {
     var body: some View {
         Group {
             if let open {
-                Button(action: open) { disc }
+                Button { Logger(subsystem: "win.siyi.himawari.app", category: "tap-probe").notice("TAP_PROBE puck"); open() } label: { disc }
                     .buttonStyle(.pressable)
                     .contentShape(Circle())
                     .accessibilityLabel(Text(L.text("chat.herPage")))
