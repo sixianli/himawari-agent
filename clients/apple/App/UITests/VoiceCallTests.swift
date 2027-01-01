@@ -177,6 +177,7 @@ final class VoiceCallTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { picture.exists && picture.frame.height < small }, "typing hides the camera or leaves no room")
         XCTAssertFalse(picture.frame.intersects(puck(in: app).frame), "the small picture covers Himawari")
+        XCTAssertGreaterThanOrEqual(said.frame.minY, picture.frame.maxY - slack, "the small picture covers the latest words")
         attachScreenshot("voice-camera-typing", app: app)
         app.buttons["voice.sight.size"].firstMatch.tap()
         XCTAssertTrue(sight.waitForExistence(timeout: 5), "tapping the small picture did not go back to the call")

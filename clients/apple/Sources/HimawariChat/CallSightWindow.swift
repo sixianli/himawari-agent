@@ -40,7 +40,11 @@ struct CallSightWindow: View {
     }
 
     private func covered(in height: CGFloat) -> CGFloat {
-        size == .card ? top + cardHeight(in: height) : 0
+        switch size {
+        case .card: top + cardHeight(in: height)
+        case .mini: top + DesignTokens.Chat.sightMiniHeight
+        case .full: 0
+        }
     }
 
     private func window(of cardHeight: CGFloat) -> some View {
