@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53054689818"
+    "53054689818",
+    "53058896004"
   ],
   "current": {
     "base": null,
@@ -51,8 +52,25 @@
         "units": [
           "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53058896004",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272",
+            "state": "failed",
+            "seconds": 340.549
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
