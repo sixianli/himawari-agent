@@ -1,0 +1,16 @@
+name: health order probe
+on:
+  push:
+    branches: ["claude/health-order-probe-*"]
+permissions:
+  contents: read
+jobs:
+  order:
+    runs-on: xcode-27
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          node clients/apple/scripts/make-health-catalog.mjs --check || true
+          node clients/apple/scripts/make-health-catalog.mjs
+          git diff
