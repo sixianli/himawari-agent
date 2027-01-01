@@ -1152,10 +1152,56 @@
         "units": [
           "audit:10/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53099142706",
         "failures": 1,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:10/15",
+            "state": "failed",
+            "scenes": [
+              "16-chat-states-4-offline",
+              "16-chat-states-7-answering-offline",
+              "next-5-chat-copied",
+              "next-5-chat-json",
+              "next-5-chat-select-text"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "15-sign-in-2-code-invalid": 88,
+              "15-sign-in-3-code-expired": 61,
+              "15-sign-in-4-server": 53,
+              "15-sign-in-5-no-passkey": 33,
+              "15-sign-in-6-removed": 31,
+              "16-chat-states-1-empty": 49,
+              "16-chat-states-3-sending": 56,
+              "16-chat-states-4-offline": 76,
+              "16-chat-states-5-answering": 44,
+              "16-chat-states-6-steps": 67,
+              "16-chat-states-7-answering-offline": 65,
+              "16-chat-states-8-writing-file": 59,
+              "16-chat-states-9-result-unconfirmed": 59,
+              "16-chat-states-10-failed": 56,
+              "16-chat-states-11-preparing": 54,
+              "16-chat-states-12-thinking": 53,
+              "16-chat-states-13-thinking-about": 54,
+              "16-chat-states-14-opening": 55,
+              "16-chat-states-15-asking-again": 49,
+              "16-chat-states-16-stalled": 57,
+              "next-2-chat-format": 46,
+              "next-2-chat-format-streaming": 40,
+              "next-2-chat-table": 110,
+              "next-2-chat-table-records": 104,
+              "next-5-chat-rich": 97,
+              "next-5-chat-json": 73,
+              "next-5-chat-select-text": 849,
+              "next-5-chat-copied": 114,
+              "next-5-chat-sent-times": 70,
+              "next-5-chat-replied": 39
+            }
+          }
+        ],
         "scenes": [
           "15-sign-in-2-code-invalid",
           "15-sign-in-3-code-expired",
@@ -3655,7 +3701,8 @@
     "53094931157",
     "53098127581",
     "53094933209",
-    "53099476334"
+    "53099476334",
+    "53099142706"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
