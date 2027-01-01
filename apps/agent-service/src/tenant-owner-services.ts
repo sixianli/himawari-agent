@@ -206,6 +206,7 @@ export async function startOwnerServices(tenant: TenantContext, needs: OwnerServ
     runs,
     http,
     pushOutbox: pushing.pushOutbox,
+    ownerNotices: pushing.ownerNotices,
     health: judging.health,
   });
   return http;
