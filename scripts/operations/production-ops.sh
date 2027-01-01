@@ -669,6 +669,12 @@ const location = page.headers.get("location");
 say("authorize_page", `status=${page.status} location=${location ? new URL(location, "https://github.com").pathname : "none"} mentions_redirect_uri=${/redirect_uri/iu.test(text)}`);
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
+const pixels = (mark) => {
+  const bytes = Buffer.from(String(mark ?? "").split(",")[1] ?? "", "base64");
+  return bytes.subarray(1, 4).toString("latin1") === "PNG" ? bytes.readUInt32BE(16) : mark ? "not_png" : "none";
+};
+for (const { name, mark_light: light, mark_dark: dark, read_at: readAt } of database.prepare("SELECT name, mark_light, mark_dark, read_at FROM app_connection_profiles").all())
+  say("logo_pixels", `${word(name)} light=${pixels(light)} dark=${pixels(dark)} read_at=${readAt}`);
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

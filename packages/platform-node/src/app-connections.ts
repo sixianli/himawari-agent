@@ -20,12 +20,13 @@ import {
   type StoredOAuthTokens,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { getDomain } from "tldts";
 import {
   type AppConfirmation,
   appConfirmationRequest,
   sameConfirmation,
 } from "./app-confirmation.js";
-import type { AppConnectionProfiles } from "./app-connection-profiles.js";
+import type { AppConnectionProfiles, AppWebsite } from "./app-connection-profiles.js";
 import {
   type DeviceConnection,
   type DeviceConnectionAddOutcome,
@@ -63,6 +64,29 @@ function connectionAccess(profile: AppConnectionProfile | undefined): DeviceConn
   const canChange = profile?.canChange ?? null;
   if (canChange === null) return null;
   return canChange ? ["read", "change"] : ["read"];
+}
+
+export function appWebsites(input: {
+  readonly websiteUrl: string | undefined;
+  readonly serverUrl: string | undefined;
+  readonly signInUrls: readonly (string | undefined)[];
+}): readonly AppWebsite[] {
+  const home = (address: string | undefined) => {
+    const domain = address === undefined ? null : getDomain(address, { allowPrivateDomains: true });
+    return domain === null ? [] : [`https://${domain}/`];
+  };
+  const { websiteUrl } = input;
+  const own = new Set([
+    ...(websiteUrl?.startsWith("https://") && URL.canParse(websiteUrl)
+      ? [new URL(websiteUrl).href]
+      : []),
+    ...home(input.serverUrl),
+  ]);
+  const signIn = new Set(input.signInUrls.flatMap(home).filter((address) => !own.has(address)));
+  return [
+    ...[...own].map((address) => ({ url: new URL(address), own: true })),
+    ...[...signIn].map((address) => ({ url: new URL(address), own: false })),
+  ];
 }
 
 export function isAllowedAppServerUrl(url: URL): boolean {
@@ -609,12 +633,35 @@ export class ProductionAppConnections {
     const client = await this.open(name);
     if (!client) return undefined;
     try {
-      const icons = client.getServerVersion()?.icons ?? [];
+      const { icons = [], websiteUrl } = client.getServerVersion() ?? {};
       const tools = await this.#listTools(name, client);
-      return { icons, canChange: tools.some(({ readOnly }) => !readOnly) };
+      return {
+        icons,
+        canChange: tools.some(({ readOnly }) => !readOnly),
+        websites: await this.#websites(name, websiteUrl),
+      };
     } finally {
       await client.close();
     }
+  }
+
+  async #websites(name: string, websiteUrl: string | undefined): Promise<readonly AppWebsite[]> {
+    const { scope, store, seal } = this.#options;
+    const [resolved, record] = await Promise.all([
+      this.#resolve(name),
+      store.read({ ...scope, name }),
+    ]);
+    const text = record ? await seal.open({ ...scope, ref: record.tokensRef }) : undefined;
+    const signIn = text === undefined ? undefined : (JSON.parse(text) as SavedGrant).discovery;
+    return appWebsites({
+      websiteUrl,
+      serverUrl: resolved?.definition.serverUrl,
+      signInUrls: [
+        signIn?.authorizationServerMetadata?.authorization_endpoint,
+        signIn?.authorizationServerMetadata?.issuer,
+        signIn?.authorizationServerUrl,
+      ],
+    });
   }
 
   fieldTitles(name: string, tool: string): Readonly<Record<string, string>> {
