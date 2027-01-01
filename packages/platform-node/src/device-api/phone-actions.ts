@@ -169,10 +169,12 @@ export function registerPhoneActionsRoutes(api: DeviceRoutes) {
   device.post("/actions/supported", async (request, reply) => {
     const authenticated = await authenticate(request);
     const body = json(request);
-    only(body, ["actions"]);
+    if (Object.keys(body).some((key) => !["actions", "access"].includes(key)))
+      options.rejectBody(400);
     const kept = await actions(authenticated).reportSupported(
       authenticated.device,
       body["actions"],
+      body["access"],
     );
     if (!kept) options.rejectBody(400);
     return options.sendJson(reply, 200, { actions: kept });
