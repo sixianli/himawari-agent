@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HimawariCore
 import XCTest
 @testable import HimawariManage
@@ -65,6 +68,54 @@ private actor ConnectionsServer: DeviceTransport {
         default:
             return DeviceResponse(status: status, body: Data(body.utf8))
         }
+    }
+}
+
+private final class LosingLine: HTTPExchange, @unchecked Sendable {
+    private let lock = NSLock()
+    private var lost: Int
+    private let listAnswers: Bool
+    private var finished = 0
+    private var line = 0
+    private var finishedOn: [Int] = []
+
+    init(losing lost: Int, listAnswers: Bool = true) {
+        self.lost = lost
+        self.listAnswers = listAnswers
+    }
+
+    var asked: [Int] { lock.withLock { finishedOn } }
+
+    func withNewConnections() -> HTTPExchange {
+        lock.withLock { line += 1 }
+        return self
+    }
+
+    func stream(_ request: URLRequest) async throws -> (status: Int, chunks: AsyncThrowingStream<String, Error>) {
+        throw HTTPExchangeError.streamingUnsupported
+    }
+
+    func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
+        let path = request.url?.path ?? ""
+        if path.hasSuffix(ConnectionAuthorization.completePath) {
+            let heard = lock.withLock { () -> Bool in
+                finished += 1
+                finishedOn.append(line)
+                guard lost > 0 else { return true }
+                lost -= 1
+                return false
+            }
+            guard heard else { throw URLError(.networkConnectionLost) }
+            return HTTPExchangeResponse(status: 200, body: Data(#"{"outcome":"connected"}"#.utf8))
+        }
+        if path.hasSuffix(ConnectionAuthorization.startPath) {
+            return HTTPExchangeResponse(status: 200, body: Data(#"{"kind":"browser","authorizationUrl":"https://app.notion.com/authorize?state=s"}"#.utf8))
+        }
+        let connected = lock.withLock { finished > 0 }
+        if connected && !listAnswers { throw URLError(.notConnectedToInternet) }
+        return HTTPExchangeResponse(status: 200, body: Data("""
+        {"connections":[{"name":"app_0123456789ab","title":"Notion","status":"\(connected ? "connected" : "disconnected")","account":null,"connectedAt":\(connected ? #""2027-01-01T15:14:08.559Z""# : "null"),"added":true}]}
+        """.utf8))
     }
 }
 
@@ -160,6 +211,36 @@ final class ConnectionsStoreTests: XCTestCase {
         XCTAssertEqual(bodies[ConnectionAuthorization.completePath], ["state": .string("abc123")])
         XCTAssertEqual(connections.connection(named: "github")?.status, "connected")
         XCTAssertNil(connections.connecting)
+    }
+
+    private func connectNotion(over line: LosingLine) async throws -> (ConnectionOutcome, ConnectionsStore) {
+        let http = DeviceHTTPClient(exchange: line)
+        http.use(DeviceCredentials(origin: try XCTUnwrap(URL(string: "https://himawari.example.test")), deviceId: "dev_phone", deviceKey: try SoftwareKeySigner()))
+        let connections = ConnectionsStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: http, confirmKey: try SoftwareKeySigner())), callbackScheme: scheme)
+        await connections.load()
+        let outcome = await connections.connect("app_0123456789ab") { _, callback in URL(string: "\(callback)://connection-authorization?state=abc123") }
+        return (outcome, connections)
+    }
+
+    func testAnAnswerLostOnTheWayBackFromTheBrowserIsAskedForAgainOnANewConnection() async throws {
+        let line = LosingLine(losing: 1)
+        let (outcome, connections) = try await connectNotion(over: line)
+        XCTAssertEqual(outcome, .connected)
+        XCTAssertEqual(line.asked, [0, 1])
+        XCTAssertEqual(connections.connection(named: "app_0123456789ab")?.status, "connected")
+    }
+
+    func testWhenNoAnswerIsEverHeardTheListOnTheServerDecides() async throws {
+        let (outcome, _) = try await connectNotion(over: LosingLine(losing: 9))
+        XCTAssertEqual(outcome, .connected)
+    }
+
+    func testWhenNothingCanBeHeardItSaysItDoesNotKnowInsteadOfFailed() async throws {
+        let line = LosingLine(losing: 9, listAnswers: false)
+        let (outcome, _) = try await connectNotion(over: line)
+        XCTAssertEqual(outcome, .unheard)
+        XCTAssertEqual(line.asked.count, 3)
+        XCTAssertNotNil(M.connectionProblemDetail(outcome, "Notion"))
     }
 
     func testAReturnForGmailOrAnotherSiteOrACancelNeverFinishesAnAppSignIn() async {

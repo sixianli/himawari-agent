@@ -61,7 +61,7 @@ public struct PhoneErrandCard<Stop: View>: View {
                     .accessibilityIdentifier("errand.card.stop")
             }
         }
-        .padding(DesignTokens.Size.cardPaddingX)
+        .liveActivityCard()
     }
 
     @ViewBuilder

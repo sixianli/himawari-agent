@@ -10,7 +10,7 @@ static constexpr uint8_t TOUCH_REPORT_ID = 3;
 static constexpr uint8_t TEXT_REPORT_ID = 4;
 static constexpr uint8_t BUTTON_REPORT_ID = 5;
 static constexpr uint8_t TOUCH_LIMIT_REPORT_ID = 6;
-static constexpr uint32_t REPORT_MAP_VERSION = 3;
+static constexpr uint32_t REPORT_MAP_VERSION = 4;
 
 static constexpr size_t MOUSE_BYTES = 4;
 static constexpr size_t KEYBOARD_BYTES = 8;

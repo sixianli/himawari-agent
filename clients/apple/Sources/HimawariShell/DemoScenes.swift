@@ -102,6 +102,7 @@ enum DemoScene: String, CaseIterable {
     case herChatAppSetup = "next-20-her-chat-app-setup"
     case herOfferedApps = "next-20-her-offered-apps"
     case herAppClient = "next-20-her-app-client"
+    case herAppUnheard = "next-28-her-app-unheard"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
     case chatLetter = "next-20-chat-letter"
@@ -1093,7 +1094,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .vaultPayments, .vaultNoPayments, .vaultFiles, .vaultNoFiles:
             EmptyView()
-        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient:
+        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient, .herAppUnheard:
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
@@ -1717,7 +1718,7 @@ struct ListenDemoScene: View {
     }
 
     private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(clock: time, content: content)
+        LockScreenBackdrop(content: content)
     }
 }
 

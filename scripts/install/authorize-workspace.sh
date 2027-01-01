@@ -21,7 +21,7 @@ done
 
 service_user=himawari-prod
 unit=himawari-prod.service
-config=/etc/himawari/config.json
+config=$(readlink -e /etc/himawari/config.json)
 install_root=/opt/himawari
 node=$install_root/node/bin/node
 [[ -f "$config" ]] || { echo "AUTHORIZE_WORKSPACE_CONFIG_MISSING" >&2; exit 1; }

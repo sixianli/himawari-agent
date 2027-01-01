@@ -10,9 +10,11 @@ public enum PhoneCallDemo {
         case speaking
     }
 
+    private static let opened = Date()
+
     @MainActor
     public static func view(_ scene: Scene) -> some View {
-        let clock = Date()
+        let clock = opened
         let door = door(scene, at: clock)
         return PhoneCallScreen(
             model: PhoneLiveModel(opening: PhoneCallOpening(callId: "demo", shop: "鮨みなと"), actions: door.actions, gear: door.gear()),

@@ -329,10 +329,11 @@ struct JumpToLatestSpot: View {
             if offScreen == nil || state.farFromLatest {
                 JumpToLatestButton { state.goToLatest() }
                     .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
-                    .opacity(state.farFromLatest ? 1 : 0)
                     .disabled(!state.farFromLatest)
                     .allowsHitTesting(state.farFromLatest)
                     .accessibilityHidden(!state.farFromLatest)
+                    .background { CircleHalo(inner: DesignTokens.Chat.edgeJump / 2, outer: DesignTokens.Chat.edgeJump / 2 + DesignTokens.Chat.edgeHaloRing) }
+                    .opacity(state.farFromLatest ? 1 : 0)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: offScreen?.answer)

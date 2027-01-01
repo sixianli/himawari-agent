@@ -129,6 +129,7 @@ struct BrowserSitesSection: View {
                 title: site.host,
                 detail: Timestamp.parse(site.usedAt).map { M.browserKeptSince(M.dayAndTime($0, now: Date(), calendar: .current)) },
                 warning: model.clearFailed == .site(site.host) ? M.browserKeptClearFailed : nil)
+                .accessibilityElement(children: .combine)
             Button(M.browserKeptClear) {
                 Task { await model.clear(.site(site.host)) }
             }
@@ -147,6 +148,7 @@ struct BrowserSitesSection: View {
                 title: site.host,
                 detail: since(site),
                 warning: model.signOutFailed == site.host ? M.browserSiteSignOutFailed : nil)
+                .accessibilityElement(children: .combine)
             Button(M.browserSiteSignOut) {
                 Task { await model.signOut(site.host) }
             }

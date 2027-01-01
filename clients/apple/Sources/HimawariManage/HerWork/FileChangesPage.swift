@@ -87,9 +87,10 @@ private struct FileVersionRow: View {
 struct DiffCounts: View {
     let added: Int
     let removed: Int
+    var removedInk = DiffPalette.removedText
 
     var body: some View {
-        (Text("+\(added)").foregroundStyle(DiffPalette.addedText) + Text(" \u{2212}\(removed)").foregroundStyle(DiffPalette.removedText))
+        (Text("+\(added)").foregroundStyle(DiffPalette.addedText) + Text(" \u{2212}\(removed)").foregroundStyle(removedInk))
             .font(.subheadline.monospacedDigit())
             .accessibilityLabel(M.diffCountsSpoken(added: added, removed: removed))
     }

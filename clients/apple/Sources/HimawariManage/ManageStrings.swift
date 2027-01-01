@@ -910,6 +910,7 @@ enum M {
     }
     static func connectionDenied(_ title: String) -> String { text("你没有同意，\(title) 没连上", ja: "許可されなかったため、\(title) に接続していません", en: "Access wasn’t granted, so \(title) isn’t connected") }
     static func connectionFailed(_ title: String) -> String { text("\(title) 没连上，再试一次", ja: "\(title) に接続できませんでした。もう一度お試しください", en: "\(title) didn’t connect. Try again") }
+    static func connectionUnheard(_ title: String) -> String { text("还不知道 \(title) 接没接上", ja: "\(title) に接続できたかまだわかりません", en: "Not sure yet if \(title) is connected") }
     static func connectionProblemDetail(_ outcome: ConnectionOutcome, _ title: String) -> String? {
         switch outcome {
         case .expired:
@@ -920,6 +921,8 @@ enum M {
             text("你已经同意了，但服务器向 \(title) 换取登录凭证时失败。再试一次；还不行就告诉 Himawari。", ja: "許可は済みましたが、サーバーが \(title) からログイン情報を受け取れませんでした。", en: "You approved it, but the server couldn’t get the sign-in from \(title). Try again, and tell Himawari if it keeps happening.")
         case .serverRejected:
             text("服务器没有接受这次连接请求。更新 App 后再试。", ja: "サーバーがこの接続リクエストを受け付けませんでした。App を更新してからもう一度お試しください。", en: "The server didn’t accept this request. Update the app and try again.")
+        case .unheard:
+            text("登录已经送出，但没收到 Himawari 服务器的回话。联网后回“数据和应用”看一眼，没接上再连一次。", ja: "ログインは送信しましたが、Himawari のサーバーから返事がありません。ネットワークにつないで「データとアプリ」を確認し、未接続ならもう一度接続してください。", en: "Your sign-in was sent, but the Himawari server’s answer never arrived. Once you’re online, check Data and Apps, and connect again if it isn’t there.")
         case .unreachable:
             text("现在连不上 Himawari 的服务器，联网后再试。", ja: "Himawari のサーバーにつながりません。ネットワークを確認してもう一度お試しください。", en: "Can’t reach the Himawari server right now. Try again once you’re online.")
         default:
