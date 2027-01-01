@@ -157,8 +157,8 @@ describe("测试不许断言某一步在几秒内做完", () => {
   });
 
   it("名单里的旧写法只许减少", () => {
-    expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: 1 })).toEqual([]);
-    expect(run({ [PAGE]: "" }, { [PAGE]: 1 })).toEqual([
+    expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: { count: 1 } })).toEqual([]);
+    expect(run({ [PAGE]: "" }, { [PAGE]: { count: 1 } })).toEqual([
       `TEST_CLOCK_LIMIT_ALLOWLIST_SHRINK ${PAGE} allowed=1 found=0`,
     ]);
   });

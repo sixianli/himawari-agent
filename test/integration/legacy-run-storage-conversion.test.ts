@@ -1,11 +1,9 @@
 import {
-  type ConversationHead,
   LegacyRunStorageConversion,
   type RunId,
   RunLogRetentionService,
   RuntimeHistoryService,
 } from "@himawari-agent/application";
-import { createThreadId, createTurnId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { ManualClock, DeterministicIdGenerator } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";

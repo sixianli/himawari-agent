@@ -179,7 +179,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "memory.create"),
   change("v2", "memory.category.set"),
   tightenOrChange("v2", "memory.settings.set", { capturePaused: true }),
-  routine("v2", "memory.page.viewed"),
   change("v2", "memory.person.respond"),
   tightenOrChange("v2", "memory.external.respond", { keep: false }, [
     "connectionId",

@@ -80,8 +80,6 @@ export class SqliteMemoryBookOperations {
         return this.readSettings(payload as Scope);
       case "memoryBook.writeSettings":
         return this.writeSettings(payload as Scope & { capturePaused: boolean; updatedAt: string });
-      case "memoryBook.markViewed":
-        return this.markViewed(payload as Scope & { viewedAt: string });
       case "memoryBook.setProfilePin":
         return this.setProfilePin(
           payload as Scope & { memoryId: MemoryId; pinned: boolean; updatedAt: string },
@@ -156,19 +154,6 @@ export class SqliteMemoryBookOperations {
       updatedAt: row?.updatedAt ?? null,
       lastViewedAt: row?.lastViewedAt ?? null,
     };
-  }
-
-  private markViewed(input: Scope & { viewedAt: string }): void {
-    this.assertDiskHeadroom();
-    if (!validTime(input.viewedAt))
-      this.fail("PORT_INVALID_OPERATION", "Memory page view time is invalid");
-    this.database
-      .prepare(
-        `INSERT INTO memory_settings (owner_id, agent_id, capture_paused, updated_at, last_viewed_at)
-        VALUES (?, ?, 0, ?, ?)
-        ON CONFLICT (owner_id, agent_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at`,
-      )
-      .run(input.ownerId, input.agentId, input.viewedAt, input.viewedAt);
   }
 
   private setProfilePin(

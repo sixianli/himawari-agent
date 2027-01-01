@@ -221,7 +221,7 @@ describe("[第11批] 客户端能力表", () => {
   it("“读”只给查询；会写状态的命令至少是“日常”", () => {
     for (const entry of CLIENT_CAPABILITY_TABLE)
       if (entry.tier === "read") expect(entry.kind, entry.type).toBe("query");
-    expect(findClientCapability("v2", "memory.page.viewed")?.tier).toBe("routine");
+    expect(findClientCapability("v2", "timers.change")?.tier).toBe("routine");
   });
 
   it("一个主对话以后：审批和建议进主对话，能力和改进这一版手机上不做", () => {

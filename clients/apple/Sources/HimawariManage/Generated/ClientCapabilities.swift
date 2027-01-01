@@ -137,7 +137,6 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "memory.create", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.category.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": [.bool(true)]], tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.page.viewed", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.person.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.external.respond", kind: .command, tier: .change, tightenPayload: ["keep": [.bool(false)]], tightenOpenKeys: ["connectionId", "through", "total", "except"]),
         ClientCapability(gateway: .v2, type: "memory.external.undo", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),

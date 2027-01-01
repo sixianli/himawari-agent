@@ -97,7 +97,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.create",
   "memory.category.set",
   "memory.settings.set",
-  "memory.page.viewed",
   "memory.person.respond",
   "memory.import.commit",
   "memory.import.paste",
@@ -4038,10 +4037,6 @@ const memorySettingsSetCommandSchema = object({
   ...commandEnvelope("memory.settings.set"),
   payload: object({ capturePaused: booleanValue }),
 });
-const memoryPageViewedCommandSchema = object({
-  ...commandEnvelope("memory.page.viewed"),
-  payload: object({}),
-});
 const memoryPersonRespondCommandSchema = object({
   ...commandEnvelope("memory.person.respond"),
   payload: object({ suggestionId: machineString, merge: booleanValue }),
@@ -4608,7 +4603,6 @@ const schemasByType = {
   "memory.create": memoryCreateCommandSchema,
   "memory.category.set": memoryCategorySetCommandSchema,
   "memory.settings.set": memorySettingsSetCommandSchema,
-  "memory.page.viewed": memoryPageViewedCommandSchema,
   "memory.person.respond": memoryPersonRespondCommandSchema,
   "memory.import.commit": memoryImportCommitCommandSchema,
   "memory.import.paste": memoryImportPasteCommandSchema,

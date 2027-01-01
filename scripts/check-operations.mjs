@@ -382,7 +382,8 @@ export function checkOperations(root = repositoryRoot) {
         `OPERATION_PENDING_BUT_COMPLETE ${name} 已齐全，${notInstalled.has(name) ? "改登记到 notInstalled" : "从 operations 移除"}（${PENDING_LEDGER}）`,
       );
   }
-  for (const [name, reason] of [...Object.entries(pending), ...Object.entries(undeployed)]) {
+  for (const [name, entry] of [...Object.entries(pending), ...Object.entries(undeployed)]) {
+    const reason = entry?.why;
     if (!contractNames.has(name)) errors.push(`OPERATION_PENDING_NOT_IN_CONTRACT ${name}`);
     if (typeof reason !== "string" || reason.trim().length < MINIMUM_REASON_LENGTH)
       errors.push(`OPERATION_PENDING_REASON_MISSING ${name}`);
