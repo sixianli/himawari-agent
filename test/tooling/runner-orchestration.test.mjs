@@ -277,6 +277,7 @@ import { repositoryRoot, sha256, testProjectsRunFor } from "../../scripts/ci/con
 import { startHostLoad } from "../../scripts/ci/host-load.mjs";
 import { runCheck, slowestCaseLines } from "../../scripts/ci/run.mjs";
 
+state.toolingFiles = ["a", "b", "c", "d"].map((name) => `test/tooling/${name}.test.mjs`);
 const matrixKey = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
 
 let context;
@@ -302,7 +303,8 @@ beforeEach(() => {
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.invalid");
   write(path.join(state.root, "README.md"), "fixture");
-  git("add", "README.md");
+  for (const name of state.toolingFiles) write(path.join(state.root, name), "fixture");
+  git("add", ".");
   git("commit", "-qm", "fixture");
   mkdirSync(path.join(state.root, "ci"));
   for (const filename of ["policy.json", "coverage-policy.json", "toolchain-lock.json"])
@@ -331,6 +333,7 @@ const run = (checkId, extra = {}) =>
           coverage: "measure",
         }
       : {}),
+    ...(checkId === "tooling" ? { matrixKey: "tooling-1" } : {}),
     ...extra,
   });
 
@@ -402,6 +405,21 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(result.status).toBe("passed");
     expect(result.projects.map((entry) => entry.id)).toEqual(["tooling"]);
     expect(state.calls.map((entry) => entry.name)).toEqual(["vitest-tooling"]);
+  });
+  it("[I-261225-ci0o] 工具测试的两片合起来正好是全部文件，各跑各的，按上次量到的用时分", async () => {
+    const durations = new Map(
+      state.toolingFiles.map((file, index) => [file, [60_000, 30_000, 20_000, 10_000][index]]),
+    );
+    const shares = [];
+    for (const matrixKey of ["tooling-1", "tooling-2"]) {
+      state.calls = [];
+      const output = `.ci-output/${matrixKey}`;
+      const result = await run("tooling", { matrixKey, durations, output });
+      expect(result).toMatchObject({ status: "passed", matrixKey });
+      shares.push(state.calls[0].args.filter((arg) => arg.startsWith("test/tooling/")));
+    }
+    const [a, b, c, d] = state.toolingFiles;
+    expect(shares).toEqual([[a], [b, c, d]]);
   });
   it("[ADR-0373] tests/others 只跑自己那几个项目，不需要构建包，也不量覆盖率", async () => {
     const result = await run("tests", { coverage: undefined, artifact: undefined });

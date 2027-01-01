@@ -158,7 +158,9 @@ beforeEach(() => {
   git("config", "user.name", "Gate fixture");
   git("config", "user.email", "gate@example.invalid");
   write(path.join(state.root, "README.md"), "synthetic lifecycle fixture\n");
-  git("add", "README.md");
+  for (const name of ["a", "b"])
+    write(path.join(state.root, `test/tooling/${name}.test.mjs`), "fixture");
+  git("add", ".");
   git("commit", "-qm", "fixture base");
   mkdirSync(path.join(state.root, "ci"));
   for (const file of readdirSync(path.join(originalRoot, "ci")).filter((name) =>
@@ -483,6 +485,7 @@ describe(
           await entry(check === "tooling" ? "run.mjs" : "quality.mjs", [
             "--check",
             check,
+            ...(check === "tooling" ? ["--matrix", "tooling-1"] : []),
             "--tools",
             path.join(state.root, "tools"),
             "--base",

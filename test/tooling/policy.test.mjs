@@ -190,7 +190,11 @@ function workflow() {
             ? {
                 strategy: {
                   "fail-fast": false,
-                  matrix: { include: eventMatrixInclude(check) },
+                  matrix: {
+                    include: check.members.every((member) => member.events?.[0] === "pull_request")
+                      ? check.members
+                      : eventMatrixInclude(check),
+                  },
                 },
               }
             : {}),
@@ -1247,7 +1251,8 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
       "security/default",
       "static/default",
       "tests/others",
-      "tooling/default",
+      "tooling/tooling-1",
+      "tooling/tooling-2",
     ]);
     expect(running("workflow_dispatch").sort()).toEqual(
       [...queueOnly, "static/default", "tests/others"].sort(),
@@ -1316,7 +1321,9 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     ],
     [
       "候选把工具测试又跑一遍",
-      (value) => delete check(value, "tooling").members[0].events,
+      (value) => {
+        for (const member of check(value, "tooling").members) delete member.events;
+      },
       "TEST_PROJECT_RUNS_ON_THE_WRONG_EVENT tooling",
     ],
     [

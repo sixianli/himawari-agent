@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,7 +15,12 @@ import {
   traceError,
 } from "./kernel-evidence.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
-import { filesNeedingThePackage, packagingShare, shardFiles } from "./test-shards.mjs";
+import {
+  filesNeedingThePackage,
+  packagingShare,
+  projectShard,
+  validShard,
+} from "./test-shards.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import {
   forkExits,
@@ -65,46 +69,19 @@ export async function runTests({
   const reports = [];
   const outcomes = [];
   const slowest = [];
-  const listFiles = (args) => [
-    ...new Set(
-      execFileSync("git", ["ls-files", ...args, "-z"], { cwd: root, encoding: "utf8" })
-        .split("\0")
-        .filter(Boolean),
-    ),
-  ];
-  const trackedFiles = listFiles(
-    shard ? ["--cached"] : ["--cached", "--others", "--exclude-standard"],
-  );
-  if (
-    shard !== undefined &&
-    !(
-      selection.length === 1 &&
-      Number.isSafeInteger(shard?.count) &&
-      Number.isSafeInteger(shard?.index) &&
-      shard.count > 1 &&
-      shard.index >= 1 &&
-      shard.index <= shard.count
-    )
-  )
+  if (shard !== undefined && !(selection.length === 1 && validShard(shard)))
     throw new Error("CI_TEST_SHARD_INVALID");
   for (const id of selection) {
     const expected = policy.testProjects.find((project) => project.id === id);
-    const candidates = trackedFiles
-      .filter(
-        (filename) =>
-          expected.include.some((glob) => path.matchesGlob(filename, glob)) &&
-          !expected.exclude.some((glob) => path.matchesGlob(filename, glob)),
-      )
-      .sort();
-    const split = shard
-      ? shardFiles(candidates, shard, durations, filesNeedingThePackage(root, candidates))
+    const selected = shard
+      ? projectShard({
+          root,
+          project: expected,
+          shard,
+          durations,
+          needPackage: filesNeedingThePackage,
+        })
       : undefined;
-    if (split)
-      process.stdout.write(
-        `${split.mode === "fallback" ? "CI_TEST_SHARD_FALLBACK" : "CI_TEST_SHARD_MEASURED"} ${id} share=${shard.index}/${shard.count} files=${split.files.length}/${candidates.length}\n`,
-      );
-    const selected = split?.files;
-    if (selected?.length === 0) throw new Error(`CI_TEST_SHARD_EMPTY:${id}`);
     const remaining = budgetMs - (performance.now() - started);
     if (remaining <= 0) throw new Error(`CI_TEST_CHECK_TIMEOUT:${id}`);
     const json = path.join(destination, `${id}.json`);

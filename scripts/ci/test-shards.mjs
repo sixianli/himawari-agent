@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -77,6 +78,34 @@ export function shardFiles(files, shard, durations, needPackage = []) {
   };
 }
 
+export const validShard = (shard) =>
+  Number.isSafeInteger(shard?.count) &&
+  Number.isSafeInteger(shard?.index) &&
+  shard.count > 1 &&
+  shard.index >= 1 &&
+  shard.index <= shard.count;
+
+export function projectShard({ root, project, shard, durations, needPackage = () => [] }) {
+  if (!validShard(shard)) throw new Error("CI_TEST_SHARD_INVALID");
+  const candidates = execFileSync("git", ["ls-files", "--cached", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter(
+      (filename) =>
+        project.include.some((glob) => path.matchesGlob(filename, glob)) &&
+        !project.exclude.some((glob) => path.matchesGlob(filename, glob)),
+    )
+    .sort();
+  const { files, mode } = shardFiles(candidates, shard, durations, needPackage(root, candidates));
+  process.stdout.write(
+    `${mode === "fallback" ? "CI_TEST_SHARD_FALLBACK" : "CI_TEST_SHARD_MEASURED"} ${project.id} share=${shard.index}/${shard.count} files=${files.length}/${candidates.length}\n`,
+  );
+  if (files.length === 0) throw new Error(`CI_TEST_SHARD_EMPTY:${project.id}`);
+  return files;
+}
+
 export function readDurations(filename) {
   if (!filename) return undefined;
   let parsed;
@@ -125,6 +154,15 @@ export function measuredDurations(from, project) {
 
 export const candidateBranchPrefix = "mq/";
 
+const SHARDED_PROJECTS = {
+  integration: {
+    event: "workflow_dispatch",
+    job: "tests / integration-",
+    counts: (run) => run.head_branch?.startsWith(candidateBranchPrefix),
+  },
+  tooling: { event: "pull_request", job: "tooling / tooling-", counts: () => true },
+};
+
 export async function fetchDurations({
   repository,
   runId,
@@ -133,6 +171,8 @@ export async function fetchDurations({
   project = "integration",
   lookback = 5,
 }) {
+  const source = SHARDED_PROJECTS[project];
+  if (!source) throw new Error(`CI_TEST_DURATIONS_PROJECT:${project}`);
   const read = githubReader({
     api: "https://api.github.com",
     tokens: [token],
@@ -141,14 +181,12 @@ export async function fetchDurations({
   });
   const current = await read(`/repos/${repository}/actions/runs/${runId}`);
   const listed = await read(
-    `/repos/${repository}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`,
+    `/repos/${repository}/actions/workflows/ci.yml/runs?event=${source.event}&status=success&created=${encodeURIComponent(`<=${current.created_at}`)}&per_page=30`,
   );
   const finished = listed.workflow_runs
     .filter(
       (run) =>
-        run.head_branch?.startsWith(candidateBranchPrefix) &&
-        run.conclusion === "success" &&
-        run.updated_at < current.created_at,
+        source.counts(run) && run.conclusion === "success" && run.updated_at < current.created_at,
     )
     .sort((a, b) =>
       a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : b.id - a.id,
@@ -157,7 +195,7 @@ export async function fetchDurations({
   for (const run of finished) {
     const { jobs } = await read(`/repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
     const shards = jobs.filter(
-      (job) => job.name.startsWith(`tests / ${project}-`) && job.conclusion === "success",
+      (job) => job.name.startsWith(source.job) && job.conclusion === "success",
     );
     if (shards.length === 0) continue;
     const merged = new Map();
@@ -188,12 +226,13 @@ export async function durationsMain(
     return;
   }
   if (command === "fetch") {
-    const args = parseArguments(rest, ["--output"]);
+    const args = parseArguments(rest, ["--output", "--project"]);
     const { source, durations } = await fetchDurations({
       repository: env.GITHUB_REPOSITORY,
       runId: env.GITHUB_RUN_ID,
       token: env.HIMAWARI_CI_GITHUB_TOKEN,
       fetcher,
+      project: args["--project"],
     });
     mkdirSync(path.dirname(args["--output"]), { recursive: true });
     if (source !== null)

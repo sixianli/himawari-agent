@@ -39,7 +39,7 @@ import { observeResources } from "./resources.mjs";
 import { redactText } from "./security-redaction.mjs";
 import { runTests } from "./test.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
-import { packagingShare, readDurations } from "./test-shards.mjs";
+import { packagingShare, projectShard, readDurations } from "./test-shards.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
@@ -261,8 +261,9 @@ export async function runCheck({
       }
       return outcome;
     };
-    const vitest = async (projects) => {
+    const vitest = async (projects, shard) => {
       for (const id of projects) {
+        const project = source.policy.testProjects.find((entry) => entry.id === id);
         const filename = path.join(directory, `${id}.json`);
         const junit = path.join(directory, `${id}.xml`);
         const args = [
@@ -273,12 +274,13 @@ export async function runCheck({
           "--project",
           id,
           "--maxWorkers",
-          String(testWorkerCount(source.policy.testProjects.find((project) => project.id === id))),
+          String(testWorkerCount(project)),
           "--reporter=json",
           "--reporter=junit",
           `--reporter=${unhandledErrorsReporter}`,
           `--outputFile.json=${filename}`,
           `--outputFile.junit=${junit}`,
+          ...(shard ? projectShard({ root, project, shard, durations }) : []),
         ];
         files.push({ path: filename, kind: "json" }, { path: junit, kind: "junit" });
         let counts;
@@ -296,7 +298,7 @@ export async function runCheck({
       result.counts = sumCounts(result.projects);
     };
     if (checkId === "tooling") {
-      await vitest(check.projects);
+      await vitest(check.projects, member.shard);
     } else if (checkId === "static") {
       await command("policy", tools.node, [
         "scripts/ci/check-policy.mjs",
