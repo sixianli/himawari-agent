@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "1e669a9ef335"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrQVcKtKC9QxoYErsjWhFUkp"
+approved_at: "2027-01-01T07:24:55Z"
+approved_choice: "同意,照这套做"
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -26,6 +31,7 @@ verified_at: 2fd608c4d5f3c7067fc5926a01bfb975b81c082b
 - [从头想一遍](#first-principles)
 - [四种做法的实测](#samples)
 - [决定](#decisions)
+- [实现对照](#implementation)
 - [现在写死成向日葵的地方](#hard-coded)
 - [代价和没核实的](#costs)
 - [放弃的做法](#rejected)
@@ -73,7 +79,7 @@ Muse 是 Meta 的个人助手。Meta 的[帮助页](https://www.meta.com/help/ar
 | 状态是通用的 11 种，和花无关 | `clients/apple/Sources/HimawariDesign/Avatar/` 里的 `AvatarMood` |
 | 每种步骤登记成一对“东西.动作”，蜜蜂送东西和造型无关 | `packages/gateway-contracts/src/process-step.ts` 的 `PROCESS_STEPS` |
 | 提示词写死“你是 Himawari（向日葵）” | `packages/prompt-catalog/src/chat.ts` 第 5 行 |
-| 产品文档写着这一版不做“生成图片的模型” | [PRD v0.4](../prd-v0.4.md#excluded)。同意本方案就是改这一条，只用在形象上 |
+| 产品文档原来写着这一版不做“生成图片的模型” | [PRD v0.4](../prd-v0.4.md#excluded)。同意本方案就是改这一条，只用在形象上；2027-01-01 已随本方案改掉 |
 | 苹果对会生成内容的 App 有四条硬要求 | [审核指南 1.2](https://developer.apple.com/app-store/review/guidelines/)：“A method for filtering objectionable material”“A mechanism to report offensive content and timely responses”“The ability to block abusive users”“Published contact information” |
 | 把照片发给别家的 AI 要先说清并得到同意 | 同上 5.1.2：“clearly disclose where personal data will be shared with third parties, including with third-party AI, and obtain explicit permission before doing so” |
 | Meta 的画图模型 `muse-image-2.0` 每张 0.01 美元，没画出来的不收 | [Meta 价目页](https://dev.meta.ai/docs/pricing-rate-limits)（不收费那句写在上一代 Muse Image 1 下面） |
@@ -115,6 +121,8 @@ Muse 是 Meta 的个人助手。Meta 的[帮助页](https://www.meta.com/help/ar
 
 又试了“活过来”：一只缺了口的杯子画了 5 张，缺口和花纹都留着，长出了眼睛和手；一张蜡笔画的恐龙画了 1 张。杯子又先抠掉背景再画了 1 张，一样好。抠图用的是电脑上的开源模型，不是 iPhone 自带的。源照片也是生成的。
 
+同一只杯子又比了三家：FLUX 3 Klein 每张 0.009 美元，表情呆；Seedream 5.5 每张 0.043 美元，好看，换表情也稳，但要 19 秒；FLUX 3.1 标价 0.03 美元，没限定尺寸，实际扣了 0.28 美元。所以先用 Meta，调用时必须写死图片尺寸。GPT Image 没试：不按用量付费调用 OpenAI。连同这几张，累计花约 1.29 美元。
+
 图生视频也想试，代理不放行那个接口，没试成。
 
 <a id="decisions"></a>
@@ -155,6 +163,30 @@ Muse 是 Meta 的个人助手。Meta 的[帮助页](https://www.meta.com/help/ar
 **顺序和验收**
 
 17. 分四步：先让形象能换（现成的几个，11 张图进场景，写死的地方全改）；再做拍一下活过来；再做聊天里说一句来改、举报和长相进提示词；最后做它自己来问。每一步在模拟器截深浅两色。反向验收：没换过的用户看到的和现在一模一样；没点“就它”就离开的还是原来的样子；有人脸的照片和别人的角色不会开始画；没有由头的日子、看病这样的私事，它不来问换打扮。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 一个样子 11 张同机位半身图，先画“平时”，点了再画其余；第一步先用事先画好的几个；由编码线程做 | 2027-01-31 |
+| 2 | 没做 | 其他样子换成同一场景里会换表情的立体纸片，向日葵、蜜蜂和东西不变；第一步；由编码线程做 | 2027-01-31 |
+| 3 | 没做 | 纯色底上画再抠图，程序核对 11 张，不合格的重画；第二步；由编码线程做 | 2027-01-31 |
+| 4 | 没做 | 图存在自己这里，画图接口的地址、钥匙、型号都在配置里；第二步，要 Andy 开 Meta 的钥匙；由编码线程做 | 2027-01-31 |
+| 5 | 没做 | 第一次打开一屏，默认向日葵，现成的由服务器给清单；第一步，“拍一样东西”的按钮等第二步能用了再放；由编码线程做 | 2027-01-31 |
+| 6 | 没做 | 拍一下活过来；第二步；由编码线程做 | 2027-01-31 |
+| 7 | 没做 | 铅笔和半屏先放现成的；第一步。聊天里说一句、四张候选；第三步；由编码线程做 | 2027-01-31 |
+| 8 | 没做 | 它自己备一身来问；第四步；由编码线程做 | 2027-01-31 |
+| 9 | 没做 | 聊天顶部、总页、空聊天页、锁屏、灵动岛、Mac 菜单栏跟着变；第一步；由编码线程做 | 2027-01-31 |
+| 10 | 没做 | 提示词不写死向日葵，换成长相描述；第三步；由编码线程做 | 2027-01-31 |
+| 11 | 没做 | 只管样子，不碰性格、声音、名字；各步都守；由编码线程做 | 2027-01-31 |
+| 12 | 没做 | 有人脸的照片在手机上拦下；第二步；由编码线程做 | 2027-01-31 |
+| 13 | 没做 | 不画别人的角色、色情、血腥，模型判断，出图后再看一遍；第二步；由编码线程做 | 2027-01-31 |
+| 14 | 没做 | 手机先抠图，只发那一样；第一次问一次，画完删原照片；第二步；由编码线程做 | 2027-01-31 |
+| 15 | 没做 | “告诉我们有问题”和真删，随账号备份、导出、删除；删除随第二步，举报在第三步；由编码线程做 | 2027-01-31 |
+| 16 | 没做 | 每次画图的花费进花费页；第二步；由编码线程做 | 2027-01-31 |
+| 17 | 没做 | 分四步做，每步带正向和反向验收；编码线程照这个顺序开 PR；由编码线程做 | 2027-01-31 |
 
 <a id="hard-coded"></a>
 
