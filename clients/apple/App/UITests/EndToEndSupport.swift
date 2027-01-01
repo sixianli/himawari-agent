@@ -201,6 +201,15 @@ struct EndToEndBackend: Sendable {
         return chosen.look
     }
 
+    struct Notice: Decodable, Sendable {
+        let body: String
+        let push: String
+    }
+
+    func systemNotice() async throws -> Notice {
+        try await call("POST", "notice")
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")

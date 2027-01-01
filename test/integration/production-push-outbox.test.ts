@@ -229,7 +229,7 @@ describe("[WP-3] push dispatch", () => {
         threadTitle: async (threadId) =>
           titles.has(threadId) ? { title: titles.get(threadId) ?? null } : null,
         readMessage,
-        publicOrigin: ORIGIN,
+        projectOfThread: async () => null,
         timeZone: fixedTimeZone("Asia/Shanghai"),
         now: () => clock,
         onFailure: (error) => failures.push(error),
@@ -431,9 +431,9 @@ describe("[WP-3] push dispatch", () => {
       "run:已完成": "查下周东京天气",
     });
     const reminderAlert = phone.find(({ kind }) => kind === "reminder");
-    expect(reminderAlert).toMatchObject({ navigate: "/memory", badge: 7 });
+    expect(reminderAlert).toMatchObject({ landing: { to: "tasks" }, badge: 7 });
     expect(phone.find(({ kind }) => kind === "approval")).toMatchObject({
-      navigate: "/threads/thread-1",
+      landing: { to: "approval", approvalRequestId: "a1" },
       interruptionLevel: "time-sensitive",
       tag: pushTopic("approval:a1"),
     });
@@ -707,7 +707,11 @@ describe("[WP-3] push dispatch", () => {
       expect.objectContaining({
         title: "Himawari",
         body: "明天东京晴，最高 14 度，带件薄外套就行。",
-        navigate: "/threads/thread-1",
+        landing: {
+          to: "message",
+          messageId: "assistant:run-asked:agent",
+          threadId: "thread-1",
+        },
       }),
     ]);
     const key = await herWordsPushKey({ messageId: "assistant:run-asked:agent" });

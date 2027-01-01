@@ -34,6 +34,7 @@ export * from "./memory-corrections-file.js";
 export * from "./modal-voice-host.js";
 export * from "./oracle-cloud.js";
 export * from "./oracle-mail.js";
+export * from "./owner-notice-files.js";
 export * from "./paired-device-service.js";
 export * from "./payload-protector.js";
 export * from "./perception-service.js";
