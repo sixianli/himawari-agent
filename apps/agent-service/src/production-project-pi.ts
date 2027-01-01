@@ -138,6 +138,9 @@ case "$command" in
       if [ ! -d "$folder/.git" ]; then
         rm -rf "$folder" "$folder.partial"
         mkdir -p "$HOME/check"
+        if ! git -C "$HOME/work" cat-file -e "$commit^{commit}" 2>/dev/null; then
+          git -C "$HOME/work" fetch -q origin "+refs/heads/*:refs/remotes/origin/*"
+        fi
         git clone -q --no-checkout "$HOME/work" "$folder.partial"
         git -C "$folder.partial" checkout -q --detach "$commit"
         git -C "$folder.partial" remote remove origin

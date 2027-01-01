@@ -31,7 +31,6 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           artifact: ARTIFACT as string,
           context: CONTEXT as string,
           capUsd: CAP_USD,
-          agreedQuota: { weekly: 70 },
           dataset,
           question,
           put: (repository) =>

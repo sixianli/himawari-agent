@@ -11,7 +11,7 @@ import {
   PRODUCT_PATH_UPSTREAM,
   type TrialOutcome,
 } from "./product-path-trial.ts";
-import { noteProgress, openInterruptibleGithub } from "./project-exam-record.ts";
+import { noteProgress, openInterruptibleGithub, projectTroubles } from "./project-exam-record.ts";
 import { ExamRepository, readExamGithub, waitingToBuild } from "./project-github-exam.ts";
 import { EVAL_RESULT_SCHEMA, questionSha256 } from "./task-tree-score.mjs";
 import { withoutRepositoryName } from "./whole-projects-github-score.mjs";
@@ -47,7 +47,6 @@ export interface LargeExam {
   readonly dataset: { readonly metric: string };
   readonly question: LargeQuestion;
   readonly checkedLater?: boolean;
-  readonly agreedQuota?: { readonly weekly: number };
   put(repository: ExamRepository): Promise<void>;
   inspect?(
     made: MadeProjects,
@@ -80,7 +79,6 @@ export async function runLargeExam(exam: LargeExam) {
   const repository = new ExamRepository(github);
   const progress = noteProgress(LARGE_EXAM_OUTPUT, question.id, repository, () => bench.spentUsd);
   const quota = watchQuota(process.env["EVAL_API_KEY"], {
-    agreed: exam.agreedQuota,
     onReached: (why) => progress.say(`EVAL_QUOTA_REACHED ${why}`),
   });
   let watching: ReturnType<ExamRepository["watch"]> | undefined;
@@ -154,6 +152,7 @@ export async function runLargeExam(exam: LargeExam) {
         commitBeforeSharedFormat,
         pulls,
         troubles,
+        projectTroubles: projectTroubles(process.env["EVAL_LOG_DIR"] ?? ""),
         checks,
         outcome,
       },
