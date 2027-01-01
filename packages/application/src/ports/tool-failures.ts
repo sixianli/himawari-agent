@@ -313,6 +313,7 @@ const DEVICE_FAILURES = {
     title: "手机上的数据读不到",
     meaning: "手机没连着，或者没有给权限。",
   },
+  VIEW_KEEP_FAILED: { title: "照片没存成", meaning: "把通话里的画面存成照片的那一步出错了。" },
   VIEW_LOOK_FAILED: { title: "没看成画面", meaning: "取画面的那一步出错了。" },
 };
 

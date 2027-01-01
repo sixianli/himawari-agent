@@ -37,10 +37,11 @@ import Testing
         #expect(exchange.requests[1].httpBody == Data("{}".utf8))
     }
 
-    @Test func readingTheEraseDateChangesNothing() async throws {
-        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"eraseAt":"\#(Self.eraseAt)"}"#.utf8))])
+    @Test(arguments: [(#","lockedBackupsGoneAt":"2027-01-28T06:40:00.000Z""#, "2027-01-28T06:40:00.000Z"), (#","lockedBackupsGoneAt":null"#, nil), ("", nil)] as [(String, String?)])
+    func readingWhenEverythingIsGoneChangesNothing(answer: String, goneAt: String?) async throws {
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"eraseAt":"\#(Self.eraseAt)"\#(answer)}"#.utf8))])
         let closer = SignedAccountCloser(http: try Self.http(exchange), confirmKey: try SoftwareKeySigner())
-        #expect(try await closer.eraseAt() == Self.eraseAt)
+        #expect(try await closer.plan() == AccountErasePlan(eraseAt: Self.eraseAt, lockedBackupsGoneAt: goneAt))
         #expect(exchange.requests.map(\.httpMethod) == ["GET"])
         #expect(exchange.requests.map { $0.url?.path } == ["/api/device/v1/account"])
     }
@@ -60,6 +61,9 @@ import Testing
         #expect(closing.account?.closing?.eraseDate == Timestamp.parse(Self.eraseAt))
         let open = try await Self.signInInfo(#","account":{"closing":null,"erasedAt":null}"#)
         #expect(open.account?.closing == nil)
+        #expect(open.account?.lockedBackupsGoneDate == nil)
+        let erased = try await Self.signInInfo(#","account":{"closing":null,"erasedAt":"\#(Self.eraseAt)","lockedBackupsGoneAt":"2027-01-28T06:40:00.000Z"}"#)
+        #expect(erased.account?.lockedBackupsGoneDate == Timestamp.parse("2027-01-28T06:40:00.000Z"))
         #expect(try await Self.signInInfo("").account == nil)
     }
 

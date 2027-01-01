@@ -6,7 +6,7 @@ import type {
 
 export interface LiveCall {
   readonly callId: string;
-  readonly view: Pick<CallView, "latest" | "turnOff" | "wentWith"> | null;
+  readonly view: Pick<CallView, "look" | "lastLooked" | "turnOff" | "wentWith"> | null;
   stopLooking(): void;
   hangUp(runId: string): void;
   tryingAgain(runId: string): void;
@@ -90,8 +90,12 @@ export class LiveCalls implements RunInCallPort {
   }
 
   async pictureShownTo(runId: string): Promise<RuntimeProjectionImage | undefined> {
-    const [picture] = (await this.#showing(runId))?.view.latest(1) ?? [];
+    const picture = (await this.#showing(runId))?.view.look();
     return picture && pictureForModel(picture);
+  }
+
+  async pictureToKeep(runId: string): Promise<CallPicture | undefined> {
+    return (await this.#showing(runId))?.view.lastLooked();
   }
 
   async stopLooking(runId: string): Promise<boolean> {
