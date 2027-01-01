@@ -975,9 +975,9 @@ describe("Run capability notice", () => {
   it("keeps only rules in the system prompt and moves every changing value to the runtime environment", () => {
     const notice = runCapabilityNotice({ coding: true });
     expect(notice).toContain("沙箱没有外网");
-    expect(notice).toContain("目录之外的路径会被拒绝");
+    expect(notice).toContain("其他路径会被拒绝");
     expect(notice).toContain("命令可以在工作目录里新建、修改和删除文件");
-    expect(notice).toContain("临时文件放到 $TMPDIR");
+    expect(notice).toContain("你自己检查用的截图放 /tmp");
     expect(notice).toContain("不要让用户去配置网络或代理");
     expect(notice).toContain("见运行环境说明");
     expect(notice).toContain("和本规则一样约束本轮的工具使用");

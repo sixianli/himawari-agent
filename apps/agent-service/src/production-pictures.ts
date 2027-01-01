@@ -15,6 +15,7 @@ import {
 import type { BroughtFile, ProductionBrowserFiles } from "./production-browser-files.js";
 import { displayedPath } from "./production-chat-files.js";
 import type {
+  ComputerRoot,
   PictureLimits,
   PicturePart,
   ProductionComputerLook,
@@ -26,6 +27,7 @@ const PART_KEYS = ["left", "top", "right", "bottom", "turn"] as const;
 export interface PictureLookInput {
   readonly runId: string;
   readonly modelRef: string;
+  readonly root?: ComputerRoot;
   readonly relativePath: string;
   readonly shownPath: string;
   readonly part?: PicturePart;
@@ -121,6 +123,7 @@ export class ProductionPictures {
     const look: ProductionComputerLook = (await computer.lookAtPicture?.({
       ownerId,
       runId: input.runId,
+      ...(input.root ? { root: input.root } : {}),
       relativePath: input.relativePath,
       limits: accepted,
       ...(input.part ? { part: input.part } : {}),

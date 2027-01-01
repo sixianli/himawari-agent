@@ -29,7 +29,14 @@ import { identityKey, normalizeRelativePath } from "@himawari-agent/application"
 
 export class ConstrainedHostFileSystem implements HostFilePlatformPort {
   readonly #directoryRenameExecutable: string;
-  constructor(input: { readonly directoryRenameExecutable?: string } = {}) {
+  readonly #filesReportTheirOwnLayer: boolean;
+  constructor(
+    input: {
+      readonly directoryRenameExecutable?: string;
+      readonly filesReportTheirOwnLayer?: boolean;
+    } = {},
+  ) {
+    this.#filesReportTheirOwnLayer = input.filesReportTheirOwnLayer ?? false;
     this.#directoryRenameExecutable =
       input.directoryRenameExecutable ?? fileURLToPath(new URL("./rename-native", import.meta.url));
   }
@@ -542,8 +549,10 @@ export class ConstrainedHostFileSystem implements HostFilePlatformPort {
         if (isTarget && !requireTarget) break;
         throw new Error("HOST_PATH_COMPONENT_MISSING");
       }
-      if (info.isSymbolicLink() || String(info.dev) !== String(rootInfo.dev))
-        throw new Error("HOST_PATH_ESCAPE_BLOCKED");
+      const onAnotherDevice =
+        String(info.dev) !== String(rootInfo.dev) &&
+        !(this.#filesReportTheirOwnLayer && isTarget && info.isFile());
+      if (info.isSymbolicLink() || onAnotherDevice) throw new Error("HOST_PATH_ESCAPE_BLOCKED");
       if (!isTarget && !info.isDirectory()) throw new Error("HOST_PATH_COMPONENT_NOT_DIRECTORY");
       if (isTarget) rejectUnsafeObject(info);
     }
