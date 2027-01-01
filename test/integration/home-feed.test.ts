@@ -39,11 +39,11 @@ import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/p
 import { mcpAgentNames } from "../../apps/agent-service/src/production-mcp-connections.ts";
 import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
-import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionPushOutbox,
   PushPresence,
 } from "../../apps/agent-service/src/production-push-outbox.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -530,7 +530,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       runThread,
       threadTitle: titled,
       readMessage: async () => undefined,
-      publicOrigin: "https://himawari.example",
+      projectOfThread: async () => null,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       now: clock.now,
       onFailure: (error) => failures.push(error),
