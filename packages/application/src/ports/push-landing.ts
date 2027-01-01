@@ -21,6 +21,31 @@ export type PushLanding =
   | { readonly to: "agent_grant" }
   | { readonly to: "device_action" };
 
+export type LockScreenReason = "needs_you" | "waiting_for_it";
+
+export type PushReason = LockScreenReason | "settled";
+
+export type OwnerNoticeReach = PushReason | "chat_only";
+
+export function interruptionOf(
+  reason: PushReason,
+  ringing: "active" | "time-sensitive" | "passive",
+): { readonly sound?: "default"; readonly "interruption-level": string } {
+  return reason === "settled"
+    ? { "interruption-level": "passive" }
+    : { sound: "default", "interruption-level": ringing };
+}
+
+const OVER = "over-";
+
+export function systemNoticeId(tag: string, reason: PushReason): string {
+  return `${reason === "settled" ? OVER : "standing-"}${tag}`;
+}
+
+export function isOverSystemNotice(notificationId: string): boolean {
+  return notificationId.startsWith(OVER);
+}
+
 export interface OwnerNoticeWords {
   readonly title: string;
   readonly body: string;

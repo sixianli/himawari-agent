@@ -122,14 +122,15 @@ describe("himawari-backup tells the owner's iPhone", () => {
     expect(existsSync(args[args.indexOf("--event-file") + 1])).toBe(false);
   });
 
-  it("when a restore drill fails", () => {
+  it("when the backup a restore drill starts with fails, as a failed backup and not as one that cannot be restored", () => {
     const fixture = host({ restic: wrongPassword });
     const child = backupCommand(fixture, "drill");
     expect(child.status).toBe(1);
     expect(child.stderr).toContain("DRILL_FAILED BACKUP_PASSWORD_WRONG");
     expect(pushed(fixture).event).toMatchObject({
       state: "failed",
-      job: "drill",
+      job: "backup",
+      reason: "drill",
       code: "BACKUP_PASSWORD_WRONG",
     });
   });
@@ -156,7 +157,7 @@ describe("himawari-backup tells the owner's iPhone", () => {
     expect(child.status).toBe(1);
     expect(child.stdout).toContain("BACKUP_CHECK_STALE");
     const { event } = pushed(fixture);
-    expect(event).toMatchObject({ schemaVersion: 1, state: "stale" });
+    expect(event).toMatchObject({ schemaVersion: 1, state: "stale", copy: "every" });
     expect(Date.parse(event.at) - Date.parse(event.lastSuccessAt)).toBeGreaterThan(
       4 * 3_600_000 - 60_000,
     );
@@ -247,11 +248,14 @@ function told(fixture, checks) {
     },
   );
   expect(child.status, child.stderr).toBe(0);
+  return events(fixture).map(({ state, at }) => [state, at]);
+}
+
+function events(fixture) {
   return readdirSync(fixture.record)
     .filter((name) => name.endsWith(".json"))
     .sort((left, right) => Number.parseInt(left, 10) - Number.parseInt(right, 10))
-    .map((name) => JSON.parse(readFileSync(path.join(fixture.record, name), "utf8")))
-    .map(({ state, at }) => [state, at]);
+    .map((name) => JSON.parse(readFileSync(path.join(fixture.record, name), "utf8")));
 }
 
 const ALERTS_ON_NEW_YEARS_DAY = [
@@ -280,7 +284,7 @@ const onNewYearsDay = (at) => {
 const iso = (at) => new Date(at).toISOString();
 
 describe("himawari-backup says one trouble once", () => {
-  it("[I-270101-37gt] the copy that fell behind and caught up 13 times on 2027-01-01 is one push, and one line when it has held for a day", () => {
+  it("[I-270101-37gt] the copy that fell behind and caught up 13 times on 2027-01-01 is one event, and one more when it has held for a day", () => {
     const fixture = followingHost();
     const thatDay = everyMinute(FIRST, LAST + 2 * MINUTE, onNewYearsDay);
     expect(
@@ -316,7 +320,45 @@ describe("himawari-backup says one trouble once", () => {
     executable(path.join(fixture.root, "restic"), `#!/bin/sh\n${snapshotsAgo(["hourly", 1])}\n`);
     for (const _ of [1, 2]) backupCommand(fixture, "check", "--max-age-hours", "3");
     expect(readdirSync(fixture.record).filter((name) => name.endsWith(".json"))).toHaveLength(2);
-    expect(pushed(fixture, 0).event.state).toBe("stale");
-    expect(pushed(fixture, 2).event).toMatchObject({ state: "recovered" });
+    expect(pushed(fixture, 0).event).toMatchObject({ state: "stale", copy: "every" });
+    expect(pushed(fixture, 2).event).toMatchObject({ state: "recovered", copy: "every" });
+  });
+
+  it("[ADR-0452-D3] hourly backups that stop while another copy is still fresh are not called lost data, and become it once that copy is old too", () => {
+    const fixture = followingHost();
+    executable(path.join(fixture.root, "restic"), `#!/bin/sh\n${snapshotsAgo(["hourly", 5])}\n`);
+    const followedAgo = (hours) =>
+      writeFileSync(
+        fixture.status,
+        JSON.stringify({ followedAt: Date.now() / 1_000 - hours * 3_600, startedAt: 0 }),
+      );
+    const check = () => backupCommand(fixture, "check", "--max-age-hours", "3");
+    followedAgo(0.1);
+    check();
+    expect(pushed(fixture, 0).event).toMatchObject({ state: "stale" });
+    expect(pushed(fixture, 0).event.copy).toBeUndefined();
+    followedAgo(4);
+    for (const _ of [1, 2]) check();
+    expect(events(fixture).slice(1)).toEqual([
+      expect.objectContaining({ state: "stale", copy: "every" }),
+    ]);
+    followedAgo(0.1);
+    for (const _ of [1, 2]) check();
+    expect(events(fixture).slice(2)).toEqual([
+      expect.objectContaining({ state: "recovered", copy: "every" }),
+    ]);
+  });
+
+  it("[ADR-0452-D3] a list that stays unreadable counts by the newest copy it last showed", () => {
+    const fixture = host({ restic: snapshotsAgo(["hourly", 1]) });
+    const check = (hours) => backupCommand(fixture, "check", "--max-age-hours", String(hours));
+    check(3);
+    executable(path.join(fixture.root, "restic"), `#!/bin/sh\n${wrongPassword}\n`);
+    check(3);
+    expect(events(fixture)).toEqual([expect.objectContaining({ state: "failed", job: "check" })]);
+    check(0);
+    expect(events(fixture).slice(1)).toEqual([
+      expect.objectContaining({ state: "stale", copy: "every" }),
+    ]);
   });
 });
