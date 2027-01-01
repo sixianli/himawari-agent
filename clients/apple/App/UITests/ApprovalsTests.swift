@@ -231,7 +231,7 @@ final class ApprovalsTests: XCTestCase {
 
     func testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize() {
         let pairs = [
-            ("next-19-chat-held-file", "同意删除", "不要"),
+            ("next-19-chat-held-file", SourceText.zh(module, "approval.confirm"), SourceText.zh(module, "approval.deny")),
             ("17-today-more-2-detail", "定好", SourceText.zh(module, "approval.deny")),
         ]
         for (scene, main, other) in pairs {
@@ -251,7 +251,7 @@ final class ApprovalsTests: XCTestCase {
 
     func testTheTwoAnswersShareARowAtTheStandardTextSize() {
         let app = DemoApp.launch("next-19-chat-held-file")
-        let (yes, no) = (answer("同意删除", in: app), answer("不要", in: app))
+        let (yes, no) = (answer(SourceText.zh(module, "approval.confirm"), in: app), answer(SourceText.zh(module, "approval.deny"), in: app))
         XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "the card does not show both answers")
         XCTAssertEqual(yes.frame.midY, no.frame.midY, accuracy: 1, "the two answers do not share a row: \(yes.frame) \(no.frame)")
         XCTAssertLessThanOrEqual(no.frame.maxX, yes.frame.minX, "agreeing is not on the right: \(yes.frame) \(no.frame)")

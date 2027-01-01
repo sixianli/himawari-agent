@@ -23,6 +23,7 @@ import {
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
+import { plainChatText } from "./production-chat-app-text.js";
 import { pushTopic } from "./push-topic.js";
 
 const DEFAULT_INTERVAL_MS = 10_000;
@@ -674,8 +675,9 @@ export class ProductionPushOutbox {
         : undefined;
       if (!message || message.internal === true) return { expired: true };
       const hidden = !isModelVisible(message.dataClassification);
-      const text = hidden ? undefined : (await message.readText())?.trim();
-      if (!hidden && !text) return { expired: true };
+      const said = hidden ? undefined : (await message.readText())?.trim();
+      if (!hidden && !said) return { expired: true };
+      const text = plainChatText(said ?? "");
       const landing: PushLanding = {
         to: "message",
         messageId: item.sourceRef,
@@ -685,7 +687,7 @@ export class ProductionPushOutbox {
         expired: false,
         build: (locale) => ({
           title: PUSH_TEXT[locale].herWords,
-          body: hidden ? PUSH_TEXT[locale].privateMessage : (text as string),
+          body: hidden ? PUSH_TEXT[locale].privateMessage : text || PUSH_TEXT[locale].untitled,
           landing,
           lang: locale,
         }),

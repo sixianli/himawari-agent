@@ -171,7 +171,7 @@ public enum DemoChatFixtures {
         ]
     }
 
-    private static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
+    static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
         var object: [String: Any] = [
             "messageId": id, "sequence": sequence, "role": role, "contentRef": "text:\(id)",
             "status": "committed", "committedAt": iso(date),
@@ -346,7 +346,7 @@ public enum DemoChatFixtures {
         return records
     }
 
-    private static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
+    static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
         var state = DemoChatState()
         let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50))
         state.threads = [decode(base)]
@@ -645,6 +645,19 @@ public enum DemoChatFixtures {
                 "text:m2": "改好了，植物换成了守卫，阳光换成了晶能。",
                 "text:m3": "Google 发来提醒：你的账号在一台新电脑上登录了 WPS。如果不是你本人，建议马上改密码。",
             ]
+        )
+    }
+
+    public static func deletingFiles() -> DemoChatState {
+        let start = todayAt(18, 2)
+        let runId = "run:own:demo-covers"
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: runId, at: start),
+                message("m2", 2, role: "agent", runId: runId, at: start.addingTimeInterval(20)),
+            ],
+            runs: [.done(runId, for: "m1")],
+            texts: ["text:m1": "旧封面不要了，清一下", "text:m2": "找到两张旧封面，你看一眼再删。"]
         )
     }
 
