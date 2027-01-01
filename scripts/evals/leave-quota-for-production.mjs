@@ -100,7 +100,7 @@ async function sayWhatTheExamUsed(key, before) {
 }
 
 async function letTheExamStart(key) {
-  const { allowed, percents, reason, unread } = await askQuota(key, { agreed: { weekly: 75 } });
+  const { allowed, percents, reason, unread } = await askQuota(key);
   console.log(`${allowed ? "EVAL_QUOTA_LEFT" : EXAM_NOT_TAKEN} ${reason}`);
   if (!allowed && !unread) console.error(`::error::${EXAM_NOT_TAKEN} ${reason}`);
   if (allowed && process.env.GITHUB_ENV)

@@ -36,8 +36,8 @@ import { startModelRelay } from "../integration/tool-use/relay.ts";
 
 const PLAN_PROVIDER = "opencode-go";
 const PLAN_MESSAGES = "https://opencode.ai/inference/go/anthropic/v1";
-const JUDGE_CAP_USD = 0.01;
-const ANSWER_CAP_USD = 0.04;
+const JUDGE_CAP_USD = 0.05;
+const ANSWER_CAP_USD = 0.05;
 const ANSWER_TOKENS = 4_096;
 const CONTEXT_WINDOW = 200_000;
 const INDEX_BATCH = 100;
