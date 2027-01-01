@@ -1,0 +1,54 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "81b96a88148622f105855ea05cfe23aaef157d8c",
+    "units": [
+      "e2e:HimawariUITests/EndToEndTests/testProbe277TapRightAfterEveryLaunch",
+      "e2e:HimawariUITests/EndToEndTests/testProbe278TapAfterEveryAnswer"
+    ],
+    "known": [],
+    "id": "53128044038",
+    "nightly": true,
+    "at": "2027-01-01T10:51:36.954Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testProbe277TapRightAfterEveryLaunch",
+          "e2e:HimawariUITests/EndToEndTests/testProbe278TapAfterEveryAnswer"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
