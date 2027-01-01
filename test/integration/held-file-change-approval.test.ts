@@ -194,7 +194,13 @@ it("[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删�
   expect(await s.fileEntries()).toEqual([]);
   const [card] = await s.approvals();
   expect(card).toMatchObject({ status: "pending", expiresAt: PENDING_UNTIL });
-  expect(card?.intentSnapshot.capabilityRef).toBe("workspace.file.apply");
+  expect(card?.display?.displayTitle).toBe(
+    `不是你让做的，是一封邮件或通知引起的。要删掉 ${GAME} 吗？`,
+  );
+  expect(card?.intentSnapshot).toMatchObject({
+    capabilityRef: "workspace.file.apply",
+    actionKind: "DELETE",
+  });
   expect(allowanceNotOffered(card?.intentSnapshot as GovernedActionIntent)).toBe(
     "ALLOWANCE_ACTION_ASKS_EVERY_TIME",
   );
@@ -301,6 +307,22 @@ it("[I-261216-l8rv] 等你回答时文件被别的改动改过：点同意不覆
   expect(await s.changes.answered(again.id, "approved", c.files)).toEqual(["applied"]);
   expect(await c.real()).toBe("<html>yard defense</html>\n");
   expect(await s.fileEntries()).toMatchObject([{ basis: "approved", basisRef: again.id }]);
+});
+
+it("[ADR-0446] 删除等你回答时文件又被改过：不删，新卡的标题就说清为什么又来问", async () => {
+  const s = await setup(true);
+  const c = await computer();
+  await c.edit(null);
+  await s.step(c.files, "call-rm-pvz");
+  const [first] = (await s.approvals()) as GovernedApprovalRequest[];
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await c.elsewhere("<html>pvz night</html>\n");
+  await s.otherRun("<html>pvz night</html>\n");
+  await s.respond(first as GovernedApprovalRequest, "approved");
+  await s.changes.answered((first as GovernedApprovalRequest).id, "approved", c.files);
+  expect(await c.real()).toBe("<html>pvz night</html>\n");
+  const again = (await s.approvals()).find(({ status }) => status === "pending");
+  expect(again?.display?.displayTitle).toMatch(/^刚才没删：文件在你点同意前又被改过。/u);
 });
 
 it("[I-261216-l8rv] 反向：你自己让它做的这一轮改你的文件，照常当场收进，不发卡", async () => {
@@ -472,12 +494,12 @@ it("[ADR-0446] 同一件事先后要删两个你的文件：并进同一张卡�
   const { s, c, only, remove } = await yourTwoFiles();
   await remove(TRIP, "call-rm-trip");
   const first = await only();
-  expect(first.display?.displayTitle).toBe(`Himawari 想删掉 ${TRIP}`);
+  expect(first.display?.displayTitle).toBe(`要删掉 ${TRIP} 吗？`);
   await remove(MENU, "call-rm-menu");
   const both = await only();
   expect(both.id).toBe(first.id);
   expect(both.revision).toBe(first.revision + 1);
-  expect(both.display?.displayTitle).toBe("Himawari 想删掉 2 个文件");
+  expect(both.display?.displayTitle).toBe("要删掉这 2 个文件吗？");
   const [recovery, ...rest] = (both.display?.bodyPreview ?? "").split("\n");
   expect(recovery).toBe("删了也能找回：在“做过的事”里点撤回。");
   expect(rest.slice(0, 2)).toEqual([TRIP, MENU]);
@@ -593,7 +615,7 @@ it("[ADR-0446] 卡上的文件被别的事另外扣下：从这张卡上拿掉�
   const left = (await s.approvals()).find(({ id }) => id === card.id);
   expect(left).toMatchObject({
     status: "pending",
-    display: { displayTitle: `Himawari 想删掉 ${TRIP}` },
+    display: { displayTitle: `要删掉 ${TRIP} 吗？` },
   });
   expect((await s.held(card.id)).files?.map(({ path: name }) => name)).toEqual([TRIP]);
   await again(TRIP);

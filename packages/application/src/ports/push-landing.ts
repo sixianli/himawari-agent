@@ -1,0 +1,44 @@
+import type { PushLocale } from "./push-outbox.js";
+
+export type PushLanding =
+  | {
+      readonly to: "message";
+      readonly messageId: string;
+      readonly threadId?: string;
+      readonly projectId?: string;
+    }
+  | {
+      readonly to: "run";
+      readonly runId: string;
+      readonly threadId: string;
+      readonly projectId?: string;
+    }
+  | { readonly to: "approval"; readonly approvalRequestId: string }
+  | { readonly to: "tasks" }
+  | { readonly to: "device"; readonly deviceId: string }
+  | { readonly to: "data_export" }
+  | { readonly to: "vault" }
+  | { readonly to: "agent_grant" }
+  | { readonly to: "device_action" };
+
+export interface OwnerNoticeWords {
+  readonly title: string;
+  readonly body: string;
+}
+
+export interface OwnerNotice {
+  readonly id: string;
+  readonly at: string;
+  readonly words: Readonly<Record<PushLocale, OwnerNoticeWords>>;
+}
+
+export interface OwnerNoticeOccurrence {
+  readonly kind: string;
+  readonly occurrence: string;
+  readonly at: string;
+  readonly words: (locale: PushLocale) => OwnerNoticeWords;
+}
+
+export function ownerNoticeMessageId(noticeId: string): string {
+  return `message:notice:${noticeId}`;
+}

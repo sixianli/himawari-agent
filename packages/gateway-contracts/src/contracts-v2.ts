@@ -4310,6 +4310,13 @@ const approvalDisplaySchema = object({
       name: approvalDisplayText(APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS),
     }),
   ),
+  accessAsk: nullable(
+    object({
+      access: boundedString(64),
+      deviceId: machineString,
+      deviceName: approvalDisplayText(128),
+    }),
+  ),
   macChrome: nullable(
     object({
       state: enumeration(["connected", "away"]),

@@ -423,6 +423,38 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.shows(sent) || app.texts(containing: "\(answers.opening)“\(text)”").firstMatch.exists, "nothing of the new exchange is on screen")
     }
 
+    func testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame() async throws {
+        let question = "notice \(UUID().uuidString.prefix(6))"
+        send(question)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: question) }, "no finished answer for \"\(question)\"")
+        let notice = try await backend.systemNotice()
+        let total = try await backend.seedMainThread(messages: 60)
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_LOCAL_NOTIFICATION"] = notice.push
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let newest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(newest) }, "the newest message is not on screen after opening")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", notice.body)).firstMatch
+        XCTAssertFalse(app.shows(line), "the notice is on screen before its notification was tapped, so this test proves nothing")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+        let page = app.collectionViews.buttons["tasks.past"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the tasks page did not open")
+
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "e2e-notification-tap")).firstMatch
+        XCTAssertTrue(app.waitFor(30) { banner.exists }, "the notification banner never appeared")
+        banner.tap()
+
+        XCTAssertTrue(app.waitFor(20) { app.shows(line) }, "tapping the notification did not bring up the line it is about")
+        XCTAssertFalse(page.exists, "the tasks page still covers the chat")
+        attachScreenshot("the line the notification is about", app: app)
+    }
+
     func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
@@ -1063,6 +1095,33 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
         dismissKeyboard()
         XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
+    }
+
+    func testAPictureHimawariDrewPlaysInsideItsAnswerAndOnlyAFileItHandedOverIsACard() async throws {
+        let tag = String(UUID().uuidString.prefix(6))
+        let text = "\(answers.drawRequest) \(tag)"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        dismissKeyboard()
+        let bar = app.sliders["端到端滑块"].firstMatch
+        XCTAssertTrue(app.waitFor(40) { bar.exists }, "the page Himawari wrote is not drawn inside its answer")
+        XCTAssertTrue(app.staticTexts["还没拖"].exists, "the picture does not show its first state")
+        XCTAssertTrue(app.descendants(matching: .any)[answers.drawnCaption].firstMatch.exists, "the picture has no name for VoiceOver")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "chat.file.", "e2e-\(tag).html"))
+        XCTAssertEqual(cards.count, 0, "the drawn page is shown a second time as a card")
+        attachScreenshot("picture drawn in the answer", app: app)
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(app.staticTexts["拖动了"].waitForExistence(timeout: 5), "dragging inside the picture changed nothing")
+        XCTAssertFalse(app.staticTexts["连上网了"].exists, "the picture reached the server")
+        attachScreenshot("picture after dragging", app: app)
+
+        let handed = String(UUID().uuidString.prefix(6))
+        let plain = "\(answers.fileRequest) \(handed)"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        dismissKeyboard()
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "chat.file.", "e2e-\(handed).txt")).firstMatch
+        XCTAssertTrue(app.waitFor(30) { reveal(card) }, "a file that was only handed over has no card")
     }
 
     func testABigFileIsSentWholeAndTheServerKeepsEveryByte() async throws {

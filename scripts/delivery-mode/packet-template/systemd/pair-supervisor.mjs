@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -31,11 +31,15 @@ const STOP_TIMEOUT_MS = 30000;
 const WORKER_COMMAND = "himawari-execution-worker";
 const pairRunId = randomUUID();
 const handoverFile = values.get("--handover-file");
-let current = generation(values.get("--prefix"), values.get("--config"));
+let current = generation(...["--prefix", "--config"].map((name) => resolved(values.get(name))));
 let next;
 let retiring;
 let stopping = false;
 let stopPromise;
+
+function resolved(place) {
+  return existsSync(place) ? realpathSync(place) : place;
+}
 
 function generation(prefix, config) {
   return {

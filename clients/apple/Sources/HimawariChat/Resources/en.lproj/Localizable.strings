@@ -527,3 +527,7 @@
 "phone.live.ask.wait" = "They're waiting. With no answer in %ds, it will say it needs to ask you and call back";
 "phone.live.ask.no" = "No, Hang Up";
 "phone.live.ask.yes" = "Yes, Book %@";
+"chat.drawing" = "Picture";
+"chat.drawing.zoom" = "Enlarge";
+"chat.drawing.close" = "Close";
+"chat.drawing.wake" = "Tap to use it again";

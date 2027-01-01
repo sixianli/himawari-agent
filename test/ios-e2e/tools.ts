@@ -93,6 +93,7 @@ import {
   BROWSE_TOOL,
   CART_PAGE,
   CART_PAGE_URL,
+  DRAWN_PAGE,
   FILE_BODY,
   FILE_TOOL,
   FILL_PAGE,
@@ -711,7 +712,7 @@ export function e2eTools(input: {
   ): Promise<RuntimeToolExecutionResult> => {
     const name = String(invocation.arguments["name"] ?? "");
     const threadId = invocation.context?.threadId;
-    if (!/^[\w-]+\.txt$/u.test(name) || !threadId)
+    if (!/^[\w-]+\.(?:txt|html)$/u.test(name) || !threadId)
       return {
         outcome: "failed",
         resultRef: null,
@@ -721,7 +722,10 @@ export function e2eTools(input: {
       };
     const relative = `notes/${name}`;
     await mkdir(path.join(workspace, "notes"), { recursive: true });
-    await writeFile(path.join(workspace, relative), `${FILE_BODY}\n${name}\n`);
+    await writeFile(
+      path.join(workspace, relative),
+      name.endsWith(".html") ? DRAWN_PAGE : `${FILE_BODY}\n${name}\n`,
+    );
     await artifacts.record({
       ownerId,
       agentId,

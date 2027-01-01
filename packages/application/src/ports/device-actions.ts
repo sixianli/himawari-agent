@@ -1,8 +1,10 @@
 import type { ActionKind, ActionRiskLevel, DisclosureMode } from "./authorization.js";
 import type { DataClassification } from "./common.js";
-import type { PairedDeviceKind, PairedDeviceScope } from "./paired-devices.js";
+import type { DeviceAccessState, PairedDeviceKind, PairedDeviceScope } from "./paired-devices.js";
 
 export const DEVICE_ACTION_ID_PATTERN = /^dact_[0-9a-f]{32}$/u;
+
+export const DEVICE_ACCESS_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/u;
 
 export const DEVICE_ACTION_RECORD_STATES = [
   "waiting_owner",
@@ -56,6 +58,7 @@ export interface DeviceActionRecord extends PairedDeviceScope {
   readonly risk: ActionRiskLevel;
   readonly ownerPresence: boolean;
   readonly approvalId: string | null;
+  readonly accessId: string | null;
   readonly dataClassification: DataClassification;
   readonly state: DeviceActionRecordState;
   readonly reasonCode: DeviceActionReasonCode | null;
@@ -177,6 +180,18 @@ export interface DeviceActionStorePort {
       readonly now: string;
     },
   ): Promise<DeviceActionReportResult>;
+  holdForAccess(
+    input: PairedDeviceScope & {
+      readonly id: string;
+      readonly deviceId: string;
+      readonly revision: number;
+      readonly accessId: string;
+      readonly approvalId: string;
+      readonly resultRef: string;
+      readonly now: string;
+      readonly expiresAt: string;
+    },
+  ): Promise<DeviceActionRecord | undefined>;
   forget(
     input: PairedDeviceScope & {
       readonly deviceId: string;
@@ -190,12 +205,14 @@ export interface DeviceActionStorePort {
       readonly approved: boolean;
       readonly ownerPresent: boolean;
       readonly now: string;
+      readonly accessExpiresAt?: string;
     },
   ): Promise<DeviceActionRecord | undefined>;
   setSupportedActions(
     input: PairedDeviceScope & {
       readonly deviceId: string;
       readonly actions: readonly string[];
+      readonly access: readonly DeviceAccessState[] | null;
     },
   ): Promise<void>;
   listAbilityChoices(
@@ -269,6 +286,23 @@ export interface DeviceActionDeliveryPort {
   announce(deviceId: string): void;
   settled(actionId: string): void;
   waitFor(actionId: string, milliseconds: number): Promise<void>;
+}
+
+export interface DeviceAccessNeed {
+  readonly id: string;
+  readonly name: Readonly<Record<string, string>>;
+  readonly ask: Readonly<Record<string, string>>;
+}
+
+export interface DeviceActionAccessPort {
+  wanted(record: DeviceActionRecord): Promise<boolean>;
+  ask(input: {
+    readonly record: DeviceActionRecord;
+    readonly need: DeviceAccessNeed;
+    readonly uses: readonly Readonly<Record<string, string>>[];
+    readonly approvalId: string | null;
+  }): Promise<string | null>;
+  withdraw(approvalId: string): Promise<void>;
 }
 
 export interface DeviceActionLateRead {

@@ -329,7 +329,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       threadTitle: async () => null,
       readMessage: async () => undefined,
       proactive: createProactivePushSource({ scope, store, seal }),
-      publicOrigin: ORIGIN,
+      projectOfThread: async () => null,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => clock.now(),
       onFailure: (error) => failures.push(error),
@@ -818,21 +818,25 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: "andy@example.com",
     });
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
-      "expired",
+      "connected",
     );
     expect(h.failures).toEqual([]);
   });
 
-  it("[PG-12] a finished Gmail sign-in connects once: the same sign-in replayed has expired, and one refused at Google is denied", async () => {
+  it("[PG-12] I-270102-wpkh a finished Gmail sign-in connects once: asking again hears the same answer without a second exchange, and one refused at Google is denied", async () => {
     const h = await setup();
     const state = await appStart(h);
     await googleReturns(h, `state=${state}&code=code-1&scope=x`);
-    expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
-      "connected",
-    );
-    expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
-      "expired",
-    );
+    const ask = () => h.proactive.completeAppAuthorization({ deviceId: "device-a", state });
+    expect(await Promise.all([ask(), ask()])).toEqual(["connected", "connected"]);
+    expect(await ask()).toBe("connected");
+    expect(
+      h.google.calls.filter(
+        ({ url, body }) =>
+          url === "https://oauth2.googleapis.com/token" &&
+          new URLSearchParams(body).get("grant_type") === "authorization_code",
+      ),
+    ).toHaveLength(1);
     const refused = await appStart(h);
     await googleReturns(h, `state=${refused}&error=access_denied`);
     expect(
@@ -943,7 +947,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const again = await restart(after);
     expect(
       await again.proactive.completeAppAuthorization({ deviceId: "device-a", state: used }),
-    ).toBe("expired");
+    ).toBe("connected");
     again.clock.advance(11 * 60_000);
     const late = await restart(again);
     expect(

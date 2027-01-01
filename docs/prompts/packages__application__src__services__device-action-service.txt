@@ -1,6 +1,20 @@
 调用点：packages/application/src/services/device-action-service.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== tools.result.device-action.reason.access-denied ==
+用途：device_action 结果里的原因：授权卡出来以后用户没有允许那样权限
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+用户没有允许“⟦name⟧”，所以没有做。同一件事不要再请用户给这样权限；有别的办法就换一个，没有就照实说因为没有这样权限做不了。用户以后自己提起，再发起一次。
+
+== tools.result.device-action.reason.access-unasked ==
+用途：device_action 结果里的原因：Himawari 自己想到的事缺权限，不为它打扰用户
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+这台设备还没有“⟦name⟧”权限，所以没有做。这件事是你自己想到的，不是用户让你做的，所以系统没有为它请用户授权。不要为这个告诉用户，也不要叫用户去开；没有它也能办的就接着办，办不了就放下。用户以后开口要用到时，授权卡会自动出现。
+
 == tools.result.device-action.reason.approval-not-connected ==
 用途：device_action 结果里的原因：这类动作的审批还没接上时的原因
 位置：tool-result　输出：free-text

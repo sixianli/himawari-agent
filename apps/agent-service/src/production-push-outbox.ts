@@ -13,15 +13,17 @@ import {
   PUSH_RULE_PROTECTED_CLASSES,
   PushGate,
   type PushGateDecision,
-  pushClassOf,
-  type RuleRecord,
-  type RuntimeRequest,
+  type PushLanding,
   type PushLocale,
   type PushOutboxItem,
   type PushOutboxStorePort,
+  pushClassOf,
+  type RuleRecord,
+  type RuntimeRequest,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
+import { plainChatText } from "./production-chat-app-text.js";
 
 const DEFAULT_INTERVAL_MS = 10_000;
 const PRESENCE_WINDOW_MS = 45_000;
@@ -141,7 +143,7 @@ export class PushPresence {
 export interface PushNotification {
   readonly title: string;
   readonly body: string;
-  readonly navigate: string;
+  readonly landing: PushLanding;
   readonly lang: PushLocale;
   readonly tag: string;
   readonly badge: number;
@@ -168,6 +170,8 @@ export type PushContent =
       readonly build: (locale: PushLocale) => Omit<PushNotification, "badge" | "tag">;
     };
 
+export type PushRoute = "phone" | "later" | "mac";
+
 export interface PushCompanionChannel {
   deliver(input: {
     readonly now: string;
@@ -177,7 +181,8 @@ export interface PushCompanionChannel {
     readonly accountLocale: PushLocale | null;
     readonly visible: boolean;
     readonly content: (item: PushOutboxItem) => Promise<PushContent>;
-    readonly deferred: (item: PushOutboxItem) => Promise<boolean>;
+    readonly route: (item: PushOutboxItem) => Promise<PushRoute>;
+    readonly placedBefore: (item: PushOutboxItem) => void;
     readonly batch: number;
   }): Promise<void>;
   maintain(input: {
@@ -217,7 +222,7 @@ export interface ProductionPushOutboxOptions {
       }
     | undefined
   >;
-  readonly publicOrigin: string;
+  readonly projectOfThread: (threadId: string) => Promise<string | null>;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
   readonly timeZone: OwnerTimeZoneReader;
   readonly readPushRules?: () => Promise<readonly RuleRecord[]>;
@@ -235,7 +240,6 @@ export interface ProactivePushSource {
   markEnqueued(pushId: string, now: string): Promise<void>;
   content(pushId: string): Promise<
     | {
-        readonly insightId: string;
         readonly result: "act" | "know" | "check";
         readonly text: string;
         readonly dueAt: string | null;
@@ -441,11 +445,11 @@ export class ProductionPushOutbox {
       MAX_BATCH,
       SEND_BATCH + ROWS_PER_HELD_ITEM * (this.#options.placement?.heldCount() ?? 0),
     );
-    const gate = async (item: PushOutboxItem): Promise<boolean> => {
-      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return true;
-      if (visible) return false;
-      if (await this.#deferred(item, now, gated, decisions)) return true;
-      return !visible && (await this.#place(item, contentOf, accountLocale));
+    const route = async (item: PushOutboxItem): Promise<PushRoute> => {
+      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return "mac";
+      if (visible) return "phone";
+      if (await this.#deferred(item, now, gated, decisions)) return "later";
+      return (await this.#place(item, contentOf, accountLocale)) ? "mac" : "phone";
     };
     await this.#options.companion
       ?.deliver({
@@ -456,7 +460,9 @@ export class ProductionPushOutbox {
         accountLocale,
         visible,
         content: contentOf,
-        deferred: gate,
+        route,
+        placedBefore: (item) =>
+          this.#options.placement?.adopt(pushTopic(item.sourceKey), Date.parse(item.expiresAt)),
         batch,
       })
       .catch(this.#options.onFailure);
@@ -583,23 +589,26 @@ export class ProductionPushOutbox {
     approvals: readonly ApprovalRequest[],
     now: string,
   ): Promise<Content> {
-    const origin = this.#options.publicOrigin;
-    const threadUrl = (threadId: string | null) =>
-      threadId ? `${origin}/threads/${encodeURIComponent(threadId)}` : `${origin}/`;
     if (pushClassOf(item) === "her_words") {
       const message = item.threadId
         ? await this.#options.readMessage(item.threadId, item.sourceRef)
         : undefined;
       if (!message || message.internal === true) return { expired: true };
       const hidden = !isModelVisible(message.dataClassification);
-      const text = hidden ? undefined : (await message.readText())?.trim();
-      if (!hidden && !text) return { expired: true };
+      const said = hidden ? undefined : (await message.readText())?.trim();
+      if (!hidden && !said) return { expired: true };
+      const text = plainChatText(said ?? "");
+      const landing: PushLanding = {
+        to: "message",
+        messageId: item.sourceRef,
+        ...(await this.#whereabouts(item.threadId as string)),
+      };
       return {
         expired: false,
         build: (locale) => ({
           title: PUSH_TEXT[locale].herWords,
-          body: hidden ? PUSH_TEXT[locale].privateMessage : (text as string),
-          navigate: threadUrl(item.threadId),
+          body: hidden ? PUSH_TEXT[locale].privateMessage : text || PUSH_TEXT[locale].untitled,
+          landing,
           lang: locale,
         }),
       };
@@ -618,7 +627,7 @@ export class ProductionPushOutbox {
           return {
             title: mail.result === "check" ? text.mailCheck : text.mailAct,
             body: lines.join("\n"),
-            navigate: `${origin}/?reminder=${encodeURIComponent(mail.insightId)}`,
+            landing: { to: "tasks" },
             lang: locale,
           };
         },
@@ -650,7 +659,7 @@ export class ProductionPushOutbox {
           body: hidden
             ? PUSH_TEXT[locale].privateReminder
             : `${text}\n${this.#formatTime(reminder.dueAt, locale)}`,
-          navigate: `${origin}/memory`,
+          landing: { to: "tasks" },
           lang: locale,
         }),
       };
@@ -669,7 +678,7 @@ export class ProductionPushOutbox {
           build: (locale) => ({
             title: PUSH_TEXT[locale].handOver,
             body: handOver.bodyPreview ?? title ?? PUSH_TEXT[locale].untitled,
-            navigate: threadUrl(item.threadId),
+            landing: { to: "approval", approvalRequestId: approval.id },
             lang: locale,
           }),
         };
@@ -679,7 +688,7 @@ export class ProductionPushOutbox {
           build: (locale) => ({
             title: PUSH_TEXT[locale].handOver,
             body: handOver?.displayTitle ?? title ?? PUSH_TEXT[locale].untitled,
-            navigate: threadUrl(item.threadId),
+            landing: { to: "approval", approvalRequestId: approval.id },
             lang: locale,
           }),
         };
@@ -690,13 +699,16 @@ export class ProductionPushOutbox {
             ? `${PUSH_TEXT[locale].approval} · ${PUSH_TEXT[locale].risk[risk]}`
             : PUSH_TEXT[locale].approval,
           body: title ?? PUSH_TEXT[locale].untitled,
-          navigate: threadUrl(item.threadId),
+          landing: { to: "approval", approvalRequestId: approval.id },
           lang: locale,
         }),
       };
     }
     const title = await this.#title(item.threadId);
     if (title === undefined) return { expired: true };
+    const landing: PushLanding = item.threadId
+      ? { to: "run", runId: item.sourceRef, ...(await this.#whereabouts(item.threadId)) }
+      : { to: "tasks" };
     const unconfirmed = item.sourceKey.endsWith(":failed:unconfirmed");
     const failed = unconfirmed || item.sourceKey.endsWith(":failed");
     return {
@@ -708,10 +720,17 @@ export class ProductionPushOutbox {
             ? PUSH_TEXT[locale].failed
             : PUSH_TEXT[locale].completed,
         body: title ?? PUSH_TEXT[locale].untitled,
-        navigate: threadUrl(item.threadId),
+        landing,
         lang: locale,
       }),
     };
+  }
+
+  async #whereabouts(
+    threadId: string,
+  ): Promise<{ readonly threadId: string; readonly projectId?: string }> {
+    const projectId = await this.#options.projectOfThread(threadId);
+    return { threadId, ...(projectId === null ? {} : { projectId }) };
   }
 
   async #title(threadId: string | null): Promise<string | null | undefined> {

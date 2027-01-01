@@ -16,6 +16,7 @@ import type { OwnerAllowances } from "./owner-allowances.js";
 import type { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
 import { BROWSER_DOWNLOADS_DIRECTORY } from "./production-browser-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import { productionDeviceAccessAsks } from "./production-device-access-asks.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
@@ -124,6 +125,17 @@ export function startDeviceWork(
   });
   const deviceActions = createProductionDeviceActions({
     lateReads: deviceLateReads,
+    access: productionDeviceAccessAsks({
+      ownerScope,
+      registry: toolActions,
+      locale: async () =>
+        (await repository.ownerPreferences().read(perceptionScope)).locale ?? "zh-CN",
+      deviceName: async (deviceId) =>
+        (await repository.pairedDevices().listDevices(perceptionScope)).find(
+          ({ id }) => id === deviceId,
+        )?.name ?? deviceId,
+      wanted: (record) => deviceLateReads.wantedByOwner(record),
+    }),
     scope: perceptionScope,
     store: deviceActionStore,
     files: deviceActionFiles,

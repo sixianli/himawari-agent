@@ -53,9 +53,31 @@
         "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
         "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked"
       ]
+    },
+    {
+      "why": "I-270101-37gt：连续几个版本点开推送都找不到它说的那件事。落点要在真模拟器上点系统横幅才看得出来，改到这几个文件就在合并前跑",
+      "changed": [
+        "clients/apple/Sources/HimawariCore/Notifications/PushLanding.swift",
+        "clients/apple/Sources/HimawariShell/NotificationRouter.swift"
+      ],
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
+      ]
     }
   ],
   "features": [
+    {
+      "feature": "聊天里画图（ADR 0446 决定 3）",
+      "scenes": ["next-32-chat-drawings", "next-32-chat-many-drawings"],
+      "checks": "回答里引用的网页和 SVG 就画在那个位置，不再另出文件卡片；在图里拖滑块图跟着变，消息不跟着横移、不弹长按菜单；放大到全屏和收回来都接着刚才的样子；图连不上网；没引用的文件照旧是卡片，什么都画不出来的网页退回文件卡片；八张一直在动的图一起放在聊天里还滑得动，并记下网页进程的内存和迟到的帧",
+      "tests": [
+        "HimawariUITests/ChatDrawingsTests/testAPictureIsDrawnInTheAnswerMovesUnderTheFingerAndKeepsItsStateWhenEnlarged",
+        "HimawariUITests/ChatDrawingsTests/testAVectorPictureIsDrawnWholeAcrossTheAnswer",
+        "HimawariUITests/ChatDrawingsTests/testAFileOnlyHandedOverStaysACardAndAPictureThatShowsNothingBecomesOne",
+        "HimawariUITests/ChatDrawingsTests/testManyMovingPicturesKeepTheChatScrolling",
+        "HimawariUITests/EndToEndTests/testAPictureHimawariDrewPlaysInsideItsAnswerAndOnlyAFileItHandedOverIsACard"
+      ]
+    },
     {
       "feature": "同意卡、同意详情页：两个回答按钮在最大字号下上下排",
       "scenes": [],
@@ -320,11 +342,21 @@
       ]
     },
     {
-      "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会删掉或改掉的行（ADR 0338 第 4 步）",
+      "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会改掉的行（ADR 0338 第 4 步）",
       "scenes": ["next-19-chat-held-file"],
-      "checks": "收件箱那一轮的提醒下面有“Himawari 想删掉 plants-vs-zombies.html”卡，按钮是“同意删除”和“不要”，没有“以后都行”；“看改动”读屏说会整份删掉、共 10 行；点开每行都是删掉的行，标题下写“还没删，你同意了才删”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
+      "checks": "收件箱那一轮的提醒下面有“Himawari 想改 plants-vs-zombies.html”卡，没有“以后都行”，也不是删文件的卡；“看改动”读屏说加了 1 行、删了 1 行；点开看得到会改掉的那行，标题下写“还没改，你同意了才改”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved"
+        "HimawariUITests/ChatComposerTests/testAHeldChangeShowsItsCardUnderThatRoundWithTheLinesThatWouldChange"
+      ]
+    },
+    {
+      "feature": "要删你的文件：一件事一张卡，逐个能留下（ADR 0446 决定 5、6）",
+      "scenes": ["next-32-chat-delete-files", "next-32-chat-delete-files-for-good"],
+      "checks": "一张卡列出两个文件的缩略图和名字，写全“删了也能找回”，没有“看改动”和“以后都行”；点圆圈留下一个，按钮从“删掉 2 个”变“删掉 1 个”，都留下就是点不动的“没选”；交回去的是留下的那一个；点缩略图看那个文件；没存副本的点名写“删了找不回”，留下它以后这句就不见",
+      "tests": [
+        "HimawariUITests/FileDeletionCardTests/testOneCardListsEveryFileAndOneOfThemCanBeKept",
+        "HimawariUITests/FileDeletionCardTests/testTappingAPictureShowsThatFile",
+        "HimawariUITests/FileDeletionCardTests/testAFileWithNoCopyIsNamedAsGoneForGoodUntilItIsKept"
       ]
     },
     {
@@ -643,12 +675,23 @@
         "looks-2-first",
         "looks-3-empty-chat",
         "looks-4-working",
-        "looks-5-lock-screen"
+        "looks-5-lock-screen",
+        "looks-6-from-photo",
+        "looks-7-from-face",
+        "looks-8-refused",
+        "looks-9-first-from-photo",
+        "looks-10-mine"
       ],
-      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；没接通的“拍一样东西”“说一句，换个新的”不出现；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
+      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；服务器不能画图时“拍一样东西”不出现，没接通的“说一句，换个新的”不出现；能画图时拍一样东西，第一次先问，再在原来的位置活过来，点“就它”才换，取消不换；照片里有人脸不发、别人的角色不画，都说清原因；自己做的样子能删，现成的不能；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
       "tests": [
         "HimawariUITests/LooksTests/testThePencilOpensTheLooksAndOneTapChangesIt",
         "HimawariUITests/LooksTests/testAServerWithoutLooksShowsNoPencil",
+        "HimawariUITests/LooksTests/testAMugComesAliveAndOnlyKeepingItChangesTheLook",
+        "HimawariUITests/LooksTests/testAPhotoWithAFaceIsNotSentAndSaysWhy",
+        "HimawariUITests/LooksTests/testSomeoneElsesCharacterIsRefusedWithAnotherIdea",
+        "HimawariUITests/LooksTests/testSomeoneNewCanStartWithAPhoto",
+        "HimawariUITests/LooksTests/testALookYouMadeCanBeDeletedAndAReadyOneCannot",
+        "HimawariUITests/LooksTests/testTheCameraPageFitsAtTheLargestTextSize",
         "HimawariUITests/LooksTests/testTheFirstLookPageStartsWithTheSunflowerAndOneTapOpensTheChat",
         "HimawariUITests/LooksTests/testTheFirstLookPageFitsAtTheLargestTextSize",
         "HimawariUITests/EndToEndTests/testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain"
@@ -686,6 +729,14 @@
       "checks": "带着那件事的编号打开 Himawari 页，直接到那件事的详情；返回后停在“等你同意”列表，不会自己又弹开",
       "tests": [
         "HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"
+      ]
+    },
+    {
+      "feature": "点系统提醒的通知，回到主会话里说同一件事的那一行",
+      "scenes": [],
+      "checks": "那一行在屏幕外、上面还盖着任务页时，点系统横幅：任务页关掉，聊天滚到那一行",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
       ]
     },
     {
@@ -1437,9 +1488,10 @@
         "next-3-her-gmail",
         "next-3-her-app",
         "next-20-her-offered-apps",
-        "next-20-her-app-client"
+        "next-20-her-app-client",
+        "next-28-her-app-unheard"
       ],
-      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”；没连上的应用只在“添加应用”里，备好的排在“填网址添加”前面；要先登记的应用有回调地址能复制，没填编号时“连接”点不了（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
+      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”；没连上的应用只在“添加应用”里，备好的排在“填网址添加”前面；要先登记的应用有回调地址能复制，没填编号时“连接”点不了；登录送出后没等到回话时说还不知道接没接上，不说没连上（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
       "tests": [
         "HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
@@ -1447,7 +1499,8 @@
         "HimawariUITests/SettingsPagesTests/testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied",
         "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes",
         "HimawariUITests/SettingsPagesTests/testAppsNotConnectedYetAreOnlyUnderAddAppAndTheURLFormComesAfterThem",
-        "HimawariUITests/SettingsPagesTests/testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID"
+        "HimawariUITests/SettingsPagesTests/testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID",
+        "HimawariUITests/SettingsPagesTests/testALostAnswerIsNotCalledAFailedConnection"
       ]
     },
     {

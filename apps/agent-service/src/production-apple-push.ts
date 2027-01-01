@@ -18,7 +18,10 @@ import {
   type MessageUrgency,
   type NotificationAction,
   type NotificationActionTokenInput,
+  type OwnerNoticeOccurrence,
+  type OwnerNoticeWords,
   type PairedDeviceScope,
+  type PushLanding,
   type PushLocale,
   type PushOutboxItem,
 } from "@himawari-agent/application";
@@ -35,6 +38,7 @@ import {
   isBackgroundWorkLive,
 } from "./background-work-activity.js";
 import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
+import { PLACED_ON_MAC } from "./mac-placement.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
 import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
@@ -243,7 +247,7 @@ const INTERRUPTION_LEVELS: Readonly<Record<MessageUrgency, string>> = Object.fre
 export function applePushAlertPayload(input: {
   readonly title: string;
   readonly body: string;
-  readonly navigate: string;
+  readonly landing: PushLanding;
   readonly tag: string;
   readonly kind: PushOutboxItem["kind"];
   readonly approvalRequestId?: string | undefined;
@@ -272,7 +276,7 @@ export function applePushAlertPayload(input: {
         v: 1,
         tag: input.tag,
         kind: input.kind,
-        navigate: input.navigate,
+        landing: input.landing,
         ...(input.approvalRequestId === undefined
           ? {}
           : { approvalRequestId: input.approvalRequestId }),
@@ -310,7 +314,7 @@ export function applePushOpenRequestPayload(input: {
       v: 1,
       tag: input.tag,
       kind: "device_action",
-      navigate: "/",
+      landing: { to: "device_action" } satisfies PushLanding,
       actionId: input.actionId,
       actions: [],
     },
@@ -337,7 +341,7 @@ export function applePushDeviceSignedInPayload(input: {
       v: 1,
       tag: `device-signed-in-${input.deviceId}`,
       kind: DEVICE_SIGNED_IN_PUSH_KIND,
-      navigate: "/devices",
+      landing: { to: "device", deviceId: input.deviceId } satisfies PushLanding,
       deviceId: input.deviceId,
       actions: [],
     },
@@ -363,7 +367,7 @@ export function applePushDataExportPayload(input: {
       v: 1,
       tag: input.exportId,
       kind: DATA_EXPORT_PUSH_KIND,
-      navigate: "/data-export",
+      landing: { to: "data_export" } satisfies PushLanding,
       actions: [],
     },
   });
@@ -388,7 +392,7 @@ export function applePushVaultApprovalPayload(input: {
       v: 1,
       tag: `vault-${input.requestId}`,
       kind: VAULT_APPROVAL_PUSH_KIND,
-      navigate: "/",
+      landing: { to: "vault" } satisfies PushLanding,
       vaultRequestId: input.requestId,
       actions: [],
     },
@@ -416,7 +420,7 @@ export function applePushVaultCodePayload(input: {
       v: 1,
       tag: `vault-code-${input.requestId}`,
       kind: VAULT_CODE_PUSH_KIND,
-      navigate: "/",
+      landing: { to: "vault" } satisfies PushLanding,
       vaultCodeRequestId: input.requestId,
       actions: [],
     },
@@ -431,6 +435,7 @@ export function applePushModelRoutePayload(input: {
   readonly title: string;
   readonly body: string;
   readonly state: "down" | "up";
+  readonly landing: PushLanding;
 }): string {
   return JSON.stringify({
     aps: {
@@ -445,7 +450,7 @@ export function applePushModelRoutePayload(input: {
       tag: MODEL_ROUTE_COLLAPSE_ID,
       kind: MODEL_ROUTE_PUSH_KIND,
       state: input.state,
-      navigate: "/",
+      landing: input.landing,
       actions: [],
     },
   });
@@ -458,6 +463,7 @@ export function applePushMemoryBackgroundPayload(input: {
   readonly title: string;
   readonly body: string;
   readonly state: "down" | "up";
+  readonly landing: PushLanding;
 }): string {
   return JSON.stringify({
     aps: {
@@ -472,7 +478,7 @@ export function applePushMemoryBackgroundPayload(input: {
       tag: MEMORY_BACKGROUND_COLLAPSE_ID,
       kind: MEMORY_BACKGROUND_PUSH_KIND,
       state: input.state,
-      navigate: "/",
+      landing: input.landing,
       actions: [],
     },
   });
@@ -498,7 +504,7 @@ export function applePushMcpGrantPayload(input: {
       v: 1,
       tag: `mcp-grant-${input.grantId}`,
       kind: MCP_GRANT_PUSH_KIND,
-      navigate: "/",
+      landing: { to: "agent_grant" } satisfies PushLanding,
       mcpGrantId: input.grantId,
       actions: [],
     },
@@ -512,13 +518,20 @@ export function liveActivityPhase(status: string): AppleLiveActivityPhase {
   return "working";
 }
 
+function outageMinutes(outage: { readonly since: string; readonly recoveredAt: string }): number {
+  return Math.max(
+    1,
+    Math.round((Date.parse(outage.recoveredAt) - Date.parse(outage.since)) / 60_000),
+  );
+}
+
 export interface ProductionApplePushOptions extends PairedDeviceScope {
   readonly store: ApplePushStorePort;
   readonly sender: ApplePushSenderPort;
   readonly configuration: () => ApplePushConfiguration;
   readonly threadTitle: (threadId: string) => Promise<{ readonly title: string | null } | null>;
   readonly backgroundWork?: () => Promise<ThreadBackgroundWork>;
-  readonly publicOrigin: string;
+  readonly keepNotice: (notice: OwnerNoticeOccurrence) => Promise<PushLanding>;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
   readonly now: () => string;
   readonly randomBytes?: (size: number) => Buffer;
@@ -828,89 +841,87 @@ export class ProductionApplePush implements PushCompanionChannel {
     announcement: MemoryBackgroundAnnouncement,
     timeZone: string,
   ): Promise<void> {
-    const registrations = (
-      await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
-    ).filter((registration) => registration.status === "active" && this.#configured(registration));
-    const now = this.#options.now();
-    for (const registration of registrations) {
-      const text = APPLE_PUSH_TEXT[registration.locale];
-      const result = await this.#transmit("alert", MEMORY_BACKGROUND_PUSH_KIND, {
-        token: registration.token,
-        environment: registration.environment,
-        topic: registration.topic,
-        pushType: "alert",
-        priority: 10,
-        expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + MODEL_ROUTE_LIFETIME_SECONDS,
-        collapseId: MEMORY_BACKGROUND_COLLAPSE_ID,
-        payload: applePushMemoryBackgroundPayload(
-          announcement.state === "down"
-            ? {
-                state: "down",
-                title: text.memoryBackgroundDownTitle,
-                body: text.memoryBackgroundDownBody(
-                  new Intl.DateTimeFormat(registration.locale, {
-                    timeZone,
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hourCycle: "h23",
-                  }).format(new Date(announcement.since)),
-                ),
-              }
-            : {
-                state: "up",
-                title: text.memoryBackgroundUpTitle,
-                body: text.memoryBackgroundUpBody(
-                  Math.max(
-                    1,
-                    Math.round(
-                      (Date.parse(announcement.recoveredAt) - Date.parse(announcement.since)) /
-                        60_000,
-                    ),
-                  ),
-                ),
-              },
-        ),
-      });
-      await this.#applyRegistrationOutcome(registration, result, now);
-    }
+    await this.#notify({
+      kind: MEMORY_BACKGROUND_PUSH_KIND,
+      collapseId: MEMORY_BACKGROUND_COLLAPSE_ID,
+      since: announcement.since,
+      state: announcement.state,
+      words: (locale) => {
+        const text = APPLE_PUSH_TEXT[locale];
+        return announcement.state === "down"
+          ? {
+              title: text.memoryBackgroundDownTitle,
+              body: text.memoryBackgroundDownBody(
+                new Intl.DateTimeFormat(locale, {
+                  timeZone,
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hourCycle: "h23",
+                }).format(new Date(announcement.since)),
+              ),
+            }
+          : {
+              title: text.memoryBackgroundUpTitle,
+              body: text.memoryBackgroundUpBody(outageMinutes(announcement)),
+            };
+      },
+      payload: applePushMemoryBackgroundPayload,
+    });
   }
 
   async announceModelRoute(announcement: ModelRouteAnnouncement): Promise<void> {
+    await this.#notify({
+      kind: MODEL_ROUTE_PUSH_KIND,
+      collapseId: MODEL_ROUTE_COLLAPSE_ID,
+      since: announcement.since,
+      state: announcement.state,
+      words: (locale) => {
+        const text = APPLE_PUSH_TEXT[locale];
+        return announcement.state === "down"
+          ? { title: text.modelDownTitle, body: text.modelDownBody(announcement) }
+          : { title: text.modelUpTitle, body: text.modelUpBody(outageMinutes(announcement)) };
+      },
+      payload: applePushModelRoutePayload,
+    });
+  }
+
+  async #notify(notice: {
+    readonly kind: string;
+    readonly collapseId: string;
+    readonly since: string;
+    readonly state: "down" | "up";
+    readonly words: (locale: PushLocale) => OwnerNoticeWords;
+    readonly payload: (
+      input: OwnerNoticeWords & {
+        readonly state: "down" | "up";
+        readonly landing: PushLanding;
+      },
+    ) => string;
+  }): Promise<void> {
+    const now = this.#options.now();
+    const landing = await this.#options.keepNotice({
+      kind: notice.kind,
+      occurrence: `${notice.state}:${notice.since}`,
+      at: now,
+      words: notice.words,
+    });
     const registrations = (
       await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
     ).filter((registration) => registration.status === "active" && this.#configured(registration));
-    const now = this.#options.now();
     for (const registration of registrations) {
-      const text = APPLE_PUSH_TEXT[registration.locale];
-      const result = await this.#transmit("alert", MODEL_ROUTE_PUSH_KIND, {
+      const result = await this.#transmit("alert", notice.kind, {
         token: registration.token,
         environment: registration.environment,
         topic: registration.topic,
         pushType: "alert",
         priority: 10,
         expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + MODEL_ROUTE_LIFETIME_SECONDS,
-        collapseId: MODEL_ROUTE_COLLAPSE_ID,
-        payload: applePushModelRoutePayload(
-          announcement.state === "down"
-            ? {
-                state: "down",
-                title: text.modelDownTitle,
-                body: text.modelDownBody(announcement),
-              }
-            : {
-                state: "up",
-                title: text.modelUpTitle,
-                body: text.modelUpBody(
-                  Math.max(
-                    1,
-                    Math.round(
-                      (Date.parse(announcement.recoveredAt) - Date.parse(announcement.since)) /
-                        60_000,
-                    ),
-                  ),
-                ),
-              },
-        ),
+        collapseId: notice.collapseId,
+        payload: notice.payload({
+          ...notice.words(registration.locale),
+          state: notice.state,
+          landing,
+        }),
       });
       await this.#applyRegistrationOutcome(registration, result, now);
     }
@@ -968,6 +979,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     const due = await store.listDue({ ...this.#scope(), now, limit: input.batch });
     for (const entry of due) {
       const { item } = entry;
+      const placedBefore = entry.attempt?.lastCode === PLACED_ON_MAC;
+      if (placedBefore) input.placedBefore(item);
       if (Date.parse(now) >= Date.parse(item.expiresAt)) {
         await this.#record(entry, now, "expired", null);
         continue;
@@ -988,7 +1001,10 @@ export class ProductionApplePush implements PushCompanionChannel {
         await this.#record(entry, now, "expired", null);
         continue;
       }
-      if (await input.deferred(item)) continue;
+      const route = await input.route(item);
+      if (route === "mac" && !placedBefore)
+        await this.#record(entry, now, "pending", PLACED_ON_MAC);
+      if (route !== "phone") continue;
       if (input.visible) {
         await this.#record(entry, now, "suppressed", null);
         continue;
@@ -1093,9 +1109,7 @@ export class ProductionApplePush implements PushCompanionChannel {
       payload: applePushAlertPayload({
         title: built.title,
         body: built.body,
-        navigate: built.navigate.startsWith(this.#options.publicOrigin)
-          ? built.navigate.slice(this.#options.publicOrigin.length) || "/"
-          : "/",
+        landing: built.landing,
         tag,
         kind: item.kind,
         approvalRequestId: approval?.id,

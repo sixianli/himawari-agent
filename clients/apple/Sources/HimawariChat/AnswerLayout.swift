@@ -173,6 +173,12 @@ final class AnswerTableBox: @unchecked Sendable {
     }
 }
 
+struct AnswerDrawingBox: Sendable {
+    let frame: CGRect
+    let caption: String
+    let file: MessageFile?
+}
+
 enum AnswerPiece: @unchecked Sendable {
     case text(AnswerTextBox)
     case bar(CGRect)
@@ -180,6 +186,7 @@ enum AnswerPiece: @unchecked Sendable {
     case dot(CGRect)
     case code(AnswerCodeBox)
     case table(AnswerTableBox)
+    case drawing(AnswerDrawingBox)
 }
 
 final class AnswerLayout: @unchecked Sendable {
@@ -190,11 +197,12 @@ final class AnswerLayout: @unchecked Sendable {
     let text: String
     let streaming: Bool
     let style: AnswerStyle
+    let drawings: DrawingSlots
     let palette: AnswerPalette
     let size: CGSize
     let pieces: [AnswerPiece]
 
-    init(text: String, streaming: Bool, style: AnswerStyle, palette: AnswerPalette, size: CGSize, pieces: [AnswerPiece]) {
+    init(text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots, palette: AnswerPalette, size: CGSize, pieces: [AnswerPiece]) {
         id = Self.counter.withLock {
             Self.made += 1
             return Self.made
@@ -202,6 +210,7 @@ final class AnswerLayout: @unchecked Sendable {
         self.text = text
         self.streaming = streaming
         self.style = style
+        self.drawings = drawings
         self.palette = palette
         self.size = size
         self.pieces = pieces
@@ -264,13 +273,13 @@ enum AnswerLayoutEngine {
     static let heldSpace = "\u{00A0}"
     static let breakPoint = "\u{200B}"
 
-    static func make(_ text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
+    static func make(_ text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots = .none) -> AnswerLayout {
         let palette = AnswerPalette(dark: style.dark)
         let faces = AnswerFaces(style)
         let plain = faces.of("")
         let chat = DesignTokens.Chat.self
         let width = max(style.width, 1)
-        let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
+        let blocks = drawings.settled(AnswerMarkdown.blocks(text, streaming: streaming))
         let base = style.muted ? palette.muted : palette.text
         var pieces: [AnswerPiece] = []
         var y: CGFloat = 0
@@ -321,6 +330,12 @@ enum AnswerLayoutEngine {
                 let hairline = 1 / max(style.displayScale, 1)
                 pieces.append(.rule(CGRect(x: 0, y: y, width: width, height: hairline)))
                 y += hairline
+            case let .drawing(drawing):
+                fills = true
+                let slot = drawings.slots[drawing.source]
+                let frame = CGRect(x: 0, y: y, width: width, height: slot?.height ?? 0)
+                pieces.append(.drawing(AnswerDrawingBox(frame: frame, caption: drawing.caption, file: slot?.file)))
+                y = frame.maxY
             }
         }
 
@@ -333,7 +348,7 @@ enum AnswerLayoutEngine {
         }
 
         let shownWidth = fills ? width : min(width, pixel(widest, style.displayScale))
-        return AnswerLayout(text: text, streaming: streaming, style: style, palette: palette, size: CGSize(width: shownWidth, height: pixel(y, style.displayScale)), pieces: pieces)
+        return AnswerLayout(text: text, streaming: streaming, style: style, drawings: drawings, palette: palette, size: CGSize(width: shownWidth, height: pixel(y, style.displayScale)), pieces: pieces)
     }
 
     static func carriesDot(_ block: AnswerBlock?) -> Bool {
@@ -786,20 +801,20 @@ final class AnswerLayouts: @unchecked Sendable {
         }
     }
 
-    func cached(_ text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout? {
-        cache.object(forKey: Self.key(text, streaming: streaming, style: style))
+    func cached(_ text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots = .none) -> AnswerLayout? {
+        cache.object(forKey: Self.key(text, streaming: streaming, style: style, drawings: drawings))
     }
 
-    func layout(_ text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
-        if let found = cached(text, streaming: streaming, style: style) { return found }
+    func layout(_ text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots = .none) -> AnswerLayout {
+        if let found = cached(text, streaming: streaming, style: style, drawings: drawings) { return found }
         lock.withLock { built += 1 }
-        return build(text, streaming: streaming, style: style)
+        return build(text, streaming: streaming, style: style, drawings: drawings)
     }
 
     @discardableResult
-    func build(_ text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
-        let made = AnswerLayoutEngine.make(text, streaming: streaming, style: style)
-        cache.setObject(made, forKey: Self.key(text, streaming: streaming, style: style))
+    func build(_ text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots = .none) -> AnswerLayout {
+        let made = AnswerLayoutEngine.make(text, streaming: streaming, style: style, drawings: drawings)
+        cache.setObject(made, forKey: Self.key(text, streaming: streaming, style: style, drawings: drawings))
         return made
     }
 
@@ -810,7 +825,7 @@ final class AnswerLayouts: @unchecked Sendable {
         }
     }
 
-    static func key(_ text: String, streaming: Bool, style: AnswerStyle) -> NSString {
-        "\(style.keyText)|\(streaming ? 1 : 0)|\(text)" as NSString
+    static func key(_ text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots = .none) -> NSString {
+        "\(style.keyText)|\(streaming ? 1 : 0)|\(drawings.keyText)|\(text)" as NSString
     }
 }

@@ -73,6 +73,7 @@ import {
   ownerWordsDependencies,
   readRunRequest,
 } from "../../apps/agent-service/src/production-owner-intent.ts";
+import { ProductionOwnerNotices } from "../../apps/agent-service/src/production-owner-notices.ts";
 import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
@@ -123,6 +124,9 @@ import {
   CART_HOST,
   CART_PAGE_URL,
   CART_REQUEST,
+  DRAW_REQUEST,
+  DRAWN_CAPTION,
+  drawingNameFor,
   ERRAND_BROKEN,
   ERRAND_DONE,
   ERRAND_FOUND,
@@ -491,6 +495,15 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
       name: FILE_TOOL,
       input: {
         name: fileNameFor(owner),
+        activity: WRITE_FILE_ACTIVITY,
+        activityIcon: "file-pencil",
+      },
+    };
+  if (owner.startsWith(DRAW_REQUEST))
+    return {
+      name: FILE_TOOL,
+      input: {
+        name: drawingNameFor(owner),
         activity: WRITE_FILE_ACTIVITY,
         activityIcon: "file-pencil",
       },
@@ -884,6 +897,8 @@ function finalAnswer(context: unknown): string {
   const event = handOverEvent(owner);
   if (event) return handOverEventAnswer(event, contentText(results[0]?.content));
   const tool = toolOutcomeSinceOwner(context);
+  if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
+    return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
   return handOverCalls(owner, results).length > 0
     ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
     : e2eAnswer(owner, tool);
@@ -1656,6 +1671,24 @@ export async function startE2eBackend(
     setupCode: () => issueSetupCode(h),
     note,
   });
+  const ownerNotices = new ProductionOwnerNotices({
+    ownerId,
+    agentId,
+    stateRoot: h.stateRoot,
+    threads: h.repository.threadRepository(),
+    commands: new ThreadCommandService({
+      repository: h.repository.threadRepository(),
+      clock: h.clock,
+      authority: () => authority,
+    }),
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock: h.clock,
+    locale: async () => "zh-CN",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    onUnreadable: (noticeId) => failures.push(new Error(`OWNER_NOTICE_UNREADABLE ${noticeId}`)),
+    onFailure: (error) => failures.push(error),
+  });
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -1694,6 +1727,8 @@ export async function startE2eBackend(
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
           fileBody: FILE_BODY,
+          drawRequest: DRAW_REQUEST,
+          drawnCaption: DRAWN_CAPTION,
           browseRequest: BROWSE_REQUEST,
           browseActivity: BROWSE_ACTIVITY,
           handOverRequest: HAND_OVER_REQUEST,
@@ -1824,6 +1859,24 @@ export async function startE2eBackend(
           now: clock.now(),
         });
         return reply(200, { name: saved.name });
+      }
+      if (route === "POST /notice") {
+        const words = {
+          title: "Himawari 的跟写备份落后了",
+          body: `Cloudflare 跟写的那份已经 8 分钟没跟上 ${randomUUID().slice(0, 6)}`,
+        };
+        const landing = await ownerNotices.keep({
+          kind: "backup_alert",
+          occurrence: words.body,
+          at: clock.now(),
+          words: () => words,
+        });
+        return reply(200, {
+          body: words.body,
+          push: JSON.stringify({
+            himawari: { v: 1, kind: "backup_alert", landing, actions: [] },
+          }),
+        });
       }
       if (route === "GET /look")
         return reply(200, {

@@ -28,6 +28,8 @@ struct EndToEndBackend: Sendable {
         let notSent: String
         let fileRequest: String
         let fileBody: String
+        let drawRequest: String
+        let drawnCaption: String
         let browseRequest: String
         let browseActivity: String
         let handOverRequest: String
@@ -197,6 +199,15 @@ struct EndToEndBackend: Sendable {
         struct Chosen: Decodable { let look: String? }
         let chosen: Chosen = try await call("GET", "look")
         return chosen.look
+    }
+
+    struct Notice: Decodable, Sendable {
+        let body: String
+        let push: String
+    }
+
+    func systemNotice() async throws -> Notice {
+        try await call("POST", "notice")
     }
 
     func goOffline() async throws {

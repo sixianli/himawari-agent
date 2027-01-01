@@ -690,11 +690,10 @@ export async function createProductionHttpComposition(
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
     ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
-  const speech = createProductionSpeech(
-    configuration,
-    (ref, version) => secretSources.provider.resolve(ref, version),
-    { store: repository.speechAllowance(), clock: { now: clock } },
-  );
+  const speech = createProductionSpeech(configuration, secretSources.provider, {
+    store: repository.speechAllowance(),
+    clock: { now: clock },
+  });
   const payloadKey = soleSecret(configuration, "payload-encryption");
   const payloadProtector = new EnvelopePayloadProtector({
     keys: secretSources.keys,
@@ -927,6 +926,7 @@ export async function createProductionHttpComposition(
     passwords,
     chatApps,
     speech,
+    secrets: secretSources.provider,
     voice,
   });
   const listener = httpListener(

@@ -1,5 +1,6 @@
 import type { OwnerLook, OwnerLookScope, OwnerLookStorePort } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
+import { SqliteMadeLookOperations } from "./sqlite-made-look-operations.ts";
 
 type ChooseInput = Parameters<OwnerLookStorePort["choose"]>[0];
 
@@ -12,10 +13,13 @@ export class SqliteOwnerLookOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  readonly operations = {
-    "ownerLooks.read": (payload: OwnerLookScope) => this.read(payload),
-    "ownerLooks.choose": (payload: ChooseInput) => this.choose(payload),
-  };
+  get operations() {
+    return {
+      "ownerLooks.read": (payload: OwnerLookScope) => this.read(payload),
+      "ownerLooks.choose": (payload: ChooseInput) => this.choose(payload),
+      ...new SqliteMadeLookOperations(this.database, this.assertDiskHeadroom).operations,
+    };
+  }
 
   private read(scope: OwnerLookScope): OwnerLook {
     const chosen = this.database

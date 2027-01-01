@@ -22,6 +22,7 @@ struct AnswerLayoutTests {
             case let .bar(rect), let .rule(rect), let .dot(rect): rect
             case let .code(box): box.frame
             case let .table(box): box.frame
+            case let .drawing(box): box.frame
             }
         }
     }
@@ -47,6 +48,27 @@ struct AnswerLayoutTests {
         #expect(layout.size.height >= (frames(layout).map(\.maxY).max() ?? 0))
         #expect(layout.size.width == style.width)
         #expect(boxes(layout).first.map { $0.lines.count > 3 } == true)
+    }
+
+    private func drawings(_ text: String, slots: [String: DrawingSlots.Slot]) -> AnswerLayout {
+        AnswerLayoutEngine.make(text, streaming: false, style: style, drawings: DrawingSlots(slots: slots))
+    }
+
+    @Test func aPictureTakesItsOwnHeightBetweenTheWordsAroundIt() throws {
+        let moon = MessageFile(fileId: "m", name: "moon.html", kind: .web, mediaType: "text/html", sizeBytes: 1)
+        let layout = drawings("先看\n\n![月相](moon.html)\n\n再拖", slots: ["moon.html": .init(file: moon, height: 210)])
+        try #require(layout.pieces.count == 3)
+        guard case let .drawing(box) = layout.pieces[1] else { Issue.record("no picture"); return }
+        #expect(box.file == moon)
+        #expect(box.frame.size == CGSize(width: style.width, height: 210))
+        #expect(frames(layout)[0].maxY <= box.frame.minY)
+        #expect(box.frame.maxY <= frames(layout)[2].minY)
+    }
+
+    @Test func aPictureThatCannotBeDrawnLeavesItsWordsAndNoHole() {
+        let missing = drawings("先看\n\n![月相](moon.html)", slots: [:])
+        #expect(missing.pieces.count == AnswerLayoutEngine.make("先看\n\n月相", streaming: false, style: style).pieces.count)
+        #expect(!missing.pieces.contains { if case .drawing = $0 { true } else { false } })
     }
 
     private func table(_ rows: [String], width: CGFloat, smallScale: CGFloat = 1) throws -> AnswerTableBox {

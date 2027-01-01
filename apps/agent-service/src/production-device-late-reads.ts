@@ -41,6 +41,7 @@ export interface ProductionDeviceLateReadsOptions {
 interface DeviceLateReadTarget {
   readonly inbox: Pick<ProductionInbox, "submit">;
   readonly mainThread: { read(): Promise<string | undefined> };
+  readonly answersOwner?: (runId: string) => boolean;
   readonly steerRun?: (runId: string, note: RuntimeSteerNote) => boolean;
 }
 
@@ -77,6 +78,12 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
     };
   }
 
+  async wantedByOwner(record: DeviceActionRecord): Promise<boolean> {
+    const target = this.#attached();
+    if (!(await this.#options.runs.read(record.runId as RunExecutionSource["runId"]))) return false;
+    return !(await this.#asked(record, target)).unasked;
+  }
+
   async #quiet(record: DeviceActionRecord): Promise<boolean> {
     if (record.actionKind !== "READ" || record.approvalId !== null) return false;
     try {
@@ -100,7 +107,7 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
     if (!run) throw new Error("DEVICE_LATE_READ_RUN_MISSING");
     const inMain = run.threadId === null || run.threadId === (await target.mainThread.read());
     return {
-      unasked: inMain && run.sourceType !== "user_message",
+      unasked: inMain && run.sourceType !== "user_message" && !target.answersOwner?.(record.runId),
       threadId: inMain ? null : run.threadId,
     };
   }
