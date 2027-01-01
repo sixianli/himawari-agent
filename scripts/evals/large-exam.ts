@@ -47,7 +47,6 @@ export interface LargeExam {
   readonly dataset: { readonly metric: string };
   readonly question: LargeQuestion;
   readonly checkedLater?: boolean;
-  readonly agreedQuota?: { readonly weekly: number };
   put(repository: ExamRepository): Promise<void>;
   inspect?(
     made: MadeProjects,
@@ -80,7 +79,6 @@ export async function runLargeExam(exam: LargeExam) {
   const repository = new ExamRepository(github);
   const progress = noteProgress(LARGE_EXAM_OUTPUT, question.id, repository, () => bench.spentUsd);
   const quota = watchQuota(process.env["EVAL_API_KEY"], {
-    agreed: exam.agreedQuota,
     onReached: (why) => progress.say(`EVAL_QUOTA_REACHED ${why}`),
   });
   let watching: ReturnType<ExamRepository["watch"]> | undefined;
