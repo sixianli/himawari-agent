@@ -12,9 +12,20 @@ extension M {
     static func deleteAccountWhen(_ eraseAt: Date) -> String {
         let day = SystemDate.day(eraseAt)
         return text(
-            "\(day)彻底删完。在那之前用通行密钥登录，一切照旧。备份也在那天一起删。",
-            ja: "\(day)に完全に消えます。それまでにパスキーでサインインすれば元どおりです。バックアップも同じ日に消えます。",
-            en: "Everything is gone for good on \(day). Sign in with your passkey before then and nothing changes. Backups are erased that day too."
+            "\(day)全部删掉。在那之前用通行密钥登录，一切照旧。",
+            ja: "\(day)にすべて削除されます。それまでにパスキーでサインインすれば元どおりです。",
+            en: "Everything is deleted on \(day). Sign in with your passkey before then and nothing changes."
+        )
+    }
+    static var backupsGoToo: String {
+        text("备份也在那天一起删。", ja: "バックアップも同じ日に消えます。", en: "Backups are erased that day too.")
+    }
+    static func lockedBackupsStay(until goneAt: Date) -> String {
+        let day = SystemDate.day(goneAt)
+        return text(
+            "只剩一份上锁的备份，Himawari 没法提前删，最迟\(day)自己消失。",
+            ja: "残るのはロックされたバックアップだけです。Himawari でも早く消すことはできず、遅くとも\(day)に自動で消えます。",
+            en: "Only a locked backup remains. Himawari can't delete it early; it disappears on its own by \(day)."
         )
     }
     static var exportFirst: String { text("先导出一份", ja: "先にエクスポートする", en: "Export a Copy First") }

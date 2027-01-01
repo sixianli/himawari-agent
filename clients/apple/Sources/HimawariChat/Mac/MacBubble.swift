@@ -111,7 +111,7 @@ struct StepsLine: View {
         HStack(spacing: DesignTokens.Mac.stepLineGap) {
             ForEach(steps.prefix(count)) { step in
                 HStack(spacing: DesignTokens.Mac.stepLinePaddingY) {
-                    Icon(ProcessRowView.icon(step.icon), size: DesignTokens.IconSize.taskMark)
+                    StepIcon(ProcessRowView.icon(step.icon), app: step.app, size: DesignTokens.IconSize.taskMark)
                     Text(step.title)
                         .lineLimit(1)
                         .fixedSize(horizontal: count > 1, vertical: true)

@@ -5,8 +5,10 @@ import {
   CHAT_PICTURE_WORDS,
   CHAT_SCREEN_PICTURE,
   TOOL_RESULT_VIEW_CLOSED,
+  TOOL_RESULT_VIEW_KEPT,
   TOOL_RESULT_VIEW_MODEL_CANNOT_SEE,
   TOOL_RESULT_VIEW_NOT_SHOWN,
+  TOOL_RESULT_VIEW_ON_ITS_WAY,
   TOOL_RESULT_VIEW_SHOWN,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
@@ -198,6 +200,58 @@ describe("the main conversation sees what the owner shows it during a call", () 
     expect(marked).toEqual([]);
   }, 60_000);
 
+  it("words sent as a message while the call is on carry the picture too, and looking again works for them, REVERSE: not once the camera is off", async () => {
+    const { call, shows, sends, answers, marked } = await callThatShows([
+      { text: "我再看一眼。", tools: [look("again")] },
+      { text: "是一双白袜子。" },
+      { text: "现在看不见。" },
+    ]);
+    await shows(NEWEST, 1_000);
+    await sends("现在摄像头里面的是什么");
+    await until("the message to be answered", () => call.requests.length === 2);
+    const [first, second] = call.requests;
+    expect(picturesIn(first)).toEqual([base64(NEWEST)]);
+    expect(JSON.stringify(first)).toContain(CHAT_CALL_SIGHT_RULES.text.slice(0, 20));
+    expect(picturesIn(second)).toEqual([base64(NEWEST), base64(NEWEST)]);
+    expect(JSON.stringify(second)).not.toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    expect(marked).toContain("view_look");
+
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("那这个呢");
+    expect(picturesIn(await answers("看不见"))).toEqual([]);
+    await call.hangUp();
+    await until("the call to be over", () => call.sights.length === 1);
+    expect(call.sights).toEqual([{ pictures: 1, wordsWithPicture: 1, wordsWithoutPicture: 0 }]);
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D5] words said the moment the camera opens wait for its first picture", async () => {
+    const { call, shows, answers } = await callThatShows([{ text: "是一双白袜子。" }]);
+    call.phone.tell({ type: "view", state: "opened" });
+    call.phone.says("图中是什么");
+    await call.phone.hears("state", ({ now }) => now === "thinking");
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await shows(NEWEST, 1_000);
+    expect(picturesIn(await answers("白袜子"))).toEqual([base64(NEWEST)]);
+    await call.hangUp();
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("an open camera whose picture never arrives is never called off", async () => {
+    const { call, answers } = await callThatShows([
+      { tools: [look("waiting")] },
+      { text: "画面还没传过来。" },
+    ]);
+    call.phone.tell({ type: "view", state: "opened" });
+    call.phone.says("图中是什么");
+    const answered = JSON.stringify(await answers("还没传过来"));
+    expect(answered).toContain(TOOL_RESULT_VIEW_ON_ITS_WAY.text);
+    expect(answered).not.toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    expect(call.phone.told.filter(({ type }) => type === "saying")).not.toHaveLength(0);
+    await call.hangUp();
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
   it("REVERSE: a round that was not spoken in this call sees nothing, even while a picture is shown", async () => {
     const { call, viewLook, shows } = await callThatShows([{ text: "晴。" }]);
     await shows(NEWEST, 1_000);
@@ -228,6 +282,70 @@ describe("the main conversation sees what the owner shows it during a call", () 
     );
     expect(call.phone.told.filter(({ type }) => type === "view")).toHaveLength(1);
     await call.hangUp();
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D11] told to keep this one, it saves exactly the picture his words came with, even when the answer takes longer than pictures are held", async () => {
+    const kept: { name: string; bytes: Uint8Array }[] = [];
+    const { call, shows, answers, written } = await callThatShows(
+      [
+        {
+          tools: [{ name: "weather", id: "slow", arguments: { city: "东京" } }],
+        },
+        { tools: [{ name: "view_keep", id: "keep", arguments: { name: "水管接头" } }] },
+        { text: "留下了。" },
+      ],
+      {
+        returns: async () => {
+          for (const at of [2_000, 3_000, 4_000, 5_000, 6_000, 7_000]) {
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            await shows(LATER, at);
+          }
+          return "晴";
+        },
+        savePhoto: async ({ name, bytes }) => {
+          kept.push({ name, bytes });
+          return `/srv/work/downloads/${name}`;
+        },
+      },
+    );
+    await shows(NEWEST, 1_000);
+    call.phone.says("留下这张");
+    const told = JSON.stringify(await answers("留下了"));
+    await call.hangUp();
+
+    expect(kept.map(({ name }) => name)).toEqual(["水管接头.jpg"]);
+    expect(Buffer.from(kept[0]?.bytes ?? [])).toEqual(NEWEST);
+    expect(told).toContain(TOOL_RESULT_VIEW_KEPT.text);
+    expect(written()).not.toContain(base64(NEWEST).slice(0, 60));
+    expect(call.failures()).toEqual([]);
+  }, 60_000);
+
+  it("[ADR-0401-D11] REVERSE: nothing is kept once the view is off, or for a round that was not spoken in this call", async () => {
+    const kept: string[] = [];
+    const savePhoto = async ({ name }: { readonly name: string }) => {
+      kept.push(name);
+      return name;
+    };
+    const { call, viewLook, shows, answers } = await callThatShows(
+      [
+        { text: "是牛奶。" },
+        { tools: [{ name: "view_keep", id: "keep", arguments: { name: "牛奶" } }] },
+        { text: "我现在看不见。" },
+      ],
+      { savePhoto },
+    );
+    await shows(NEWEST, 1_000);
+    call.phone.says("这是什么");
+    await answers("是牛奶");
+    expect(
+      await viewLook.keep({ runId: "run:elsewhere" as never, arguments: { name: "x" } }, savePhoto),
+    ).toEqual({ value: { kept: false, note: TOOL_RESULT_VIEW_NOT_SHOWN.text } });
+    call.phone.tell({ type: "view", state: "closed" });
+    call.phone.says("留下刚才那张");
+    expect(JSON.stringify(await answers("看不见"))).toContain(TOOL_RESULT_VIEW_NOT_SHOWN.text);
+    await call.hangUp();
+    expect(kept).toEqual([]);
     expect(call.failures()).toEqual([]);
   }, 60_000);
 

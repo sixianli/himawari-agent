@@ -1,10 +1,21 @@
 import { Parser } from "htmlparser2";
+import { getDomain } from "tldts";
 import type { AppIcon, AppIconFetch } from "./app-connection-profiles.js";
 
 const PAGE_BYTES_MAXIMUM = 1024 * 1024;
 const MANIFEST_BYTES_MAXIMUM = 256 * 1024;
 const READ_TIMEOUT_MS = 10_000;
 const REDIRECTS_MAXIMUM = 4;
+const WEBSITE_APPS_URL = "https://app-site-association.cdn-apple.com/a/v1/";
+const STORE_LOOKUP_URL = "https://itunes.apple.com/lookup";
+const STORE_SEARCH_URL = "https://itunes.apple.com/search";
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const HAN = /\p{Script=Han}/u;
+const TITLE_BREAK = /\s*[:：|｜(（]|\s[-–—]\s|(?<=\p{Script=Han})\s*[-–—]/u;
+const STORE_BYTES_MAXIMUM = 1024 * 1024;
+const BUNDLES_MAXIMUM = 50;
+const SEARCH_RESULTS = "25";
+const BUNDLE_OF_WEBSITE = /"[A-Z0-9]{10}\.([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)"/gu;
 const PREFERENCE = ["icon", "manifest", "apple-touch-icon", "fluid-icon", "mask-icon"];
 
 interface IconLink {
@@ -63,10 +74,20 @@ export async function readWebManifestIcons(
   return manifestIcons(body.toString("utf8"), manifest);
 }
 
+function handedToSibling(asked: URL, reached: URL): boolean {
+  const domain = getDomain(asked.href);
+  return (
+    asked.hostname !== reached.hostname &&
+    asked.hostname !== domain &&
+    asked.hostname !== `www.${domain}` &&
+    domain === getDomain(reached.href)
+  );
+}
+
 async function openPage(
   address: URL,
   fetchIcon: AppIconFetch,
-): Promise<{ readonly url: URL; readonly html: string } | undefined> {
+): Promise<{ readonly url: URL; readonly html: string; readonly isPage: boolean } | undefined> {
   let url = address;
   for (let hop = 0; hop <= REDIRECTS_MAXIMUM; hop += 1) {
     if (url.protocol !== "https:") return undefined;
@@ -76,18 +97,34 @@ async function openPage(
       await response.body?.cancel();
       if (!URL.canParse(next, url.href)) return undefined;
       url = new URL(next, url);
+      if (url.protocol === "http:") url.protocol = "https:";
       continue;
     }
     const body = await boundedBody(response, PAGE_BYTES_MAXIMUM, "</head>");
-    return body && { url, html: body.toString("utf8") };
+    if (handedToSibling(address, url)) return undefined;
+    const isPage = (response.headers.get("content-type") ?? "").startsWith("text/html");
+    return body && { url, html: body.toString("utf8"), isPage };
   }
   return undefined;
 }
 
-function iconLinks(html: string, page: URL): readonly IconLink[] {
+function readHead(
+  html: string,
+  page: URL,
+): { readonly links: readonly IconLink[]; readonly calls: string } {
   const links: IconLink[] = [];
+  let calls = "";
+  let inTitle = false;
   const parser = new Parser({
-    onopentag(name, { rel = "", href, type, sizes, media }) {
+    ontext(text) {
+      if (inTitle) calls += text;
+    },
+    onclosetag(name) {
+      if (name === "title") inTitle = false;
+    },
+    onopentag(name, { rel = "", href, type, sizes, media, property, content }) {
+      if (name === "title") inTitle = true;
+      if (name === "meta" && property === "og:site_name") calls += ` ${content ?? ""} `;
       if (name !== "link" || !href || !URL.canParse(href, page.href)) return;
       const kinds = rel.toLowerCase().replace("-precomposed", "").split(/\s+/u);
       const kind = PREFERENCE.find((known) => kinds.includes(known));
@@ -108,16 +145,22 @@ function iconLinks(html: string, page: URL): readonly IconLink[] {
   });
   parser.write(html);
   parser.end();
-  return links;
+  return { links, calls: plainName(calls) };
 }
 
-export async function readWebsiteIcons(
+export interface WebsiteReading {
+  readonly icons: readonly AppIcon[];
+  readonly calls: string;
+  readonly isPage: boolean;
+}
+
+export async function readWebsite(
   website: URL,
   fetchIcon: AppIconFetch,
-): Promise<readonly AppIcon[]> {
+): Promise<WebsiteReading | undefined> {
   const page = await openPage(website, fetchIcon).catch(() => undefined);
-  if (!page) return [];
-  const links = iconLinks(page.html, page.url);
+  if (!page) return undefined;
+  const { links, calls } = readHead(page.html, page.url);
   const found: AppIcon[] = [];
   for (const kind of PREFERENCE)
     for (const { rel, href, icon } of links) {
@@ -127,5 +170,162 @@ export async function readWebsiteIcons(
       else found.push(icon);
     }
   found.push({ src: new URL("/apple-touch-icon.png", page.url).href });
-  return [...new Map(found.map((icon) => [icon.src, icon])).values()];
+  const icons = [...new Map(found.map((icon) => [icon.src, icon])).values()];
+  return { icons, calls, isPage: page.isPage };
+}
+
+export const plainName = (name: string) => name.normalize("NFKC").toLowerCase().trim();
+
+const firstPart = (title: string) => plainName(title.split(TITLE_BREAK)[0] ?? title);
+
+interface PhoneApp {
+  readonly title: string;
+  readonly picture: string;
+  readonly seller: string | null;
+  readonly bundle: string;
+  readonly maker: unknown;
+}
+
+async function readText(address: URL, fetchIcon: AppIconFetch): Promise<string | undefined> {
+  try {
+    const body = await boundedBody(
+      await fetchIcon(address, AbortSignal.timeout(READ_TIMEOUT_MS)),
+      STORE_BYTES_MAXIMUM,
+    );
+    return body?.toString("utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+async function askStore(
+  address: string,
+  question: Readonly<Record<string, string>>,
+  fetchIcon: AppIconFetch,
+): Promise<readonly PhoneApp[] | undefined> {
+  const url = new URL(address);
+  url.search = new URLSearchParams(question).toString();
+  const answer = await readText(url, fetchIcon);
+  if (answer === undefined) return undefined;
+  const { results } = JSON.parse(answer) as { readonly results?: unknown };
+  return (Array.isArray(results) ? results : []).flatMap(
+    (
+      found: {
+        readonly trackName?: unknown;
+        readonly artworkUrl512?: unknown;
+        readonly sellerUrl?: unknown;
+        readonly bundleId?: unknown;
+        readonly artistId?: unknown;
+      } | null,
+    ) =>
+      typeof found?.trackName === "string" && typeof found.artworkUrl512 === "string"
+        ? [
+            {
+              title: found.trackName,
+              picture: found.artworkUrl512,
+              seller: typeof found.sellerUrl === "string" ? getDomain(found.sellerUrl) : null,
+              bundle: typeof found.bundleId === "string" ? found.bundleId.toLowerCase() : "",
+              maker: found.artistId,
+            },
+          ]
+        : [],
+  );
+}
+
+async function bundlesOf(
+  websites: readonly URL[],
+  fetchIcon: AppIconFetch,
+): Promise<readonly string[]> {
+  const hosts = new Set(
+    websites.flatMap(({ hostname }) => {
+      const host = hostname.replace(/^(?:www|m)\./u, "");
+      return [host, `www.${host}`, `m.${host}`];
+    }),
+  );
+  const linked = await Promise.all(
+    [...hosts].map((host) => readText(new URL(host, WEBSITE_APPS_URL), fetchIcon)),
+  );
+  const bundles = linked.flatMap((text) =>
+    Array.from((text ?? "").matchAll(BUNDLE_OF_WEBSITE), ([, bundle]) => bundle ?? ""),
+  );
+  return [...new Set(bundles)].slice(0, BUNDLES_MAXIMUM);
+}
+
+export interface PhoneAppIcons {
+  readonly named: AppIcon | undefined;
+  readonly likely: AppIcon | undefined;
+  readonly refused: boolean;
+}
+
+function storesFor(name: string): readonly string[] {
+  if (KANA.test(name)) return ["jp", "us", "cn"];
+  return HAN.test(name) ? ["cn", "us", "jp"] : ["us", "cn", "jp"];
+}
+
+function fromMakerOf(websites: readonly URL[], apps: readonly PhoneApp[]): readonly PhoneApp[] {
+  const domains = new Set(websites.map(({ href }) => getDomain(href)));
+  const labels = new Set([...domains].map((domain) => domain?.split(".")[0]));
+  const makers = new Set(
+    apps
+      .filter(
+        ({ seller, bundle }) =>
+          (seller !== null && domains.has(seller)) ||
+          bundle.split(".").some((part) => labels.has(part)),
+      )
+      .map(({ maker }) => maker),
+  );
+  return apps.filter(({ maker }) => maker !== undefined && makers.has(maker));
+}
+
+export async function readPhoneAppIcons(
+  app: {
+    readonly names: readonly string[];
+    readonly websites: readonly URL[];
+    readonly searchesStore: boolean;
+  },
+  fetchIcon: AppIconFetch,
+): Promise<PhoneAppIcons> {
+  const iconOf = (found: PhoneApp | undefined) => found && { src: found.picture };
+  const names = app.names.map(plainName);
+  const sameName = ({ title }: PhoneApp) => names.includes(plainName(title));
+  const sameFirstPart = ({ title }: PhoneApp) => names.includes(firstPart(title));
+  const shorterName = ({ title }: PhoneApp) => {
+    const first = firstPart(title);
+    return first.length > 1 && names.some((name) => name.startsWith(first));
+  };
+  const found = (apps: readonly PhoneApp[]) => {
+    const named = apps.find(sameName) ?? apps.find(sameFirstPart);
+    return named && { named: iconOf(named), likely: undefined, refused: false };
+  };
+  const bundles = await bundlesOf(app.websites, fetchIcon);
+  const answers =
+    bundles.length === 0
+      ? []
+      : await Promise.all(
+          storesFor(app.names.join()).map((country) =>
+            askStore(STORE_LOOKUP_URL, { bundleId: bundles.join(","), country }, fetchIcon),
+          ),
+        );
+  let refused = answers.includes(undefined);
+  const linked = answers.flatMap((apps) => apps ?? []);
+  const own = found(linked);
+  if (own) return own;
+  const likely = linked.find(({ title }) =>
+    names.some((name) => plainName(title).startsWith(name)),
+  );
+  if (likely || !app.searchesStore) return { named: undefined, likely: iconOf(likely), refused };
+  const made: PhoneApp[] = [];
+  for (const term of app.names)
+    for (const country of storesFor(term)) {
+      if (refused || made.some(sameName)) break;
+      const question = { term, country, entity: "software", limit: SEARCH_RESULTS };
+      const apps = await askStore(STORE_SEARCH_URL, question, fetchIcon);
+      refused ||= apps === undefined;
+      made.push(...fromMakerOf(app.websites, apps ?? []));
+    }
+  const searched = found(made);
+  if (searched) return searched;
+  const shorter = made.find(shorterName);
+  if (shorter) return { named: iconOf(shorter), likely: undefined, refused: false };
+  return { named: undefined, likely: undefined, refused };
 }

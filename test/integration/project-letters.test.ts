@@ -67,7 +67,7 @@ describe("几件之间说话（真的 Pi 程序、真的 git）", { timeout: 120
     };
   };
 
-  it("有关系的两件能直接问答，一来一回就结束；同一处再问、计划不对，都到统筹手上", async () => {
+  const askTwiceThenPlan = () => {
     const said = new Set<string>();
     const once = (key: string, answer: ModelAnswer) => {
       if (said.has(key)) return undefined;
@@ -90,6 +90,29 @@ describe("几件之间说话（真的 Pi 程序、真的 git）", { timeout: 120
         return once("reply", tell("记一笔", "ask", "用整数分", { answers: code }));
       },
     });
+  };
+
+  it("统筹正说到一半时来的信并进这一轮：模型真的看到了，核对时也读得到", async () => {
+    askTwiceThenPlan();
+    bench.beforeChatAnswers = async () => {
+      const told = await bench.coordinatorMessages();
+      if (!told.includes("那日期呢") || told.includes("这件太大")) return;
+      await bench.until(async () => (await bench.coordinatorMessages()).includes("这件太大"));
+    };
+    await bench.manage({ ...START, lines: LINES });
+    await bench.until(() => JSON.stringify(bench.chatSaw).includes("这件太大"));
+    expect(
+      bench.query(
+        "SELECT 1 FROM inbox_events WHERE reason_code = 'subthread_joined' AND thread_id = ?",
+        bench.coordinatorOf(START.title),
+      ),
+    ).toHaveLength(1);
+    expect(await bench.coordinatorMessages()).toContain("这件太大");
+    expect(bench.failures).toEqual([]);
+  });
+
+  it("有关系的两件能直接问答，一来一回就结束；同一处再问、计划不对，都到统筹手上", async () => {
+    askTwiceThenPlan();
     await bench.manage({ ...START, lines: LINES });
     await bench.until(async () => (await bench.coordinatorMessages()).includes("这件太大"));
     expect(saw("格式", "【另一件“记一笔”问你】")).toBe(true);

@@ -98,6 +98,7 @@ const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "files/sent/{fileId}", signed: true },
   { method: "POST", path: "usage/report", signed: true },
   { method: "POST", path: "read-problems", signed: true },
+  { method: "POST", path: "standby/facts", signed: true },
   { method: "GET", path: "actions", signed: true },
   { method: "POST", path: "actions/claim", signed: true },
   { method: "POST", path: "actions/result", signed: true },
@@ -145,6 +146,7 @@ const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "chat-apps/read", signed: true },
   { method: "POST", path: "chat-apps/connect", signed: true },
   { method: "POST", path: "chat-apps/disconnect", signed: true },
+  { method: "POST", path: "services/logo", signed: true },
 ] as const);
 
 const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(

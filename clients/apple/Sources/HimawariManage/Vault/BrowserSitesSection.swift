@@ -27,6 +27,15 @@ final class BrowserSitesModel {
         self.api = api
     }
 
+    #if DEBUG
+    init(signedIn: [BrowserSignedInSite], kept: [BrowserKeptSite]) {
+        api = DeviceAPI(http: DeviceHTTPClient())
+        sites = signedIn
+        self.kept = kept
+        phase = .ready
+    }
+    #endif
+
     func load() async {
         do {
             async let signedIn = api.browserSignedInSites()
@@ -116,6 +125,7 @@ struct BrowserSitesSection: View {
         HStack(spacing: SL.rowGap) {
             SettingsRow(
                 icon: .world,
+                service: .site(site.host),
                 title: site.host,
                 detail: Timestamp.parse(site.usedAt).map { M.browserKeptSince(M.dayAndTime($0, now: Date(), calendar: .current)) },
                 warning: model.clearFailed == .site(site.host) ? M.browserKeptClearFailed : nil)
@@ -133,6 +143,7 @@ struct BrowserSitesSection: View {
         HStack(spacing: SL.rowGap) {
             SettingsRow(
                 icon: .world,
+                service: .site(site.host),
                 title: site.host,
                 detail: since(site),
                 warning: model.signOutFailed == site.host ? M.browserSiteSignOutFailed : nil)

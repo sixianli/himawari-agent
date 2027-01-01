@@ -215,6 +215,16 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   provider: words("用什么取的", "Fetched With", "取得元"),
   retrievedAt: words("取回时间", "Fetched At", "取得日時"),
   observedAt: words("看到的时间", "Observed At", "確認日時"),
+  picture: words("看图的哪一块", "Part of the Picture", "画像のどこを見るか"),
+  left: words("左边（占整张图的比例）", "Left Edge (Share of Width)", "左端（幅に対する割合）"),
+  top: words("上边（占整张图的比例）", "Top Edge (Share of Height)", "上端（高さに対する割合）"),
+  right: words("右边（占整张图的比例）", "Right Edge (Share of Width)", "右端（幅に対する割合）"),
+  bottom: words(
+    "下边（占整张图的比例）",
+    "Bottom Edge (Share of Height)",
+    "下端（高さに対する割合）",
+  ),
+  turn: words("逆时针转几度", "Turned Counterclockwise (Degrees)", "反時計回りの角度"),
 };
 
 const TOOL_FIELD_WORDS: Readonly<Record<string, Readonly<Record<string, Words>>>> = {

@@ -172,6 +172,42 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
     expect((await h.connections.list())[0]?.mark).toEqual({ light: sharp, dark: null });
   });
 
+  it("[I-270101-fza6] shows an app's logo before it is connected, and still learns what it can change afterwards", async () => {
+    const sharp = logo(192);
+    const h = await setup(
+      {
+        registration: "preregistered",
+        website: {
+          "https://ready.example/": '<head><link rel="icon" href="/logo.png"></head>',
+          "https://ready.example/logo.png": Buffer.from(sharp.split(",")[1] ?? "", "base64"),
+        },
+      },
+      {
+        name: "ready",
+        title: "Ready",
+        websiteUrl: "https://ready.example/",
+        clientId: "typed-client",
+        clientSecret: "typed-pass",
+        trustsReadOnlyLabels: true,
+      },
+    );
+    await h.connections.list();
+    await h.profiles.settled();
+    expect((await h.connections.list())[0]).toMatchObject({
+      status: "disconnected",
+      mark: { light: sharp, dark: null },
+      access: null,
+    });
+    expect((await h.signIn("ready")).outcome).toBe("connected");
+    await h.connections.list();
+    await h.profiles.settled();
+    expect((await h.connections.list())[0]).toMatchObject({
+      status: "connected",
+      mark: { light: sharp, dark: null },
+      access: ["read", "change"],
+    });
+  });
+
   it("registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in", async () => {
     const h = await setup({ registration: "dynamic" });
     const added = await h.connections.add({ serverUrl: `${h.server.origin}/mcp` });

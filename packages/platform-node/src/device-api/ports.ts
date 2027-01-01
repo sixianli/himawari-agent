@@ -235,6 +235,19 @@ export interface DeviceChatApp {
   readonly status: "not_connected" | ChatAppConnectionStatus;
 }
 
+export type OutsideService =
+  | { readonly kind: "app" | "chat_app"; readonly name: string }
+  | { readonly kind: "site"; readonly host: string };
+
+export interface ServiceLogo {
+  readonly logo: DeviceConnection["mark"];
+  readonly pending: boolean;
+}
+
+export interface DeviceServiceLogosPort {
+  read(service: OutsideService): Promise<ServiceLogo>;
+}
+
 export interface DeviceChatAppDetail extends DeviceChatApp {
   readonly fields: readonly ChatAppField[];
   readonly setupUrl: string;
@@ -288,6 +301,7 @@ export interface DeviceApiRouteOptions {
   readonly account?: AccountDeletion;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
   readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
+  readonly serviceLogos?: (scope: PairedDeviceScope) => DeviceServiceLogosPort | undefined;
   readonly publicOrigin: URL;
   readonly devices: PairedDeviceService;
   readonly configuration: () => DeviceConfiguration;

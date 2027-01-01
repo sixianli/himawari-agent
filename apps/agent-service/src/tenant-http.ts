@@ -15,6 +15,7 @@ import {
   type VaultService,
 } from "@himawari-agent/application";
 import type { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
+import type { ServiceLogos } from "@himawari-agent/platform-node";
 import {
   AccountDeletion,
   type AppConnectionProfiles,
@@ -160,6 +161,7 @@ export interface HttpNeeds {
   readonly pushOutbox: ProductionPushOutbox | undefined;
   readonly proactive: ProductionProactive | undefined;
   readonly appProfiles: AppConnectionProfiles;
+  readonly serviceLogos: ServiceLogos;
   readonly ownMailbox: ProductionOwnMailbox | undefined;
   readonly ownMailSending: ProductionOwnMailSending | undefined;
   readonly inboxRuns: InboxRunRegistry;
@@ -230,6 +232,7 @@ export async function startHttp(tenant: TenantContext, needs: HttpNeeds) {
     pushOutbox,
     proactive,
     appProfiles,
+    serviceLogos,
     decisionEmail,
     messageEffort,
     mainModel,
@@ -266,7 +269,12 @@ export async function startHttp(tenant: TenantContext, needs: HttpNeeds) {
         runs?.askAhead({
           ...sentence,
           words: ownerMessagesPrompt([
-            { id: sentence.messageId, text: sentence.text, viaCall: true },
+            {
+              id: sentence.messageId,
+              text: sentence.text,
+              viaCall: true,
+              ...(sentence.aloud ? { aloud: sentence.aloud } : {}),
+            },
           ]),
         }),
       drop: () => runs?.dropAhead(),
@@ -303,6 +311,7 @@ export async function startHttp(tenant: TenantContext, needs: HttpNeeds) {
     ...(proactive ? { proactive } : {}),
     ...(appConnections ? { appConnections } : {}),
     ...(appProfiles ? { appProfiles } : {}),
+    serviceLogos,
     ...inboxAndMemory,
     ...httpReports,
     messageOptions,

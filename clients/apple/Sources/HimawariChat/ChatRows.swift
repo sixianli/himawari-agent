@@ -187,11 +187,12 @@ struct ChatRowModel: Equatable, Sendable {
 struct StepMark: Equatable, Identifiable {
     let id: String
     let icon: ProcessIcon
+    let app: String?
     let title: String
 
     static func line(_ steps: [ProcessStep]) -> [StepMark] {
         steps.reduce(into: []) { marks, step in
-            if marks.last?.title != step.title { marks.append(StepMark(id: step.id, icon: step.icon, title: step.title)) }
+            if marks.last?.title != step.title { marks.append(StepMark(id: step.id, icon: step.icon, app: step.outsideApp, title: step.title)) }
         }
     }
 }

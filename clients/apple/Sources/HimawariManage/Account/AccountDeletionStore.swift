@@ -5,10 +5,15 @@ import Observation
 @MainActor
 @Observable
 final class AccountDeletionStore {
+    struct Dates: Equatable {
+        let eraseAt: Date
+        let lockedBackupsGoneAt: Date?
+    }
+
     enum Phase: Equatable {
         case loading
         case unreachable
-        case ready(eraseAt: Date)
+        case ready(Dates)
     }
 
     private(set) var phase: Phase = .loading
@@ -38,8 +43,10 @@ final class AccountDeletionStore {
 
     private func read() async -> Bool {
         do {
-            guard let eraseAt = Timestamp.parse(try await closer.eraseAt()) else { throw DeviceAPIError.invalidResponse }
-            phase = .ready(eraseAt: eraseAt)
+            let plan = try await closer.plan()
+            let goneAt = plan.lockedBackupsGoneAt.flatMap(Timestamp.parse)
+            guard let eraseAt = Timestamp.parse(plan.eraseAt), (goneAt == nil) == (plan.lockedBackupsGoneAt == nil) else { throw DeviceAPIError.invalidResponse }
+            phase = .ready(Dates(eraseAt: eraseAt, lockedBackupsGoneAt: goneAt))
             return true
         } catch {
             if case .ready = phase { return true }

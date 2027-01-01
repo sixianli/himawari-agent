@@ -397,6 +397,15 @@ public extension ProcessStep {
 
     static let writeToolName = "write"
     static let browserToolName = "browser"
+    static let appToolName = "app_action"
+
+    var outsideApp: String? {
+        struct Asked: Decodable {
+            let app: String?
+        }
+        guard tool == Self.appToolName, let input, let asked = try? JSONDecoder().decode(Asked.self, from: Data(input.utf8)) else { return nil }
+        return asked.app.flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     internal static func showsPage(input: String?) -> Bool {
         struct Arguments: Decodable { let show: Bool? }

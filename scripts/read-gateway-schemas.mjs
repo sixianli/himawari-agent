@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const TABLES = { v1: "contracts.ts", v2: "contracts-v2.ts", "thread-v3": "thread-contracts-v3.ts" };
+const TABLES = { v2: "contracts-v2.ts", "thread-v3": "thread-contracts-v3.ts" };
 const directory = path.resolve(process.argv[2]);
 
 registerHooks({

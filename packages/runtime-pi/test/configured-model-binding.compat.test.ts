@@ -8,6 +8,7 @@ import {
   getPiModelPresentation,
   type PiModelRuntime,
   type PiModelRuntimeFactory,
+  pictureLimitsOf,
 } from "../src/index.js";
 
 const PRIMARY_REF = "model-gateway-primary";
@@ -92,6 +93,32 @@ class RecordingRuntime {
 
 describe("ConfiguredPiModelBindingPort", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it("[ADR-0443] sizes a picture by what is published for the model in use, and gives none to a model that cannot see", async () => {
+    const runtime = new RecordingRuntime();
+    runtime.models.set("meta:sees-large", {
+      inputLimits: { images: { resize: { maxWidth: 3000, maxHeight: 1500, jpegQuality: 70 } } },
+    });
+    const limitsOf = async (model: string, input: ConfiguredPiModelDescriptor["input"]) => {
+      const binding = new ConfiguredPiModelBindingPort({
+        descriptors: [modelDescriptor("primary", { model, input })],
+        secretSource: { productionSuitable: true, resolve: async () => SECRET },
+        runtimeFactory: { create: async () => runtime as unknown as PiModelRuntime },
+      });
+      const limits = pictureLimitsOf((await binding.resolve(PRIMARY_REF)).model);
+      await binding.close();
+      return limits;
+    };
+    const unpublished = { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 };
+    expect(await limitsOf("meta/sees-large", ["text", "image"])).toEqual({
+      maxWidth: 3000,
+      maxHeight: 1500,
+      maxBytes: unpublished.maxBytes,
+      jpegQuality: 70,
+    });
+    expect(await limitsOf("meta/nobody-knows", ["text", "image"])).toEqual(unpublished);
+    expect(await limitsOf("meta/sees-large", ["text"])).toBeNull();
+  });
 
   it("[R2-L5] binds one primary DeepSeek model without a fallback or ambient key", async () => {
     const runtime = new RecordingRuntime();

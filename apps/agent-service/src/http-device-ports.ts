@@ -109,6 +109,14 @@ export function deviceWorkPorts(
               : undefined,
         }
       : {}),
+    ...(options.serviceLogos
+      ? {
+          serviceLogos: (scope: PairedDeviceScope) =>
+            scope.ownerId === ownerId && scope.agentId === agentId
+              ? options.serviceLogos
+              : undefined,
+        }
+      : {}),
     ...(chatApps
       ? {
           chatApps: (scope: PairedDeviceScope) =>

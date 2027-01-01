@@ -109,6 +109,7 @@ export function openDevices(
     onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
     onReport: options.onVoiceReport,
     onPhoneCondition: options.onVoicePhoneCondition,
+    onSight: options.onVoiceSight,
     ear: options.voiceEar,
   });
   const pushPresence = options.pushOutbox?.presence ?? new PushPresence();

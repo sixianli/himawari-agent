@@ -260,6 +260,7 @@ export interface ProjectLineBench {
   readonly failures: unknown[];
   readonly modelResponses: ModelResponse[];
   readonly chatSaw: readonly unknown[];
+  beforeChatAnswers?: () => Promise<void>;
   board(threadId: string): Promise<string | undefined>;
   takeOver(threadId: string): Promise<string | undefined>;
   close(): Promise<void>;
@@ -343,6 +344,7 @@ export async function projectLineBench(
   const query = <Row>(sql: string, ...parameters: unknown[]) =>
     database.prepare(sql).all(...parameters) as Row[];
 
+  const joinedMidAnswer: { readonly runId: string; readonly text: string }[] = [];
   const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
   const checks: AskedModel[] = [];
@@ -490,7 +492,10 @@ export async function projectLineBench(
   });
   const chat = await createScriptedModelFixture([
     ...(options.chat ?? []),
-    ...Array.from({ length: CHAT_ANSWERS }, () => ({ text: "好" })),
+    ...Array.from({ length: CHAT_ANSWERS }, () => ({
+      text: "好",
+      before: () => bench.beforeChatAnswers?.(),
+    })),
   ]);
   const price = options.price ?? 1;
   const flatPrice = (each: number) => ({
@@ -879,7 +884,11 @@ export async function projectLineBench(
           pollMs: 20,
           released: () => runs.loop.wakeup(),
         }),
-        steerRun: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
+        steerRun: (runId, ref, text) => {
+          const joined = steering.steer(runId, { ref, modelContent: text });
+          if (joined) joinedMidAnswer.push({ runId, text });
+          return joined;
+        },
         checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
       }),
     });
@@ -1146,7 +1155,13 @@ export async function projectLineBench(
       "SELECT content_ref FROM thread_messages WHERE thread_id = ? ORDER BY sequence",
       threadId,
     );
-    return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
+    const joined = joinedMidAnswer.filter(
+      ({ runId }) => query("SELECT 1 FROM runs WHERE id = ? AND thread_id = ?", runId, threadId)[0],
+    );
+    return [
+      ...(await Promise.all(rows.map((row) => text(row.content_ref)))),
+      ...joined.map((each) => each.text),
+    ].join("\n");
   };
 
   const bench: ProjectLineBench = {

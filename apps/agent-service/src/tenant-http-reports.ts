@@ -18,6 +18,13 @@ export function httpReportOptions(tenant: TenantContext, { speed }: HttpReportOp
       }),
     threadDeletionDiagnostic: (event: Record<string, string>) =>
       writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+    onVoiceSight: (callId, tally) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "voice_call.sight",
+        callId,
+        ...tally,
+      }),
     onVoicePhoneCondition: (callId, condition) =>
       writeServiceDiagnostic(errorOutput, {
         component: "agent-service",

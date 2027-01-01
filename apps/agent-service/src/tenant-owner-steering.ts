@@ -49,7 +49,7 @@ export function createOwnerSteering(
         }),
     skills: skills.tools,
     pictureSaidWith: async (runId, messageIds) => {
-      const picture = liveCalls.pictureOf(messageIds);
+      const picture = await liveCalls.pictureSaidWith(runId, messageIds);
       if (picture) await externalContent.mark(runId as never, CALL_PICTURE_ORIGIN);
       return picture;
     },

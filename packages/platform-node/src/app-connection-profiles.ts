@@ -6,6 +6,7 @@ import type {
 import { fetch as publicFetch } from "undici";
 import {
   isSharp,
+  KEPT_BYTES_MAXIMUM,
   lookAt,
   looksAlike,
   PICTURE_BYTES_MAXIMUM,
@@ -15,7 +16,7 @@ import {
   pictureInDataUri,
   SHARP_SIDE,
 } from "./app-picture.js";
-import { boundedBody, readWebsiteIcons } from "./app-website-icons.js";
+import { boundedBody, plainName, readPhoneAppIcons, readWebsite } from "./app-website-icons.js";
 import { createPublicWebDispatcher } from "./public-web-egress.js";
 
 export { readWebManifestIcons } from "./app-website-icons.js";
@@ -36,6 +37,7 @@ export interface AppProfileReading {
   readonly icons: readonly AppIcon[];
   readonly canChange: boolean | null;
   readonly websites?: readonly AppWebsite[];
+  readonly names?: readonly string[];
 }
 
 export type AppIconFetch = (url: URL, signal: AbortSignal) => Promise<Response>;
@@ -120,8 +122,8 @@ async function bestPicture(
 }
 
 function shown({ file, look }: Seen): string | null {
-  if (file.type === "image/svg+xml")
-    return look && pictureInDataUri(look.drawn) ? look.drawn : null;
+  if (file.type === "image/svg+xml" || file.bytes.length > KEPT_BYTES_MAXIMUM || look?.tile)
+    return look?.drawn ?? null;
   return `data:${file.type};base64,${file.bytes.toString("base64")}`;
 }
 
@@ -143,12 +145,11 @@ function sharpMark(light: Seen | undefined, dark: Seen | undefined): Mark {
 }
 
 async function websiteMark(
-  website: AppWebsite,
+  { own, icons: offered }: { readonly own: boolean; readonly icons: readonly AppIcon[] },
   declared: PictureLook | undefined,
   fetchIcon: AppIconFetch,
 ): Promise<Mark> {
-  if (!website.own && !declared) return NO_MARK;
-  const icons = (await readWebsiteIcons(website.url, fetchIcon)).filter((icon) => {
+  const icons = offered.filter((icon) => {
     const side = declaredSide(icon);
     return side === 0 || side >= SHARP_SIDE;
   });
@@ -158,16 +159,24 @@ async function websiteMark(
     if (!file || !isSharp(file)) continue;
     const seen: Seen = { file, look: await lookAt(file) };
     if (declared && seen.look && looksAlike(declared, seen.look)) return sharpMark(seen, undefined);
-    if (file.type !== "image/svg+xml" || seen.look) first ??= seen;
+    if (shown(seen) !== null) first ??= seen;
   }
-  return website.own ? sharpMark(first, undefined) : NO_MARK;
+  return own ? sharpMark(first, undefined) : NO_MARK;
+}
+
+function isNamed(names: readonly string[], site: string, calls: string): boolean {
+  return names
+    .map(plainName)
+    .some((name) => name === site || name === site.split(".")[0] || calls.includes(name));
 }
 
 export async function readAppMark(
   icons: readonly AppIcon[],
   fetchIcon: AppIconFetch,
   websites: readonly AppWebsite[] = [],
-): Promise<Mark> {
+  names: readonly string[] = [],
+  searchesStore = true,
+): Promise<Mark & { readonly refused?: boolean }> {
   const themed = (theme: string) => icons.filter((icon) => icon.theme === theme);
   const plain = icons.filter(({ theme }) => theme !== "light" && theme !== "dark");
   const [onLight, onDark, either] = [
@@ -180,17 +189,44 @@ export async function readAppMark(
   if (mark.light !== null) return mark;
   const declared = onLight ?? either ?? onDark;
   const look = declared && (await lookAt(declared));
-  for (const website of websites) {
-    const found = await websiteMark(website, look, fetchIcon);
+  const own = websites.filter((website) => website.own).map(({ url }) => url);
+  const phone =
+    own.length === 0
+      ? undefined
+      : await readPhoneAppIcons({ names, websites: own, searchesStore }, fetchIcon);
+  const phoneMark = async (icon: AppIcon | undefined) => {
+    const file = icon && (await readPicture(icon, fetchIcon));
+    return sharpMark(await see(sharp(file)), undefined);
+  };
+  const named = await phoneMark(phone?.named);
+  if (named.light !== null) return named;
+  const pages: string[] = [];
+  for (const { url, own: isOwn } of websites) {
+    if (!isOwn && !look) continue;
+    const reading = await readWebsite(url, fetchIcon);
+    if (!reading) continue;
+    const site = url.hostname.replace(/^www\./u, "");
+    const isCompanySite =
+      names.length > 0 &&
+      pages.some((host) => host.endsWith(`.${site}`)) &&
+      !isNamed(names, site, reading.calls);
+    if (reading.isPage) pages.push(site);
+    const isItsOwn = isOwn && !isCompanySite;
+    const found = await websiteMark({ own: isItsOwn, icons: reading.icons }, look, fetchIcon);
     if (found.light !== null) return found;
   }
-  return NO_MARK;
+  const likely = await phoneMark(phone?.likely);
+  return phone?.refused && likely.light === null ? { ...likely, refused: true } : likely;
+}
+
+function isSharpLogo(logo: string | null): boolean {
+  const picture = logo === null ? undefined : pictureInDataUri(logo);
+  return picture !== undefined && isSharp(picture);
 }
 
 function rereadAfter({ light }: AppConnectionProfile): number {
   if (light === null) return REREAD_WITHOUT_PICTURE_AFTER_MS;
-  const picture = pictureInDataUri(light);
-  return picture && isSharp(picture) ? REREAD_AFTER_MS : 0;
+  return isSharpLogo(light) ? REREAD_AFTER_MS : 0;
 }
 
 export interface AppConnectionProfilesOptions {
@@ -205,6 +241,7 @@ export class AppConnectionProfiles {
   readonly #options: AppConnectionProfilesOptions;
   readonly #tried = new Map<string, number>();
   readonly #running = new Map<string, Promise<void>>();
+  readonly #refused = new Set<string>();
 
   constructor(options: AppConnectionProfilesOptions) {
     this.#options = options;
@@ -221,11 +258,12 @@ export class AppConnectionProfiles {
     read: (fetchIcon: AppIconFetch) => Promise<AppProfileReading | undefined>,
   ): void {
     const now = Date.parse(this.#options.now());
-    if (known && now - Date.parse(known.readAt) < rereadAfter(known)) return;
+    const wait = known && !this.#refused.has(name) ? rereadAfter(known) : 0;
+    if (known && now - Date.parse(known.readAt) < wait) return;
     if (this.#running.has(name)) return;
     if (now - (this.#tried.get(name) ?? Number.NEGATIVE_INFINITY) < RETRY_AFTER_MS) return;
     this.#tried.set(name, now);
-    const work = this.#read(name, read)
+    const work = this.#read(name, known, read)
       .catch((error: unknown) => {
         this.#options.onFailure?.({
           app: name,
@@ -242,18 +280,28 @@ export class AppConnectionProfiles {
     this.#tried.delete(name);
   }
 
+  async read(name: string): Promise<void> {
+    await this.#running.get(name);
+  }
+
   async settled(): Promise<void> {
     await Promise.all(this.#running.values());
   }
 
   async #read(
     name: string,
+    known: AppConnectionProfile | undefined,
     read: (fetchIcon: AppIconFetch) => Promise<AppProfileReading | undefined>,
   ): Promise<void> {
     const { scope, store, fetchIcon, now } = this.#options;
     const reading = await read(fetchIcon);
     if (!reading) return;
-    const mark = await readAppMark(reading.icons, fetchIcon, reading.websites);
+    const { websites, names } = reading;
+    const { refused, ...found } = await readAppMark(reading.icons, fetchIcon, websites, names);
+    const keepsOld = found.light === null && known !== undefined && isSharpLogo(known.light);
+    const mark = keepsOld ? { light: known.light, dark: known.dark } : found;
+    if (refused && !keepsOld) this.#refused.add(name);
+    else this.#refused.delete(name);
     await store.saveProfile({
       ...scope,
       profile: { name, canChange: reading.canChange, ...mark, readAt: now() },

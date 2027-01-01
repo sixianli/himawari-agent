@@ -1,4 +1,5 @@
-import { lstat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import {
@@ -8,6 +9,8 @@ import {
 import {
   COMMAND_OUTPUT_CEILING_MULTIPLIER,
   createSandboxedCodingOperations,
+  PICTURE_SIGNATURE_BYTES,
+  pictureKind,
 } from "@himawari-agent/platform-node";
 import { writeForegroundPiResult } from "./pi-foreground-result.js";
 
@@ -27,6 +30,21 @@ const WRITE_OPERATIONS = [
   "restore",
   "permanent_delete",
 ] as const;
+
+async function isPicture(file: string): Promise<boolean> {
+  try {
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const head = Buffer.alloc(PICTURE_SIGNATURE_BYTES);
+      const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
+      return pictureKind(head.subarray(0, bytesRead)) !== undefined;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
 
 try {
   if (!inputJson || process.argv.length > 2) throw new Error("PI_RUNNER_INPUT_INVALID");
@@ -84,20 +102,23 @@ try {
     "@himawari-agent/runtime-pi"
   );
   let commandExitCode: number | null = null;
-  const result = await executeSandboxedPiCodingTool({
-    name: input.tool,
-    toolCallId: input.toolCallId,
-    cwd: input.workspace,
-    parameters,
-    operations: {
-      ...operations,
-      async executeCommand(command) {
-        const completed = await operations.executeCommand(command);
-        commandExitCode = completed.exitCode;
-        return completed;
-      },
-    },
-  });
+  const result =
+    input.tool === "read" && target && (await isPicture(target))
+      ? { content: [], details: { picture: true }, isError: false }
+      : await executeSandboxedPiCodingTool({
+          name: input.tool,
+          toolCallId: input.toolCallId,
+          cwd: input.workspace,
+          parameters,
+          operations: {
+            ...operations,
+            async executeCommand(command) {
+              const completed = await operations.executeCommand(command);
+              commandExitCode = completed.exitCode;
+              return completed;
+            },
+          },
+        });
   await writeForegroundPiResult({
     tool: input.tool,
     result,

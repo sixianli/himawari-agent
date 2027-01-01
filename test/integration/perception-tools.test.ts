@@ -151,6 +151,7 @@ function setup(
         holdInTrial: async () => undefined,
         readFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
         saveFile: async () => "",
+        keepPicture: async () => ({ card: "" }),
         markExternalContent: async () => {
           hookCalls.markExternalContent += 1;
         },

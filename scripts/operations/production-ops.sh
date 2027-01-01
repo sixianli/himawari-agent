@@ -560,10 +560,16 @@ fi
 
 if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-things || "$action" == memory-changes ]]; then
   trace_since=""
+  trace_choice=()
   if [[ "$action" == run-trace ]]; then
     IFS= read -r -t 2 trace_since || true
     trace_since="${trace_since//[[:space:]]/}"
-    trace_since="$(start_time_in_utc "$trace_since")" || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z or 2026-12-15T18:00+09:00"
+    if [[ "$trace_since" =~ ^real-jobs:([a-z0-9][a-z0-9-]{0,63})$ ]]; then
+      trace_choice=(--real-jobs "${BASH_REMATCH[1]}")
+    else
+      trace_since="$(start_time_in_utc "$trace_since")" || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z or 2026-12-15T18:00+09:00, or real-jobs:<round id>"
+      trace_choice=(--since "$trace_since")
+    fi
   fi
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -583,7 +589,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
   staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse EVAL_CHATS_STAGING_FAILED "the service account could not make a temporary directory" 70
   cleanup_staging() { "$runuser_bin" -u "$service_account" -- rm -rf "$staging"; }
   if [[ "$action" == run-trace ]]; then
-    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live --since "$trace_since" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
+    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live "${trace_choice[@]}" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
   elif [[ "$action" == owed-things ]]; then
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-owed --live --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator owed-things 2>&1)"
   elif [[ "$action" == memory-changes ]]; then
@@ -3208,7 +3214,7 @@ if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(pha
 else
   for (const run of phases) {
     const start = Date.parse(run.created_at);
-    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), pick_ms: offset(Date.parse(run.candidates_at), run.picked_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), pick_ms: offset(Date.parse(run.candidates_at), run.picked_at), picked_ms: offset(start, run.picked_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
   }
 const wordsSaid = all(
   "SELECT w.message_id, w.job_run_id, w.meant, w.said_at, w.held_at, w.heard_at, r.status AS job_status FROM owner_word_receipts w JOIN runs r ON r.id = w.job_run_id WHERE w.said_at > ? ORDER BY w.said_at",
@@ -4481,7 +4487,7 @@ for (const row of rows) console.log(`OPS_VOICE_CALLS ${JSON.stringify(row)}`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null \
-    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(voice_call\.(ended|phone|failed)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
+    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(device\.standby|voice_call\.(ended|phone|failed|sight)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
 }
 
 if [[ "$action" == voice-calls ]]; then

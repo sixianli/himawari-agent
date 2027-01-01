@@ -27,7 +27,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { type ClosedAccountRuntime, startClosedAccountRuntime } from "./closed-account-runtime.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
-import { heardInCalls, LiveCalls } from "./live-calls.js";
+import { heardInCalls, LiveCalls, ownerWordsIn } from "./live-calls.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionLocalEmbeddingRuntime } from "./production-memory-composition.js";
@@ -403,13 +403,13 @@ export async function startTenantRuntime(
       await takeOverStateRoot({ repository: opened.repository, output });
     }
     writeStartupStep(output, "state-opened");
-    const liveCalls = new LiveCalls((runId) =>
-      heardInCalls(
-        opened.repository.threadRepository(),
-        { ownerId: configuration.ownerId, agentId: configuration.agentId },
-        runId,
-      ),
-    );
+    const ownerOfCalls = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+    const liveCalls = new LiveCalls({
+      heardInCalls: (runId) =>
+        heardInCalls(opened.repository.threadRepository(), ownerOfCalls, runId),
+      ownerWordsIn: (threadId, runId) =>
+        ownerWordsIn(opened.repository.threadRepository(), ownerOfCalls, threadId, runId),
+    });
     const ownerAddresses = async () => (await parts.proactive?.connectedMailAddresses()) ?? [];
     const pushPresence = new PushPresence((clientId, at) =>
       devicePresence.idle(

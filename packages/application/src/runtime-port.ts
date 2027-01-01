@@ -161,7 +161,11 @@ export type {
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
 export type { ToolFailureCode } from "./ports/tool-failures.js";
-export { type RunInCallPort, VOICE_CALL_SOURCE_ATTRIBUTE } from "./ports/voice-call.js";
+export {
+  ALOUD_ATTRIBUTES,
+  type RunInCallPort,
+  VOICE_CALL_SOURCE_ATTRIBUTE,
+} from "./ports/voice-call.js";
 export { addressAppearsIn, addressWrittenIn } from "./services/address-appearance.js";
 export {
   EGRESS_PLACEHOLDER_LEGEND,

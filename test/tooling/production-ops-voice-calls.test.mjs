@@ -53,8 +53,10 @@ describe("运维动作 voice-calls：读回每通语音通话走到了哪一步"
       [
         '<3>{"event":"voice_call.failed","callId":"11111111-aaaa","code":"SPEECH_FAILED"}',
         '{"event":"voice_call.ended","callId":"11111111-aaaa","micSeconds":12.4,"loudestDecibels":"none"}',
+        '{"event":"voice_call.sight","callId":"11111111-aaaa","pictures":9,"wordsWithPicture":2,"wordsWithoutPicture":0}',
         '{"event":"voice-call.asked_ahead","runId":"run-1","outcome":"used"}',
         '{"event":"model.asked_again","runId":"run-1","modelRef":"normal"}',
+        '{"event":"device.standby","what":"woke","confidence":912}',
         '{"event":"http.slow_request","path":"secret"}',
       ],
     );
@@ -64,8 +66,10 @@ describe("运维动作 voice-calls：读回每通语音通话走到了哪一步"
     expect(stdout).toContain('"end_reason":"owner"');
     expect(stdout).toContain('OPS_VOICE_CALL_LOG {"event":"voice_call.ended"');
     expect(stdout).toContain('OPS_VOICE_CALL_LOG {"event":"voice_call.failed"');
+    expect(stdout).toContain('OPS_VOICE_CALL_LOG {"event":"voice_call.sight"');
     expect(stdout).toContain('OPS_VOICE_CALL_LOG {"event":"voice-call.asked_ahead"');
     expect(stdout).toContain('OPS_VOICE_CALL_LOG {"event":"model.asked_again"');
+    expect(stdout).toContain('OPS_VOICE_CALL_LOG {"event":"device.standby","what":"woke"');
     expect(stdout).not.toContain("22222222");
     expect(stdout).not.toContain("secret");
   });

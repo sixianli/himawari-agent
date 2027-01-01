@@ -32,6 +32,7 @@ import type { ProductionOnlineWork } from "./production-online-work.js";
 import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
+import type { ProductionPictures } from "./production-pictures.js";
 import type { ProductionProactive } from "./production-proactive.js";
 import type { createProductionRunComposition } from "./production-run-composition.js";
 import type { createProductionRunMemory } from "./production-run-memory.js";
@@ -129,6 +130,7 @@ export interface TenantParts {
   approvalThreadTitle?: ((threadId: string) => Promise<string | null>) | undefined;
   fileChangeAsker?: FileChangeAsker;
   fileChangeNotes?: ProductionFileChangeNotes;
+  pictures?: ProductionPictures;
   mainConversationModel?: string;
   browserWarmth?: BrowserWarmth;
   online?: ProductionOnlineWork | undefined;

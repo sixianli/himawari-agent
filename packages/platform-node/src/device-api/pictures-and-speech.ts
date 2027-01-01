@@ -1,7 +1,9 @@
 import { Readable } from "node:stream";
 import {
+  parseStandbyFacts,
   parseVoicePictureLabel,
   parseVoicePictureWords,
+  type StandbyFact,
   type VoicePictureLabel,
   type VoicePictureWords,
 } from "@himawari-agent/gateway-contracts";
@@ -164,6 +166,17 @@ export function registerPicturesAndSpeechRoutes(api: DeviceRoutes) {
     const problem = deviceReadProblem(authenticated.device.id, json(request));
     if (!problem) options.rejectBody(400);
     options.devices.reportReadProblem(problem, Date.now());
+    return options.sendJson(reply, 200, { accepted: true });
+  });
+  device.post("/standby/facts", async (request, reply) => {
+    const authenticated = await authenticate(request);
+    let facts: readonly StandbyFact[];
+    try {
+      facts = parseStandbyFacts(json(request));
+    } catch {
+      return options.rejectBody(400);
+    }
+    options.devices.reportStandby(authenticated.device.id, facts);
     return options.sendJson(reply, 200, { accepted: true });
   });
 }

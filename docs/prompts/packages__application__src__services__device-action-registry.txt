@@ -138,4 +138,4 @@ stopped 是 handNotFelt 时，多半是缩放没开：请用户到 Settings › 
 用途：device_action describe 结果里 photos.open 的用法说明
 位置：tool-result　输出：free-text
 ----
-看 photos.find 找到的一张：photoId 照抄结果里的，不要猜。结果附上这张的大图；原图放进你的电脑，路径写在 file 里，聊天里也会给用户看到这张，所以只打开挑中的，不要一张张打开来找。done.words 是手机在图里认到的字，和图对不上时以图为准。原图在 iCloud 里时手机要先下载，可能晚一点到；done.rough 为 true 是只拿到了模糊的小图，不照它读字。视频只给封面，不取视频本身。
+看 photos.find 找到的一张：photoId 照抄结果里的，不要猜。结果附上这张的大图；原图放进你的电脑，路径写在 file 里，字小或横着就用 read 打开它放大、转正，聊天里也会给用户看到这张，所以只打开挑中的，不要一张张打开来找。done.words 是手机在图里认到的字，和图对不上时以图为准。原图在 iCloud 里时手机要先下载，可能晚一点到；done.rough 为 true 是只拿到了模糊的小图，不照它读字。视频只给封面，不取视频本身。

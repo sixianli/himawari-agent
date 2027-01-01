@@ -47,6 +47,7 @@ import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import type { ServiceLogos } from "@himawari-agent/platform-node";
 import {
   type AccountDeletion,
   type AppConnectionProfiles,
@@ -229,6 +230,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
+  readonly onVoiceSight?: ProductionVoiceOptions["onSight"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
@@ -325,6 +327,7 @@ export interface ProductionHttpCompositionOptions {
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
   readonly appProfiles?: AppConnectionProfiles;
+  readonly serviceLogos?: ServiceLogos;
   readonly chatApps?: {
     readonly adapters: readonly ChatAppAdapter[];
     readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];

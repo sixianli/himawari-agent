@@ -25,6 +25,7 @@ import {
 } from "./device-api/ports.js";
 import { handleDeviceRequests } from "./device-api/requests.js";
 import { registerSensesRoutes } from "./device-api/senses.js";
+import { registerServiceLogosRoutes } from "./device-api/service-logos.js";
 import { registerSettingsRoutes } from "./device-api/settings.js";
 import { registerSharesAndFilesRoutes } from "./device-api/shares-and-files.js";
 import { registerStreamRoutes } from "./device-api/stream.js";
@@ -82,6 +83,8 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       registerPasswordsRoutes(api);
 
       registerConnectionsRoutes(api);
+
+      registerServiceLogosRoutes(api);
 
       registerChatAppsRoutes(api);
 

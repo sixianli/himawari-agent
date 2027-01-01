@@ -165,8 +165,18 @@ final class CallSightTests: XCTestCase {
         sight.toggle()
         XCTAssertFalse(sight.isOpen)
         XCTAssertEqual(camera.story, ["opened", "closed"])
-        await until { self.line.told == [.closed] }
+        await until { self.line.told == [.opened, .closed] }
         XCTAssertTrue(conversation.active, "closing the camera ended the call")
+    }
+
+    func testTheServerHearsAtOnceThatTheCameraIsOpenAndAgainThatItClosedBeforeAnyPicture() async {
+        let (_, sight) = await call(StagedCamera())
+        sight.toggle()
+        await until { self.line.told == [.opened] }
+        sight.toggle()
+        await until { self.line.told == [.opened, .closed] }
+        sight.toggle()
+        await until { self.line.told.prefix(3) == [.opened, .closed, .opened] }
     }
 
     func testAServerWithoutEyesOffersNoCamera() async {
@@ -200,7 +210,7 @@ final class CallSightTests: XCTestCase {
         let camera = StagedCamera()
         let (_, sight) = await call(camera, firstTime: true)
         sight.toggle()
-        await until { self.line.told == [.firstTime] }
+        await until { self.line.told == [.opened, .firstTime] }
     }
 
     func testChoosingTheScreenSharesItWithoutOpeningTheCameraAndOneTapStopsIt() async {
@@ -214,12 +224,12 @@ final class CallSightTests: XCTestCase {
         screen.lens.yield(ScreenPicture(Frame(), seenAt: Date()))
         await until { sight.seeing }
         XCTAssertEqual(camera.story, [])
-        XCTAssertEqual(line.told, [], "paper lying around was mentioned while the screen is shown")
+        XCTAssertEqual(line.told, [.opened], "paper lying around was mentioned while the screen is shown")
 
         sight.toggle()
         XCTAssertFalse(sight.sharesScreen)
         XCTAssertEqual(screen.story, ["opened", "closed"])
-        await until { self.line.told == [.closed] }
+        await until { self.line.told == [.opened, .closed] }
         XCTAssertTrue(conversation.active)
     }
 

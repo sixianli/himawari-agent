@@ -5,7 +5,7 @@ import { DEVICE_BROWSER_VALUE_CHARACTERS } from "./support.js";
 
 const DEVICE_BROWSER_SIGN_IN_FIELDS = ["username", "password"] as const;
 
-const DEVICE_BROWSER_HOST =
+export const DEVICE_BROWSER_HOST =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
 
 export function registerBrowserRoutes(api: DeviceRoutes) {

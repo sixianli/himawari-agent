@@ -28,6 +28,7 @@ import type {
 } from "./production-file-read-workflow.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
+import type { ProductionPictures } from "./production-pictures.js";
 import { configuredRouteCapabilityFacts } from "./production-tool-actions.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
@@ -93,6 +94,7 @@ export function createProductionFileReadServices(options: {
     | Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved">
     | undefined;
   readonly hostWeb?: ProductionHostWeb;
+  readonly pictures?: () => ProductionPictures | undefined;
   readonly computer?: ProductionComputerTools;
   readonly externalTag?: () => Promise<ExternalRedactionOptions["tag"]>;
   readonly threadTitle?: (threadId: string) => Promise<string | null>;
@@ -171,6 +173,7 @@ export function createProductionFileReadServices(options: {
       : {}),
     ...(webMemory && options.hostWeb ? { hostWeb: options.hostWeb } : {}),
     ...(webMemory ? { webMemory } : {}),
+    ...(options.pictures ? { pictures: options.pictures } : {}),
     keptFile: (nameEnds) =>
       keptFilePath(
         repository.threadArtifacts(),

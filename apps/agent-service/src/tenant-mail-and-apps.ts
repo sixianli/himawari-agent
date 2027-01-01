@@ -12,12 +12,14 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   type OracleMail,
   publicAppIconFetch,
+  ServiceLogos,
   stableErrorCode,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
 import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
 import { createConfiguredAppConnections } from "./configured-app-connections.js";
 import { ownMailFilePlacer } from "./own-mail-files.js";
+import { productionChatAppAdapters } from "./production-chat-app-connections.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { ProductionConfiguredModelComposition } from "./production-model-composition.js";
@@ -69,10 +71,11 @@ export async function startMailAndApps(
         ids,
       })
     : undefined;
+  const fetchIcon = publicAppIconFetch(isPublicEgressAddress);
   const appProfiles = new AppConnectionProfiles({
     scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
     store: repository.appConnections(),
-    fetchIcon: publicAppIconFetch(isPublicEgressAddress),
+    fetchIcon,
     now: () => clock.now(),
     onFailure: (failure) =>
       writeServiceDiagnostic(errorOutput, {
@@ -80,6 +83,12 @@ export async function startMailAndApps(
         event: "connection.failed",
         ...failure,
       }),
+  });
+  const serviceLogos = new ServiceLogos({
+    profiles: appProfiles,
+    chatApps: productionChatAppAdapters(),
+    fetchIcon,
+    nowMs: () => Date.parse(clock.now()),
   });
   const mailboxConfiguration = configuration.runPolicy?.mailbox;
   let ownMailSending: ProductionOwnMailSending | undefined;
@@ -183,6 +192,7 @@ export async function startMailAndApps(
     ownMailSending,
     appConnections,
     appProfiles,
+    serviceLogos,
     ownMailbox,
   };
 }

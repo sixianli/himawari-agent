@@ -343,6 +343,34 @@ function takesNamedLevels(
   );
 }
 
+export interface ModelPictureLimits {
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly maxBytes: number;
+  readonly jpegQuality: number;
+}
+
+const PICTURE_LIMITS_WHEN_UNPUBLISHED: ModelPictureLimits = Object.freeze({
+  maxWidth: 2000,
+  maxHeight: 2000,
+  maxBytes: 4.5 * 1024 * 1024,
+  jpegQuality: 80,
+});
+
+export function pictureLimitsOf(
+  model: Pick<Model<Api>, "input" | "inputLimits">,
+): ModelPictureLimits | null {
+  if (!model.input.includes("image")) return null;
+  const published = model.inputLimits?.images?.resize;
+  const otherwise = PICTURE_LIMITS_WHEN_UNPUBLISHED;
+  return {
+    maxWidth: published?.maxWidth ?? otherwise.maxWidth,
+    maxHeight: published?.maxHeight ?? otherwise.maxHeight,
+    maxBytes: published?.maxBytes ?? otherwise.maxBytes,
+    jpegQuality: published?.jpegQuality ?? otherwise.jpegQuality,
+  };
+}
+
 function providerModel(
   descriptor: ConfiguredPiModelDescriptor,
   publishedModel: PublishedModel,
@@ -361,6 +389,7 @@ function providerModel(
     cost: { ...descriptor.cost },
     contextWindow: descriptor.contextWindow,
     maxTokens: descriptor.maxTokens,
+    ...(published?.inputLimits === undefined ? {} : { inputLimits: published.inputLimits }),
   };
   const messages = descriptor.nativeApi === "anthropic-messages";
   if (gateway.requestsAsPublished && published !== undefined)

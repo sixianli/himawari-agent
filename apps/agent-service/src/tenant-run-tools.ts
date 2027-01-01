@@ -196,6 +196,7 @@ export function startRunTools(
       readLocale,
     }),
     ...(workspaceFiles ? { workspaceFiles } : {}),
+    ...(parts.pictures ? { pictures: parts.pictures } : {}),
     markToolPlace: async (mark) => requireValue(parts.runs).markToolPlace(mark),
     steering,
     memoryRecall,

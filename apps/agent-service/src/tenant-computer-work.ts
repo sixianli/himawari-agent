@@ -1,5 +1,6 @@
-import type { JudgmentPort } from "@himawari-agent/application";
+import { defaultDeviceHardLimits, type JudgmentPort } from "@himawari-agent/application";
 import { stableErrorCode, writeServiceDiagnostic } from "@himawari-agent/platform-node";
+import { pictureLimitsOf } from "@himawari-agent/runtime-pi";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -10,6 +11,7 @@ import { ProjectLineFiles } from "./production-line-files.js";
 import type { ProductionConfiguredModelComposition } from "./production-model-composition.js";
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
+import { ProductionPictures } from "./production-pictures.js";
 import { githubAccessOf, type ProjectGithub } from "./production-project-github.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import type { ProductionSubthreads } from "./production-subthreads.js";
@@ -71,6 +73,21 @@ export function startComputerWork(
           now: () => Date.parse(clock.now()),
         })
       : undefined;
+  if (workspaceFiles && computer)
+    parts.pictures = new ProductionPictures({
+      ownerId: configuration.ownerId,
+      computer,
+      files: workspaceFiles,
+      limits: async (modelRef) => {
+        const models = modelComposition?.composition.piModels;
+        if (!models || modelRef.length === 0) return null;
+        return pictureLimitsOf((await models.resolve(modelRef)).model);
+      },
+      maximumBytes: () =>
+        (configuration.runPolicy?.device?.limits ?? defaultDeviceHardLimits())[
+          "device.upload.file_bytes"
+        ],
+    });
   const onlineWork =
     projectParts && workspaceFiles
       ? new ProductionOnlineWork({

@@ -22,8 +22,8 @@ import { testModelEgress } from "./model-egress.js";
 const NOW = "2026-12-30T00:00:00.000Z";
 export const FAST = "pi-local-test-fast";
 
-export const inCall = (id: string, words: string) =>
-  `<owner-message id="${id}" source="voice-call">\n${words}\n</owner-message>`;
+export const inCall = (id: string, words: string, heard = "") =>
+  `<owner-message id="${id}" source="voice-call"${heard}>\n${words}\n</owner-message>`;
 
 class Conversation implements RuntimeProjectionPort {
   readonly answers: string[] = [];

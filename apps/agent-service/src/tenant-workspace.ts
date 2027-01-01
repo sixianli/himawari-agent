@@ -114,6 +114,7 @@ export async function startWorkspace({
   let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
   const fileReadServices = createProductionFileReadServices({
     configuration,
+    pictures: () => parts.pictures,
     fileChangeAsker: () => parts.fileChangeAsker,
     fileChangeNotes: () => parts.fileChangeNotes,
     threadTitle: async (threadId) =>

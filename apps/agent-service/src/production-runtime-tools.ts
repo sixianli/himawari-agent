@@ -103,6 +103,7 @@ import {
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_TRIAL_TOOL_FAILED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
+  TOOL_RESULT_VIEW_KEEP_FAILED,
   TOOL_RESULT_VIEW_LOOK_FAILED,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
@@ -141,7 +142,11 @@ import {
   type BackgroundCommandReceipt,
   ProductionBackgroundCommands,
 } from "./production-background-commands.js";
-import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
+import {
+  BrowserFileError,
+  type ProductionBrowserFiles,
+  type SavedFile,
+} from "./production-browser-files.js";
 import {
   BROWSER_CARD_STEP,
   BROWSER_PURCHASE_TARGET,
@@ -252,6 +257,7 @@ import {
   phoneCallPlaceDescriptor,
   phoneCallStopDescriptor,
 } from "./production-phone-call-tool.js";
+import type { ProductionPictures } from "./production-pictures.js";
 import {
   coordinatorToolDescriptor,
   type ProductionProjectWork,
@@ -347,7 +353,9 @@ import {
 import {
   type ProductionViewLook,
   VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_KEEP_CAPABILITY_REF,
   viewCloseDescriptor,
+  viewKeepDescriptor,
   viewLookDescriptor,
 } from "./production-view-look.js";
 import { SkillReadingToolError } from "./skill-reading-test.js";
@@ -884,7 +892,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly talkOnlyRun?: (runId: string) => boolean;
   readonly mayStaySilent?: (runId: string) => Promise<boolean>;
   readonly spokenInCall?: (runId: string) => Promise<boolean>;
-  readonly viewLook?: Pick<ProductionViewLook, "look" | "close">;
+  readonly viewLook?: Pick<ProductionViewLook, "look" | "close" | "keep">;
   readonly reviews?: {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
@@ -911,6 +919,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly workspaceFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly pictures?: Pick<ProductionPictures, "look">;
   readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
@@ -1167,7 +1176,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const kind = runId === null ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.viewLook && kind !== "subthread")
-      descriptors.push(viewLookDescriptor(), viewCloseDescriptor());
+      descriptors.push(viewLookDescriptor(), viewCloseDescriptor(), viewKeepDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());
     if (this.#options.phoneCalls && kind !== "subthread")
@@ -1484,7 +1493,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     call: RuntimeToolInvocation,
     signal: AbortSignal | undefined,
     file: { readonly name: string; readonly bytes: Uint8Array },
-  ): Promise<string> {
+  ): Promise<SavedFile> {
     const saveCopy = this.#options.fileRead
       ? this.#workflowContext(call, digest([call.runId, call.toolCallId]), signal).saveCopy
       : undefined;
@@ -1518,7 +1527,20 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
-              saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
+              saveFile: async (file) => (await this.#saveBroughtFile(call, undefined, file)).card,
+              keepPicture: async (file) => {
+                const saved = await this.#saveBroughtFile(call, undefined, file);
+                const seen = await this.#options.pictures
+                  ?.look({
+                    runId: call.runId,
+                    modelRef: call.context?.modelRef ?? "",
+                    relativePath: saved.relativePath,
+                    shownPath: saved.shownPath,
+                    deadlineAt: call.executionDeadlineAt ?? "",
+                  })
+                  .catch(() => undefined);
+                return { card: saved.card, ...(seen?.image ? { image: seen.image } : {}) };
+              },
               readFile: async (file) => {
                 if (!this.#options.workspaceFiles)
                   throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
@@ -1730,7 +1752,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   place,
                 });
               },
-              saveDownload: (download) => this.#saveBroughtFile(call, signal, download),
+              saveDownload: async (download) =>
+                (await this.#saveBroughtFile(call, signal, download)).card,
               readUpload: async (file) => {
                 if (!this.#options.workspaceFiles)
                   throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
@@ -2024,6 +2047,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     gate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const viewLook = this.#options.viewLook;
+    if (invocation.capabilityRef === VIEW_KEEP_CAPABILITY_REF)
+      return this.#ownerScoped(
+        invocation,
+        "view",
+        gate,
+        viewLook
+          ? async (call) => ({
+              ...(await viewLook.keep(
+                call,
+                async (photo) => (await this.#saveBroughtFile(call, undefined, photo)).card,
+              )),
+              contentClassification: "private",
+            })
+          : undefined,
+        () => ({ errorCode: "VIEW_KEEP_FAILED", note: TOOL_RESULT_VIEW_KEEP_FAILED.text }),
+      );
     return this.#ownerScoped(
       invocation,
       "view",

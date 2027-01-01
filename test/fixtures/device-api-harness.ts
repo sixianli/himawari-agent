@@ -74,6 +74,7 @@ import {
   DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
+  type DeviceServiceLogosPort,
   DeviceSignInService,
   displaySetupCode,
   EnvelopePayloadProtector,
@@ -235,6 +236,7 @@ export async function harness(
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
     readonly chatApps?: DeviceChatAppsPort;
+    readonly serviceLogos?: DeviceServiceLogosPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -937,6 +939,14 @@ export async function harness(
             connections: (scope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
                 ? options.connections
+                : undefined,
+          }
+        : {}),
+      ...(options.serviceLogos
+        ? {
+            serviceLogos: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId
+                ? options.serviceLogos
                 : undefined,
           }
         : {}),

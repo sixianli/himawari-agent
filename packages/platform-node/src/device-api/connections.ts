@@ -9,7 +9,7 @@ import {
 
 const DEVICE_CALLBACK_STATE_PATTERN = /^[A-Za-z0-9_-]{16,128}\.[A-Za-z0-9_-]{1,172}$/u;
 
-const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
+export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
 
 const ADDED_APP_ADDRESS_MAXIMUM = 2048;
 
