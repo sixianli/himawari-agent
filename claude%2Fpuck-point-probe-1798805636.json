@@ -1,0 +1,58 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "6976a398451409076cb313028ab0caccab9c257b",
+    "units": [
+      "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280None",
+      "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Shape",
+      "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Point",
+      "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Both"
+    ],
+    "known": [],
+    "id": "53136940294",
+    "nightly": true,
+    "at": "2027-01-01T12:15:02.879Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Both",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280None",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Point",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Shape"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
