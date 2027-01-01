@@ -148,10 +148,6 @@ case "$command" in
     printf "renewed "
     git -C "$work" --literal-pathspecs diff --name-only -z "$base" "refs/remotes/origin/$branch" -- "$@" | part
     ;;
-  main)
-    git -C "$work" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1"
-    git -C "$work" rev-parse "refs/remotes/origin/$1"
-    ;;
   conflict)
     if [ -f "$HOME/.himawari/conflict.json" ]; then head -c ${CONFLICT_FILE_BYTES} "$HOME/.himawari/conflict.json"; fi
     ;;
@@ -288,10 +284,6 @@ export class ProjectRepository {
       return paths.filter((path) => files.some((file) => samePlace(path, file) !== undefined));
     };
     return { touched: changed("touched"), renewed: changed("renewed") };
-  }
-
-  main(line: Line, branch: string): Promise<string> {
-    return this.#git(line, "main", branch);
   }
 
   async conflict(line: Line): Promise<ProjectConflictTold | undefined> {
