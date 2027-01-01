@@ -1,12 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "5675c099197d"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrCvYsgdUTi4pMngTnFf7J6f"
+approved_at: "2027-01-01T14:24:58Z"
+approved_choice: "同意,照方案改"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0296-foundational-architecture-principles.md, docs/adr/0333-background-memory-work-runs-on-its-own-lease-not-on-a-chat-turn.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2027-01-01"
 covers: "apps/agent-service/src/production-authority-lifecycle.ts, packages/persistence-sqlite/src/state-root-lock.ts, packages/persistence-sqlite/src/sqlite-authority-transfer.ts, packages/application/src/services/carried-run-authority.ts, apps/admin-cli/src/index.ts"
+implementation: not_started
 verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 ---
 
@@ -26,6 +31,7 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 - [现在有什么问题](#problems)
 - [前提](#premises)
 - [决定](#decisions)
+- [实现对照](#implementation)
 - [分三步做](#delivery)
 - [放弃的做法](#rejected)
 - [代价](#consequences)
@@ -82,6 +88,20 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 5. **停下来等你同意的那一轮，换版本后照样接着办。** 比对“是不是同一件事”时不看启动编号，为它专门做的那段转换代码删掉。
 6. **不做两台服务器在线交接，删掉那部分代码和命令。** 换服务器＝旧的停下、做最后一次备份、在新的上恢复、启动。停下时在旧机器上留一个“已搬走”的标记，旧服务看到就不启动，免得两个 Himawari 同时办事。步骤写进取回手册，演练一次。
 7. **数据库里用不到的表和列分两次上线删。** 先让代码不用，再删。删前核对交接表是 0 行、其他内容逐表不变，对不上就停。删的只是内部记号，不含聊天、记忆和文件。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第一步 | 2027-01-15 |
+| 2 | 没做 | 第一步 | 2027-01-15 |
+| 3 | 没做 | 第二步 | 2027-01-15 |
+| 4 | 没做 | 第二步 | 2027-01-15 |
+| 5 | 没做 | 第二步 | 2027-01-15 |
+| 6 | 没做 | 第二步删代码和命令，写进取回手册并演练一次 | 2027-01-15 |
+| 7 | 没做 | 第三步，分两次上线 | 2027-01-15 |
 
 <a id="delivery"></a>
 

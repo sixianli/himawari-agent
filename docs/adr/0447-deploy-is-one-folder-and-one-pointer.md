@@ -1,12 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "8865a38e7ef9"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2TdmUgLKbhC5G5sCpjmo39"
+approved_at: "2027-01-01T14:25:01Z"
+approved_choice: "同意,照方案改"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2027-01-01"
 covers: "scripts/delivery-mode/**, .github/workflows/deploy-production.yml, .github/workflows/deploy-rehearsal.yml, scripts/install/**"
+implementation: not_started
 verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 ---
 
@@ -26,6 +31,7 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 - [时间花在哪](#where-the-time-goes)
 - [前提](#premises)
 - [决定](#decisions)
+- [实现对照](#implementation)
 - [检查怎么办](#checks)
 - [分三步做](#delivery)
 - [放弃的做法](#rejected)
@@ -92,6 +98,21 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 6. **退回就是回到上一版的文件夹。** 它一直在，配置也在里面，不用还原任何东西。
 7. **旧做法留下的目录，新做法稳定一周后删。** 指旧的操作目录、传送副本和上线日志。所有数据库副本一份不动，也不碰你的数据、备份和恢复点。
 8. **保留的一样不少。** 不停服交接、自动退回、上线前备份、断线探针、门口、刹车、磁盘门槛、合并前的演练。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第一步写好，只在演练里跑；第二步生产用上 | 2027-01-15 |
+| 2 | 没做 | 第一步写好；第二步生产的服务和运维脚本改认这个指向 | 2027-01-15 |
+| 3 | 没做 | 第一步写好；第二步生产用上 | 2027-01-15 |
+| 4 | 没做 | 第三步删，等第二步连续 20 次上线成功 | 2027-01-15 |
+| 5 | 没做 | 第一步写好；第二步生产用上 | 2027-01-15 |
+| 6 | 没做 | 第一步写好并在演练里试一次退回；第二步生产用上 | 2027-01-15 |
+| 7 | 没做 | 第三步之后，新做法稳定一周再删 | 2027-01-15 |
+| 8 | 没做 | 每一步的演练都要证明还在 | 2027-01-15 |
 
 <a id="checks"></a>
 
