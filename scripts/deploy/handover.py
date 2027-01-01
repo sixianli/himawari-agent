@@ -19,7 +19,7 @@ TAKEN_OVER = {'state-opened', 'authority-claimed'}
 IN_SERVICE = 'workspace-synced'
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
-OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed'})
+OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed'})
 HEALTHY = {'authority': 'available', 'schema': 'available', 'sqlite': 'available', 'payload': 'available', 'memory': 'available', 'identity': 'unavailable'}
 NO_CAPABILITIES = '0' * 16
 
