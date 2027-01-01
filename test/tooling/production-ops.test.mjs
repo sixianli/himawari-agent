@@ -5162,7 +5162,7 @@ esac
     const journalctl = path.join(directory, "journalctl-with-backup");
     writeFileSync(
       journalctl,
-      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\n{"level":"ERROR","msg":"monitor error","error":"cannot write http://u:secretword@127.0.0.1:9/a: 423"}\nTEXT\n`,
+      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\n{"time":"2027-01-01T09:00:01Z","level":"ERROR","msg":"monitor error","error":"cannot write http://u:secretword@127.0.0.1:9/a: 423"}\n{"time":"2027-01-01T09:20:01Z","level":"ERROR","msg":"monitor error","error":"cannot write http://u:secretword@127.0.0.1:9/b: 409"}\n{"time":"2027-01-01T09:30:00Z","level":"INFO","msg":"fine"}\nBACKUP_FOLLOW_PILED_UP a full copy is smaller\nTEXT\n`,
     );
     chmodSync(journalctl, 0o755);
     const { child } = run("backup-status", directory, {
@@ -5200,9 +5200,11 @@ esac
     );
     expect(child.stdout).not.toContain("f".repeat(64));
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
-    expect(child.stdout).toMatch(
-      /OPS_BACKUP_FOLLOW_TROUBLES lastHour=1 last=.*monitor error.*cannot write address 423/,
-    );
+    expect(child.stdout.match(/OPS_BACKUP_FOLLOW_TROUBLES .*/gu)).toEqual([
+      "OPS_BACKUP_FOLLOW_TROUBLES total=3 kinds=2",
+      "OPS_BACKUP_FOLLOW_TROUBLES count=2 first=2027-01-01T09:00:01 last=2027-01-01T09:20:01 said=ERROR monitor error cannot write address 409",
+      "OPS_BACKUP_FOLLOW_TROUBLES count=1 first=unknown last=unknown said=BACKUP_FOLLOW_PILED_UP a full copy is smaller",
+    ]);
     expect(child.stdout).not.toContain("secretword");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
@@ -5265,7 +5267,7 @@ esac
       const follow = path.join(directory, "himawari-follow");
       writeFileSync(
         follow,
-        `import sys\nprint('BACKUP_FOLLOW_PROOF {"lostSeconds": ${lost}}')\nif ${lost} > 15: sys.exit("BACKUP_FOLLOW_FAILED BACKUP_FOLLOW_LOSES_TOO_MUCH ${lost}")\n`,
+        `import sys\nprint('BACKUP_FOLLOW_PROOF {"lostSeconds": ${lost}}')\nif ${lost} > 15: sys.exit("cannot open database\\nBACKUP_FOLLOW_FAILED BACKUP_FOLLOW_LOSES_TOO_MUCH ${lost}")\n`,
       );
       const journalctl = path.join(directory, "journalctl-slow");
       writeFileSync(
@@ -5297,6 +5299,9 @@ esac
     expect(bad.child.status).toBe(70);
     expect(bad.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 40}');
     expect(`${bad.child.stdout}${bad.child.stderr}`).toContain("code=BACKUP_FOLLOW_LOSES_TOO_MUCH");
+    expect(bad.child.stdout).toContain(
+      "OPS_BACKUP_PROOF_TROUBLES count=1 first=unknown last=unknown said=cannot open database",
+    );
     expect(existsSync(bad.calls)).toBe(false);
   });
 
