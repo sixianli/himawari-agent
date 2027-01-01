@@ -4,6 +4,7 @@ import {
   CATALOG_PATH,
   camel,
   linesOnlyIn,
+  linesOutOfOrder,
   readEnumeration,
   readFactories,
   readIdentifiers,
@@ -124,6 +125,14 @@ describe("the list of health kinds", () => {
     const made = ["steps", "naps", "dreams", "sleep", "mood"].join("\n");
     expect(linesOnlyIn(made, kept)).toEqual(["（接在 steps 后面）", "naps", "dreams"]);
     expect(linesOnlyIn(kept, made)).toEqual([]);
+  });
+
+  it("says which kind is in the wrong place when nothing is missing", () => {
+    const list = (...ids) => ids.map((id) => `        HealthKind("${id}"),`).join("\n");
+    const moved = linesOutOfOrder(list("steps", "naps", "dreams"), list("naps", "steps", "dreams"));
+    expect(moved[0]).toBe('HealthKind("steps"),（该接在 最前面 后面）');
+    expect(moved).toContain('HealthKind("naps"),（该接在 HealthKind("steps"), 后面）');
+    expect(linesOutOfOrder(list("steps", "naps"), list("steps", "naps"))).toEqual([]);
   });
 
   it("finds a list of values whichever way Apple declares it and wherever it is", () => {
