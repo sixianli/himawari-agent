@@ -411,6 +411,14 @@
       ]
     },
     {
+      "feature": "改自己接的应用里的东西：卡上写人话（ADR 0450）",
+      "scenes": ["next-33-chat-app-card", "next-33-chat-app-card-named"],
+      "checks": "标题写“在 Notion 里新建页面”，下面是哪个数据库、标题、正文和点了会怎样，没有内部名和编号；没见过名字的数据库多一行“在 Notion 里打开”，只写网站名；知道名字的写“旅行清单”，没有这一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAnAppCardSaysWhatIsDoneToWhatAndOffersToOpenOnlyAThingWithNoKnownName"
+      ]
+    },
+    {
       "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清；字调到最大时，两个按钮上下排",
       "scenes": ["next-20-chat-hand-over-live", "next-20-chat-hand-over-take-over"],
       "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；不要密码的那种卡上按“去网页自己弄”，还有按小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1；最大字号下“输入密码”在上、“先不给”在下，都比自己的高度宽，普通字号下并排",
@@ -1067,7 +1075,7 @@
     {
       "feature": "对话底部发出前的倒计时和撤回",
       "scenes": ["next-16-chat-held"],
-      "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
+      "checks": "三封在等的信在输入框上面写“N 秒后：给田中发邀请信，等 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封，只剩一封时只写那一封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap"
       ]

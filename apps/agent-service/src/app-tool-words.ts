@@ -148,7 +148,7 @@ const SAID = Object.freeze({
     openIn: (app: string) => `在 ${app} 里打开`,
     onAgree: "点了之后",
     confirm: "同意",
-    decline: "不同意",
+    decline: "不用",
     own: "点了马上做。",
     look: "只是看，不改东西。同意后，以后这样看不再问你。",
     outside: (seconds: number) =>
@@ -165,8 +165,8 @@ const SAID = Object.freeze({
     several: (count: number) => `${count} 件のことをします`,
     openIn: (app: string) => `${app} で開く`,
     onAgree: "押したあと",
-    confirm: "許可",
-    decline: "許可しない",
+    confirm: "承認",
+    decline: "やめる",
     own: "押すとすぐに行います。",
     look: "見るだけで、何も変えません。許可すると、次からは聞きません。",
     outside: (seconds: number) =>
@@ -185,8 +185,8 @@ const SAID = Object.freeze({
     several: (count: number) => `${count} things to do`,
     openIn: (app: string) => `Open in ${app}`,
     onAgree: "After you agree",
-    confirm: "Agree",
-    decline: "Don't agree",
+    confirm: "OK",
+    decline: "No",
     own: "Done as soon as you agree.",
     look: "Only looks, changes nothing. Once you agree, looking this way won't ask again.",
     outside: (seconds: number) =>
