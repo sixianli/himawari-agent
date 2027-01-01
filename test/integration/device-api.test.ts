@@ -19,7 +19,7 @@ import {
   PairedDeviceService,
 } from "@himawari-agent/platform-node";
 import { generateDeviceTestKeyPair } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionHttpPayloadAdmission } from "../../apps/agent-service/src/production-http-composition.ts";
 import {
   agentId,
@@ -102,6 +102,21 @@ describe("[P1-1] signed device API", () => {
       expect(everything).not.toContain(secret);
     const webDevices = await h.repository.sessionDeviceState().listDevices(ownerId, false);
     expect(webDevices.map((device) => device.label)).toContain("Andy iPhone");
+    await h.repository.close();
+  });
+
+  it("reads the sensing settings once for one config request and still reports them", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const read = vi.spyOn(h.perception, "settings");
+    const config = await send(
+      h,
+      signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" }),
+    );
+    expect(config.json()).toMatchObject({
+      perception: { state: "sensing", pausedUntil: null, retentionDays: { track: 90 } },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
     await h.repository.close();
   });
 

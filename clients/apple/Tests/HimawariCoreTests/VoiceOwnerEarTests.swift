@@ -5,12 +5,9 @@ import Testing
 private final class Heard: @unchecked Sendable {
     private let lock = NSLock()
     private var log: [VoiceCaptured] = []
-    private var ends: [Int] = []
 
     func add(_ captured: VoiceCaptured) { lock.withLock { log.append(captured) } }
-    func end(_ throughMs: Int) { lock.withLock { ends.append(throughMs) } }
     var all: [VoiceCaptured] { lock.withLock { log } }
-    var endings: [Int] { lock.withLock { ends } }
     var events: [VoiceCaptured] { all.filter { if case .sound = $0 { false } else { true } } }
     var sound: Data { all.reduce(into: Data()) { if case let .sound(more) = $1 { $0 += more } } }
 }
@@ -19,7 +16,7 @@ private final class Heard: @unchecked Sendable {
     private let heard = Heard()
 
     private func ear(_ likeness: @escaping VoiceOwnerEar.Likeness) -> VoiceOwnerEar {
-        VoiceOwnerEar(likeness: likeness, tell: { [heard] in heard.add($0) }, endWords: { [heard] in heard.end($0) })
+        VoiceOwnerEar(likeness: likeness, tell: { [heard] in heard.add($0) })
     }
 
     private func sound(_ milliseconds: Int, _ level: Float) -> Data {
@@ -68,7 +65,6 @@ private final class Heard: @unchecked Sendable {
             .ignored(VoiceIgnored(fromMs: 1_000, toMs: 2_800, text: "明天降温，多穿点")),
         ])
         #expect(heard.sound == sound(3_500, 0))
-        #expect(heard.endings.last == 3_400)
     }
 
     @Test func aShortStopIsSentOnceTheOwnerFallsQuiet() {
@@ -93,7 +89,6 @@ private final class Heard: @unchecked Sendable {
             ear.hear(sound(100, 0.2))
             for _ in 0 ..< 50 { await Task.yield() }
         }
-        await until { heard.endings.count == 1 }
         ear.heard(words("嗯接下来是新闻", 1_000, 10_000))
         #expect(heard.events.suffix(2) == [
             .heard(words("", 1_000, 10_000)),

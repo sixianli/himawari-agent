@@ -96,6 +96,7 @@ export interface ProductionVoiceOptions {
   readonly onFailure: ProductionVoiceCallsOptions["onFailure"];
   readonly onReport?: ProductionVoiceCallsOptions["onReport"];
   readonly onPhoneCondition?: ProductionVoiceCallsOptions["onPhoneCondition"];
+  readonly onSight?: ProductionVoiceCallsOptions["onSight"];
 }
 
 export interface ProductionVoice {
@@ -146,6 +147,7 @@ export function createProductionVoice(options: ProductionVoiceOptions): Producti
     checkAllowedMs: CHECK_ALLOWED_MS,
     onReport: options.onReport,
     onPhoneCondition: options.onPhoneCondition,
+    onSight: options.onSight,
     onFailure,
     conversation: ({ callId, threadId, sessionId, deviceId, authentication }, shown) => {
       const thread = new ProductionVoiceThread({

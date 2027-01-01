@@ -556,9 +556,9 @@ export class PerceptionService {
     });
   }
 
-  async status(scope: PerceptionScope): Promise<PerceptionStatus> {
+  async status(scope: PerceptionScope, read?: PerceptionSettings): Promise<PerceptionStatus> {
     const now = this.#now();
-    const settings = await this.settings(scope);
+    const settings = read ?? (await this.settings(scope));
     const senses = PERCEPTION_SENSES.filter((sense) => !settings.disabledSenses.includes(sense));
     const paused = settings.pausedUntil !== null && settings.pausedUntil > now.toISOString();
     const day = ownerLocalDay(now.getTime(), this.#options.timeZone.current());
@@ -1716,7 +1716,10 @@ export class PerceptionService {
     }
   }
 
-  async usage(scope: PerceptionScope): Promise<{
+  async usage(
+    scope: PerceptionScope,
+    read?: PerceptionSettings,
+  ): Promise<{
     readonly day: string;
     readonly resetsAt: string;
     readonly warnPermille: number;
@@ -1724,7 +1727,7 @@ export class PerceptionService {
   }> {
     const now = this.#now();
     const bounds = ownerDayBounds(now.toISOString(), this.#options.timeZone.current());
-    const settings = await this.settings(scope);
+    const settings = read ?? (await this.settings(scope));
     const rows = await this.#options.store.readUsage({
       ...this.#scope(scope),
       periodStart: bounds.start,

@@ -23,6 +23,7 @@
     "deployment": "这一版程序的启动清单，不含用户内容",
     "releases": "上线记录，只有版本号和时间",
     "app-symbols": "App 的调试符号，不含用户内容",
+    "locked-backups.json": "只有一个数字：上锁的备份最多再留几天；删完后 App 靠它说出哪天消失",
     "retired-mail-addresses.json": "用过的邮箱地址的哈希，防止地址被重新发出去收到旧主人的信"
   }
 }

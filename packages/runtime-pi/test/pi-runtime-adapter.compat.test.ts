@@ -45,6 +45,7 @@ import {
   TOOL_ACTIVITY_PARAMETER,
   TOOL_BUILTIN_READ,
   TOOL_BUILTIN_READ_GUIDELINE,
+  TOOL_BUILTIN_READ_PICTURE,
   TOOL_POLICY_BLOCKED_OTHER,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -2043,7 +2044,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           const tool = options.customTools?.[0];
           if (!tool) throw new Error("missing read tool");
           const upstream = createReadToolDefinition("/workspace");
-          expect(tool.parameters).toEqual(withToolActivityParameters(upstream.parameters));
+          const { picture, ...inherited } = tool.parameters.properties as Record<string, unknown>;
+          expect({ ...tool.parameters, properties: inherited }).toEqual(
+            withToolActivityParameters(upstream.parameters),
+          );
+          expect(picture).toMatchObject({
+            type: "object",
+            description: TOOL_BUILTIN_READ_PICTURE.text,
+            required: ["left", "top", "right", "bottom", "turn"],
+          });
           expect(tool.description).toBe(TOOL_BUILTIN_READ.text);
           expect(
             validateToolArguments(tool, {

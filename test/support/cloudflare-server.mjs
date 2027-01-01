@@ -7,6 +7,7 @@ import {
   server as backupServer,
   buildSqliteRsync,
   commandMeanwhile,
+  pins,
   realLitestream,
   realRclone,
   realRestic,
@@ -50,6 +51,7 @@ export async function serverWithCloudflare({ locks = true } = {}) {
     restic,
     extra: (root) => ({
       rclonePath: rclone,
+      retention: pins.retention,
       locked: {
         bucket: locked.bucket,
         repositories: locked.repositories,

@@ -1,7 +1,7 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
 
-export const THREAD_ARTIFACT_SOURCES = ["write", "edit", "bash", "upload", "undo"] as const;
+export const THREAD_ARTIFACT_SOURCES = ["write", "edit", "bash", "upload", "undo", "web"] as const;
 export type ThreadArtifactSource = (typeof THREAD_ARTIFACT_SOURCES)[number];
 
 export const THREAD_ARTIFACT_KINDS = [

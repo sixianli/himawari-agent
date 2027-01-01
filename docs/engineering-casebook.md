@@ -1756,7 +1756,7 @@ DevTools 和 LangSmith 的瀑布图让并行的步骤各自画满，总和可以
 
 - 测试用 2026-10-26 生产新闻那一轮（run `61268ba2`，只取事件时间）做的夹具：总用时 27.1 秒，模型 9.3 秒、工具 2.9 秒、等你确认 8.4 秒、准备与衔接 6.4 秒，四项相加等于总用时（[apps/control-center/test/execution-timeline.unit.test.ts](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/test/execution-timeline.unit.test.ts)）。
 - 测试：时间线 12 个、过程区 7 个（含中英日三语各渲染一次）、Pi 适配器边界 1 个，浏览器执行链测试 12 项通过；控制中心单元测试 422 个全部通过。
-- 已知偏差：执行记录里还没有“点了允许”的时刻，“等你确认”会多算约 1–2 秒恢复运行（[BL-20261026-009](backlog/BL-20261026-009-approval-click-time.md)）。
+- 已知偏差：执行记录里还没有“点了允许”的时刻，“等你确认”会多算约 1–2 秒恢复运行（[BL-20261026-009](https://github.com/sixianli/himawari-agent/blob/87a1673f1c182c8bc13b2edc067f29786286043b/docs/backlog/BL-20261026-009-approval-click-time.md)）。
 - 上线后真实对话的显示效果：未上线，未测量。
 
 **相关 ADR/PR**
@@ -2023,7 +2023,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 - 当场恢复：先备份镜像文件，再把它改回和数据库一致（编号 38、修订号 38），然后启动。服务正常领到 39，12:02:08 就绪。从外网检查：首页跳转到 Access 登录，`/manifest.webmanifest` 和 `/sw.js` 返回 200。
 - 登录方式这次不再硬切，Andy 先用自带登录（用户名 `andy`）。
-- 记下 [BL-20261027-008](backlog/BL-20261027-008-config-change-preflight-and-verified-rollback.md)：改登录方式先在 Hermes 测试机试通；生产上改配置也走上线那一套保护，即停服前按程序的真实规则检查新配置、失败自动回滚、回滚后确认网页真的能用；回滚只撤回本次改动；配置自相矛盾时启动直接失败，不要“静默不开端口”。
+- 记下 [BL-20261027-008](https://github.com/sixianli/himawari-agent/blob/87a1673f1c182c8bc13b2edc067f29786286043b/docs/backlog/BL-20261027-008-config-change-preflight-and-verified-rollback.md)：改登录方式先在 Hermes 测试机试通；生产上改配置也走上线那一套保护，即停服前按程序的真实规则检查新配置、失败自动回滚、回滚后确认网页真的能用；回滚只撤回本次改动；配置自相矛盾时启动直接失败，不要“静默不开端口”。
 - 和 Pi（Himawari 依赖的开源 Agent 框架）无关，全部是 Himawari 自己的启动和运维代码。
 
 **方案讨论与备选**
@@ -2064,7 +2064,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **相关 ADR/PR**
 
-[ADR 0089](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0089-web-push-only-owner-entry.md)；[BL-20261027-008](backlog/BL-20261027-008-config-change-preflight-and-verified-rollback.md)；相关：[案例 27](#case-web-push-only)、[案例 25](#case-packet-generator)、[案例 29](#case-job-host-heartbeat-after-result)。
+[ADR 0089](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0089-web-push-only-owner-entry.md)；[BL-20261027-008](https://github.com/sixianli/himawari-agent/blob/87a1673f1c182c8bc13b2edc067f29786286043b/docs/backlog/BL-20261027-008-config-change-preflight-and-verified-rollback.md)；相关：[案例 27](#case-web-push-only)、[案例 25](#case-packet-generator)、[案例 29](#case-job-host-heartbeat-after-result)。
 
 **面试 30 秒版**
 
@@ -3612,7 +3612,7 @@ Andy 看了 Qwen3.8 Flash 和 GLM 5.3 Flash 的对比（价格几乎相同：0.1
 | 手动添加时调用模型分类 | 分得更准 | 每次添加都要花模型调用的钱；先用“猜一个、让用户改”，模型分类记为 [BL-20261029-001](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/backlog/BL-20261029-001-manual-memory-model-category.md) |
 | 重新校准 600 门槛 | 有测量依据 | 要跑评测、要花钱，按“花钱先问”等 Andy 决定 |
 
-放弃了什么：自动挑选的规则仍然没有测量依据；“换主题”要等确认能跳过重新嵌入后再做（[BL-20261029-002](backlog/BL-20261029-002-memory-change-topic.md)）。
+放弃了什么：自动挑选的规则仍然没有测量依据；“换主题”要等确认能跳过重新嵌入后再做（[BL-20261029-002](https://github.com/sixianli/himawari-agent/blob/87a1673f1c182c8bc13b2edc067f29786286043b/docs/backlog/BL-20261029-002-memory-change-topic.md)）。
 
 **业界主流做法**
 

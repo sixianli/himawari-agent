@@ -5,6 +5,7 @@ import path from "node:path";
 import { createProactiveSeal, type ProductConfiguration } from "@himawari-agent/application";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
+  AccountDeletion,
   GOOGLE_REVOKE_ENDPOINT,
   initializeStateRoot,
   readAccountDeletion,
@@ -279,7 +280,7 @@ describe("[ADR-0375] closing the account", () => {
       h,
       signedRequest(h, phone, { method: "GET", path: "/api/device/v1/account" }),
     );
-    expect(page.json()).toEqual({ eraseAt: ERASE_AT });
+    expect(page.json()).toEqual({ eraseAt: ERASE_AT, lockedBackupsGoneAt: null });
     const refused = await closeAccount(h, phone, false);
     expect(refused.statusCode).toBe(403);
     expect(await readAccountDeletion(h.stateRoot)).toEqual({ closing: null, erasedAt: null });
@@ -287,13 +288,38 @@ describe("[ADR-0375] closing the account", () => {
 
     const accepted = await closeAccount(h, phone, true);
     expect(accepted.statusCode, accepted.body).toBe(200);
-    expect(accepted.json()).toEqual({ eraseAt: ERASE_AT });
+    expect(accepted.json()).toEqual({ eraseAt: ERASE_AT, lockedBackupsGoneAt: null });
     expect(closed).toEqual(["closed"]);
     expect((await readAccountDeletion(h.stateRoot)).closing).toMatchObject({
       requestedAt: NOW,
       eraseAt: ERASE_AT,
       erasingSince: null,
     });
+    await h.repository.close();
+  });
+
+  it("[ADR-0441] says by when the locked backups are gone too, before closing and after erasing", async () => {
+    const { h, phone } = await stoppedHarness();
+    const ask = async (path: string) =>
+      (await send(h, signedRequest(h, phone, { method: "GET", path }))).json();
+    const file = path.join(h.stateRoot, "locked-backups.json");
+    await writeFile(file, '{"goneWithinDays": 30}');
+    expect(await ask("/api/device/v1/account")).toEqual({
+      eraseAt: ERASE_AT,
+      lockedBackupsGoneAt: "2026-12-19T00:00:00.000Z",
+    });
+    const account = new AccountDeletion({ stateRoot: h.stateRoot, now: () => new Date(NOW) });
+    const erased = (erasedAt: string) =>
+      writeFile(
+        path.join(h.stateRoot, "account-deletion.json"),
+        JSON.stringify({ format: 1, closing: null, erasedAt }),
+      );
+    await erased("2026-11-11T00:00:00.000Z");
+    expect((await account.publicStatus()).lockedBackupsGoneAt).toBe("2026-12-11T00:00:00.000Z");
+    await erased("2026-10-01T00:00:00.000Z");
+    expect((await account.publicStatus()).lockedBackupsGoneAt).toBeNull();
+    await writeFile(file, '{"goneWithinDays": 0}');
+    await expect(account.preview()).rejects.toThrow("LOCKED_BACKUPS_FILE_INVALID");
     await h.repository.close();
   });
 
@@ -304,7 +330,11 @@ describe("[ADR-0375] closing the account", () => {
     const closed = await startClosed(h);
     const info = await closed.ask("GET", "/api/device/v1/sign-in");
     expect(info.body).toMatchObject({
-      account: { closing: { eraseAt: ERASE_AT, erasing: false }, erasedAt: null },
+      account: {
+        closing: { eraseAt: ERASE_AT, erasing: false },
+        erasedAt: null,
+        lockedBackupsGoneAt: null,
+      },
     });
     for (const url of ["/api/device/v1/config", "/api/mcp/v1", "/api/device/v1/stream"])
       expect(await closed.ask("GET", url)).toMatchObject({

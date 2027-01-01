@@ -21,6 +21,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "recallUse",
   "ownRecord",
   "openingWords",
+  "viewWatch",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 
@@ -64,9 +65,15 @@ export interface JudgmentAsk<Choice extends string = string> {
   readonly choices: readonly Choice[];
 }
 
+export interface JudgmentPicture {
+  readonly mimeType: string;
+  readonly data: string;
+}
+
 export interface JudgmentQuestion<Choice extends string = string> extends JudgmentAsk<Choice> {
   readonly kind: JudgmentKind;
   readonly data: Readonly<Record<string, unknown>>;
+  readonly pictures?: readonly JudgmentPicture[];
 }
 
 export interface JudgmentOfEach<Choice extends string = string> extends JudgmentQuestion<Choice> {
@@ -80,6 +87,7 @@ export interface JudgmentTogether<Choices extends JudgmentChoices = JudgmentChoi
   readonly kind: JudgmentKind;
   readonly asks: { readonly [Id in keyof Choices]: JudgmentAsk<Choices[Id]> };
   readonly data: JudgmentQuestion["data"];
+  readonly pictures?: readonly JudgmentPicture[];
 }
 
 export type JudgmentAnswers<Choices extends JudgmentChoices> = {

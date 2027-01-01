@@ -202,6 +202,7 @@ extension M {
         case "standingRequest": text("核对你立的规矩", ja: "決まりごとの確認", en: "Confirming your standing rules")
         case "purchase": text("付款前的检查", ja: "支払い前の確認", en: "Checks before paying")
         case "runEnding": text("看事情办完没有", ja: "用件が終わったかの確認", en: "Checking whether a job is done")
+        case "viewWatch": text("盯着画面看有没有做错", ja: "映像で間違いがないかの確認", en: "Watching the camera for mistakes")
         case "runProof": text("看成品检查过没有", ja: "できあがりを確かめたかの確認", en: "Checking whether results were tested")
         case "phoneAgreement": text("打电话时答应的事", ja: "電話での約束の確認", en: "Checking what's agreed to on calls")
         case "phoneFacts": text("打电话时说的信息", ja: "電話で伝える情報の確認", en: "Checking what's said on calls")

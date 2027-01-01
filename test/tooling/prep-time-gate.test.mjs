@@ -178,7 +178,12 @@ describe("回答前准备时间的生产门槛", () => {
   });
 
   const picked = (pick, prep = owner.medianMs) =>
-    rounds("run:", prep + pick).map((round) => ({ ...round, pick_ms: pick }));
+    rounds("run:", prep + pick).map((round) => ({
+      ...round,
+      pick_ms: pick,
+      picked_ms: pick,
+      formed_ms: pick,
+    }));
 
   it("[ADR-0412] 挑旧对话用的时间单独算：不超上限就不红，也不算进准备时间", () => {
     const result = gate(picked(targets.recallPick.medianMs));
@@ -195,6 +200,59 @@ describe("回答前准备时间的生产门槛", () => {
     expect(slowRest.output).toContain(`PREP_TIME_SLOW ${owner.name}`);
     expect(slowRest.output).toContain("RECALL_PICK_OK");
     expect(slowRest.status).toBe(1);
+  });
+
+  const askedWhilePicking = [
+    [641, 107, 142, 460],
+    [960, 136, 191, 492],
+    [890, 109, 140, 647],
+    [1019, 145, 195, 710],
+    [677, 109, 141, 573],
+    [604, 125, 158, 559],
+    [682, 115, 160, 624],
+    [730, 126, 162, 727],
+    [740, 130, 182, 698],
+    [775, 100, 146, 580],
+    [950, 154, 297, 765],
+    [679, 98, 144, 478],
+    [809, 104, 138, 476],
+    [1010, 144, 176, 644],
+    [715, 125, 173, 500],
+  ];
+  const realRounds = (slower = 0) =>
+    rounds("run:", 0, { count: askedWhilePicking.length }).map((round, index) => {
+      const [pick_ms, query_ms, formed_ms, request_ms] = askedWhilePicking[index];
+      return {
+        ...round,
+        query_ms,
+        pick_ms,
+        picked_ms: query_ms + pick_ms,
+        formed_ms,
+        request_ms: request_ms + slower,
+      };
+    });
+
+  it("[ADR-0429] [I-261222-tysi] 12-31 那 15 轮一边挑一边问，挑的时间不从准备里减，不再算出负数", () => {
+    const result = gate(realRounds());
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}：中位 580 毫秒`);
+    expect(result.status).toBe(0);
+  });
+
+  it("[ADR-0429] [I-261222-tysi] REVERSE：同样那 15 轮每轮真慢了 0.3 秒就红，不被挑旧对话盖住", () => {
+    const result = gate(realRounds(300));
+    expect(result.output).toContain(`PREP_TIME_SLOW ${owner.name}：中位 880 毫秒`);
+    expect(result.status).toBe(1);
+  });
+
+  it("算出负的准备时间、或者不知道挑到什么时候时报错，不当成很快", () => {
+    const negative = gate(
+      picked(400).map((round, index) => (index === 0 ? { ...round, request_ms: 300 } : round)),
+    );
+    expect(negative.output).toContain("PREP_TIME_NEGATIVE run:0");
+    expect(negative.status).not.toBe(0);
+    const unknown = gate(picked(400).map(({ picked_ms: _, ...round }) => round));
+    expect(unknown.output).toContain("PREP_TIME_PICKED_AT_MISSING run:0");
+    expect(unknown.status).not.toBe(0);
   });
 
   it("[I-261229-z7fb] 才几轮、但每一轮都到了上限，当场红；有一轮挑成了就不算", () => {
