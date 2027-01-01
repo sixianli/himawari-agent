@@ -4049,6 +4049,17 @@
       ],
       "flaky": [],
       "unrun": 1
+    },
+    {
+      "sha": "fb73e06eb100758f720e4d973bc8f6be478100c6",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2027-01-01T15:30:41.833Z",
+      "startedAt": "2027-01-01T14:03:56.868Z",
+      "units": 425,
+      "red": [],
+      "flaky": [],
+      "unrun": 425
     }
   ],
   "seconds": {
@@ -5293,7 +5304,7 @@
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
-    "head": "fb73e06eb100758f720e4d973bc8f6be478100c6",
+    "head": "5a0963d62e4cfaeb709b081edd18f96e8354721a",
     "units": [
       "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerThatStartedFirstStaysUnderItsOwnQuestionAndNothingPointsAtItWhileItIsVisible",
       "ui:HimawariUITests/AnswersUnderTheirQuestionTests/testAnAnswerFinishedOutOfSightIsPointedAtAndOneTapGoesThereWithoutMovingWhatIsRead",
@@ -5728,16 +5739,12 @@
       "e2e:HimawariUITests/EndToEndTests/testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty",
       "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut"
     ],
-    "id": "53148969137",
-    "nightly": false,
-    "at": "2027-01-01T14:03:56.868Z",
+    "id": "53159001175",
+    "nightly": true,
+    "at": "2027-01-01T15:30:41.833Z",
     "macs": 2,
     "claim": "",
-    "runs": [
-      "53154507304",
-      "53155475926",
-      "53155478775"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -5745,15 +5752,10 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "53154507304",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
@@ -5761,8 +5763,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "running",
-        "run": "53155475926",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
@@ -5772,8 +5774,8 @@
         "units": [
           "scroll"
         ],
-        "state": "running",
-        "run": "53155478775",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
@@ -6381,6 +6383,9 @@
         "results": null
       }
     ],
-    "replacedRuns": []
+    "replacedRuns": [
+      "53155475926",
+      "53155478775"
+    ]
   }
 }
