@@ -226,1363 +226,2685 @@
       "oldest": null,
       "told": true,
       "at": "2026-12-31T11:59:49.145Z"
+    },
+    {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "startedAt": "2026-12-31T17:45:34.704Z",
+      "red": [
+        "audit:2/15",
+        "audit:3/15",
+        "audit:4/15",
+        "audit:5/15",
+        "audit:6/15",
+        "audit:7/15",
+        "audit:9/15",
+        "audit:10/15",
+        "audit:11/15",
+        "audit:12/15",
+        "audit:13/15",
+        "scroll"
+      ],
+      "unrun": [],
+      "scenes": [
+        "next-19-chat-held-file",
+        "next-20-her-app-client",
+        "next-23-chat-payment-changed",
+        "next-27-phone-app-lock-screen",
+        "next-23-chat-phone-card",
+        "next-23-chat-phone-card-later",
+        "next-23-phone-live",
+        "next-23-phone-live-question",
+        "next-23-phone-live-speaking",
+        "next-23-phone-lock-screen",
+        "next-31-vault-files",
+        "next-31-vault-no-files",
+        "next-22-her-skill-trial",
+        "next-21-chat-delete-offered",
+        "next-21-chat-pick-rounds",
+        "next-21-her-chat-days",
+        "next-8-background-own",
+        "next-8-background-reading-back",
+        "next-8-background-sheet",
+        "16-chat-states-4-offline",
+        "16-chat-states-7-answering-offline",
+        "next-5-chat-copied",
+        "next-5-chat-json",
+        "next-5-chat-select-text",
+        "next-2-chat-attach",
+        "next-24-password-card-page",
+        "voice-11-long-call",
+        "voice-5-asking",
+        "voice-7-lock-screen",
+        "19-senses-4-detail",
+        "next-19-chat-photo-offline",
+        "next-24-password-card-by-hand",
+        "next-23-jobs-finished",
+        "next-26-answer-out-of-sight",
+        "next-26-answered-below",
+        "next-31-tasks-waiting"
+      ],
+      "unfinished": [],
+      "left": [],
+      "id": "53010868697",
+      "fresh": {
+        "scenes": [
+          {
+            "scene": "next-27-phone-app-lock-screen",
+            "since": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3"
+          },
+          {
+            "scene": "next-31-vault-files",
+            "since": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3"
+          },
+          {
+            "scene": "next-31-vault-no-files",
+            "since": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3"
+          },
+          {
+            "scene": "next-31-tasks-waiting",
+            "since": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3"
+          }
+        ],
+        "scroll": null
+      },
+      "waiting": 0,
+      "oldest": "2026-12-31T17:45:34.704Z",
+      "told": false,
+      "at": "2027-01-01T13:04:36.212Z"
     }
   ],
-  "audit": {
-    "id": "53010868697",
-    "base": null,
-    "head": "addf1d54540657881583545a1024b682835b5dce",
-    "units": [
-      "build",
-      "audit:0/15",
-      "audit:1/15",
-      "audit:2/15",
-      "audit:3/15",
-      "audit:4/15",
-      "audit:5/15",
-      "audit:6/15",
-      "audit:7/15",
-      "audit:8/15",
-      "audit:9/15",
-      "audit:10/15",
-      "audit:11/15",
-      "audit:12/15",
-      "audit:13/15",
-      "audit:14/15",
-      "scroll"
-    ],
-    "known": [],
-    "nightly": true,
-    "onlyReports": true,
-    "at": "2026-12-31T17:45:34.704Z",
-    "macs": 2,
-    "claim": "",
-    "runs": [
-      "53034936096",
-      "53035846952",
-      "53040889447",
-      "53045711643",
-      "53051066601",
-      "53054626169",
-      "53056576808",
-      "53061704564",
-      "53072702174",
-      "53078424337",
-      "53084581510",
-      "53090434126",
-      "53098127581",
-      "53099142706",
-      "53105873510",
-      "53111635054",
-      "53116388640",
-      "53125106430",
-      "53127442472",
-      "53133718358"
-    ],
-    "tasks": [
-      {
-        "id": "audit-build",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "53034936096",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "audit-1",
-        "kind": "audit",
-        "units": [
-          "audit:0/15"
-        ],
-        "state": "done",
-        "run": "53035846952",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:0/15",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "04-chat": 78,
-              "next-2-main": 76,
-              "05-memory": 41,
-              "05-memory-without-rules": 34,
-              "06-memory-detail": 73,
-              "18-memory-more-1-edit": 64,
-              "19-settings-more-1-abilities": 58,
-              "next-3-her": 60,
-              "next-3-her-settings": 36,
-              "next-3-her-personalization": 32,
-              "next-3-her-voice": 44,
-              "next-3-her-data": 63,
-              "next-3-her-connect-agent": 52,
-              "next-3-her-gmail": 32,
-              "next-3-her-app": 36,
-              "next-3-her-your-data": 34,
-              "next-3-her-approvals": 42,
-              "next-15-her-waiting": 70,
-              "next-20-her-approval-from-push": 56,
-              "next-20-her-approvals-offline": 39,
-              "next-20-her-approvals-refused": 54,
-              "next-20-her-approvals-unread": 33,
-              "next-15-her-agent": 50,
-              "next-15-her-agent-memories": 34,
-              "next-15-her-calendar": 37,
-              "next-15-her-calendar-intro": 78,
-              "next-15-her-calendar-unread": 31,
-              "next-15-her-photos": 31,
-              "next-15-her-phone-folders": 51,
-              "next-15-her-phone-folder": 30
-            }
-          }
-        ],
-        "scenes": [
-          "04-chat",
-          "next-2-main",
-          "05-memory",
-          "05-memory-without-rules",
-          "06-memory-detail",
-          "18-memory-more-1-edit",
-          "19-settings-more-1-abilities",
-          "next-3-her",
-          "next-3-her-settings",
-          "next-3-her-personalization",
-          "next-3-her-voice",
-          "next-3-her-data",
-          "next-3-her-connect-agent",
-          "next-3-her-gmail",
-          "next-3-her-app",
-          "next-3-her-your-data",
-          "next-3-her-approvals",
-          "next-15-her-waiting",
-          "next-20-her-approval-from-push",
-          "next-20-her-approvals-offline",
-          "next-20-her-approvals-refused",
-          "next-20-her-approvals-unread",
-          "next-15-her-agent",
-          "next-15-her-agent-memories",
-          "next-15-her-calendar",
-          "next-15-her-calendar-intro",
-          "next-15-her-calendar-unread",
-          "next-15-her-photos",
-          "next-15-her-phone-folders",
-          "next-15-her-phone-folder"
-        ]
-      },
-      {
-        "id": "audit-2",
-        "kind": "audit",
-        "units": [
-          "audit:1/15"
-        ],
-        "state": "done",
-        "run": "53040889447",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:1/15",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-15-her-mac-messages": 76,
-              "next-15-her-mac-folders": 51,
-              "next-15-her-reminders": 34,
-              "next-3-her-devices": 55,
-              "next-3-her-notifications": 37,
-              "next-3-her-allowances": 55,
-              "next-3-her-allowances-empty": 51,
-              "next-3-her-allowance": 48,
-              "next-4-memory-versions": 33,
-              "next-4-memory-trash": 34,
-              "next-13-memory-tidy-ups": 39,
-              "next-13-memory-batch": 52,
-              "next-22-memory-sources": 51,
-              "next-22-memory-from-file": 33,
-              "next-22-memory-from-mail": 31,
-              "next-22-memory-file": 44,
-              "next-22-memory-recheck": 46,
-              "next-13-chat-memory-notice": 41,
-              "next-21-chat-owed": 57,
-              "next-27-chat-real-length": 43,
-              "next-21-her-owed": 53,
-              "next-21-her-owed-ready": 43,
-              "next-21-her-owed-thing": 48,
-              "next-21-her-owed-thing-ready": 32,
-              "next-21-her-owed-past": 36,
-              "next-21-her-with-owed": 77,
-              "next-30-chat-waiting": 58,
-              "next-30-her-owed-waiting": 34,
-              "next-19-chat-project-done": 44,
-              "next-19-chat-project-lacking": 45
-            }
-          }
-        ],
-        "scenes": [
-          "next-15-her-mac-messages",
-          "next-15-her-mac-folders",
-          "next-15-her-reminders",
-          "next-3-her-devices",
-          "next-3-her-notifications",
-          "next-3-her-allowances",
-          "next-3-her-allowances-empty",
-          "next-3-her-allowance",
-          "next-4-memory-versions",
-          "next-4-memory-trash",
-          "next-13-memory-tidy-ups",
-          "next-13-memory-batch",
-          "next-22-memory-sources",
-          "next-22-memory-from-file",
-          "next-22-memory-from-mail",
-          "next-22-memory-file",
-          "next-22-memory-recheck",
-          "next-13-chat-memory-notice",
-          "next-21-chat-owed",
-          "next-27-chat-real-length",
-          "next-21-her-owed",
-          "next-21-her-owed-ready",
-          "next-21-her-owed-thing",
-          "next-21-her-owed-thing-ready",
-          "next-21-her-owed-past",
-          "next-21-her-with-owed",
-          "next-30-chat-waiting",
-          "next-30-her-owed-waiting",
-          "next-19-chat-project-done",
-          "next-19-chat-project-lacking"
-        ]
-      },
-      {
-        "id": "audit-3",
-        "kind": "audit",
-        "units": [
-          "audit:2/15"
-        ],
-        "state": "done",
-        "run": "53045711643",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:2/15",
-            "state": "failed",
-            "scenes": [
-              "next-19-chat-held-file",
-              "next-20-her-app-client",
-              "next-23-chat-payment-changed"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-19-chat-project-working": 56,
-              "next-16-chat-held": 71,
-              "next-17-chat-live": 44,
-              "next-17-chat-live-slow": 66,
-              "next-17-chat-live-long": 65,
-              "next-17-chat-live-tokens": 63,
-              "next-17-chat-arrivals": 81,
-              "next-17-chat-fruits": 40,
-              "next-17-chat-long-answer": 41,
-              "next-17-chat-quoted-words": 41,
-              "next-22-chat-mixed-words": 46,
-              "next-31-chat-mixed-quotes": 36,
-              "next-18-chat-file-changes": 38,
-              "next-18-chat-attachments-2": 58,
-              "next-18-chat-attachments-4": 57,
-              "next-18-chat-attachments-10": 57,
-              "next-19-chat-model-substituted": 67,
-              "next-19-chat-model-refused": 50,
-              "next-19-chat-model-quota-used-up": 50,
-              "next-19-chat-held-file": 45,
-              "next-20-chat-from-line": 46,
-              "next-20-her-chat-app": 45,
-              "next-20-her-chat-app-setup": 47,
-              "next-20-her-offered-apps": 53,
-              "next-20-her-app-client": 81,
-              "next-20-chat-booking-card": 48,
-              "next-20-chat-sign-up-card": 46,
-              "next-20-chat-letter": 57,
-              "next-23-chat-payment-card": 45,
-              "next-23-chat-payment-changed": 101
-            }
-          }
-        ],
-        "scenes": [
-          "next-19-chat-project-working",
-          "next-16-chat-held",
-          "next-17-chat-live",
-          "next-17-chat-live-slow",
-          "next-17-chat-live-long",
-          "next-17-chat-live-tokens",
-          "next-17-chat-arrivals",
-          "next-17-chat-fruits",
-          "next-17-chat-long-answer",
-          "next-17-chat-quoted-words",
-          "next-22-chat-mixed-words",
-          "next-31-chat-mixed-quotes",
-          "next-18-chat-file-changes",
-          "next-18-chat-attachments-2",
-          "next-18-chat-attachments-4",
-          "next-18-chat-attachments-10",
-          "next-19-chat-model-substituted",
-          "next-19-chat-model-refused",
-          "next-19-chat-model-quota-used-up",
-          "next-19-chat-held-file",
-          "next-20-chat-from-line",
-          "next-20-her-chat-app",
-          "next-20-her-chat-app-setup",
-          "next-20-her-offered-apps",
-          "next-20-her-app-client",
-          "next-20-chat-booking-card",
-          "next-20-chat-sign-up-card",
-          "next-20-chat-letter",
-          "next-23-chat-payment-card",
-          "next-23-chat-payment-changed"
-        ]
-      },
-      {
-        "id": "audit-4",
-        "kind": "audit",
-        "units": [
-          "audit:3/15"
-        ],
-        "state": "done",
-        "run": "53051066601",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:3/15",
-            "state": "failed",
-            "scenes": [
-              "next-27-phone-app-lock-screen"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-20-chat-file-note": 40,
-              "next-20-chat-file-notes": 34,
-              "next-20-chat-hand-over-live": 51,
-              "next-20-chat-hand-over-take-over": 52,
-              "next-20-chat-hand-over-step-moves": 52,
-              "next-20-chat-browser-starts": 46,
-              "next-21-chat-mac-card": 66,
-              "next-21-chat-mac-away-card": 37,
-              "next-27-chat-phone-app-card": 64,
-              "next-27-phone-app-lock-screen": 52,
-              "next-6-her-about": 30,
-              "next-23-her-about-recall-pick-slow": 28,
-              "next-23-her-about-processor-busy": 27,
-              "next-23-her-about-model-down": 28,
-              "next-9-timers": 31,
-              "next-9-timers-empty": 27,
-              "next-9-timers-reminders": 27,
-              "next-9-timer-recurring": 48,
-              "next-9-timer-reminder": 41,
-              "next-9-timer-paused": 42,
-              "next-9-timer-condition": 49,
-              "next-9-timers-condition-done": 27,
-              "next-9-her-no-timers": 43,
-              "next-20-mailbox": 43,
-              "next-20-mailbox-off": 42,
-              "next-20-mailbox-received": 27,
-              "next-20-mailbox-received-empty": 36,
-              "next-20-mailbox-forwarded": 51,
-              "next-20-mailbox-stranger": 42,
-              "next-20-mailbox-sent": 26
-            }
-          }
-        ],
-        "scenes": [
-          "next-20-chat-file-note",
-          "next-20-chat-file-notes",
-          "next-20-chat-hand-over-live",
-          "next-20-chat-hand-over-take-over",
-          "next-20-chat-hand-over-step-moves",
-          "next-20-chat-browser-starts",
-          "next-21-chat-mac-card",
-          "next-21-chat-mac-away-card",
-          "next-27-chat-phone-app-card",
-          "next-27-phone-app-lock-screen",
-          "next-6-her-about",
-          "next-23-her-about-recall-pick-slow",
-          "next-23-her-about-processor-busy",
-          "next-23-her-about-model-down",
-          "next-9-timers",
-          "next-9-timers-empty",
-          "next-9-timers-reminders",
-          "next-9-timer-recurring",
-          "next-9-timer-reminder",
-          "next-9-timer-paused",
-          "next-9-timer-condition",
-          "next-9-timers-condition-done",
-          "next-9-her-no-timers",
-          "next-20-mailbox",
-          "next-20-mailbox-off",
-          "next-20-mailbox-received",
-          "next-20-mailbox-received-empty",
-          "next-20-mailbox-forwarded",
-          "next-20-mailbox-stranger",
-          "next-20-mailbox-sent"
-        ]
-      },
-      {
-        "id": "audit-5",
-        "kind": "audit",
-        "units": [
-          "audit:4/15"
-        ],
-        "state": "done",
-        "run": "53056576808",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:4/15",
-            "state": "failed",
-            "scenes": [
-              "next-23-chat-phone-card",
-              "next-23-chat-phone-card-later",
-              "next-23-phone-live",
-              "next-23-phone-live-question",
-              "next-23-phone-live-speaking",
-              "next-23-phone-lock-screen"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-20-mailbox-letter-sent": 75,
-              "next-20-mailbox-signature": 34,
-              "next-20-mailbox-receive-only": 50,
-              "next-20-mailbox-accounts": 30,
-              "next-20-mailbox-accounts-empty": 32,
-              "next-20-mailbox-account": 32,
-              "next-20-her-no-mailbox": 50,
-              "next-23-phone": 48,
-              "next-23-phone-off": 56,
-              "next-23-phone-calls": 30,
-              "next-23-phone-calls-empty": 34,
-              "next-23-phone-call": 56,
-              "next-23-phone-message": 57,
-              "next-23-phone-shops": 29,
-              "next-23-phone-shops-empty": 28,
-              "next-23-phone-limit": 55,
-              "next-23-her-no-phone": 48,
-              "next-23-chat-phone-card": 139,
-              "next-23-chat-phone-card-later": 141,
-              "next-23-phone-live": 83,
-              "next-23-phone-live-question": 157,
-              "next-23-phone-live-speaking": 90,
-              "next-23-phone-lock-screen": 65,
-              "next-10-her-name": 66,
-              "next-10-her-model": 37,
-              "next-10-her-model-refused": 60,
-              "next-22-her-model-automatic": 57,
-              "next-22-her-model-refused-list": 51,
-              "next-22-her-model-jobs": 37,
-              "next-22-her-model-jobs-unexamined": 35
-            }
-          }
-        ],
-        "scenes": [
-          "next-20-mailbox-letter-sent",
-          "next-20-mailbox-signature",
-          "next-20-mailbox-receive-only",
-          "next-20-mailbox-accounts",
-          "next-20-mailbox-accounts-empty",
-          "next-20-mailbox-account",
-          "next-20-her-no-mailbox",
-          "next-23-phone",
-          "next-23-phone-off",
-          "next-23-phone-calls",
-          "next-23-phone-calls-empty",
-          "next-23-phone-call",
-          "next-23-phone-message",
-          "next-23-phone-shops",
-          "next-23-phone-shops-empty",
-          "next-23-phone-limit",
-          "next-23-her-no-phone",
-          "next-23-chat-phone-card",
-          "next-23-chat-phone-card-later",
-          "next-23-phone-live",
-          "next-23-phone-live-question",
-          "next-23-phone-live-speaking",
-          "next-23-phone-lock-screen",
-          "next-10-her-name",
-          "next-10-her-model",
-          "next-10-her-model-refused",
-          "next-22-her-model-automatic",
-          "next-22-her-model-refused-list",
-          "next-22-her-model-jobs",
-          "next-22-her-model-jobs-unexamined"
-        ]
-      },
-      {
-        "id": "audit-6",
-        "kind": "audit",
-        "units": [
-          "audit:5/15"
-        ],
-        "state": "done",
-        "run": "53061704564",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:5/15",
-            "state": "failed",
-            "scenes": [
-              "next-31-vault-files",
-              "next-31-vault-no-files"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-22-her-model-job": 76,
-              "next-14-her-appearance": 42,
-              "next-14-her-bubble-color": 58,
-              "next-15-her-files": 80,
-              "next-19-projects": 37,
-              "next-19-her-with-projects": 66,
-              "next-19-project-done": 86,
-              "next-19-project-lacking": 72,
-              "next-19-project-working": 99,
-              "next-19-project-output": 49,
-              "next-19-project-changes": 62,
-              "next-19-project-lines": 64,
-              "next-19-project-plan": 66,
-              "next-19-project-plan-empty": 34,
-              "next-19-project-talk": 47,
-              "next-19-project-talk-planning": 62,
-              "next-19-project-line-talk": 62,
-              "next-19-project-line-talk-done": 42,
-              "next-19-chat-project-led": 50,
-              "next-19-project-line-asking": 66,
-              "next-19-project-line-ready": 71,
-              "next-19-chat-project-lines": 84,
-              "next-15-her-files-photos": 59,
-              "next-15-her-files-working": 52,
-              "next-15-her-file-info": 59,
-              "next-23-vault-payments": 54,
-              "next-23-vault-no-payments": 47,
-              "next-31-vault-files": 72,
-              "next-31-vault-no-files": 63,
-              "next-16-done-actions": 83
-            }
-          }
-        ],
-        "scenes": [
-          "next-22-her-model-job",
-          "next-14-her-appearance",
-          "next-14-her-bubble-color",
-          "next-15-her-files",
-          "next-19-projects",
-          "next-19-her-with-projects",
-          "next-19-project-done",
-          "next-19-project-lacking",
-          "next-19-project-working",
-          "next-19-project-output",
-          "next-19-project-changes",
-          "next-19-project-lines",
-          "next-19-project-plan",
-          "next-19-project-plan-empty",
-          "next-19-project-talk",
-          "next-19-project-talk-planning",
-          "next-19-project-line-talk",
-          "next-19-project-line-talk-done",
-          "next-19-chat-project-led",
-          "next-19-project-line-asking",
-          "next-19-project-line-ready",
-          "next-19-chat-project-lines",
-          "next-15-her-files-photos",
-          "next-15-her-files-working",
-          "next-15-her-file-info",
-          "next-23-vault-payments",
-          "next-23-vault-no-payments",
-          "next-31-vault-files",
-          "next-31-vault-no-files",
-          "next-16-done-actions"
-        ]
-      },
-      {
-        "id": "audit-7",
-        "kind": "audit",
-        "units": [
-          "audit:6/15"
-        ],
-        "state": "done",
-        "run": "53072702174",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:6/15",
-            "state": "failed",
-            "scenes": [
-              "next-22-her-skill-trial"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-16-done-actions-empty": 44,
-              "next-16-done-action-undo": 60,
-              "next-16-done-action-try": 55,
-              "next-16-done-action-sent": 56,
-              "next-16-done-action-changed": 32,
-              "next-16-done-action-batch": 56,
-              "next-16-done-action-memory": 31,
-              "next-18-done-action-file": 132,
-              "next-20-her-skills": 35,
-              "next-20-her-skill": 70,
-              "next-20-her-skill-bundled": 41,
-              "next-20-her-skill-versions": 31,
-              "next-20-her-skill-changes": 52,
-              "next-22-her-skill-trial": 118,
-              "next-22-her-skill-trial-work": 59,
-              "next-23-her-skill-import": 53,
-              "next-23-her-skill-package": 34,
-              "next-26-her-soul": 57,
-              "next-26-her-soul-too-long": 64,
-              "next-26-her-soul-proposal": 63,
-              "next-26-her-soul-versions": 42,
-              "next-26-her-soul-version": 37,
-              "next-26-chat-soul-changed": 50,
-              "next-26-chat-soul-older": 44,
-              "next-20-chat-skill-saved": 61,
-              "next-21-chat-skill-offers": 70,
-              "next-21-chat-skill-named": 58,
-              "next-21-chat-skill-sent": 59,
-              "next-18-her-file-versions": 49,
-              "next-18-her-file-changes": 113
-            }
-          }
-        ],
-        "scenes": [
-          "next-16-done-actions-empty",
-          "next-16-done-action-undo",
-          "next-16-done-action-try",
-          "next-16-done-action-sent",
-          "next-16-done-action-changed",
-          "next-16-done-action-batch",
-          "next-16-done-action-memory",
-          "next-18-done-action-file",
-          "next-20-her-skills",
-          "next-20-her-skill",
-          "next-20-her-skill-bundled",
-          "next-20-her-skill-versions",
-          "next-20-her-skill-changes",
-          "next-22-her-skill-trial",
-          "next-22-her-skill-trial-work",
-          "next-23-her-skill-import",
-          "next-23-her-skill-package",
-          "next-26-her-soul",
-          "next-26-her-soul-too-long",
-          "next-26-her-soul-proposal",
-          "next-26-her-soul-versions",
-          "next-26-her-soul-version",
-          "next-26-chat-soul-changed",
-          "next-26-chat-soul-older",
-          "next-20-chat-skill-saved",
-          "next-21-chat-skill-offers",
-          "next-21-chat-skill-named",
-          "next-21-chat-skill-sent",
-          "next-18-her-file-versions",
-          "next-18-her-file-changes"
-        ]
-      },
-      {
-        "id": "audit-8",
-        "kind": "audit",
-        "units": [
-          "audit:7/15"
-        ],
-        "state": "done",
-        "run": "53078424337",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:7/15",
-            "state": "failed",
-            "scenes": [
-              "next-21-chat-delete-offered",
-              "next-21-chat-pick-rounds",
-              "next-21-her-chat-days"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-18-her-file-changes-image": 56,
-              "next-18-her-file-changes-too-large": 47,
-              "next-10-her-transfer": 36,
-              "next-20-her-export": 32,
-              "next-20-her-export-ready": 53,
-              "next-20-her-export-failed": 35,
-              "next-21-chat-delete-rounds": 45,
-              "next-21-chat-delete-offered": 84,
-              "next-21-chat-delete-real-length": 195,
-              "next-21-chat-pick-rounds": 58,
-              "next-21-her-chat-days": 94,
-              "next-21-her-chat-days-empty": 36,
-              "next-21-her-chat-trash": 40,
-              "next-21-her-chat-trash-empty": 37,
-              "next-21-her-chat-trash-real-length": 35,
-              "next-21-her-trashed-chat": 37,
-              "next-22-her-delete-account": 57,
-              "next-22-account-closing": 35,
-              "next-22-account-erasing": 33,
-              "next-22-account-erased": 36,
-              "next-10-her-import-preview": 67,
-              "next-10-her-server-status": 63,
-              "next-10-her-server-status-model-down": 68,
-              "next-17-her-server-status-memory-stopped": 69,
-              "next-17-memory-background": 64,
-              "next-17-memory-background-backlog": 64,
-              "next-17-memory-background-retry": 63,
-              "next-17-memory-background-stopped": 60,
-              "next-14-her-developer": 81,
-              "next-14-her-no-developer": 66
-            }
-          }
-        ],
-        "scenes": [
-          "next-18-her-file-changes-image",
-          "next-18-her-file-changes-too-large",
-          "next-10-her-transfer",
-          "next-20-her-export",
-          "next-20-her-export-ready",
-          "next-20-her-export-failed",
-          "next-21-chat-delete-rounds",
-          "next-21-chat-delete-offered",
-          "next-21-chat-delete-real-length",
-          "next-21-chat-pick-rounds",
-          "next-21-her-chat-days",
-          "next-21-her-chat-days-empty",
-          "next-21-her-chat-trash",
-          "next-21-her-chat-trash-empty",
-          "next-21-her-chat-trash-real-length",
-          "next-21-her-trashed-chat",
-          "next-22-her-delete-account",
-          "next-22-account-closing",
-          "next-22-account-erasing",
-          "next-22-account-erased",
-          "next-10-her-import-preview",
-          "next-10-her-server-status",
-          "next-10-her-server-status-model-down",
-          "next-17-her-server-status-memory-stopped",
-          "next-17-memory-background",
-          "next-17-memory-background-backlog",
-          "next-17-memory-background-retry",
-          "next-17-memory-background-stopped",
-          "next-14-her-developer",
-          "next-14-her-no-developer"
-        ]
-      },
-      {
-        "id": "audit-9",
-        "kind": "audit",
-        "units": [
-          "audit:8/15"
-        ],
-        "state": "done",
-        "run": "53084581510",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:8/15",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-14-her-developer-failed": 107,
-              "next-14-her-developer-ttft": 65,
-              "next-14-her-developer-app": 74,
-              "next-14-her-developer-hang": 68,
-              "next-14-her-developer-memory": 59,
-              "next-14-her-developer-memory-clean": 58,
-              "next-14-her-developer-run": 64,
-              "next-14-her-developer-step": 62,
-              "next-14-her-developer-step-materials": 146,
-              "next-14-her-developer-step-tools": 87,
-              "next-14-her-developer-step-tools-merged": 79,
-              "next-14-her-developer-cache": 65,
-              "next-14-her-developer-cache-clean": 61,
-              "next-14-her-developer-miss": 51,
-              "next-14-her-developer-misscall": 58,
-              "next-14-her-developer-money": 69,
-              "next-14-her-developer-server": 53,
-              "next-14-her-developer-calm": 55,
-              "next-14-her-developer-ttft-few": 53,
-              "next-14-her-developer-run-sent": 58,
-              "next-14-her-developer-runs": 66,
-              "next-14-her-developer-proactive": 57,
-              "next-14-her-developer-errands": 50,
-              "next-14-her-developer-jobs": 50,
-              "next-14-her-developer-recall": 93,
-              "next-14-her-developer-changes": 65,
-              "next-14-her-developer-toolerror": 53,
-              "next-14-her-developer-toolerror-none": 44,
-              "next-6-chat-empty": 38,
-              "next-8-background": 58
-            }
-          }
-        ],
-        "scenes": [
-          "next-14-her-developer-failed",
-          "next-14-her-developer-ttft",
-          "next-14-her-developer-app",
-          "next-14-her-developer-hang",
-          "next-14-her-developer-memory",
-          "next-14-her-developer-memory-clean",
-          "next-14-her-developer-run",
-          "next-14-her-developer-step",
-          "next-14-her-developer-step-materials",
-          "next-14-her-developer-step-tools",
-          "next-14-her-developer-step-tools-merged",
-          "next-14-her-developer-cache",
-          "next-14-her-developer-cache-clean",
-          "next-14-her-developer-miss",
-          "next-14-her-developer-misscall",
-          "next-14-her-developer-money",
-          "next-14-her-developer-server",
-          "next-14-her-developer-calm",
-          "next-14-her-developer-ttft-few",
-          "next-14-her-developer-run-sent",
-          "next-14-her-developer-runs",
-          "next-14-her-developer-proactive",
-          "next-14-her-developer-errands",
-          "next-14-her-developer-jobs",
-          "next-14-her-developer-recall",
-          "next-14-her-developer-changes",
-          "next-14-her-developer-toolerror",
-          "next-14-her-developer-toolerror-none",
-          "next-6-chat-empty",
-          "next-8-background"
-        ]
-      },
-      {
-        "id": "audit-10",
-        "kind": "audit",
-        "units": [
-          "audit:9/15"
-        ],
-        "state": "done",
-        "run": "53090434126",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:9/15",
-            "state": "failed",
-            "scenes": [
-              "next-8-background-own",
-              "next-8-background-reading-back",
-              "next-8-background-sheet"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-8-background-none": 61,
-              "next-8-background-reading-back": 98,
-              "next-8-background-sheet": 93,
-              "next-8-background-subthread": 60,
-              "next-8-background-exchanges": 62,
-              "next-8-background-quiet": 43,
-              "next-8-background-own": 103,
-              "next-8-background-own-quiet": 47,
-              "next-8-tasks": 30,
-              "next-8-tasks-round-split": 56,
-              "next-8-tasks-round-plain": 39,
-              "next-8-step-json": 58,
-              "next-8-step-words": 30,
-              "next-8-step-failed": 29,
-              "next-8-step-results": 31,
-              "next-8-step-photos": 52,
-              "next-8-step-photos-elsewhere": 55,
-              "next-8-step-files": 56,
-              "next-8-step-messages": 55,
-              "next-8-step-messages-away": 46,
-              "online-computer-round": 35,
-              "online-computer": 34,
-              "online-computer-blocked": 35,
-              "online-computer-file-card": 46,
-              "online-computer-submit-card": 44,
-              "next-7-delete-perception": 55,
-              "next-7-delete-perception-days": 33,
-              "next-7-delete-perception-episode": 47,
-              "11-sign-in": 31,
-              "15-sign-in-1-code": 101
-            }
-          }
-        ],
-        "scenes": [
-          "next-8-background-none",
-          "next-8-background-reading-back",
-          "next-8-background-sheet",
-          "next-8-background-subthread",
-          "next-8-background-exchanges",
-          "next-8-background-quiet",
-          "next-8-background-own",
-          "next-8-background-own-quiet",
-          "next-8-tasks",
-          "next-8-tasks-round-split",
-          "next-8-tasks-round-plain",
-          "next-8-step-json",
-          "next-8-step-words",
-          "next-8-step-failed",
-          "next-8-step-results",
-          "next-8-step-photos",
-          "next-8-step-photos-elsewhere",
-          "next-8-step-files",
-          "next-8-step-messages",
-          "next-8-step-messages-away",
-          "online-computer-round",
-          "online-computer",
-          "online-computer-blocked",
-          "online-computer-file-card",
-          "online-computer-submit-card",
-          "next-7-delete-perception",
-          "next-7-delete-perception-days",
-          "next-7-delete-perception-episode",
-          "11-sign-in",
-          "15-sign-in-1-code"
-        ]
-      },
-      {
-        "id": "audit-11",
-        "kind": "audit",
-        "units": [
-          "audit:10/15"
-        ],
-        "state": "done",
-        "run": "53099142706",
-        "failures": 1,
-        "results": [
-          {
-            "unit": "audit:10/15",
-            "state": "failed",
-            "scenes": [
-              "16-chat-states-4-offline",
-              "16-chat-states-7-answering-offline",
-              "next-5-chat-copied",
-              "next-5-chat-json",
-              "next-5-chat-select-text"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "15-sign-in-2-code-invalid": 88,
-              "15-sign-in-3-code-expired": 61,
-              "15-sign-in-4-server": 53,
-              "15-sign-in-5-no-passkey": 33,
-              "15-sign-in-6-removed": 31,
-              "16-chat-states-1-empty": 49,
-              "16-chat-states-3-sending": 56,
-              "16-chat-states-4-offline": 76,
-              "16-chat-states-5-answering": 44,
-              "16-chat-states-6-steps": 67,
-              "16-chat-states-7-answering-offline": 65,
-              "16-chat-states-8-writing-file": 59,
-              "16-chat-states-9-result-unconfirmed": 59,
-              "16-chat-states-10-failed": 56,
-              "16-chat-states-11-preparing": 54,
-              "16-chat-states-12-thinking": 53,
-              "16-chat-states-13-thinking-about": 54,
-              "16-chat-states-14-opening": 55,
-              "16-chat-states-15-asking-again": 49,
-              "16-chat-states-16-stalled": 57,
-              "next-2-chat-format": 46,
-              "next-2-chat-format-streaming": 40,
-              "next-2-chat-table": 110,
-              "next-2-chat-table-records": 104,
-              "next-5-chat-rich": 97,
-              "next-5-chat-json": 73,
-              "next-5-chat-select-text": 849,
-              "next-5-chat-copied": 114,
-              "next-5-chat-sent-times": 70,
-              "next-5-chat-replied": 39
-            }
-          }
-        ],
-        "scenes": [
-          "15-sign-in-2-code-invalid",
-          "15-sign-in-3-code-expired",
-          "15-sign-in-4-server",
-          "15-sign-in-5-no-passkey",
-          "15-sign-in-6-removed",
-          "16-chat-states-1-empty",
-          "16-chat-states-3-sending",
-          "16-chat-states-4-offline",
-          "16-chat-states-5-answering",
-          "16-chat-states-6-steps",
-          "16-chat-states-7-answering-offline",
-          "16-chat-states-8-writing-file",
-          "16-chat-states-9-result-unconfirmed",
-          "16-chat-states-10-failed",
-          "16-chat-states-11-preparing",
-          "16-chat-states-12-thinking",
-          "16-chat-states-13-thinking-about",
-          "16-chat-states-14-opening",
-          "16-chat-states-15-asking-again",
-          "16-chat-states-16-stalled",
-          "next-2-chat-format",
-          "next-2-chat-format-streaming",
-          "next-2-chat-table",
-          "next-2-chat-table-records",
-          "next-5-chat-rich",
-          "next-5-chat-json",
-          "next-5-chat-select-text",
-          "next-5-chat-copied",
-          "next-5-chat-sent-times",
-          "next-5-chat-replied"
-        ]
-      },
-      {
-        "id": "audit-12",
-        "kind": "audit",
-        "units": [
-          "audit:11/15"
-        ],
-        "state": "done",
-        "run": "53105873510",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:11/15",
-            "state": "failed",
-            "scenes": [
-              "next-2-chat-attach",
-              "next-24-password-card-page",
-              "voice-11-long-call",
-              "voice-5-asking",
-              "voice-7-lock-screen"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-5-chat-replying": 92,
-              "next-2-chat-options": 47,
-              "next-23-chat-options-two-candidates": 82,
-              "next-2-chat-options-unreachable": 47,
-              "next-2-chat-options-chosen": 42,
-              "next-2-chat-attach": 129,
-              "next-21-composer-words": 66,
-              "next-21-composer-lines": 77,
-              "next-21-composer-dictating": 43,
-              "next-21-composer-working": 59,
-              "next-21-composer-full": 78,
-              "next-21-composer-kept": 42,
-              "voice-1-entry": 43,
-              "voice-2-connecting": 70,
-              "voice-3-cut": 46,
-              "voice-10-someone-else": 43,
-              "voice-4-working": 59,
-              "voice-5-asking": 56,
-              "voice-6-reconnecting": 44,
-              "voice-7-lock-screen": 74,
-              "voice-8-thinking": 45,
-              "voice-9-told-to-leave": 74,
-              "voice-11-long-call": 137,
-              "voice-12-camera": 40,
-              "voice-13-screen": 47,
-              "next-24-chat-password": 68,
-              "next-24-chat-password-held": 61,
-              "next-24-chat-password-inside": 62,
-              "next-24-chat-password-card": 53,
-              "next-24-password-card-page": 107
-            }
-          }
-        ],
-        "scenes": [
-          "next-5-chat-replying",
-          "next-2-chat-options",
-          "next-23-chat-options-two-candidates",
-          "next-2-chat-options-unreachable",
-          "next-2-chat-options-chosen",
-          "next-2-chat-attach",
-          "next-21-composer-words",
-          "next-21-composer-lines",
-          "next-21-composer-dictating",
-          "next-21-composer-working",
-          "next-21-composer-full",
-          "next-21-composer-kept",
-          "voice-1-entry",
-          "voice-2-connecting",
-          "voice-3-cut",
-          "voice-10-someone-else",
-          "voice-4-working",
-          "voice-5-asking",
-          "voice-6-reconnecting",
-          "voice-7-lock-screen",
-          "voice-8-thinking",
-          "voice-9-told-to-leave",
-          "voice-11-long-call",
-          "voice-12-camera",
-          "voice-13-screen",
-          "next-24-chat-password",
-          "next-24-chat-password-held",
-          "next-24-chat-password-inside",
-          "next-24-chat-password-card",
-          "next-24-password-card-page"
-        ]
-      },
-      {
-        "id": "audit-13",
-        "kind": "audit",
-        "units": [
-          "audit:12/15"
-        ],
-        "state": "done",
-        "run": "53111635054",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:12/15",
-            "state": "failed",
-            "scenes": [
-              "19-senses-4-detail",
-              "next-19-chat-photo-offline",
-              "next-24-password-card-by-hand"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-24-password-card-by-hand": 154,
-              "next-24-chat-password-for-file": 70,
-              "next-31-chat-password-for-file-saved": 73,
-              "next-31-chat-password-for-file-unfit": 71,
-              "next-24-chat-password-for-vault": 68,
-              "next-19-chat-photo-sending": 49,
-              "next-19-chat-photo-offline": 64,
-              "19-senses-1-overview": 71,
-              "19-senses-2-intro": 36,
-              "19-senses-4-detail": 92,
-              "19-senses-5-denied": 51,
-              "19-senses-7-calendar-off": 38,
-              "19-senses-8-health": 45,
-              "19-senses-9-health-off": 39,
-              "19-senses-10-health-used": 132,
-              "17-today-more-2-detail": 56,
-              "17-today-more-3-detail-face-id": 55,
-              "17-today-more-1-approvals": 37,
-              "19-settings-more-2-permission-primer": 32,
-              "19-settings-more-3-permission-denied": 44,
-              "23-listen-1": 36,
-              "23-listen-1b": 44,
-              "23-listen-2": 48,
-              "23-listen-3": 54,
-              "23-listen-3b": 58,
-              "23-listen-4": 55,
-              "23-listen-5": 60,
-              "23-listen-6": 61,
-              "next-21-browser-opening": 44,
-              "next-21-browser-unanswered": 44
-            }
-          }
-        ],
-        "scenes": [
-          "next-24-password-card-by-hand",
-          "next-24-chat-password-for-file",
-          "next-31-chat-password-for-file-saved",
-          "next-31-chat-password-for-file-unfit",
-          "next-24-chat-password-for-vault",
-          "next-19-chat-photo-sending",
-          "next-19-chat-photo-offline",
-          "19-senses-1-overview",
-          "19-senses-2-intro",
-          "19-senses-4-detail",
-          "19-senses-5-denied",
-          "19-senses-7-calendar-off",
-          "19-senses-8-health",
-          "19-senses-9-health-off",
-          "19-senses-10-health-used",
-          "17-today-more-2-detail",
-          "17-today-more-3-detail-face-id",
-          "17-today-more-1-approvals",
-          "19-settings-more-2-permission-primer",
-          "19-settings-more-3-permission-denied",
-          "23-listen-1",
-          "23-listen-1b",
-          "23-listen-2",
-          "23-listen-3",
-          "23-listen-3b",
-          "23-listen-4",
-          "23-listen-5",
-          "23-listen-6",
-          "next-21-browser-opening",
-          "next-21-browser-unanswered"
-        ]
-      },
-      {
-        "id": "audit-14",
-        "kind": "audit",
-        "units": [
-          "audit:13/15"
-        ],
-        "state": "done",
-        "run": "53116388640",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:13/15",
-            "state": "failed",
-            "scenes": [
-              "next-23-jobs-finished",
-              "next-26-answer-out-of-sight",
-              "next-26-answered-below",
-              "next-31-tasks-waiting"
-            ],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "next-21-browser-refused": 65,
-              "next-21-browser-on-phone": 62,
-              "next-21-browser-slider": 47,
-              "next-22-browser-working": 48,
-              "next-22-chat-on-your-mac": 66,
-              "next-22-chat-ordinary-step": 62,
-              "next-23-jobs-waiting": 66,
-              "next-23-jobs-working": 60,
-              "next-23-jobs-queued": 45,
-              "next-23-jobs-failed": 43,
-              "next-23-jobs-finished": 62,
-              "next-23-jobs-several": 85,
-              "next-24-words-joined": 57,
-              "next-24-words-separate": 42,
-              "next-24-words-held": 60,
-              "next-24-words-just-done": 60,
-              "next-26-two-questions": 46,
-              "next-26-answer-out-of-sight": 66,
-              "next-26-answered-below": 51,
-              "next-31-chat-busy": 56,
-              "next-31-tasks-busy": 71,
-              "next-31-chat-waiting": 64,
-              "next-31-tasks-waiting": 155,
-              "next-31-chat-quiet": 44,
-              "next-31-tasks-quiet": 52,
-              "next-31-chat-many": 66,
-              "next-31-tasks-many": 66,
-              "next-31-chat-empty": 66,
-              "next-31-tasks-empty": 50,
-              "19-senses-6-share-sheet": 49
-            }
-          }
-        ],
-        "scenes": [
-          "next-21-browser-refused",
-          "next-21-browser-on-phone",
-          "next-21-browser-slider",
-          "next-22-browser-working",
-          "next-22-chat-on-your-mac",
-          "next-22-chat-ordinary-step",
-          "next-23-jobs-waiting",
-          "next-23-jobs-working",
-          "next-23-jobs-queued",
-          "next-23-jobs-failed",
-          "next-23-jobs-finished",
-          "next-23-jobs-several",
-          "next-24-words-joined",
-          "next-24-words-separate",
-          "next-24-words-held",
-          "next-24-words-just-done",
-          "next-26-two-questions",
-          "next-26-answer-out-of-sight",
-          "next-26-answered-below",
-          "next-31-chat-busy",
-          "next-31-tasks-busy",
-          "next-31-chat-waiting",
-          "next-31-tasks-waiting",
-          "next-31-chat-quiet",
-          "next-31-tasks-quiet",
-          "next-31-chat-many",
-          "next-31-tasks-many",
-          "next-31-chat-empty",
-          "next-31-tasks-empty",
-          "19-senses-6-share-sheet"
-        ]
-      },
-      {
-        "id": "audit-15",
-        "kind": "audit",
-        "units": [
-          "audit:14/15"
-        ],
-        "state": "done",
-        "run": "53125106430",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "audit:14/15",
-            "state": "passed",
-            "scenes": [],
-            "unfinished": [],
-            "left": [],
-            "seconds": {
-              "19-senses-6b-share-too-many": 62,
-              "19-senses-6d-share-entry-off": 33,
-              "19-senses-6e-share-removed": 34,
-              "19-senses-6f-share-unpaired": 35,
-              "19-senses-6g-share-app-language": 46,
-              "19-senses-6h-share-said-before": 47,
-              "19-senses-6i-share-first-time-on-a-site": 47,
-              "19-senses-6j-share-exported-chat": 48,
-              "22-gaps-1-safari-guide": 44,
-              "22-gaps-1b-safari-on": 42,
-              "19-senses-share-entry": 36
-            }
-          }
-        ],
-        "scenes": [
-          "19-senses-6b-share-too-many",
-          "19-senses-6d-share-entry-off",
-          "19-senses-6e-share-removed",
-          "19-senses-6f-share-unpaired",
-          "19-senses-6g-share-app-language",
-          "19-senses-6h-share-said-before",
-          "19-senses-6i-share-first-time-on-a-site",
-          "19-senses-6j-share-exported-chat",
-          "22-gaps-1-safari-guide",
-          "22-gaps-1b-safari-on",
-          "19-senses-share-entry"
-        ]
-      },
-      {
-        "id": "scroll",
-        "kind": "scroll",
-        "units": [
-          "scroll"
-        ],
-        "state": "done",
-        "run": "53133718358",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "scroll",
-            "state": "failed"
-          }
-        ]
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "53133718358",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  },
+  "audit": null,
   "audited": {
     "scroll": {
-      "sha": "ee746d6b6466e86dba7fce2bdb3dedeffa5024f3",
-      "at": "2026-12-30T17:48:08.899Z",
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
       "over": true
+    },
+    "04-chat": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 78,
+      "over": false
+    },
+    "next-2-main": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 76,
+      "over": false
+    },
+    "05-memory": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 41,
+      "over": false
+    },
+    "05-memory-without-rules": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "06-memory-detail": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 73,
+      "over": false
+    },
+    "18-memory-more-1-edit": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "19-settings-more-1-abilities": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-3-her": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-3-her-settings": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-3-her-personalization": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-3-her-voice": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-3-her-data": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 63,
+      "over": false
+    },
+    "next-3-her-connect-agent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-3-her-gmail": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-3-her-app": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-3-her-your-data": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-3-her-approvals": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-15-her-waiting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 70,
+      "over": false
+    },
+    "next-20-her-approval-from-push": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-20-her-approvals-offline": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 39,
+      "over": false
+    },
+    "next-20-her-approvals-refused": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 54,
+      "over": false
+    },
+    "next-20-her-approvals-unread": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "next-15-her-agent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-15-her-agent-memories": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-15-her-calendar": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-15-her-calendar-intro": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 78,
+      "over": false
+    },
+    "next-15-her-calendar-unread": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-15-her-photos": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-15-her-phone-folders": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-15-her-phone-folder": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 30,
+      "over": false
+    },
+    "next-15-her-mac-messages": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 76,
+      "over": false
+    },
+    "next-15-her-mac-folders": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-15-her-reminders": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-3-her-devices": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-3-her-notifications": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-3-her-allowances": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-3-her-allowances-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-3-her-allowance": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-4-memory-versions": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "next-4-memory-trash": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-13-memory-tidy-ups": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 39,
+      "over": false
+    },
+    "next-13-memory-batch": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-22-memory-sources": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-22-memory-from-file": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "next-22-memory-from-mail": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-22-memory-file": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-22-memory-recheck": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-13-chat-memory-notice": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 41,
+      "over": false
+    },
+    "next-21-chat-owed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-27-chat-real-length": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-21-her-owed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-21-her-owed-ready": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-21-her-owed-thing": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-21-her-owed-thing-ready": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-21-her-owed-past": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-21-her-with-owed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 77,
+      "over": false
+    },
+    "next-30-chat-waiting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-30-her-owed-waiting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-19-chat-project-done": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-19-chat-project-lacking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "next-19-chat-project-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-16-chat-held": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 71,
+      "over": false
+    },
+    "next-17-chat-live": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-17-chat-live-slow": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-17-chat-live-long": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": false
+    },
+    "next-17-chat-live-tokens": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 63,
+      "over": false
+    },
+    "next-17-chat-arrivals": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 81,
+      "over": false
+    },
+    "next-17-chat-fruits": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 40,
+      "over": false
+    },
+    "next-17-chat-long-answer": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 41,
+      "over": false
+    },
+    "next-17-chat-quoted-words": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 41,
+      "over": false
+    },
+    "next-22-chat-mixed-words": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-31-chat-mixed-quotes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-18-chat-file-changes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 38,
+      "over": false
+    },
+    "next-18-chat-attachments-2": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-18-chat-attachments-4": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-18-chat-attachments-10": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-19-chat-model-substituted": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 67,
+      "over": false
+    },
+    "next-19-chat-model-refused": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-19-chat-model-quota-used-up": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-19-chat-held-file": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": true
+    },
+    "next-20-chat-from-line": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-20-her-chat-app": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "next-20-her-chat-app-setup": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-20-her-offered-apps": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-20-her-app-client": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 81,
+      "over": true
+    },
+    "next-20-chat-booking-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-20-chat-sign-up-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-20-chat-letter": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-23-chat-payment-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "next-23-chat-payment-changed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 101,
+      "over": true
+    },
+    "next-20-chat-file-note": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 40,
+      "over": false
+    },
+    "next-20-chat-file-notes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-20-chat-hand-over-live": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-20-chat-hand-over-take-over": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-20-chat-hand-over-step-moves": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-20-chat-browser-starts": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-21-chat-mac-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-21-chat-mac-away-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-27-chat-phone-app-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-27-phone-app-lock-screen": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": true
+    },
+    "next-6-her-about": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 30,
+      "over": false
+    },
+    "next-23-her-about-recall-pick-slow": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 28,
+      "over": false
+    },
+    "next-23-her-about-processor-busy": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 27,
+      "over": false
+    },
+    "next-23-her-about-model-down": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 28,
+      "over": false
+    },
+    "next-9-timers": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-9-timers-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 27,
+      "over": false
+    },
+    "next-9-timers-reminders": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 27,
+      "over": false
+    },
+    "next-9-timer-recurring": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-9-timer-reminder": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 41,
+      "over": false
+    },
+    "next-9-timer-paused": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-9-timer-condition": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "next-9-timers-condition-done": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 27,
+      "over": false
+    },
+    "next-9-her-no-timers": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-20-mailbox": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-20-mailbox-off": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-20-mailbox-received": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 27,
+      "over": false
+    },
+    "next-20-mailbox-received-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-20-mailbox-forwarded": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-20-mailbox-stranger": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-20-mailbox-sent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 26,
+      "over": false
+    },
+    "next-20-mailbox-letter-sent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 75,
+      "over": false
+    },
+    "next-20-mailbox-signature": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-20-mailbox-receive-only": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-20-mailbox-accounts": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 30,
+      "over": false
+    },
+    "next-20-mailbox-accounts-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-20-mailbox-account": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-20-her-no-mailbox": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-23-phone": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-23-phone-off": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-23-phone-calls": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 30,
+      "over": false
+    },
+    "next-23-phone-calls-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-23-phone-call": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-23-phone-message": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-23-phone-shops": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 29,
+      "over": false
+    },
+    "next-23-phone-shops-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 28,
+      "over": false
+    },
+    "next-23-phone-limit": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-23-her-no-phone": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-23-chat-phone-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 139,
+      "over": true
+    },
+    "next-23-chat-phone-card-later": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 141,
+      "over": true
+    },
+    "next-23-phone-live": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 83,
+      "over": true
+    },
+    "next-23-phone-live-question": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 157,
+      "over": true
+    },
+    "next-23-phone-live-speaking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 90,
+      "over": true
+    },
+    "next-23-phone-lock-screen": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": true
+    },
+    "next-10-her-name": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-10-her-model": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-10-her-model-refused": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-22-her-model-automatic": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-22-her-model-refused-list": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-22-her-model-jobs": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-22-her-model-jobs-unexamined": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "next-22-her-model-job": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 76,
+      "over": false
+    },
+    "next-14-her-appearance": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-14-her-bubble-color": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-15-her-files": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 80,
+      "over": false
+    },
+    "next-19-projects": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-19-her-with-projects": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-19-project-done": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 86,
+      "over": false
+    },
+    "next-19-project-lacking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 72,
+      "over": false
+    },
+    "next-19-project-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 99,
+      "over": false
+    },
+    "next-19-project-output": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "next-19-project-changes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-19-project-lines": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-19-project-plan": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-19-project-plan-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-19-project-talk": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-19-project-talk-planning": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-19-project-line-talk": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-19-project-line-talk-done": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-19-chat-project-led": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-19-project-line-asking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-19-project-line-ready": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 71,
+      "over": false
+    },
+    "next-19-chat-project-lines": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 84,
+      "over": false
+    },
+    "next-15-her-files-photos": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "next-15-her-files-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-15-her-file-info": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "next-23-vault-payments": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 54,
+      "over": false
+    },
+    "next-23-vault-no-payments": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-31-vault-files": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 72,
+      "over": true
+    },
+    "next-31-vault-no-files": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 63,
+      "over": true
+    },
+    "next-16-done-actions": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 83,
+      "over": false
+    },
+    "next-16-done-actions-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-16-done-action-undo": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-16-done-action-try": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-16-done-action-sent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-16-done-action-changed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-16-done-action-batch": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-16-done-action-memory": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-18-done-action-file": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 132,
+      "over": false
+    },
+    "next-20-her-skills": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "next-20-her-skill": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 70,
+      "over": false
+    },
+    "next-20-her-skill-bundled": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 41,
+      "over": false
+    },
+    "next-20-her-skill-versions": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-20-her-skill-changes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-22-her-skill-trial": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 118,
+      "over": true
+    },
+    "next-22-her-skill-trial-work": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "next-23-her-skill-import": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-23-her-skill-package": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "next-26-her-soul": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-26-her-soul-too-long": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-26-her-soul-proposal": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 63,
+      "over": false
+    },
+    "next-26-her-soul-versions": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-26-her-soul-version": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-26-chat-soul-changed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-26-chat-soul-older": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-20-chat-skill-saved": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 61,
+      "over": false
+    },
+    "next-21-chat-skill-offers": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 70,
+      "over": false
+    },
+    "next-21-chat-skill-named": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-21-chat-skill-sent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "next-18-her-file-versions": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "next-18-her-file-changes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 113,
+      "over": false
+    },
+    "next-18-her-file-changes-image": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-18-her-file-changes-too-large": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-10-her-transfer": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-20-her-export": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "next-20-her-export-ready": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-20-her-export-failed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "next-21-chat-delete-rounds": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "next-21-chat-delete-offered": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 84,
+      "over": true
+    },
+    "next-21-chat-delete-real-length": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 195,
+      "over": false
+    },
+    "next-21-chat-pick-rounds": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": true
+    },
+    "next-21-her-chat-days": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 94,
+      "over": true
+    },
+    "next-21-her-chat-days-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-21-her-chat-trash": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 40,
+      "over": false
+    },
+    "next-21-her-chat-trash-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-21-her-chat-trash-real-length": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "next-21-her-trashed-chat": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "next-22-her-delete-account": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-22-account-closing": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "next-22-account-erasing": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "next-22-account-erased": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "next-10-her-import-preview": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 67,
+      "over": false
+    },
+    "next-10-her-server-status": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 63,
+      "over": false
+    },
+    "next-10-her-server-status-model-down": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 68,
+      "over": false
+    },
+    "next-17-her-server-status-memory-stopped": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 69,
+      "over": false
+    },
+    "next-17-memory-background": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-17-memory-background-backlog": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-17-memory-background-retry": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 63,
+      "over": false
+    },
+    "next-17-memory-background-stopped": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-14-her-developer": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 81,
+      "over": false
+    },
+    "next-14-her-no-developer": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-14-her-developer-failed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 107,
+      "over": false
+    },
+    "next-14-her-developer-ttft": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": false
+    },
+    "next-14-her-developer-app": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 74,
+      "over": false
+    },
+    "next-14-her-developer-hang": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 68,
+      "over": false
+    },
+    "next-14-her-developer-memory": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "next-14-her-developer-memory-clean": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-14-her-developer-run": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-14-her-developer-step": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-14-her-developer-step-materials": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 146,
+      "over": false
+    },
+    "next-14-her-developer-step-tools": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 87,
+      "over": false
+    },
+    "next-14-her-developer-step-tools-merged": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 79,
+      "over": false
+    },
+    "next-14-her-developer-cache": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": false
+    },
+    "next-14-her-developer-cache-clean": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 61,
+      "over": false
+    },
+    "next-14-her-developer-miss": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "next-14-her-developer-misscall": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-14-her-developer-money": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 69,
+      "over": false
+    },
+    "next-14-her-developer-server": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-14-her-developer-calm": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-14-her-developer-ttft-few": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-14-her-developer-run-sent": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-14-her-developer-runs": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-14-her-developer-proactive": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-14-her-developer-errands": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-14-her-developer-jobs": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "next-14-her-developer-recall": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 93,
+      "over": false
+    },
+    "next-14-her-developer-changes": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": false
+    },
+    "next-14-her-developer-toolerror": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-14-her-developer-toolerror-none": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-6-chat-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 38,
+      "over": false
+    },
+    "next-8-background": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-8-background-none": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 61,
+      "over": false
+    },
+    "next-8-background-reading-back": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 98,
+      "over": true
+    },
+    "next-8-background-sheet": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 93,
+      "over": true
+    },
+    "next-8-background-subthread": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-8-background-exchanges": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-8-background-quiet": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-8-background-own": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 103,
+      "over": true
+    },
+    "next-8-background-own-quiet": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-8-tasks": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 30,
+      "over": false
+    },
+    "next-8-tasks-round-split": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-8-tasks-round-plain": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 39,
+      "over": false
+    },
+    "next-8-step-json": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "next-8-step-words": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 30,
+      "over": false
+    },
+    "next-8-step-failed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 29,
+      "over": false
+    },
+    "next-8-step-results": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "next-8-step-photos": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-8-step-photos-elsewhere": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-8-step-files": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-8-step-messages": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-8-step-messages-away": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "online-computer-round": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "online-computer": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "online-computer-blocked": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "online-computer-file-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "online-computer-submit-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-7-delete-perception": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "next-7-delete-perception-days": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "next-7-delete-perception-episode": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "11-sign-in": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "15-sign-in-1-code": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 101,
+      "over": false
+    },
+    "15-sign-in-2-code-invalid": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 88,
+      "over": false
+    },
+    "15-sign-in-3-code-expired": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 61,
+      "over": false
+    },
+    "15-sign-in-4-server": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "15-sign-in-5-no-passkey": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "15-sign-in-6-removed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 31,
+      "over": false
+    },
+    "16-chat-states-1-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "16-chat-states-3-sending": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "16-chat-states-4-offline": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 76,
+      "over": true
+    },
+    "16-chat-states-5-answering": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "16-chat-states-6-steps": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 67,
+      "over": false
+    },
+    "16-chat-states-7-answering-offline": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": true
+    },
+    "16-chat-states-8-writing-file": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "16-chat-states-9-result-unconfirmed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "16-chat-states-10-failed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "16-chat-states-11-preparing": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 54,
+      "over": false
+    },
+    "16-chat-states-12-thinking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "16-chat-states-13-thinking-about": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 54,
+      "over": false
+    },
+    "16-chat-states-14-opening": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "16-chat-states-15-asking-again": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "16-chat-states-16-stalled": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-2-chat-format": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-2-chat-format-streaming": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 40,
+      "over": false
+    },
+    "next-2-chat-table": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 110,
+      "over": false
+    },
+    "next-2-chat-table-records": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 104,
+      "over": false
+    },
+    "next-5-chat-rich": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 97,
+      "over": false
+    },
+    "next-5-chat-json": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 73,
+      "over": true
+    },
+    "next-5-chat-select-text": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 849,
+      "over": true
+    },
+    "next-5-chat-copied": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 114,
+      "over": true
+    },
+    "next-5-chat-sent-times": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 70,
+      "over": false
+    },
+    "next-5-chat-replied": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 39,
+      "over": false
+    },
+    "next-5-chat-replying": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 92,
+      "over": false
+    },
+    "next-2-chat-options": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-23-chat-options-two-candidates": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 82,
+      "over": false
+    },
+    "next-2-chat-options-unreachable": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-2-chat-options-chosen": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-2-chat-attach": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 129,
+      "over": true
+    },
+    "next-21-composer-words": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-21-composer-lines": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 77,
+      "over": false
+    },
+    "next-21-composer-dictating": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-21-composer-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "next-21-composer-full": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 78,
+      "over": false
+    },
+    "next-21-composer-kept": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "voice-1-entry": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "voice-2-connecting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 70,
+      "over": false
+    },
+    "voice-3-cut": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "voice-10-someone-else": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "voice-4-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 59,
+      "over": false
+    },
+    "voice-5-asking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": true
+    },
+    "voice-6-reconnecting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "voice-7-lock-screen": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 74,
+      "over": true
+    },
+    "voice-8-thinking": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "voice-9-told-to-leave": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 74,
+      "over": false
+    },
+    "voice-11-long-call": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 137,
+      "over": true
+    },
+    "voice-12-camera": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 40,
+      "over": false
+    },
+    "voice-13-screen": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-24-chat-password": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 68,
+      "over": false
+    },
+    "next-24-chat-password-held": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 61,
+      "over": false
+    },
+    "next-24-chat-password-inside": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-24-chat-password-card": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 53,
+      "over": false
+    },
+    "next-24-password-card-page": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 107,
+      "over": true
+    },
+    "next-24-password-card-by-hand": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 154,
+      "over": true
+    },
+    "next-24-chat-password-for-file": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 70,
+      "over": false
+    },
+    "next-31-chat-password-for-file-saved": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 73,
+      "over": false
+    },
+    "next-31-chat-password-for-file-unfit": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 71,
+      "over": false
+    },
+    "next-24-chat-password-for-vault": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 68,
+      "over": false
+    },
+    "next-19-chat-photo-sending": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "next-19-chat-photo-offline": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": true
+    },
+    "19-senses-1-overview": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 71,
+      "over": false
+    },
+    "19-senses-2-intro": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "19-senses-4-detail": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 92,
+      "over": true
+    },
+    "19-senses-5-denied": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": false
+    },
+    "19-senses-7-calendar-off": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 38,
+      "over": false
+    },
+    "19-senses-8-health": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "19-senses-9-health-off": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 39,
+      "over": false
+    },
+    "19-senses-10-health-used": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 132,
+      "over": false
+    },
+    "17-today-more-2-detail": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "17-today-more-3-detail-face-id": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "17-today-more-1-approvals": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 37,
+      "over": false
+    },
+    "19-settings-more-2-permission-primer": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 32,
+      "over": false
+    },
+    "19-settings-more-3-permission-denied": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "23-listen-1": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
+    },
+    "23-listen-1b": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "23-listen-2": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "23-listen-3": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 54,
+      "over": false
+    },
+    "23-listen-3b": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 58,
+      "over": false
+    },
+    "23-listen-4": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 55,
+      "over": false
+    },
+    "23-listen-5": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "23-listen-6": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 61,
+      "over": false
+    },
+    "next-21-browser-opening": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-21-browser-unanswered": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-21-browser-refused": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 65,
+      "over": false
+    },
+    "next-21-browser-on-phone": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-21-browser-slider": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "next-22-browser-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "next-22-chat-on-your-mac": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-22-chat-ordinary-step": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "next-23-jobs-waiting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-23-jobs-working": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-23-jobs-queued": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 45,
+      "over": false
+    },
+    "next-23-jobs-failed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 43,
+      "over": false
+    },
+    "next-23-jobs-finished": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": true
+    },
+    "next-23-jobs-several": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 85,
+      "over": false
+    },
+    "next-24-words-joined": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 57,
+      "over": false
+    },
+    "next-24-words-separate": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "next-24-words-held": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-24-words-just-done": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 60,
+      "over": false
+    },
+    "next-26-two-questions": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "next-26-answer-out-of-sight": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": true
+    },
+    "next-26-answered-below": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 51,
+      "over": true
+    },
+    "next-31-chat-busy": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 56,
+      "over": false
+    },
+    "next-31-tasks-busy": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 71,
+      "over": false
+    },
+    "next-31-chat-waiting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 64,
+      "over": false
+    },
+    "next-31-tasks-waiting": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 155,
+      "over": true
+    },
+    "next-31-chat-quiet": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "next-31-tasks-quiet": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 52,
+      "over": false
+    },
+    "next-31-chat-many": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-31-tasks-many": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-31-chat-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 66,
+      "over": false
+    },
+    "next-31-tasks-empty": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 50,
+      "over": false
+    },
+    "19-senses-6-share-sheet": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 49,
+      "over": false
+    },
+    "19-senses-6b-share-too-many": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 62,
+      "over": false
+    },
+    "19-senses-6d-share-entry-off": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 33,
+      "over": false
+    },
+    "19-senses-6e-share-removed": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 34,
+      "over": false
+    },
+    "19-senses-6f-share-unpaired": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 35,
+      "over": false
+    },
+    "19-senses-6g-share-app-language": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 46,
+      "over": false
+    },
+    "19-senses-6h-share-said-before": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "19-senses-6i-share-first-time-on-a-site": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 47,
+      "over": false
+    },
+    "19-senses-6j-share-exported-chat": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 48,
+      "over": false
+    },
+    "22-gaps-1-safari-guide": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 44,
+      "over": false
+    },
+    "22-gaps-1b-safari-on": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 42,
+      "over": false
+    },
+    "19-senses-share-entry": {
+      "sha": "addf1d54540657881583545a1024b682835b5dce",
+      "at": "2026-12-31T17:45:34.704Z",
+      "seconds": 36,
+      "over": false
     }
   },
   "version": 1,
