@@ -28,7 +28,8 @@
     "claim": "",
     "runs": [
       "53128044038",
-      "53131229800"
+      "53131229800",
+      "53136244950"
     ],
     "tasks": [
       {
@@ -77,8 +78,8 @@
           "e2e:HimawariUITests/EndToEndTests/testProbe277TapRightAfterEveryLaunch",
           "e2e:HimawariUITests/EndToEndTests/testProbe278TapAfterEveryAnswer"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53136244950",
         "failures": 0,
         "results": null
       }
