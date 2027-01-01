@@ -472,6 +472,52 @@ public struct OwnerFileDiff: Decodable, Sendable, Equatable {
     }
 }
 
+public struct HeldFile: Decodable, Sendable, Equatable, Identifiable {
+    public let path: String
+    public let state: String
+    public let recoverable: Bool
+    public let current: OwnerFile?
+    public var id: String { path }
+
+    public init(path: String, state: String, recoverable: Bool, current: OwnerFile?) {
+        self.path = path
+        self.state = state
+        self.recoverable = recoverable
+        self.current = current
+    }
+
+    public var name: String { current?.name ?? path.split(separator: "/").last.map(String.init) ?? path }
+    public var waiting: Bool { state == "pending" }
+    public var deleted: Bool { state == "applied" }
+}
+
+public struct HeldDeletion: Sendable, Equatable {
+    public enum Recovery: Sendable, Equatable {
+        case all
+        case none([String])
+        case some(lost: [String])
+    }
+
+    public let files: [HeldFile]
+    public let kept: Set<String>
+
+    public init(files: [HeldFile], kept: Set<String> = []) {
+        self.files = files
+        self.kept = kept.intersection(files.map(\.path))
+    }
+
+    public var going: [HeldFile] { files.filter { $0.waiting && !kept.contains($0.path) } }
+    public var keptPaths: [String] { files.map(\.path).filter(kept.contains) }
+
+    public var recovery: Recovery? {
+        let going = going
+        guard !going.isEmpty else { return nil }
+        let lost = going.filter { !$0.recoverable }.map(\.name)
+        if lost.isEmpty { return .all }
+        return lost.count == going.count ? .none(lost) : .some(lost: lost)
+    }
+}
+
 public struct HeldFileChange: Decodable, Sendable, Equatable {
     public enum Change: String, Decodable, Sendable {
         case modified
@@ -490,8 +536,10 @@ public struct HeldFileChange: Decodable, Sendable, Equatable {
     public let beforeLineCount: Int
     public let afterLineCount: Int
     public let hunks: [OwnerFileDiff.Hunk]
+    public let files: [HeldFile]?
 
-    public init(approvalRequestId: String, change: Change, state: String, current: OwnerFile?, proposedSizeBytes: Int?, expiresAt: Date, kind: OwnerFileDiff.Kind, added: Int, removed: Int, beforeLineCount: Int, afterLineCount: Int, hunks: [OwnerFileDiff.Hunk]) {
+    public init(approvalRequestId: String, change: Change, state: String, current: OwnerFile?, proposedSizeBytes: Int?, expiresAt: Date, kind: OwnerFileDiff.Kind, added: Int, removed: Int, beforeLineCount: Int, afterLineCount: Int, hunks: [OwnerFileDiff.Hunk], files: [HeldFile]? = nil) {
+        self.files = files
         self.approvalRequestId = approvalRequestId
         self.change = change
         self.state = state

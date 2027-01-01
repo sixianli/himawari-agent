@@ -9,7 +9,7 @@ const HORIZONTAL_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/u;
 
 function inline(line: string): string {
   return line
-    .replace(/!\[([^\]]*)\]\([^)\s]+(?:\s+"[^"]*")?\)/gu, "$1")
+    .replace(/!\[([^\]]*)\]\((?:<[^>]*>|[^()]|\([^()]*\))*\)/gu, "$1")
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/gu,
       (_match, label: string, url: string) => (label === url ? url : `${label} ${url}`),

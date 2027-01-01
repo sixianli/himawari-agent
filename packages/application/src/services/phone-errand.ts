@@ -127,6 +127,8 @@ export interface PhoneErrandNumbers {
   readonly slowestLookMs: number;
   readonly longestPictureGapMs: number;
   readonly refusals: Readonly<Partial<Record<PhoneErrandRefusal, number>>>;
+  readonly why?: string;
+  readonly fault?: string;
 }
 
 export class PhoneErrandUnreadable extends Error {
@@ -232,14 +234,15 @@ export function parsePhoneErrandView(value: unknown): PhoneErrandView | null {
 }
 
 export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | null {
-  if (!plain(value) || !only(value, ["end", "appVersion", "boardVersion", "refusals", ...COUNTED]))
-    return null;
-  const { end, appVersion, boardVersion, refusals } = value;
+  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault"];
+  if (!plain(value) || !only(value, [...named, ...COUNTED])) return null;
+  const { end, appVersion, boardVersion, refusals, why, fault } = value;
   const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
   const fine =
     (PHONE_ERRAND_ENDS as readonly unknown[]).includes(end) &&
     version(appVersion) &&
     (boardVersion === null || version(boardVersion)) &&
+    [why, fault].every((said) => said === undefined || version(said)) &&
     COUNTED.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
     (value["hits"] as number) <= (value["taps"] as number) &&
     plain(refusals) &&

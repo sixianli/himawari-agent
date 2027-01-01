@@ -355,9 +355,9 @@
     "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "chat.capabilities.workspace-file-cards": {
-    "sha256": "1f893706fb928094095e94d77c7d43b53ea16e040c539f59e5fbd543715526e4",
-    "changedIn": "I-270101-zb76",
-    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
+    "sha256": "0fb8a530fafbfc87308dd5f674323cee322a476a11bb6641bcb3a7065bcb84e7",
+    "changedIn": "ADR 0446 决定 3、4",
+    "reason": "让它画图时图直接画在回答里：用图片写法引用一个自成一体的文件，App 就画在那个位置；回答直接讲图，不再说打开文件看"
   },
   "chat.deferred-tools-header": {
     "sha256": "68d00238438cda443674285fe4582c5b629930d3e737deb6f12a0475d3dd57db",
@@ -5340,9 +5340,9 @@
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
-    "changedIn": "ADR 0432",
-    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+    "sha256": "cdf698c3ec379e18d0e2e068e2d2b1a7b22d48cfd8123b7b6575d0ed589cacc3",
+    "changedIn": "I-270102-v8kq",
+    "reason": "板子没连上的原因分开说：没配对好、连上又断开、没交出功能以前都被说成程序旧，用户被叫去换程序；内部英文名不许说给用户听，原因不清楚就说不清楚"
   },
   "chat.call-aloud-rules": {
     "sha256": "25ebeab662da39d6e488968b6f8d525d11084ca1b13dad49d8818245c8cb03d3",

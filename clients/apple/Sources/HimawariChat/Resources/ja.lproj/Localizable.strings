@@ -526,3 +526,7 @@
 "phone.live.ask.wait" = "お店が待っています。%d 秒以内に返事がなければ、確認してかけ直すと伝えます";
 "phone.live.ask.no" = "いいえ、切る";
 "phone.live.ask.yes" = "はい、%@ で";
+"chat.drawing" = "図";
+"chat.drawing.zoom" = "拡大";
+"chat.drawing.close" = "閉じる";
+"chat.drawing.wake" = "タップして続ける";

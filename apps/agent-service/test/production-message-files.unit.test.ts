@@ -182,6 +182,7 @@ describe("回答下面的文件", () => {
         mediaType: "text/html",
         sizeBytes: 10,
         version: 1,
+        path: "snake.html",
       },
     ]);
     expect(result.get("m3")?.map((file) => file.fileId)).toEqual(["a2"]);
