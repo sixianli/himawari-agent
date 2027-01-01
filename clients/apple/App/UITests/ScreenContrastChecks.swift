@@ -72,6 +72,21 @@ extension AccessibilityAuditTests {
         XCTAssertLessThan(try XCTUnwrap(ratio), Self.passing)
     }
 
+    func testAPalePictureAboveANameIsNotTakenForPaleLetters() throws {
+        let name = Self.box(150, 16, 80, 26)
+        for (ink, readable) in [(CGFloat(90), true), (CGFloat(160), false)] {
+            let drawn = try pixels(on: white) { context in
+                fill(context, 225, Self.box(20, 10, 9, 30))
+                fill(context, 225, Self.box(20, 10, 40, 6))
+                write("白狐狸", gray(ink), at: 160)
+            }
+            let whole = try XCTUnwrap(drawn.weakestMark(in: page, ignoringEdges: true))
+            XCTAssertLessThan(whole, Self.passing, "the pale fur no longer spoils the whole button, so this check proves nothing")
+            XCTAssertEqual(try XCTUnwrap(drawn.weakestMark(inEveryOneOf: [name])) >= Self.passing, readable)
+            XCTAssertNil(drawn.weakestMark(inEveryOneOf: [name, Self.box(260, 16, 30, 26)]), "a line with nothing drawn in it proves nothing")
+        }
+    }
+
     func testHighlightedWordsAreMeasuredAgainstTheirHighlight() throws {
         for (ink, readable) in [(black, true), (CGFloat(110), false)] {
             let ratio = try weakest(on: white) { context in

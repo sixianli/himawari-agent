@@ -725,7 +725,7 @@ final class AccessibilityAuditTests: XCTestCase {
         app: XCUIApplication,
         scene: String
     ) -> (kept: [AuditFinding], unproven: Set<ElementIdentity>) {
-        guard found.contains(where: { $0.key.type == "contrast" }), let screen = pixels(of: app) else { return (found, []) }
+        guard found.contains(where: { $0.key.type == "contrast" }), let screen = ShownScreen(app) else { return (found, []) }
         let window = app.windows.firstMatch.frame
         let covers = Self.covers(in: app)
         let kept = found.filter { finding in
@@ -735,7 +735,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 return false
             }
             guard covers?.hide(finding.frame) != true else { return true }
-            guard let ratio = screen.weakestMark(in: finding.frame, ignoringEdges: identity.type != .staticText) else { return true }
+            guard let ratio = screen.weakestLetter(in: finding.frame, type: identity.type, spelling: finding.label) else { return true }
             print("A11Y_AUDIT_CONTRAST_MEASURED \(finding.key) \(finding.element) weakest=\(String(format: "%.2f", ratio))")
             return ratio < passingContrast
         }
@@ -749,6 +749,31 @@ final class AccessibilityAuditTests: XCTestCase {
         return (kept.filter { !$0.isUnplacedContrast }, [])
     }
 
+    @MainActor
+    private final class ShownScreen {
+        private let pixels: ScreenPixels
+        private let picture: Data
+        private let size: CGSize
+        private lazy var words = AccessibilityAuditTests.words(onPicture: picture, of: size) ?? []
+
+        init?(_ app: XCUIApplication) {
+            let window = app.windows.firstMatch
+            let shot = window.screenshot()
+            size = window.frame.size
+            picture = shot.pngRepresentation
+            guard let drawn = shot.image.cgImage, let pixels = ScreenPixels(drawn, pointWidth: size.width) else { return nil }
+            self.pixels = pixels
+        }
+
+        func weakestLetter(in frame: CGRect, type: XCUIElement.ElementType, spelling name: String) -> Double? {
+            guard let ratio = pixels.weakestMark(in: frame, ignoringEdges: type != .staticText) else { return nil }
+            guard ratio < passingContrast, type != .staticText, let lines = SeenWords.lines(spelling: name, in: frame, among: words) else { return ratio }
+            guard let letters = pixels.weakestMark(inEveryOneOf: lines) else { return ratio }
+            print("A11Y_AUDIT_CONTRAST_OF_WORDS \(name.prefix(30)) @\(frame) withPicture=\(String(format: "%.2f", ratio)) words=\(String(format: "%.2f", letters))")
+            return letters
+        }
+    }
+
     private static func pixels(of app: XCUIApplication) -> ScreenPixels? {
         app.windows.firstMatch.screenshot().image.cgImage.flatMap { ScreenPixels($0, pointWidth: app.windows.firstMatch.frame.width) }
     }
@@ -759,7 +784,7 @@ final class AccessibilityAuditTests: XCTestCase {
         bounds: (window: CGRect, clear: CGRect, bars: [CGRect]),
         scene: String
     ) -> Set<ElementIdentity> {
-        guard let screen = pixels(of: app) else { return [] }
+        guard let screen = ShownScreen(app) else { return [] }
         let shown = texts(in: app).filter(\.enabled)
         let covers = Self.covers(in: app)
         return wanted.filter { identity in
@@ -770,7 +795,7 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             guard !whole.isEmpty else { return false }
             return whole.allSatisfy { text in
-                let ratio = screen.weakestMark(in: text.frame, ignoringEdges: text.type != .staticText)
+                let ratio = screen.weakestLetter(in: text.frame, type: text.type, spelling: text.label)
                 if (ratio ?? 0) < passingContrast {
                     print("A11Y_AUDIT_CONTRAST_WEAK \(scene) \(text.type.rawValue):\(text.label.prefix(30)) @\(text.frame) weakest=\(ratio.map { String(format: "%.2f", $0) } ?? "none")")
                 }

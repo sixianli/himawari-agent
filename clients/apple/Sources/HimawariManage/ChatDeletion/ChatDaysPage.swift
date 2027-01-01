@@ -65,7 +65,7 @@ struct ChatDaysPage: View {
         } label: {
             Text(M.deleteDayCount(store.picked.count))
                 .fontWeight(.semibold)
-                .foregroundStyle(store.picked.isEmpty ? Color.hmMuted : Color.hmDanger)
+                .foregroundStyle(store.picked.isEmpty ? Color.hmMuted : Color.hmDangerOnGlass)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
