@@ -241,6 +241,40 @@ class DeployTest(unittest.TestCase):
         for name in (*deploy.SHIPPED, *deploy.SHIPPED_FROM_THE_PACKET, 'instance.json'):
             self.assertTrue((new / 'deploy' / name).is_file(), name)
 
+    def leave_folders(self):
+        self.said = io.StringIO()
+        with contextlib.redirect_stdout(self.said), contextlib.redirect_stderr(self.said):
+            return deploy.leave_folders(self.host)
+
+    def test_the_old_way_of_deploying_finds_the_running_release_again_after_leaving_the_folders(self):
+        self.deploy()
+        new = self.host.serving().folder
+        written = (new / 'config.json').read_text()
+        self.assertEqual(self.leave_folders(), 0, self.said.getvalue())
+        serving = self.host.serving()
+        self.assertEqual((serving.folder, serving.config, serving.pointed), (new, self.host.config, False))
+        self.assertFalse(self.host.config.is_symlink())
+        self.assertEqual(self.host.config.read_text(), written)
+        found = re.search(r'^ExecStart=\S+ --no-global-search-paths (/opt/himawari/operations/[a-z][a-z0-9]*-[0-9]{8})/pair-supervisor\.mjs --prefix (\S+) --config /etc/himawari/config\.json --handover-file ', self.host.unit_path.read_text().replace(str(self.root), ''), re.M)
+        self.assertEqual(found.group(2), '/opt/himawari/releases/' + new.name)
+        self.assertEqual((self.root / found.group(1)[1:] / 'pair-supervisor.mjs').read_text(), (new / 'deploy/pair-supervisor.mjs').read_text())
+        self.assertNotIn('systemctl restart himawari-prod.service', self.host.commands)
+        self.assertEqual(self.host.commands[-1], 'systemctl daemon-reload')
+
+    def test_deploying_into_folders_works_again_after_leaving_them(self):
+        self.deploy()
+        first = self.host.serving().folder
+        self.leave_folders()
+        self.assertEqual(self.deploy('newer', 'new'), 0, self.said.getvalue())
+        self.assert_serves(self.host.serving().folder)
+        self.assertTrue(self.host.serving().pointed)
+        self.assertEqual(release.previous(self.host.releases), first)
+
+    def test_there_is_nothing_to_leave_before_the_first_folder_deploy(self):
+        unit = self.host.unit_path.read_text()
+        self.assertEqual(self.leave_folders(), 0)
+        self.assertEqual((self.host.unit_path.read_text(), self.host.commands), (unit, []))
+
     def test_it_says_every_line_the_rehearsal_looks_for(self):
         self.deploy()
         lines = self.said.getvalue().splitlines()
