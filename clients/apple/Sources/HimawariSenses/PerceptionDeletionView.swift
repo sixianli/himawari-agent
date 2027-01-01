@@ -18,16 +18,17 @@ public struct PerceptionDeletionView: View {
     public var body: some View {
         NavigationStack(path: $path) {
             GroupedPage(L.text("delete.title")) {
-                Picker(L.text("delete.title"), selection: $model.segment) {
-                    ForEach(PerceptionDeletionSegment.allCases, id: \.self) { segment in
-                        Text(L.text("delete.segment.\(segment.rawValue)")).tag(segment)
+                Section {
+                    Picker(L.text("delete.title"), selection: $model.segment) {
+                        ForEach(PerceptionDeletionSegment.allCases, id: \.self) { segment in
+                            Text(L.text("delete.segment.\(segment.rawValue)")).tag(segment)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
                 content
             }
             .refreshable { await reload() }

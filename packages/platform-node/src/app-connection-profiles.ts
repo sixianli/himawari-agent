@@ -4,7 +4,21 @@ import type {
   AppConnectionStorePort,
 } from "@himawari-agent/application";
 import { fetch as publicFetch } from "undici";
+import {
+  isSharp,
+  lookAt,
+  looksAlike,
+  PICTURE_BYTES_MAXIMUM,
+  type PictureFile,
+  type PictureLook,
+  pictureFile,
+  pictureInDataUri,
+  SHARP_SIDE,
+} from "./app-picture.js";
+import { boundedBody, readWebsiteIcons } from "./app-website-icons.js";
 import { createPublicWebDispatcher } from "./public-web-egress.js";
+
+export { readWebManifestIcons } from "./app-website-icons.js";
 
 export interface AppIcon {
   readonly src: string;
@@ -13,26 +27,30 @@ export interface AppIcon {
   readonly theme?: string | undefined;
 }
 
+export interface AppWebsite {
+  readonly url: URL;
+  readonly own: boolean;
+}
+
 export interface AppProfileReading {
   readonly icons: readonly AppIcon[];
   readonly canChange: boolean | null;
+  readonly websites?: readonly AppWebsite[];
 }
 
 export type AppIconFetch = (url: URL, signal: AbortSignal) => Promise<Response>;
 
-const IMAGE_BYTES_MAXIMUM = 128 * 1024;
-const MANIFEST_BYTES_MAXIMUM = 256 * 1024;
 const READ_TIMEOUT_MS = 10_000;
-const CRISP_SIDE = 96;
+const WEBSITE_PICTURES_MAXIMUM = 16;
 const REREAD_AFTER_MS = 7 * 24 * 3_600_000;
+const REREAD_WITHOUT_PICTURE_AFTER_MS = 24 * 3_600_000;
 const RETRY_AFTER_MS = 3_600_000;
-const DATA_URI = /^data:image\/[a-z+.-]+;base64,([A-Za-z0-9+/]+={0,2})$/u;
 
 export function publicAppIconFetch(isPublicAddress: (address: string) => boolean): AppIconFetch {
   return async (url, signal) =>
     (await publicFetch(url.href, {
       signal,
-      redirect: "error",
+      redirect: "manual",
       dispatcher: createPublicWebDispatcher({
         allowedTargets: [`${url.hostname}:${url.port || "443"}`],
         isPublicAddress,
@@ -40,113 +58,139 @@ export function publicAppIconFetch(isPublicAddress: (address: string) => boolean
     })) as unknown as Response;
 }
 
-function imageType(bytes: Buffer): string | undefined {
-  if (bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) return "image/png";
-  if (bytes.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) return "image/jpeg";
-  if (
-    bytes.subarray(0, 4).toString("latin1") === "RIFF" &&
-    bytes.subarray(8, 12).toString("latin1") === "WEBP"
-  )
-    return "image/webp";
-  return undefined;
+interface Seen {
+  readonly file: PictureFile;
+  readonly look: PictureLook | undefined;
 }
 
-async function boundedBody(response: Response, maximum: number): Promise<Buffer | undefined> {
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    return undefined;
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-    size += chunk.byteLength;
-    if (size > maximum) return undefined;
-    chunks.push(Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks);
+interface Mark {
+  readonly light: string | null;
+  readonly dark: string | null;
 }
 
-function side(icon: AppIcon): number {
-  const sides = (icon.sizes ?? []).map((size) => Number.parseInt(size, 10) || 0);
+const NO_MARK: Mark = { light: null, dark: null };
+
+function declaredSide(icon: AppIcon): number {
+  if (icon.mimeType === "image/svg+xml") return Number.POSITIVE_INFINITY;
+  const sides = (icon.sizes ?? []).map((size) =>
+    size === "any" ? Number.POSITIVE_INFINITY : Number.parseInt(size, 10) || 0,
+  );
   return Math.max(0, ...sides);
 }
 
 function byCrispness(left: AppIcon, right: AppIcon): number {
-  const [a, b] = [side(left), side(right)];
-  if (a >= CRISP_SIDE && b >= CRISP_SIDE) return a - b;
+  const [a, b] = [declaredSide(left), declaredSide(right)];
+  if (a === b) return 0;
+  if (a >= SHARP_SIDE && b >= SHARP_SIDE) return a - b;
   return b - a;
 }
 
-async function readImage(icon: AppIcon, fetchIcon: AppIconFetch): Promise<string | undefined> {
-  let bytes: Buffer | undefined;
-  const inline = DATA_URI.exec(icon.src);
-  if (inline?.[1] !== undefined) {
-    bytes = Buffer.from(inline[1], "base64");
-  } else {
-    if (!URL.canParse(icon.src)) return undefined;
-    const url = new URL(icon.src);
-    if (url.protocol !== "https:") return undefined;
-    try {
-      bytes = await boundedBody(
-        await fetchIcon(url, AbortSignal.timeout(READ_TIMEOUT_MS)),
-        IMAGE_BYTES_MAXIMUM,
-      );
-    } catch {
-      return undefined;
-    }
+async function readPicture(
+  icon: AppIcon,
+  fetchIcon: AppIconFetch,
+): Promise<PictureFile | undefined> {
+  const inline = pictureInDataUri(icon.src);
+  if (inline) return inline;
+  if (!URL.canParse(icon.src)) return undefined;
+  const url = new URL(icon.src);
+  if (url.protocol !== "https:") return undefined;
+  try {
+    const bytes = await boundedBody(
+      await fetchIcon(url, AbortSignal.timeout(READ_TIMEOUT_MS)),
+      PICTURE_BYTES_MAXIMUM,
+    );
+    return bytes && pictureFile(bytes);
+  } catch {
+    return undefined;
   }
-  if (!bytes || bytes.length > IMAGE_BYTES_MAXIMUM) return undefined;
-  const type = imageType(bytes);
-  return type === undefined ? undefined : `data:${type};base64,${bytes.toString("base64")}`;
 }
 
-async function firstImage(
+async function bestPicture(
   icons: readonly AppIcon[],
   fetchIcon: AppIconFetch,
-): Promise<string | null> {
+): Promise<PictureFile | undefined> {
+  let best: PictureFile | undefined;
   for (const icon of [...icons].sort(byCrispness)) {
-    const image = await readImage(icon, fetchIcon);
-    if (image !== undefined) return image;
+    const file = await readPicture(icon, fetchIcon);
+    if (!file) continue;
+    if (isSharp(file)) return file;
+    if (!best || file.width > best.width) best = file;
   }
-  return null;
+  return best;
+}
+
+function shown({ file, look }: Seen): string | null {
+  if (file.type === "image/svg+xml")
+    return look && pictureInDataUri(look.drawn) ? look.drawn : null;
+  return `data:${file.type};base64,${file.bytes.toString("base64")}`;
+}
+
+async function see(file: PictureFile | undefined): Promise<Seen | undefined> {
+  return file && { file, look: await lookAt(file) };
+}
+
+function sharpMark(light: Seen | undefined, dark: Seen | undefined): Mark {
+  const own = { light: light ? shown(light) : null, dark: dark ? shown(dark) : null };
+  if (own.light !== null && own.dark !== null) return own;
+  const only = light ?? dark;
+  const picture = own.light ?? own.dark;
+  if (!only || picture === null) return NO_MARK;
+  const opposite = only.look?.opposite ?? null;
+  if (opposite === null) return { light: picture, dark: null };
+  return only.look?.tone === "dark"
+    ? { light: picture, dark: opposite }
+    : { light: opposite, dark: picture };
+}
+
+async function websiteMark(
+  website: AppWebsite,
+  declared: PictureLook | undefined,
+  fetchIcon: AppIconFetch,
+): Promise<Mark> {
+  if (!website.own && !declared) return NO_MARK;
+  const icons = (await readWebsiteIcons(website.url, fetchIcon)).filter((icon) => {
+    const side = declaredSide(icon);
+    return side === 0 || side >= SHARP_SIDE;
+  });
+  let first: Seen | undefined;
+  for (const icon of icons.slice(0, WEBSITE_PICTURES_MAXIMUM)) {
+    const file = await readPicture(icon, fetchIcon);
+    if (!file || !isSharp(file)) continue;
+    const seen: Seen = { file, look: await lookAt(file) };
+    if (declared && seen.look && looksAlike(declared, seen.look)) return sharpMark(seen, undefined);
+    if (file.type !== "image/svg+xml" || seen.look) first ??= seen;
+  }
+  return website.own ? sharpMark(first, undefined) : NO_MARK;
 }
 
 export async function readAppMark(
   icons: readonly AppIcon[],
   fetchIcon: AppIconFetch,
-): Promise<{ readonly light: string | null; readonly dark: string | null }> {
-  const drawable = icons.filter(({ mimeType }) => mimeType !== "image/svg+xml");
-  const themed = (theme: string) => drawable.filter((icon) => icon.theme === theme);
-  const plain = drawable.filter(({ theme }) => theme !== "light" && theme !== "dark");
-  const dark = await firstImage(themed("dark"), fetchIcon);
-  const light =
-    (await firstImage(themed("light"), fetchIcon)) ?? (await firstImage(plain, fetchIcon)) ?? dark;
-  return { light, dark: dark === light ? null : dark };
+  websites: readonly AppWebsite[] = [],
+): Promise<Mark> {
+  const themed = (theme: string) => icons.filter((icon) => icon.theme === theme);
+  const plain = icons.filter(({ theme }) => theme !== "light" && theme !== "dark");
+  const [onLight, onDark, either] = [
+    await bestPicture(themed("light"), fetchIcon),
+    await bestPicture(themed("dark"), fetchIcon),
+    await bestPicture(plain, fetchIcon),
+  ];
+  const sharp = (file: PictureFile | undefined) => (file && isSharp(file) ? file : undefined);
+  const mark = sharpMark(await see(sharp(onLight) ?? sharp(either)), await see(sharp(onDark)));
+  if (mark.light !== null) return mark;
+  const declared = onLight ?? either ?? onDark;
+  const look = declared && (await lookAt(declared));
+  for (const website of websites) {
+    const found = await websiteMark(website, look, fetchIcon);
+    if (found.light !== null) return found;
+  }
+  return NO_MARK;
 }
 
-export async function readWebManifestIcons(
-  manifest: URL,
-  fetchIcon: AppIconFetch,
-): Promise<readonly AppIcon[]> {
-  const body = await boundedBody(
-    await fetchIcon(manifest, AbortSignal.timeout(READ_TIMEOUT_MS)),
-    MANIFEST_BYTES_MAXIMUM,
-  );
-  if (!body) throw new Error("APP_MANIFEST_UNREADABLE");
-  const { icons } = JSON.parse(body.toString("utf8")) as { readonly icons?: unknown };
-  if (!Array.isArray(icons)) return [];
-  return icons.flatMap((icon: Record<string, unknown> | null) => {
-    const src = icon?.["src"];
-    if (typeof src !== "string" || !URL.canParse(src, manifest.href)) return [];
-    const { type, sizes } = icon as Record<string, unknown>;
-    return [
-      {
-        src: new URL(src, manifest).href,
-        ...(typeof type === "string" ? { mimeType: type } : {}),
-        ...(typeof sizes === "string" ? { sizes: sizes.split(" ") } : {}),
-      },
-    ];
-  });
+function rereadAfter({ light }: AppConnectionProfile): number {
+  if (light === null) return REREAD_WITHOUT_PICTURE_AFTER_MS;
+  const picture = pictureInDataUri(light);
+  return picture && isSharp(picture) ? REREAD_AFTER_MS : 0;
 }
 
 export interface AppConnectionProfilesOptions {
@@ -177,7 +221,7 @@ export class AppConnectionProfiles {
     read: (fetchIcon: AppIconFetch) => Promise<AppProfileReading | undefined>,
   ): void {
     const now = Date.parse(this.#options.now());
-    if (known && now - Date.parse(known.readAt) < REREAD_AFTER_MS) return;
+    if (known && now - Date.parse(known.readAt) < rereadAfter(known)) return;
     if (this.#running.has(name)) return;
     if (now - (this.#tried.get(name) ?? Number.NEGATIVE_INFINITY) < RETRY_AFTER_MS) return;
     this.#tried.set(name, now);
@@ -209,7 +253,7 @@ export class AppConnectionProfiles {
     const { scope, store, fetchIcon, now } = this.#options;
     const reading = await read(fetchIcon);
     if (!reading) return;
-    const mark = await readAppMark(reading.icons, fetchIcon);
+    const mark = await readAppMark(reading.icons, fetchIcon, reading.websites);
     await store.saveProfile({
       ...scope,
       profile: { name, canChange: reading.canChange, ...mark, readAt: now() },

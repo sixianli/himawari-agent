@@ -1209,6 +1209,11 @@
     "changedIn": "ADR 0390",
     "reason": "新增：动手前先说的那句话，在回答写出来以后还有没有用；过期了就从气泡里收掉，拿不准留着"
   },
+  "judgment.opening-words-covered": {
+    "sha256": "4103156ad99091432d1d339364fe898d8e965bf79bc23d83df427d0cc7f911ef",
+    "changedIn": "ADR 0390",
+    "reason": "新增：第一次没收掉的话，等回答写完后连回答一起再判一次；回答里已经有了就收掉，拿不准留着"
+  },
   "judgment.own-record": {
     "sha256": "9225bc6573469819bda2b20de22c66cd497d68977082db8eb4020480aca67bfb",
     "changedIn": "ADR 0422",
