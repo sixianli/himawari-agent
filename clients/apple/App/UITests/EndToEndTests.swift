@@ -250,6 +250,17 @@ final class EndToEndTests: XCTestCase {
         again()
         tapAndSay("thirty-messages")
         again()
+        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(text)
+        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
+        print("UI_PROBE browser asked=\(agreeToSites(until: typeLogin))")
+        tapAndSay("browser-open")
+        again()
+        tapAndSay("browser-open-relaunched")
+        _ = try await backend.seedMainThread(messages: 30)
+        again()
+        tapAndSay("thirty-messages")
+        again()
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
