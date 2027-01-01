@@ -98,6 +98,9 @@ class Host:
         entry = pwd.getpwnam(self.account)
         return entry.pw_uid, entry.pw_gid
 
+    def is_root(self):
+        return os.geteuid() == 0
+
     def run(self, command, **options):
         return subprocess.run([str(part) for part in command], check=False, **options).returncode
 
@@ -305,7 +308,7 @@ class Deployment:
         room, needed = host.free_bytes(), self.archive().stat().st_size * 2
         installed = sum(path.lstat().st_size for path in serving.folder.rglob('*'))
         results = [
-            ('ROOT_LOGIN', os.geteuid() == 0),
+            ('ROOT_LOGIN', host.is_root()),
             ('HOSTNAME', os.environ.get('HIMAWARI_PACKET_HOST', '127.0.0.1') in ('127.0.0.1', 'localhost')),
             ('SERVICE_ACTIVE', host.active(host.unit) == 'active'),
             ('OPT_FREE', room >= needed),

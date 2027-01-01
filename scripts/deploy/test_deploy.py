@@ -75,6 +75,9 @@ class Host(deploy.Host):
     def identity(self):
         return os.getuid(), os.getgid()
 
+    def is_root(self):
+        return True
+
     def name_of(self, command):
         words = [str(word) for word in command]
         for word in words:
