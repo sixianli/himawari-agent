@@ -238,6 +238,18 @@ final class EndToEndTests: XCTestCase {
         app.swipeDown(velocity: .fast)
         XCTAssertTrue(app.waitFor(5) { !app.texts(containing: answers.toolActivity).firstMatch.exists }, "the steps sheet did not close")
 
+        again()
+        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(text)
+        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
+        print("UI_PROBE browser asked=\(agreeToSites(until: typeLogin))")
+        tapAndSay("browser-open")
+        again()
+        tapAndSay("browser-open-relaunched")
+        _ = try await backend.seedMainThread(messages: 30)
+        again()
+        tapAndSay("thirty-messages")
+        again()
         let plain = "plain \(UUID().uuidString.prefix(6))"
         send(plain)
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
@@ -513,12 +525,14 @@ final class EndToEndTests: XCTestCase {
         func tapAndSay(_ step: String) {
             puck.tap()
             let opened = app.waitFor(8) { self.app.himawariPageList.exists }
-            print("UI_PROBE \(step) opened=\(opened) bars=\(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) puck=\(puck.exists ? "\(puck.frame) hit=\(puck.isHittable)" : "none")")
+            print("UI_PROBE \(step) opened=\(opened)")
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "probe-\(step)"
             shot.lifetime = .keepAlways
             add(shot)
             if !opened {
+                FileManager.default.createFile(atPath: "/tmp/himawari-probe-\(step)", contents: nil)
+                Thread.sleep(forTimeInterval: 15)
                 puck.tap()
                 print("UI_PROBE \(step) again opened=\(app.waitFor(8) { self.app.himawariPageList.exists })")
             }
@@ -535,17 +549,6 @@ final class EndToEndTests: XCTestCase {
         tapAndSay("one-answer")
         again()
         tapAndSay("one-answer-relaunched")
-        again()
-        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
-        sendWithKeyboardAway(text)
-        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
-        print("UI_PROBE browser asked=\(agreeToSites(until: typeLogin))")
-        tapAndSay("browser-open")
-        again()
-        tapAndSay("browser-open-relaunched")
-        _ = try await backend.seedMainThread(messages: 30)
-        again()
-        tapAndSay("thirty-messages")
         XCTFail("probe")
     }
 
