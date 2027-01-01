@@ -49,7 +49,7 @@ date: "2026-12-13"
 | `himawari-backup-maintain.timer` | 每天 04:40 左右 | 按保留规则删旧快照并 `restic prune` 清掉没人用的数据块 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新备份一份并上传，再从对象存储下载回来，对下载的库跑 `PRAGMA integrity_check`（完整检查）、逐表核对行数和备份时记下的一致，确认密钥目录、配置和小数据库的副本都在，最后抽查 10% 的仓库数据 |
 | `himawari-restore-drill.timer` | 每周三 05:20 左右 | 接上 Cloudflare 后才跑。只用 Cloudflare 上的两份备份取回一整套，在单独隔开、不能联网、看不到服务器其他东西的地方把 Himawari 启动起来，登录进去读最近的聊天、记忆、一个附件，再读一个电脑文件；有满 21 天的上锁份时，用旧的再来一遍。没过就推送到 Andy 的 iPhone。取回走的是[取回手册](get-everything-back-runbook.md)的同一个命令 |
-| `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就推送到 Andy 的 iPhone |
+| `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就推送到 Andy 的 iPhone；没好之前不重复推，有了新备份在主对话补一行 |
 | `himawari-backup-deletions.path` | 删除名单一变就跑（systemd 盯着那个文件） | 单独上传最新的删除名单；每次备份之后也会补传一次没传上的 |
 | 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 备份一份 `pre-deploy` 快照；失败就不上线。备份之前先停掉 `himawari-backup.timer` 和 `himawari-backup-drill.timer`（打印 `CI_DEPLOY_BACKUP_TIMERS_PAUSED`，停不掉就以 `BACKUP_TIMERS_NOT_PAUSED` 拒绝上线），上线脚本退出时不论成功、失败还是退回都再打开它们：定时备份要是在上线迁移库时拿着库，迁移后的检查和退回都会失败（事故 I-261213-2367）。碰到定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
 
@@ -85,7 +85,7 @@ Oracle 账号没了，或者有人进了服务器把备份也删了，还有这�
 - 文件先以 `unfinished-` 开头的名字传到最上层，传完整了才改名放到正式位置，断在一半的文件不会混进来。
 - 它不跟写入抢数据库：不许强行清空写入日志（`npm run check:database-log` 拦），存整份时也不挡住聊天写入。后一条靠我们给 Litestream 加的一处小修改，见[更新](#update)。
 - 上线和退回停 `himawari-backup.timer` 时，它跟着停；定时器打开时跟着开。退回换了数据库文件，它认得出来，会重新存一份整的再接着跟。
-- 每分钟查一次进度（`himawari-follow-check.timer`）：这次启动已满 5 分钟还落后超过 5 分钟，或者停着加刚启动合起来超过 1 小时，推送到 Andy 的 iPhone。上线会让它停几分钟，重新启动后先给它 5 分钟追上；同一次落后只推一条。连不上 Cloudflare 时聊天照常，恢复后自己补传。
+- 每分钟查一次进度（`himawari-follow-check.timer`）：这次启动已满 5 分钟还落后超过 5 分钟，或者停着加刚启动合起来超过 1 小时，推送到 Andy 的 iPhone，并在主对话留一行。上线会让它停几分钟，重新启动后先给它 5 分钟追上。反复落后又追上算同一件事，只推一条；追上后又连续落后超过 1 小时，再推一条。连续一个整份重传周期（24 小时）不落后才算好，主对话补一行“恢复正常了”，不推送。连不上 Cloudflare 时聊天照常，恢复后自己补传。
 
 各个时间都在 `scripts/operations/backup/cloudflare-storage.json` 的 `follow`。没有 Cloudflare 钥匙时服务不启动。
 

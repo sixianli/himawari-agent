@@ -1,9 +1,28 @@
 #if os(iOS)
+import Foundation
 import HimawariCore
 import HimawariListen
 import HimawariManage
 import Observation
 @preconcurrency import UserNotifications
+
+struct PushedPlace: Equatable, Sendable {
+    let words: PushLanding.Words
+    let threadId: String?
+    let projectId: String?
+    private let id = UUID()
+
+    init(words: PushLanding.Words, threadId: String?, projectId: String?) {
+        self.words = words
+        self.threadId = threadId
+        self.projectId = projectId
+    }
+}
+
+struct PushedPlaceKey: Equatable, Sendable {
+    let place: PushedPlace?
+    let mainThreadId: String?
+}
 
 @MainActor
 @Observable
@@ -14,6 +33,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     @ObservationIgnored var mainChatOnScreen = false
     @ObservationIgnored var waitingCountChanged: (() -> Void)?
     var opening: HerOpening?
+    var pushed: PushedPlace?
     var agentGrantRequested = false
     var vaultRequested = false
 
@@ -60,8 +80,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     nonisolated static func presentation(category: String, push: HimawariPush?, mainChatOnScreen: Bool) -> UNNotificationPresentationOptions {
         if ListenNotificationRouting.handles(category: category) { return [.banner, .sound] }
         guard let push else { return [.banner, .list, .sound] }
-        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind, HimawariPush.dataExportKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
-        return []
+        return mainChatOnScreen && push.landing?.isAlreadyOnScreenInTheMainChat == true ? [] : [.banner, .list, .sound]
     }
 
     public nonisolated func userNotificationCenter(
@@ -122,11 +141,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
 
     private func handle(push: HimawariPush, actionIdentifier: String) async {
         guard let kind = HimawariPush.ActionKind(rawValue: actionIdentifier) else {
-            if push.kind == HimawariPush.vaultApprovalKind || push.kind == HimawariPush.vaultCodeKind { vaultRequested = true }
-            if push.kind == HimawariPush.approvalKind { opening = Self.approvals(push) }
-            if push.kind == HimawariPush.deviceSignedInKind { opening = HerOpening(.devices(highlighted: push.deviceId)) }
-            if push.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
-            if push.kind == HimawariPush.dataExportKind { opening = HerOpening(.dataExport) }
+            if let landing = push.landing { land(on: landing) }
             return
         }
         guard let transport else {
@@ -135,6 +150,19 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
         }
         let outcome = (try? await ApprovalPushReply(transport: transport).tap(kind, in: push)) ?? .openApp
         if outcome == .openApp { opening = Self.approvals(push) }
+    }
+
+    private func land(on landing: PushLanding) {
+        switch landing {
+        case let .chat(words, threadId, projectId): pushed = PushedPlace(words: words, threadId: threadId, projectId: projectId)
+        case let .approval(approvalRequestId): opening = HerOpening(.approvals(approvalId: approvalRequestId))
+        case .tasks: opening = HerOpening(.tasks)
+        case let .device(deviceId): opening = HerOpening(.devices(highlighted: deviceId))
+        case .dataExport: opening = HerOpening(.dataExport)
+        case .vault: vaultRequested = true
+        case .agentGrant: agentGrantRequested = true
+        case .deviceAction: break
+        }
     }
 
     private static func approvals(_ push: HimawariPush) -> HerOpening {

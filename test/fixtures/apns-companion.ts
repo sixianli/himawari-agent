@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   APPLE_PUSH_CONFIGURATION_DEFAULTS,
   type ApplePushConfiguration,
+  type PushLanding,
   type PushLocale,
 } from "@himawari-agent/application";
 import { createDeviceId, createSessionId } from "@himawari-agent/domain";
@@ -11,8 +12,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createApplePushSender } from "@himawari-agent/platform-node";
 import {
-  type ProductionApplePushOptions,
   ProductionApplePush,
+  type ProductionApplePushOptions,
 } from "../../apps/agent-service/src/production-apple-push.ts";
 import { type ApnsStub, type ApnsStubRequest, startApnsStub } from "./apns-stub.ts";
 
@@ -26,7 +27,7 @@ export interface ApnsAlert {
   readonly badge: number | undefined;
   readonly kind: string;
   readonly tag: string;
-  readonly navigate: string;
+  readonly landing: PushLanding;
   readonly interruptionLevel: string;
 }
 
@@ -76,7 +77,10 @@ export async function startApnsCompanion(input: {
     sender,
     configuration: () => configuration,
     threadTitle: input.threadTitle ?? (async () => ({ title: null })),
-    publicOrigin: input.publicOrigin,
+    keepNotice: async ({ kind, occurrence }) => ({
+      to: "message",
+      messageId: `message:notice:${kind}:${occurrence}`,
+    }),
     ...(input.messageUrgency ? { messageUrgency: input.messageUrgency } : {}),
     now: input.now,
     onFailure: input.onFailure,
@@ -169,7 +173,7 @@ export async function startApnsCompanion(input: {
           badge?: number;
           "interruption-level": string;
         };
-        const himawari = json["himawari"] as { kind: string; tag: string; navigate: string };
+        const himawari = json["himawari"] as { kind: string; tag: string; landing: PushLanding };
         return {
           token,
           title: aps.alert.title,
@@ -177,7 +181,7 @@ export async function startApnsCompanion(input: {
           badge: aps.badge,
           kind: himawari.kind,
           tag: himawari.tag,
-          navigate: himawari.navigate,
+          landing: himawari.landing,
           interruptionLevel: aps["interruption-level"],
         };
       });

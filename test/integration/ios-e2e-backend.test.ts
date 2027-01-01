@@ -946,6 +946,23 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     }
   });
 
+  it("[I-270101-37gt] a system notice is in the main chat under the id its push points to", async () => {
+    await device.send(threadId, "before the notice");
+    await runOf("before the notice", (status) => status === "completed");
+    const notice = await control<{ body: string; push: string }>("POST", "/notice");
+    const { landing } = (JSON.parse(notice.body.push) as { himawari: { landing: unknown } })
+      .himawari;
+    const listed = await control<{ messages: { role: string; text: string }[] }>(
+      "GET",
+      "/messages",
+    );
+    expect(landing).toMatchObject({ to: "message" });
+    expect(listed.body.messages.at(-1)).toMatchObject({
+      role: "system",
+      text: expect.stringContaining(notice.body.body),
+    });
+  });
+
   it("waits for the owner's yes, then runs the same tool call and finishes with the sent answer", async () => {
     const text = `${APPROVAL_REQUEST} yes`;
     await device.send(threadId, text);
