@@ -295,6 +295,7 @@ spoil() {
           pkill -KILL -f '(scripts/deploy/deploy\.py deploy|scripts/delivery-mode/handoff_probe\.py run)'
           systemctl kill --signal=KILL himawari-prod.service
           systemctl restart himawari-prod.service
+          systemctl list-unit-files --no-legend --state=enabled 'himawari-*.timer' | awk '{print $1}' | xargs -r systemctl start
           return 0
         fi
         sleep 0.25
