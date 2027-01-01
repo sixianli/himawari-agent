@@ -71,7 +71,8 @@
     "53099777603",
     "53103082389",
     "53104509881",
-    "53106885244"
+    "53106885244",
+    "53109972972"
   ],
   "current": {
     "base": null,
@@ -167,6 +168,36 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
         ],
+        "state": "done",
+        "run": "53109972972",
+        "failures": 0,
+        "results": {
+          "answers": {},
+          "found": [
+            {
+              "unit": "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat",
+              "culprit": null,
+              "why": "no-green-base",
+              "between": [
+                {
+                  "sha": "9110fa885a672bbfb1548a677795853bf4422873",
+                  "pull": null,
+                  "files": [
+                    "clients/apple/App/UITests/EndToEndTests.swift",
+                    "clients/apple/scripts/e2e.sh"
+                  ]
+                }
+              ]
+            }
+          ],
+          "finished": true,
+          "spentMinutes": 0
+        }
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "53109972972",
         "failures": 0,
