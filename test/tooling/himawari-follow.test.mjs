@@ -25,8 +25,15 @@ afterEach(async () => {
   await removeCloudflare();
 });
 
-function followerOf(host) {
-  const child = spawn("python3", ["-I", program, "--settings", host.settings, "run"], {
+const thatGivesUpAskingAfterASecond = `import importlib.util, sys
+spec = importlib.util.spec_from_file_location("follow", sys.argv.pop(1))
+follow = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(follow)
+follow.ASK_GIVES_UP_SECONDS = 1
+sys.exit(follow.main(sys.argv[1:]))`;
+
+function followerOf(host, how = []) {
+  const child = spawn("python3", ["-I", ...how, program, "--settings", host.settings, "run"], {
     detached: true,
     env: { PATH: "/usr/bin:/bin" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -176,7 +183,8 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
       tick.run(Date.now());
       write(host, 20);
     }, 40);
-    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    await caughtUp(host, follower);
+    await caughtUp(host, follower);
     await follower.kill();
     clearInterval(ticking);
     const killed = Date.now();
@@ -195,12 +203,18 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
 
   it("lets writing go on while Cloudflare is away, says it is behind once, and catches up by itself", async () => {
     const host = await serverWithCloudflare();
-    const follower = followerOf(host);
+    const follower = followerOf(host, ["-c", thatGivesUpAskingAfterASecond]);
     await caughtUp(host, follower);
-    host.r2.breakWhen(() => true);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    const stuck = followedAt(host);
+    let refused = 0;
+    host.r2.breakWhen(() => {
+      refused += 1;
+      return true;
+    });
     write(host, 200);
+    const unsentSince = Date.now() + 1;
+    refused = 0;
+    await vi.waitFor(() => expect(refused, follower.said).toBeGreaterThan(0), 25_000);
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
     const later = new Date(Date.now() + 301_000);
     for (const told of [true, false]) {
       const late = await runOn(host, later, "check-follow");
@@ -209,7 +223,7 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
       expect(late.stderr.includes("BACKUP_ALERT")).toBe(told);
       put(path.join(home(host), "told.json"), "{}");
     }
-    expect(followedAt(host)).toBe(stuck);
+    expect(followedAt(host) * 1000).toBeLessThan(unsentSince);
     host.r2.at(() => Date.now());
     host.r2.breakWhen(null);
     await caughtUp(host, follower);
