@@ -6,6 +6,7 @@ import {
   RUN_GAP_UNPROVEN,
   RUN_GAP_UNTRIED,
   RUN_GO_ON,
+  RUN_HELD_STEP_DROPPED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type { RuntimeRequest } from "../ports/intelligence.js";
@@ -151,6 +152,8 @@ function failureCode(error: unknown): string {
 
 const STAYED = Object.freeze({ wouldGoOn: false, wentOn: false });
 
+const SAID_WITHOUT_ASKING: JudgedEnding = Object.freeze({ ending: "promised", confidence: 1000 });
+
 const STOP: RunEndingVerdict = Object.freeze({ goOn: null, showReply: false });
 
 export class RunEndingReviewer implements RunEndingReviewPort {
@@ -171,6 +174,8 @@ export class RunEndingReviewer implements RunEndingReviewPort {
   }
 
   async #review(input: RunEndingReview): Promise<RunEndingVerdict> {
+    if (input.heldStepDropped && input.stepsAtNote === null && input.unshownReply === null)
+      return this.#askAgain(input);
     const context = await this.#dependencies.context(input.request);
     if (!context) return STOP;
     const { before, ask, waiting, earlierSteps, spokenInCall } = context;
@@ -222,6 +227,13 @@ export class RunEndingReviewer implements RunEndingReviewPort {
     this.#remember(input.request.runId, judged);
     await this.#record(input, facts.waiting, judged, { wouldGoOn, wentOn: goOn });
     return goOn ? { goOn: goOnPrompt(judged.ending) } : STOP;
+  }
+
+  async #askAgain(input: RunEndingReview): Promise<RunEndingVerdict> {
+    const { goOn } = this.#dependencies.settings;
+    this.#remember(input.request.runId, SAID_WITHOUT_ASKING);
+    await this.#record(input, 0, SAID_WITHOUT_ASKING, { wouldGoOn: true, wentOn: goOn });
+    return goOn ? { goOn: RUN_HELD_STEP_DROPPED.text } : STOP;
   }
 
   #remember(runId: RunId, judged: JudgedEnding): void {

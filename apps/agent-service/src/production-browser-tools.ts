@@ -18,6 +18,7 @@ import {
   purchaseClaimsOf,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
+  type SubmissionCard,
   type ToolPlace,
   VaultError,
   type VaultScope,
@@ -83,6 +84,7 @@ import {
   TOOL_RESULT_BROWSER_NO_PAYMENT_WAITING,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
+  TOOL_RESULT_BROWSER_OWN_ACCOUNT_STEP,
   TOOL_RESULT_BROWSER_OWN_ACCOUNT_WANTED,
   TOOL_RESULT_BROWSER_OWN_NETWORK,
   TOOL_RESULT_BROWSER_OWNER_CAME,
@@ -105,6 +107,8 @@ import {
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SCREENSHOT_UNSAVED,
   TOOL_RESULT_BROWSER_SECRET_ON_PAGE,
+  TOOL_RESULT_BROWSER_SIGN_UP_LEFT,
+  TOOL_RESULT_BROWSER_SIGN_UP_REFUSED,
   TOOL_RESULT_BROWSER_SIGN_UP_SENT,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_SITE_NOT_OPENED,
@@ -141,12 +145,15 @@ import {
   type SignUpPasswordField,
   signUpCard,
   signUpFieldsOf,
+  signUpLeftForOwner,
+  signUpOwnerFinishesRow,
   signUpPurpose,
 } from "./browser-sign-up.js";
 import {
   type BrowserEntry,
   type BrowserField,
   type BrowserSubmissionCheck,
+  fieldLabel,
   judgeSubmission,
   replacesWaitingCard,
   SubmissionCards,
@@ -908,6 +915,10 @@ const CARD_KEEPING_ACTIONS: readonly ModelAction[] = [
   "submit",
   ...OWN_ACCOUNT_ACTIONS,
 ];
+const SIGN_UP_REFUSED = [
+  "BROWSER_SIGN_UP_REFUSED",
+  TOOL_RESULT_BROWSER_SIGN_UP_REFUSED.text,
+] as const;
 const CARD_REFUSALS = Object.freeze({
   differs: ["BROWSER_CARD_DIFFERS", TOOL_RESULT_BROWSER_CARD_DIFFERS.text],
   owners_step: ["BROWSER_CARD_OWNERS_STEP", TOOL_RESULT_BROWSER_CARD_OWNERS_STEP.text],
@@ -1471,7 +1482,12 @@ export class ProductionBrowserTools {
     const authorize = async () => {
       const display = this.#display(action, sites, onMac, element, upload);
       if ((await hooks.authorizeSites(sites, display, judged)) === "card_wanted")
-        throw new BrowserToolError("BROWSER_CARD_WANTED", TOOL_RESULT_BROWSER_CARD_WANTED.text);
+        throw new BrowserToolError(
+          "BROWSER_CARD_WANTED",
+          turn.own
+            ? TOOL_RESULT_BROWSER_OWN_ACCOUNT_STEP.text
+            : TOOL_RESULT_BROWSER_CARD_WANTED.text,
+        );
     };
     const onlyLooks = LOOKING_ACTIONS.includes(action);
     if (sites.length > 0 && !onlyLooks && !linkOnly && !landed && !sentOut?.approved)
@@ -1697,7 +1713,7 @@ export class ProductionBrowserTools {
   }
 
   async #submit(step: CardStep): Promise<BrowserToolResult> {
-    const { invocation, action, session, sites, hooks } = step;
+    const { invocation, action, session, turn, sites, hooks } = step;
     const { runId, toolCallId, arguments: args } = invocation;
     if (this.#landed.has(this.#stepKey(invocation)))
       return this.#report(
@@ -1764,11 +1780,16 @@ export class ProductionBrowserTools {
         },
         this.#stopping.getStore(),
       );
-      if (finding !== "go") {
-        const [code, note] = CARD_REFUSALS[finding];
-        throw new BrowserToolError(code, note);
-      }
-      return fields;
+      if (finding === "go" || finding === "owner_finishes")
+        return { fields, ownerFinishes: finding === "owner_finishes" };
+      if (finding === "owners_step" && signUp) throw new BrowserToolError(...SIGN_UP_REFUSED);
+      if (finding === "owners_step" && turn.own)
+        throw new BrowserToolError(
+          "BROWSER_CARD_OWNERS_STEP",
+          TOOL_RESULT_BROWSER_OWN_ACCOUNT_STEP.text,
+        );
+      const [code, note] = CARD_REFUSALS[finding];
+      throw new BrowserToolError(code, note);
     };
     const approve = async (display: ApprovalDisplayInput) => {
       this.#cards.show(runId, toolCallId, display);
@@ -1795,7 +1816,9 @@ export class ProductionBrowserTools {
           return url;
         }),
       });
-    const fields = await judge(before, entries.length === 0);
+    const { fields, ownerFinishes } = await judge(before, entries.length === 0);
+    if (ownerFinishes && this.#cards.covers(session, runId, site, card, words))
+      hooks.tellBeforeOwnerWait();
     if (!this.#cards.covers(session, runId, site, card, words)) {
       const threadId = invocation.context?.threadId;
       if (threadId && replacesWaitingCard(args["card"]))
@@ -1810,7 +1833,10 @@ export class ProductionBrowserTools {
         signUp?.fields.passwords.password === undefined
           ? undefined
           : { name: sites[0] as string, username: signUp.address };
-      await approve(submissionDisplay(locale, site, shownCard, fields, kind, newLogin));
+      const agreed = ownerFinishes
+        ? { ...shownCard, rows: [...shownCard.rows, signUpOwnerFinishesRow(locale)] }
+        : shownCard;
+      await approve(submissionDisplay(locale, site, agreed, fields, kind, newLogin));
     }
     if (entries.length > 0) {
       const filled = await exec({ action: "fill", entries, describe, around });
@@ -1825,8 +1851,17 @@ export class ProductionBrowserTools {
             throw error;
           },
         );
-      await judge(await exec({ action: "read", describe, around }), true);
+      const ready = await exec({ action: "read", describe, around });
+      const last = await judge(ready, true);
       await signUp.mailbox.startRegistration(signUp.site);
+      if (ownerFinishes || last.ownerFinishes) {
+        const button = fieldLabel(ready.described?.[press as string] ?? "");
+        return this.#leavePage(step, {
+          reason: signUpLeftForOwner(locale, site, button),
+          spot: press as string,
+          note: TOOL_RESULT_BROWSER_SIGN_UP_LEFT.text,
+        });
+      }
     }
     this.#cards.pressed(session);
     return this.#report(step, await exec({ action: "click", ref: press }), [
@@ -2317,7 +2352,23 @@ export class ProductionBrowserTools {
       invocation.arguments["fields"] === undefined
         ? undefined
         : await this.#signInForm(invocation, turn);
-    const deadline = invocation.executionDeadlineAt as string;
+    return this.#leavePage(
+      { turn, hooks, deadline: invocation.executionDeadlineAt as string },
+      { reason, spot, card, signIn, note: TOOL_RESULT_BROWSER_LEFT_FOR_OWNER.text },
+    );
+  }
+
+  async #leavePage(
+    { turn, hooks, deadline }: Pick<CardStep, "turn" | "hooks" | "deadline">,
+    left: {
+      readonly reason: string;
+      readonly note: string;
+      readonly spot?: string | undefined;
+      readonly card?: SubmissionCard | undefined;
+      readonly signIn?: ApprovalHandOver["signIn"];
+    },
+  ): Promise<BrowserToolResult> {
+    const { reason, note, spot, card, signIn } = left;
     const { page } = await this.#exec(
       { action: "status", ...turn, ...this.#limits(deadline) },
       deadline,
@@ -2348,7 +2399,7 @@ export class ProductionBrowserTools {
         }),
     );
     await this.#askOwner(turn, true, deadline).catch(() => undefined);
-    return { value: { outcome: "left", page, note: TOOL_RESULT_BROWSER_LEFT_FOR_OWNER.text } };
+    return { value: { outcome: "left", page, note } };
   }
 
   async #loginStored(host: string): Promise<boolean> {
