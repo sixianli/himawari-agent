@@ -25,11 +25,12 @@ public struct NameEar: Sendable {
     static let heardInName = 90
     static let highBandsFrom = 27
 
-    private let net: NameNet
+    private let nets: [NameNet]
+    private let remembersFrames: Int
     private let bars: Bars
     private var features = NameFeatures()
     private var gate = SoundGate()
-    private var listening: NameListening?
+    private var listening: [NameListening] = []
     private var recent: [NameFeatures.Frame] = []
     private var frames = 0
     private var resting = 0
@@ -37,8 +38,9 @@ public struct NameEar: Sendable {
 
     public private(set) var judgedFrames = 0
 
-    public init(net: NameNet, bars: Bars) {
-        self.net = net
+    public init(nets: [NameNet], bars: Bars) {
+        self.nets = nets
+        remembersFrames = nets.map(\.remembersFrames).max() ?? 0
         self.bars = bars
     }
 
@@ -52,20 +54,19 @@ public struct NameEar: Sendable {
     private mutating func hear(_ frame: NameFeatures.Frame) -> NameHeard? {
         frames += 1
         recent.append(frame)
-        if recent.count > net.remembersFrames { recent.removeFirst() }
+        if recent.count > remembersFrames { recent.removeFirst() }
         gate.hear(frame.energy)
         guard gate.isOpen else {
-            listening = nil
+            listening = []
             return settle(now: true)
         }
         let score: Float?
-        if listening == nil {
-            var fresh = NameListening(net)
-            score = recent.reduce(nil) { fresh.hear($1.values) ?? $0 }
-            listening = fresh
+        if listening.isEmpty {
+            listening = nets.map(NameListening.init)
+            score = recent.reduce(nil) { agreed(on: $1) ?? $0 }
             judgedFrames += recent.count
         } else {
-            score = listening?.hear(frame.values)
+            score = agreed(on: frame)
             judgedFrames += 1
         }
         if resting > 0 {
@@ -81,6 +82,11 @@ public struct NameEar: Sendable {
             best = (score, frames)
         }
         return settle(now: false)
+    }
+
+    private mutating func agreed(on frame: NameFeatures.Frame) -> Float? {
+        let scores = listening.indices.compactMap { listening[$0].hear(frame.values) }
+        return scores.isEmpty ? nil : scores.reduce(0, +) / Float(scores.count)
     }
 
     private mutating func settle(now: Bool) -> NameHeard? {

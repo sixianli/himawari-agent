@@ -9,7 +9,11 @@ import Testing
     private static func ear() throws -> NameEar {
         let resources = apple.appending(path: "Sources/HimawariListenEngine/Resources")
         let exam = try StandbyExam.read(Data(contentsOf: resources.appending(path: "name-ear.json")))
-        return NameEar(net: try NameNet(Data(contentsOf: resources.appending(path: "name-ear.bin"))), bars: exam.bars)
+        let nets = try FileManager.default.contentsOfDirectory(at: resources, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("name-ear") && $0.pathExtension == "bin" }
+            .map { try NameNet(Data(contentsOf: $0)) }
+        try #require(nets.count > 1)
+        return NameEar(nets: nets, bars: exam.bars)
     }
 
     private static func sound(_ name: String) throws -> [Float] {

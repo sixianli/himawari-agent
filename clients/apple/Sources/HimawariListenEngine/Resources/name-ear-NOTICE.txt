@@ -1,11 +1,11 @@
-Name ear: a small network that only hears the word "Himawari"
+Name ear: small networks that only hear the word "Himawari"
 
 Files
-- name-ear.bin (weights)
-- name-ear.json (the line it has to cross and its exam results)
+- name-ear-1.bin, name-ear-2.bin (weights; they have to agree)
+- name-ear.json (the line they have to cross and its exam results)
 
 Trained from scratch for this app. No weights were copied from another model.
-It was trained with the material below and may be used non-commercially only,
+They were trained with the material below and may be used non-commercially only,
 because ESC-50 is.
 
 Voices that say the name, all synthetic
@@ -28,6 +28,8 @@ Recordings that do not say the name
 - AISHELL-4 (its training part): https://www.openslr.org/111
   CC BY-SA 4.0
 - AMI Meeting Corpus: https://groups.inf.ed.ac.uk/ami/corpus/
+  CC BY 4.0
+- YODAS: https://huggingface.co/datasets/espnet/yodas1.1
   CC BY 4.0
 - VoxConverse: https://github.com/joonson/voxconverse
   CC BY 4.0
