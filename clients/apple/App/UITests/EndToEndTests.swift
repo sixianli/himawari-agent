@@ -1014,7 +1014,13 @@ final class EndToEndTests: XCTestCase {
         let top = page.coordinate(withNormalizedOffset: .zero)
         top.withOffset(CGVector(dx: 200, dy: 30)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "tapping the page's question did not bring up the keyboard")
-        app.typeText("6")
+        let keyboard = app.keyboards.firstMatch
+        let digits = keyboard.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'more' OR label IN %@", ["123", "numbers", "数字", "数字键盘"])).firstMatch
+        XCTAssertTrue(digits.waitForExistence(timeout: 10), "the keyboard has no key for digits: \(keyboard.debugDescription)")
+        digits.tap()
+        let six = keyboard.descendants(matching: .any).matching(NSPredicate(format: "label == '6'")).firstMatch
+        XCTAssertTrue(six.waitForExistence(timeout: 10), "the keyboard did not switch to digits: \(keyboard.debugDescription)")
+        six.tap()
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the question answered by the owner", app: app)
         top.withOffset(CGVector(dx: 200, dy: 110)).tap()
