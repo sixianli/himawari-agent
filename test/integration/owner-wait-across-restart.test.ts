@@ -23,6 +23,7 @@ function issueTracker(answered: () => Promise<void> = async () => undefined) {
           tools: async () => [
             {
               name: "create_issue",
+              title: "Create issue",
               description: "Open an issue",
               readOnly: false,
               inputSchema: { type: "object", properties: { title: { type: "string" } } },
@@ -238,7 +239,7 @@ describe("a round that stopped to wait for the owner survives a new version taki
             run: async (_call, hooks) => {
               for (const step of ["one", "two", "three"])
                 await hooks.authorize(
-                  { app: "tracker", title: "Tracker", tool: step, arguments: {} },
+                  { app: "tracker", title: "Tracker", tool: step, toolTitle: step, arguments: {} },
                   step,
                 );
               sent.push("first");

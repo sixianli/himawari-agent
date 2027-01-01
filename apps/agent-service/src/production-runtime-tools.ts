@@ -606,7 +606,7 @@ function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtr
     ...(step === undefined ? {} : { step }),
     targets: appCallTargets(access),
     display: async () => ({
-      displayTitle: `${access.title} · ${access.tool}`,
+      displayTitle: `${access.title} · ${access.toolTitle}`,
       bodyPreview: appCallPreview(access),
       origin: null,
     }),
@@ -624,7 +624,7 @@ function appConfirmationApproval(
     targets: appCallTargets(access),
     alwaysAsk: true,
     display: async () => ({
-      displayTitle: question || `${access.title} · ${access.tool}`,
+      displayTitle: question || `${access.title} · ${access.toolTitle}`,
       bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
       origin: null,
     }),
@@ -645,7 +645,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
     covers: rows.map(({ step, access }) => ({
       step,
       targets: appCallTargets(access),
-      title: `${access.title} · ${access.tool}`,
+      title: `${access.title} · ${access.toolTitle}`,
       preview: appCallPreview(access),
     })),
     display: async () => ({
@@ -654,7 +654,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
         rows
           .map(
             ({ access }, index) =>
-              `${index + 1}. ${access.title} · ${access.tool} · ${JSON.stringify(access.arguments)}`,
+              `${index + 1}. ${access.title} · ${access.toolTitle} · ${JSON.stringify(access.arguments)}`,
           )
           .join("\n"),
         APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,

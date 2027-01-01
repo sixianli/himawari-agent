@@ -63,6 +63,7 @@ export interface AppCallAccess {
   readonly app: string;
   readonly title: string;
   readonly tool: string;
+  readonly toolTitle: string;
   readonly arguments: JsonObject;
 }
 
@@ -387,6 +388,7 @@ export class ProductionAppTools {
       app: definition.name,
       title: definition.title,
       tool: tool.name,
+      toolTitle: tool.title,
       arguments: values,
     };
     const asked = this.#asksOwner(definition, tool);
@@ -629,6 +631,7 @@ export class ProductionAppTools {
           app: found.definition.name,
           title: found.definition.title,
           tool: found.tool.name,
+          toolTitle: found.tool.title,
           arguments: answer.arguments,
         },
       });
