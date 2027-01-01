@@ -73,6 +73,23 @@ private actor Server: PhoneErrandServer {
         return DeviceAPI(http: http)
     }
 
+    @Test func theReasonTheBoardWasGoneIsToldApartAndKept() throws {
+        let pairing = PhoneHandTrouble(NSError(domain: "CBATTErrorDomain", code: 15), otherwise: .noCommands)
+        #expect(pairing.problem == .notPaired)
+        #expect(pairing.fault == "CBATTErrorDomain 15")
+        #expect(PhoneHandTrouble(NSError(domain: "CBErrorDomain", code: 14), otherwise: .dropped).problem == .notPaired)
+        #expect(PhoneHandTrouble(NSError(domain: "CBErrorDomain", code: 6), otherwise: .dropped).problem == .dropped)
+        #expect(PhoneHandTrouble(nil, otherwise: .noCommands) == PhoneHandTrouble(.noCommands))
+        let kept = PhoneErrandNumbers(PhoneLookUpReport(ended: .boardGone), appVersion: "1", boardVersion: nil, trouble: pairing)
+        let sent = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(kept)) as? [String: Any])
+        #expect(sent["why"] as? String == "notPaired")
+        #expect(sent["fault"] as? String == "CBATTErrorDomain 15")
+        let fine = PhoneErrandNumbers(PhoneLookUpReport(ended: .finished), appVersion: "1", boardVersion: "finger-2")
+        let without = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(fine)) as? [String: Any])
+        #expect(without["why"] == nil)
+        #expect(without["fault"] == nil)
+    }
+
     @Test func coveredWordsNeverTravelWithThePicture() async throws {
         let server = Server(covered: [PictureArea(x: 90, y: 98, width: 130, height: 24)])
         let eyes = PhoneErrandEyes(actionId: "a", server: server) { _ in Screen(words: [Self.secret, Self.plain]) }
