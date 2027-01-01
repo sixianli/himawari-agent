@@ -68,6 +68,14 @@ import Testing
         #expect(try approval().display?.macApp == nil)
     }
 
+    @Test(arguments: [(ApprovalAnswer.approved, ["design/cover-2.png"]), (.approved, []), (.denied, ["design/cover-2.png"])])
+    func onlyAgreeingNamesTheFilesThatStay(answer: ApprovalAnswer, kept: [String]) async throws {
+        let exchange = RecordingExchange([ok])
+        _ = try await api(exchange).respond(to: approval(), answer: answer, keptFiles: kept, confirm: try SoftwareKeySigner(), reason: "r")
+        let payload = try #require(try body(exchange.requests[0])["payload"] as? [String: Any])
+        #expect(payload["keptFiles"] as? [String] == (answer == .approved && !kept.isEmpty ? kept : nil))
+    }
+
     @Test func openingTheSiteYourselfIsItsOwnAnswerWithNoScopeAndNoFaceSignature() async throws {
         let exchange = RecordingExchange([ok])
         let reply = try await api(exchange).respond(to: approval(), answer: .ownerOpens, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")

@@ -39,6 +39,67 @@ enum M {
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
+    static var lookTitle: String { text("样子", ja: "見た目", en: "Look") }
+    static var changeLook: String { text("换样子", ja: "見た目を変える", en: "Change look") }
+    static var lookNotChanged: String { text("没换成，看一下网络再点一次", ja: "変えられませんでした。通信を確かめて、もう一度", en: "Couldn't change it. Check your connection and tap again") }
+    static var firstLookTitle: String { text("Himawari 长什么样？", ja: "Himawari の見た目は？", en: "What does Himawari look like?") }
+    static var lookFromPhoto: String { text("拍一样东西，让它活过来", ja: "身の回りのものを撮って動き出させる", en: "Snap Something and Bring It to Life") }
+    static var lookMore: String { text("更多", ja: "その他", en: "More") }
+    static var lookDelete: String { text("删掉这个样子", ja: "この見た目を削除", en: "Delete This Look") }
+    static var lookDeleteDetail: String { text("删了就找不回来了，它会变回向日葵。", ja: "削除すると元に戻せません。見た目はひまわりに戻ります。", en: "You can't get it back. Himawari goes back to the sunflower.") }
+    static var lookAim: String { text("对准一样东西", ja: "ひとつのものに向けて", en: "Point at one thing") }
+    static var lookChooseAPhoto: String { text("选一张照片", ja: "写真を選ぶ", en: "Choose a Photo") }
+    static var lookThisOne: String { text("就是框里这样？按一下，它就活过来", ja: "枠の中のこれ？ 押すと動き出します", en: "This one? Tap the button to bring it to life") }
+    static var lookWhichOne: String { text("点一下你要的那样，再按按钮", ja: "ほしいものをタップして、ボタンを押して", en: "Tap the one you want, then the button") }
+    static var lookReading: String { text("正在找照片里的东西…", ja: "写真の中を見ています…", en: "Looking at the photo…") }
+    static var lookDrawing: String { text("正在活过来…", ja: "動き出すところです…", en: "Coming to life…") }
+    static var lookHello: String { text("嗨，是我。\n以后我就长这样？", ja: "やあ、わたしだよ。\nこれからこの姿でいい？", en: "Hi, it's me.\nShall I look like this from now on?") }
+    static var lookKeep: String { text("就它", ja: "これにする", en: "Keep It") }
+    static var lookAnother: String { text("换一样拍", ja: "別のものを撮る", en: "Try Something Else") }
+    static var lookTryAgain: String { text("再试一次", ja: "もう一度", en: "Try Again") }
+    static var lookShutter: String { text("拍", ja: "撮影", en: "Take Photo") }
+    static var lookStart: String { text("让它活过来", ja: "動き出させる", en: "Bring It to Life") }
+    static var lookAlbum: String { text("从相册选", ja: "写真から選ぶ", en: "Choose from Photos") }
+    static func lookThing(_ number: Int) -> String { text("第 \(number) 样东西", ja: "\(number) つ目のもの", en: "Thing \(number)") }
+    static var lookPhoto: String { text("你拍的照片", ja: "撮った写真", en: "Your photo") }
+    static var lookLiving: String { text("活过来的样子", ja: "動き出した姿", en: "The look that came to life") }
+    static var lookCamera: String { text("相机画面", ja: "カメラの映像", en: "Camera view") }
+    static var lookNoCamera: String { text("相机现在用不了，可以从相册选一张", ja: "いまカメラを使えません。写真から選べます", en: "The camera isn't available. Choose from your photos instead") }
+    static var lookCameraOff: String { text("还没让 Himawari 用相机。去设置里打开，或者从相册选一张", ja: "カメラが許可されていません。設定で許可するか、写真から選んでください", en: "Himawari can't use the camera yet. Turn it on in Settings, or choose from your photos") }
+    static var lookOpenSettings: String { text("去设置", ja: "設定を開く", en: "Open Settings") }
+    static func lookAsk(_ company: String) -> String {
+        text(
+            "只把框里这样东西发给 \(company) 的画图模型，旁边的都不发。画完，我们这边就删掉照片。",
+            ja: "枠の中のものだけを \(company) の画像モデルに送ります。まわりは送りません。描き終わったら、こちらに残る写真は消します。",
+            en: "Only the thing in the frame goes to \(company)'s image model, nothing around it. Once it's drawn, we delete the photo on our side."
+        )
+    }
+    static var lookAgree: String { text("同意，让它活过来", ja: "同意して動き出させる", en: "Agree and Bring It to Life") }
+    static var lookDecline: String { text("不了", ja: "やめておく", en: "Not Now") }
+    static var lookFace: String { text("照片里有人脸，所以没有发出去。换一张没有人的，宠物、玩具、自己画的画都行", ja: "人の顔が写っているので送りませんでした。人のいない写真にしてください。ペット、おもちゃ、自分の絵なら大丈夫です", en: "There's a face in this photo, so it wasn't sent. Try one without people. Pets, toys and your own drawings all work") }
+    static func lookProblem(_ problem: LookProblem) -> String {
+        switch problem {
+        case .face: lookFace
+        case .nothingThere: text("没认出一样东西。离近一点，让它和背景分开", ja: "ものを見分けられませんでした。近づいて、背景から離してみてください", en: "Couldn't make out one thing. Move closer and set it apart from the background")
+        case .unreadable: text("这张照片打不开，换一张", ja: "この写真は開けません。別の写真にしてください", en: "This photo can't be opened. Try another")
+        case .offline: text("没连上，照片还在，再试一次就行", ja: "つながりませんでした。写真は残っています。もう一度どうぞ", en: "Couldn't connect. Your photo is still here, so just try again")
+        case .busy: text("上一个还在画，等几秒再试", ja: "前のものをまだ描いています。数秒待ってからもう一度", en: "The last one is still being drawn. Try again in a few seconds")
+        case .monthUsedUp: text("这 30 天画图的钱用完了，做过的样子都还能换", ja: "この 30 日の画像の予算を使い切りました。作った見た目には変えられます", en: "The 30-day drawing budget is used up. You can still switch to looks you've made")
+        case .unavailable: text("现在画不了，做过的样子都还能换", ja: "いまは描けません。作った見た目には変えられます", en: "Drawing isn't available right now. You can still switch to looks you've made")
+        case .notDrawn, .left: text("这次没画好，再试一次", ja: "うまく描けませんでした。もう一度どうぞ", en: "It didn't come out this time. Try again")
+        case let .notAllowed(refusal): lookRefused(refusal)
+        }
+    }
+    private static func lookRefused(_ refusal: LookRefusal?) -> String {
+        switch refusal {
+        case .someoneElses: text("这是别人画的角色，不能拿来用。换一样你自己的，比如天天用的杯子，或者你自己画的小动物", ja: "これはほかの人のキャラクターなので使えません。毎日使うカップや、自分で描いた絵はどうでしょう", en: "This character belongs to someone else, so it can't be used. Try your everyday mug, or one you've drawn yourself")
+        case .realPerson: text("这像是真人，不能拿来画。换成宠物、玩具或者你自己画的画", ja: "実在の人のように見えるので描けません。ペットやおもちゃ、自分の絵にしてください", en: "This looks like a real person, so it can't be drawn. Try a pet, a toy or your own drawing")
+        case .sexual: text("这样东西带着色情的意思，不能画。换成桌上的一样小东西试试", ja: "性的なものは描けません。机の上の小物で試してください", en: "This one is sexual, so it can't be drawn. Try a small thing from your desk")
+        case .gory: text("这样东西有血腥的样子，不能画。换成桌上的一样小东西试试", ja: "血なまぐさいものは描けません。机の上の小物で試してください", en: "This one is gory, so it can't be drawn. Try a small thing from your desk")
+        case nil: text("这样东西不能画，换一样试试，比如杯子、盆栽或者玩具", ja: "これは描けません。カップ、鉢植え、おもちゃなどで試してください", en: "This one can't be drawn. Try a mug, a plant or a toy")
+        }
+    }
+    static var firstLookDone: String { text("就这个", ja: "これにする", en: "This One") }
     static var appearanceTitle: String { text("外观", ja: "外観", en: "Appearance") }
     static func appearanceName(_ choice: AppearanceChoice) -> String {
         switch choice {

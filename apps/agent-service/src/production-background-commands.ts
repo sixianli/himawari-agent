@@ -41,6 +41,7 @@ export function backgroundCommandRef(runId: string, toolCallId: string): string 
     .digest("hex")
     .slice(0, 24)}`;
 }
+
 const NOTICE_OUTPUT_CHARACTERS = 16384;
 const COMMAND_PREVIEW_CHARACTERS = 300;
 const STOP_SETTLE_MS = 15_000;

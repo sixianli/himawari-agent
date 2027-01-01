@@ -9,7 +9,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   ThreadCommandService,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import {
   herWordsPushKey,
@@ -144,7 +144,7 @@ export interface ProductionTellOwnerOptions {
   readonly commands: Pick<ThreadCommandService, "postAgentMessage">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly proposals: Pick<ProductionProposals, "recordSaid">;
-  readonly push: Pick<WebPushStorePort, "enqueue">;
+  readonly push: Pick<PushOutboxStorePort, "enqueue">;
   readonly urgency: Pick<InboxStorePort, "recordUrgency">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;

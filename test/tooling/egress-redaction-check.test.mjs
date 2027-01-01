@@ -41,7 +41,7 @@ describe("egress redaction check", () => {
 
   it("fails when the main chat stops putting restored values back", () => {
     const root = fixture({
-      "packages/runtime-pi/src/pi-runtime-adapter.ts":
+      "packages/runtime-pi/src/admitted-model-stream.ts":
         "observeRequestShape(options?.fetch ?? globalThis.fetch)\nexchange.wrapFetch(requestShape.fetch)",
     });
     expect(findEgressViolations(root).join("\n")).toContain("restoreModelStream(");
@@ -49,7 +49,7 @@ describe("egress redaction check", () => {
 
   it("fails when the main chat sends the observed fetch without redacting it", () => {
     const root = fixture({
-      "packages/runtime-pi/src/pi-runtime-adapter.ts":
+      "packages/runtime-pi/src/admitted-model-stream.ts":
         "observeRequestShape(options?.fetch ?? globalThis.fetch)\nrestoreModelStream(",
     });
     expect(findEgressViolations(root).join("\n")).toContain(

@@ -16,7 +16,7 @@ public extension DeviceActionsModel {
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
             readOnlyActions: ["calendar.read", "device_reminder.read", "files.find"],
             allowanceDays: 7,
-            send: { _, answer, _, _ in
+            send: { _, answer, _, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
                 if refused { throw DeviceAPIError.server(status: 403, code: "PORT_NOT_AUTHORITATIVE") }
                 return .recorded(status: answer.rawValue)
@@ -26,6 +26,13 @@ public extension DeviceActionsModel {
 
     static func demoHeldFile() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
+    static func demoHeldDeletion() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.heldDeletion, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [], send: { _, answer, _, _, kept in
+            guard answer == .denied || kept == [FileChangesDemo.keptInDemo] else { return .changed }
+            return .recorded(status: answer.rawValue)
+        })
     }
 
     static func demoSoul() -> DeviceActionsModel {
@@ -58,7 +65,7 @@ public extension DeviceActionsModel {
             handled: [],
             abilityStore: AbilitiesDemoServer.store([]),
             permissions: [],
-            send: { _, _, _, _ in .recorded(status: "approved") },
+            send: { _, _, _, _, _ in .recorded(status: "approved") },
             phoneCards: .demo(DeviceActionsDemo.phoneCallId, overMonth: overMonth, callsLater: callsLater)
         )
     }
@@ -67,7 +74,7 @@ public extension DeviceActionsModel {
         let model = DeviceActionsModel(
             pending: asksForPassword ? DeviceActionsDemo.passwordAsk(runId: runId) : DeviceActionsDemo.handOver(runId: runId),
             handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
-            send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
+            send: { _, answer, _, _, _ in .recorded(status: answer.rawValue) }
         )
         model.fillsPage = { entry in
             entry.username == "page-changed"
@@ -80,7 +87,7 @@ public extension DeviceActionsModel {
     static func demoPasswordFor(_ use: String, runId: String, savedFits: Bool? = nil) -> DeviceActionsModel {
         let model = DeviceActionsModel(
             pending: DeviceActionsDemo.passwordFor(use, runId: runId), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
-            send: { _, answer, _, _ in .recorded(status: answer.rawValue) }
+            send: { _, answer, _, _, _ in .recorded(status: answer.rawValue) }
         )
         model.fillsPage = { entry in
             if entry.password == "wrong" { return .refused(code: "wrong_password") }
@@ -166,18 +173,21 @@ enum DeviceActionsDemo {
     ]
     """)
 
-    static let heldFile: [PendingApproval] = decode("""
-    [
-      {"approvalRequestId":"apr_demo_held","revision":1,"status":"pending","semanticSnapshotHash":"h5","finalRisk":"high",
-       "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
-       "display":{"displayTitle":"Himawari 想删掉 plants-vs-zombies.html","bodyPreview":"处理 Google 的 WPS 登录提醒时想删这个文件。还没删，删的那一步留在草稿里，你同意了才删。",
-                  "askedBecause":{"kind":"no_rule_allows"},"origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"}},
-       "intent":{"capabilityRef":"workspace.file.apply","operation":"apply","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:inbox:demo-wps",
-                 "intentId":"always-ask:held","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]},
-       "confirmLabel":{"zh-CN":"同意删除","en":"Delete","ja":"削除する"},
-       "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
-    ]
-    """)
+    static let heldFile = held(id: "apr_demo_held", kind: "UPDATE", runId: "run:inbox:demo-wps", title: "Himawari 想改 plants-vs-zombies.html", body: "改动先放在草稿里，你同意了才收进这个文件；不同意就保持原样。")
+    static let heldDeletion = held(id: "apr_demo_delete", kind: "DELETE", runId: "run:own:demo-covers", title: "要删掉这 2 个文件吗？", body: "")
+
+    private static func held(id: String, kind: String, runId: String, title: String, body: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"\(id)","revision":1,"status":"pending","semanticSnapshotHash":"h5","finalRisk":"high",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"\(title)","bodyPreview":"\(body)",
+                      "askedBecause":{"kind":"no_rule_allows"},"origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"}},
+           "intent":{"capabilityRef":"workspace.file.apply","operation":"apply","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
+                     "intentId":"always-ask:held","actionKind":"\(kind)","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]}}
+        ]
+        """)
+    }
 
     static let letterToHotel: [PendingApproval] = decode("""
     [

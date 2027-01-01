@@ -6,9 +6,10 @@ import type {
   GovernedApprovalRequest,
   GovernedGrantRecord,
 } from "../ports/authorization.js";
+import { APPROVAL_FILE_TARGET } from "../ports/authorization.js";
 import { ApplicationPortError, PORT_ERROR_CODES, type PortErrorCode } from "../ports/common.js";
 import type { ClockPort } from "../ports/system.js";
-import { actionIntentFingerprintMatches } from "./action-intent-snapshot.js";
+import { actionIntentFingerprintMatches, keptSameFiles } from "./action-intent-snapshot.js";
 import { sameClassification } from "./model-visibility.js";
 import { grantCoversIntent } from "./permission-service.js";
 import { samePurchase } from "./purchase.js";
@@ -20,6 +21,7 @@ export type GovernedApprovalResponse =
       readonly grant: GovernedGrantRecord;
       readonly recentAuthenticationRef: string | null;
       readonly purchase?: ApprovalPurchase | null;
+      readonly keptFiles?: readonly string[];
     };
 
 export class ApprovalService {
@@ -47,7 +49,14 @@ export class ApprovalService {
       !actionIntentFingerprintMatches(current.intentSnapshot, input.semanticSnapshotHash)
     )
       this.fail(PORT_ERROR_CODES.CONFLICT, "Approval semantic snapshot hash changed");
+    const keptFiles = input.response.decision === "approved" ? input.response.keptFiles : undefined;
     if (current.status !== "pending") {
+      if (
+        current.status === "approved" &&
+        input.response.decision === "approved" &&
+        !keptSameFiles(current.keptFiles, keptFiles)
+      )
+        this.fail(PORT_ERROR_CODES.CONFLICT, "Another answer already kept different files");
       return this.dependencies.store.resolveApproval({
         approvalRequestId: current.id,
         expectedRevision: input.expectedRevision,
@@ -89,6 +98,15 @@ export class ApprovalService {
       );
     if (input.response.decision === "approved")
       this.assertGrantMatches(current, input.response.grant, now);
+    if (
+      keptFiles?.some(
+        (path) =>
+          !current.intentSnapshot.targets.some(
+            ({ type, ref }) => type === APPROVAL_FILE_TARGET && ref === path,
+          ),
+      )
+    )
+      this.fail(PORT_ERROR_CODES.INVALID_OPERATION, "A kept file is not on this card");
     return this.dependencies.store.resolveApproval({
       approvalRequestId: current.id,
       expectedRevision: current.revision,
@@ -101,6 +119,7 @@ export class ApprovalService {
       ...(input.response.decision === "denied" && input.response.ownerOpens
         ? { ownerOpens: input.response.ownerOpens }
         : {}),
+      ...(keptFiles?.length ? { keptFiles } : {}),
     }) as Promise<GovernedApprovalRequest>;
   }
 

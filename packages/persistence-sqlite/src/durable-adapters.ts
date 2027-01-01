@@ -16,10 +16,10 @@ import type {
   DeviceActionStorePort,
   ExternalMemoryProposalStorePort,
   FileLabelStorePort,
-  GatewayReadModelPort,
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MadeLookStorePort,
   MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -43,6 +43,7 @@ import type {
   ModelRouteAlertPort,
   ModelUsageStorePort,
   OwedStorePort,
+  OwnerLookStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerSkillStorePort,
@@ -50,7 +51,6 @@ import type {
   OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadBatchPort,
-  PayloadRecord,
   PayloadRef,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -60,18 +60,15 @@ import type {
   ProductMemoryStatePort,
   ProjectGithubStorePort,
   ProjectStorePort,
+  PushOutboxStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   RunCheckpointStore,
-  RunDispatchCandidate,
   RunDispatchPort,
-  RunExecutionLease,
-  RunExecutionLeaseReceipt,
   RunLifecyclePort,
   RunLogRetentionPort,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
-  RunReconciliationCandidate,
   RunReconciliationPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
@@ -89,36 +86,25 @@ import type {
   TrialStorePort,
   VaultStorePort,
   VoiceCallStorePort,
-  WebPushStorePort,
 } from "@himawari-agent/application";
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
-import type {
-  EventSubscription,
-  RunSnapshot,
-  StreamEvent,
-  ThreadSnapshot,
-} from "@himawari-agent/gateway-contracts";
+import type {} from "@himawari-agent/gateway-contracts";
 import { batchedReads } from "./batched-reads.js";
 import type {
-  GatewayProjectionMetadata,
   ReliableEventClaim,
   SqliteRecoveryAuthorityScope,
   SqliteStartupRecovery,
 } from "./sqlite-durable-operations.js";
+import type { SqliteRequest } from "./sqlite-execution-context.js";
 
-export type {
-  GatewayProjectionMetadata,
-  ReliableEventClaim,
-  SqliteRecoveryAuthorityScope,
-  SqliteStartupRecovery,
-};
+export type { ReliableEventClaim, SqliteRecoveryAuthorityScope, SqliteStartupRecovery };
 
 export interface SqliteDurableAdapterContext {
-  read<TResult>(operation: string, payload: unknown): Promise<TResult>;
-  write<TResult>(operation: string, payload: unknown): Promise<TResult>;
+  readonly read: SqliteRequest;
+  readonly write: SqliteRequest;
 }
 
 export interface SqliteReliableEventOutbox {
@@ -144,14 +130,6 @@ export interface SqliteReliableEventConsumerDeduplicator {
     readonly eventId: string;
     readonly processedAt: string;
   }): Promise<boolean>;
-}
-
-export interface SqliteGatewayReadModel extends GatewayReadModelPort {
-  upsertThreadSnapshot(snapshot: ThreadSnapshot): Promise<ThreadSnapshot>;
-  upsertRunSnapshot(snapshot: RunSnapshot): Promise<RunSnapshot>;
-  appendEvent(event: StreamEvent): Promise<StreamEvent>;
-  setRetentionWatermark(sequence: number, updatedAt: string): Promise<GatewayProjectionMetadata>;
-  metadata(): Promise<GatewayProjectionMetadata>;
 }
 
 const PAYLOADS_READ_TOGETHER = 200;
@@ -275,44 +253,37 @@ export class SqliteDurableAdapters {
     const scope = { ownerId, agentId, authority, authorityLease, consumerId };
     return Object.freeze<RunDispatchPort>({
       listClaimable: (input) =>
-        this.context.read<readonly RunDispatchCandidate[]>("runDispatch.listClaimable", {
+        this.context.read("runDispatch.listClaimable", {
           ...scope,
           input,
         }),
-      listSetAside: (input) =>
-        this.context.read<Awaited<ReturnType<RunDispatchPort["listSetAside"]>>>(
-          "runDispatch.listSetAside",
-          { ...scope, input },
-        ),
+      listSetAside: (input) => this.context.read("runDispatch.listSetAside", { ...scope, input }),
       noteWaitingFor: (input) =>
-        this.context.write<void>("runDispatch.noteWaitingFor", { ...scope, input }),
+        this.context.write("runDispatch.noteWaitingFor", { ...scope, input }),
       listReconciliationRequired: (input) =>
-        this.context.read<readonly RunReconciliationCandidate[]>(
-          "runDispatch.listReconciliationRequired",
-          { ...scope, input },
-        ),
+        this.context.read("runDispatch.listReconciliationRequired", { ...scope, input }),
       claim: (input) =>
-        this.context.write<RunExecutionLeaseReceipt>("runDispatch.claim", {
+        this.context.write("runDispatch.claim", {
           ...scope,
           input,
         }),
       renew: (input) =>
-        this.context.write<RunExecutionLeaseReceipt>("runDispatch.renew", {
+        this.context.write("runDispatch.renew", {
           ...scope,
           input,
         }),
       release: (input) =>
-        this.context.write<RunExecutionLeaseReceipt>("runDispatch.release", {
+        this.context.write("runDispatch.release", {
           ...scope,
           input,
         }),
       assertHeld: (input) =>
-        this.context.read<RunExecutionLease>("runDispatch.assertHeld", {
+        this.context.read("runDispatch.assertHeld", {
           ...scope,
           input,
         }),
       currentExecutionLease: (input) =>
-        this.context.read<RunExecutionLease | undefined>("runDispatch.currentExecutionLease", {
+        this.context.read("runDispatch.currentExecutionLease", {
           ...scope,
           input,
         }),
@@ -349,10 +320,9 @@ export class SqliteDurableAdapters {
       put: (payload) => this.context.write("payload.put", { ownerId, agentId, payload }),
       get: batchedReads({
         maximum: PAYLOADS_READ_TOGETHER,
-        readOne: (ref: PayloadRef) =>
-          this.context.read<PayloadRecord | undefined>("payload.get", { ownerId, agentId, ref }),
+        readOne: (ref: PayloadRef) => this.context.read("payload.get", { ownerId, agentId, ref }),
         readMany: (refs) =>
-          this.context.read<readonly (PayloadRecord | undefined)[]>("payload.getMany", {
+          this.context.read("payload.getMany", {
             ownerId,
             agentId,
             refs,
@@ -465,10 +435,8 @@ export class SqliteDurableAdapters {
   authorizationStore(): AuthorizationStorePort {
     return Object.freeze<AuthorizationStorePort>({
       isPolicyAuthorizationCurrent: async ({ ownerId, agentId, key, revision }) => {
-        const state = await this.context.read<
-          { revision: number; value: { enabled?: boolean } } | undefined
-        >("readScopedState", { ownerId, agentId, key });
-        return state?.revision === revision && state.value.enabled === true;
+        const state = await this.context.read("readScopedState", { ownerId, agentId, key });
+        return state?.revision === revision && state.value["enabled"] === true;
       },
       getAuthorizationReservation: (id) =>
         this.context.read("authorization.reservation.get", { id }),
@@ -489,6 +457,7 @@ export class SqliteDurableAdapters {
         }),
       approvalChangeMarker: (ownerId, agentId) =>
         this.context.read("authorization.approvalChangeMarker", { ownerId, agentId }),
+      amendApproval: (input) => this.context.write("authorization.amendApproval", { input }),
       resolveApproval: (input) => this.context.write("authorization.resolveApproval", { input }),
       listGrants: (ownerId, agentId) =>
         this.context.read("authorization.listGrants", { ownerId, agentId }),
@@ -654,7 +623,6 @@ export class SqliteDurableAdapters {
     return Object.freeze<MemoryBookStorePort>({
       readSettings: (scope) => this.context.read("memoryBook.readSettings", scope),
       writeSettings: (input) => this.context.write("memoryBook.writeSettings", input),
-      markViewed: (input) => this.context.write("memoryBook.markViewed", input),
       setProfilePin: (input) => this.context.write("memoryBook.setProfilePin", input),
       listProfilePins: (scope) => this.context.read("memoryBook.listProfilePins", scope),
       latestGeneration: (scope) => this.context.read("memoryBook.latestGeneration", scope),
@@ -1223,6 +1191,7 @@ export class SqliteDurableAdapters {
       settle: (input) => this.context.write("actionLedger.settle", input),
       confirm: (input) => this.context.write("actionLedger.confirm", input),
       withdraw: (input) => this.context.write("actionLedger.withdraw", input),
+      putAway: (input) => this.context.write("actionLedger.putAway", input),
       get: (input) => this.context.read("actionLedger.get", input),
       latestUndo: (input) => this.context.read("actionLedger.latestUndo", input),
       list: (input) => this.context.read("actionLedger.list", input),
@@ -1300,6 +1269,25 @@ export class SqliteDurableAdapters {
     });
   }
 
+  madeLooks(): MadeLookStorePort {
+    return Object.freeze<MadeLookStorePort>({
+      list: (input) => this.context.read("madeLooks.list", input),
+      propose: (input) => this.context.write("madeLooks.propose", input),
+      keep: (input) => this.context.write("madeLooks.keep", input),
+      addPicture: (input) => this.context.write("madeLooks.addPicture", input),
+      remove: (input) => this.context.write("madeLooks.remove", input),
+      recordDrawing: (input) => this.context.write("madeLooks.recordDrawing", input),
+      drawnSince: (input) => this.context.read("madeLooks.drawnSince", input),
+    });
+  }
+
+  ownerLooks(): OwnerLookStorePort {
+    return Object.freeze<OwnerLookStorePort>({
+      read: (input) => this.context.read("ownerLooks.read", input),
+      choose: (input) => this.context.write("ownerLooks.choose", input),
+    });
+  }
+
   ownerPreferences(): OwnerPreferencesStorePort {
     return Object.freeze<OwnerPreferencesStorePort>({
       read: (input) => this.context.read("ownerPreferences.read", input),
@@ -1350,8 +1338,6 @@ export class SqliteDurableAdapters {
       unrecordedSnapshots: (input) =>
         this.context.read("legacyRunStorage.unrecordedSnapshots", input),
       openContinuations: (input) => this.context.read("legacyRunStorage.openContinuations", input),
-      legacyForkPins: (input) => this.context.read("legacyRunStorage.legacyForkPins", input),
-      repointForkPin: (input) => this.context.write("legacyRunStorage.repointForkPin", input),
     });
   }
 
@@ -1393,6 +1379,7 @@ export class SqliteDurableAdapters {
       settleDue: (input) => this.context.write("deviceActions.settleDue", input),
       claim: (input) => this.context.write("deviceActions.claim", input),
       report: (input) => this.context.write("deviceActions.report", input),
+      holdForAccess: (input) => this.context.write("deviceActions.holdForAccess", input),
       forget: (input) => this.context.write("deviceActions.forget", input),
       decide: (input) => this.context.write("deviceActions.decide", input),
       setSupportedActions: (input) =>
@@ -1512,16 +1499,16 @@ export class SqliteDurableAdapters {
     });
   }
 
-  webPush(): WebPushStorePort {
-    return Object.freeze<WebPushStorePort>({
-      readKinds: (input) => this.context.read("webPush.readKinds", input),
-      setKind: (input) => this.context.write("webPush.setKind", input),
-      readCursor: (input) => this.context.read("webPush.readCursor", input),
-      enqueue: (input) => this.context.write("webPush.enqueue", input),
-      listRecent: (input) => this.context.read("webPush.listRecent", input),
-      deferItem: (input) => this.context.write("webPush.deferItem", input),
-      listFinishedRuns: (input) => this.context.read("webPush.listFinishedRuns", input),
-      prune: (input) => this.context.write("webPush.prune", input),
+  pushOutbox(): PushOutboxStorePort {
+    return Object.freeze<PushOutboxStorePort>({
+      readKinds: (input) => this.context.read("pushOutbox.readKinds", input),
+      setKind: (input) => this.context.write("pushOutbox.setKind", input),
+      readCursor: (input) => this.context.read("pushOutbox.readCursor", input),
+      enqueue: (input) => this.context.write("pushOutbox.enqueue", input),
+      listRecent: (input) => this.context.read("pushOutbox.listRecent", input),
+      deferItem: (input) => this.context.write("pushOutbox.deferItem", input),
+      listFinishedRuns: (input) => this.context.read("pushOutbox.listFinishedRuns", input),
+      prune: (input) => this.context.write("pushOutbox.prune", input),
     });
   }
 
@@ -1569,9 +1556,11 @@ export class SqliteDurableAdapters {
       versions: (input) => this.context.read("threadArtifact.versions", input),
       list: (input) => this.context.read("threadArtifact.list", input),
       handedBack: (input) => this.context.read("threadArtifact.handedBack", input),
+      madeInSameMatter: (input) => this.context.read("threadArtifact.madeInSameMatter", input),
       markDeleted: (input) => this.context.write("threadArtifact.markDeleted", input),
       hold: (input) => this.context.write("threadArtifact.hold", input),
       held: (input) => this.context.read("threadArtifact.held", input),
+      deletionCard: (input) => this.context.read("threadArtifact.deletionCard", input),
       settleHeld: (input) => this.context.write("threadArtifact.settleHeld", input),
     });
   }
@@ -1664,7 +1653,6 @@ export class SqliteDurableAdapters {
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
-      fork: (input) => this.context.write("thread.fork", { input }),
       list: (query) => this.context.read("thread.list", { query }),
       listMessages: (ownerId, agentId, threadId, afterSequence, limit) =>
         this.context.read("thread.listMessages", {
@@ -1712,27 +1700,6 @@ export class SqliteDurableAdapters {
       stopCallReading: (input) => this.context.write("thread.stopCallReading", { input }),
       readCallSpeech: (input) => this.context.read("thread.readCallSpeech", input),
       readRunThought: (input) => this.context.read("thread.readRunThought", input),
-    });
-  }
-
-  gatewayReadModel(): SqliteGatewayReadModel {
-    const context = this.context;
-    return Object.freeze<SqliteGatewayReadModel>({
-      upsertThreadSnapshot: (snapshot) => context.write("gateway.upsertThread", { snapshot }),
-      upsertRunSnapshot: (snapshot) => context.write("gateway.upsertRun", { snapshot }),
-      appendEvent: (event) => context.write("gateway.appendEvent", { event }),
-      getThreadSnapshot: (query) => context.read("gateway.getThread", { query }),
-      getRunSnapshot: (query) => context.read("gateway.getRun", { query }),
-      queryTrace: (query) => context.read("gateway.queryTrace", { query }),
-      async *subscribe(subscription: EventSubscription): AsyncIterable<StreamEvent> {
-        const events = await context.read<readonly StreamEvent[]>("gateway.subscribe", {
-          subscription,
-        });
-        for (const event of events) yield event;
-      },
-      setRetentionWatermark: (sequence, updatedAt) =>
-        context.write("gateway.setRetentionWatermark", { sequence, updatedAt }),
-      metadata: () => context.read("gateway.metadata", {}),
     });
   }
 

@@ -124,6 +124,7 @@ export interface ThreadArtifactCandidate {
   readonly path: string;
   readonly sizeBytes?: number;
   readonly sha256?: string | null;
+  readonly beganFile?: boolean;
 }
 
 export interface ThreadArtifactRecording {
@@ -242,6 +243,7 @@ export class ProductionThreadArtifacts {
         sha256,
         copyRef: copy?.ref ?? null,
         overlapped: input.overlapped,
+        beganFile: candidate.beganFile ?? false,
         createdAt: this.#now(),
       },
     });

@@ -2,10 +2,10 @@ import type {
   OwnerPreferenceAccent,
   OwnerPreferenceLocale,
   OwnerPreferences,
-  OwnerPreferenceTheme,
-  OwnerPreferenceThinkingLevel,
   OwnerPreferencesScope,
   OwnerPreferencesStorePort,
+  OwnerPreferenceTheme,
+  OwnerPreferenceThinkingLevel,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -69,19 +69,10 @@ export class SqliteOwnerPreferencesOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "ownerPreferences.read":
-        return this.read(payload as OwnerPreferencesScope);
-      case "ownerPreferences.write":
-        return this.write(payload as WriteInput);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown owner preference operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "ownerPreferences.read": (payload: OwnerPreferencesScope) => this.read(payload),
+    "ownerPreferences.write": (payload: WriteInput) => this.write(payload),
+  };
 
   private read(scope: OwnerPreferencesScope): OwnerPreferences {
     const row = this.database

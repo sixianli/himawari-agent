@@ -1,10 +1,11 @@
 import { createDeploymentId } from "@himawari-agent/domain";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { T0 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 import { SqliteModelBudgetOperations } from "../../packages/persistence-sqlite/src/sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "../../packages/persistence-sqlite/src/sqlite-model-invocation-operations.ts";
 import { SqliteRunDispatchOperations } from "../../packages/persistence-sqlite/src/sqlite-run-dispatch-operations.ts";
+import { callByName } from "../../packages/persistence-sqlite/test/support/call-by-name.ts";
+import { T0 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
 let database: Database.Database;
 let disk: ReturnType<typeof vi.fn<() => void>>;
@@ -98,14 +99,14 @@ describe("model budget IPC validation", () => {
     ["input.reservedAt", "2026-09-14", "reservedAt"],
     ["input.reservedAt", "invalid", "reservedAt"],
   ])("rejects malformed reservation %s without touching state", (field, value, label) => {
-    const operations = new SqliteModelBudgetOperations(database, fail, disk);
+    const operations = callByName(new SqliteModelBudgetOperations(database, fail, disk));
     rejected(
       () => operations.execute("modelBudget.reserve", changed(reserve(), field as string, value)),
       label as string,
     );
   });
   it.each([0, -1, 1001, 1.5, "10"])("rejects invalid read page size %s", (limit) => {
-    const operations = new SqliteModelBudgetOperations(database, fail, disk);
+    const operations = callByName(new SqliteModelBudgetOperations(database, fail, disk));
     rejected(
       () =>
         operations.execute(
@@ -121,14 +122,14 @@ describe("model budget IPC validation", () => {
     "modelBudget.releaseReserved",
     "modelBudget.finalize",
   ])("does not accept missing parent identity for %s", (operation) => {
-    const operations = new SqliteModelBudgetOperations(database, fail, disk);
+    const operations = callByName(new SqliteModelBudgetOperations(database, fail, disk));
     rejected(
       () => operations.execute(operation, budget({ parent: { kind: "other" } })),
       "parent kind",
     );
   });
   it("requires a known uncertainty reason and a run parent for finalization", () => {
-    const operations = new SqliteModelBudgetOperations(database, fail, disk);
+    const operations = callByName(new SqliteModelBudgetOperations(database, fail, disk));
     rejected(
       () => operations.execute("modelBudget.markUnknown", budget({ reasonCode: "ignore-error" })),
       "reasonCode",
@@ -141,10 +142,7 @@ describe("model budget IPC validation", () => {
         ),
       "requires a Run parent",
     );
-    rejected(
-      () => operations.execute("modelBudget.other", budget({})),
-      "Unknown model budget operation",
-    );
+    rejected(() => operations.execute("modelBudget.other", budget({})), "Unknown SQLite operation");
   });
 });
 
@@ -197,11 +195,13 @@ describe("model invocation durable boundary parsing", () => {
     ["input.reservedAt", "invalid", "reservedAt"],
     ["input.reservedAt", "2026-09-14", "reservedAt"],
   ])("rejects invalid model identity %s before writing a reservation", (field, value, label) => {
-    const operations = new SqliteModelInvocationOperations(
-      database,
-      fail,
-      disk,
-      new SqliteModelBudgetOperations(database, fail, disk),
+    const operations = callByName(
+      new SqliteModelInvocationOperations(
+        database,
+        fail,
+        disk,
+        new SqliteModelBudgetOperations(database, fail, disk),
+      ),
     );
     rejected(
       () =>
@@ -215,11 +215,13 @@ describe("model invocation durable boundary parsing", () => {
     "modelInvocation.settle",
     "modelInvocation.markUnknown",
   ])("requires complete transition identity for %s", (operation) => {
-    const operations = new SqliteModelInvocationOperations(
-      database,
-      fail,
-      disk,
-      new SqliteModelBudgetOperations(database, fail, disk),
+    const operations = callByName(
+      new SqliteModelInvocationOperations(
+        database,
+        fail,
+        disk,
+        new SqliteModelBudgetOperations(database, fail, disk),
+      ),
     );
     rejected(
       () => operations.execute(operation, budget({ runId: "run-budget", invocationId: "" })),
@@ -227,11 +229,13 @@ describe("model invocation durable boundary parsing", () => {
     );
   });
   it("rejects negative settlement and unknown reconciliation reasons", () => {
-    const operations = new SqliteModelInvocationOperations(
-      database,
-      fail,
-      disk,
-      new SqliteModelBudgetOperations(database, fail, disk),
+    const operations = callByName(
+      new SqliteModelInvocationOperations(
+        database,
+        fail,
+        disk,
+        new SqliteModelBudgetOperations(database, fail, disk),
+      ),
     );
     const base = {
       runId: "run-budget",
@@ -254,15 +258,25 @@ describe("model invocation durable boundary parsing", () => {
     );
     rejected(
       () => operations.execute("modelInvocation.unknown", budget({})),
-      "Unknown model invocation operation",
+      "Unknown SQLite operation",
     );
   });
 });
 
 describe("dispatch IPC boundary parsing", () => {
   const scope = () => ({ ...budget({}).scope, consumerId: "consumer-budget" });
+  const dispatching = () => {
+    const { execute } = callByName({
+      operations: SqliteRunDispatchOperations.operations(
+        (bound) => new SqliteRunDispatchOperations(database, bound, fail),
+      ),
+    });
+    return {
+      execute: (operation: string, input: unknown) => execute(operation, { ...scope(), input }),
+    };
+  };
   it.each([null, [], "request"])("rejects a non-object dispatch request %j", (value) => {
-    const operations = new SqliteRunDispatchOperations(database, scope(), fail);
+    const operations = dispatching();
     rejected(() => operations.execute("runDispatch.claim", value), "must be an object");
   });
   it.each([
@@ -273,7 +287,7 @@ describe("dispatch IPC boundary parsing", () => {
     ["claimedAt", "invalid", "claimedAt"],
     ["expiresAt", T0, "expiresAt"],
   ])("rejects malformed execution claim %s before opening a transaction", (field, value, label) => {
-    const operations = new SqliteRunDispatchOperations(database, scope(), fail);
+    const operations = dispatching();
     const claim = {
       runId: "run-budget",
       expectedRunRevision: 1,
@@ -290,13 +304,10 @@ describe("dispatch IPC boundary parsing", () => {
   it.each(["runDispatch.listClaimable", "runDispatch.listReconciliationRequired"])(
     "bounds the %s page before querying durable state",
     (operation) => {
-      const operations = new SqliteRunDispatchOperations(database, scope(), fail);
+      const operations = dispatching();
       rejected(() => operations.execute(operation, { now: T0, limit: 0 }), "limit");
       rejected(() => operations.execute(operation, { now: "invalid", limit: 10 }), "now");
-      rejected(
-        () => operations.execute("runDispatch.unknown", {}),
-        "Unknown Run dispatch operation",
-      );
+      rejected(() => operations.execute("runDispatch.unknown", {}), "Unknown SQLite operation");
     },
   );
 });

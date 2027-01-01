@@ -1,6 +1,14 @@
+import type { VoiceHeardAloud } from "@himawari-agent/domain";
 import type { RuntimeProjectionImage } from "./intelligence.js";
 
 export const VOICE_CALL_SOURCE_ATTRIBUTE = 'source="voice-call"';
+
+export type { VoiceHeardAloud };
+
+export const ALOUD_ATTRIBUTES: Readonly<Record<VoiceHeardAloud, string>> = {
+  owner: 'aloud="true"',
+  maybe_owner: 'aloud="true" speaker="unsure"',
+};
 
 export type VoiceCallEndReason =
   | "owner"
@@ -58,6 +66,7 @@ export interface VoicePhone {
 export interface VoiceSentence {
   readonly turnId: string;
   readonly text: string;
+  readonly aloud?: VoiceHeardAloud;
 }
 
 export type VoiceBrainAnswer = {

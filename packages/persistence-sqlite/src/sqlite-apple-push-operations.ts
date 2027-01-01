@@ -1,8 +1,8 @@
 import type {
   PairedDeviceScope,
-  WebPushAttempt,
-  WebPushAttemptStatus,
-  WebPushOutboxItem,
+  PushAttempt,
+  PushAttemptStatus,
+  PushOutboxItem,
 } from "@himawari-agent/application";
 import {
   APPLE_PUSH_ACTIVITY_REF_PATTERN,
@@ -43,7 +43,7 @@ const ELIGIBLE_ALERT_REGISTRATION = `r.push_type = 'alert' AND r.status = 'activ
 
 const LOCALES: readonly ApplePushRegistration["locale"][] = ["zh-CN", "en", "ja"];
 
-const ATTEMPT_STATUSES: readonly WebPushAttemptStatus[] = [
+const ATTEMPT_STATUSES: readonly PushAttemptStatus[] = [
   "pending",
   "sent",
   "suppressed",
@@ -115,54 +115,45 @@ export class SqliteApplePushOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "applePush.saveRegistration":
-        return this.saveRegistration(payload as Input<"saveRegistration">);
-      case "applePush.removeRegistration":
-        return this.removeRegistration(payload as Input<"removeRegistration">);
-      case "applePush.listRegistrations":
-        return this.listRegistrations(payload as Input<"listRegistrations">);
-      case "applePush.markRegistration":
-        return this.markRegistration(payload as Input<"markRegistration">);
-      case "applePush.routeOutbox":
-        return this.routeOutbox(payload as Input<"routeOutbox">);
-      case "applePush.listDue":
-        return this.listDue(payload as Input<"listDue">);
-      case "applePush.recordAttempt":
-        return this.recordAttempt(payload as Input<"recordAttempt">);
-      case "applePush.issueActionTokens":
-        return this.issueActionTokens(payload as Input<"issueActionTokens">);
-      case "applePush.readActionToken":
-        return this.resolveActionToken(payload as Input<"readActionToken">, false);
-      case "applePush.consumeActionToken":
-        return this.resolveActionToken(payload as Input<"consumeActionToken">, true);
-      case "applePush.setCompanion":
-        return this.setCompanion(payload as Input<"setCompanion">);
-      case "applePush.listActivityRuns":
-        return this.listActivityRuns(payload as Input<"listActivityRuns">);
-      case "applePush.readActivityRuns":
-        return this.readActivityRuns(payload as Input<"readActivityRuns">);
-      case "applePush.saveBackgroundActivity":
-        return this.saveBackgroundActivity(payload as Input<"saveBackgroundActivity">);
-      case "applePush.removeBackgroundActivity":
-        return this.removeBackgroundActivity(payload as Input<"removeBackgroundActivity">);
-      case "applePush.listBackgroundActivities":
-        return this.listBackgroundActivities(payload as Input<"listBackgroundActivities">);
-      case "applePush.markBackgroundActivity":
-        return this.markBackgroundActivity(payload as Input<"markBackgroundActivity">);
-      case "applePush.savePhoneActivity":
-        return this.savePhoneActivity(payload as Input<"savePhoneActivity">);
-      case "applePush.removePhoneActivity":
-        return this.removePhoneActivity(payload as Input<"removePhoneActivity">);
-      case "applePush.listPhoneActivities":
-        return this.listPhoneActivities(payload as Input<"listPhoneActivities">);
-      case "applePush.prune":
-        return this.prune(payload as Input<"prune">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown Apple push operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "applePush.saveRegistration": (payload: Input<"saveRegistration">) =>
+      this.saveRegistration(payload),
+    "applePush.removeRegistration": (payload: Input<"removeRegistration">) =>
+      this.removeRegistration(payload),
+    "applePush.listRegistrations": (payload: Input<"listRegistrations">) =>
+      this.listRegistrations(payload),
+    "applePush.markRegistration": (payload: Input<"markRegistration">) =>
+      this.markRegistration(payload),
+    "applePush.routeOutbox": (payload: Input<"routeOutbox">) => this.routeOutbox(payload),
+    "applePush.listDue": (payload: Input<"listDue">) => this.listDue(payload),
+    "applePush.recordAttempt": (payload: Input<"recordAttempt">) => this.recordAttempt(payload),
+    "applePush.issueActionTokens": (payload: Input<"issueActionTokens">) =>
+      this.issueActionTokens(payload),
+    "applePush.readActionToken": (payload: Input<"readActionToken">) =>
+      this.resolveActionToken(payload, false),
+    "applePush.consumeActionToken": (payload: Input<"consumeActionToken">) =>
+      this.resolveActionToken(payload, true),
+    "applePush.setCompanion": (payload: Input<"setCompanion">) => this.setCompanion(payload),
+    "applePush.listActivityRuns": (payload: Input<"listActivityRuns">) =>
+      this.listActivityRuns(payload),
+    "applePush.readActivityRuns": (payload: Input<"readActivityRuns">) =>
+      this.readActivityRuns(payload),
+    "applePush.saveBackgroundActivity": (payload: Input<"saveBackgroundActivity">) =>
+      this.saveBackgroundActivity(payload),
+    "applePush.removeBackgroundActivity": (payload: Input<"removeBackgroundActivity">) =>
+      this.removeBackgroundActivity(payload),
+    "applePush.listBackgroundActivities": (payload: Input<"listBackgroundActivities">) =>
+      this.listBackgroundActivities(payload),
+    "applePush.markBackgroundActivity": (payload: Input<"markBackgroundActivity">) =>
+      this.markBackgroundActivity(payload),
+    "applePush.savePhoneActivity": (payload: Input<"savePhoneActivity">) =>
+      this.savePhoneActivity(payload),
+    "applePush.removePhoneActivity": (payload: Input<"removePhoneActivity">) =>
+      this.removePhoneActivity(payload),
+    "applePush.listPhoneActivities": (payload: Input<"listPhoneActivities">) =>
+      this.listPhoneActivities(payload),
+    "applePush.prune": (payload: Input<"prune">) => this.prune(payload),
+  };
 
   private time(value: string): string {
     if (!valid(value)) this.fail("PORT_INVALID_OPERATION", "Apple push time is invalid");
@@ -372,13 +363,13 @@ export class SqliteApplePushOperations {
       .all(input.ownerId, input.agentId, input.now, input.now, input.limit) as Array<
       ApplePushRegistration & {
         sourceKey: string;
-        kind: WebPushOutboxItem["kind"];
+        kind: PushOutboxItem["kind"];
         sourceRef: string;
         threadId: string | null;
         itemCreatedAt: string;
         expiresAt: string;
         deferUntil: string | null;
-        attemptStatus: WebPushAttemptStatus | null;
+        attemptStatus: PushAttemptStatus | null;
         attemptCount: number | null;
         nextAttemptAt: string | null;
         lastCode: string | null;
@@ -425,7 +416,7 @@ export class SqliteApplePushOperations {
               nextAttemptAt: row.nextAttemptAt,
               lastCode: row.lastCode,
               updatedAt: row.attemptUpdatedAt ?? row.itemCreatedAt,
-            } satisfies WebPushAttempt),
+            } satisfies PushAttempt),
     }));
   }
 

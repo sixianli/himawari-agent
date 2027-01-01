@@ -35,7 +35,6 @@ import {
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
-  ThreadForkService,
   ThreadQueryService,
   type TransitionRunStateInput,
 } from "@himawari-agent/application";
@@ -3105,7 +3104,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         authority: () => authority,
       }),
       queries: new ThreadQueryService(threads),
-      forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
       deletion: new ThreadDeletionCoordinationService({
         repository: threads,
         clock,

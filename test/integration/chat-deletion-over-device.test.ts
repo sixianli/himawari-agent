@@ -111,24 +111,24 @@ async function threadDetail(h: Harness, client: PairedClient, threadId: string) 
   expect(response.statusCode, response.body).toBe(200);
   return response.json() as {
     payload: {
-      thread: { pinOrder: number | null; revision: number; removalRevision: number };
+      thread: { answerLocale: string; revision: number; removalRevision: number };
       messages: { messageId: string }[];
     };
   };
 }
 
-async function pin(
+async function answerIn(
   h: Harness,
   client: PairedClient,
   threadId: string,
   expectedRevision: number,
-  pinOrder: number,
+  answerLocale: string,
 ) {
-  const resultRef = await text(h, client, "thread-action:pin");
+  const resultRef = await text(h, client, "thread-action:locale");
   return gatewayBody({
     gateway: "thread-v3",
-    type: "thread.pin",
-    payload: { threadId, expectedRevision, pinOrder, resultRef },
+    type: "thread.set_answer_locale",
+    payload: { threadId, expectedRevision, answerLocale, resultRef },
   });
 }
 
@@ -260,12 +260,16 @@ describe("[ADR-0375] 手机删聊天经设备通道", () => {
     const afterPutBack = await shown();
     expect(afterPutBack.said).toEqual(["message-1"]);
     expect(afterPutBack.removal).toBeGreaterThan(afterRemoval.removal);
-    const unpinned = (await threadDetail(h, client, TALK)).payload.thread;
-    const pinned = await gateway(h, client, await pin(h, client, TALK, unpinned.revision, 0));
-    expect(pinned.statusCode, pinned.body).toBe(200);
+    const before = (await threadDetail(h, client, TALK)).payload.thread;
+    const changed = await gateway(
+      h,
+      client,
+      await answerIn(h, client, TALK, before.revision, "ja"),
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
     const moved = (await threadDetail(h, client, TALK)).payload.thread;
-    expect(moved.revision).toBeGreaterThan(unpinned.revision);
-    expect(moved.removalRevision).toBe(unpinned.removalRevision);
+    expect(moved.revision).toBeGreaterThan(before.revision);
+    expect(moved.removalRevision).toBe(before.removalRevision);
   });
 
   it("没有装配删聊天时这个操作不可用，不返回空的回收站", async () => {

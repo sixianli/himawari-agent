@@ -29,11 +29,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.message.submit_configured",
   "thread.run.cancel",
   "thread.message.commit_assistant",
-  "thread.rename",
-  "thread.pin",
-  "thread.archive",
   "thread.restore",
-  "thread.fork",
   "thread.set_answer_locale",
   "thread.trash",
   "thread.delete_permanently",
@@ -62,12 +58,10 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
-  "thread.lineage",
   "thread.snapshot",
   "thread.collection_snapshot",
   "thread.main_snapshot",
   "thread.detail_snapshot",
-  "thread.lineage_snapshot",
   "thread.deletion_impact_snapshot",
   "thread.command_result",
   "thread.conflict",
@@ -104,11 +98,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.message.submit_configured",
   "thread.run.cancel",
   "thread.message.commit_assistant",
-  "thread.rename",
-  "thread.pin",
-  "thread.archive",
   "thread.restore",
-  "thread.fork",
   "thread.set_answer_locale",
   "thread.trash",
   "thread.delete_permanently",
@@ -260,30 +250,7 @@ export const commitAssistantMessageV3CommandSchema = object({
   }),
 });
 
-export const renameThreadV3CommandSchema = object({
-  ...commandEnvelope("thread.rename"),
-  payload: object({
-    threadId: machineString,
-    expectedRevision: integer(1),
-    titleRef: machineString,
-    titleSource: enumeration(["automatic", "owner"]),
-    resultRef: machineString,
-  }),
-});
-
-export const pinThreadV3CommandSchema = object({
-  ...commandEnvelope("thread.pin"),
-  payload: object({
-    threadId: machineString,
-    expectedRevision: integer(1),
-    pinOrder: nullable(integer(0)),
-    resultRef: machineString,
-  }),
-});
-
-function lifecycleCommand<const TType extends "thread.archive" | "thread.restore" | "thread.trash">(
-  type: TType,
-) {
+function lifecycleCommand<const TType extends "thread.restore" | "thread.trash">(type: TType) {
   return object({
     ...commandEnvelope(type),
     payload: object({
@@ -295,7 +262,6 @@ function lifecycleCommand<const TType extends "thread.archive" | "thread.restore
   });
 }
 
-export const archiveThreadV3CommandSchema = lifecycleCommand("thread.archive");
 export const restoreThreadV3CommandSchema = lifecycleCommand("thread.restore");
 export const trashThreadV3CommandSchema = lifecycleCommand("thread.trash");
 export const deleteThreadPermanentlyV3CommandSchema = object({
@@ -339,19 +305,6 @@ export const resolveThreadTaskV3CommandSchema = object({
   },
 });
 
-export const forkThreadV3CommandSchema = object({
-  ...commandEnvelope("thread.fork"),
-  payload: object({
-    sourceThreadId: machineString,
-    sourceTurnId: machineString,
-    sourceWatermark: integer(1),
-    targetThreadId: machineString,
-    summaryRefs: array(machineString),
-    policyRefs: array(machineString),
-    resultRef: machineString,
-  }),
-});
-
 export const setThreadAnswerLocaleV3CommandSchema = object({
   ...commandEnvelope("thread.set_answer_locale"),
   payload: object({
@@ -379,10 +332,6 @@ export const threadDetailV3QuerySchema = object({
 export const mainThreadV3QuerySchema = object({
   ...envelope("query", "thread.main"),
   payload: object({}),
-});
-export const threadLineageV3QuerySchema = object({
-  ...envelope("query", "thread.lineage"),
-  payload: object({ threadId: machineString }),
 });
 export const threadDeletionImpactV3QuerySchema = object({
   ...envelope("query", "thread.deletion_impact"),
@@ -460,6 +409,7 @@ export const messageFileV3Schema = object({
   mediaType: boundedString(128),
   sizeBytes: integer(0),
   version: integer(1),
+  path: boundedString(4096),
 });
 export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
 
@@ -682,22 +632,6 @@ export const threadDetailSnapshotV3Schema = object({
     messages: array(threadMessageSummaryV3Schema),
     runs: array(threadRunSummaryV3Schema),
     nextSequence: nullable(integer(1)),
-    snapshotRef: machineString,
-    generatedAt: timestamp,
-  }),
-});
-
-export const threadLineageSnapshotV3Schema = object({
-  ...envelope("snapshot", "thread.lineage_snapshot"),
-  payload: object({
-    threadId: machineString,
-    sourceThreadId: nullable(machineString),
-    sourceTurnId: nullable(machineString),
-    sourceWatermark: nullable(integer(1)),
-    summaryRefs: array(machineString),
-    policyRefs: array(machineString),
-    sourceContentAvailable: booleanValue,
-    forkedAt: nullable(timestamp),
     snapshotRef: machineString,
     generatedAt: timestamp,
   }),
@@ -1166,11 +1100,7 @@ const schemasByType = {
   "thread.create": createThreadV3CommandSchema,
   "thread.message.submit": submitThreadMessageV3CommandSchema,
   "thread.message.commit_assistant": commitAssistantMessageV3CommandSchema,
-  "thread.rename": renameThreadV3CommandSchema,
-  "thread.pin": pinThreadV3CommandSchema,
-  "thread.archive": archiveThreadV3CommandSchema,
   "thread.restore": restoreThreadV3CommandSchema,
-  "thread.fork": forkThreadV3CommandSchema,
   "thread.set_answer_locale": setThreadAnswerLocaleV3CommandSchema,
   "thread.trash": trashThreadV3CommandSchema,
   "thread.delete_permanently": deleteThreadPermanentlyV3CommandSchema,
@@ -1185,12 +1115,10 @@ const schemasByType = {
   "thread.list": listThreadsV3QuerySchema,
   "thread.detail": threadDetailV3QuerySchema,
   "thread.main": mainThreadV3QuerySchema,
-  "thread.lineage": threadLineageV3QuerySchema,
   "thread.snapshot": threadSnapshotV3Schema,
   "thread.collection_snapshot": threadCollectionSnapshotV3Schema,
   "thread.main_snapshot": mainThreadSnapshotV3Schema,
   "thread.detail_snapshot": threadDetailSnapshotV3Schema,
-  "thread.lineage_snapshot": threadLineageSnapshotV3Schema,
   "thread.deletion_impact_snapshot": threadDeletionImpactSnapshotV3Schema,
   "thread.command_result": threadCommandResultV3Schema,
   "thread.conflict": threadConflictV3Schema,

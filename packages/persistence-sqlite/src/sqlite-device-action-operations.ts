@@ -27,12 +27,14 @@ const STATES: readonly DeviceActionRecordState[] = [
   "rejected",
 ];
 const OPEN_STATES = "'waiting_owner', 'queued', 'delivered', 'result_unknown'";
+const ACCESS_ID = /^[a-z][a-z0-9_-]{0,63}$/u;
 const ACTION_ID = /^dact_[0-9a-f]{32}$/u;
 const ACTION_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
 
 const columns = `id, owner_id AS ownerId, agent_id AS agentId, revision, device_id AS deviceId, action,
   schema_version AS schemaVersion, arguments_ref AS argumentsRef, fingerprint,
   action_kind AS actionKind, risk, owner_presence AS ownerPresence, approval_id AS approvalId,
+  access_id AS accessId,
   data_classification AS dataClassification, state, reason_code AS reasonCode,
   result_ref AS resultRef, run_id AS runId, tool_call_id AS toolCallId, created_at AS createdAt,
   expires_at AS expiresAt, delivered_at AS deliveredAt, finished_at AS finishedAt,
@@ -71,36 +73,25 @@ export class SqliteDeviceActionOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "deviceActions.insert":
-        return this.insert(payload as Input<"insert">);
-      case "deviceActions.read":
-        return this.read(payload as Input<"read">);
-      case "deviceActions.readInvocation":
-        return this.readInvocation(payload as Input<"readInvocation">);
-      case "deviceActions.list":
-        return this.list(payload as Input<"list">);
-      case "deviceActions.settleDue":
-        return this.settleDue(payload as Input<"settleDue">);
-      case "deviceActions.claim":
-        return this.claim(payload as Input<"claim">);
-      case "deviceActions.report":
-        return this.report(payload as Input<"report">);
-      case "deviceActions.forget":
-        return this.forget(payload as Input<"forget">);
-      case "deviceActions.decide":
-        return this.decide(payload as Input<"decide">);
-      case "deviceActions.setSupportedActions":
-        return this.setSupportedActions(payload as Input<"setSupportedActions">);
-      case "deviceActions.listAbilityChoices":
-        return this.listAbilityChoices(payload as Input<"listAbilityChoices">);
-      case "deviceActions.writeAbilityChoice":
-        return this.writeAbilityChoice(payload as Input<"writeAbilityChoice">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown device action operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "deviceActions.insert": (payload: Input<"insert">) => this.insert(payload),
+    "deviceActions.read": (payload: Input<"read">) => this.read(payload),
+    "deviceActions.readInvocation": (payload: Input<"readInvocation">) =>
+      this.readInvocation(payload),
+    "deviceActions.list": (payload: Input<"list">) => this.list(payload),
+    "deviceActions.settleDue": (payload: Input<"settleDue">) => this.settleDue(payload),
+    "deviceActions.claim": (payload: Input<"claim">) => this.claim(payload),
+    "deviceActions.report": (payload: Input<"report">) => this.report(payload),
+    "deviceActions.holdForAccess": (payload: Input<"holdForAccess">) => this.holdForAccess(payload),
+    "deviceActions.forget": (payload: Input<"forget">) => this.forget(payload),
+    "deviceActions.decide": (payload: Input<"decide">) => this.decide(payload),
+    "deviceActions.setSupportedActions": (payload: Input<"setSupportedActions">) =>
+      this.setSupportedActions(payload),
+    "deviceActions.listAbilityChoices": (payload: Input<"listAbilityChoices">) =>
+      this.listAbilityChoices(payload),
+    "deviceActions.writeAbilityChoice": (payload: Input<"writeAbilityChoice">) =>
+      this.writeAbilityChoice(payload),
+  };
 
   private time(value: string): string {
     if (!validTime(value)) this.fail("PORT_INVALID_OPERATION", "Device action time is invalid");
@@ -379,6 +370,38 @@ export class SqliteDeviceActionOperations {
     })();
   }
 
+  private holdForAccess(input: Input<"holdForAccess">): DeviceActionRecord | undefined {
+    this.assertDiskHeadroom();
+    const now = this.time(input.now);
+    const expiresAt = this.time(input.expiresAt);
+    if (!ACCESS_ID.test(input.accessId) || expiresAt <= now)
+      this.fail("PORT_INVALID_OPERATION", "Device access hold is invalid");
+    return this.database.transaction(() => {
+      const held = this.database
+        .prepare(
+          `UPDATE device_actions
+              SET state = 'waiting_owner', approval_id = ?, access_id = ?, reason_code = NULL,
+                  result_ref = ?, delivered_at = NULL, expires_at = ?, updated_at = ?,
+                  revision = revision + 1
+            WHERE id = ? AND owner_id = ? AND agent_id = ? AND device_id = ?
+              AND state = 'delivered' AND revision = ?`,
+        )
+        .run(
+          input.approvalId,
+          input.accessId,
+          input.resultRef,
+          expiresAt,
+          now,
+          input.id,
+          input.ownerId,
+          input.agentId,
+          input.deviceId,
+          input.revision,
+        );
+      return held.changes === 1 ? this.one(input, input.id) : undefined;
+    })();
+  }
+
   private forget(input: Input<"forget">): DeviceActionReopening {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
@@ -425,12 +448,14 @@ export class SqliteDeviceActionOperations {
   private decide(input: Input<"decide">): DeviceActionRecord | undefined {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
+    const accessExpiresAt =
+      input.accessExpiresAt === undefined ? null : this.time(input.accessExpiresAt);
     return this.database.transaction(() => {
       const record = this.one(input, input.id);
       if (!record || record.state !== "waiting_owner") return record;
       const reason = !input.approved
         ? "owner_denied"
-        : record.ownerPresence && !input.ownerPresent
+        : record.ownerPresence && record.accessId === null && !input.ownerPresent
           ? "owner_presence_unproven"
           : record.expiresAt <= now
             ? "not_delivered_in_time"
@@ -438,10 +463,13 @@ export class SqliteDeviceActionOperations {
       if (reason === null)
         this.database
           .prepare(
-            `UPDATE device_actions SET state = 'queued', updated_at = ?, revision = revision + 1
+            `UPDATE device_actions
+                SET state = 'queued', updated_at = ?, revision = revision + 1,
+                    expires_at = CASE WHEN access_id IS NULL THEN expires_at
+                                      ELSE COALESCE(?, expires_at) END
               WHERE id = ? AND state = 'waiting_owner'`,
           )
-          .run(now, input.id);
+          .run(now, accessExpiresAt, input.id);
       else
         this.database
           .prepare(
@@ -464,13 +492,15 @@ export class SqliteDeviceActionOperations {
   private setSupportedActions(input: Input<"setSupportedActions">): void {
     this.assertDiskHeadroom();
     const names = this.names(input.actions);
+    const access = input.access === null ? null : JSON.stringify(input.access);
     this.database
       .prepare(
-        `UPDATE paired_devices SET supported_actions = ?, revision = revision + 1
+        `UPDATE paired_devices
+            SET supported_actions = ?, access_states = ?, revision = revision + 1
           WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'active'
-            AND supported_actions <> ?`,
+            AND (supported_actions <> ? OR access_states IS NOT ?)`,
       )
-      .run(names, input.deviceId, input.ownerId, input.agentId, names);
+      .run(names, access, input.deviceId, input.ownerId, input.agentId, names, access);
   }
 
   private listAbilityChoices(

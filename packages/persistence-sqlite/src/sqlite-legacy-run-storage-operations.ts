@@ -1,8 +1,4 @@
-import type {
-  LegacyForkPin,
-  OpenRunContinuation,
-  UnrecordedSnapshot,
-} from "@himawari-agent/application";
+import type { OpenRunContinuation, UnrecordedSnapshot } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -24,29 +20,10 @@ export class SqliteLegacyRunStorageOperations {
     this.fail = fail;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "legacyRunStorage.unrecordedSnapshots":
-        return this.unrecordedSnapshots(payload as Scope);
-      case "legacyRunStorage.openContinuations":
-        return this.openContinuations(payload as Scope);
-      case "legacyRunStorage.legacyForkPins":
-        return this.legacyForkPins(payload as Scope);
-      case "legacyRunStorage.repointForkPin":
-        return this.repointForkPin(
-          payload as Scope & {
-            threadId: string;
-            expectedJson: string;
-            runtimeHistoryJson: string | null;
-          },
-        );
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown legacy run storage operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "legacyRunStorage.unrecordedSnapshots": (payload: Scope) => this.unrecordedSnapshots(payload),
+    "legacyRunStorage.openContinuations": (payload: Scope) => this.openContinuations(payload),
+  };
 
   private scoped(input: Scope): void {
     if (!filled(input?.ownerId) || !filled(input.agentId))
@@ -98,44 +75,5 @@ export class SqliteLegacyRunStorageOperations {
         ORDER BY a.run_id`,
       )
       .all(input.ownerId, input.agentId) as OpenRunContinuation[];
-  }
-
-  private legacyForkPins(input: Scope): readonly LegacyForkPin[] {
-    this.scoped(input);
-    return this.database
-      .prepare(
-        `SELECT thread_id AS threadId, runtime_history_json AS runtimeHistoryJson
-        FROM thread_fork_lineage
-        WHERE owner_id = ? AND agent_id = ? AND runtime_history_json IS NOT NULL
-          AND json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL
-        ORDER BY thread_id`,
-      )
-      .all(input.ownerId, input.agentId) as LegacyForkPin[];
-  }
-
-  private repointForkPin(
-    input: Scope & { threadId: string; expectedJson: string; runtimeHistoryJson: string | null },
-  ): boolean {
-    this.scoped(input);
-    if (
-      !filled(input.threadId) ||
-      typeof input.expectedJson !== "string" ||
-      !(input.runtimeHistoryJson === null || typeof input.runtimeHistoryJson === "string")
-    )
-      this.fail("PORT_INVALID_OPERATION", "Fork pin update is invalid");
-    return (
-      this.database
-        .prepare(
-          `UPDATE thread_fork_lineage SET runtime_history_json = ?
-          WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND runtime_history_json = ?`,
-        )
-        .run(
-          input.runtimeHistoryJson,
-          input.ownerId,
-          input.agentId,
-          input.threadId,
-          input.expectedJson,
-        ).changes === 1
-    );
   }
 }

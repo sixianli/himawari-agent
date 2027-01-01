@@ -141,7 +141,7 @@ public protocol LivePictureServer: Sendable {
 }
 
 public enum PictureViewState: String, Sendable, Equatable {
-    case firstTime = "first_time"
+    case opened
     case unchanged
     case closed
 }

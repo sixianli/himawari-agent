@@ -126,10 +126,10 @@ final class CallSightTests: XCTestCase {
         set { exchange.dialled = newValue }
     }
 
-    private func call(_ camera: StagedCamera, screen: StagedCamera? = nil, sees: Bool = true, firstTime: Bool = false, giveUpSeconds: TimeInterval = 15) async -> (VoiceConversation, CallSight) {
+    private func call(_ camera: StagedCamera, screen: StagedCamera? = nil, sees: Bool = true, firstTime: Bool = false, reminderSeconds: TimeInterval = 6, giveUpSeconds: TimeInterval = 15) async -> (VoiceConversation, CallSight) {
         var makeScreen: (@MainActor () -> CallCamera)?
         if let screen { makeScreen = { screen } }
-        let sight = CallSight(server: eyes, camera: { camera }, screen: makeScreen, takeFirstTime: { firstTime }, giveUpSeconds: giveUpSeconds)
+        let sight = CallSight(server: eyes, camera: { camera }, screen: makeScreen, takeFirstTime: { firstTime }, giveUpSeconds: giveUpSeconds, reminderSeconds: reminderSeconds)
         let conversation = VoiceConversation(
             connect: { [exchange] _, callId in await exchange.dial(callId) },
             gear: { QuietGear() },
@@ -165,8 +165,18 @@ final class CallSightTests: XCTestCase {
         sight.toggle()
         XCTAssertFalse(sight.isOpen)
         XCTAssertEqual(camera.story, ["opened", "closed"])
-        await until { self.line.told == [.closed] }
+        await until { self.line.told == [.opened, .closed] }
         XCTAssertTrue(conversation.active, "closing the camera ended the call")
+    }
+
+    func testTheServerHearsAtOnceThatTheCameraIsOpenAndAgainThatItClosedBeforeAnyPicture() async {
+        let (_, sight) = await call(StagedCamera())
+        sight.toggle()
+        await until { self.line.told == [.opened] }
+        sight.toggle()
+        await until { self.line.told == [.opened, .closed] }
+        sight.toggle()
+        await until { self.line.told.prefix(3) == [.opened, .closed, .opened] }
     }
 
     func testAServerWithoutEyesOffersNoCamera() async {
@@ -196,11 +206,29 @@ final class CallSightTests: XCTestCase {
         XCTAssertFalse(sight.isOpen, "the camera opens without a call")
     }
 
-    func testTheReminderIsAskedForOnlyTheFirstTime() async {
-        let camera = StagedCamera()
-        let (_, sight) = await call(camera, firstTime: true)
+    func testThePasswordReminderShowsForAWhileTheFirstTimeAndTheServerHearsNothingOfIt() async {
+        let (_, sight) = await call(StagedCamera(), firstTime: true, reminderSeconds: 0.2)
         sight.toggle()
-        await until { self.line.told == [.firstTime] }
+        await until { sight.remindsPasswords }
+        await until { !sight.remindsPasswords }
+        XCTAssertTrue(sight.isOpen)
+        XCTAssertEqual(line.told, [.opened])
+    }
+
+    func testThePasswordReminderGoesWithTheCamera() async {
+        let (_, sight) = await call(StagedCamera(), firstTime: true)
+        sight.toggle()
+        await until { sight.remindsPasswords }
+        sight.toggle()
+        XCTAssertFalse(sight.remindsPasswords)
+    }
+
+    func testThePasswordReminderNeverComesAgain() async {
+        let camera = StagedCamera()
+        let (_, sight) = await call(camera)
+        sight.toggle()
+        await until { camera.story == ["opened"] }
+        XCTAssertFalse(sight.remindsPasswords)
     }
 
     func testChoosingTheScreenSharesItWithoutOpeningTheCameraAndOneTapStopsIt() async {
@@ -214,12 +242,13 @@ final class CallSightTests: XCTestCase {
         screen.lens.yield(ScreenPicture(Frame(), seenAt: Date()))
         await until { sight.seeing }
         XCTAssertEqual(camera.story, [])
-        XCTAssertEqual(line.told, [], "paper lying around was mentioned while the screen is shown")
+        XCTAssertEqual(line.told, [.opened])
+        XCTAssertFalse(sight.remindsPasswords, "paper lying around was mentioned while the screen is shown")
 
         sight.toggle()
         XCTAssertFalse(sight.sharesScreen)
         XCTAssertEqual(screen.story, ["opened", "closed"])
-        await until { self.line.told == [.closed] }
+        await until { self.line.told == [.opened, .closed] }
         XCTAssertTrue(conversation.active)
     }
 

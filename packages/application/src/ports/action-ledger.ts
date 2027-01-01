@@ -110,6 +110,9 @@ export interface ActionLedgerStorePort {
   withdraw(
     input: ActionLedgerScope & { readonly id: string; readonly at: string },
   ): Promise<ActionLedgerEntry | undefined>;
+  putAway(
+    input: ActionLedgerScope & { readonly ids: readonly string[]; readonly at: string },
+  ): Promise<void>;
   settle(
     input: ActionLedgerScope & {
       readonly runId: string;

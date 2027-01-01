@@ -91,28 +91,17 @@ export class SqliteActionLedgerOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "actionLedger.record":
-        return this.record(payload as Input<"record">);
-      case "actionLedger.start":
-        return this.start(payload as Input<"start">);
-      case "actionLedger.settle":
-        return this.settle(payload as Input<"settle">);
-      case "actionLedger.confirm":
-        return this.confirm(payload as Input<"confirm">);
-      case "actionLedger.withdraw":
-        return this.withdraw(payload as Input<"withdraw">);
-      case "actionLedger.get":
-        return this.get(payload as Input<"get">);
-      case "actionLedger.latestUndo":
-        return this.latestUndo(payload as Input<"latestUndo">);
-      case "actionLedger.list":
-        return this.list(payload as Input<"list">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown action ledger operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "actionLedger.record": (payload: Input<"record">) => this.record(payload),
+    "actionLedger.start": (payload: Input<"start">) => this.start(payload),
+    "actionLedger.settle": (payload: Input<"settle">) => this.settle(payload),
+    "actionLedger.confirm": (payload: Input<"confirm">) => this.confirm(payload),
+    "actionLedger.withdraw": (payload: Input<"withdraw">) => this.withdraw(payload),
+    "actionLedger.putAway": (payload: Input<"putAway">) => this.putAway(payload),
+    "actionLedger.get": (payload: Input<"get">) => this.get(payload),
+    "actionLedger.latestUndo": (payload: Input<"latestUndo">) => this.latestUndo(payload),
+    "actionLedger.list": (payload: Input<"list">) => this.list(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message) as never;
@@ -290,6 +279,25 @@ export class SqliteActionLedgerOperations {
     })();
   }
 
+  private putAway(input: Input<"putAway">): void {
+    this.assertDiskHeadroom();
+    const at = this.time(input.at);
+    this.database
+      .prepare(
+        `INSERT INTO action_ledger_put_away (entry_id, put_away_at)
+         SELECT id, @at FROM action_ledger
+         WHERE owner_id = @ownerId AND agent_id = @agentId
+           AND id IN (SELECT value FROM json_each(@ids))
+         ON CONFLICT (entry_id) DO NOTHING`,
+      )
+      .run({
+        at,
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        ids: JSON.stringify(input.ids),
+      });
+  }
+
   private get(input: Input<"get">): ActionLedgerEntry | undefined {
     return this.read(input.ownerId, input.agentId, input.id);
   }
@@ -314,6 +322,9 @@ export class SqliteActionLedgerOperations {
       .prepare(
         `SELECT * FROM action_ledger
          WHERE owner_id = ? AND agent_id = ? AND state <> 'asked'
+           AND NOT EXISTS (
+             SELECT 1 FROM action_ledger_put_away aside WHERE aside.entry_id = action_ledger.id
+           )
            AND (? IS NULL OR run_id = ?)
            AND (? IS NULL OR substr(step, 1, length(?)) = ?)
            AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))

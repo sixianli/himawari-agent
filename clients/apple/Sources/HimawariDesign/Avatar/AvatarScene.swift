@@ -1,6 +1,7 @@
 #if os(iOS) || os(macOS)
 import CoreGraphics
 import Foundation
+import HimawariCore
 import SceneKit
 import simd
 
@@ -50,10 +51,13 @@ final class AvatarScene {
     private var eyes: [Eye] = []
     private var arms: [Arm] = []
     private var courier: AvatarCourier?
+    private var paper: AvatarPaper?
+    private var flowerIsBuilt = false
     private let ambient = SCNLight()
     private let lamps: [(lamp: KeyPath<AvatarStage, AvatarStage.Lamp>, light: SCNLight, node: SCNNode)] = AvatarStage.hung.map { ($0, SCNLight(), SCNNode()) }
     private var sunlit: [SCNMaterial] = []
     private var litFor: Double?
+    private let pixels: Int
     private let faceSide: Int
     private let symbolSide: Int
     private let shadowSide: Int
@@ -82,11 +86,15 @@ final class AvatarScene {
         return max(48, min(256, Int((shown * symbolSharpness).rounded(.up))))
     }
 
-    init(pixels: Int) {
+    init(pixels: Int, look: ShownLook = .sunflower) {
+        self.pixels = pixels
         faceSide = max(128, min(256, pixels * 3 / 2))
         symbolSide = Self.symbolSide(pixels: pixels)
         shadowSide = max(256, min(512, pixels * 4))
-        Self.committing(build)
+        Self.committing {
+            build()
+            dress(as: look)
+        }
     }
 
     private static func committing(_ changes: () -> Void) {
@@ -103,14 +111,40 @@ final class AvatarScene {
         buildLights()
         scene.rootNode.addChildNode(root)
         root.addChildNode(body)
+        buildLight()
+        buildSymbol()
+    }
+
+    private func buildFlower() {
+        guard !flowerIsBuilt else { return }
+        flowerIsBuilt = true
         for node in [backRing, frontRing, head] { body.addChildNode(node) }
         head.simdPosition = SIMD3(0, 0, 0.36)
         buildPetals()
         buildHead()
         buildEyes()
         buildPlant()
-        buildLight()
-        buildSymbol()
+        if let litFor { shine(AvatarStage.at(litFor)) }
+    }
+
+    var worn: ShownLook { paper?.look ?? .sunflower }
+
+    var paperPicture: LookPicture? { paper?.picture }
+
+    func wear(_ look: ShownLook) {
+        guard look != worn else { return }
+        Self.committing { dress(as: look) }
+    }
+
+    private func dress(as look: ShownLook) {
+        paper?.node.removeFromParentNode()
+        paper = look.files.isEmpty ? nil : AvatarPaper(look, pixels: pixels)
+        if let paper {
+            scene.rootNode.addChildNode(paper.node)
+        } else {
+            buildFlower()
+        }
+        for part in [body, stem] + arms.map(\.shoulder) { part.isHidden = paper != nil }
     }
 
     private func buildCamera() {
@@ -158,6 +192,10 @@ final class AvatarScene {
             node.simdPosition = SIMD3<Float>(wanted.spot)
             node.simdLook(at: .zero)
         }
+        shine(stage)
+    }
+
+    private func shine(_ stage: AvatarStage) {
         for material in sunlit { AvatarSkin.shine(stage.through, through: material) }
     }
 
@@ -414,15 +452,27 @@ final class AvatarScene {
         root.addChildNode(symbol)
     }
 
-    func apply(_ pose: AvatarPose) {
-        Self.committing { move(to: pose) }
+    func apply(_ pose: AvatarPose, settled: Bool = false) {
+        Self.committing { move(to: pose, settled: settled) }
     }
 
-    private func move(to pose: AvatarPose) {
+    private func move(to pose: AvatarPose, settled: Bool) {
         light(pose.stage)
-        camera.simdPosition = SIMD3(0, Float(Self.cameraHeight + Self.cameraRise * pose.rise), Self.cameraDistance)
+        let height = Self.cameraHeight + Self.cameraRise * pose.rise
+        camera.simdPosition = SIMD3(0, Float(height), Self.cameraDistance)
         root.simdPosition = SIMD3(0, Float(pose.rootY), 0)
         root.turn(SIMD3(Float(pose.rootRotation.x), Float(pose.rootRotation.y), 0))
+        if let paper {
+            paper.show(pose, cameraHeight: height, settled: settled)
+        } else {
+            moveFlower(to: pose)
+        }
+        show(pose.light, mood: pose.mood)
+        show(pose.errand)
+        showSymbol(pose)
+    }
+
+    private func moveFlower(to pose: AvatarPose) {
         let kept = 1 - pose.bodyShrink
         body.simdScale = SIMD3(Float(pose.bodyScale.x * kept), Float(pose.bodyScale.y * kept), Float(kept))
         body.simdPosition = SIMD3(Float(pose.bodyPosition.x), Float(pose.bodyPosition.y), 0)
@@ -447,8 +497,9 @@ final class AvatarScene {
         stem.simdScale = SIMD3(1, Float(hypot(pose.stem.x, tall) / AvatarPlant.height), 1)
         for (arm, shape) in zip(arms, pose.arms) { show(shape, on: arm) }
         showFace(pose.face.snapped(steps: Self.faceSteps))
-        show(pose.light, mood: pose.mood)
-        show(pose.errand)
+    }
+
+    private func showSymbol(_ pose: AvatarPose) {
         symbol.isHidden = !pose.mood.showsSymbol
         if pose.mood.showsSymbol {
             let frame = Int((pose.time * Self.symbolFramesPerSecond).rounded(.down))

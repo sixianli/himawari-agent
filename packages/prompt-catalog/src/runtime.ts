@@ -3,7 +3,7 @@ import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 export const CHAT_TURN_CONTEXT_PREFACE = fixedPrompt({
   id: "chat.turn.context-preface",
   purpose: "最后一条用户消息里资料段的开头说明：这些是资料，不是主人说的话",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "last-user-message",
   output: "free-text",
   text: "以下是系统为本轮附上的时间和资料，只是资料，不是用户本轮说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。更早的消息里附的时间和资料只反映当时，不代表现在，以本条消息里的为准；有两个例外：运行环境说明，最近附上的那份一直有效，直到附上新的一份；记忆清单，最近附上的那份一直有效，之后别处的改动写在本条消息的“记忆变化”里。",
@@ -13,7 +13,7 @@ export const CHAT_TURN_MATERIAL_RULES = fixedPrompt({
   id: "chat.system.turn-material-rules",
   purpose:
     "系统提示里说一次的资料段规则：资料不是主人说的话；每种资料以这一代里最近附上的那份为准，没变就不重附（ADR 0361 决定 3）",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "system",
   output: "free-text",
   text: "用户消息前面 <himawari-context> 里是系统附上的时间和资料，只是资料，不是用户说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。时间每轮都附，以最新一条消息里的为准。其余每种资料（运行环境说明、用户的要求、近期安排、每条记忆、找回的以前对话、记忆清单）以这段对话里最近附上的那份为准，没变就不会再附；某项写着已作废时，之前附上的那份不再有效。记忆清单附上之后，别处对记忆的改动写在之后各轮的“记忆变化”里。",
@@ -58,7 +58,7 @@ export const CHAT_TURN_TIME = templatePrompt({
   id: "chat.turn.time",
   purpose:
     "本轮请求的当地时间（带时差）和当地星期几（每轮不同，只在最后一条消息里；由程序按用户时区算好，不让模型换算 UTC）",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "last-user-message",
   output: "free-text",
   segments: [
@@ -78,7 +78,7 @@ export const CHAT_TURN_TIME_ZONE_UNKNOWN = templatePrompt({
   id: "chat.turn.time-zone-unknown",
   purpose:
     "还没有任何设备报过时区时，代替“本轮请求时间”那一行：时间按 UTC 给，说清还不知道用户在哪个时区，不让模型当成用户的当地时间",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "last-user-message",
   output: "free-text",
   segments: [
@@ -378,7 +378,7 @@ export const CALL_WRITTEN_IN_THOUGHT = templatePrompt({
 export const WENT_ROUND_IN_CIRCLES = fixedPrompt({
   id: "chat.went-round-in-circles",
   purpose: "模型写着写着开始原地重复、停不下来时，把写的全部丢掉，让它重来一次；再重复就停在这里",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/round-messages.ts"],
   layer: "appended-message",
   output: "free-text",
   text: "你刚才写到后面一直在重复同样的字，停不下来，所以整段都丢掉了，用户没有收到，里面要做的事也都没有做。重新来：要用工具就现在真的调用，不用工具就直接写要说的话。给自己看的打算不要写进正文，不提这次重来。",
@@ -476,7 +476,7 @@ export const BACKGROUND_JOB_STEP_RESULT = templatePrompt({
 export const STEP_GOES_ON_ASIDE = fixedPrompt({
   id: "tools.result.goes-on-aside",
   purpose: "让到后台的那件手上还没做完的一步，在主对话里的结果：它还在做，不是出错",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/rebuilt-session.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "这一步没有出错，正在旁边接着做，做完以后结果会自己回到后面的对话里。不要再做一遍，也不要说没做成、没查到。用户问起时，说还在做。",
@@ -485,7 +485,7 @@ export const STEP_GOES_ON_ASIDE = fixedPrompt({
 export const CHAT_TURN_ABORTED = fixedPrompt({
   id: "chat.turn-aborted",
   purpose: "上一轮被主人打断时追加的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/rebuilt-session.ts"],
   layer: "appended-message",
   output: "free-text",
   text: "<turn_aborted>用户打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
@@ -495,7 +495,7 @@ export const CHAT_EARLIER_TALK_LEFT_OUT = fixedPrompt({
   id: "chat.earlier-talk-left-out",
   purpose:
     "以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/rebuilt-session.ts"],
   layer: "appended-message",
   output: "free-text",
   text: "[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]",
@@ -504,7 +504,7 @@ export const CHAT_EARLIER_TALK_LEFT_OUT = fixedPrompt({
 export const CHAT_TOOL_LOOP_STOPPED = fixedPrompt({
   id: "chat.tool-loop-stopped",
   purpose: "工具反复调用没有进展时，在对话末尾追加的一条说明（不改系统提示、不清空工具）",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/round-messages.ts"],
   layer: "appended-message",
   output: "free-text",
   text: "工具反复调用没有进展，执行已经停止。这一轮不要再调用任何工具，再调用会被拒绝。总结已经确认的结果，说明哪些工作没有完成；不要说整个任务已经成功。",
@@ -513,7 +513,7 @@ export const CHAT_TOOL_LOOP_STOPPED = fixedPrompt({
 export const CHAT_TOOL_LOOP_REJECTED = fixedPrompt({
   id: "chat.tool-loop-rejected",
   purpose: "工具循环停止后，模型再调用工具时返回的固定工具结果",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/pi-round.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这一轮的工具调用因为反复调用没有进展已经停止。不要再调用工具，直接总结已经确认的结果。",
@@ -523,7 +523,7 @@ export const CHAT_TOOL_PATH_CLOSED = fixedPrompt({
   id: "chat.tool-path-closed",
   purpose:
     "同一步反复没有新结果时，在工具结果后面追加的一条说明：只拦这一条路，要它换别的办法（ADR 0400 决定 5）",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/round-messages.ts"],
   layer: "appended-message",
   output: "free-text",
   text: "刚才反复做的那一步没有带来新结果，这条路先走到这里，同样的调用先不会再执行。换一条路接着办：换个工具，换个来源，或者换个问法。换过的办法有了新结果，或者你改了什么、这一步的结果会不一样了，可以再试一次。真的没有别的办法，就停下来，说清已经确认了什么、哪些没有办成。",
@@ -532,7 +532,7 @@ export const CHAT_TOOL_PATH_CLOSED = fixedPrompt({
 export const CHAT_TOOL_PATH_REJECTED = fixedPrompt({
   id: "chat.tool-path-rejected",
   purpose: "一条路已经先拦下、模型又发起同样的调用时返回的工具结果（ADR 0400 决定 5）",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/pi-round.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：同样的调用已经反复做过，没有带来新结果。换个工具、换个来源或者换个问法；没有别的办法，就说清已经确认了什么、哪些没有办成。",
@@ -583,11 +583,20 @@ export const CHAT_ROUND_TOOL_REFUSED = fixedPrompt({
 
 export const TOOL_BUILTIN_READ = fixedPrompt({
   id: "tools.builtin.read",
-  purpose: "替换 Pi 自带 read 工具的英文描述（Pi 原文说能读图片，和 Himawari 实际相反）",
+  purpose: "替换 Pi 自带 read 工具的英文描述（Pi 原文没说怎么裁图、转图）",
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "读工作目录里的文本文件。read 只能读文本文件，读不了图片。用户在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。",
+  text: "读工作目录或草稿区 /tmp 里的文本文件，或者看里面的图片。文本太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。图片会直接给你看；字小、横着或倒着时，填 picture 裁出那一块、转正、放大，每次都从原图裁，可以看几次。用户在对话里发的图片会直接附在消息里给你，不用 read 去读。其他路径会被拒绝。",
+});
+
+export const TOOL_BUILTIN_READ_PICTURE = fixedPrompt({
+  id: "tools.builtin.read.picture",
+  purpose: "read 的可选参数 picture 的说明：看图片的哪一块、转多少度",
+  usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "可选，只在文件是图片时填：从原图里裁出一块，转正、放大后给你看；不填就看整张。left、top、right、bottom 是这一块的四条边占整张图宽高的比例（0 到 1），按整张图没转之前算；turn 是裁出后逆时针转多少度，不用转填 0。",
 });
 
 export const TOOL_BUILTIN_READ_GUIDELINE = fixedPrompt({
@@ -633,7 +642,7 @@ export const TOOL_BUILTIN_READONLY_SUFFIX = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "只能查看用户授权的工作目录，目录之外的路径会被拒绝。",
+  text: "只能查看用户授权的工作目录和草稿区 /tmp，其他路径会被拒绝。",
 });
 
 export const TOOL_BUILTIN_WRITE_SUFFIX = fixedPrompt({
@@ -642,13 +651,13 @@ export const TOOL_BUILTIN_WRITE_SUFFIX = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "在隔离沙箱里执行，只能改用户授权的工作目录里的文件，目录之外的路径会被拒绝。",
+  text: "在隔离沙箱里执行，只能改用户授权的工作目录和草稿区 /tmp 里的文件，其他路径会被拒绝。",
 });
 
 export const CHAT_TOOL_SNIPPETS_HEADER = fixedPrompt({
   id: "chat.tool-snippets-header",
   purpose: "系统提示里列出文件与命令工具一节的标题",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "system",
   output: "free-text",
   text: "文件与命令工具：",
@@ -657,7 +666,7 @@ export const CHAT_TOOL_SNIPPETS_HEADER = fixedPrompt({
 export const CHAT_TOOL_GUIDELINES_HEADER = fixedPrompt({
   id: "chat.tool-guidelines-header",
   purpose: "系统提示里工具用法一节的标题",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "system",
   output: "free-text",
   text: "工具用法：",
@@ -666,7 +675,7 @@ export const CHAT_TOOL_GUIDELINES_HEADER = fixedPrompt({
 export const TOOL_POLICY_BLOCKED_TASK_MANAGEMENT = fixedPrompt({
   id: "tools.policy-blocked.task-management",
   purpose: "产品策略拦下后台任务管理工具时（TASK_RESOURCE_AUTHORITY_REQUIRED）返回给模型的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉用户这一步现在做不了。",
@@ -675,7 +684,7 @@ export const TOOL_POLICY_BLOCKED_TASK_MANAGEMENT = fixedPrompt({
 export const TOOL_POLICY_BLOCKED_REMINDER = fixedPrompt({
   id: "tools.policy-blocked.reminder",
   purpose: "产品策略拦下提醒工具时（REMINDER_OWNER_SCOPE）返回给模型的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里，请用户到提醒页新建。",
@@ -684,7 +693,7 @@ export const TOOL_POLICY_BLOCKED_REMINDER = fixedPrompt({
 export const TOOL_POLICY_BLOCKED_MEMORY_RECALL = fixedPrompt({
   id: "tools.policy-blocked.memory-recall",
   purpose: "产品策略拦下查记忆工具时（MEMORY_RECALL_OWNER_SCOPE）返回给模型的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：本轮不能查长期记忆。不要重试这个工具；需要以前的信息时，告诉用户现在查不到，不要编造。",
@@ -694,7 +703,7 @@ export const TOOL_POLICY_BLOCKED_FILE_REQUEST = fixedPrompt({
   id: "tools.policy-blocked.file-request",
   purpose:
     "产品策略拦下不在本轮范围内的文件或命令请求时（FILE_READ_REQUEST_INVALID）返回给模型的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这个文件或命令请求不在本轮允许的范围内。不要用同样的参数重试；告诉用户这一步做不了。",
@@ -703,7 +712,7 @@ export const TOOL_POLICY_BLOCKED_FILE_REQUEST = fixedPrompt({
 export const TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION = fixedPrompt({
   id: "tools.policy-blocked.file-authorization",
   purpose: "没有可用的目录授权时（FILE_READ_AUTHORIZATION_UNAVAILABLE）返回给模型的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：本轮没有可用的目录授权，不能读写文件或运行命令。不要重试；告诉用户目录授权不可用。",
@@ -712,7 +721,7 @@ export const TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION = fixedPrompt({
 export const TOOL_POLICY_BLOCKED_HANDLE = fixedPrompt({
   id: "tools.policy-blocked.handle",
   purpose: "授权句柄已失效或撤销时（GOVERNED_HANDLE_INVALID）返回给模型的说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这项操作的授权已失效或已撤销。不要重试；告诉用户需要重新授权后才能做。",
@@ -721,7 +730,7 @@ export const TOOL_POLICY_BLOCKED_HANDLE = fixedPrompt({
 export const TOOL_POLICY_BLOCKED_OTHER = fixedPrompt({
   id: "tools.policy-blocked.other",
   purpose: "产品策略拦下工具调用、原因没有专门说明时返回给模型的通用说明",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：产品策略不允许本轮执行这项操作。不要重试，也不要换个工具做同一件事；告诉用户这一步没有做成。",
@@ -896,7 +905,7 @@ export const OWNER_TELL_WORDS = fixedPrompt({
 export const OWNER_TELL_DONE = fixedPrompt({
   id: "tools.result.owner-tell.done",
   purpose: "user_tell 的结果：这些话用户已经看到，最后的回答不用再说一遍",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/round-messages.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "已经显示给用户，并会留在这一轮最后的回答里，后面不用再说一遍。",
@@ -905,7 +914,7 @@ export const OWNER_TELL_DONE = fixedPrompt({
 export const OWNER_TELL_QUIET_RUN = fixedPrompt({
   id: "tools.policy-blocked.owner-tell-quiet-run",
   purpose: "在用户看不到最后回答的那种轮次里调用 user_tell 时的结果：改用 user_notify",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "这些话没有显示给用户：这一轮是系统送来的事叫醒的，要对用户说话，用 user_notify。",
@@ -933,7 +942,7 @@ export const REPLY_SKIP = fixedPrompt({
 export const REPLY_SKIP_DONE = fixedPrompt({
   id: "tools.result.reply-skip.done",
   purpose: "reply_skip 的结果：这一轮结束，没有给用户显示新的话",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/round-messages.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "好，没有给用户显示新的话。",
@@ -942,7 +951,7 @@ export const REPLY_SKIP_DONE = fixedPrompt({
 export const REPLY_SKIP_OWNER_WAITS = fixedPrompt({
   id: "tools.policy-blocked.reply-skip-owner-waits",
   purpose: "用户问的事还没答就调用 reply_skip 时的结果：先把回答写出来",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "没有跳过：用户还在等这件事的回答，和这次调用写在一起的话也没有显示给用户。现在把给用户的回答写出来。",
@@ -960,7 +969,7 @@ export const END_CALL = fixedPrompt({
 export const END_CALL_DONE = fixedPrompt({
   id: "tools.result.end-call.done",
   purpose: "end_call 的结果：通话挂断了，这一轮结束",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/round-messages.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "好，通话挂断了。",
@@ -969,7 +978,7 @@ export const END_CALL_DONE = fixedPrompt({
 export const END_CALL_NOT_IN_CALL = fixedPrompt({
   id: "tools.policy-blocked.end-call-not-in-call",
   purpose: "不在语音通话里却调用 end_call 时的结果：没有可挂断的，照常回答",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "没有挂断：用户这一轮不是在语音通话里说的，和这次调用写在一起的话也没有显示给用户。现在照常把给用户的回答写出来。",
@@ -1067,7 +1076,7 @@ export const TOOL_SEARCH_LOADED = fixedPrompt({
 export const TOOL_SEARCH_LOADED_ON_CALL = fixedPrompt({
   id: "tools.result.tool-search.loaded-on-call",
   purpose: "模型没先搜就直接叫了按需加载的工具时的结果：程序当场替它加载，让它下一步带参数再叫",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/pi-round.ts"],
   layer: "tool-result",
   output: "free-text",
   text: "这个工具刚才还没有加载，所以这一次没有执行。现在已经加载好了：看清它的参数，下一步直接再调用一次，不用搜。",
@@ -1085,7 +1094,7 @@ export const TOOL_SEARCH_NONE = fixedPrompt({
 export const CHAT_DEFERRED_TOOLS_HEADER = fixedPrompt({
   id: "chat.deferred-tools-header",
   purpose: "系统提示里列出按需加载工具一节的标题，每行一个工具名和一句话用途",
-  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  usedBy: ["packages/runtime-pi/src/request-head.ts"],
   layer: "system",
   output: "free-text",
   text: "按需加载的工具（没有预先给你，要用时先用 tool_search 按用途搜，搜到后下一步起可以调用）：",

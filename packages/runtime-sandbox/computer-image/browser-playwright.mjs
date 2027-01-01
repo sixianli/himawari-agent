@@ -28,6 +28,31 @@ export function seeingWhereAClickLanded(source) {
   return parts.join(SEES_WHERE_IT_LANDED);
 }
 
+const ASKS_BEFORE_A_PRESS =
+  "this.instrumentation.onBeforeInputAction(this, progress2.metadata, point, maybeResult.box)";
+
+export function askingBeforeAPress(source) {
+  if (source.split(ASKS_BEFORE_A_PRESS).length !== 2)
+    throw new Error("BROWSER_PLAYWRIGHT_PRESS_MOVED");
+  return source;
+}
+
+export async function beforeEachTry(page, ready, press) {
+  const inside = page._connection?.toImpl?.(page);
+  if (typeof inside?.instrumentation?.addListener !== "function")
+    throw new Error("BROWSER_PLAYWRIGHT_PRESS_MOVED");
+  const { instrumentation, attribution } = inside;
+  const listener = {
+    onBeforeInputAction: (asked) => (asked.attribution.page === inside ? ready() : undefined),
+  };
+  instrumentation.addListener(listener, attribution.context);
+  try {
+    await press();
+  } finally {
+    instrumentation.removeListener(listener);
+  }
+}
+
 export function ownSessionOf(page) {
   const session = page._connection?.toImpl?.(page)?.delegate?._mainFrameSession?._client;
   if (typeof session?.on !== "function") throw new Error("BROWSER_PLAYWRIGHT_SESSION_MOVED");
@@ -38,8 +63,8 @@ const hooks = registerHooks({
   load(url, context, next) {
     const loaded = next(url, context);
     if (!url.endsWith(PLAYWRIGHT_CORE)) return loaded;
-    const source = seeingWhereAClickLanded(
-      stayingOnThePage(lettingTouchesPass(String(loaded.source))),
+    const source = askingBeforeAPress(
+      seeingWhereAClickLanded(stayingOnThePage(lettingTouchesPass(String(loaded.source)))),
     );
     return { ...loaded, source };
   },

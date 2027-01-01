@@ -50,7 +50,11 @@ import {
   PROJECT_REQUIREMENT_USER_WORDS,
 } from "@himawari-agent/prompt-catalog";
 import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
-import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type GithubAccess,
+  type ProjectLine,
+  UserComputerError,
+} from "@himawari-agent/runtime-sandbox/computers";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
@@ -108,7 +112,7 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
-import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
+import { PushPresence } from "../../apps/agent-service/src/production-push-outbox.ts";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
@@ -184,6 +188,7 @@ export interface ProjectLineBench {
   check: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   answeredBy: { readonly model: string; readonly price: number } | null;
   quotas: readonly object[];
+  noRoom: boolean;
   wake(): void;
   open(input: Record<string, unknown>): Promise<string>;
   manage(args: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -260,6 +265,7 @@ export interface ProjectLineBench {
   readonly failures: unknown[];
   readonly modelResponses: ModelResponse[];
   readonly chatSaw: readonly unknown[];
+  beforeChatAnswers?: () => Promise<void>;
   board(threadId: string): Promise<string | undefined>;
   takeOver(threadId: string): Promise<string | undefined>;
   close(): Promise<void>;
@@ -314,6 +320,7 @@ export async function projectLineBench(
     readonly reserveMicros?: number;
     readonly pace?: { readonly quietMinutes: number; readonly commandMinutes: number };
     readonly modelSilentMs?: number;
+    readonly finalCheckAgainMs?: number;
     readonly github?: GithubApp;
     readonly chat?: readonly ScriptedReply[];
   } = {},
@@ -343,6 +350,7 @@ export async function projectLineBench(
   const query = <Row>(sql: string, ...parameters: unknown[]) =>
     database.prepare(sql).all(...parameters) as Row[];
 
+  const joinedMidAnswer: { readonly runId: string; readonly text: string }[] = [];
   const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
   const checks: AskedModel[] = [];
@@ -434,7 +442,8 @@ export async function projectLineBench(
       (await traffic.get(line)?.read()) ?? { sites: [], blocked: [], more: false },
   });
   const fileComputer = await localFileComputer(now());
-  const computers = localComputers(({ project, line }) => {
+  const computers = localComputers(async ({ project, line }) => {
+    if (bench.noRoom) throw new UserComputerError("COMPUTER_WAITING_FOR_MEMORY");
     const existing = machines.get(line);
     if (existing) return existing;
     const machine = (async () => {
@@ -490,7 +499,10 @@ export async function projectLineBench(
   });
   const chat = await createScriptedModelFixture([
     ...(options.chat ?? []),
-    ...Array.from({ length: CHAT_ANSWERS }, () => ({ text: "好" })),
+    ...Array.from({ length: CHAT_ANSWERS }, () => ({
+      text: "好",
+      before: () => bench.beforeChatAnswers?.(),
+    })),
   ]);
   const price = options.price ?? 1;
   const flatPrice = (each: number) => ({
@@ -633,7 +645,7 @@ export async function projectLineBench(
       now,
       onFailure: (error) => failures.push({ allowance: String(error) }),
     });
-    const presence = new WebPushPresence();
+    const presence = new PushPresence();
     const messageOptions = new ProductionMessageOptions({
       ...common,
       timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -657,10 +669,11 @@ export async function projectLineBench(
       acceptance,
       repository: projectFiles,
       ledger: repository.actionLedger(),
-      messenger: { commands, push: repository.webPush() },
+      messenger: { commands, push: repository.pushOutbox() },
       payloads,
       protector,
       clock,
+      ...(options.finalCheckAgainMs ? { finalCheckAgainMs: options.finalCheckAgainMs } : {}),
       onFailure: (code, error) => failures.push({ code, error: String(error) }),
     });
     subthreads.attachProjects(work);
@@ -879,7 +892,11 @@ export async function projectLineBench(
           pollMs: 20,
           released: () => runs.loop.wakeup(),
         }),
-        steerRun: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
+        steerRun: (runId, ref, text) => {
+          const joined = steering.steer(runId, { ref, modelContent: text });
+          if (joined) joinedMidAnswer.push({ runId, text });
+          return joined;
+        },
         checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
       }),
     });
@@ -1146,7 +1163,13 @@ export async function projectLineBench(
       "SELECT content_ref FROM thread_messages WHERE thread_id = ? ORDER BY sequence",
       threadId,
     );
-    return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
+    const joined = joinedMidAnswer.filter(
+      ({ runId }) => query("SELECT 1 FROM runs WHERE id = ? AND thread_id = ?", runId, threadId)[0],
+    );
+    return [
+      ...(await Promise.all(rows.map((row) => text(row.content_ref)))),
+      ...joined.map((each) => each.text),
+    ].join("\n");
   };
 
   const bench: ProjectLineBench = {
@@ -1159,6 +1182,7 @@ export async function projectLineBench(
     takeOver: (threadId) => live.work.takeOver(threadId),
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
+    noRoom: false,
     answeredBy: null,
     quotas: [],
     wake: () => live.subthreads.projectRunEnded(),

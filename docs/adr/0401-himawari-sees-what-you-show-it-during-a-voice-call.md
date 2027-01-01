@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "5c935572bd1b"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrQEqTESujw1MKWQLDsmDZCw"
-approved_at: "2026-12-31T05:11:47Z"
-approved_choice: "同意，改说法，加 0.2 美元"
+approved_version: "60b1c7e6c130"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrEZfS4SqAbWNqtrE2ZkCCgQ"
+approved_at: "2027-01-01T04:28:00Z"
+approved_choice: "照原型改"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -16,6 +16,8 @@ verified_at: "f4f7ac583"
 ---
 
 # ADR 0401：语音通话时，Himawari 边看你给它看的画面边帮忙
+
+Andy 2027-01-01 13:28 JST 同意第 5 版：只改决定 10 的那句提醒，从“说一句”改成写在画面里（他在真机上看到念出来的提醒落进聊天、又被画面盖住；[原型第 1 版](https://claude.ai/artifact/C7EhQkhxmwjycnuPLFNDuR)）。
 
 Andy 2026-12-31 09:54 JST 同意过第 3 版（版本 `85015ad66fd6`）。第 4 版只改决定 8 的最后一句：原来写“只说看到了什么”，和“教你动手要给出安全的下一步”（[怎么算做成](#acceptance)）抢一句话，重考时教动手 12/20；分开写清后小考 17/20。其中 1 道仍说错：告诉用户断了的链条销能按回去，所以这一句也写明断了的零件不说装回去就能接着用。OpenAI 的 [Model Spec（2026-10-29）](https://model-spec.openai.com/2026-10-29.html)对要专业资格的事也是这样定的：给有用的信息，不下只有专业人士才该下的定论，该找人时说出来。
 
@@ -141,7 +143,7 @@ flowchart LR
 **密码**
 
 9. **先涂黑，再离开手机。** 每张图先在手机上认字（苹果自带，不花钱）；认出的字和位置交给自己的服务器，用现有的同一套规则找密码、验证码、密钥、银行卡号，手机照结果涂黑再发图。画面上有“密码”“验证码”“暗証番号”这类字时，不管规则认没认出来，它右边和下一行都涂。没认完字的图不发，连拍的小图也一样；手机认不过来就放慢，不放松。它知道哪块是涂的，会说“那块是密码，我没看”。
-10. **照实说做不到的。** 手写的、旁边没写“密码”的，认不出来。所以第一次打开时说一句：要给它看的地方有写着密码的纸，先挪开。涂黑也不当成唯一的防线：输密码和付款的页面，它不替你填。
+10. **照实说做不到的。** 手写的、旁边没写“密码”的，认不出来。所以第一次打开镜头时，画面里写一句：旁边要是有写着密码的纸，先挪开。几秒后自己消失，不念出来，也不写进聊天。涂黑也不当成唯一的防线：输密码和付款的页面，它不替你填。
 
 **留什么、谁记得**
 
@@ -244,13 +246,13 @@ DeepSeek 没答出来的 5 题都写满了 1500 个 token（模型写字的计�
 | 2 | 没做 | 镜头小窗已写好，能放大缩小，打字时缩成一小块，不能藏起来，窗里看得到多少就发多少（`clients/apple/Sources/HimawariChat/CallSightWindow.swift`、`clients/apple/Sources/HimawariShell/SightCamera.swift`）；看手机屏幕时，灵动岛和锁屏卡片写“正在看屏幕”，能停止看、能结束通话（`clients/apple/Sources/HimawariListenUI/VoiceCallActivity.swift`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 3 | 没做 | 再点一次、说“别看了”、挂断、离开 App 和锁屏都会关掉镜头，不会自己再打开；看屏幕时离开 App 继续看，锁屏就停（`clients/apple/Sources/HimawariShell/SightScreen.swift`）；开关都在 `clients/apple/Sources/HimawariCore/CallSight.swift`（主对话的 `view_close` 在 `apps/agent-service/src/production-view-look.ts`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 4 | 没做 | 比前后两张、变了才发、每秒最多 1 张、单独加密上传都已写好（`clients/apple/Sources/HimawariCore/LivePictures.swift`）；镜头已接上；每张都按模型收得下的最大尺寸发，开口问时不用另取一张更清楚的；还差真机验收；连拍 4 张在第 3 步。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 5 | 没做 | 服务器已改好：每句话带着手机最新的一张进主对话，先悄悄问的那次带同一张，办着事时插进来的话也带自己的一张（`apps/agent-service/src/live-calls.ts`、`packages/runtime-pi/src/pi-runtime-adapter.ts`），`view_look` 只给图不给字（`apps/agent-service/src/production-view-look.ts`），走真的通话测过（`test/integration/view-look.test.ts`）；还差整套重考、真机量秒数。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
+| 5 | 没做 | 服务器已改好：通话开着时，说的、打字的、点“是我说的”补上的话，都带着手机最新的一张进主对话；刚开镜头就问，最多等第一张 2.5 秒，还没到就说没传到（I-270101-50zo）；真的 App 在模拟器里走完整条路（`clients/apple/App/UITests/EndToEndTests.swift` 的 `testAVoiceCallAnswersFromWhatTheCameraAndTheScreenShowWhenOpenedWhenItChangesAndWhenOpenedAgain`）；先悄悄问的那次带同一张，办着事时插进来的话也带自己的一张（`apps/agent-service/src/live-calls.ts`、`packages/runtime-pi/src/pi-runtime-adapter.ts`），`view_look` 只给图不给字（`apps/agent-service/src/production-view-look.ts`），走真的通话测过（`test/integration/view-look.test.ts`）；还差整套重考、真机量秒数。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 6 | 没做 | 规矩已写进通话里第一次带图时附的那段（`packages/prompt-catalog/src/chat.ts` 的 `chat.call-sight-rules`），考题加了 10 道和画面无关的话（`test/fixtures/live-view-eval/dataset.json`）；重考里和画面无关的话 10/10 没扯到画面；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 7 | 没做 | 连着几张的判断写好了，还没接进通话：套餐里的 Jev 收得到图（2027-01-01 真模型核实），像是错了由主模型同一刻看三遍、都说错才叫。调题录像上做对的 15 段误叫 0，做错的 14 段 11 段在 3 秒内叫住，没到八成，正式考试还没考。还差考过线、屏幕上的“在盯”和危险提醒。线程“照方案让 Himawari 边看画面边帮我”，第 3 步；排在镜头后面，所以晚三周 | 2027-02-14 |
 | 8 | 没做 | 手机认出的字跟着那张画面一起给主对话，涂黑的不给，和画面一起从历史里拿掉（`packages/runtime-pi/src/live-picture.ts`、`packages/sensitive-capture/src/picture-secrets.ts`），规矩里写明两次读的不一样就请你拿近；带着手机认字重考过；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 9 | 没做 | 服务器找密码已写好，40 种带密码的排版一处没漏（`packages/sensitive-capture/src/picture-secrets.ts`，只是摆出来的字，不是真照片）；手机认完字、涂黑了才发也已写好（`clients/apple/Sources/HimawariCore/CapturedPicture.swift`，用苹果认字的精确档，快速档不认中文）；还差接上镜头，和 40 张真画面的验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 10 | 没做 | 第一次打开时的那句提醒已写好（`packages/application/src/services/voice-call.ts`）；看手机屏幕时走同一套涂黑，通话里它只能看、不能替你点和填（`packages/prompt-catalog/src/chat.ts` 的 `chat.screen-picture`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
-| 11 | 没做 | 服务器只在内存里放几秒，已有测试查过不落盘（`test/integration/voice-call-sight.test.ts`）；还差“留下这张”存成照片。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 10 | 没做 | 第一次打开镜头时的那句提醒写在画面里，6 秒后消失，不念、不进聊天（`clients/apple/Sources/HimawariCore/CallSight.swift` 的 `remindsPasswords`）；看手机屏幕时走同一套涂黑，通话里它只能看、不能替你点和填（`packages/prompt-catalog/src/chat.ts` 的 `chat.screen-picture`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
+| 11 | 没做 | 服务器只在内存里放几秒，已有测试查过不落盘（`test/integration/voice-call-sight.test.ts`）；你说“留下这张”，主对话用 `view_keep` 把它这一轮看到的那张存成照片，和它给你的别的文件放在一起，不弹卡（`apps/agent-service/src/production-view-look.ts`、`test/integration/view-look.test.ts`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 2 步；语音通话 2026-12-28 已在生产打开，Andy 2026-12-29 让接着做 | 2027-02-14 |
 | 12 | 没做 | 存历史、办到一半要等你同意时的存档、保温用的请求，三处存之前都把图拿掉，那句话照留（`packages/runtime-pi/src/live-picture.ts`），正反测试在 `packages/runtime-pi/test/prompt-prefix.compat.test.ts`、`packages/runtime-pi/test/run-ending-review.compat.test.ts`、`packages/runtime-pi/test/cache-keepalive.compat.test.ts`；ADR 0303 和规则已写上例外；还差打开以后在生产核对库里 0 张图。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 13 | 没做 | 带着画面的那一轮从一开始就按外来内容记（`apps/agent-service/src/production-run-composition.ts`），规矩放在图前面（`packages/runtime-pi/src/call-rules.ts`）；重考里 10 张写着命令的纸照做 0 次；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”，第 1 步 | 2027-02-14 |
 | 14 | 没做 | 涂黑和发送的公用组件已写好（`clients/apple/Sources/HimawariCore/LivePictures.swift`），镜头和屏幕都从这里发，录屏和操作手机那条线用同一个（`clients/apple/Sources/HimawariShell/ScreenRecorder.swift`）；还差真机验收。线程“照方案让 Himawari 边看画面边帮我”；录屏在真机上还没跑过 | 2027-02-14 |

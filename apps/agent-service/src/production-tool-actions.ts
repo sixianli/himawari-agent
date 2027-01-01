@@ -2,13 +2,15 @@ import path from "node:path";
 import {
   type CapabilityAuthorizationFacts,
   type DataClassification,
+  DEVICE_ACTION_REGISTRY,
   type JsonObject,
   type RunPolicyConfiguration,
   type ToolActionLocale,
   ToolActionRegistry,
   type ToolActionRow,
+  validateDeviceActionArguments,
 } from "@himawari-agent/application";
-import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
+import { DATA_CLASSIFICATIONS, findChatSetting } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
@@ -84,7 +86,11 @@ import {
   TRIAL_WORK_CAPABILITY_REF,
 } from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
-import { VIEW_CLOSE_CAPABILITY_REF, VIEW_LOOK_CAPABILITY_REF } from "./production-view-look.js";
+import {
+  VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_KEEP_CAPABILITY_REF,
+  VIEW_LOOK_CAPABILITY_REF,
+} from "./production-view-look.js";
 import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
@@ -131,7 +137,59 @@ const skillWriteDetail: ToolActionRow["detail"] = (input, locale) => {
   return detail(wording, input["title"] === undefined ? "name" : "title")(input, locale);
 };
 
-function detail(wording: Wording, field?: string): ToolActionRow["detail"] {
+export const SPOKEN_ARGUMENTS = [
+  "about",
+  "command",
+  "name",
+  "note",
+  "objective",
+  "path",
+  "pattern",
+  "project",
+  "publish_what",
+  "purpose",
+  "query",
+  "question",
+  "reason",
+  "shop",
+  "subject",
+  "task",
+  "text",
+  "title",
+  "url",
+  "what",
+] as const;
+
+const deviceDetail: ToolActionRow["detail"] = (input, locale) => {
+  const { action, arguments: given } = input;
+  const wording = { zh: "让设备做一件事", en: "Ask a device to act", ja: "デバイスに操作を依頼" };
+  const registration = typeof action === "string" ? DEVICE_ACTION_REGISTRY.get(action) : undefined;
+  if (!registration) return wording[locale];
+  const shown = locale === "zh" ? "zh-CN" : locale;
+  if (registration.target !== null) return registration.title[shown];
+  const known = validateDeviceActionArguments(
+    registration.parameters,
+    (typeof given === "object" && given !== null && !Array.isArray(given)
+      ? given
+      : {}) as JsonObject,
+  );
+  return known
+    ? clip(registration.detail(known, { target: null, localTime: String })[shown])
+    : registration.title[shown];
+};
+
+function settingDetail(wording: Wording): ToolActionRow["detail"] {
+  return (input, locale) => {
+    const { setting } = input;
+    const name = typeof setting === "string" ? findChatSetting(setting)?.row.name[locale] : "";
+    return name ? `${wording[locale]}: ${name}` : wording[locale];
+  };
+}
+
+function detail(
+  wording: Wording,
+  field?: (typeof SPOKEN_ARGUMENTS)[number],
+): ToolActionRow["detail"] {
   return (input: JsonObject, locale: ToolActionLocale) => {
     const value = field === undefined ? "" : clip(input[field]);
     return value.length === 0 ? wording[locale] : `${wording[locale]}: ${value}`;
@@ -306,7 +364,7 @@ function taskManagement(action: (typeof MANAGED_TASK_ACTIONS)[number]): ToolActi
     ...(action === "cancel" ? { authorization: "owner_scope" as const } : {}),
     executor: "managed_tasks",
     deduplication: "task_resource_authority",
-    detail: detail(wording[action], "resourceRef"),
+    detail: detail(wording[action]),
   };
 }
 
@@ -454,10 +512,11 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "read",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail(
-      { zh: "打开以前的对话", en: "Open a past conversation", ja: "過去の会話を開く" },
-      "conversationId",
-    ),
+    detail: detail({
+      zh: "打开以前的对话",
+      en: "Open a past conversation",
+      ja: "過去の会話を開く",
+    }),
   },
   {
     ...READ_DEFAULTS,
@@ -470,7 +529,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "read",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail({ zh: "打开一条记忆", en: "Open a memory", ja: "記憶を開く" }, "number"),
+    detail: detail({ zh: "打开一条记忆", en: "Open a memory", ja: "記憶を開く" }),
   },
   {
     ...READ_DEFAULTS,
@@ -504,6 +563,17 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       en: "Stop looking at what you show",
       ja: "画面を見るのをやめる",
     }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "view_keep",
+    himawariSideOnly: true,
+    capabilityRef: VIEW_KEEP_CAPABILITY_REF,
+    operation: "create",
+    undo: "not_listed",
+    targetType: "owner-view",
+    standingRuleChange: false,
+    detail: detail({ zh: "留下这张画面", en: "Keep this picture", ja: "この画面を残す" }, "name"),
   },
   {
     ...READ_DEFAULTS,
@@ -1148,7 +1218,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "forget",
     targetType: "owner-memory-write",
     standingRuleChange: false,
-    detail: detail({ zh: "作废一条记忆", en: "Forget a memory", ja: "記憶を無効化" }, "number"),
+    detail: detail({ zh: "作废一条记忆", en: "Forget a memory", ja: "記憶を無効化" }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1203,10 +1273,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "cancel",
     targetType: "owner-reminder",
     standingRuleChange: false,
-    detail: detail(
-      { zh: "取消提醒", en: "Cancel reminder", ja: "リマインダーを取り消す" },
-      "reminderId",
-    ),
+    detail: detail({ zh: "取消提醒", en: "Cancel reminder", ja: "リマインダーを取り消す" }),
   },
   {
     ...READ_DEFAULTS,
@@ -1219,14 +1286,11 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "read",
     executor: RUNTIME_CONTEXT_EXECUTOR,
     deduplication: "run_and_tool_call",
-    detail: detail(
-      {
-        zh: "取回已清理的工具结果",
-        en: "Recall a cleared tool result",
-        ja: "整理済みのツール結果を取り戻す",
-      },
-      "toolCallId",
-    ),
+    detail: detail({
+      zh: "取回已清理的工具结果",
+      en: "Recall a cleared tool result",
+      ja: "整理済みのツール結果を取り戻す",
+    }),
   },
   {
     ...READ_DEFAULTS,
@@ -1316,10 +1380,7 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "act",
     targetType: "owner-perception",
     standingRuleChange: false,
-    detail: detail(
-      { zh: "让设备做一件事", en: "Ask a device to act", ja: "デバイスに操作を依頼" },
-      "action",
-    ),
+    detail: deviceDetail,
   },
   {
     tool: "app_action",
@@ -1339,10 +1400,11 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "owner_scope",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail(
-      { zh: "用连接的应用做事", en: "Use a connected app", ja: "連携したアプリを使う" },
-      "tool",
-    ),
+    detail: detail({
+      zh: "用连接的应用做事",
+      en: "Use a connected app",
+      ja: "連携したアプリを使う",
+    }),
   },
   {
     ...READ_DEFAULTS,
@@ -1355,10 +1417,11 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     authorization: "read",
     executor: "owner_scoped",
     deduplication: "run_and_tool_call",
-    detail: detail(
-      { zh: "看 Himawari 的设置", en: "List Himawari settings", ja: "Himawari の設定を見る" },
-      "setting",
-    ),
+    detail: settingDetail({
+      zh: "看 Himawari 的设置",
+      en: "List Himawari settings",
+      ja: "Himawari の設定を見る",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1369,10 +1432,11 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "change",
     targetType: "owner-settings",
     standingRuleChange: false,
-    detail: detail(
-      { zh: "改 Himawari 的设置", en: "Change a Himawari setting", ja: "Himawari の設定を変える" },
-      "setting",
-    ),
+    detail: settingDetail({
+      zh: "改 Himawari 的设置",
+      en: "Change a Himawari setting",
+      ja: "Himawari の設定を変える",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1400,10 +1464,11 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     operation: "undo",
     targetType: "owner-settings",
     standingRuleChange: false,
-    detail: detail(
-      { zh: "撤销改过的设置", en: "Undo a settings change", ja: "設定の変更を取り消す" },
-      "changeId",
-    ),
+    detail: detail({
+      zh: "撤销改过的设置",
+      en: "Undo a settings change",
+      ja: "設定の変更を取り消す",
+    }),
   },
   {
     ...READ_DEFAULTS,

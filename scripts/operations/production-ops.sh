@@ -29,6 +29,7 @@ install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
 cgroup_root="${HIMAWARI_OPS_CGROUP_ROOT:-/sys/fs/cgroup}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
+follow_bin="${HIMAWARI_OPS_FOLLOW:-/usr/local/sbin/himawari-follow}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
 systemd_run_bin="${HIMAWARI_OPS_SYSTEMD_RUN:-/usr/bin/systemd-run}"
@@ -180,7 +181,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == picture-maker-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == push-history || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, picture-maker-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, backup-prove, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, push-history, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -501,6 +502,19 @@ sys.exit(1) if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) else 
   exit 0
 fi
 
+if [[ "$action" == picture-maker-install ]]; then
+  IFS= read -r -t 10 picture_key || true
+  [[ "$picture_key" =~ ^[A-Za-z0-9._|=+/:-]{20,512}$ ]] || refuse PICTURE_MAKER_KEY_INVALID "standard input is not one key of a drawing service" 70
+  secret_dir="$state_root/state/secrets"
+  [[ -d "$secret_dir" && ! -L "$secret_dir" ]] || refuse PICTURE_MAKER_SECRETS_MISSING "$secret_dir is not a directory" 70
+  incoming="$(mktemp "$secret_dir/.picture-maker.XXXXXX")" || refuse PICTURE_MAKER_INSTALL_FAILED "no new file in $secret_dir" 70
+  trap 'rm -f "$incoming"' EXIT
+  printf '%s' "$picture_key" > "$incoming" && chmod 600 "$incoming" && "$chown_bin" "$service_account:$service_account" "$incoming" && mv -f "$incoming" "$secret_dir/picture-maker.v1" || refuse PICTURE_MAKER_INSTALL_FAILED "the key could not be written to $secret_dir" 70
+  echo "OPS_PICTURE_MAKER_INSTALLED secret=picture-maker.v1 bytes=$(stat -c %s "$secret_dir/picture-maker.v1") mode=$(stat -c %a "$secret_dir/picture-maker.v1")"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == phone-line-install || "$action" == phone-line-status ]]; then
   phone_line="$(mktemp -d)"
   trap 'rm -rf "$phone_line"' EXIT
@@ -560,10 +574,16 @@ fi
 
 if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-things || "$action" == memory-changes ]]; then
   trace_since=""
+  trace_choice=()
   if [[ "$action" == run-trace ]]; then
     IFS= read -r -t 2 trace_since || true
     trace_since="${trace_since//[[:space:]]/}"
-    trace_since="$(start_time_in_utc "$trace_since")" || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z or 2026-12-15T18:00+09:00"
+    if [[ "$trace_since" =~ ^real-jobs:([a-z0-9][a-z0-9-]{0,63})$ ]]; then
+      trace_choice=(--real-jobs "${BASH_REMATCH[1]}")
+    else
+      trace_since="$(start_time_in_utc "$trace_since")" || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z or 2026-12-15T18:00+09:00, or real-jobs:<round id>"
+      trace_choice=(--since "$trace_since")
+    fi
   fi
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -583,7 +603,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
   staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse EVAL_CHATS_STAGING_FAILED "the service account could not make a temporary directory" 70
   cleanup_staging() { "$runuser_bin" -u "$service_account" -- rm -rf "$staging"; }
   if [[ "$action" == run-trace ]]; then
-    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live --since "$trace_since" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
+    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live "${trace_choice[@]}" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
   elif [[ "$action" == owed-things ]]; then
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-owed --live --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator owed-things 2>&1)"
   elif [[ "$action" == memory-changes ]]; then
@@ -2524,8 +2544,33 @@ fi
 
 backup_code() {
   local code
-  code="$(grep -oE '\b(BACKUP|DRILL)_[A-Z_]+\b' "$1" | grep -vE '^(BACKUP|DRILL)_FAILED$' | head -1)"
+  code="$(grep -oE '\b(BACKUP|DRILL)_[A-Z_]+\b' "$1" | grep -vE '^(BACKUP|BACKUP_FOLLOW|DRILL)_FAILED$' | head -1)"
   echo "${code:-UNKNOWN}"
+}
+
+follow_troubles() {
+  "$python_bin" -I -c 'import collections, json, re, sys
+kinds = collections.OrderedDict()
+for line in sys.stdin:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        event = None
+    if isinstance(event, dict):
+        if event.get("level") not in ("WARN", "ERROR"):
+            continue
+        at, said = str(event.get("time", ""))[:19], " ".join(str(event[name]) for name in ("level", "msg", "attempts", "error") if name in event)
+    elif line.startswith("BACKUP_FOLLOW_") or "every-line" in sys.argv:
+        at, said = "", line
+    else:
+        continue
+    said = re.sub(r"[^A-Za-z0-9 :/._=-]", "", re.sub(r"https?://\S+", "address", said)).strip()
+    kind = re.sub(r"[0-9a-f]*[0-9][0-9a-f]*", "N", said)
+    count, first, _, _ = kinds.get(kind, (0, at, "", ""))
+    kinds[kind] = (count + 1, first, at, said)
+print("%s total=%d kinds=%d" % (sys.argv[1], sum(kind[0] for kind in kinds.values()), len(kinds)))
+for count, first, last, said in sorted(kinds.values(), key=lambda kind: -kind[0])[:12]:
+    print("%s count=%d first=%s last=%s said=%s" % (sys.argv[1], count, first or "unknown", last or "unknown", said[:400]))' "$@"
 }
 
 backup_report() {
@@ -2539,6 +2584,8 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-restore-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL|RESTORE)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | follow_troubles OPS_BACKUP_FOLLOW_TROUBLES
+  echo "OPS_BACKUP_FOLLOW_CHECKS lastHour $("$journalctl_bin" -t himawari-follow-check --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^[A-Za-z_]+' | sort | uniq -c | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:
@@ -2631,7 +2678,7 @@ PY
   return "$status"
 }
 
-if [[ "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-cloudflare-install ]]; then
+if [[ "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install ]]; then
   if [[ ! -f "$backup_settings" ]]; then
     echo "OPS_BACKUP_NOT_INSTALLED $backup_settings"
     refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
@@ -2665,6 +2712,34 @@ if [[ "$action" == backup-restore-drill ]]; then
   "$systemctl_bin" start himawari-restore-drill.service || drill_exit=$?
   backup_report || refuse BACKUP_STATUS_FAILED "the snapshot list could not be read; see OPS_BACKUP_LATEST" 70
   [[ "$drill_exit" -eq 0 ]] || refuse BACKUP_RESTORE_DRILL_FAILED "see OPS_BACKUP_RESTORE_DRILL" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == backup-prove ]]; then
+  take_lock
+  prove_work="$(mktemp -d)"
+  trap 'rm -rf "$prove_work"' EXIT
+  "$journalctl_bin" -u "$unit" --since "4 days ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import collections, json, sys
+days = collections.defaultdict(list)
+for line in sys.stdin:
+    if "\"event\":\"sqlite." not in line:
+        continue
+    try:
+        event = json.loads(line[line.index("{"):])
+        if event["event"] in ("sqlite.slow_operation", "sqlite.write_stuck"):
+            days[event["timestamp"][:13]].append((event["event"], float(event.get("runMs") or event.get("waitedMs") or 0)))
+    except (ValueError, KeyError, TypeError):
+        continue
+for hour, events in sorted(days.items()):
+    print("OPS_BACKUP_SLOW_DATABASE hour=%s over500ms=%d over1000ms=%d stuckWrites=%d longestMs=%d" % (hour, len(events), sum(ms >= 1000 for _, ms in events), sum(name == "sqlite.write_stuck" for name, _ in events), max(ms for _, ms in events)))'
+  for part in "$follow_bin prove" "$backup_bin prove-sources --wait-seconds 900"; do
+    read -r -a proof <<< "$part"
+    (cd /tmp && "$python_bin" -I "${proof[0]}" --settings "$backup_settings" "${proof[@]:1}") > "$prove_work/out" 2> "$prove_work/err" && proof_exit=0 || proof_exit=$?
+    grep -E '^BACKUP_(FOLLOW_PROOF|SOURCES_PROVED) ' "$prove_work/out" | sed 's/^/OPS_/' || true
+    [[ "${proof[0]}" != "$follow_bin" ]] || follow_troubles OPS_BACKUP_PROOF_TROUBLES every-line < "$prove_work/err"
+    [[ "$proof_exit" -eq 0 ]] || refuse BACKUP_NOT_PROVED "code=$(backup_code "$prove_work/err")" 70
+  done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -3208,7 +3283,7 @@ if (!Array.isArray(phases)) console.log(`OPS_TIMELINE_PHASE ${JSON.stringify(pha
 else
   for (const run of phases) {
     const start = Date.parse(run.created_at);
-    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), pick_ms: offset(Date.parse(run.candidates_at), run.picked_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
+    console.log(`OPS_TIMELINE_PHASE ${JSON.stringify({ id: run.id.slice(0, 22), status: run.status, created_at: run.created_at, query_ms: offset(start, run.query_at), pick_ms: offset(Date.parse(run.candidates_at), run.picked_at), picked_ms: offset(start, run.picked_at), formed_ms: offset(start, run.formed_at), model_ms: offset(start, run.model_at), request_ms: offset(start, run.request_at), response_ms: offset(start, run.response_at), first_text_ms: offset(start, run.first_text_at), answer_ms: offset(start, run.answer_at), total_ms: offset(start, run.updated_at), tools: run.tools, tools_before_text: run.tools_before_text, calls_before_text: run.calls_before_text, conversation_recoveries: run.conversation_recoveries, first_call: run.first_call ? JSON.parse(run.first_call) : null, before_model: run.before_model ? JSON.parse(run.before_model) : [], ...stood(start, run) })}`);
   }
 const wordsSaid = all(
   "SELECT w.message_id, w.job_run_id, w.meant, w.said_at, w.held_at, w.heard_at, r.status AS job_status FROM owner_word_receipts w JOIN runs r ON r.id = w.job_run_id WHERE w.said_at > ? ORDER BY w.said_at",
@@ -3746,7 +3821,7 @@ const counted = (sql) => {
     return "absent";
   }
 };
-console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
+console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")}`);
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
 console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
@@ -4466,6 +4541,55 @@ if [[ "$action" == chat-apps ]]; then
   exit 0
 fi
 
+push_history_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_PUSHES unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const report = (name, sql) => {
+  let rows;
+  try {
+    rows = database.prepare(sql).all();
+  } catch (error) {
+    console.log(`OPS_PUSHES ${name} ERROR ${error.message}`);
+    return;
+  }
+  console.log(`OPS_PUSHES ${name} rows=${rows.length}`);
+  for (const row of rows) console.log(`OPS_PUSHES ${name} ${JSON.stringify(row)}`);
+};
+report("queued", `SELECT o.created_at AS queued_at, a.updated_at AS settled_at, a.status, a.last_code AS code, o.kind,
+    substr(o.source_key, 1, instr(o.source_key, ':') - 1) AS source,
+    CASE WHEN o.source_key LIKE '%:unconfirmed' THEN 'unconfirmed' WHEN o.source_key LIKE '%:failed' THEN 'failed' WHEN o.source_key LIKE '%:completed' THEN 'completed' END AS run_end,
+    o.thread_id IN (SELECT thread_id FROM main_threads) AS in_main,
+    (SELECT t.origin FROM threads t WHERE t.id = o.thread_id) AS thread_origin,
+    (SELECT m.role || '/' || m.message_status || CASE WHEN m.internal = 1 THEN '/hidden' ELSE '/shown' END FROM thread_messages m WHERE m.id = o.source_ref) AS message,
+    (SELECT m.committed_at FROM thread_messages m WHERE m.id = o.source_ref) AS message_at
+  FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
+  WHERE a.status <> 'suppressed' ORDER BY o.created_at`);
+report("held_back_by_utc_day", `SELECT substr(o.created_at, 1, 10) AS day, o.kind, count(*) AS n
+  FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
+  WHERE a.status = 'suppressed' GROUP BY 1, 2 ORDER BY 1, 2`);
+JS
+  ) 2>&1
+  "$journalctl_bin" -u "$unit" --since "14 days ago" --no-pager -q -o cat 2>/dev/null \
+    | grep -F '"event":"apple-push.delivery"' | grep -F '"pushType":"alert"' | grep -vE '"outcome":"(badge|reminder|approval|run)\.' \
+    | grep -oE '"(timestamp|outcome|code)":"[A-Za-z0-9_.:+-]*"' | paste -sd' ' | sed 's/ "timestamp"/\n"timestamp"/g' | sed 's/^/OPS_PUSHES direct /' || true
+  for tag in himawari-follow-check himawari-backup himawari-backup-maintain himawari-backup-drill himawari-restore-drill himawari-backup-check himawari-outage-push magpie-update-push himawari-testflight-push; do
+    "$journalctl_bin" -t "$tag" --since "14 days ago" --no-pager -q -o short-iso 2>/dev/null \
+      | sed -nE 's/^([0-9T:+-]+) .*(BACKUP_ALERT_SENT [a-z]+|BACKUP_ALERT_FAILED [A-Za-z0-9_=]+|BACKUP_FOLLOW_BEHIND|"command":"push\.[a-z]+".*"state":"[a-z]+").*/\1 \2/p' \
+      | cut -c1-200 | awk -v tag="$tag" '$2 == "BACKUP_FOLLOW_BEHIND" { if (!behind++) first = $1; last = $1; next } { print "OPS_PUSHES alert " tag " " $0 } END { if (behind) print "OPS_PUSHES behind " tag " checks=" behind " first=" first " last=" last }' || true
+  done
+}
+
+if [[ "$action" == push-history ]]; then
+  push_history_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 voice_calls_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_VOICE_CALLS unavailable node=$node_bin database=$database"
@@ -4481,7 +4605,7 @@ for (const row of rows) console.log(`OPS_VOICE_CALLS ${JSON.stringify(row)}`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null \
-    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(voice_call\.(ended|phone|failed)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
+    | sed -E 's/^<[0-9]>//' | grep -E '"event":"(device\.standby|voice_call\.(ended|phone|failed|sight)|voice-call\.asked_ahead|model\.asked_again)"' | sed 's/^/OPS_VOICE_CALL_LOG /' | tail -200
 }
 
 if [[ "$action" == voice-calls ]]; then

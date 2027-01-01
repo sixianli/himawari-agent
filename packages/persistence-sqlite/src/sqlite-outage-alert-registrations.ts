@@ -22,10 +22,10 @@ export function readActiveAlertRegistrations(
       },
       () => undefined,
     );
-    return operations.execute("applePush.listRegistrations", {
+    return operations.operations["applePush.listRegistrations"]({
       ...scope,
       pushType: "alert",
-    }) as readonly ApplePushRegistration[];
+    });
   } finally {
     database.close();
   }

@@ -20,6 +20,7 @@ import {
 } from "@himawari-agent/platform-node/legacy-shared-places";
 import { hideMailLinks } from "@himawari-agent/platform-node/raw-mail";
 import { stableCodeOf } from "./data-pack-messages.ts";
+import { listMadeLooks, lookPictureName } from "./pack-looks.ts";
 import {
   listMailFiles,
   listMails,
@@ -76,6 +77,7 @@ export const DATA_PACK_DIRECTORIES = Object.freeze({
   files: "照片和文件",
   actions: "做过的事",
   mailbox: "Himawari 的邮箱",
+  looks: "Himawari 的样子",
   skills: "技能",
   skillHistory: "技能的旧版本",
   memory: "记忆和规则",
@@ -260,6 +262,7 @@ function listActions(database: Database, scope: ExportScope): readonly ActionRow
         created_at AS createdAt, settled_at AS settledAt, undo_of AS undoOf
       FROM action_ledger
       WHERE owner_id = @ownerId AND agent_id = @agentId AND state <> 'asked'
+        AND id NOT IN (SELECT entry_id FROM action_ledger_put_away)
       ORDER BY created_at, id`,
     )
     .all({ ownerId: scope.ownerId, agentId: scope.agentId }) as ActionRow[];
@@ -326,6 +329,7 @@ class DataPackBuild {
     this.#options.onProgress({ stage: "files", done: total, total });
     const chats = await this.#packChats();
     const actions = await this.#packActions(exportedAt);
+    await this.#packLooks();
     const skills = await this.#packSkills(exportedAt);
     const phoneCalls = await this.#packPhoneCalls(exportedAt);
     const memory = await this.#packMemory();
@@ -435,6 +439,21 @@ class DataPackBuild {
       } finally {
         await rm(scratch, { force: true });
       }
+    }
+  }
+
+  async #packLooks(): Promise<void> {
+    const names = new UniquePaths();
+    for (const look of listMadeLooks(this.#database, this.#options.scope)) {
+      const name = lookPictureName(look);
+      const stored = await this.#options.ports.readPayload(look.contentRef);
+      if (stored === null) {
+        this.#report.missing(name, "原图已经不在服务器上了");
+        continue;
+      }
+      const path = names.take(DATA_PACK_DIRECTORIES.looks, name);
+      const bytes = await this.#put(path, memorySource(stored.bytes), false);
+      this.#files.push({ name, path, bytes, image: true, at: look.madeAt });
     }
   }
 

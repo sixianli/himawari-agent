@@ -414,6 +414,7 @@ struct WaitingAnswers: View {
     @Binding var passwordAsk: PasswordAsk?
     let openThread: ((String) -> Void)?
     @Environment(\.openBrowserLive) private var openBrowserLive
+    @Environment(\.heldFileStore) private var heldFiles
 
     var body: some View {
         ForEach(model.pending) { approval in
@@ -429,6 +430,8 @@ struct WaitingAnswers: View {
                 }
             } else if approval.hasThreeAnswers {
                 ThreeAnswerCard(model: model, approval: approval)
+            } else if approval.deletesFiles, let heldFiles {
+                HeldDeletionCard(model: model, approval: approval, store: heldFiles) { opened = approval }
             } else {
                 ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { opened = approval }) { approved, allowFor in
                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -493,6 +496,7 @@ public struct InlineApprovalCard: View {
     let openList: () -> Void
     let openSignIn: ((PasswordAsk) -> Void)?
     @State private var detail: PendingApproval?
+    @Environment(\.heldFileStore) private var heldFiles
     @Environment(\.openBrowserLive) private var openBrowserLive
     @Environment(\.openPhoneCall) private var openPhoneCall
 
@@ -542,6 +546,8 @@ public struct InlineApprovalCard: View {
             }
         } else if approval.hasThreeAnswers {
             ThreeAnswerCard(place: .chat, model: model, approval: approval)
+        } else if approval.deletesFiles, let heldFiles {
+            HeldDeletionCard(place: .chat, model: model, approval: approval, store: heldFiles) { detail = approval }
         } else {
             ApprovalCard(
                 place: .chat,
@@ -641,6 +647,9 @@ public struct ApprovalDetailView: View {
                 if approval.changesFile, let heldFiles {
                     HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
                 }
+                if approval.deletesFiles, let heldFiles {
+                    HeldDeletionFiles(store: heldFiles, approval: approval, answering: waits)
+                }
             }
             content
             Section {
@@ -660,7 +669,7 @@ public struct ApprovalDetailView: View {
     }
 
     private var picksAllowance: Bool {
-        waits && !approval.hasThreeAnswers && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
+        waits && !approval.hasThreeAnswers && !approval.deletesFiles && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
     }
 
     private var allowance: some View {
@@ -676,6 +685,8 @@ public struct ApprovalDetailView: View {
                 if let notice { FailureNote(notice.text) }
                 if waits, approval.hasThreeAnswers {
                     ThreeAnswers(model: model, approval: approval, answered: back)
+                } else if waits, approval.deletesFiles, let heldFiles {
+                    HeldDeletionAnswers(model: model, approval: approval, store: heldFiles, answered: back)
                 } else if waits {
                     if picksAllowance, !typeSize.isAccessibilitySize { allowance }
                     ButtonPair {
@@ -712,7 +723,7 @@ public struct ApprovalDetailView: View {
 
     @ViewBuilder
     private var content: some View {
-        if approval.display?.handOver != nil || approval.display?.card == nil, let body = approval.display?.bodyPreview {
+        if !approval.deletesFiles, approval.display?.handOver != nil || approval.display?.card == nil, let body = approval.display?.bodyPreview {
             ContentSections(nil, text: body)
         }
         if let card = approval.display?.card {

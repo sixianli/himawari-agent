@@ -222,7 +222,11 @@ async function setup(outsideEvent: boolean, answer?: (asked: AskedJudgment) => u
     ledger: repository.actionLedger(),
     ids,
     now: () => now,
-    ask: async () => "approval-held",
+    ask: () => ({
+      ask: async ({ askUntil }) => ({ id: "approval-held", expiresAt: askUntil }),
+      amend: async () => null,
+      withdraw: async () => undefined,
+    }),
     outsideRun: async (runId) => externalEventOrigin(await source.read(runId as never)) !== null,
     notes,
     warn: () => {},

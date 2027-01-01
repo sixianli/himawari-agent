@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
-import type { ApplePushEnvironment, WebPushLocale } from "@himawari-agent/application";
+import type {
+  ApplePushEnvironment,
+  OwnerNoticeWords,
+  PushLocale,
+} from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const TESTFLIGHT_ALERT_PUSH_KIND = "testflight_alert";
@@ -48,7 +52,7 @@ const TEXT = {
         other: `毎日のビルド確認でエラーが出ました（${code}）`,
       })[reason],
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 function invalid(): never {
   throw new Error("PUSH_TESTFLIGHT_EVENT_INVALID");
@@ -92,25 +96,9 @@ function reasonOf(code: string): Reason {
   return "other";
 }
 
-export function testflightAlertPayload(event: TestflightAlertEvent, locale: WebPushLocale): string {
+function testflightAlertWords(event: TestflightAlertEvent, locale: PushLocale): OwnerNoticeWords {
   const text = TEXT[locale];
-  return JSON.stringify({
-    aps: {
-      alert: { title: text.title, body: text.body(reasonOf(event.code), event.code) },
-      sound: "default",
-      "thread-id": TESTFLIGHT_ALERT_PUSH_KIND,
-      "interruption-level": "active",
-      category: "himawari.plain",
-    },
-    himawari: {
-      v: 1,
-      tag: COLLAPSE_ID,
-      kind: TESTFLIGHT_ALERT_PUSH_KIND,
-      state: event.state,
-      navigate: "/",
-      actions: [],
-    },
-  });
+  return { title: text.title, body: text.body(reasonOf(event.code), event.code) };
 }
 
 export async function runTestflightPush(
@@ -129,7 +117,11 @@ export async function runTestflightPush(
     secretDirectory,
     collapseId: COLLAPSE_ID,
     expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
-    payload: (locale) => testflightAlertPayload(event, locale),
+    kind: TESTFLIGHT_ALERT_PUSH_KIND,
+    occurrence: `${event.code}:${event.at}`,
+    at: event.at,
+    state: event.state,
+    words: (locale) => testflightAlertWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });
   const header = { outputSchemaVersion: 1, command: "push.testflight", state: event.state };

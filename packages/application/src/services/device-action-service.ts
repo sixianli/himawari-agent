@@ -1,5 +1,8 @@
 import { createIdempotencyKey, createRunId } from "@himawari-agent/domain";
 import {
+  renderPrompt,
+  TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED,
+  TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED,
   TOOL_RESULT_DEVICE_ACTION_REASON_APPROVAL_NOT_CONNECTED,
   TOOL_RESULT_DEVICE_ACTION_REASON_DENIED,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_LOST_RECORD,
@@ -14,20 +17,24 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { dateTimeFormat } from "../date-time-format.js";
 import type { ActionUndoPlan } from "../ports/action-ledger.js";
-import type {
-  ActionKind,
-  ActionRiskLevel,
-  DisclosureMode,
-  GovernedActionIntent,
+import {
+  type ActionKind,
+  type ActionRiskLevel,
+  APPROVAL_HAND_OVER_UNTIL,
+  type DisclosureMode,
+  type GovernedActionIntent,
 } from "../ports/authorization.js";
 import type { DataClassification } from "../ports/common.js";
 import type { DecisionLedgerPort } from "../ports/decision-ledger.js";
 import {
+  DEVICE_ACCESS_ID_PATTERN,
   DEVICE_ACTION_ID_PATTERN,
   DEVICE_ACTION_REPORT_OUTCOMES,
   type DeviceAbilityChoice,
   type DeviceAbilityChoiceRecord,
   type DeviceAbilityStandingPort,
+  type DeviceAccessNeed,
+  type DeviceActionAccessPort,
   type DeviceActionAuthorization,
   type DeviceActionAuthorizationPort,
   type DeviceActionDeliveryMode,
@@ -43,7 +50,12 @@ import {
   type DeviceActionStorePort,
 } from "../ports/device-actions.js";
 import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
-import type { PairedDevice, PairedDeviceScope } from "../ports/paired-devices.js";
+import {
+  DEVICE_ACCESS_STATES,
+  type DeviceAccessState,
+  type PairedDevice,
+  type PairedDeviceScope,
+} from "../ports/paired-devices.js";
 import type { DeviceMirrorItem, DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { computeActionRisk } from "./action-policy-service.js";
 import {
@@ -127,6 +139,7 @@ export interface DeviceActionServiceOptions {
   readonly standing?: DeviceAbilityStandingPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
   readonly lateReads?: DeviceActionLateReadPort;
+  readonly access?: DeviceActionAccessPort;
   readonly ledger: Pick<DecisionLedgerPort, "append">;
   readonly content: DeviceActionContentPort;
   readonly settings: () => DeviceActionSettings;
@@ -176,6 +189,7 @@ export type DeviceActionRequestOutcome =
       readonly reason: string | null;
       readonly evidence: Readonly<Record<string, unknown>> | null;
       readonly detail: DeviceActionDetail;
+      readonly access: DeviceAccessNeed | null;
     };
 
 export interface DeviceActionDelivery {
@@ -231,8 +245,13 @@ export type DeviceActionReportReply =
   | { readonly kind: "recorded" | "replayed"; readonly state: DeviceActionRecordState }
   | { readonly kind: "invalid" | "not_found" | "not_delivered" | "verify_only" };
 
+const UNDO_CALL_PREFIX = "undo:";
+
+const startedByUndo = ({ toolCallId }: DeviceActionRecord) =>
+  toolCallId.startsWith(UNDO_CALL_PREFIX);
+
 const undoToolCallId = (actionId: string, ownerPresent: boolean, attempt: number) =>
-  `undo:${actionId}${ownerPresent ? ":owner" : ""}${attempt === 0 ? "" : `:${attempt}`}`;
+  `${UNDO_CALL_PREFIX}${actionId}${ownerPresent ? ":owner" : ""}${attempt === 0 ? "" : `:${attempt}`}`;
 
 const UNDO_NOT_DONE: ReadonlySet<DeviceActionRecordState> = new Set([
   "failed",
@@ -249,6 +268,63 @@ function plainObject(value: unknown): value is Record<string, unknown> {
 }
 
 const RECONCILE_BATCH = 100;
+const ACCESS_BATCH = 500;
+const ACCESS_NAME_MAXIMUM_CHARACTERS = 60;
+const ACCESS_ASK_MAXIMUM_CHARACTERS = 120;
+const ACCESS_REPORT_MAXIMUM = 100;
+
+function inEveryLocale(
+  value: unknown,
+  maximum: number,
+): Readonly<Record<string, string>> | undefined {
+  if (
+    !plainObject(value) ||
+    Object.keys(value).length !== DEVICE_ACTION_LOCALES.length ||
+    DEVICE_ACTION_LOCALES.some((locale) => {
+      const words = value[locale];
+      return typeof words !== "string" || words.trim() === "" || [...words].length > maximum;
+    })
+  )
+    return undefined;
+  return value as Record<string, string>;
+}
+
+function accessNeed(value: unknown): DeviceAccessNeed | undefined {
+  if (!plainObject(value) || Object.keys(value).some((key) => !["id", "name", "ask"].includes(key)))
+    return undefined;
+  const { id } = value;
+  const name = inEveryLocale(value["name"], ACCESS_NAME_MAXIMUM_CHARACTERS);
+  const ask = inEveryLocale(value["ask"], ACCESS_ASK_MAXIMUM_CHARACTERS);
+  return typeof id === "string" && DEVICE_ACCESS_ID_PATTERN.test(id) && name && ask
+    ? { id, name, ask }
+    : undefined;
+}
+
+function accessStates(value: unknown): readonly DeviceAccessState[] | undefined {
+  if (!Array.isArray(value) || value.length > ACCESS_REPORT_MAXIMUM) return undefined;
+  const states: DeviceAccessState[] = [];
+  for (const entry of value as unknown[]) {
+    if (
+      !plainObject(entry) ||
+      Object.keys(entry).some((key) => !["id", "name", "state"].includes(key))
+    )
+      return undefined;
+    const { id, state } = entry;
+    const name = inEveryLocale(entry["name"], ACCESS_NAME_MAXIMUM_CHARACTERS);
+    if (
+      typeof id !== "string" ||
+      !DEVICE_ACCESS_ID_PATTERN.test(id) ||
+      states.some((known) => known.id === id) ||
+      !name ||
+      !(DEVICE_ACCESS_STATES as readonly unknown[]).includes(state)
+    )
+      return undefined;
+    states.push({ id, name, state: state as DeviceAccessState["state"] });
+  }
+  return states;
+}
+
+const modelName = (need: DeviceAccessNeed) => need.name["zh-CN"] ?? need.id;
 
 function minutesIn(
   { takesMinutes }: DeviceActionRegistration,
@@ -426,7 +502,7 @@ export class DeviceActionService {
 
   async #ledger(record: DeviceActionRecord): Promise<void> {
     await this.#options.ledger.append({
-      id: `ledger:device-action:${record.id}:${record.state}`,
+      id: `ledger:device-action:${record.id}:${record.state}${record.accessId === null ? "" : `:${record.revision}`}`,
       ...this.#options.scope,
       kind: "device_action",
       decidedAt: record.updatedAt,
@@ -473,6 +549,7 @@ export class DeviceActionService {
     for (const record of [...settled.expired, ...settled.unknown]) {
       await this.#ledger(record);
       this.#options.delivery.settled(record.id);
+      if (record.state === "expired") await this.#accessOver(record);
     }
   }
 
@@ -481,15 +558,133 @@ export class DeviceActionService {
     const result =
       record.resultRef === null ? undefined : await this.#options.content.read(record.resultRef);
     const reported = typeof result?.["reason"] === "string" ? result["reason"] : null;
+    const access = accessNeed(result?.["access"]) ?? null;
     return {
       kind: "recorded",
       actionId: record.id,
       state: record.state,
       reason:
-        record.reasonCode === null ? reported : (MODEL_REASONS[record.reasonCode] ?? reported),
+        record.reasonCode === null
+          ? reported
+          : record.reasonCode === "owner_denied" && access
+            ? renderPrompt(TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED, {
+                name: modelName(access),
+              })
+            : (MODEL_REASONS[record.reasonCode] ?? reported),
       evidence: plainObject(result?.["evidence"]) ? result["evidence"] : null,
       detail,
+      access,
     };
+  }
+
+  async #accessOver(record: DeviceActionRecord): Promise<void> {
+    if (record.accessId === null || startedByUndo(record)) return;
+    const outcome = await this.#outcome(record);
+    await this.#options.lateReads?.arrived({
+      record,
+      evidence: null,
+      reason: outcome.kind === "recorded" ? outcome.reason : null,
+    });
+  }
+
+  async #waitingForAccess(deviceId: string): Promise<readonly DeviceActionRecord[]> {
+    const waiting = await this.#options.store.list({
+      ...this.#options.scope,
+      deviceId,
+      states: ["waiting_owner"],
+      limit: ACCESS_BATCH,
+    });
+    return waiting.filter(({ accessId }) => accessId !== null);
+  }
+
+  async #accessNoLongerWanted(records: readonly DeviceActionRecord[]): Promise<void> {
+    for (const record of records) {
+      if (record.accessId === null) continue;
+      const others = await this.#waitingForAccess(record.deviceId);
+      if (
+        record.approvalId !== null &&
+        !others.some(({ approvalId }) => approvalId === record.approvalId)
+      )
+        await this.#options.access?.withdraw(record.approvalId);
+      await this.#accessOver(record);
+    }
+  }
+
+  async leaving(deviceId: string): Promise<() => Promise<void>> {
+    const { scope, store } = this.#options;
+    const waiting = await this.#waitingForAccess(deviceId);
+    return async () => {
+      const left = await Promise.all(waiting.map(({ id }) => store.read({ ...scope, id })));
+      await this.#accessNoLongerWanted(
+        left.flatMap((record) => (record?.state === "rejected" ? [record] : [])),
+      );
+    };
+  }
+
+  async #holdForAccess(
+    record: DeviceActionRecord,
+    need: DeviceAccessNeed,
+  ): Promise<DeviceActionRecord | "unasked" | undefined> {
+    const { access, scope, store } = this.#options;
+    const device = (await this.#activeDevices()).find(({ id }) => id === record.deviceId);
+    if (!access || !device?.access) return undefined;
+    if (!(await access.wanted(record))) return "unasked";
+    const same = (await this.#waitingForAccess(record.deviceId)).filter(
+      ({ accessId }) => accessId === need.id,
+    );
+    const uses = new Map<string, DeviceActionDetail>();
+    for (const waiting of [...same, record]) {
+      const { detail } = await this.#detail(waiting);
+      uses.set(JSON.stringify(detail), detail);
+    }
+    const approvalId = await access.ask({
+      record,
+      need,
+      uses: [...uses.values()],
+      approvalId: same[0]?.approvalId ?? null,
+    });
+    if (approvalId === null) return undefined;
+    const resultRef = `device-action:${record.id}:access:${record.revision}`;
+    await this.#options.content.save({
+      ref: resultRef,
+      value: { evidence: null, reason: null, access: need },
+      dataClassification: record.dataClassification,
+    });
+    const held = await store.holdForAccess({
+      ...scope,
+      id: record.id,
+      deviceId: record.deviceId,
+      revision: record.revision,
+      accessId: need.id,
+      approvalId,
+      resultRef,
+      now: this.#options.now(),
+      expiresAt: APPROVAL_HAND_OVER_UNTIL,
+    });
+    if (held) {
+      await this.#ledger(held);
+      this.#options.delivery.settled(held.id);
+      return held;
+    }
+    await this.#options.content.discard(resultRef).catch(() => undefined);
+    if (same.length === 0) await access.withdraw(approvalId);
+    return undefined;
+  }
+
+  #expiresAt(
+    registration: DeviceActionRegistration,
+    args: DeviceActionArguments,
+    ownerPresence: boolean,
+    now: string,
+  ): string {
+    const settings = this.#options.settings();
+    return new Date(
+      Date.parse(now) +
+        (registration.waitsSeconds?.(args) ??
+          (ownerPresence ? settings.presenceExpirySeconds : settings.expirySeconds)) *
+          1000 +
+        (minutesIn(registration, args) ?? 0) * 60_000,
+    ).toISOString();
   }
 
   async request(input: {
@@ -516,19 +711,12 @@ export class DeviceActionService {
     const context = await this.#context(registration, args, input.device.id);
     if (!context) return { kind: "invalid", note: DEVICE_ACTION_TARGET_UNKNOWN_NOTE };
     const now = this.#options.now();
-    const settings = this.#options.settings();
     const actionKind = registry.kindOf(registration, args, context);
     const ownerPresence = registration.ownerPresence(args, context);
     const minutes = minutesIn(registration, args);
     const id = this.#options.newId();
     if (!DEVICE_ACTION_ID_PATTERN.test(id)) throw new Error("DEVICE_ACTION_ID_INVALID");
-    const expiresAt = new Date(
-      Date.parse(now) +
-        (registration.waitsSeconds?.(args) ??
-          (ownerPresence ? settings.presenceExpirySeconds : settings.expirySeconds)) *
-          1000 +
-        (minutes ?? 0) * 60_000,
-    ).toISOString();
+    const expiresAt = this.#expiresAt(registration, args, ownerPresence, now);
     const targetRef = registration.target === null ? undefined : args[registration.target.idKey];
     const target =
       registration.target === null || targetRef === undefined
@@ -834,10 +1022,12 @@ export class DeviceActionService {
     deviceId: string,
     body: Readonly<Record<string, unknown>>,
   ): Promise<DeviceActionReportReply> {
-    const { id, outcome, readBack, evidence, reason } = body;
+    const { id, outcome, readBack, evidence } = body;
+    const need = body["needs"] === undefined ? undefined : accessNeed(body["needs"]);
+    let reason = body["reason"];
     if (
       Object.keys(body).some(
-        (key) => !["id", "outcome", "readBack", "evidence", "reason"].includes(key),
+        (key) => !["id", "outcome", "readBack", "evidence", "reason", "needs"].includes(key),
       ) ||
       typeof id !== "string" ||
       !DEVICE_ACTION_ID_PATTERN.test(id) ||
@@ -849,6 +1039,7 @@ export class DeviceActionService {
           reason.length === 0 ||
           [...reason].length > DEVICE_ACTION_REASON_MAXIMUM_CHARACTERS)) ||
       (outcome === "succeeded" && reason !== undefined) ||
+      (body["needs"] !== undefined && (need === undefined || outcome !== "failed")) ||
       new TextEncoder().encode(JSON.stringify(evidence ?? {})).length >
         DEVICE_ACTION_RESULT_MAXIMUM_BYTES
     )
@@ -864,6 +1055,14 @@ export class DeviceActionService {
       !readBack
     )
       return { kind: "invalid" };
+    if (need && existing.state === "delivered") {
+      const held = await this.#holdForAccess(existing, need);
+      if (held === "unasked")
+        reason = renderPrompt(TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED, {
+          name: modelName(need),
+        });
+      else if (held) return { kind: "recorded", state: held.state };
+    }
     const resultRef =
       evidence === undefined && reason === undefined
         ? null
@@ -899,10 +1098,12 @@ export class DeviceActionService {
       return { kind: reported.kind };
     if (reported.kind === "recorded") {
       const late =
-        registration?.actionKind === "READ" &&
-        existing.state === "delivered" &&
         !this.#awaited.has(id) &&
-        !answersWithoutDevice(registration, (await this.#detail(existing)).arguments);
+        !startedByUndo(existing) &&
+        ((existing.accessId !== null && outcome !== "result_unknown") ||
+          (registration?.actionKind === "READ" &&
+            existing.state === "delivered" &&
+            !answersWithoutDevice(registration, (await this.#detail(existing)).arguments)));
       await this.#ledger(reported.record);
       this.#options.delivery.settled(id);
       if (late)
@@ -925,11 +1126,14 @@ export class DeviceActionService {
   async reportSupported(
     device: PairedDevice,
     names: unknown,
+    access?: unknown,
   ): Promise<readonly string[] | undefined> {
+    const states = access === undefined ? null : accessStates(access);
     if (
       !Array.isArray(names) ||
       names.length > 500 ||
-      names.some((name) => typeof name !== "string" || name.length === 0 || name.length > 64)
+      names.some((name) => typeof name !== "string" || name.length === 0 || name.length > 64) ||
+      states === undefined
     )
       return undefined;
     const kept = this.#options.registry.supportedBy(device.kind, names as string[]);
@@ -937,6 +1141,7 @@ export class DeviceActionService {
       ...this.#options.scope,
       deviceId: device.id,
       actions: kept,
+      access: states,
     });
     return kept;
   }
@@ -1004,6 +1209,7 @@ export class DeviceActionService {
       await this.#ledger(record);
       this.#options.delivery.settled(record.id);
     }
+    await this.#accessNoLongerWanted(written.rejected);
     if (written.changed)
       await this.#options.ledger.append({
         id: `ledger:device-ability:${deviceAbilityId({ deviceId, action })}:${written.record.revision}`,
@@ -1053,12 +1259,17 @@ export class DeviceActionService {
     const { store, scope } = this.#options;
     const before = await store.read({ ...scope, id: input.actionId });
     if (!before) return undefined;
+    const now = this.#options.now();
+    const { arguments: args, registration } = await this.#detail(before);
     const record = await store.decide({
       ...scope,
       id: input.actionId,
       approved: input.approved,
       ownerPresent: input.ownerPresent,
-      now: this.#options.now(),
+      now,
+      ...(before.accessId === null || !registration
+        ? {}
+        : { accessExpiresAt: this.#expiresAt(registration, args, before.ownerPresence, now) }),
     });
     if (!record) return undefined;
     if (before.state === "waiting_owner" && record.state !== "waiting_owner") {
@@ -1071,7 +1282,7 @@ export class DeviceActionService {
             record,
             detail: (await this.#detail(record)).detail,
           });
-      }
+      } else await this.#accessOver(record);
     }
     return record.state;
   }

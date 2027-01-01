@@ -26,8 +26,23 @@ export const ERRAND_FOUND = ["甲站能正常打开。", "乙站拒绝访问。"
 export const ERRAND_DONE = "几个网站都看完了。";
 export const FILE_REQUEST = "请写个文件";
 export const FILE_TOOL = "e2e_write_file";
+export const DRAW_REQUEST = "请画一张图";
+export const DRAWN_CAPTION = "拖一拖的图";
+export const DRAWN_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<p id="said">还没拖</p><p id="net"></p>
+<input id="bar" type="range" min="0" max="100" value="0" aria-label="端到端滑块" style="width:100%;height:44px">
+<script>
+document.getElementById("bar").addEventListener("input", (event) => {
+  document.getElementById("said").textContent = Number(event.target.value) > 30 ? "拖动了" : "还没拖";
+});
+fetch("/api/device/v1/gateway").then(() => { document.getElementById("net").textContent = "连上网了"; }, () => {});
+</script></body></html>`;
 export const WRITE_FILE_ACTIVITY = "在写文件";
 export const FILE_BODY = "这是 Himawari 在端到端测试里写的文件。";
+export const WHAT_IS_THIS = /什[么麼][东東]西/u;
+export const NOTHING_SHOWN = "我现在看不见画面。";
+export const STILL_ON_ITS_WAY = "画面还没传过来。";
+export const sawInPicture = (thing: string) => `你给我看的是${thing}。`;
 export const BROWSE_REQUEST = "请打开网页看看";
 export const BROWSE_TOOL = "e2e_browse";
 export const BROWSE_ACTIVITY = "在看网页";
@@ -315,11 +330,13 @@ function numberedAnswer(text: string, count: number): string {
   );
 }
 
-export function fileNameFor(ownerText: string): string {
+export const drawingNameFor = (ownerText: string) => fileNameFor(ownerText, DRAW_REQUEST, "html");
+
+export function fileNameFor(ownerText: string, request = FILE_REQUEST, kind = "txt"): string {
   const tag = ownerText
     .trim()
-    .slice(FILE_REQUEST.length)
+    .slice(request.length)
     .trim()
     .replace(/[^\w-]/gu, "");
-  return `e2e-${tag || "file"}.txt`;
+  return `e2e-${tag || "file"}.${kind}`;
 }

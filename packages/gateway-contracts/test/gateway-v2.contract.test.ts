@@ -224,6 +224,7 @@ describe("Gateway v2 approval display limits", () => {
     phoneCallId: null,
     handOver: null,
     passwordAsk: null,
+    accessAsk: null,
     purchase: null,
     macChrome: null,
     macApp: null,
@@ -333,6 +334,14 @@ describe("Gateway v2 approval display limits", () => {
     expect(() => gatewayV2MessageSchema.parse(asking("file"))).not.toThrow();
     expect(() => gatewayV2MessageSchema.parse(asking("vault"))).not.toThrow();
     expect(() => gatewayV2MessageSchema.parse(asking("chat"))).toThrow(ContractValidationError);
+  });
+
+  it("[ADR-0449] lets a card ask for one permission on one named device", () => {
+    const asking = (accessAsk: Record<string, unknown>) => withDisplay(display({ accessAsk }));
+    const whole = { access: "calendar", deviceId: "dev_1", deviceName: "我的 iPhone" };
+    expect(() => gatewayV2MessageSchema.parse(asking(whole))).not.toThrow();
+    const { deviceId: _, ...nowhere } = whole;
+    expect(() => gatewayV2MessageSchema.parse(asking(nowhere))).toThrow(ContractValidationError);
   });
 
   it.each([

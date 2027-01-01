@@ -25,6 +25,12 @@ const row = (count) =>
   `| I-01 | 2026-11-27 | 现象 | 根因 | ${count} | 无 | ${Number(count) >= 2 ? "等 Andy" : "缺门槛"} |`;
 const identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
 
+function setCount(root, count) {
+  mkdirSync(join(root, INCIDENT_DIRECTORY), { recursive: true });
+  writeFileSync(join(root, INCIDENT_LIST), "# 清单\n\n规则\n");
+  writeFileSync(join(root, INCIDENT_DIRECTORY, "I-01.md"), `${header}\n${row(count)}\n`);
+}
+
 function commit(root, message) {
   writeFileSync(join(root, "work.txt"), `${message}\n${Math.random()}\n`);
   execFileSync("git", ["add", "-A"], { cwd: root });
@@ -36,7 +42,7 @@ function repository(count = "1") {
   roots.push(root);
   mkdirSync(join(root, "docs"), { recursive: true });
   mkdirSync(join(root, "scripts"), { recursive: true });
-  writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${row(count)}\n`);
+  setCount(root, count);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
   copyFileSync("scripts/check-incident-gates.mjs", join(root, "scripts/check-incident-gates.mjs"));
   copyFileSync("scripts/pull-request-base.mjs", join(root, "scripts/pull-request-base.mjs"));
@@ -414,7 +420,7 @@ describe("failed runs on the default branch are counted without anyone rememberi
     const root = repository("1");
     deployWorkflow(root);
     const stale = head(root);
-    writeFileSync(join(root, INCIDENT_LIST), `# 清单\n\n${header}\n${row("2")}\n`);
+    setCount(root, "2");
     commit(root, "docs: claim\n\nIncident-run: 11 12 I-01\nIncident: I-01");
     execFileSync("git", ["update-ref", "refs/remotes/origin/main", head(root)], { cwd: root });
     execFileSync("git", ["checkout", "-q", "--detach", stale], { cwd: root });

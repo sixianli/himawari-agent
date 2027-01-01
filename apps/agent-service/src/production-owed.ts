@@ -64,6 +64,7 @@ import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js
 import type { InboxRunEvent, InboxRunRegistry } from "./production-inbox-delivery.js";
 import { REVIEW_EVENT_KIND, stepsDone } from "./production-reviews.js";
 import { localTime } from "./production-subthreads.js";
+import { RepeatingWork } from "./repeating-work.js";
 
 export const OWED_EVENT_KIND = "owed";
 export const OWED_LOOKBACK_EVENT_KIND = "owed_lookback";
@@ -418,14 +419,17 @@ export class ProductionOwed {
   readonly #options: ProductionOwedOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
   #resumeOwed: ResumeOwed | undefined;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #running: Promise<unknown> | undefined;
-  #stopped = true;
+  readonly #loop: RepeatingWork;
   #lookbackSettled = false;
   readonly #offeredSeq = new Map<string, number>();
 
   constructor(options: ProductionOwedOptions) {
     this.#options = options;
+    this.#loop = new RepeatingWork({
+      run: () => this.lookBack().then(() => this.tick()),
+      intervalMs: options.intervalMs ?? DEFAULT_INTERVAL_MS,
+      onFailure: options.onFailure,
+    });
   }
 
   get #scope(): Scope {
@@ -533,31 +537,11 @@ export class ProductionOwed {
   }
 
   start(): void {
-    if (!this.#stopped) return;
-    this.#stopped = false;
-    this.#schedule(0);
+    this.#loop.start();
   }
 
-  async stop(): Promise<void> {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    await this.#running?.catch(() => undefined);
-  }
-
-  #schedule(delay: number): void {
-    if (this.#stopped) return;
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#running = this.lookBack()
-        .then(() => this.tick())
-        .catch((error: unknown) => this.#fail(error))
-        .finally(() => {
-          this.#running = undefined;
-          this.#schedule(this.#options.intervalMs ?? DEFAULT_INTERVAL_MS);
-        });
-    }, delay);
-    this.#timer.unref?.();
+  stop(): Promise<void> {
+    return this.#loop.stop();
   }
 
   #fail(error: unknown): void {

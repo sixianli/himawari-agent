@@ -182,16 +182,18 @@ struct ChatRowModel: Equatable, Sendable {
     var puttingBack = false
     var substitution: ModelSubstitution? = nil
     var choices: WordsChoices? = nil
+    var drawings: [String: MessageFile] = [:]
 }
 
 struct StepMark: Equatable, Identifiable {
     let id: String
     let icon: ProcessIcon
+    let app: String?
     let title: String
 
     static func line(_ steps: [ProcessStep]) -> [StepMark] {
         steps.reduce(into: []) { marks, step in
-            if marks.last?.title != step.title { marks.append(StepMark(id: step.id, icon: step.icon, title: step.title)) }
+            if marks.last?.title != step.title { marks.append(StepMark(id: step.id, icon: step.icon, app: step.outsideApp, title: step.title)) }
         }
     }
 }
@@ -337,6 +339,7 @@ extension ChatStore {
             var online = true
             var substitution: ModelSubstitution?
             var choices: WordsChoices?
+            var drawings: [String: MessageFile] = [:]
             switch row {
             case let .message(message):
                 text = texts[message.contentRef]
@@ -348,6 +351,7 @@ extension ChatStore {
                 if message.role == .agent { substitution = message.runId.flatMap { modelSubstitution(for: $0) } }
                 if message.role == .owner { choices = receipts[message.messageId].map { self.choices(for: message.messageId, receipt: $0, in: threadId) } }
                 if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
+                if message.role == .agent, let text { drawings = self.drawings(in: text, of: message, in: threadId) }
                 if message.role == .agent { quote = quotes[message.messageId].flatMap { self.quote(ofQuestion: $0, in: threadId) } }
             case let .queued(item):
                 quote = self.quote(inside: item.message.text, in: threadId)
@@ -378,9 +382,21 @@ extension ChatStore {
                 mark: marks[row.id],
                 puttingBack: look.puttingBack,
                 substitution: substitution,
-                choices: choices
+                choices: choices,
+                drawings: drawings
             )
         }
+    }
+
+    func drawings(in text: String, of message: ThreadMessage, in threadId: String) -> [String: MessageFile] {
+        guard text.contains("![") else { return [:] }
+        var found: [String: MessageFile] = [:]
+        for case let .drawing(drawing) in AnswerMarkdown.blocks(text) where found[drawing.source] == nil {
+            found[drawing.source] = drawing.file(in: message.files) ?? messages(in: threadId).last { earlier in
+                earlier.sequence < message.sequence && drawing.file(in: earlier.files) != nil
+            }.flatMap { drawing.file(in: $0.files) }
+        }
+        return found
     }
 
     func finishedSteps(of message: ThreadMessage, in threadId: String) -> [ProcessStep]? {

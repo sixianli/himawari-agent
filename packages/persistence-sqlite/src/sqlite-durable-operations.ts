@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  AmendApprovalInput,
   ApprovalChangeMarker,
   ApprovalRequest,
   ApprovedOnCreation,
@@ -24,10 +25,7 @@ import type {
   ReliableEventRecord,
   ReserveAuthorizationInput,
   ResolveApprovalInput,
-  RunDispatchScope,
   RunExecutionLeaseTransactionGuard,
-  RunPayloadArtifact,
-  RunPayloadArtifactCommitResult,
   ScheduledJob,
   ScheduledJobWrite,
   SessionDeletionRecord,
@@ -35,6 +33,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   APPROVAL_RUN_OVER,
+  amendedApproval,
   approvalMatchesIntent,
   approvalOutlivesRun,
   isApprovalResolutionReplay,
@@ -52,15 +51,7 @@ import type {
   SessionId,
 } from "@himawari-agent/domain";
 import { createDeploymentId, sameClassification } from "@himawari-agent/domain";
-import type {
-  EventSubscription,
-  GetRunSnapshotQuery,
-  GetThreadSnapshotQuery,
-  RunSnapshot,
-  StreamEvent,
-  ThreadSnapshot,
-  TraceQuery,
-} from "@himawari-agent/gateway-contracts";
+import type {} from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
 import { SqliteAcceptanceOperations } from "./sqlite-acceptance-operations.ts";
 import { SqliteActionLedgerOperations } from "./sqlite-action-ledger-operations.ts";
@@ -104,8 +95,10 @@ import { SqliteModelJobEventOperations } from "./sqlite-model-job-event-operatio
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
+import { joinSqliteOperations, performSqliteOperation } from "./sqlite-operation-table.ts";
 import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
 import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
+import { SqliteOwnerLookOperations } from "./sqlite-owner-look-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
@@ -120,6 +113,7 @@ import {
 } from "./sqlite-proactive-operations.ts";
 import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
+import { SqlitePushOutboxOperations } from "./sqlite-push-outbox-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
@@ -140,7 +134,6 @@ import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
-import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
 
 export type SqliteApplicationFailure = (
   code: string,
@@ -172,11 +165,6 @@ export interface SqliteRecoveryAuthorityScope {
   readonly agentId: AgentId;
   readonly authority: ProductAuthorityFence;
   readonly authorityLease: AuthorityFence;
-}
-
-export interface GatewayProjectionMetadata {
-  readonly retentionWatermark: number;
-  readonly latestCursorSequence: number;
 }
 
 interface JsonRow {
@@ -289,33 +277,6 @@ function assertLimit(limit: number, fail: SqliteApplicationFailure): void {
   }
 }
 
-function runDispatchRpc(value: unknown): {
-  readonly scope: RunDispatchScope;
-  readonly input: unknown;
-} {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError("Run dispatch RPC payload must be an object");
-  }
-  const payload = value as {
-    readonly ownerId?: unknown;
-    readonly agentId?: unknown;
-    readonly authority?: unknown;
-    readonly authorityLease?: unknown;
-    readonly consumerId?: unknown;
-    readonly input?: unknown;
-  };
-  return {
-    scope: {
-      ownerId: payload.ownerId as RunDispatchScope["ownerId"],
-      agentId: payload.agentId as RunDispatchScope["agentId"],
-      authority: payload.authority as RunDispatchScope["authority"],
-      authorityLease: payload.authorityLease as RunDispatchScope["authorityLease"],
-      consumerId: payload.consumerId as RunDispatchScope["consumerId"],
-    },
-    input: payload.input,
-  };
-}
-
 function grantStatus(record: GrantRecord): "active" | "revoked" | "expired" | "consumed" {
   if (record.revokedAt !== null) return "revoked";
   if (record.uses >= record.maxUses || record.spentCostMicros >= record.maxTotalCostMicros) {
@@ -401,6 +362,9 @@ function payloadFromRow(row: PayloadRow): PayloadRecord {
   };
 }
 
+export type SqliteDurableOperationTable = ReturnType<SqliteDurableOperations["allOperations"]> &
+  SqliteDurableOperations["transactionOperations"];
+
 export class SqliteDurableOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -442,6 +406,7 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
+  private readonly ownerLooks: SqliteOwnerLookOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelAvailability: SqliteModelAvailabilityOperations;
   private readonly modelJobEvents: SqliteModelJobEventOperations;
@@ -455,7 +420,7 @@ export class SqliteDurableOperations {
   private readonly runLogRetention: SqliteRunLogRetentionOperations;
   private readonly legacyRunStorage: SqliteLegacyRunStorageOperations;
   private readonly realEval: SqliteRealEvalOperations;
-  private readonly webPush: SqliteWebPushOperations;
+  private readonly pushOutbox: SqlitePushOutboxOperations;
   private readonly pairedDevices: SqlitePairedDeviceOperations;
   private readonly deviceActions: SqliteDeviceActionOperations;
   private readonly applePush: SqliteApplePushOperations;
@@ -474,6 +439,7 @@ export class SqliteDurableOperations {
   private readonly runPayloadArtifacts: SqliteRunPayloadArtifactOperations;
   private readonly modelBudget: SqliteModelBudgetOperations;
   private readonly modelInvocations: SqliteModelInvocationOperations;
+  private readonly operations: ReturnType<SqliteDurableOperations["allOperations"]>;
 
   constructor(
     database: Database.Database,
@@ -525,7 +491,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
       vectorEngine,
     );
-    this.memoryBasis = new SqliteMemoryBasisOperations(database, fail);
+    this.memoryBasis = new SqliteMemoryBasisOperations(database);
     this.memoryReminders = new SqliteMemoryReminderOperations(database, fail, assertDiskHeadroom);
     this.ownerRules = new SqliteOwnerRuleOperations(database, fail, assertDiskHeadroom);
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
@@ -584,6 +550,7 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
+    this.ownerLooks = new SqliteOwnerLookOperations(database, assertDiskHeadroom);
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -613,7 +580,7 @@ export class SqliteDurableOperations {
     );
     this.legacyRunStorage = new SqliteLegacyRunStorageOperations(database, fail);
     this.realEval = new SqliteRealEvalOperations(database, fail, assertDiskHeadroom);
-    this.webPush = new SqliteWebPushOperations(database, fail, assertDiskHeadroom);
+    this.pushOutbox = new SqlitePushOutboxOperations(database, fail, assertDiskHeadroom);
     this.pairedDevices = new SqlitePairedDeviceOperations(database, fail, assertDiskHeadroom);
     this.deviceActions = new SqliteDeviceActionOperations(database, fail, assertDiskHeadroom);
     this.applePush = new SqliteApplePushOperations(database, fail, assertDiskHeadroom);
@@ -672,6 +639,7 @@ export class SqliteDurableOperations {
       (ownerId, agentId, authority) => this.assertBackgroundFence(ownerId, agentId, authority),
       executionLease,
     );
+    this.operations = this.allOperations();
   }
 
   private transactionScopeOpen = false;
@@ -684,34 +652,33 @@ export class SqliteDurableOperations {
     });
   }
 
-  private executeTransactionScope(operation: string): null | undefined {
-    switch (operation) {
-      case "transaction.begin":
-        if (this.database.inTransaction)
-          this.fail("PORT_INVALID_OPERATION", "A transaction scope is already open");
-        this.database.exec("BEGIN IMMEDIATE");
-        this.transactionScopeLost = false;
-        this.transactionScopeOpen = true;
-        return null;
-      case "transaction.commit":
-        if (this.transactionScopeLost || !this.transactionScopeOpen || !this.database.inTransaction)
-          this.transactionScopeAborted();
-        this.transactionScopeOpen = false;
-        this.database.exec("COMMIT");
-        return null;
-      case "transaction.rollback":
-        this.transactionScopeOpen = false;
-        this.transactionScopeLost = false;
-        if (this.database.inTransaction) this.database.exec("ROLLBACK");
-        return null;
-      default:
-        return undefined;
-    }
-  }
+  private readonly transactionOperations = {
+    "transaction.begin": () => {
+      if (this.database.inTransaction)
+        this.fail("PORT_INVALID_OPERATION", "A transaction scope is already open");
+      this.database.exec("BEGIN IMMEDIATE");
+      this.transactionScopeLost = false;
+      this.transactionScopeOpen = true;
+      return null;
+    },
+    "transaction.commit": () => {
+      if (this.transactionScopeLost || !this.transactionScopeOpen || !this.database.inTransaction)
+        this.transactionScopeAborted();
+      this.transactionScopeOpen = false;
+      this.database.exec("COMMIT");
+      return null;
+    },
+    "transaction.rollback": () => {
+      this.transactionScopeOpen = false;
+      this.transactionScopeLost = false;
+      if (this.database.inTransaction) this.database.exec("ROLLBACK");
+      return null;
+    },
+  };
 
   execute(operation: string, payload: unknown): unknown {
-    const scoped = this.executeTransactionScope(operation);
-    if (scoped !== undefined) return scoped;
+    if (Object.hasOwn(this.transactionOperations, operation))
+      return performSqliteOperation(this.transactionOperations, operation, payload, this.fail);
     if (this.transactionScopeLost) this.transactionScopeAborted();
     if (this.transactionScopeOpen && !this.database.inTransaction) this.transactionScopeAborted();
     const value = this.executeUnscoped(operation, payload);
@@ -721,389 +688,281 @@ export class SqliteDurableOperations {
 
   private executeUnscoped(operation: string, payload: unknown): unknown {
     if (this.database.inTransaction || !isProcessRecordWrite(operation, payload))
-      return this.executeOperation(operation, payload);
+      return performSqliteOperation(this.operations, operation, payload, this.fail);
     this.database.pragma("synchronous = NORMAL");
     try {
-      return this.executeOperation(operation, payload);
+      return performSqliteOperation(this.operations, operation, payload, this.fail);
     } finally {
       this.database.pragma("synchronous = FULL");
     }
   }
 
-  private executeOperation(operation: string, payload: unknown): unknown {
-    if (operation.startsWith("runDispatch.")) {
-      return this.executeRunDispatch(operation, payload);
-    }
-    if (operation.startsWith("runLifecycle.")) return this.runs.execute(operation, payload);
-    if (operation.startsWith("runCheckpoint.")) {
-      return this.runCheckpoints.execute(operation, payload);
-    }
-    if (operation.startsWith("runPayloadArtifact.")) {
-      return this.runPayloadArtifacts.execute(operation, payload) as
-        | RunPayloadArtifact
-        | RunPayloadArtifactCommitResult
-        | undefined;
-    }
-    if (operation.startsWith("thread.")) {
-      return this.thread.execute(operation, payload);
-    }
-    if (operation.startsWith("modelBudget.")) {
-      return this.modelBudget.execute(operation, payload);
-    }
-    if (operation.startsWith("modelInvocation.")) {
-      return this.modelInvocations.execute(operation, payload);
-    }
-    if (
-      operation.startsWith("memory.") ||
-      operation.startsWith("memoryJob.") ||
-      operation.startsWith("memoryIndex.") ||
-      operation.startsWith("memoryEpisode.")
-    ) {
-      return this.memory.execute(operation, payload);
-    }
-    if (operation.startsWith("chatDeletion."))
-      return this.chatDeletions.execute(operation, payload);
-    if (operation.startsWith("conversationTurn."))
-      return this.conversationTurns.execute(operation, payload);
-    if (operation.startsWith("memoryBasis.")) return this.memoryBasis.execute(operation, payload);
-    if (operation.startsWith("memoryReminder."))
-      return this.memoryReminders.execute(operation, payload);
-    if (operation.startsWith("memoryCheckup."))
-      return this.memoryCheckup.execute(operation, payload);
-    if (operation.startsWith("memoryChangeBatch."))
-      return this.memoryChangeBatch.execute(operation, payload);
-    if (operation.startsWith("externalMemoryProposal."))
-      return this.externalMemoryProposals.execute(operation, payload);
-    if (operation.startsWith("mcpConnection."))
-      return this.mcpConnections.execute(operation, payload);
-    if (operation.startsWith("mcpOAuth.")) return this.mcpOAuth.execute(operation, payload);
-    if (operation.startsWith("vault.")) return this.vault.execute(operation, payload);
-    if (operation.startsWith("mcpMemorySync."))
-      return this.mcpMemorySync.execute(operation, payload);
-    if (operation.startsWith("proactive.")) return this.proactive.execute(operation, payload);
-    if (operation.startsWith("chatApps.")) return this.chatApps.execute(operation, payload);
-    if (operation.startsWith("appConnections."))
-      return this.appConnections.execute(operation, payload);
-    if (operation.startsWith("pendingAuthorizations."))
-      return this.pendingAuthorizations.execute(operation, payload);
-    if (operation.startsWith("actionLedger.")) return this.actionLedger.execute(operation, payload);
-    if (operation.startsWith("developerMetrics."))
-      return this.developerMetrics.execute(operation, payload);
-    if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
-    if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
-    if (operation.startsWith("ownerSkill.")) return this.ownerSkills.execute(operation, payload);
-    if (operation.startsWith("speechAllowance."))
-      return this.speechAllowance.execute(operation, payload);
-    if (operation.startsWith("mailAllowance."))
-      return this.mailAllowance.execute(operation, payload);
-    if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
-    if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
-    if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
-    if (operation.startsWith("skillTrial.")) return this.skillTrials.execute(operation, payload);
-    if (operation.startsWith("soul.")) return this.soul.execute(operation, payload);
-    if (operation.startsWith("mainThreadReview."))
-      return this.mainThreadReviews.execute(operation, payload);
-    if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
-    if (operation.startsWith("toolRecovery.")) return this.toolRecovery.execute(operation, payload);
-    if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
-    if (operation.startsWith("projectGithub."))
-      return this.projectGithub.execute(operation, payload);
-    if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
-    if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
-    if (operation.startsWith("memoryReview."))
-      return this.correctionReview.execute(operation, payload);
-    if (operation.startsWith("decisionLedger."))
-      return this.decisionLedger.execute(operation, payload);
-    if (operation.startsWith("ownerPreferences."))
-      return this.ownerPreferences.execute(operation, payload);
-    if (operation.startsWith("modelJobEvents."))
-      return this.modelJobEvents.execute(operation, payload);
-    if (operation.startsWith("modelAvailability."))
-      return this.modelAvailability.execute(operation, payload);
-    if (operation.startsWith("modelRouteAlerts."))
-      return this.modelRouteAlerts.execute(operation, payload);
-    if (operation.startsWith("ownerTimeZones."))
-      return this.ownerTimeZones.execute(operation, payload);
-    if (operation.startsWith("cacheKeepalive."))
-      return this.cacheKeepalive.execute(operation, payload);
-    if (operation.startsWith("voiceCalls.")) return this.voiceCalls.execute(operation, payload);
-    if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
-    if (operation.startsWith("runObservations."))
-      return this.runObservations.execute(operation, payload);
-    if (operation.startsWith("modelRequestTexts."))
-      return this.modelRequestTexts.execute(operation, payload);
-    if (operation.startsWith("runLogRetention."))
-      return this.runLogRetention.execute(operation, payload);
-    if (operation.startsWith("legacyRunStorage."))
-      return this.legacyRunStorage.execute(operation, payload);
-    if (operation.startsWith("realEval.")) return this.realEval.execute(operation, payload);
-    if (operation.startsWith("webPush.")) return this.webPush.execute(operation, payload);
-    if (operation.startsWith("applePush.")) return this.applePush.execute(operation, payload);
-    if (operation.startsWith("pairedDevices."))
-      return this.pairedDevices.execute(operation, payload);
-    if (operation.startsWith("deviceActions."))
-      return this.deviceActions.execute(operation, payload);
-    if (operation.startsWith("perception.")) return this.perception.execute(operation, payload);
-    if (operation.startsWith("fileLabel.")) return this.fileLabels.execute(operation, payload);
-    if (operation.startsWith("stepResult.")) return this.stepResults.execute(operation, payload);
-    if (operation.startsWith("threadArtifact."))
-      return this.threadArtifacts.execute(operation, payload);
-    if (operation.startsWith("threadPromptBundle."))
-      return this.threadPromptBundles.execute(operation, payload);
-    if (operation.startsWith("sensitiveInterception."))
-      return this.sensitiveInterceptions.execute(operation, payload);
-    if (operation.startsWith("memoryBook.")) return this.memoryBook.execute(operation, payload);
-    switch (operation) {
-      case "event.append":
-        return this.appendEvent(
-          payload as { ownerId: string; agentId: string; event: ReliableEvent },
-        );
-      case "event.listPending":
-        return this.listPendingEvents(
-          payload as { ownerId: string; agentId: string; limit: number },
-        );
-      case "event.markPublished":
-        return this.markEventPublished(
-          payload as {
-            ownerId: string;
-            agentId: string;
-            eventId: string;
-            publishedAt: string;
-          },
-        );
-      case "event.claim":
-        return this.claimEvents(
-          payload as {
-            ownerId: string;
-            agentId: string;
-            claimId: string;
-            claimedAt: string;
-            expiresAt: string;
-            limit: number;
-          },
-        );
-      case "event.acknowledge":
-        return this.acknowledgeEvent(
-          payload as {
-            eventId: string;
-            claimId: string;
-            publishedAt: string;
-            acknowledgementRef: string;
-          },
-        );
-      case "event.consumeOnce":
-        return this.consumeEventOnce(
-          payload as { consumerId: string; eventId: string; processedAt: string },
-        );
-      case "trace.append":
-        return this.appendTrace((payload as { event: TraceEvent }).event);
-      case "trace.appendNext":
-        return this.appendNextTrace((payload as { event: Omit<TraceEvent, "sequence"> }).event);
-      case "trace.readRun":
-        return this.readTraceRun(
-          payload as { runId: string; afterSequence: number; limit: number },
-        );
-      case "trace.readSession":
-        return this.readTraceSession(
-          payload as { sessionId: string; afterRecordedAt: string | null; limit: number },
-        );
-      case "trace.readRecentByType":
-        return this.readTraceRecentByType(
-          payload as { ownerId: string; agentId: string; eventType: string; limit: number },
-        );
-      case "payload.put":
-        return this.putPayload(
-          payload as { ownerId: string; agentId: string; payload: PayloadRecord },
-        );
-      case "payload.get":
-        return this.getPayload(payload as { ownerId: string; agentId: string; ref: string });
-      case "payload.getMany":
-        return this.getPayloads(
-          payload as { ownerId: string; agentId: string; refs: readonly string[] },
-        );
-      case "payload.delete":
-        return this.deletePayload(payload as { ownerId: string; agentId: string; ref: string });
-      case "audit.append":
-        return this.appendAudit((payload as { record: AuditRecord }).record);
-      case "audit.listByAgent":
-        return this.listAudit(payload as { agentId: string; afterId: string | null });
-      case "automaticReview.readDelegation":
-        return this.automaticReviews.readDelegation(
-          payload as { ownerId: string; agentId: string; key: string },
-        );
-      case "automaticReview.get":
-        return this.automaticReviews.get((payload as { reviewId: string }).reviewId);
-      case "automaticReview.claim":
-        this.assertDiskHeadroom();
-        return this.automaticReviews.claim((payload as { input: AutomaticReviewStart }).input);
-      case "automaticReview.finish":
-        this.assertDiskHeadroom();
-        return this.automaticReviews.finish((payload as { input: AutomaticReviewFinish }).input);
-      case "authorization.createApproval":
-        return this.createOwnApproval(
-          payload as { request: ApprovalRequest; approvedWith?: ApprovedOnCreation },
-        );
-      case "authorization.findApprovalByIntent":
-        return this.findApprovalByIntent((payload as { intentId: string }).intentId);
-      case "authorization.getApproval":
-        return this.getApproval((payload as { approvalRequestId: string }).approvalRequestId);
-      case "authorization.listApprovals":
-        return this.listApprovals(
-          payload as { ownerId: string; agentId: string; status: string | null },
-        );
-      case "authorization.approvalChangeMarker":
-        return this.approvalChangeMarker(payload as { ownerId: string; agentId: string });
-      case "authorization.resolveApproval":
-        return this.resolveApproval((payload as { input: ResolveApprovalInput }).input);
-      case "authorization.listGrants":
-        return this.listGrants(payload as { ownerId: string; agentId: string });
-      case "authorization.reservation.get":
-        return this.authorizationReservations.get((payload as { id: string }).id);
-      case "authorization.reserve":
-        this.assertDiskHeadroom();
-        return this.authorizationReservations.reserve(
-          (payload as { input: ReserveAuthorizationInput }).input,
-        );
-      case "authorization.release":
-        this.assertDiskHeadroom();
-        return this.authorizationReservations.release(
-          (payload as { input: { reservationId: string; now: string; reasonCode: string } }).input,
-        );
-      case "authorization.commit":
-        this.assertDiskHeadroom();
-        return this.authorizationReservations.commitDispatch(
-          (payload as { input: { reservationId: string; dispatchRef: string; now: string } }).input,
-        );
-      case "authorization.consumeGrant":
-        return this.consumeGrant((payload as { input: ConsumeGrantInput }).input);
-      case "authorization.revokeGrant":
-        return this.revokeGrant(
-          payload as {
-            grantId: string;
-            revokedAt: string;
-            reasonCode: string;
-            expectedRevision?: number;
-          },
-        );
-      case "governance.receipt.get":
-        return this.getGovernanceMutationReceipt(
-          payload as { ownerId: string; agentId: string; idempotencyKey: string },
-        );
-      case "governance.receipt.create":
-        return this.createGovernanceMutationReceipt(
-          (payload as { receipt: GovernanceMutationReceipt }).receipt,
-        );
-      case "governance.receipt.complete":
-        return this.completeGovernanceMutationReceipt(
-          payload as { receipt: GovernanceMutationReceipt; expectedRevision: number },
-        );
-      case "scheduler.read":
-        return this.readJob((payload as { jobId: string }).jobId);
-      case "scheduler.upsert":
-        return this.upsertJob(
-          payload as { job: ScheduledJobWrite; expectedRevision: number | null },
-        );
-      case "scheduler.listDue":
-        return this.listDue(payload as { at: string; limit: number });
-      case "scheduler.cancel":
-        return this.cancelJob(payload as { jobId: string; expectedRevision: number });
-      case "background.readJob":
-        return this.readBackgroundJob((payload as { jobId: JobId }).jobId);
-      case "background.saveJob":
-        return this.saveBackgroundJob(
-          payload as { job: BackgroundJobState; expectedRevision: number },
-        );
-      case "background.readOccurrence":
-        return this.readOccurrence((payload as { occurrenceId: OccurrenceId }).occurrenceId);
-      case "background.createOccurrence":
-        return this.createOccurrence((payload as { occurrence: BackgroundOccurrence }).occurrence);
-      case "background.reserveAdmission":
-        return this.reserveBackgroundAdmission(
-          (payload as { input: BackgroundAdmissionReservation }).input,
-        );
-      case "background.claimOccurrence":
-        return this.claimOccurrence((payload as { input: BackgroundOccurrenceClaim }).input);
-      case "background.settleOccurrence":
-        return this.settleOccurrence((payload as { input: BackgroundOccurrenceSettlement }).input);
-      case "background.listByJob":
-        return this.listOccurrencesByJob(payload as { jobId: JobId; limit: number });
-      case "background.listRecoverable":
-        return this.listRecoverableOccurrences(
-          payload as { ownerId: string; agentId: string; now: string; limit: number },
-        );
-      case "deletion.create":
-        return this.createDeletion((payload as { record: SessionDeletionRecord }).record);
-      case "deletion.get":
-        return this.getDeletion((payload as { deletionId: string }).deletionId);
-      case "deletion.save":
-        return this.saveDeletion(
-          payload as { record: SessionDeletionRecord; expectedRevision: number },
-        );
-      case "identity.readSession":
-        return this.readProductSession((payload as { sessionId: string }).sessionId);
-      case "identity.findSessionByAuthenticationRef":
-        return this.findProductSessionByAuthenticationRef(
-          (payload as { authenticationRef: string }).authenticationRef,
-        );
-      case "identity.listSessions":
-        return this.listProductSessions(payload as { ownerId: string; includeRevoked: boolean });
-      case "identity.listDevices":
-        return this.listProductDevices(payload as { ownerId: string; includeRevoked: boolean });
-      case "identity.saveDevice":
-        return this.saveProductDevice(
-          payload as {
-            device: Omit<ProductDeviceRecord, "revision">;
-            expectedRevision: number | null;
-          },
-        );
-      case "identity.revokeDevice":
-        return this.revokeProductDevice(
-          payload as { deviceId: string; expectedRevision: number; revokedAt: string },
-        );
-      case "identity.saveSession":
-        return this.saveProductSession(
-          payload as {
-            session: Omit<ProductSessionRecord, "revision">;
-            expectedRevision: number | null;
-          },
-        );
-      case "identity.revokeSession":
-        return this.revokeProductSession(
-          payload as { sessionId: string; expectedRevision: number; revokedAt: string },
-        );
-      case "gateway.upsertThread":
-        return this.upsertThreadSnapshot((payload as { snapshot: ThreadSnapshot }).snapshot);
-      case "gateway.upsertRun":
-        return this.upsertRunSnapshot((payload as { snapshot: RunSnapshot }).snapshot);
-      case "gateway.appendEvent":
-        return this.appendGatewayEvent((payload as { event: StreamEvent }).event);
-      case "gateway.getThread":
-        return this.getThreadSnapshot((payload as { query: GetThreadSnapshotQuery }).query);
-      case "gateway.getRun":
-        return this.getRunSnapshot((payload as { query: GetRunSnapshotQuery }).query);
-      case "gateway.queryTrace":
-        return this.queryGatewayTrace((payload as { query: TraceQuery }).query);
-      case "gateway.subscribe":
-        return this.gatewaySubscription(
-          (payload as { subscription: EventSubscription }).subscription,
-        );
-      case "gateway.setRetentionWatermark":
-        return this.setRetentionWatermark(payload as { sequence: number; updatedAt: string });
-      case "gateway.metadata":
-        return this.gatewayMetadata();
-      case "recovery.inspect":
-        return this.recoverySnapshot();
-      default:
-        throw new Error(`Unknown durable SQLite operation ${operation}`);
-    }
-  }
+  private readonly ownOperations = {
+    "event.append": (payload: { ownerId: string; agentId: string; event: ReliableEvent }) =>
+      this.appendEvent(payload),
+    "event.listPending": (payload: { ownerId: string; agentId: string; limit: number }) =>
+      this.listPendingEvents(payload),
+    "event.markPublished": (payload: {
+      ownerId: string;
+      agentId: string;
+      eventId: string;
+      publishedAt: string;
+    }) => this.markEventPublished(payload),
+    "event.claim": (payload: {
+      ownerId: string;
+      agentId: string;
+      claimId: string;
+      claimedAt: string;
+      expiresAt: string;
+      limit: number;
+    }) => this.claimEvents(payload),
+    "event.acknowledge": (payload: {
+      eventId: string;
+      claimId: string;
+      publishedAt: string;
+      acknowledgementRef: string;
+    }) => this.acknowledgeEvent(payload),
+    "event.consumeOnce": (payload: { consumerId: string; eventId: string; processedAt: string }) =>
+      this.consumeEventOnce(payload),
+    "trace.append": (payload: { event: TraceEvent }) => this.appendTrace(payload.event),
+    "trace.appendNext": (payload: { event: Omit<TraceEvent, "sequence"> }) =>
+      this.appendNextTrace(payload.event),
+    "trace.readRun": (payload: { runId: string; afterSequence: number; limit: number }) =>
+      this.readTraceRun(payload),
+    "trace.readSession": (payload: {
+      sessionId: string;
+      afterRecordedAt: string | null;
+      limit: number;
+    }) => this.readTraceSession(payload),
+    "trace.readRecentByType": (payload: {
+      ownerId: string;
+      agentId: string;
+      eventType: string;
+      limit: number;
+    }) => this.readTraceRecentByType(payload),
+    "payload.put": (payload: { ownerId: string; agentId: string; payload: PayloadRecord }) =>
+      this.putPayload(payload),
+    "payload.get": (payload: { ownerId: string; agentId: string; ref: string }) =>
+      this.getPayload(payload),
+    "payload.getMany": (payload: { ownerId: string; agentId: string; refs: readonly string[] }) =>
+      this.getPayloads(payload),
+    "payload.delete": (payload: { ownerId: string; agentId: string; ref: string }) =>
+      this.deletePayload(payload),
+    "audit.append": (payload: { record: AuditRecord }) => this.appendAudit(payload.record),
+    "audit.listByAgent": (payload: { agentId: string; afterId: string | null }) =>
+      this.listAudit(payload),
+    "automaticReview.readDelegation": (payload: {
+      ownerId: string;
+      agentId: string;
+      key: string;
+    }) => this.automaticReviews.readDelegation(payload),
+    "automaticReview.get": (payload: { reviewId: string }) =>
+      this.automaticReviews.get(payload.reviewId),
+    "automaticReview.claim": (payload: { input: AutomaticReviewStart }) => {
+      this.assertDiskHeadroom();
+      return this.automaticReviews.claim(payload.input);
+    },
+    "automaticReview.finish": (payload: { input: AutomaticReviewFinish }) => {
+      this.assertDiskHeadroom();
+      return this.automaticReviews.finish(payload.input);
+    },
+    "authorization.createApproval": (payload: {
+      request: ApprovalRequest;
+      approvedWith?: ApprovedOnCreation | undefined;
+    }) => this.createOwnApproval(payload),
+    "authorization.findApprovalByIntent": (payload: { intentId: string }) =>
+      this.findApprovalByIntent(payload.intentId),
+    "authorization.getApproval": (payload: { approvalRequestId: string }) =>
+      this.getApproval(payload.approvalRequestId),
+    "authorization.listApprovals": (payload: {
+      ownerId: string;
+      agentId: string;
+      status: string | null;
+    }) => this.listApprovals(payload),
+    "authorization.approvalChangeMarker": (payload: { ownerId: string; agentId: string }) =>
+      this.approvalChangeMarker(payload),
+    "authorization.amendApproval": (payload: { input: AmendApprovalInput }) =>
+      this.amendApproval(payload.input),
+    "authorization.resolveApproval": (payload: { input: ResolveApprovalInput }) =>
+      this.resolveApproval(payload.input),
+    "authorization.listGrants": (payload: { ownerId: string; agentId: string }) =>
+      this.listGrants(payload),
+    "authorization.reservation.get": (payload: { id: string }) =>
+      this.authorizationReservations.get(payload.id),
+    "authorization.reserve": (payload: { input: ReserveAuthorizationInput }) => {
+      this.assertDiskHeadroom();
+      return this.authorizationReservations.reserve(payload.input);
+    },
+    "authorization.release": (payload: {
+      input: { reservationId: string; now: string; reasonCode: string };
+    }) => {
+      this.assertDiskHeadroom();
+      return this.authorizationReservations.release(payload.input);
+    },
+    "authorization.commit": (payload: {
+      input: { reservationId: string; dispatchRef: string; now: string };
+    }) => {
+      this.assertDiskHeadroom();
+      return this.authorizationReservations.commitDispatch(payload.input);
+    },
+    "authorization.consumeGrant": (payload: { input: ConsumeGrantInput }) =>
+      this.consumeGrant(payload.input),
+    "authorization.revokeGrant": (payload: {
+      grantId: string;
+      revokedAt: string;
+      reasonCode: string;
+      expectedRevision?: number | undefined;
+    }) => this.revokeGrant(payload),
+    "governance.receipt.get": (payload: {
+      ownerId: string;
+      agentId: string;
+      idempotencyKey: string;
+    }) => this.getGovernanceMutationReceipt(payload),
+    "governance.receipt.create": (payload: { receipt: GovernanceMutationReceipt }) =>
+      this.createGovernanceMutationReceipt(payload.receipt),
+    "governance.receipt.complete": (payload: {
+      receipt: GovernanceMutationReceipt;
+      expectedRevision: number;
+    }) => this.completeGovernanceMutationReceipt(payload),
+    "scheduler.read": (payload: { jobId: string }) => this.readJob(payload.jobId),
+    "scheduler.upsert": (payload: { job: ScheduledJobWrite; expectedRevision: number | null }) =>
+      this.upsertJob(payload),
+    "scheduler.listDue": (payload: { at: string; limit: number }) => this.listDue(payload),
+    "scheduler.cancel": (payload: { jobId: string; expectedRevision: number }) =>
+      this.cancelJob(payload),
+    "background.readJob": (payload: { jobId: JobId }) => this.readBackgroundJob(payload.jobId),
+    "background.saveJob": (payload: { job: BackgroundJobState; expectedRevision: number }) =>
+      this.saveBackgroundJob(payload),
+    "background.readOccurrence": (payload: { occurrenceId: OccurrenceId }) =>
+      this.readOccurrence(payload.occurrenceId),
+    "background.createOccurrence": (payload: { occurrence: BackgroundOccurrence }) =>
+      this.createOccurrence(payload.occurrence),
+    "background.reserveAdmission": (payload: { input: BackgroundAdmissionReservation }) =>
+      this.reserveBackgroundAdmission(payload.input),
+    "background.claimOccurrence": (payload: { input: BackgroundOccurrenceClaim }) =>
+      this.claimOccurrence(payload.input),
+    "background.settleOccurrence": (payload: { input: BackgroundOccurrenceSettlement }) =>
+      this.settleOccurrence(payload.input),
+    "background.listByJob": (payload: { jobId: JobId; limit: number }) =>
+      this.listOccurrencesByJob(payload),
+    "background.listRecoverable": (payload: {
+      ownerId: string;
+      agentId: string;
+      now: string;
+      limit: number;
+    }) => this.listRecoverableOccurrences(payload),
+    "deletion.create": (payload: { record: SessionDeletionRecord }) =>
+      this.createDeletion(payload.record),
+    "deletion.get": (payload: { deletionId: string }) => this.getDeletion(payload.deletionId),
+    "deletion.save": (payload: { record: SessionDeletionRecord; expectedRevision: number }) =>
+      this.saveDeletion(payload),
+    "identity.readSession": (payload: { sessionId: string }) =>
+      this.readProductSession(payload.sessionId),
+    "identity.findSessionByAuthenticationRef": (payload: { authenticationRef: string }) =>
+      this.findProductSessionByAuthenticationRef(payload.authenticationRef),
+    "identity.listSessions": (payload: { ownerId: string; includeRevoked: boolean }) =>
+      this.listProductSessions(payload),
+    "identity.listDevices": (payload: { ownerId: string; includeRevoked: boolean }) =>
+      this.listProductDevices(payload),
+    "identity.saveDevice": (payload: {
+      device: Omit<ProductDeviceRecord, "revision">;
+      expectedRevision: number | null;
+    }) => this.saveProductDevice(payload),
+    "identity.revokeDevice": (payload: {
+      deviceId: string;
+      expectedRevision: number;
+      revokedAt: string;
+    }) => this.revokeProductDevice(payload),
+    "identity.saveSession": (payload: {
+      session: Omit<ProductSessionRecord, "revision">;
+      expectedRevision: number | null;
+    }) => this.saveProductSession(payload),
+    "identity.revokeSession": (payload: {
+      sessionId: string;
+      expectedRevision: number;
+      revokedAt: string;
+    }) => this.revokeProductSession(payload),
+    "recovery.inspect": () => this.recoverySnapshot(),
+  };
 
-  private executeRunDispatch(operation: string, payload: unknown): unknown {
-    const rpc = runDispatchRpc(payload);
-    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail, (input) =>
-      this.thread.keepStoppedAnswerInTransaction(input),
+  private allOperations() {
+    return joinSqliteOperations(
+      this.ownOperations,
+      SqliteRunDispatchOperations.operations(
+        (scope) =>
+          new SqliteRunDispatchOperations(this.database, scope, this.fail, (input) =>
+            this.thread.keepStoppedAnswerInTransaction(input),
+          ),
+      ),
+      this.runs.operations,
+      this.runCheckpoints.operations,
+      this.runPayloadArtifacts.operations,
+      this.thread.operations,
+      this.modelBudget.operations,
+      this.modelInvocations.operations,
+      this.memory.operations,
+      this.chatDeletions.operations,
+      this.conversationTurns.operations,
+      this.memoryBasis.operations,
+      this.memoryReminders.operations,
+      this.memoryCheckup.operations,
+      this.memoryChangeBatch.operations,
+      this.externalMemoryProposals.operations,
+      this.mcpConnections.operations,
+      this.mcpOAuth.operations,
+      this.vault.operations,
+      this.mcpMemorySync.operations,
+      this.proactive.operations,
+      this.chatApps.operations,
+      this.appConnections.operations,
+      this.pendingAuthorizations.operations,
+      this.actionLedger.operations,
+      this.developerMetrics.operations,
+      this.ownerRules.operations,
+      this.inbox.operations,
+      this.ownerSkills.operations,
+      this.speechAllowance.operations,
+      this.mailAllowance.operations,
+      this.ownMailbox.operations,
+      this.phoneCalls.operations,
+      this.trials.operations,
+      this.skillTrials.operations,
+      this.soul.operations,
+      this.mainThreadReviews.operations,
+      this.owed.operations,
+      this.toolRecovery.operations,
+      this.acceptance.operations,
+      this.projectGithub.operations,
+      this.projects.operations,
+      this.subthreads.operations,
+      this.correctionReview.operations,
+      this.decisionLedger.operations,
+      this.ownerLooks.operations,
+      this.ownerPreferences.operations,
+      this.modelJobEvents.operations,
+      this.modelAvailability.operations,
+      this.modelRouteAlerts.operations,
+      this.ownerTimeZones.operations,
+      this.cacheKeepalive.operations,
+      this.voiceCalls.operations,
+      this.modelUsage.operations,
+      this.runObservations.operations,
+      this.modelRequestTexts.operations,
+      this.runLogRetention.operations,
+      this.legacyRunStorage.operations,
+      this.realEval.operations,
+      this.pushOutbox.operations,
+      this.applePush.operations,
+      this.pairedDevices.operations,
+      this.deviceActions.operations,
+      this.perception.operations,
+      this.fileLabels.operations,
+      this.stepResults.operations,
+      this.threadArtifacts.operations,
+      this.threadPromptBundles.operations,
+      this.sensitiveInterceptions.operations,
+      this.memoryBook.operations,
     );
-    return dispatch.execute(operation, rpc.input);
   }
 
   recoverStartupWithAuthority(
@@ -1940,7 +1799,7 @@ export class SqliteDurableOperations {
 
   private createOwnApproval(input: {
     readonly request: ApprovalRequest;
-    readonly approvedWith?: ApprovedOnCreation;
+    readonly approvedWith?: ApprovedOnCreation | undefined;
   }): ApprovalRequest {
     const { request, approvedWith } = input;
     if (!approvedWith) {
@@ -2083,6 +1942,25 @@ export class SqliteDurableOperations {
       );
   }
 
+  private amendApproval(input: AmendApprovalInput): ApprovalRequest {
+    this.assertDiskHeadroom();
+    return this.database
+      .transaction(() => {
+        const current = this.approvalRow(input.approvalRequestId);
+        if (!current) this.fail("PORT_NOT_FOUND", `Approval ${input.approvalRequestId} not found`);
+        const amended = amendedApproval(current, input);
+        if (!amended) this.fail("PORT_CONFLICT", `Approval ${current.id} cannot be amended`);
+        this.database
+          .prepare(
+            `UPDATE approval_requests SET revision = ?, semantic_snapshot_hash = ?, record_json = ?
+             WHERE id = ?`,
+          )
+          .run(amended.revision, amended.semanticSnapshotHash, JSON.stringify(amended), amended.id);
+        return amended;
+      })
+      .immediate();
+  }
+
   private resolveApproval(input: ResolveApprovalInput): ApprovalRequest {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -2140,6 +2018,7 @@ export class SqliteDurableOperations {
           ? { recentAuthenticationRef: input.recentAuthenticationRef }
           : {}),
         ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
+        ...(input.keptFiles?.length ? { keptFiles: input.keptFiles } : {}),
       };
       if (input.grant) this.insertGrant(input.grant);
       this.database
@@ -2401,7 +2280,7 @@ export class SqliteDurableOperations {
     grantId: string;
     revokedAt: string;
     reasonCode: string;
-    expectedRevision?: number;
+    expectedRevision?: number | undefined;
   }): GrantRecord {
     this.assertDiskHeadroom();
     const current = this.grantRow(input.grantId);
@@ -3704,347 +3583,5 @@ export class SqliteDurableOperations {
     const revoked = this.readProductSession(input.sessionId);
     if (!revoked) this.fail("PORT_INVALID_OPERATION", `Product session ${input.sessionId} lost`);
     return revoked;
-  }
-
-  private upsertThreadSnapshot(snapshot: ThreadSnapshot): ThreadSnapshot {
-    this.assertDiskHeadroom();
-    if (snapshot.payload.sessionIds.length > 1000 || snapshot.payload.runIds.length > 1000) {
-      this.fail("PORT_INVALID_OPERATION", "Thread snapshot exceeds the bounded reference window", {
-        threadId: snapshot.payload.threadId,
-      });
-    }
-    const currentRow = this.database
-      .prepare(
-        `SELECT owner_id AS ownerId, agent_id AS agentId, revision,
-          snapshot_json AS recordJson FROM gateway_thread_snapshots WHERE thread_id = ?`,
-      )
-      .get(snapshot.payload.threadId) as
-      | {
-          readonly ownerId: string;
-          readonly agentId: string;
-          readonly revision: number;
-          readonly recordJson: string;
-        }
-      | undefined;
-    if (currentRow) {
-      if (
-        currentRow.ownerId !== snapshot.scope.ownerId ||
-        currentRow.agentId !== snapshot.scope.agentId ||
-        snapshot.payload.revision < currentRow.revision
-      ) {
-        this.fail(
-          "PORT_CONFLICT",
-          `Thread snapshot ${snapshot.payload.threadId} is stale or re-scoped`,
-        );
-      }
-      if (snapshot.payload.revision === currentRow.revision) {
-        const current = JSON.parse(currentRow.recordJson) as ThreadSnapshot;
-        if (currentRow.recordJson !== JSON.stringify(snapshot)) {
-          this.fail(
-            "PORT_CONFLICT",
-            `Thread snapshot ${snapshot.payload.threadId} revision was reused`,
-          );
-        }
-        return current;
-      }
-    }
-    this.database
-      .prepare(
-        `INSERT INTO gateway_thread_snapshots (
-          thread_id, owner_id, agent_id, revision, snapshot_json, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(thread_id) DO UPDATE SET revision = excluded.revision,
-          snapshot_json = excluded.snapshot_json, updated_at = excluded.updated_at
-        WHERE excluded.owner_id = gateway_thread_snapshots.owner_id
-          AND excluded.agent_id = gateway_thread_snapshots.agent_id
-          AND excluded.revision >= gateway_thread_snapshots.revision`,
-      )
-      .run(
-        snapshot.payload.threadId,
-        snapshot.scope.ownerId,
-        snapshot.scope.agentId,
-        snapshot.payload.revision,
-        JSON.stringify(snapshot),
-        new Date().toISOString(),
-      );
-    return snapshot;
-  }
-
-  private upsertRunSnapshot(snapshot: RunSnapshot): RunSnapshot {
-    this.assertDiskHeadroom();
-    const currentRow = this.database
-      .prepare(
-        `SELECT owner_id AS ownerId, agent_id AS agentId, revision,
-          snapshot_json AS recordJson FROM gateway_run_snapshots WHERE run_id = ?`,
-      )
-      .get(snapshot.payload.runId) as
-      | {
-          readonly ownerId: string;
-          readonly agentId: string;
-          readonly revision: number;
-          readonly recordJson: string;
-        }
-      | undefined;
-    if (currentRow) {
-      if (
-        currentRow.ownerId !== snapshot.scope.ownerId ||
-        currentRow.agentId !== snapshot.scope.agentId ||
-        snapshot.payload.revision < currentRow.revision
-      ) {
-        this.fail("PORT_CONFLICT", `Run snapshot ${snapshot.payload.runId} is stale or re-scoped`);
-      }
-      if (snapshot.payload.revision === currentRow.revision) {
-        const current = JSON.parse(currentRow.recordJson) as RunSnapshot;
-        if (currentRow.recordJson !== JSON.stringify(snapshot)) {
-          this.fail("PORT_CONFLICT", `Run snapshot ${snapshot.payload.runId} revision was reused`);
-        }
-        return current;
-      }
-    }
-    this.database
-      .prepare(
-        `INSERT INTO gateway_run_snapshots (
-          run_id, owner_id, agent_id, revision, snapshot_json, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(run_id) DO UPDATE SET revision = excluded.revision,
-          snapshot_json = excluded.snapshot_json, updated_at = excluded.updated_at
-        WHERE excluded.owner_id = gateway_run_snapshots.owner_id
-          AND excluded.agent_id = gateway_run_snapshots.agent_id
-          AND excluded.revision >= gateway_run_snapshots.revision`,
-      )
-      .run(
-        snapshot.payload.runId,
-        snapshot.scope.ownerId,
-        snapshot.scope.agentId,
-        snapshot.payload.revision,
-        JSON.stringify(snapshot),
-        new Date().toISOString(),
-      );
-    return snapshot;
-  }
-
-  private appendGatewayEvent(event: StreamEvent): StreamEvent {
-    this.assertDiskHeadroom();
-    const runScope = this.database
-      .prepare(
-        `SELECT owner_id AS ownerId, agent_id AS agentId, session_id AS sessionId,
-          thread_id AS threadId FROM runs WHERE id = ?`,
-      )
-      .get(event.payload.runId) as
-      | {
-          readonly ownerId: string;
-          readonly agentId: string;
-          readonly sessionId: string;
-          readonly threadId: string | null;
-        }
-      | undefined;
-    if (
-      !runScope ||
-      runScope.ownerId !== event.scope.ownerId ||
-      runScope.agentId !== event.scope.agentId ||
-      runScope.sessionId !== event.payload.sessionId ||
-      runScope.threadId !== event.payload.threadId
-    ) {
-      this.fail(
-        "PORT_INVALID_OPERATION",
-        `Gateway event ${event.payload.cursor} is outside its Run scope`,
-      );
-    }
-    const nextSequence =
-      Number(
-        this.database
-          .prepare("SELECT COALESCE(MAX(cursor_sequence), 0) FROM gateway_stream_events")
-          .pluck()
-          .get(),
-      ) + 1;
-    try {
-      this.database
-        .prepare(
-          `INSERT INTO gateway_stream_events (
-            cursor_sequence, cursor, owner_id, agent_id, session_id, thread_id, run_id,
-            run_sequence, recorded_at, event_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          nextSequence,
-          event.payload.cursor,
-          event.scope.ownerId,
-          event.scope.agentId,
-          event.payload.sessionId,
-          event.payload.threadId,
-          event.payload.runId,
-          event.payload.sequence,
-          event.payload.recordedAt,
-          JSON.stringify(event),
-        );
-    } catch (error) {
-      if (String((error as { readonly code?: unknown }).code).startsWith("SQLITE_CONSTRAINT")) {
-        this.fail("PORT_DUPLICATE", `Gateway cursor ${event.payload.cursor} already exists`);
-      }
-      throw error;
-    }
-    return event;
-  }
-
-  private getThreadSnapshot(query: GetThreadSnapshotQuery): ThreadSnapshot {
-    const row = this.database
-      .prepare(
-        `SELECT gateway_thread_snapshots.snapshot_json AS recordJson
-        FROM gateway_thread_snapshots
-        JOIN threads ON threads.id = gateway_thread_snapshots.thread_id
-        WHERE gateway_thread_snapshots.thread_id = ?
-          AND gateway_thread_snapshots.owner_id = ?
-          AND gateway_thread_snapshots.agent_id = ?
-          AND threads.status = 'open'`,
-      )
-      .get(query.payload.threadId, query.scope.ownerId, query.scope.agentId) as JsonRow | undefined;
-    const snapshot = parseRecord<ThreadSnapshot>(row);
-    if (!snapshot) this.fail("PORT_NOT_FOUND", `Thread ${query.payload.threadId} not found`);
-    return snapshot;
-  }
-
-  private getRunSnapshot(query: GetRunSnapshotQuery): RunSnapshot {
-    const row = this.database
-      .prepare(
-        `SELECT gateway_run_snapshots.snapshot_json AS recordJson
-        FROM gateway_run_snapshots
-        JOIN runs ON runs.id = gateway_run_snapshots.run_id
-        LEFT JOIN threads ON threads.id = runs.thread_id
-        WHERE gateway_run_snapshots.run_id = ?
-          AND gateway_run_snapshots.owner_id = ?
-          AND gateway_run_snapshots.agent_id = ?
-          AND (runs.thread_id IS NULL OR threads.status = 'open')`,
-      )
-      .get(query.payload.runId, query.scope.ownerId, query.scope.agentId) as JsonRow | undefined;
-    const snapshot = parseRecord<RunSnapshot>(row);
-    if (!snapshot) this.fail("PORT_NOT_FOUND", `Run ${query.payload.runId} not found`);
-    return snapshot;
-  }
-
-  private queryGatewayTrace(query: TraceQuery): readonly StreamEvent[] {
-    assertLimit(query.payload.limit, this.fail);
-    return parseRecords<StreamEvent>(
-      this.database
-        .prepare(
-          `SELECT event_json AS recordJson FROM gateway_stream_events
-          WHERE owner_id = ? AND agent_id = ? AND session_id = ?
-            AND (? IS NULL OR run_id = ?) AND run_sequence > ?
-            AND (thread_id IS NULL OR EXISTS (
-              SELECT 1 FROM threads WHERE threads.id = gateway_stream_events.thread_id
-                AND threads.status = 'open'
-            ))
-          ORDER BY cursor_sequence LIMIT ?`,
-        )
-        .all(
-          query.scope.ownerId,
-          query.scope.agentId,
-          query.payload.sessionId,
-          query.payload.runId,
-          query.payload.runId,
-          query.payload.afterSequence,
-          query.payload.limit,
-        ) as JsonRow[],
-    );
-  }
-
-  private gatewaySubscription(subscription: EventSubscription): readonly StreamEvent[] {
-    const afterSequence = this.resolveCursor(
-      subscription.payload.afterCursor,
-      subscription.scope.ownerId,
-      subscription.scope.agentId,
-    );
-    return parseRecords<StreamEvent>(
-      this.database
-        .prepare(
-          `SELECT event_json AS recordJson FROM gateway_stream_events
-          WHERE cursor_sequence > ? AND owner_id = ? AND agent_id = ?
-            AND (? IS NULL OR session_id = ?)
-            AND (? IS NULL OR thread_id = ?)
-            AND (? IS NULL OR run_id = ?)
-            AND (thread_id IS NULL OR EXISTS (
-              SELECT 1 FROM threads WHERE threads.id = gateway_stream_events.thread_id
-                AND threads.status = 'open'
-            ))
-          ORDER BY cursor_sequence LIMIT 1000`,
-        )
-        .all(
-          afterSequence,
-          subscription.scope.ownerId,
-          subscription.scope.agentId,
-          subscription.payload.sessionId,
-          subscription.payload.sessionId,
-          subscription.payload.threadId,
-          subscription.payload.threadId,
-          subscription.payload.runId,
-          subscription.payload.runId,
-        ) as JsonRow[],
-    );
-  }
-
-  private resolveCursor(cursor: string | null, ownerId: string, agentId: string): number {
-    if (cursor === null) return Math.max(0, this.gatewayMetadata().retentionWatermark - 1);
-    const sequence = this.database
-      .prepare(
-        `SELECT cursor_sequence FROM gateway_stream_events
-        WHERE cursor = ? AND owner_id = ? AND agent_id = ?`,
-      )
-      .pluck()
-      .get(cursor, ownerId, agentId) as number | undefined;
-    if (sequence === undefined || sequence < this.gatewayMetadata().retentionWatermark) {
-      this.fail("PORT_NOT_FOUND", `Gateway cursor ${cursor} is outside the retention window`, {
-        cursor,
-      });
-    }
-    return sequence;
-  }
-
-  private setRetentionWatermark(input: {
-    sequence: number;
-    updatedAt: string;
-  }): GatewayProjectionMetadata {
-    if (!Number.isSafeInteger(input.sequence) || input.sequence < 0) {
-      this.fail("PORT_INVALID_OPERATION", "Retention watermark must be a non-negative integer");
-    }
-    this.assertDiskHeadroom();
-    const current = this.gatewayMetadata();
-    if (
-      input.sequence < current.retentionWatermark ||
-      input.sequence > current.latestCursorSequence
-    ) {
-      this.fail(
-        "PORT_CONFLICT",
-        "Retention watermark cannot move backwards or beyond the latest cursor",
-      );
-    }
-    const transaction = this.database.transaction(() => {
-      this.database
-        .prepare("DELETE FROM gateway_stream_events WHERE cursor_sequence < ?")
-        .run(input.sequence);
-      this.database
-        .prepare(
-          `INSERT INTO gateway_read_model_metadata (key, value, updated_at)
-          VALUES ('retention_watermark', ?, ?)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-        )
-        .run(String(input.sequence), input.updatedAt);
-      return this.gatewayMetadata();
-    });
-    return transaction.immediate();
-  }
-
-  private gatewayMetadata(): GatewayProjectionMetadata {
-    const watermark = Number(
-      this.database
-        .prepare("SELECT value FROM gateway_read_model_metadata WHERE key = 'retention_watermark'")
-        .pluck()
-        .get() ?? 0,
-    );
-    const latest = Number(
-      this.database
-        .prepare("SELECT COALESCE(MAX(cursor_sequence), 0) FROM gateway_stream_events")
-        .pluck()
-        .get(),
-    );
-    return { retentionWatermark: watermark, latestCursorSequence: latest };
   }
 }

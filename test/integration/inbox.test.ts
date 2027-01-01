@@ -25,6 +25,7 @@ import {
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { SqliteInboxOperations } from "../../packages/persistence-sqlite/src/sqlite-inbox-operations.ts";
+import { callByName } from "../../packages/persistence-sqlite/test/support/call-by-name.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-inbox");
@@ -245,12 +246,14 @@ describe("inbox", () => {
     await make().submit(mail("waiting"));
     const handle = openQualifiedDatabase(file);
     try {
-      const operations = new SqliteInboxOperations(
-        handle,
-        (code: string, message: string): never => {
-          throw Object.assign(new Error(message), { code });
-        },
-        () => undefined,
+      const operations = callByName(
+        new SqliteInboxOperations(
+          handle,
+          (code: string, message: string): never => {
+            throw Object.assign(new Error(message), { code });
+          },
+          () => undefined,
+        ),
       );
       expect(operations.execute("inbox.usage", scope)).toMatchObject({ queued: 1 });
       expect(() => operations.execute("inbox.readSettings", scope)).toThrow(

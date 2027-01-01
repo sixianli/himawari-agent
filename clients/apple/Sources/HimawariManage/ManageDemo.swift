@@ -1576,11 +1576,29 @@ public enum FileChangesDemo {
     static var pvz: OwnerFile { file("pvz-2", "plants-vs-zombies.html", .web, "text/html", version: 2, minutesAgo: 60 * 6, bytes: heldLines.joined(separator: "\n").utf8.count) }
 
     public static func heldStore() -> OwnerFilesStore {
-        let lines = heldLines.enumerated().map { index, text in
-            OwnerFileDiff.Line(change: .removed, oldNumber: index + 1, newNumber: nil, parts: [.init(text: text, changed: false)])
-        }
-        let held = HeldFileChange(approvalRequestId: heldApprovalId, change: .deleted, state: "pending", current: pvz, proposedSizeBytes: nil, expiresAt: now.addingTimeInterval(86_400), kind: .lines, added: 0, removed: heldLines.count, beforeLineCount: heldLines.count, afterLineCount: 0, hunks: [OwnerFileDiff.Hunk(oldStart: 1, oldLines: heldLines.count, newStart: 0, newLines: 0, lines: lines)])
+        let lines = [
+            context(1, 1, heldLines), context(2, 2, heldLines), context(3, 3, heldLines),
+            removed(4, "<title>|植物大战僵尸|</title>"), added(4, "<title>|守卫花园|</title>"),
+            context(5, 5, heldLines), context(6, 6, heldLines), context(7, 7, heldLines),
+        ]
+        let held = HeldFileChange(approvalRequestId: heldApprovalId, change: .modified, state: "pending", current: pvz, proposedSizeBytes: pvz.sizeBytes, expiresAt: now.addingTimeInterval(86_400), kind: .lines, added: 1, removed: 1, beforeLineCount: heldLines.count, afterLineCount: heldLines.count, hunks: [OwnerFileDiff.Hunk(oldStart: 1, oldLines: 7, newStart: 1, newLines: 7, lines: lines)])
         return OwnerFilesStore(files: [pvz], contents: [pvz.fileId: Data(heldLines.joined(separator: "\n").utf8)], held: [heldApprovalId: held])
+    }
+
+    static let keptInDemo = "design/cover-2.png"
+
+    public static func heldDeletionStore(losing: Bool) -> OwnerFilesStore {
+        let first = file("old-cover-1", "cover-1.png", .image, "image/png", version: 1, minutesAgo: 60 * 24 * 12, bytes: 2048)
+        let second = file("old-cover-2", "cover-2.png", .image, "image/png", version: 1, minutesAgo: 60 * 24 * 12, bytes: 2048)
+        let held = HeldFileChange(
+            approvalRequestId: "apr_demo_delete", change: .deleted, state: "pending", current: first, proposedSizeBytes: nil, expiresAt: now.addingTimeInterval(86_400),
+            kind: .sideBySide, added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [],
+            files: [
+                HeldFile(path: "design/cover-1.png", state: "pending", recoverable: true, current: first),
+                HeldFile(path: keptInDemo, state: "pending", recoverable: !losing, current: second),
+            ]
+        )
+        return OwnerFilesStore(files: [first, second], contents: [first.fileId: picture(sun: true), second.fileId: picture(sun: false)], held: [held.approvalRequestId: held])
     }
 
     public static func noteDoneActions() -> DoneActionsStore {

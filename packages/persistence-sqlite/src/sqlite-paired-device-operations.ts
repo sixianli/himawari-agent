@@ -1,5 +1,6 @@
 import type {
   AddPasskeyResult,
+  DeviceAccessState,
   DeviceRequestNonce,
   DeviceRequestRecord,
   DeviceSources,
@@ -20,12 +21,16 @@ type Input<TName extends keyof PairedDeviceStorePort> = Parameters<PairedDeviceS
 const deviceColumns = `id, owner_id AS ownerId, agent_id AS agentId, revision, kind, name,
   release_channel AS releaseChannel, device_public_key AS devicePublicKey,
   confirm_public_key AS confirmPublicKey, status, supported_actions AS supportedActions,
+  access_states AS access,
   web_device_id AS webDeviceId, web_session_id AS webSessionId, paired_at AS pairedAt, confirmed_at AS confirmedAt,
   revoked_at AS revokedAt, last_seen_at AS lastSeenAt`;
 
 export const INTERNAL_SESSION_NEVER_RECENTLY_AUTHENTICATED = "1970-01-01T00:00:00.000Z";
 
-type DeviceRow = Omit<PairedDevice, "supportedActions"> & { readonly supportedActions: string };
+type DeviceRow = Omit<PairedDevice, "supportedActions" | "access"> & {
+  readonly supportedActions: string;
+  readonly access: string | null;
+};
 
 const passkeyColumns = `credential_id AS credentialId, owner_id AS ownerId, agent_id AS agentId,
   public_key AS publicKey, sign_count AS signCount, transports, backed_up AS backedUp,
@@ -50,6 +55,8 @@ function toDevice(row: DeviceRow): PairedDevice {
   return Object.freeze({
     ...row,
     supportedActions: Object.freeze(JSON.parse(row.supportedActions) as string[]),
+    access:
+      row.access === null ? null : Object.freeze(JSON.parse(row.access) as DeviceAccessState[]),
   });
 }
 
@@ -73,44 +80,28 @@ export class SqlitePairedDeviceOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "pairedDevices.listPasskeys":
-        return this.listPasskeys(payload as PairedDeviceScope);
-      case "pairedDevices.readPasskey":
-        return this.readPasskey(payload as string);
-      case "pairedDevices.signInDevice":
-        return this.signInDevice(payload as Input<"signInDevice">);
-      case "pairedDevices.addPasskey":
-        return this.addPasskey(payload as Input<"addPasskey">);
-      case "pairedDevices.readDevice":
-        return this.readDevice(payload as string);
-      case "pairedDevices.listDevices":
-        return this.listDevices(payload as PairedDeviceScope);
-      case "pairedDevices.renameDevice":
-        return this.renameDevice(payload as Input<"renameDevice">);
-      case "pairedDevices.recordSources":
-        return this.recordSources(payload as Input<"recordSources">);
-      case "pairedDevices.listSources":
-        return this.listSources(payload as PairedDeviceScope);
-      case "pairedDevices.revokeDevice":
-        return this.revokeDevice(payload as Input<"revokeDevice">);
-      case "pairedDevices.readRequester":
-        return this.readRequester(payload as string);
-      case "pairedDevices.listNonces":
-        return this.listNonces(payload as string);
-      case "pairedDevices.recordRequests":
-        return this.recordRequests(payload as Input<"recordRequests">);
-      case "pairedDevices.readSetupCodeLock":
-        return this.readSetupCodeLock(payload as PairedDeviceScope);
-      case "pairedDevices.recordWrongSetupCode":
-        return this.recordWrongSetupCode(payload as Input<"recordWrongSetupCode">);
-      case "pairedDevices.clearWrongSetupCodes":
-        return this.clearWrongSetupCodes(payload as PairedDeviceScope);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown paired device operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "pairedDevices.listPasskeys": (payload: PairedDeviceScope) => this.listPasskeys(payload),
+    "pairedDevices.readPasskey": (payload: string) => this.readPasskey(payload),
+    "pairedDevices.signInDevice": (payload: Input<"signInDevice">) => this.signInDevice(payload),
+    "pairedDevices.addPasskey": (payload: Input<"addPasskey">) => this.addPasskey(payload),
+    "pairedDevices.readDevice": (payload: string) => this.readDevice(payload),
+    "pairedDevices.listDevices": (payload: PairedDeviceScope) => this.listDevices(payload),
+    "pairedDevices.renameDevice": (payload: Input<"renameDevice">) => this.renameDevice(payload),
+    "pairedDevices.recordSources": (payload: Input<"recordSources">) => this.recordSources(payload),
+    "pairedDevices.listSources": (payload: PairedDeviceScope) => this.listSources(payload),
+    "pairedDevices.revokeDevice": (payload: Input<"revokeDevice">) => this.revokeDevice(payload),
+    "pairedDevices.readRequester": (payload: string) => this.readRequester(payload),
+    "pairedDevices.listNonces": (payload: string) => this.listNonces(payload),
+    "pairedDevices.recordRequests": (payload: Input<"recordRequests">) =>
+      this.recordRequests(payload),
+    "pairedDevices.readSetupCodeLock": (payload: PairedDeviceScope) =>
+      this.readSetupCodeLock(payload),
+    "pairedDevices.recordWrongSetupCode": (payload: Input<"recordWrongSetupCode">) =>
+      this.recordWrongSetupCode(payload),
+    "pairedDevices.clearWrongSetupCodes": (payload: PairedDeviceScope) =>
+      this.clearWrongSetupCodes(payload),
+  };
 
   private time(value: string): string {
     if (!validTime(value)) this.fail("PORT_INVALID_OPERATION", "Paired device time is invalid");

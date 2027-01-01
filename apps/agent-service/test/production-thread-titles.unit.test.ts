@@ -30,7 +30,6 @@ async function fixture(empty = false, firstMessage = "查询今天的日本头�
     pinOrder: null,
     answerLocale: "zh-CN",
     messageWatermark: 0,
-    lineage: null,
     createdAt: adapters.clock.now(),
     updatedAt: adapters.clock.now(),
   };

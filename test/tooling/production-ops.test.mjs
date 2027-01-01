@@ -584,7 +584,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
-        '","query_ms":null,"pick_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+        '","query_ms":null,"pick_ms":null,"picked_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain(
       'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
@@ -670,6 +670,7 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       .find((line) => line.startsWith('OPS_TIMELINE_PHASE {"id":"run:spoken"'));
     expect(JSON.parse(phase.slice("OPS_TIMELINE_PHASE ".length))).toMatchObject({
       pick_ms: 350,
+      picked_ms: 550,
       first_text_ms: 4000,
       answer_ms: 11_000,
       tools: 1,
@@ -1912,7 +1913,7 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       /OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+ auto_vacuum=none disk_free=\d+\.\dMB/,
     );
     expect(child.stdout).toContain(
-      "OPS_DB_CONVERSION snapshots=1 snapshot_runs_without_record=absent recorded_runs=absent old_copies=2 old_fork_pins=absent",
+      "OPS_DB_CONVERSION snapshots=1 snapshot_runs_without_record=absent recorded_runs=absent old_copies=2",
     );
     expect(child.stdout).toContain(
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
@@ -3156,6 +3157,39 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
   });
 
+  it("[ADR-0445] puts the key of the drawing service among the service's secrets and never prints it", () => {
+    const directory = temporary();
+    const stateRoot = path.join(directory, "state-root");
+    const secrets = path.join(stateRoot, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const chown = path.join(directory, "chown");
+    writeFileSync(
+      chown,
+      `#!/bin/bash\necho "$1" > ${JSON.stringify(path.join(directory, "owner"))}\n`,
+    );
+    chmodSync(chown, 0o755);
+    const settings = { HIMAWARI_OPS_STATE_ROOT: stateRoot, HIMAWARI_OPS_CHOWN: chown };
+    const key = `LLM|1234567890|${"aB3x".repeat(6)}`;
+    const { child } = run("picture-maker-install", directory, settings, `${key}\n`);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_PICTURE_MAKER_INSTALLED secret=picture-maker.v1 bytes=${key.length} mode=600`,
+    );
+    expect(child.stdout).not.toContain("aB3x");
+    expect(readFileSync(path.join(secrets, "picture-maker.v1"), "utf8")).toBe(key);
+    expect(readFileSync(path.join(directory, "owner"), "utf8")).toBe(
+      "himawari-prod:himawari-prod\n",
+    );
+
+    const wrong = run("picture-maker-install", directory, settings, "hunter2 hunter2\n").child;
+    expect(wrong.status).toBe(70);
+    expect(wrong.stderr).toContain("OPS_REFUSED PICTURE_MAKER_KEY_INVALID");
+    expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
+    expect(readFileSync(path.join(secrets, "picture-maker.v1"), "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["picture-maker.v1"]);
+  });
+
   it("[ADR-0402] asks the phone line program from main how it is doing", () => {
     const directory = temporary();
     const { child } = run("phone-line-status", directory, {
@@ -3432,6 +3466,16 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "--since 2026-12-15T09:00:00Z ",
     );
+    writeFileSync(path.join(directory, "calls"), "");
+    const oneRound = run("run-trace", directory, environment, "real-jobs:labels-1\n").child;
+    expect(oneRound.status).toBe(0);
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
+      /cli data export-run-trace --live --real-jobs labels-1 --config /,
+    );
+    writeFileSync(path.join(directory, "calls"), "");
+    const odd = run("run-trace", directory, environment, "real-jobs:../x\n").child;
+    expect(odd.stderr).toContain("OPS_REFUSED RUN_TRACE_AT_INVALID");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toBe("");
     const log = path.join(directory, "ops.log");
     writeFileSync(log, child.stdout);
     const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);
@@ -5151,7 +5195,7 @@ esac
     const journalctl = path.join(directory, "journalctl-with-backup");
     writeFileSync(
       journalctl,
-      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\nTEXT\n`,
+      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\n{"time":"2027-01-01T09:00:01Z","level":"ERROR","msg":"monitor error","error":"cannot write http://u:secretword@127.0.0.1:9/a: 423"}\n{"time":"2027-01-01T09:20:01Z","level":"ERROR","msg":"monitor error","error":"cannot write http://u:secretword@127.0.0.1:9/b: 409"}\n{"time":"2027-01-01T09:30:00Z","level":"INFO","msg":"fine"}\nBACKUP_FOLLOW_PILED_UP a full copy is smaller\nTEXT\n`,
     );
     chmodSync(journalctl, 0o755);
     const { child } = run("backup-status", directory, {
@@ -5189,6 +5233,13 @@ esac
     );
     expect(child.stdout).not.toContain("f".repeat(64));
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).toMatch(/OPS_BACKUP_FOLLOW_CHECKS lastHour .*BACKUP_FOLLOW_PILED_UP=1/u);
+    expect(child.stdout.match(/OPS_BACKUP_FOLLOW_TROUBLES .*/gu)).toEqual([
+      "OPS_BACKUP_FOLLOW_TROUBLES total=3 kinds=2",
+      "OPS_BACKUP_FOLLOW_TROUBLES count=2 first=2027-01-01T09:00:01 last=2027-01-01T09:20:01 said=ERROR monitor error cannot write address 409",
+      "OPS_BACKUP_FOLLOW_TROUBLES count=1 first=unknown last=unknown said=BACKUP_FOLLOW_PILED_UP a full copy is smaller",
+    ]);
+    expect(child.stdout).not.toContain("secretword");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
     );
@@ -5239,6 +5290,54 @@ esac
     const key = path.join(root, "etc/himawari-backup/rclone-cloudflare.conf");
     return { child, key, calls };
   };
+
+  it("[ADR-0441] shows what the backup proof measured, also when it fails, and how slow the database was each hour", () => {
+    const prove = (lost) => {
+      const directory = temporary();
+      const { settings, tool, calls } = backupTool(
+        directory,
+        'print("BACKUP_SOURCES_PROVED " + json.dumps({"newFolderIn": True}))',
+      );
+      const follow = path.join(directory, "himawari-follow");
+      writeFileSync(
+        follow,
+        `import sys\nprint('BACKUP_FOLLOW_PROOF {"lostSeconds": ${lost}}')\nif ${lost} > 15: sys.exit("cannot open database\\nBACKUP_FOLLOW_FAILED BACKUP_FOLLOW_LOSES_TOO_MUCH ${lost}")\n`,
+      );
+      const journalctl = path.join(directory, "journalctl-slow");
+      writeFileSync(
+        journalctl,
+        `#!/bin/bash\ncat <<'TEXT'\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:01:00.000Z","operation":"secret name","runMs":700}\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:09:00.000Z","runMs":1200}\n{"event":"sqlite.write_stuck","timestamp":"2026-12-31T08:09:00.000Z","waitedMs":600}\nTEXT\n`,
+      );
+      chmodSync(journalctl, 0o755);
+      const { child } = run("backup-prove", directory, {
+        HIMAWARI_OPS_BACKUP: tool,
+        HIMAWARI_OPS_FOLLOW: follow,
+        HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+        HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_JOURNALCTL: journalctl,
+      });
+      return { child, calls };
+    };
+    const good = prove(4);
+    expect(good.child.status, good.child.stderr).toBe(0);
+    expect(good.child.stdout).toContain(
+      "OPS_BACKUP_SLOW_DATABASE hour=2026-12-31T07 over500ms=2 over1000ms=1 stuckWrites=0 longestMs=1200",
+    );
+    expect(good.child.stdout).toContain(
+      "OPS_BACKUP_SLOW_DATABASE hour=2026-12-31T08 over500ms=1 over1000ms=0 stuckWrites=1 longestMs=600",
+    );
+    expect(good.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 4}');
+    expect(good.child.stdout).toContain('OPS_BACKUP_SOURCES_PROVED {"newFolderIn": true}');
+    expect(good.child.stdout).not.toContain("secret name");
+    const bad = prove(40);
+    expect(bad.child.status).toBe(70);
+    expect(bad.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 40}');
+    expect(`${bad.child.stdout}${bad.child.stderr}`).toContain("code=BACKUP_FOLLOW_LOSES_TOO_MUCH");
+    expect(bad.child.stdout).toContain(
+      "OPS_BACKUP_PROOF_TROUBLES count=1 first=unknown last=unknown said=cannot open database",
+    );
+    expect(existsSync(bad.calls)).toBe(false);
+  });
 
   it("[ADR-0441] installs the Cloudflare key and says so only after deleting and overwriting were refused", () => {
     const directory = temporary();

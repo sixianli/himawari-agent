@@ -17,11 +17,6 @@ export interface OpenRunContinuation {
   readonly payloadRef: PayloadRef;
 }
 
-export interface LegacyForkPin {
-  readonly threadId: ThreadId;
-  readonly runtimeHistoryJson: string;
-}
-
 export interface LegacyRunStorageScope {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -30,12 +25,4 @@ export interface LegacyRunStorageScope {
 export interface LegacyRunStoragePort {
   unrecordedSnapshots(input: LegacyRunStorageScope): Promise<readonly UnrecordedSnapshot[]>;
   openContinuations(input: LegacyRunStorageScope): Promise<readonly OpenRunContinuation[]>;
-  legacyForkPins(input: LegacyRunStorageScope): Promise<readonly LegacyForkPin[]>;
-  repointForkPin(
-    input: LegacyRunStorageScope & {
-      readonly threadId: ThreadId;
-      readonly expectedJson: string;
-      readonly runtimeHistoryJson: string | null;
-    },
-  ): Promise<boolean>;
 }

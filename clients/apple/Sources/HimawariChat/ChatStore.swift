@@ -45,6 +45,7 @@ public final class ChatStore {
     public internal(set) var connection: ChatConnection = .offline {
         didSet {
             notice?.connectionChanged(online: connection == .online)
+            if connection == .online, oldValue != .online { DrawingStage.shared.tryUnreachableAgain() }
             onConnectionChange?(connection == .online, offlineShown)
         }
     }
@@ -83,6 +84,7 @@ public final class ChatStore {
     @ObservationIgnored private let events: DeviceEventStream
     @ObservationIgnored private let onSessionInvalid: @MainActor () -> Void
     @ObservationIgnored private let onDeviceActions: @MainActor () -> Void
+    @ObservationIgnored private let onLooks: @MainActor () -> Void
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var flushing = false
     @ObservationIgnored private var flushAgain = false
@@ -135,6 +137,7 @@ public final class ChatStore {
         answerLocale: AnswerLocale = .matching(preferredLanguages: Locale.preferredLanguages),
         onSessionInvalid: @escaping @MainActor () -> Void,
         onDeviceActions: @escaping @MainActor () -> Void = {},
+        onLooks: @escaping @MainActor () -> Void = {},
         images: ImageFitting? = nil,
         files: ChatFileShelf? = try? .applicationSupport()
     ) {
@@ -151,6 +154,7 @@ public final class ChatStore {
         events = DeviceEventStream(http: api.http, cursors: StoredCursor(store: store), heartbeat: heartbeatSeconds)
         self.onSessionInvalid = onSessionInvalid
         self.onDeviceActions = onDeviceActions
+        self.onLooks = onLooks
         let snapshot = cache.load()
         threads = snapshot.threads
         texts.replace(with: snapshot.texts)
@@ -357,6 +361,39 @@ public final class ChatStore {
         let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
         revealRequest = request
         pendingReveal = request
+    }
+
+    private static let readsForPushedWords = 5
+
+    public func bringUp(
+        _ words: PushLanding.Words,
+        in threadId: String,
+        wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    ) async {
+        var reads = 0
+        await ReadRetry.keepTrying(wait: wait) {
+            if show(words, in: threadId) { return true }
+            guard await load(threadId) else { return false }
+            reads += 1
+            return show(words, in: threadId) || reads >= Self.readsForPushedWords
+        }
+    }
+
+    private func show(_ words: PushLanding.Words, in threadId: String) -> Bool {
+        guard let messageId = messageId(of: words, in: threadId) else { return false }
+        reveal(messageId: messageId, in: threadId)
+        return true
+    }
+
+    private func messageId(of words: PushLanding.Words, in threadId: String) -> String? {
+        switch words {
+        case let .message(messageId):
+            return canReveal(messageId: messageId, in: threadId) ? messageId : nil
+        case let .run(runId):
+            let answer = messages(in: threadId).last { $0.runId == runId && $0.role == .agent }?.messageId
+            let question = run(runId, in: threadId)?.progress?.forMessageId
+            return answer ?? question.flatMap { canReveal(messageId: $0, in: threadId) ? $0 : nil }
+        }
     }
 
     public func showBrowser(_ opening: BrowserLiveOpening) {
@@ -1262,6 +1299,7 @@ public final class ChatStore {
             connection = .online
             resumePreparing()
             onDeviceActions()
+            onLooks()
             Task { [weak self] in
                 guard let self else { return }
                 if let shown = viewers.shown { await refreshHeld(shown) }
@@ -1270,6 +1308,8 @@ public final class ChatStore {
             Task { [weak self] in await self?.flush() }
         case .deviceActions:
             onDeviceActions()
+        case .looksChanged:
+            onLooks()
         case let .actionsHeld(threadId):
             await refreshHeld(threadId)
         case let .noticesChanged(threadId):

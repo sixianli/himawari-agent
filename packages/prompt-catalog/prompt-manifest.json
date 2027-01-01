@@ -345,19 +345,19 @@
     "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
   "chat.capabilities.workspace": {
-    "sha256": "8f798d739f5c75151d20c02fac9cba88333710e68f7e859b3eee1c0a196d3ecf",
-    "changedIn": "ADR 0164",
-    "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
+    "sha256": "bd3d6fb1bc166dc01d9b79f50e3a2512d0ffcfcff93a055ec6907a038a29bb89",
+    "changedIn": "I-270101-zb76",
+    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "chat.capabilities.workspace-commands": {
-    "sha256": "1cbeb9c2f8693abd12c9be96428360129c5e0bec3bc1d52eb6cfa57174212330",
-    "changedIn": "ADR 0161",
-    "reason": "初次登记：从源码原样搬入目录，文字不变"
+    "sha256": "9ef72f499116abe81008433c6020167dd83dcb4dd83c146cedbfd8593d57c150",
+    "changedIn": "I-270101-zb76",
+    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "chat.capabilities.workspace-file-cards": {
-    "sha256": "5949db1176eb42370eaa2867be293679ee082c416e5f3195088f86935e91b214",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "0fb8a530fafbfc87308dd5f674323cee322a476a11bb6641bcb3a7065bcb84e7",
+    "changedIn": "ADR 0446 决定 3、4",
+    "reason": "让它画图时图直接画在回答里：用图片写法引用一个自成一体的文件，App 就画在那个位置；回答直接讲图，不再说打开文件看"
   },
   "chat.deferred-tools-header": {
     "sha256": "68d00238438cda443674285fe4582c5b629930d3e737deb6f12a0475d3dd57db",
@@ -390,9 +390,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "71adbb067e5e424033b0246363a268f699d4cb8e672fc15426ec72916c945001",
-    "changedIn": "ADR 0369、0377、0390、0397、0400、0410、0417、0429",
-    "reason": "查东西一次发出，从“查资料”扩大到读文件、读邮件、看日程、找以前的对话这些只看不改、互不依赖的步骤（ADR 0429 决定 7）。之前的改动不变"
+    "sha256": "1d9c511234d72ea1021e825c4bcafa9b0295d40c1e327043509960381fc619f3",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "chat.mentions": {
     "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
@@ -945,9 +945,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "inbox.device-late-read.joined": {
-    "sha256": "0fdfa5ef6f62fdfce1c632acef05d534faf8284769839552d09cfebfa05ce6f8",
-    "changedIn": "I-261229-zavg",
-    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
+    "sha256": "714699bfaedd94f5fc8fbf5714c1823ea2ea919765921b99365d017e6d306956",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
   },
   "inbox.events.ask.batch": {
     "sha256": "8ef72794e2ce6d6da2f748d97b62ab539ad88d94212283713af535f02cc32b1c",
@@ -990,9 +990,9 @@
     "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "inbox.events.preface.device-late-reads": {
-    "sha256": "edefe5665c24253fcf5af72dd21a51899b273d8e3fe91ac8bf1c56b35b6aed5c",
-    "changedIn": "I-261229-zavg",
-    "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
+    "sha256": "acd6087dc606f2e1d6bef1ae34952633e70acc03ea5c699a29d96d2282233e06",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
   },
   "inbox.events.preface.owner-action": {
     "sha256": "e46df0845176ecdb80294f81926586aab958cf16f99ebd9f44453738a60b3d20",
@@ -1233,6 +1233,21 @@
     "sha256": "9e3d9254407861fc0cca2468d789d862b08b2c9f02af548f6aede9f3d1f73a5f",
     "changedIn": "ADR 0412",
     "reason": "新增：回答写完后逐段判断附上的以前对话有没有在回答里用上，只记成绩，不影响回答；用“拿掉这一段还写不写得出来”来判"
+  },
+  "looks.allowed-question": {
+    "sha256": "9074bef1c915c3fa44d7951744988d954c4c2ec9229f8d2a717a33ffe0f2d210",
+    "changedIn": "ADR 0445 决定 3、6、13",
+    "reason": "新增：把拍的东西画活、换表情，以及画前画后看一遍能不能用"
+  },
+  "looks.changes-mood": {
+    "sha256": "ebbdc0e1d56eabfaf9e3cab6e3f572f4ac03ae201bb7654c69979396894541ec",
+    "changedIn": "ADR 0445 决定 3、6、13",
+    "reason": "新增：把拍的东西画活、换表情，以及画前画后看一遍能不能用"
+  },
+  "looks.comes-alive": {
+    "sha256": "26106bbe8406469d98502c806762e0b33de890e1b79ee9f1c6f64f4f2e85e0b8",
+    "changedIn": "ADR 0445 决定 3、6、13",
+    "reason": "新增：把拍的东西画活、换表情，以及画前画后看一遍能不能用"
   },
   "mcp.find-memories": {
     "sha256": "831641fb5a8fc8c7a44f63dedc270c1d7a4cca5cbf70a1b255ff912a05c84e75",
@@ -2695,14 +2710,14 @@
     "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
   },
   "site-post.no-text": {
-    "sha256": "e838ff4e14ee2753fb4207e78af7e30236d6cf008bf5c2b2ef35a884a21cdd97",
-    "changedIn": "ADR 0391",
-    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+    "sha256": "6895aee19f2f8f4af31b191de40f3898e2ddd8a4d8eb23b3e54ba566771afbfc",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "site-post.notice": {
-    "sha256": "cb4605270da63b24a0ead65a7db2ad7028a44b9ba19ba7287ba175a24d994aa6",
-    "changedIn": "ADR 0391",
-    "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+    "sha256": "3e29f20c9f3dc22bb160639ff9f881d1a62abf686125768a2a9eaaadabc11b44",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "site-post.refused": {
     "sha256": "7e9e72b7cd416936d7767a8cdba9d21266a9e6d230bef8320497c0ffd86ba628",
@@ -2855,9 +2870,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "subthreads.identity": {
-    "sha256": "4797858a977d7f4db36840ec7f75ec41f7d59f23ba011043bda2fb82bd00436b",
-    "changedIn": "ADR 0377、0429",
-    "reason": "查东西一次发出，从“查资料”扩大到读文件、读邮件、看日程、找以前的对话这些只看不改、互不依赖的步骤（ADR 0429 决定 7）。之前的改动不变"
+    "sha256": "e8c221826b90a166f824301cbb1fe2d2e36f3c193945d2a262d7ad6a35fce182",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",
@@ -3659,6 +3674,16 @@
     "changedIn": "ADR 0401 决定 3",
     "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
+  "tool-result.view-kept": {
+    "sha256": "9cebc01eaf858a80413eb5e166979855e277892cc7f371d34409cbb4dc64733b",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：存好了才说留下了，通话里不念文件位置"
+  },
+  "tool-result.view-keep-failed": {
+    "sha256": "3ce0f56a9c788e9cedaa7e3c99adff6bd335c4274a9333b7fac3bae733c583cb",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：没存成要照实说，请用户再对着它说一遍"
+  },
   "tool-result.view-look-failed": {
     "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
     "changedIn": "ADR 0428 决定 17",
@@ -3668,6 +3693,11 @@
     "sha256": "49b83a7427c37078cf0c1fdb06dd8198d5aa67e10d757bf1791e2a6bb68545d0",
     "changedIn": "ADR 0428 决定 17",
     "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tool-result.view-on-its-way": {
+    "sha256": "fe529718cea1b4c01bbe6e32b3b7e94b2d1148da9bf906291c804a81b6eed414",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "镜头开着、图还没传到时，以前回“用户没有打开”，它就跟着说错；改成照实说还没传到"
   },
   "tool-results.acceptance-invalid": {
     "sha256": "18272de86f1ea5e3fdf78992785ff4e50cb7b8763d1fd0771e249f6c30d05ea2",
@@ -3940,9 +3970,9 @@
     "reason": "W-04、Q1：替换 Pi 原文“没有默认时限”，写明不填时会转入后台、最晚运行到结果里写的时间"
   },
   "tools.builtin.read": {
-    "sha256": "e58feaa22a23d5e67e2dc35c1c1fa0311f3b58c285cb037b5fb707a60d2f287d",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "64b13c5b0d1ab5d6e628511aada1fc6c13e88c374b698dfa939237ea4f4ec21f",
+    "changedIn": "I-270101-zb76",
+    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "tools.builtin.read-guideline": {
     "sha256": "7f0148327e7733f3de7c3d738947ca5efc7a99d07ddcf854d8c0f89a951e2c2a",
@@ -3950,14 +3980,14 @@
     "reason": "通用技能机制：技能全文改由 skill 工具读，不再让模型 cat 文档技能目录"
   },
   "tools.builtin.readonly-suffix": {
-    "sha256": "7a362a5ea01f25f849584129ade8182302ccf876a52fab22512138eaace9987c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "05562da29b6cd8d78edbbde8daa6ab65366876ed09bf37b5083e3d0d60be6413",
+    "changedIn": "I-270101-zb76",
+    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "tools.builtin.write-suffix": {
-    "sha256": "891f453f641b09a6f5b353e4cefe87b9f1107dd8e124d854dae4d64a0cc01597",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "24f002450a49f7ef23647f202dab78897747c216e81d0977700ae892aad59398",
+    "changedIn": "I-270101-zb76",
+    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "tools.chat-deletion-offer": {
     "sha256": "2b063da149bec39e0463bf19bc6bfc11283d3a5a59e2c73f1eb4b768daea0d84",
@@ -4050,9 +4080,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.guideline.the-web": {
-    "sha256": "5a46811f5551ecb22d3b7dd96b6d7ed6b2174625473cb208c4893372a2689a15",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b338944b0de1812546ff273f050a5466ce1056329871f9c4c740fd8c275d8e70",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "tools.mail-read": {
     "sha256": "ded0d9829ba2574de20b1d6a59d3899aa501728c73b5513c00714e7ac71b655d",
@@ -4430,9 +4460,9 @@
     "reason": "在 Mac 软件里打开的文件改成照抄 files.find 的 fileId"
   },
   "tools.result.device-action.describe": {
-    "sha256": "3806576f41cfb38ec9842f289f28f26120ab4d52e169027df05cbb94d4e1ac0c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "573591c9d6aeef8fb2708fb9ce808ee3eb738d66f29d23458843970d77701513",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
   },
   "tools.result.device-action.expired": {
     "sha256": "068a1f652b8cb57653143d564a19420a0d7047fb7a92185bad66de5e0abffee0",
@@ -4498,6 +4528,21 @@
     "sha256": "fbfd07989eaf88df78e7202e9aa617e1467836a8075217dad56b9123ae655d77",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.device-action.reason.access-denied": {
+    "sha256": "4fc7bbcfb40e60e66900deea771a7f3e9a655130bd758de47b5b9d2de4cec08a",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
+  },
+  "tools.result.device-action.reason.access-unasked": {
+    "sha256": "403b18eeb3daffa4a93864b1ce5046990deafc29e3b457039749ea7e99a0481d",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
+  },
+  "tools.result.device-action.waiting-access": {
+    "sha256": "ec7a2c61ea3c333e5bba6eb5932ef558ba2d8c47084855df6b9b0fbcc9e7049d",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
   },
   "tools.result.device-action.reason.presence-unproven": {
     "sha256": "26d50102ba4e0dc46c6d9f5cf912f2584b7a0873de8065e512fb2a2ed5c63e02",
@@ -4645,9 +4690,9 @@
     "reason": "照片小图单独看一次就丢，不进对话也不存"
   },
   "tools.result.device-action.usage.photos-open": {
-    "sha256": "7345b8af6097f30d969364789ced5a2f44547ac4efa47ba5f9e634c7b4a013a7",
-    "changedIn": "ADR 0427",
-    "reason": "照片留在手机里，要用时当场去找、去看"
+    "sha256": "c73decabde1930c374a0c844a60d2ba3c722835834aea6712b189d207201ec30",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "tools.result.device-action.waiting-owner": {
     "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
@@ -5199,6 +5244,16 @@
     "changedIn": "ADR 0401 决定 3",
     "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
+  "tools.view-keep": {
+    "sha256": "115977215d2705b27f7a3c556b8b4233f2b30445d21267527a3fc6c2f5df3cae",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：画面不留，用户说“留下这张”才存成照片；要用户自己的意思才存，模型觉得有用不算"
+  },
+  "tools.view-keep.name": {
+    "sha256": "553a658bf1207c49364c1eb9749f77f93add402e670db3965e255e8e0a237179",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：照片要在“照片和文件”里找得到，名字写画面里是什么"
+  },
   "tools.view-look": {
     "sha256": "ca2266e38e883689ef92ad49b09a42ff19bed242009f40ef0b97a8a5b9ab1b0b",
     "changedIn": "ADR 0401 决定 5",
@@ -5220,9 +5275,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.web-fetch": {
-    "sha256": "8434c567cb7f7ec0f63084ced0bdff9868853cf3de3aa768ca090771b616b707",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "c540a04cccc412cdf59a18f4dfd91d660bec5403ea6475ff6b155c2c06251295",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "tools.web-fetch.offset": {
     "sha256": "d9cc8c0c6d8507356a75b9d70a1f204d00c314d9188c5722b57268b9c7876f23",
@@ -5324,6 +5379,11 @@
     "changedIn": "ADR 0432",
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
+  "chat.call-aloud-rules": {
+    "sha256": "25ebeab662da39d6e488968b6f8d525d11084ca1b13dad49d8818245c8cb03d3",
+    "changedIn": "ADR 0444 决定 5、6",
+    "reason": "没戴耳机时答案从喇叭放出来，旁人听得到：算不算私事只由主对话凭内容判断，是就写进聊天、只念“发到聊天里了”；手机听不准是不是本人时照样答，只有私事不出声。通话里第一次没戴耳机才附一次，戴耳机的通话不带"
+  },
   "chat.call-sight-rules": {
     "sha256": "574e7c4a09f59f83bf871647937d51390329bdbbcc2ae5b629c0631fe68970f5",
     "changedIn": "ADR 0401 决定 6、8、13",
@@ -5378,5 +5438,80 @@
     "sha256": "8eb1b66c8823bf910d0d28ca0d8c56dcf245bcc310fd097a4a89efb67bd20f3d",
     "changedIn": "ADR 0401 决定 7",
     "reason": "新增：再看一眼时跟在图片后面的这一句"
+  },
+  "files.attached.picture": {
+    "sha256": "2288bcd89c5bf91832db1b9d50f64274f2c58b9d1ef150201e43470b307474d7",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.broken": {
+    "sha256": "3d70df0cc77c0b8443ce84c854f56199c9c8029298b9abcf953ce4ff9116e96d",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.computer-unavailable": {
+    "sha256": "63e993b1148e431072312d20a292c594a1f8a158c9c307ae571c81b63c0f237d",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.missing": {
+    "sha256": "23cb1e4b652856baa3d5fa94d3ecf0259b8d3d52edc4e18ff996f4d91e7ed844",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.model-cannot-see": {
+    "sha256": "8eff5380f5b340f28bf3845776d32b0a43abc9d0655d1375433bd27676781c95",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.not-a-picture": {
+    "sha256": "9f57c3f632122d6f3cf4067d2b3f0734922f8fb62a1529c98e52f93f2a61c199",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.out-of-memory": {
+    "sha256": "9dcd585d6724cd73628bca03da1a5e448f1491a41a8e776c636fcee8cc32793f",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.part-invalid": {
+    "sha256": "717831879e8e98dd332d9ca54cb7ad50638593b2e81587e288bb0f75c15774f7",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.shown": {
+    "sha256": "e8e23a5c11e089d5976346588b63b47c08e52ab9eadf131dae985e905265fec6",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.too-many-pixels": {
+    "sha256": "213b0dd3fc3ba063c69745b74ee9bae491e979adadaad1cdd86a79d2bfaad8ab",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.web.address-refused": {
+    "sha256": "cbcc04ce57dba2e2f58aea14ee3ba230d5b5cfb9609a83311b5ba8691f1b2138",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.web.interrupted": {
+    "sha256": "06c3df85fe4bfe623231b1cfe43aa3cddf4fe655f7668f36cb0bfeb2514b0ac0",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.web.sign-in": {
+    "sha256": "93ebff46e8a210390f9b0ca699af98eb8d913cc88b03a89b8d24fb498644bce9",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "pictures.web.too-large": {
+    "sha256": "b76ff2558d3451271245a1b998595e1e952c05ddf28d1ed58030778e07a142a9",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "tools.builtin.read.picture": {
+    "sha256": "3ee075e2e2f9d86660f7472fd491b47100d3516841aeff11befb180949facbe0",
+    "changedIn": "ADR 0443",
+    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   }
 }

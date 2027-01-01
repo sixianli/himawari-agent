@@ -7,8 +7,8 @@ import {
   type PhoneTalkMessage,
   type PhoneTalkModelPort,
 } from "@himawari-agent/application/runtime-port";
+import type { ModelResponse, PiModelBinding } from "./model-binding.js";
 import { leastThinkingWithin } from "./pi-model-transport.js";
-import type { ModelResponse, PiModelBinding } from "./pi-runtime-adapter.js";
 import { observeProviderResponses } from "./provider-response-observation.js";
 
 type PhoneTalkRequest = Parameters<PhoneTalkModelPort["next"]>[0];

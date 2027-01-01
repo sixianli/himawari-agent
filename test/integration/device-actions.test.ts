@@ -117,6 +117,7 @@ function setup(h: Harness) {
           holdInTrial: async () => undefined,
           readFile: async () => new TextEncoder().encode("一份文件"),
           saveFile: async () => "",
+          keepPicture: async () => ({ card: "" }),
           markExternalContent: () => h.externalContent.mark(createRunId(runId), "perception_read"),
         },
       )) as { value: Record<string, unknown> }

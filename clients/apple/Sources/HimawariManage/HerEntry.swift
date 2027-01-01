@@ -3,6 +3,7 @@ import SwiftUI
 
 enum HerEntryGroup: String, CaseIterable, Sendable {
     case matters
+    case portrait
     case own
     case kept
     case more
@@ -11,6 +12,7 @@ enum HerEntryGroup: String, CaseIterable, Sendable {
     case about
 
     static let onTasksPage: [HerEntryGroup] = [.matters]
+    static let onPortrait: [HerEntryGroup] = [.portrait]
     static let onHerPage: [HerEntryGroup] = [.own, .kept, .more]
     static let inSettings: [HerEntryGroup] = [.using, .guarding, .about]
 
@@ -22,6 +24,7 @@ enum HerEntryGroup: String, CaseIterable, Sendable {
 enum HerEntry: String, CaseIterable, Sendable {
     case ahead
     case past
+    case look
     case soul
     case memory
     case skills
@@ -44,6 +47,7 @@ enum HerEntry: String, CaseIterable, Sendable {
     var group: HerEntryGroup {
         switch self {
         case .ahead, .past: .matters
+        case .look: .portrait
         case .soul, .memory, .skills: .own
         case .files, .projects, .mailbox, .phone: .kept
         case .settings: .more
@@ -55,6 +59,7 @@ enum HerEntry: String, CaseIterable, Sendable {
 
     var title: String {
         switch self {
+        case .look: M.changeLook
         case .soul: M.soulTitle
         case .memory: M.memoryTitle
         case .skills: M.skillsTitle
@@ -80,6 +85,7 @@ enum HerEntry: String, CaseIterable, Sendable {
 
     var icon: IconName {
         switch self {
+        case .look: .pencil
         case .soul: .flower
         case .memory: .brain
         case .skills: .book

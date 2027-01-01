@@ -32,16 +32,10 @@ export class SqliteOwnerTimeZoneOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "ownerTimeZones.changes":
-        return this.changes(payload as OwnerTimeZoneScope);
-      case "ownerTimeZones.report":
-        return this.report(payload as DeviceTimeZoneReport);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown time zone operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "ownerTimeZones.changes": (payload: OwnerTimeZoneScope) => this.changes(payload),
+    "ownerTimeZones.report": (payload: DeviceTimeZoneReport) => this.report(payload),
+  };
 
   private changes(scope: OwnerTimeZoneScope): readonly OwnerTimeZoneChange[] {
     const rows = this.database

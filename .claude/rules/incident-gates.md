@@ -11,7 +11,7 @@
 <a id="when-a-thread-starts"></a>
 ## 开工时
 
-运行 `node scripts/check-incident-gates.mjs --open`。这次工作碰到其中某条的领域时，按编号在 [事故清单](../../docs/incidents-and-gates.md) 里 grep 那一行，不通读全表。
+运行 `node scripts/check-incident-gates.mjs --open`。这次工作碰到其中某条的领域时，只读 `docs/incidents/<编号>.md` 那一个文件。
 
 <a id="what-counts"></a>
 ## 什么算事故
@@ -25,8 +25,8 @@
 <a id="keeping-the-list"></a>
 ## 记清单
 
-- 新事故用 `npm run incident:new -- <一句话现象>` 取号，它在 `docs/incidents/` 生成一个文件，不往清单表里追加，所以不会和别的 PR 冲突。取号前按领域、文件名或报错关键词 grep 整份清单（含已关闭的行，以及 `docs/incidents/` 下一事故一个的文件）：同一类就记到原来那一行，次数加一；已关闭的又出现，说明它的门槛漏了。
-- main 上没认领的失败，先找已有的同类行；确实没有，新行用只改清单的小 PR 先合进 main，别的 PR 都指向它。同一个运行编号只认领一次，认领前先查有没有人认领过。
+- 新事故用 `npm run incident:new -- <一句话现象>` 取号，它在 `docs/incidents/` 生成一个文件（[规则](../../docs/incidents-and-gates.md)）。取号前按领域、文件名或报错关键词 grep `docs/incidents/`（含已关闭的）：同一类就记到原来那一件，次数加一；已关闭的又出现，说明它的门槛漏了。
+- main 上没认领的失败，先找已有的同一类；确实没有，新的一件用只加事故文件的小 PR 先合进 main，别的 PR 都指向它。同一个运行编号只认领一次，认领前先查有没有人认领过。
 - 修第二次及以后出现的提交，`Premise:` 写当初哪个想法错了，不只修眼前这一处。
 
 <a id="delivery-reports"></a>

@@ -24,18 +24,11 @@ export class SqliteVoiceCallOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "voiceCalls.asked":
-        return this.asked(payload as Input<"asked">);
-      case "voiceCalls.ended":
-        return this.ended(payload as Input<"ended">);
-      case "voiceCalls.endLeftOver":
-        return this.endLeftOver(payload as Input<"endLeftOver">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown voice call operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "voiceCalls.asked": (payload: Input<"asked">) => this.asked(payload),
+    "voiceCalls.ended": (payload: Input<"ended">) => this.ended(payload),
+    "voiceCalls.endLeftOver": (payload: Input<"endLeftOver">) => this.endLeftOver(payload),
+  };
 
   private asked(input: Input<"asked">): Awaited<ReturnType<VoiceCallStorePort["asked"]>> {
     this.time(input.askedAt);

@@ -87,6 +87,21 @@ export const ATTACHED_FILE_UNREADABLE = templatePrompt({
   ],
 });
 
+export const ATTACHED_FILE_PICTURE = templatePrompt({
+  id: "files.attached.picture",
+  purpose: "放进电脑的文件是一张图片时，说明它在哪、怎么看",
+  usedBy: USED_BY,
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这张图片完整放在你的电脑里："),
+    slot("path"),
+    text("，大小 "),
+    slot("size"),
+    text("。要看它或放大其中一块，就用 read 打开。"),
+  ],
+});
+
 export const ATTACHED_FILE_REASON_BINARY = fixedPrompt({
   id: "files.attached.reason.binary",
   purpose: "转不出文字的原因：不是文字文件",

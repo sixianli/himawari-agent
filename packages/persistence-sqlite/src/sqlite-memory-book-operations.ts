@@ -74,63 +74,46 @@ export class SqliteMemoryBookOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memoryBook.readSettings":
-        return this.readSettings(payload as Scope);
-      case "memoryBook.writeSettings":
-        return this.writeSettings(payload as Scope & { capturePaused: boolean; updatedAt: string });
-      case "memoryBook.markViewed":
-        return this.markViewed(payload as Scope & { viewedAt: string });
-      case "memoryBook.setProfilePin":
-        return this.setProfilePin(
-          payload as Scope & { memoryId: MemoryId; pinned: boolean; updatedAt: string },
-        );
-      case "memoryBook.listProfilePins":
-        return this.listProfilePins(payload as Scope);
-      case "memoryBook.latestGeneration":
-        return this.latestGeneration(payload as Scope);
-      case "memoryBook.directGeneration":
-        return this.directGeneration(payload as Scope);
-      case "memoryBook.listExpiredTrash":
-        return this.listExpiredTrash(payload as Scope & { trashedBefore: string; limit: number });
-      case "memoryBook.listSubCategories":
-        return this.listSubCategories(payload as Scope);
-      case "memoryBook.recordPeople":
-        return this.recordPeople(
-          payload as Scope & {
-            memoryId: MemoryId;
-            people: readonly MemoryPersonMention[];
-            links: readonly MemoryPersonLinkMention[];
-            now: string;
-          },
-        );
-      case "memoryBook.listPeople":
-        return this.listPeople(payload as Scope);
-      case "memoryBook.listPersonSuggestions":
-        return this.listPersonSuggestions(payload as Scope);
-      case "memoryBook.decidePersonSuggestion":
-        return this.decidePersonSuggestion(
-          payload as Scope & { id: string; merge: boolean; now: string },
-        );
-      case "memoryBook.createImportBatch":
-        return this.createImportBatch(payload as Scope & MemoryImportBatch);
-      case "memoryBook.listImportBatchesForRuns":
-        return this.listImportBatchesForRuns(payload as Scope & { runIds: readonly string[] });
-      case "memoryBook.listImportBatches":
-        return this.listImportBatches(payload as Scope & { limit: number });
-      case "memoryBook.markImportUndone":
-        return this.markImportUndone(payload as Scope & { id: string; undoneAt: string });
-      case "memoryBook.findOwnerMessages":
-        return this.findOwnerMessages(
-          payload as Scope & {
-            lookups: readonly { threadId: string; refs: readonly string[] }[];
-          },
-        );
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown Memory book operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "memoryBook.readSettings": (payload: Scope) => this.readSettings(payload),
+    "memoryBook.writeSettings": (payload: Scope & { capturePaused: boolean; updatedAt: string }) =>
+      this.writeSettings(payload),
+    "memoryBook.setProfilePin": (
+      payload: Scope & { memoryId: MemoryId; pinned: boolean; updatedAt: string },
+    ) => this.setProfilePin(payload),
+    "memoryBook.listProfilePins": (payload: Scope) => this.listProfilePins(payload),
+    "memoryBook.latestGeneration": (payload: Scope) => this.latestGeneration(payload),
+    "memoryBook.directGeneration": (payload: Scope) => this.directGeneration(payload),
+    "memoryBook.listExpiredTrash": (payload: Scope & { trashedBefore: string; limit: number }) =>
+      this.listExpiredTrash(payload),
+    "memoryBook.listSubCategories": (payload: Scope) => this.listSubCategories(payload),
+    "memoryBook.recordPeople": (
+      payload: Scope & {
+        memoryId: MemoryId;
+        people: readonly MemoryPersonMention[];
+        links: readonly MemoryPersonLinkMention[];
+        now: string;
+      },
+    ) => this.recordPeople(payload),
+    "memoryBook.listPeople": (payload: Scope) => this.listPeople(payload),
+    "memoryBook.listPersonSuggestions": (payload: Scope) => this.listPersonSuggestions(payload),
+    "memoryBook.decidePersonSuggestion": (
+      payload: Scope & { id: string; merge: boolean; now: string },
+    ) => this.decidePersonSuggestion(payload),
+    "memoryBook.createImportBatch": (payload: Scope & MemoryImportBatch) =>
+      this.createImportBatch(payload),
+    "memoryBook.listImportBatchesForRuns": (payload: Scope & { runIds: readonly string[] }) =>
+      this.listImportBatchesForRuns(payload),
+    "memoryBook.listImportBatches": (payload: Scope & { limit: number }) =>
+      this.listImportBatches(payload),
+    "memoryBook.markImportUndone": (payload: Scope & { id: string; undoneAt: string }) =>
+      this.markImportUndone(payload),
+    "memoryBook.findOwnerMessages": (
+      payload: Scope & {
+        lookups: readonly { threadId: string; refs: readonly string[] }[];
+      },
+    ) => this.findOwnerMessages(payload),
+  };
 
   private limit(value: number) {
     if (!Number.isSafeInteger(value) || value < 1 || value > 1000)
@@ -156,19 +139,6 @@ export class SqliteMemoryBookOperations {
       updatedAt: row?.updatedAt ?? null,
       lastViewedAt: row?.lastViewedAt ?? null,
     };
-  }
-
-  private markViewed(input: Scope & { viewedAt: string }): void {
-    this.assertDiskHeadroom();
-    if (!validTime(input.viewedAt))
-      this.fail("PORT_INVALID_OPERATION", "Memory page view time is invalid");
-    this.database
-      .prepare(
-        `INSERT INTO memory_settings (owner_id, agent_id, capture_paused, updated_at, last_viewed_at)
-        VALUES (?, ?, 0, ?, ?)
-        ON CONFLICT (owner_id, agent_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at`,
-      )
-      .run(input.ownerId, input.agentId, input.viewedAt, input.viewedAt);
   }
 
   private setProfilePin(

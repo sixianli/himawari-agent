@@ -14,7 +14,7 @@ public struct ListenIslandCompact: View {
     public var body: some View {
         HStack {
             HStack(spacing: 6) {
-                SunflowerMark()
+                LookMark()
                     .frame(width: 18, height: 18)
                 Text(L.text(state.phase == .paused ? "live.paused" : "live.listening"))
                     .font(.system(size: 13, weight: .semibold))
@@ -94,7 +94,7 @@ public struct LockNotificationCard: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
-                    SunflowerMark()
+                    LookMark()
                         .frame(width: 24, height: 24)
                         .background(Color(.sRGB, red: 252 / 255, green: 252 / 255, blue: 251 / 255, opacity: 1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     Text(title)

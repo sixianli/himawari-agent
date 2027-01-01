@@ -10,6 +10,7 @@ import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
 import * as judgmentEntries from "./judgment.js";
+import * as lookEntries from "./looks.js";
 import * as memoryEntries from "./memory.js";
 import * as messageEffortEntries from "./message-effort.js";
 import * as onlineEntries from "./online.js";
@@ -18,6 +19,7 @@ import * as passwordAskEntries from "./password-asks.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as phoneAppsEntries from "./phone-apps.js";
+import * as picturesEntries from "./pictures.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectCoordinatorEntries from "./project-coordinator.js";
 import * as projectsEntries from "./projects.js";
@@ -47,6 +49,7 @@ const ENTRY_FILES: readonly object[] = [
   filesEntries,
   inboxEntries,
   judgmentEntries,
+  lookEntries,
   memoryEntries,
   messageEffortEntries,
   onlineEntries,
@@ -55,6 +58,7 @@ const ENTRY_FILES: readonly object[] = [
   passwordAskEntries,
   phoneEntries,
   phoneAppsEntries,
+  picturesEntries,
   proactiveEntries,
   projectCoordinatorEntries,
   projectsEntries,

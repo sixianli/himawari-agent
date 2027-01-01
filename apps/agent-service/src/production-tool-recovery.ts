@@ -31,6 +31,7 @@ import { putPayloadOnce } from "./payload-once.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import { localTime } from "./production-subthreads.js";
 import { type ProductionTrials, TRIAL_THREAD_PREFIX } from "./production-trials.js";
+import { RepeatingWork } from "./repeating-work.js";
 import { type RetryBackoffSettings, retryDelayMs } from "./retry-backoff.js";
 
 export const TOOL_RECOVERED_EVENT_KIND = "tool_recovered";
@@ -196,12 +197,15 @@ export class ProductionToolRecovery {
   #waitedTools: ReadonlySet<string> = new Set();
   #trials: Pick<ProductionTrials, "start" | "read"> | undefined;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #running: Promise<unknown> | undefined;
-  #stopped = true;
+  readonly #loop: RepeatingWork;
 
   constructor(options: ProductionToolRecoveryOptions) {
     this.#options = options;
+    this.#loop = new RepeatingWork({
+      run: () => this.tick(),
+      intervalMs: options.intervalMs ?? DEFAULT_INTERVAL_MS,
+      onFailure: options.onFailure,
+    });
   }
 
   get #scope(): Omit<Scope, "id"> {
@@ -228,30 +232,11 @@ export class ProductionToolRecovery {
   }
 
   start(): void {
-    if (!this.#stopped) return;
-    this.#stopped = false;
-    this.#schedule(0);
+    this.#loop.start();
   }
 
-  async stop(): Promise<void> {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    await this.#running?.catch(() => undefined);
-  }
-
-  #schedule(delay: number): void {
-    if (this.#stopped) return;
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#running = this.tick()
-        .catch((error: unknown) => this.#fail(error))
-        .finally(() => {
-          this.#running = undefined;
-          this.#schedule(this.#options.intervalMs ?? DEFAULT_INTERVAL_MS);
-        });
-    }, delay);
-    this.#timer.unref?.();
+  stop(): Promise<void> {
+    return this.#loop.stop();
   }
 
   #fail(error: unknown): void {

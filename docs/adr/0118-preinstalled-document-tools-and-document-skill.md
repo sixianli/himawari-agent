@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-29"
-covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-sandbox/computer-image/Dockerfile"
+covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-round.ts, packages/runtime-sandbox/computer-image/Dockerfile"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -79,7 +79,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ### 方案 E：直接用 Pi 自带的技能加载
 
-Pi（Himawari 底层的 Agent 框架，版本 0.84.2）已经支持 Agent Skills：`loadSkillsFromDir` 读技能目录，`formatSkillsForPrompt` 把名称、用途和路径以 `<available_skills>` 的格式接在系统提示后面；Himawari 的 `packages/runtime-pi/src/pi-runtime-adapter.ts` 也已经留了 `skillPaths` 这个入口，只是生产组装没有接。没有直接用它，原因是 Pi 生成的那段说明写的是“Use the read tool to load a skill's file”，而 Himawari 的 read 工具只能读主人授权的工作目录，技能目录在程序安装目录里，用 read 去读会被拒绝（`CODING_PATH_OUTSIDE_SCOPE`）。要让 read 能读技能目录，就得改授权范围，这超出了这次的改动。所以这次在 Himawari 自己的能力说明里加一行，写明用 bash 的 `cat` 读；`SKILL.md` 按 Agent Skills 标准写了 `name` 和 `description`，以后 read 工具能读安装目录里的技能时，改成经 `skillPaths` 交给 Pi 就行，不用改技能文件。
+Pi（Himawari 底层的 Agent 框架，版本 0.84.2）已经支持 Agent Skills：`loadSkillsFromDir` 读技能目录，`formatSkillsForPrompt` 把名称、用途和路径以 `<available_skills>` 的格式接在系统提示后面；Himawari 的 `packages/runtime-pi/src/pi-round.ts` 也已经留了 `skillPaths` 这个入口，只是生产组装没有接。没有直接用它，原因是 Pi 生成的那段说明写的是“Use the read tool to load a skill's file”，而 Himawari 的 read 工具只能读主人授权的工作目录，技能目录在程序安装目录里，用 read 去读会被拒绝（`CODING_PATH_OUTSIDE_SCOPE`）。要让 read 能读技能目录，就得改授权范围，这超出了这次的改动。所以这次在 Himawari 自己的能力说明里加一行，写明用 bash 的 `cat` 读；`SKILL.md` 按 Agent Skills 标准写了 `name` 和 `description`，以后 read 工具能读安装目录里的技能时，改成经 `skillPaths` 交给 Pi 就行，不用改技能文件。
 
 ### 方案 D：装 LibreOffice，统一用它转换
 

@@ -45,25 +45,14 @@ export class SqliteCorrectionReviewOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memoryReview.expand":
-        return this.expand(payload as MemoryInput<"expand">);
-      case "memoryReview.listOpen":
-        return this.listOpenMemories(payload as MemoryInput<"listOpen">);
-      case "memoryReview.resolve":
-        return this.resolveMemory(payload as MemoryInput<"resolve">);
-      case "memoryReview.reportMissed":
-        return this.reportMissed(payload as MemoryInput<"reportMissed">);
-      case "memoryReview.agreement":
-        return this.agreement(payload as MemoryInput<"agreement">);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown correction review operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "memoryReview.expand": (payload: MemoryInput<"expand">) => this.expand(payload),
+    "memoryReview.listOpen": (payload: MemoryInput<"listOpen">) => this.listOpenMemories(payload),
+    "memoryReview.resolve": (payload: MemoryInput<"resolve">) => this.resolveMemory(payload),
+    "memoryReview.reportMissed": (payload: MemoryInput<"reportMissed">) =>
+      this.reportMissed(payload),
+    "memoryReview.agreement": (payload: MemoryInput<"agreement">) => this.agreement(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);

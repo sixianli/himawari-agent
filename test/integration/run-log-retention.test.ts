@@ -346,13 +346,13 @@ describe("change notices for the App are kept for a week", () => {
       repository: threads,
       clock: new ManualClock(daysAgo(0)),
       authority: () => turn.authority,
-    }).pin({
+    }).setAnswerLocale({
       ownerId: turn.ownerId,
       agentId: turn.agentId,
       threadId: turn.threadId,
       expectedRevision: thread?.revision ?? 0,
-      pinOrder: 0,
-      idempotencyKey: "pin-after-sweep",
+      answerLocale: "ja",
+      idempotencyKey: "locale-after-sweep",
       resultRef,
     });
     expect(storedEvents(turn).map(({ sequence }) => sequence)).toEqual([

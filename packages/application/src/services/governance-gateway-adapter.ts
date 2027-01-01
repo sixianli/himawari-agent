@@ -31,7 +31,7 @@ import type {
 import type { AuditLedgerPort } from "../ports/observability.js";
 import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type { ClockPort } from "../ports/system.js";
-import { APPROVAL_RUN_OVER } from "./action-intent-snapshot.js";
+import { APPROVAL_RUN_OVER, keptSameFiles } from "./action-intent-snapshot.js";
 import type { ApprovalService } from "./approval-service.js";
 import type { GrantService } from "./grant-service.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
@@ -361,6 +361,13 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                         : approval.display.passwordAsk.site,
                   }
                 : null,
+              accessAsk: approval.display.accessAsk
+                ? {
+                    access: approval.display.accessAsk.access,
+                    deviceId: approval.display.accessAsk.deviceId,
+                    deviceName: approval.display.accessAsk.deviceName,
+                  }
+                : null,
               macChrome: approval.display.macChrome
                 ? {
                     state: approval.display.macChrome.state,
@@ -596,11 +603,12 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         "Only a card waiting for the Mac can be left to the Owner",
       );
     const decision = command.payload.decision === "approved" ? "approved" : "denied";
-    if (
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.status === decision &&
-      current.semanticSnapshotHash === command.payload.semanticSnapshotHash
-    ) {
+    const gaveThisAnswer = (approval: ApprovalRequest) =>
+      approval.revision === command.payload.expectedRevision + 1 &&
+      approval.status === decision &&
+      approval.semanticSnapshotHash === command.payload.semanticSnapshotHash &&
+      (decision === "denied" || keptSameFiles(approval.keptFiles, command.payload.keptFiles));
+    if (gaveThisAnswer(current)) {
       await this.#dependencies.onApprovalResolved?.(current).catch(() => undefined);
       return `approval:${current.id}:revision-${current.revision}`;
     }
@@ -643,6 +651,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
             }),
             recentAuthenticationRef: command.payload.recentAuthenticationRef,
             purchase: command.payload.purchase ?? null,
+            ...(command.payload.keptFiles ? { keptFiles: command.payload.keptFiles } : {}),
           } as const);
     let resolved: ApprovalRequest;
     try {
@@ -665,9 +674,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         !winner ||
         winner.ownerId !== current.ownerId ||
         winner.agentId !== current.agentId ||
-        winner.revision !== command.payload.expectedRevision + 1 ||
-        winner.status !== decision ||
-        winner.semanticSnapshotHash !== command.payload.semanticSnapshotHash
+        !gaveThisAnswer(winner)
       )
         throw error;
       resolved = winner;

@@ -1,9 +1,8 @@
-#if os(iOS) && canImport(ScreenCaptureKit)
+#if os(iOS)
 import Foundation
 import HimawariCore
 import UIKit
 
-@available(iOS 27.0, *)
 final class SightScreen: CallCamera, @unchecked Sendable {
     private static let secondsBetweenPictures: TimeInterval = 0.5
 
@@ -11,15 +10,28 @@ final class SightScreen: CallCamera, @unchecked Sendable {
     let hasLight = false
     let pictures: AsyncStream<LivePicture>
     private let lens: AsyncStream<LivePicture>.Continuation
-    private let recorder = ScreenRecorder()
+    private let recorder: any ScreenNews
     private let lock = NSLock()
     private var newest: RecordedScreen?
     private var working: [Task<Void, Never>] = []
     private var locking: NSObjectProtocol?
     private var closed = false
 
-    init() {
+    init(recorder: any ScreenNews) {
+        self.recorder = recorder
         (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    static var offered: (@MainActor () -> CallCamera)? {
+        #if DEBUG
+        if let stage = StagedSenses.launched() { return { SightScreen(recorder: StagedScreen(stage.screen)) } }
+        #endif
+        #if canImport(ScreenCaptureKit)
+        guard #available(iOS 27.0, *) else { return nil }
+        return { SightScreen(recorder: ScreenRecorder()) }
+        #else
+        return nil
+        #endif
     }
 
     func mayLook() async -> Bool {

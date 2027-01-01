@@ -1,4 +1,11 @@
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { buffer } from "node:stream/consumers";
@@ -8,6 +15,20 @@ import type { ExamRepository } from "./project-github-exam.ts";
 import { withoutRepositoryName } from "./whole-projects-github-score.mjs";
 
 const NOTE_EVERY_MS = 5 * 60_000;
+const PROJECT_TROUBLE = /"event":"(project\.[a-z0-9_]+)".*?"code":"([A-Z0-9_]+)"/u;
+
+export function projectTroubles(logDirectory: string): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  if (!existsSync(logDirectory)) return counts;
+  for (const name of readdirSync(logDirectory, { recursive: true, encoding: "utf8" })) {
+    if (!name.endsWith(".log")) continue;
+    for (const line of readFileSync(path.join(logDirectory, name), "utf8").split("\n")) {
+      const [, event, code] = PROJECT_TROUBLE.exec(line) ?? [];
+      if (event) counts[`${event} ${code}`] = (counts[`${event} ${code}`] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
 
 export function keepFiles(
   place: string,

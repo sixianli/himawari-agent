@@ -19,7 +19,7 @@ import {
   PairedDeviceService,
 } from "@himawari-agent/platform-node";
 import { generateDeviceTestKeyPair } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionHttpPayloadAdmission } from "../../apps/agent-service/src/production-http-composition.ts";
 import {
   agentId,
@@ -102,6 +102,21 @@ describe("[P1-1] signed device API", () => {
       expect(everything).not.toContain(secret);
     const webDevices = await h.repository.sessionDeviceState().listDevices(ownerId, false);
     expect(webDevices.map((device) => device.label)).toContain("Andy iPhone");
+    await h.repository.close();
+  });
+
+  it("reads the sensing settings once for one config request and still reports them", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const read = vi.spyOn(h.perception, "settings");
+    const config = await send(
+      h,
+      signedRequest(h, client, { method: "GET", path: "/api/device/v1/config" }),
+    );
+    expect(config.json()).toMatchObject({
+      perception: { state: "sensing", pausedUntil: null, retentionDays: { track: 90 } },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
     await h.repository.close();
   });
 
@@ -558,10 +573,10 @@ describe("[P1-1] device messages and event stream", () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     await createThread(h, "thread-device-04");
-    await threadCommand(h, "thread.pin", "pin:thread-device-04", (resultRef) => ({
+    await threadCommand(h, "thread.set_answer_locale", "locale:thread-device-04", (resultRef) => ({
       threadId: "thread-device-04",
       expectedRevision: 1,
-      pinOrder: 0,
+      answerLocale: "ja",
       resultRef,
     }));
     await createThread(h, "thread-device-05");
@@ -596,7 +611,7 @@ describe("[P1-1] device messages and event stream", () => {
     expect(frames).toHaveLength(2);
     expect(frames[0]).toContain("id: thread-cursor:2");
     expect(frames[0]).toContain("event: device.scanned");
-    expect(frames[0]).not.toContain("thread.pin");
+    expect(frames[0]).not.toContain("thread.set_answer_locale");
     expect(frames[1]).toContain("id: thread-cursor:3");
     expect(frames[1]).toContain("event: message");
     expect(frames[1]).toContain('"eventType":"thread.create"');

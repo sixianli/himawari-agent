@@ -11,8 +11,7 @@
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@himawari-agent/application": "0.0.0",
     "@himawari-agent/prompt-catalog": "0.0.0",
-    "@himawari-agent/sensitive-capture": "0.0.0",
-    "ignore": "7.0.5"
+    "@himawari-agent/sensitive-capture": "0.0.0"
   },
   "devDependencies": {
     "vitest": "4.1.9"

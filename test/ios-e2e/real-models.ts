@@ -1,5 +1,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import {
   embeddingIdentity,
   fixedTimeZone,
@@ -31,6 +34,8 @@ import { judgeUnderTest } from "../../scripts/evals/judge-under-test.ts";
 import { agentId, type Harness, ownerId } from "../fixtures/device-api-harness.ts";
 import { startModelRelay } from "../integration/tool-use/relay.ts";
 
+const PLAN_PROVIDER = "opencode-go";
+const PLAN_MESSAGES = "https://opencode.ai/inference/go/anthropic/v1";
 const JUDGE_CAP_USD = 0.05;
 const ANSWER_CAP_USD = 0.05;
 const ANSWER_TOKENS = 4_096;
@@ -48,6 +53,33 @@ export interface RealModels {
   attached(): readonly string[];
   index(): Promise<number>;
   close(): Promise<void>;
+}
+
+function seeingModel(): Model<Api> | null {
+  const id = process.env["HIMAWARI_E2E_SEEING_MODEL"]?.trim();
+  if (!id) return null;
+  const offered = (getBuiltinModels(PLAN_PROVIDER) as readonly Model<Api>[]).find(
+    (model) => model.id === id,
+  );
+  if (!offered?.input.includes("image")) throw new Error(`IOS_E2E_MODEL_CANNOT_SEE ${id}`);
+  return offered;
+}
+
+const asksThroughMessages = ({ api }: Model<Api>) => api === "openai-completions";
+
+function seeingDescriptor(offered: Model<Api>, baseUrl: string): ConfiguredPiModelDescriptor {
+  return {
+    ...answeringModel(baseUrl),
+    ref: `magpie:${offered.id}`,
+    model: offered.id,
+    name: offered.id,
+    ...(asksThroughMessages(offered) ? { nativeApi: "anthropic-messages" as const } : {}),
+    reasoning: true,
+    thinkingLevels: getSupportedThinkingLevels(offered),
+    input: ["text", "image"],
+    cost: offered.cost,
+    contextWindow: offered.contextWindow,
+  };
 }
 
 function answeringModel(baseUrl: string): ConfiguredPiModelDescriptor {
@@ -114,14 +146,21 @@ export async function realModels(
     readonly note: (line: string) => void;
   },
 ): Promise<RealModels> {
+  const seeing = seeingModel();
   const relay = await startModelRelay({
-    upstream: EVAL_UPSTREAM,
+    upstream: seeing
+      ? asksThroughMessages(seeing)
+        ? PLAN_MESSAGES
+        : seeing.baseUrl
+      : EVAL_UPSTREAM,
     apiKey: API_KEY,
     fetch: (url, init) => fetch(url, init as RequestInit),
-    budget: createEvalBudget({ capUsd: ANSWER_CAP_USD, price: EVAL_MODEL.cost }),
+    budget: createEvalBudget({ capUsd: ANSWER_CAP_USD, price: seeing?.cost ?? EVAL_MODEL.cost }),
     defaultMaxOutputTokens: ANSWER_TOKENS,
   });
-  const descriptor = answeringModel(relay.baseUrl);
+  const descriptor = seeing
+    ? seeingDescriptor(seeing, relay.baseUrl)
+    : answeringModel(relay.baseUrl);
   const { embedder, profile, close } = await realEmbedder(options.embeddingState);
   const failed = (what: string) => (error: unknown) =>
     options.note(`${what} ${error instanceof Error ? error.message : String(error)}`);

@@ -7,10 +7,8 @@ import type {
 } from "@himawari-agent/application/runtime-port";
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import { describe, expect, it, vi } from "vitest";
-import {
-  PiAgentRuntimeAdapter,
-  type PiAgentRuntimeAdapterDependencies,
-} from "../src/pi-runtime-adapter.ts";
+import { PiAgentRuntimeAdapter } from "../src/pi-runtime-adapter.ts";
+import type { PiAgentRuntimeAdapterDependencies } from "../src/pi-runtime-dependencies.ts";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 const now = "2026-09-14T00:00:00.000Z";

@@ -1,3 +1,4 @@
+import HimawariCore
 import SwiftUI
 
 public struct GlassMark: View {
@@ -27,15 +28,17 @@ public struct GlassAvatar: View {
     private let side: CGFloat
     private let mood: AvatarMood
     private let step: AvatarStep?
+    private let look: ShownLook?
 
-    public init(side: CGFloat, mood: AvatarMood, step: AvatarStep? = nil) {
+    public init(side: CGFloat, mood: AvatarMood, step: AvatarStep? = nil, look: ShownLook? = nil) {
+        self.look = look
         self.side = side
         self.mood = mood
         self.step = step
     }
 
     public var body: some View {
-        AvatarView(mood: mood, step: step, side: side)
+        AvatarView(mood: mood, step: step, side: side, look: look)
             .frame(width: side, height: side)
             .clipShape(Circle())
             .hmRaised(Circle(), fill: .ultraThinMaterial, shadow: DesignTokens.Shadows.puck)

@@ -53,6 +53,36 @@ public enum HerLayout {
     public static let portraitGap: CGFloat = 6
 }
 
+public enum LookLayout {
+    public static let pencilSide: CGFloat = 24
+    public static let pencilIcon: CGFloat = 14
+    public static let pencilRim: CGFloat = 2
+    public static let pickSide: CGFloat = 76
+    public static let pickGap: CGFloat = 12
+    public static let pickNameGap: CGFloat = 8
+    public static let pickRing: CGFloat = 3
+    public static let pickLine: CGFloat = 1
+    public static let pickPixels = 228
+    public static let sheetHeight: CGFloat = 190
+    public static let firstSide: CGFloat = 270
+    public static let firstGap: CGFloat = 24
+    public static let makeHeight: CGFloat = 74
+    public static let shutter: CGFloat = 74
+    public static let shutterRim: CGFloat = 3
+    public static let shutterGap: CGFloat = 4
+    public static let aimWidth: CGFloat = 2.5
+    public static let aimRadius: CGFloat = 26
+    public static let aimStart: CGFloat = 0.18
+    public static let aimShare: CGFloat = 0.64
+    public static let photoShareBesideLargeText: CGFloat = 0.5
+    public static let blur: CGFloat = 7
+    public static let dimmed: Double = 0.5
+    public static let bornSeconds: Double = 0.8
+    public static let centredStart: CGFloat = 0.1
+    public static let centredShare: CGFloat = 0.8
+    public static let figurePixels = 720
+}
+
 public enum ButtonPairLayout {
     public static let gap: CGFloat = 8
 }

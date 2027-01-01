@@ -975,9 +975,9 @@ describe("Run capability notice", () => {
   it("keeps only rules in the system prompt and moves every changing value to the runtime environment", () => {
     const notice = runCapabilityNotice({ coding: true });
     expect(notice).toContain("沙箱没有外网");
-    expect(notice).toContain("目录之外的路径会被拒绝");
+    expect(notice).toContain("其他路径会被拒绝");
     expect(notice).toContain("命令可以在工作目录里新建、修改和删除文件");
-    expect(notice).toContain("临时文件放到 $TMPDIR");
+    expect(notice).toContain("你自己检查用的截图放 /tmp");
     expect(notice).toContain("不要让用户去配置网络或代理");
     expect(notice).toContain("见运行环境说明");
     expect(notice).toContain("和本规则一样约束本轮的工具使用");
@@ -990,6 +990,15 @@ describe("Run capability notice", () => {
     expect(environment).toContain("工作目录：/var/lib/himawari/workspace。");
     expect(environment).toContain("联网搜索：本轮没有。");
     expect(environment).toContain("抓取网页：本轮没有。");
+  });
+
+  it("[ADR-0446] tells it to put a picture in the answer itself, offline and in one file, and never to send the user off to open it", () => {
+    const notice = runCapabilityNotice({ coding: true });
+    expect(notice).toContain("![一句话说明](文件名)");
+    expect(notice).toContain("图里连不上网");
+    expect(notice).toContain("不要说“打开文件看”");
+    expect(notice).toContain("就照旧只写文件名，交文件卡片");
+    expect(runCapabilityNotice({ coding: false })).not.toContain("![一句话说明]");
   });
 
   it("[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail", () => {

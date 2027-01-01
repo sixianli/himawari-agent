@@ -27,6 +27,7 @@ import {
 import {
   seedAction,
   seedArtifact,
+  seedLook,
   seedMail,
   seedOwed,
   seedPhoneCall,
@@ -153,6 +154,10 @@ describe("全部导出的压缩包", () => {
       detail: "建了一个日程",
       reason: "你上周说想看海",
     });
+    seedAction(side, { id: "action-put-away", title: "新建了自查截图", detail: "建了又删" });
+    side.database
+      .prepare("INSERT INTO action_ledger_put_away (entry_id, put_away_at) VALUES (?, ?)")
+      .run("action-put-away", "2026-11-20T00:00:00.000Z");
 
     const { summary, files, text, under, progress } = await pack(side);
 
@@ -436,6 +441,23 @@ describe("全部导出的压缩包", () => {
     const { summary, text } = await pack(side, { readPayload: async () => null });
     expect(summary.leftOut).toBe(1);
     expect(text("没放进去的.md")).toContain("2026-12-20 的一封信");
+  });
+
+  it("[ADR-0445] 选定的样子一张不少放进去，没点“就它”的和原图不在了的不放", async () => {
+    const side = await seededSide("pack-looks");
+    await seedLook(side, "made-kept", "2026-12-20T01:00:00.000Z", ["idle", "cheer"]);
+    await seedLook(side, "made-tried", null, ["idle"]);
+    const { summary, under, text } = await pack(side);
+    expect([...under("Himawari 的样子").keys()].sort()).toEqual([
+      "2026-12-20 办完了.webp",
+      "2026-12-20 平时.webp",
+    ]);
+    expect(text("Himawari 的样子/2026-12-20 平时.webp")).toBe("made-kept idle");
+    expect(summary).toMatchObject({ files: 2, leftOut: 0 });
+    const without = await seededSide("pack-lost-looks");
+    await seedLook(without, "made-kept", "2026-12-20T01:00:00.000Z", ["idle"]);
+    const lost = await pack(without, { readPayload: async () => null });
+    expect(lost.text("没放进去的.md")).toContain("2026-12-20 平时.webp");
   });
 
   it("[P1-6] 项目清单写明目标、要求、每一版和分出去的事，验收的那条线不算，密码遮掉", async () => {

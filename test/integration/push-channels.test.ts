@@ -41,10 +41,10 @@ import {
 } from "../../apps/agent-service/src/production-apple-push.ts";
 import {
   clip,
-  ProductionWebPush,
-  WebPushPresence,
-  webPushTopic,
-} from "../../apps/agent-service/src/production-web-push.ts";
+  ProductionPushOutbox,
+  PushPresence,
+  pushTopic,
+} from "../../apps/agent-service/src/production-push-outbox.ts";
 import { type ApnsStub, startApnsStub } from "../fixtures/apns-stub.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -53,7 +53,6 @@ const AGENT_ID = createAgentId("agent-push-channels");
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const START = "2026-11-01T00:59:00.000Z";
 const T0 = "2026-11-01T01:00:00.000Z";
-const ORIGIN = "https://himawari.siyi.win";
 const TOPIC = "win.siyi.himawari";
 const IPHONE = "dev_iphone0000000000000000";
 const WATCH = "dev_watch00000000000000000";
@@ -79,7 +78,7 @@ describe("[IOS-4] push channels", () => {
 
   async function setup(
     overrides: Partial<ApplePushConfiguration> = {},
-    pushOptions: Partial<ConstructorParameters<typeof ProductionWebPush>[0]> = {},
+    pushOptions: Partial<ConstructorParameters<typeof ProductionPushOutbox>[0]> = {},
     appleOptions: Partial<ConstructorParameters<typeof ProductionApplePush>[0]> = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-push-channels-"));
@@ -225,10 +224,10 @@ describe("[IOS-4] push channels", () => {
     const reminders: MemoryReminder[] = [];
     const memories: ProductMemoryRecord[] = [];
     const approvals: ApprovalRequest[] = [];
-    const presence = new WebPushPresence();
+    const presence = new PushPresence();
     const failures: unknown[] = [];
     const deliveries: { pushType: string; kind: string; code?: string }[] = [];
-    const store = repository.webPush();
+    const store = repository.pushOutbox();
     const appleStore = repository.applePush();
     const applePush = new ProductionApplePush({
       ...scope,
@@ -236,48 +235,56 @@ describe("[IOS-4] push channels", () => {
       sender: appleSender,
       configuration: () => configuration,
       threadTitle: async () => ({ title: "查下周东京天气" }),
-      publicOrigin: ORIGIN,
+      keepNotice: async ({ kind, occurrence }) => ({
+        to: "message",
+        messageId: `message:notice:${kind}:${occurrence}`,
+      }),
       now: () => clock,
       onDelivery: (outcome) => deliveries.push(outcome),
       onFailure: (error) => failures.push(error),
       ...appleOptions,
     });
     const awaiting: { value: number | undefined; calls: number } = { value: 1, calls: 0 };
-    const push = new ProductionWebPush({
-      ...scope,
-      store,
-      presence,
-      ...pushOptions,
-      awaitingCount: async () => {
-        awaiting.calls += 1;
-        return awaiting.value;
-      },
-      companion: applePush,
-      reminders: {
-        listDue: async ({ now }) =>
-          reminders.filter(
-            (reminder) => reminder.status === "scheduled" && reminder.remindAt <= now,
-          ),
-        read: async (id) => reminders.find((reminder) => reminder.id === id),
-      },
-      memories: {
-        readMany: async ({ memoryIds }) => memories.filter(({ id }) => memoryIds.includes(id)),
-      },
-      readMemoryText: async (memory) => `text of ${memory.id}`,
-      listApprovals: async () => approvals,
-      runThread: async () => "thread-1",
-      threadTitle: async () => ({ title: "查下周东京天气" }),
-      readMessage:
-        pushOptions.readMessage ??
-        (async (threadId, messageId) =>
-          threadId === "thread-1" && messageId === "assistant:said"
-            ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
-            : undefined),
-      publicOrigin: ORIGIN,
-      timeZone: fixedTimeZone("Asia/Shanghai"),
-      now: () => clock,
-      onFailure: (error) => failures.push(error),
-    });
+    const outbox = (
+      restartOptions: Partial<ConstructorParameters<typeof ProductionPushOutbox>[0]> = {},
+    ) =>
+      new ProductionPushOutbox({
+        ...scope,
+        store,
+        presence,
+        ...pushOptions,
+        ...restartOptions,
+        awaitingCount: async () => {
+          awaiting.calls += 1;
+          return awaiting.value;
+        },
+        companion: applePush,
+        reminders: {
+          listDue: async ({ now }) =>
+            reminders.filter(
+              (reminder) => reminder.status === "scheduled" && reminder.remindAt <= now,
+            ),
+          read: async (id) => reminders.find((reminder) => reminder.id === id),
+        },
+        memories: {
+          readMany: async ({ memoryIds }) => memories.filter(({ id }) => memoryIds.includes(id)),
+        },
+        readMemoryText: async (memory) => `text of ${memory.id}`,
+        listApprovals: async () => approvals,
+        runThread: async () => "thread-1",
+        threadTitle: async () => ({ title: "查下周东京天气" }),
+        readMessage:
+          pushOptions.readMessage ??
+          (async (threadId, messageId) =>
+            threadId === "thread-1" && messageId === "assistant:said"
+              ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
+              : undefined),
+        projectOfThread: async (threadId) => (threadId === "thread-project" ? "project-1" : null),
+        timeZone: fixedTimeZone("Asia/Shanghai"),
+        now: () => clock,
+        onFailure: (error) => failures.push(error),
+      });
+    const push = outbox();
     const register = (
       deviceId: string,
       pushType: "alert" | "widgets" | "liveactivity",
@@ -342,6 +349,7 @@ describe("[IOS-4] push channels", () => {
       pairedDevices: repository.pairedDevices(),
       applePush,
       push,
+      restart: outbox,
       presence,
       failures,
       deliveries,
@@ -503,22 +511,22 @@ describe("[IOS-4] push channels", () => {
       alerts.map((alert) => {
         const json = alert.json as {
           aps: { alert: { title: string; body: string } };
-          himawari: { kind: string; navigate: string };
+          himawari: { kind: string; landing: unknown };
         };
-        return { ...json.aps.alert, kind: json.himawari.kind, navigate: json.himawari.navigate };
+        return { ...json.aps.alert, kind: json.himawari.kind, landing: json.himawari.landing };
       }),
     ).toEqual([
       {
         title: "你的数据打包好了",
         body: "24 小时内存到手机上，之后服务器上的这份会删掉。",
         kind: "data_export",
-        navigate: "/data-export",
+        landing: { to: "data_export" },
       },
       {
         title: "数据没有打包成功",
         body: "点开可以再试一次。",
         kind: "data_export",
-        navigate: "/data-export",
+        landing: { to: "data_export" },
       },
     ]);
     expect(context.failures).toEqual([]);
@@ -541,7 +549,7 @@ describe("[IOS-4] push channels", () => {
       ":method": "POST",
       "apns-topic": TOPIC,
       "apns-priority": "10",
-      "apns-collapse-id": webPushTopic("reminder:r1:2026-11-01T01:00:00.000Z"),
+      "apns-collapse-id": pushTopic("reminder:r1:2026-11-01T01:00:00.000Z"),
     });
     const [head, claims, signature] = String(alert?.headers["authorization"])
       .replace(/^bearer /u, "")
@@ -569,7 +577,7 @@ describe("[IOS-4] push channels", () => {
         category: "himawari.plain",
         "interruption-level": "active",
       },
-      himawari: { v: 1, kind: "reminder", navigate: "/memory", actions: [] },
+      himawari: { v: 1, kind: "reminder", landing: { to: "tasks" }, actions: [] },
     });
     expect(
       context.sql((database) =>
@@ -623,7 +631,10 @@ describe("[IOS-4] push channels", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.json).toMatchObject({
       aps: { alert: { title: "Himawari", body: "明早 9 点那班改好了。" } },
-      himawari: { kind: "reminder", navigate: "/threads/thread-1" },
+      himawari: {
+        kind: "reminder",
+        landing: { to: "message", messageId: "assistant:said", threadId: "thread-1" },
+      },
     });
     expect(
       context.sql((database) =>
@@ -763,7 +774,7 @@ describe("[IOS-4] push channels", () => {
     const labels = alerts
       .map((alert, index) => ({
         approval:
-          (alert.headers["apns-collapse-id"] as string) === webPushTopic("approval:present:1")
+          (alert.headers["apns-collapse-id"] as string) === pushTopic("approval:present:1")
             ? "present"
             : "plain",
         actions: actionsOf(index).map(({ action, label, ownerPresence, labelBasis, polarity }) => [
@@ -855,7 +866,7 @@ describe("[IOS-4] push channels", () => {
     const alerts = context.apns.ofType("alert");
     expect(alerts).toHaveLength(2);
     const handOver = alerts.find(
-      (alert) => alert.headers["apns-collapse-id"] === webPushTopic("approval:hand-over"),
+      (alert) => alert.headers["apns-collapse-id"] === pushTopic("approval:hand-over"),
     );
     const plain = alerts.find((alert) => alert !== handOver);
     expect(handOver?.json["aps"]).toMatchObject({
@@ -1322,7 +1333,7 @@ describe("[IOS-4] push channels", () => {
     const payload = applePushAlertPayload({
       title: "标题".repeat(3_000),
       body: "正文".repeat(3_000),
-      navigate: "/threads/thread-1",
+      landing: { to: "message", messageId: "message-1", threadId: "thread-1" },
       tag: "tag-1",
       kind: "reminder",
       badge: 1,
@@ -1580,7 +1591,7 @@ describe("[IOS-4] push channels", () => {
     expect(mac.frames).toHaveLength(1);
     expect(mac.frames[0]).toMatchObject({
       event: "notification.deliver",
-      data: { id: webPushTopic(`reminder:mac:${T0}`), kind: "reminder" },
+      data: { id: pushTopic(`reminder:mac:${T0}`), kind: "reminder" },
     });
   });
 
@@ -1635,6 +1646,52 @@ describe("[IOS-4] push channels", () => {
     ]);
   });
 
+  it("[I-270102-cpw6] what the Mac already showed stays off the iPhone after the service restarts, and is still withdrawn when settled", async () => {
+    const before = macSetup();
+    const context = await setup({}, { placement: before.placement });
+    context.device(IPHONE, "iphone");
+    context.device(SECOND, "iphone");
+    await context.register(IPHONE, "alert");
+    await context.register(SECOND, "alert");
+    context.reminder("shown-on-mac");
+    context.setClock(T0);
+    before.connect("dev_mac");
+    before.presence.record("dev_mac", Date.parse(T0) - 1_000);
+    await context.push.tick();
+    await settle();
+    expect(before.frames).toHaveLength(1);
+
+    const after = macSetup(() => Date.parse(at(T0, 1_475)));
+    const restarted = context.restart({ placement: after.placement });
+    context.setClock(at(T0, 1_475));
+    await restarted.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+
+    after.connect("dev_mac");
+    const [reminder] = context.reminders;
+    if (reminder) Object.assign(reminder, { status: "done" });
+    await restarted.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(after.frames).toEqual([
+      { event: "notification.withdraw", data: { id: pushTopic(`reminder:shown-on-mac:${T0}`) } },
+    ]);
+  });
+
+  it("[I-270102-cpw6] REVERSE: what no device showed before the restart still reaches the iPhone", async () => {
+    const before = macSetup();
+    const context = await setup({}, { placement: before.placement });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.push.tick();
+    context.reminder("new", at(T0, 60));
+    context.setClock(at(T0, 60));
+    await context.restart({ placement: macSetup().placement }).tick();
+    expect(context.apns.ofType("alert")).toHaveLength(1);
+  });
+
   it("[IOS-9] sends to only the Mac with the newest input when two Macs qualify", async () => {
     const mac = macSetup();
     const context = await setup({}, { placement: mac.placement });
@@ -1676,7 +1733,7 @@ describe("[IOS-4] push channels", () => {
     await context.push.tick();
     expect(context.apns.ofType("alert")).toHaveLength(1);
     expect(context.apns.ofType("alert")[0]?.json).toMatchObject({
-      notificationId: webPushTopic(`reminder:late:${at(T0, 60)}`),
+      notificationId: pushTopic(`reminder:late:${at(T0, 60)}`),
     });
   });
 
@@ -1758,8 +1815,8 @@ describe("[IOS-4] push channels", () => {
     context.reminder("done");
     context.setClock(T0);
     await context.push.tick();
-    const liveId = webPushTopic(`reminder:live:${T0}`);
-    const doneId = webPushTopic(`reminder:done:${T0}`);
+    const liveId = pushTopic(`reminder:live:${T0}`);
+    const doneId = pushTopic(`reminder:done:${T0}`);
     const reminder = context.reminders.find(({ id }) => id === "done");
     if (reminder) Object.assign(reminder, { status: "done" });
     expect(await context.push.settled([liveId, doneId, "unknown_id"])).toEqual([doneId]);
@@ -1774,7 +1831,7 @@ describe("[IOS-4] push channels", () => {
     context.setClock(T0);
     await context.push.tick();
     const [alert] = context.apns.ofType("alert");
-    expect(alert?.json["notificationId"]).toBe(webPushTopic(`reminder:id:${T0}`));
+    expect(alert?.json["notificationId"]).toBe(pushTopic(`reminder:id:${T0}`));
   });
   describe("[IOS-4] background work Live Activity", () => {
     type Work = ThreadBackgroundWork;

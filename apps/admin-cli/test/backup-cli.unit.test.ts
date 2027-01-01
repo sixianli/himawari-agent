@@ -127,7 +127,7 @@ describe("backup admin CLI", () => {
       .run();
     database
       .prepare(
-        "INSERT INTO gateway_read_model_metadata (key, value, updated_at) VALUES ('proof', 'before', '2026-08-27T00:00:00.000Z')",
+        "INSERT INTO schema_metadata (key, value, updated_at) VALUES ('proof', 'before', '2026-08-27T00:00:00.000Z')",
       )
       .run();
     database.close();
@@ -192,9 +192,7 @@ describe("backup admin CLI", () => {
     });
 
     const changed = openQualifiedDatabase(databasePath);
-    changed
-      .prepare("UPDATE gateway_read_model_metadata SET value = 'after' WHERE key = 'proof'")
-      .run();
+    changed.prepare("UPDATE schema_metadata SET value = 'after' WHERE key = 'proof'").run();
     changed.close();
 
     const unconfirmedOutput = sink();
@@ -245,10 +243,7 @@ describe("backup admin CLI", () => {
     const restored = openQualifiedDatabase(databasePath);
     try {
       expect(
-        restored
-          .prepare("SELECT value FROM gateway_read_model_metadata WHERE key = 'proof'")
-          .pluck()
-          .get(),
+        restored.prepare("SELECT value FROM schema_metadata WHERE key = 'proof'").pluck().get(),
       ).toBe("before");
     } finally {
       restored.close();

@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 describe("held file changes migration", () => {
-  it("[I-261216-l8rv] lists the table with its port, keeps a deletion free of an after copy, and goes with the owner", async () => {
+  it("[I-261216-l8rv] lists the table with its port, keeps a deletion free of an after copy, lets one card hold several deletions, and goes with the owner", async () => {
     const entry = schemaCatalog.find(({ table }) => table === "held_file_changes");
     expect(entry?.productPort).toBe("ThreadArtifactStorePort");
     expect(entry?.deletion).toBe("cascade with Owner or Agent deletion");
@@ -52,22 +52,13 @@ describe("held file changes migration", () => {
     expect(() =>
       insert.run("bad-state", "c4", "ap4", "modified", SHA, SHA, 10, "copy", "pending", AT, AT, AT),
     ).toThrow(/CHECK/u);
-    expect(() =>
-      insert.run(
-        "same-card",
-        "c5",
-        "ap1",
-        "deleted",
-        SHA,
-        null,
-        null,
-        null,
-        "pending",
-        AT,
-        AT,
-        null,
-      ),
-    ).toThrow(/UNIQUE/u);
+    insert.run("same-card", "c5", "ap1", "deleted", SHA, null, null, null, "pending", AT, AT, null);
+    expect(
+      database
+        .prepare("SELECT id FROM held_file_changes WHERE approval_id = 'ap1' ORDER BY rowid")
+        .pluck()
+        .all(),
+    ).toEqual(["deleted", "same-card"]);
 
     database.prepare("DELETE FROM agents WHERE id = 'a'").run();
     expect(database.prepare("SELECT count(*) AS count FROM held_file_changes").get()).toEqual({

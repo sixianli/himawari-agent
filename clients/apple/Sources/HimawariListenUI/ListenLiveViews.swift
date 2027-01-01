@@ -58,7 +58,7 @@ public struct ListenLockBanner: View {
 
     private var heading: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
@@ -150,7 +150,7 @@ struct ListenPanelHeading: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
                 .accessibilityHidden(true)
             Text(title)

@@ -32,6 +32,7 @@ LOCK = "backup.lock"
 ERASING = "account-erasing"
 RCLONE_NOT_FOUND = 3
 CLOUDFLARE_REMOTE = "himawari-cloudflare"
+LOCKED_COPIES_NOTE = "locked-backups.json"
 LOCKED_TAG = "locked"
 RESTIC_LOCKS = "locks"
 PROBE = "probe"
@@ -512,22 +513,57 @@ def systemctl(settings, *arguments):
     return run([settings.get("systemctlPath", "/usr/bin/systemctl"), *arguments], {"PATH": "/usr/bin:/bin"}, check=False)
 
 
+def tell_once(settings, note, event, errors, again=False):
+    known = read_json(note) if Path(note).is_file() else None
+    fresh = known is None or known.get("state", event["state"]) != event["state"]
+    told_now = (fresh or (again and not known.get("toldSinceItWasFine", True))) and alert(settings, event, errors)
+    if fresh and not told_now:
+        return
+    write_json(note, {
+        "state": event["state"],
+        "since": event["at"] if fresh else known.get("since", event["at"]),
+        "last": event["at"],
+        "toldSinceItWasFine": told_now or known.get("toldSinceItWasFine", True),
+    })
+
+
+def fine_again(settings, note, steady_for, named, clock, errors):
+    if not Path(note).is_file():
+        return
+    now = iso_now(clock)
+    known = {"since": now, "last": now, **read_json(note), "toldSinceItWasFine": False}
+    steady = clock() - parsed_time(known["last"])
+    hours = {"steadyHours": int(steady.total_seconds() // 3600)} if steady_for else {}
+    if steady < steady_for or not alert(settings, {"state": "recovered", "since": known["since"], "at": now, **hours, **named}, errors):
+        write_json(note, known)
+    else:
+        Path(note).unlink()
+
+
+def follow_running_seconds(settings, clock):
+    answer = systemctl(settings, "show", FOLLOW_UNIT, "--property=ActiveState", "--property=ActiveEnterTimestamp", "--timestamp=unix")
+    said = dict(line.split("=", 1) for line in answer.stdout.splitlines() if "=" in line)
+    if said.get("ActiveState") != "active":
+        return 0
+    return clock().timestamp() - int(said["ActiveEnterTimestamp"].removeprefix("@"))
+
+
 def check_follow(settings, clock, output, errors):
     plan = follow_plan(settings)
     if not plan:
         return 0
     report = follow_report(settings, clock)
-    running = systemctl(settings, "is-active", "--quiet", FOLLOW_UNIT).returncode == 0
-    allowed = plan["staleAfterSeconds"] if running else plan["pausedAtMostSeconds"]
+    had_time_to_catch_up = follow_running_seconds(settings, clock) > plan["staleAfterSeconds"]
+    allowed = plan["staleAfterSeconds"] if had_time_to_catch_up else plan["pausedAtMostSeconds"]
     told = Path(plan["stateDirectory"]) / FOLLOW_TOLD
     behind = report["behindSeconds"]
     if behind is None or behind <= allowed:
-        told.unlink(missing_ok=True)
+        fine_again(settings, told, datetime.timedelta(hours=plan["fullCopyEveryHours"]), {"copy": FOLLOW_TAG}, clock, errors)
         print("BACKUP_FOLLOW_OK " + json.dumps(report, sort_keys=True), file=output)
         return 0
     print("BACKUP_FOLLOW_BEHIND " + json.dumps(report, sort_keys=True), file=output)
-    if not told.is_file() and alert(settings, {"state": "stale", "copy": FOLLOW_TAG, "lastSuccessAt": report["followedAt"], "at": iso_now(clock)}, errors):
-        write_json(told, report)
+    event = {"state": "stale", "copy": FOLLOW_TAG, "lastSuccessAt": report["followedAt"], "at": iso_now(clock)}
+    tell_once(settings, told, event, errors, again=behind > plan["pausedAtMostSeconds"])
     return 1
 
 
@@ -632,6 +668,17 @@ def parsed_time(value):
     return datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", value).replace("Z", "+00:00"))
 
 
+def say_how_long_locked_copies_stay(settings):
+    note = Path(settings["stateRoot"]) / LOCKED_COPIES_NOTE
+    if not locked_plan(settings):
+        if os.path.lexists(note):
+            run(as_service(settings, ["/bin/rm", "-f", str(note)]))
+        return
+    wanted = json.dumps({"goneWithinDays": settings["retention"]["maxDays"]})
+    if not note.is_file() or note.read_text(encoding="utf-8") != wanted:
+        run(as_service(settings, ["/bin/sh", "-c", 'cat > "$1.new" && mv -f "$1.new" "$1"', "sh", str(note)]), input_text=wanted)
+
+
 def copy_to_locked(settings, bundle, info, clock, output):
     plan = locked_plan(settings)
     if not plan:
@@ -669,6 +716,32 @@ def prove_locked(settings, clock, output):
     cannot_change(settings, path, "deletefile", "first")
     cannot_change(settings, path, "rcat", "first")
     print("BACKUP_LOCK_PROVED " + json.dumps({"deleteRefused": True, "overwriteRefused": True, "readable": True}, sort_keys=True), file=output)
+
+
+def prove_sources(settings, clock, output, errors):
+    home = Path(settings["stateRoot"]).parent
+    folder = home.with_name(home.name + "-proof-" + now_compact(clock))
+    note = folder / "note"
+    folder.mkdir(mode=0o700)
+    try:
+        note.write_text("nobody listed this folder", encoding="utf-8")
+        snapshot = backup(settings, "manual", clock, output, errors)["snapshot"]
+        covered = {comparable(item["path"]) for item in json_lines(restic(settings, ["ls", "--json", snapshot]).stdout) if "path" in item}
+    finally:
+        note.unlink(missing_ok=True)
+        folder.rmdir()
+    if comparable(str(note)) not in covered:
+        raise BackupError("BACKUP_NEW_FOLDER_LEFT_OUT")
+    here = [path for entry in settings["notBackedUp"] for path in glob.glob(entry["path"], include_hidden=True) if not covers_bundle(settings, path)]
+    kept = [path for path in here if comparable(path) in covered]
+    if kept:
+        raise BackupError("BACKUP_LISTED_FOLDER_KEPT", str(len(kept)))
+    print("BACKUP_SOURCES_PROVED " + json.dumps({"newFolderIn": True, "listedAndLeftOut": len(here)}, sort_keys=True), file=output)
+
+
+def covers_bundle(settings, path):
+    work = Path(settings["workRoot"])
+    return Path(path) == work or Path(path) in work.parents or work in Path(path).parents
 
 
 def save_deletion_list(settings):
@@ -815,20 +888,22 @@ def newest_scheduled_copy(settings):
 
 def check_copy(settings, copy, newest, max_age_hours, clock, output, errors):
     named = {} if copy is None else {"copy": copy}
+    told = Path(settings["workRoot"]) / ("told-" + (copy or "scheduled") + ".json")
     try:
         latest = newest()
     except (BackupError, ValueError, KeyError, TypeError, AttributeError) as error:
         print("BACKUP_CHECK_FAILED " + (copy + " " if copy else "") + error_code(error), file=errors)
-        alert(settings, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock), **named}, errors)
+        tell_once(settings, told, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock), **named}, errors)
         return 1
     now = clock().astimezone(datetime.timezone.utc)
     last = iso_time(latest.isoformat()) if latest is not None else None
     report = json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours, **named}, sort_keys=True)
     if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
+        fine_again(settings, told, datetime.timedelta(), named, clock, errors)
         print("BACKUP_CHECK_OK " + report, file=output)
         return 0
     print("BACKUP_CHECK_STALE " + report, file=output)
-    alert(settings, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named}, errors)
+    tell_once(settings, told, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named}, errors)
     return 1
 
 
@@ -876,6 +951,11 @@ def backup(settings, reason, clock, output, errors):
             raise unreachable
         return backup_staged(settings, reason, bundle, info, started, began, clock, output, errors)
     finally:
+        if reason == "hourly":
+            try:
+                say_how_long_locked_copies_stay(settings)
+            except (BackupError, OSError, ValueError, KeyError) as error:
+                print("BACKUP_LOCKED_NOTE_FAILED " + str(error), file=errors)
         if locks_today:
             try:
                 copy_to_locked(settings, bundle, info, clock, output)
@@ -1046,6 +1126,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     commands.add_parser("maintain")
     prove_parser = commands.add_parser("prove-locked")
     prove_parser.add_argument("--wait-seconds", type=int, default=0)
+    sources_parser = commands.add_parser("prove-sources")
+    sources_parser.add_argument("--wait-seconds", type=int, default=0)
     erase_parser = commands.add_parser("erase")
     erase_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("resume")
@@ -1109,6 +1191,13 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
                 prove_locked(settings, clock, output)
                 return 0
             except (BackupError, OSError) as error:
+                print(str(error), file=errors)
+                return 1
+        if arguments.command == "prove-sources":
+            try:
+                prove_sources(settings, clock, output, errors)
+                return 0
+            except (BackupError, OSError, ValueError, KeyError) as error:
                 print(str(error), file=errors)
                 return 1
         if arguments.command == "expiring":

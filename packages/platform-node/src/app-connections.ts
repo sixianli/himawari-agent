@@ -26,7 +26,11 @@ import {
   appConfirmationRequest,
   sameConfirmation,
 } from "./app-confirmation.js";
-import type { AppConnectionProfiles, AppWebsite } from "./app-connection-profiles.js";
+import type {
+  AppConnectionProfiles,
+  AppProfileReading,
+  AppWebsite,
+} from "./app-connection-profiles.js";
 import {
   type DeviceConnection,
   type DeviceConnectionAddOutcome,
@@ -66,26 +70,42 @@ function connectionAccess(profile: AppConnectionProfile | undefined): DeviceConn
   return canChange ? ["read", "change"] : ["read"];
 }
 
+function appNames({ title, titles }: AppConnectionDefinition): readonly string[] {
+  return [...new Set([...Object.values(titles ?? {}), title])];
+}
+
 export function appWebsites(input: {
-  readonly websiteUrl: string | undefined;
+  readonly websiteUrls: readonly (string | undefined)[];
   readonly serverUrl: string | undefined;
   readonly signInUrls: readonly (string | undefined)[];
+  readonly names: readonly string[];
 }): readonly AppWebsite[] {
+  const names = new Set(input.names.map((name) => name.toLowerCase().trim()));
+  const sameName = ({ hostname }: URL) =>
+    names.has(hostname) || names.has(hostname.split(".")[0] ?? hostname);
   const home = (address: string | undefined) => {
     const domain = address === undefined ? null : getDomain(address, { allowPrivateDomains: true });
     return domain === null ? [] : [`https://${domain}/`];
   };
-  const { websiteUrl } = input;
+  const hostsUpTo = (address: string | undefined) =>
+    home(address).flatMap((site) => {
+      const domain = new URL(site).hostname;
+      const labels = new URL(address ?? site).hostname.slice(0, -domain.length).split(".");
+      return labels.map((_label, from) => `https://${labels.slice(from).join(".")}${domain}/`);
+    });
   const own = new Set([
-    ...(websiteUrl?.startsWith("https://") && URL.canParse(websiteUrl)
-      ? [new URL(websiteUrl).href]
-      : []),
-    ...home(input.serverUrl),
+    ...input.websiteUrls.flatMap((address) =>
+      address?.startsWith("https://") && URL.canParse(address) ? [new URL(address).href] : [],
+    ),
+    ...hostsUpTo(input.serverUrl),
   ]);
   const signIn = new Set(input.signInUrls.flatMap(home).filter((address) => !own.has(address)));
   return [
     ...[...own].map((address) => ({ url: new URL(address), own: true })),
-    ...[...signIn].map((address) => ({ url: new URL(address), own: false })),
+    ...[...signIn].map((address) => {
+      const url = new URL(address);
+      return { url, own: sameName(url) };
+    }),
   ];
 }
 
@@ -106,9 +126,25 @@ export function isAllowedAppServerUrl(url: URL): boolean {
 
 export interface AppTool {
   readonly name: string;
+  readonly title: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly readOnly: boolean;
+}
+
+export function appToolTitle(tool: {
+  readonly name: string;
+  readonly title?: string | undefined;
+  readonly annotations?: { readonly title?: string | undefined } | undefined;
+}): string {
+  const given = (tool.title ?? tool.annotations?.title ?? "").trim();
+  if (given) return given;
+  const words = tool.name
+    .replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 const FIELD_TITLE_LENGTH = 60;
@@ -160,6 +196,7 @@ export interface AppConnectionDefinition {
   readonly clientSecret?: string;
   readonly trustsReadOnlyLabels: boolean;
   readonly titles?: DeviceConnectionTitles;
+  readonly websiteUrl?: string;
   readonly signIn?: AppConnectionSignIn;
 }
 
@@ -315,7 +352,21 @@ export class ProductionAppConnections {
       const record = saved.get(definition.name);
       const profile = known?.get(definition.name);
       if (record?.status === "connected")
-        profiles?.refresh(definition.name, profile, () => this.#readProfile(definition.name));
+        profiles?.refresh(definition.name, profile?.canChange === null ? undefined : profile, () =>
+          this.#readProfile(definition.name),
+        );
+      if (record === undefined)
+        profiles?.refresh(definition.name, profile, async () => ({
+          icons: [],
+          canChange: null,
+          names: appNames(definition),
+          websites: appWebsites({
+            websiteUrls: [definition.websiteUrl],
+            serverUrl: definition.serverUrl,
+            signInUrls: [],
+            names: appNames(definition),
+          }),
+        }));
       return {
         name: definition.name,
         title: definition.title,
@@ -638,14 +689,17 @@ export class ProductionAppConnections {
       return {
         icons,
         canChange: tools.some(({ readOnly }) => !readOnly),
-        websites: await this.#websites(name, websiteUrl),
+        ...(await this.#publicFacts(name, websiteUrl)),
       };
     } finally {
       await client.close();
     }
   }
 
-  async #websites(name: string, websiteUrl: string | undefined): Promise<readonly AppWebsite[]> {
+  async #publicFacts(
+    name: string,
+    websiteUrl: string | undefined,
+  ): Promise<Pick<AppProfileReading, "names" | "websites">> {
     const { scope, store, seal } = this.#options;
     const [resolved, record] = await Promise.all([
       this.#resolve(name),
@@ -653,8 +707,10 @@ export class ProductionAppConnections {
     ]);
     const text = record ? await seal.open({ ...scope, ref: record.tokensRef }) : undefined;
     const signIn = text === undefined ? undefined : (JSON.parse(text) as SavedGrant).discovery;
-    return appWebsites({
-      websiteUrl,
+    const names = resolved ? appNames(resolved.definition) : [];
+    const websites = appWebsites({
+      names,
+      websiteUrls: [resolved?.definition.websiteUrl, websiteUrl],
       serverUrl: resolved?.definition.serverUrl,
       signInUrls: [
         signIn?.authorizationServerMetadata?.authorization_endpoint,
@@ -662,6 +718,7 @@ export class ProductionAppConnections {
         signIn?.authorizationServerUrl,
       ],
     });
+    return { websites, names };
   }
 
   fieldTitles(name: string, tool: string): Readonly<Record<string, string>> {
@@ -682,6 +739,7 @@ export class ProductionAppConnections {
         titles.set(tool.name, schemaTitles([tool.inputSchema, tool.outputSchema]));
         found.push({
           name: tool.name,
+          title: appToolTitle(tool),
           description: tool.description ?? "",
           inputSchema: tool.inputSchema as Readonly<Record<string, unknown>>,
           readOnly: tool.annotations?.readOnlyHint === true,

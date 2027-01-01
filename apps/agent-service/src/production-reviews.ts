@@ -38,6 +38,7 @@ import {
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { ProductionOwed } from "./production-owed.js";
 import { localTime } from "./production-subthreads.js";
+import { RepeatingWork } from "./repeating-work.js";
 
 export const REVIEW_EVENT_KIND = "review";
 export const REVIEW_SCHEDULE_TOOL = "review_schedule";
@@ -164,12 +165,15 @@ function ownPaceMs(lapsed: LapsedMainThreadReviews): number {
 export class ProductionReviews {
   readonly #options: ProductionReviewsOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #running: Promise<unknown> | undefined;
-  #stopped = true;
+  readonly #loop: RepeatingWork;
 
   constructor(options: ProductionReviewsOptions) {
     this.#options = options;
+    this.#loop = new RepeatingWork({
+      run: () => this.tick(),
+      intervalMs: options.intervalMs ?? DEFAULT_INTERVAL_MS,
+      onFailure: options.onFailure,
+    });
   }
 
   get #scope(): Scope {
@@ -197,36 +201,11 @@ export class ProductionReviews {
   }
 
   start(): void {
-    if (!this.#stopped) return;
-    this.#stopped = false;
-    this.#schedule(0);
+    this.#loop.start();
   }
 
-  async stop(): Promise<void> {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    await this.#running?.catch(() => undefined);
-  }
-
-  #schedule(delay: number): void {
-    if (this.#stopped) return;
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#running = this.tick()
-        .catch((error: unknown) => this.#fail(error))
-        .finally(() => {
-          this.#running = undefined;
-          this.#schedule(this.#options.intervalMs ?? DEFAULT_INTERVAL_MS);
-        });
-    }, delay);
-    this.#timer.unref?.();
-  }
-
-  #fail(error: unknown): void {
-    try {
-      this.#options.onFailure?.(error);
-    } catch {}
+  stop(): Promise<void> {
+    return this.#loop.stop();
   }
 
   async tick(): Promise<number> {

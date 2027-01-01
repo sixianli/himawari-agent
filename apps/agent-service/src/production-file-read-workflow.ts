@@ -13,6 +13,7 @@ import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { ProductionFileChanges } from "./production-file-changes.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
+import type { ProductionPictures } from "./production-pictures.js";
 import type { WebToolMemory } from "./web-tool-memory.js";
 
 export interface FileReadBinding {
@@ -28,12 +29,14 @@ export interface FileReadBinding {
   readonly providers?: readonly WebProviderId[];
   readonly providerSecrets?: readonly WebProviderSecretBinding[];
 }
+
 export interface WebProviderSecretBinding {
   readonly provider: WebProviderId;
   readonly secretRef: string;
   readonly secretVersion: string;
   readonly purpose: string;
 }
+
 export type CodingBinding =
   | FileReadBinding
   | (Omit<FileReadBinding, "grant"> & { readonly grant: null });
@@ -55,9 +58,11 @@ export interface ProductionFileReadServices {
   readonly fileChanges?: ProductionFileChanges;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;
+  readonly pictures?: () => ProductionPictures | undefined;
   keptFile?(nameEnds: string): Promise<string | null>;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
 }
+
 export type WorkflowAuthority = {
   readonly deploymentId: string;
   readonly authorityEpoch: number;
@@ -79,6 +84,7 @@ export interface FileReadExecutionContext {
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;
   saveCopy?(key: string, bytes: Uint8Array, contentType: string): Promise<{ readonly ref: string }>;
 }
+
 export function approvalCardExpiry(
   services: Pick<ProductionFileReadServices, "approvalWaitMs">,
   requestedAt: string,
@@ -91,6 +97,7 @@ export function approvalCardExpiry(
     ),
   ).toISOString();
 }
+
 export function executionBound(cardExpiresAt: string, call: RuntimeToolInvocation): string {
   return call.executionDeadlineAt !== undefined &&
     Date.parse(call.executionDeadlineAt) < Date.parse(cardExpiresAt)

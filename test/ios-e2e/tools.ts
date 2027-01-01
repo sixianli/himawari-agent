@@ -62,6 +62,13 @@ import {
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.ts";
+import {
+  type ProductionViewLook,
+  VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_LOOK_CAPABILITY_REF,
+  viewCloseDescriptor,
+  viewLookDescriptor,
+} from "../../apps/agent-service/src/production-view-look.ts";
 import type { ReplacedCard } from "../../apps/agent-service/src/production-waiting-cards.ts";
 import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
 import {
@@ -86,6 +93,7 @@ import {
   BROWSE_TOOL,
   CART_PAGE,
   CART_PAGE_URL,
+  DRAWN_PAGE,
   FILE_BODY,
   FILE_TOOL,
   FILL_PAGE,
@@ -370,6 +378,7 @@ export function e2eTools(input: {
   readonly browser: E2eBrowser;
   readonly subthreads?: ProductionSubthreads | undefined;
   readonly owed: Pick<ProductionOwed, "run">;
+  readonly viewLook: Pick<ProductionViewLook, "look" | "close">;
   readonly markToolPlace: (mark: ToolPlaceMark) => Promise<void>;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
@@ -472,6 +481,8 @@ export function e2eTools(input: {
   const descriptors: readonly RuntimeToolDescriptor[] = [
     ...browserToolDescriptors(),
     ownerTellDescriptor(),
+    viewLookDescriptor(),
+    viewCloseDescriptor(),
     ...owedToolDescriptors(),
     ...(input.subthreads
       ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
@@ -701,7 +712,7 @@ export function e2eTools(input: {
   ): Promise<RuntimeToolExecutionResult> => {
     const name = String(invocation.arguments["name"] ?? "");
     const threadId = invocation.context?.threadId;
-    if (!/^[\w-]+\.txt$/u.test(name) || !threadId)
+    if (!/^[\w-]+\.(?:txt|html)$/u.test(name) || !threadId)
       return {
         outcome: "failed",
         resultRef: null,
@@ -711,7 +722,10 @@ export function e2eTools(input: {
       };
     const relative = `notes/${name}`;
     await mkdir(path.join(workspace, "notes"), { recursive: true });
-    await writeFile(path.join(workspace, relative), `${FILE_BODY}\n${name}\n`);
+    await writeFile(
+      path.join(workspace, relative),
+      name.endsWith(".html") ? DRAWN_PAGE : `${FILE_BODY}\n${name}\n`,
+    );
     await artifacts.record({
       ownerId,
       agentId,
@@ -756,6 +770,15 @@ export function e2eTools(input: {
           return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
         if (OWED_CAPABILITIES.has(invocation.capabilityRef))
           return succeeded(JSON.stringify((await input.owed.run(invocation)).value));
+        if (invocation.capabilityRef === VIEW_CLOSE_CAPABILITY_REF)
+          return succeeded(JSON.stringify((await input.viewLook.close(invocation)).value));
+        if (invocation.capabilityRef === VIEW_LOOK_CAPABILITY_REF) {
+          const { value, passingImage } = await input.viewLook.look(invocation);
+          return {
+            ...succeeded(JSON.stringify(value)),
+            ...(passingImage ? { modelImages: [passingImage] } : {}),
+          };
+        }
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal, extras);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);

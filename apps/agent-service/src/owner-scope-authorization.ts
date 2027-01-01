@@ -15,6 +15,7 @@ import {
   ActionPolicyService,
   APPROVAL_HAND_OVER_TARGET,
   APPROVAL_HAND_OVER_UNTIL,
+  ApplicationPortError,
   type ApprovalAnswerGoesTo,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
@@ -29,11 +30,13 @@ import {
   computeActionRisk,
   decideActionRules,
   type GovernedActionIntent,
+  type GovernedApprovalRequest,
   type IdempotentAgentCommand,
   type IdGeneratorPort,
   mayActDirectly,
   type PermissionDecision,
   POLICY_FACT_CODES,
+  PORT_ERROR_CODES,
   type PolicyFactCode,
   type ProductConfiguration,
   RUN_SOURCE_FACT,
@@ -48,6 +51,10 @@ import {
   type ToolActionRegistry,
   type ToolActionRow,
 } from "@himawari-agent/application";
+import {
+  actionIntentFingerprint,
+  intentCoveringMore,
+} from "@himawari-agent/application/action-intent-snapshot";
 import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import { APPROVAL_ALLOWANCE_INTENT_PREFIX } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -719,6 +726,73 @@ export class OwnerScopeAuthorization {
     if (eventOrigin !== null) await marks.mark(invocation.runId, eventOrigin);
     const found: ExternalContentSource[] = [...(await marks.read(invocation.runId))];
     return [...new Set(found.map(({ origin }) => origin))].sort();
+  }
+
+  async amendCard(
+    approvalId: string,
+    card: {
+      readonly targets: readonly IntentTarget[];
+      readonly dataClassification?: RuntimeToolInvocation["dataClassification"];
+      readonly display: Pick<ApprovalDisplayInput, "displayTitle" | "bodyPreview">;
+    },
+  ): Promise<ApprovalRequest | null> {
+    const current = await this.#openCard(approvalId);
+    if (!current) return null;
+    const { intentSnapshot: intent, display } = current;
+    const amended = intentCoveringMore(intent, card.targets, card.dataClassification);
+    return this.#unlessAnswered(
+      this.#options.store.amendApproval({
+        approvalRequestId: approvalId,
+        expectedRevision: current.revision,
+        intentSnapshot: amended,
+        semanticSnapshotHash: actionIntentFingerprint(amended),
+        display: {
+          ...display,
+          askedBecause: display?.askedBecause ?? { kind: "no_rule_allows" },
+          origin: display?.origin ?? null,
+          displayTitle: card.display.displayTitle,
+          bodyPreview: card.display.bodyPreview,
+        },
+        now: this.#options.clock.now(),
+      }),
+    );
+  }
+
+  async withdrawCard(approvalId: string): Promise<void> {
+    const current = await this.#openCard(approvalId);
+    if (!current) return;
+    await this.#unlessAnswered(
+      this.#options.store.resolveApproval({
+        approvalRequestId: approvalId,
+        expectedRevision: current.revision,
+        semanticSnapshotHash: current.semanticSnapshotHash,
+        resolution: "expired",
+        decidedAt: this.#options.clock.now(),
+        grant: null,
+      }),
+    );
+  }
+
+  async #openCard(approvalId: string): Promise<GovernedApprovalRequest | null> {
+    const { configuration, clock, store } = this.#options;
+    const current = await store.getApproval(approvalId);
+    return current?.status === "pending" &&
+      current.ownerId === configuration.ownerId &&
+      current.agentId === configuration.agentId &&
+      "contractVersion" in current.intentSnapshot &&
+      clock.now() < current.expiresAt
+      ? (current as GovernedApprovalRequest)
+      : null;
+  }
+
+  async #unlessAnswered(written: Promise<ApprovalRequest>): Promise<ApprovalRequest | null> {
+    try {
+      return await written;
+    } catch (error) {
+      if (error instanceof ApplicationPortError && error.code === PORT_ERROR_CODES.CONFLICT)
+        return null;
+      throw error;
+    }
   }
 
   async approvalOutcome(

@@ -1,11 +1,13 @@
-import { classificationRank } from "@himawari-agent/domain";
+import { classificationRank, highestClassification } from "@himawari-agent/domain";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type {
   ActionIntent,
+  AmendApprovalInput,
   ApprovalDisplay,
   ApprovalRequest,
   GovernedActionIntent,
+  GovernedApprovalRequest,
   GovernedGrantRecord,
   GrantRecord,
   ResolveApprovalInput,
@@ -110,6 +112,52 @@ export function legacyActionIntentFingerprint(intent: ActionIntent): string {
   );
 }
 
+export function intentCoveringMore(
+  intent: GovernedActionIntent,
+  targets: GovernedActionIntent["targets"],
+  dataClassification: GovernedActionIntent["dataClassification"] = intent.dataClassification,
+): GovernedActionIntent {
+  const key = ({ type, ref }: GovernedActionIntent["targets"][number]) =>
+    JSON.stringify([type, ref]);
+  const known = new Set(intent.targets.map(key));
+  return {
+    ...intent,
+    targets: [...intent.targets, ...targets.filter((target) => !known.has(key(target)))],
+    dataClassification: highestClassification(intent.dataClassification, [dataClassification]),
+  };
+}
+
+export function amendedApproval(
+  current: ApprovalRequest,
+  input: AmendApprovalInput,
+): GovernedApprovalRequest | null {
+  const {
+    targets: before,
+    dataClassification: _,
+    ...unchanged
+  } = current.intentSnapshot as GovernedActionIntent;
+  const { targets, dataClassification: __, ...kept } = input.intentSnapshot;
+  if (
+    current.status !== "pending" ||
+    current.revision !== input.expectedRevision ||
+    input.now >= current.expiresAt ||
+    canonicalAuthorizationSnapshot(unchanged) !== canonicalAuthorizationSnapshot(kept) ||
+    classificationRank(input.intentSnapshot.dataClassification) <
+      classificationRank(current.intentSnapshot.dataClassification) ||
+    canonicalAuthorizationSnapshot(targets.slice(0, before.length)) !==
+      canonicalAuthorizationSnapshot(before) ||
+    input.semanticSnapshotHash !== actionIntentFingerprint(input.intentSnapshot)
+  )
+    return null;
+  return {
+    ...(current as GovernedApprovalRequest),
+    revision: current.revision + 1,
+    intentSnapshot: input.intentSnapshot,
+    semanticSnapshotHash: input.semanticSnapshotHash,
+    display: input.display,
+  };
+}
+
 export const APPROVAL_RUN_OVER = "APPROVAL_RUN_OVER";
 
 export function approvalOutlivesRun({
@@ -122,8 +170,18 @@ export function approvalHandsOver(display: ApprovalDisplay | undefined): boolean
   return (
     display?.handOver !== undefined ||
     display?.passwordAsk !== undefined ||
+    display?.accessAsk !== undefined ||
     display?.macChrome?.state === "away"
   );
+}
+
+export function keptSameFiles(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  const kept = (files: readonly string[] = []) =>
+    canonicalAuthorizationSnapshot([...new Set(files)].sort());
+  return kept(left) === kept(right);
 }
 
 export function isApprovalResolutionReplay(

@@ -1,10 +1,5 @@
 import type { PairedDeviceKind, PairedDeviceScope } from "./paired-devices.js";
-import type {
-  WebPushAttempt,
-  WebPushAttemptStatus,
-  WebPushLocale,
-  WebPushOutboxItem,
-} from "./web-push.js";
+import type { PushAttempt, PushAttemptStatus, PushLocale, PushOutboxItem } from "./push-outbox.js";
 
 export const APPLE_PUSH_TYPES = ["alert", "widgets", "liveactivity"] as const;
 export type ApplePushType = (typeof APPLE_PUSH_TYPES)[number];
@@ -62,7 +57,7 @@ export interface ApplePushRegistration extends PairedDeviceScope {
   readonly token: string;
   readonly environment: ApplePushEnvironment;
   readonly topic: string;
-  readonly locale: WebPushLocale;
+  readonly locale: PushLocale;
   readonly status: "active" | "disabled";
   readonly failureCode: string | null;
   readonly createdAt: string;
@@ -71,9 +66,9 @@ export interface ApplePushRegistration extends PairedDeviceScope {
 }
 
 export interface ApplePushDue {
-  readonly item: WebPushOutboxItem;
+  readonly item: PushOutboxItem;
   readonly registration: ApplePushRegistration;
-  readonly attempt: WebPushAttempt | null;
+  readonly attempt: PushAttempt | null;
 }
 
 export const APPLE_LIVE_ACTIVITY_ATTRIBUTES_TYPE = "RunProgressAttributes";
@@ -112,7 +107,7 @@ export interface BackgroundWorkActivityRegistration extends PairedDeviceScope {
   readonly token: string | null;
   readonly environment: ApplePushEnvironment;
   readonly topic: string;
-  readonly locale: WebPushLocale;
+  readonly locale: PushLocale;
   readonly startedAt: string | null;
   readonly stateDigest: string | null;
   readonly pushedAt: string | null;
@@ -126,7 +121,7 @@ export interface PhoneCallActivityRegistration extends PairedDeviceScope {
   readonly token: string;
   readonly environment: ApplePushEnvironment;
   readonly topic: string;
-  readonly locale: WebPushLocale;
+  readonly locale: PushLocale;
   readonly updatedAt: string;
 }
 
@@ -174,7 +169,7 @@ export interface ApplePushStorePort {
       readonly token: string;
       readonly environment: ApplePushEnvironment;
       readonly topic: string;
-      readonly locale: WebPushLocale;
+      readonly locale: PushLocale;
       readonly activityLimit: number;
       readonly now: string;
     },
@@ -211,7 +206,7 @@ export interface ApplePushStorePort {
     input: PairedDeviceScope & {
       readonly sourceKey: string;
       readonly registrationId: string;
-      readonly status: WebPushAttemptStatus;
+      readonly status: PushAttemptStatus;
       readonly attempts: number;
       readonly nextAttemptAt: string | null;
       readonly lastCode: string | null;
@@ -262,7 +257,7 @@ export interface ApplePushStorePort {
       readonly token: string | null;
       readonly environment: ApplePushEnvironment;
       readonly topic: string;
-      readonly locale: WebPushLocale;
+      readonly locale: PushLocale;
       readonly startedAt: string | null;
       readonly activityLimit: number;
       readonly now: string;

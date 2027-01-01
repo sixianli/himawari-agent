@@ -116,39 +116,24 @@ export class SqliteExternalMemoryProposalOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "externalMemoryProposal.submit":
-        return this.submit(payload as Input<"submit">);
-      case "externalMemoryProposal.read":
-        return this.read(payload as Input<"read">);
-      case "externalMemoryProposal.readMany":
-        return this.readMany(payload as Input<"readMany">);
-      case "externalMemoryProposal.listWaiting":
-        return this.listWaiting(payload as Input<"listWaiting">);
-      case "externalMemoryProposal.listPending":
-        return this.listPending(payload as Input<"listPending">);
-      case "externalMemoryProposal.decide":
-        return this.decide(payload as Input<"decide">);
-      case "externalMemoryProposal.listBatch":
-        return this.listBatch(payload as Input<"listBatch">);
-      case "externalMemoryProposal.listBatches":
-        return this.listBatches(payload as Input<"listBatches">);
-      case "externalMemoryProposal.countSaved":
-        return this.countSaved(payload as Input<"countSaved">);
-      case "externalMemoryProposal.listSaved":
-        return this.listSaved(payload as Input<"listSaved">);
-      case "externalMemoryProposal.undoBatch":
-        return this.undoBatch(payload as Input<"undoBatch">);
-      case "externalMemoryProposal.dropDiscardedText":
-        return this.dropDiscardedText(payload as Input<"dropDiscardedText">);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown external Memory proposal operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "externalMemoryProposal.submit": (payload: Input<"submit">) => this.submit(payload),
+    "externalMemoryProposal.read": (payload: Input<"read">) => this.read(payload),
+    "externalMemoryProposal.readMany": (payload: Input<"readMany">) => this.readMany(payload),
+    "externalMemoryProposal.listWaiting": (payload: Input<"listWaiting">) =>
+      this.listWaiting(payload),
+    "externalMemoryProposal.listPending": (payload: Input<"listPending">) =>
+      this.listPending(payload),
+    "externalMemoryProposal.decide": (payload: Input<"decide">) => this.decide(payload),
+    "externalMemoryProposal.listBatch": (payload: Input<"listBatch">) => this.listBatch(payload),
+    "externalMemoryProposal.listBatches": (payload: Input<"listBatches">) =>
+      this.listBatches(payload),
+    "externalMemoryProposal.countSaved": (payload: Input<"countSaved">) => this.countSaved(payload),
+    "externalMemoryProposal.listSaved": (payload: Input<"listSaved">) => this.listSaved(payload),
+    "externalMemoryProposal.undoBatch": (payload: Input<"undoBatch">) => this.undoBatch(payload),
+    "externalMemoryProposal.dropDiscardedText": (payload: Input<"dropDiscardedText">) =>
+      this.dropDiscardedText(payload),
+  };
 
   private submit(input: ExternalMemoryProposalSubmission): ExternalMemoryProposalSubmitResult {
     this.assertDiskHeadroom();

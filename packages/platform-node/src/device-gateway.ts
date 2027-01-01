@@ -1,11 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
-  AgentGatewayPort,
   AgentGatewayV2Port,
   AgentThreadGatewayPort,
   AuditLedgerPort,
   GatewayAuthenticationContext,
-  GatewayRequestMessage,
   GatewayV2InboundMessage,
   ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
@@ -45,7 +43,6 @@ export class DeviceGatewayError extends Error {
 }
 
 export interface DeviceGateways {
-  readonly v1?: AgentGatewayPort;
   readonly v2?: AgentGatewayV2Port;
   readonly "thread-v3"?: AgentThreadGatewayPort;
 }
@@ -77,7 +74,6 @@ export const SERVER_FILLED_PAYLOAD_KEYS = [AUTHORIZATION_KEY, RECENT_AUTHENTICAT
 export const DEVICE_REFERENCE_PLACEHOLDER = "device";
 
 const BODY_KEYS: Readonly<Record<ClientGateway, readonly string[]>> = Object.freeze({
-  v1: ["gateway", "type", "messageId", "idempotencyKey", "dataClassification", "payload"],
   v2: ["gateway", "type", "messageId", "idempotencyKey", "dataClassification", "risk", "payload"],
   "thread-v3": ["gateway", "type", "messageId", "idempotencyKey", "payload"],
 });
@@ -223,14 +219,6 @@ async function forward(input: {
   };
   const schema = CLIENT_GATEWAY_SCHEMAS[entry.gateway].schema;
   switch (entry.gateway) {
-    case "v1":
-      return (gateway as AgentGatewayPort).request(
-        authentication,
-        schema.parse({
-          ...common,
-          dataClassification: body["dataClassification"],
-        }) as GatewayRequestMessage,
-      );
     case "v2":
       return (gateway as AgentGatewayV2Port).request(
         authentication,

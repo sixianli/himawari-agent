@@ -5,6 +5,7 @@ import { PAIRED_DEVICE_ERROR_CODES, PairedDeviceError } from "./paired-device-se
 
 export const ACCOUNT_RESTORE_DAYS = 7;
 export const ACCOUNT_DELETION_FILE = "account-deletion.json";
+const LOCKED_BACKUPS_FILE = "locked-backups.json";
 
 const FORMAT = 1;
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
@@ -25,6 +26,12 @@ export interface AccountDeletionRecord {
 export interface AccountPublicStatus {
   readonly closing: { readonly eraseAt: string; readonly erasing: boolean } | null;
   readonly erasedAt: string | null;
+  readonly lockedBackupsGoneAt: string | null;
+}
+
+export interface AccountErasePlan {
+  readonly eraseAt: string;
+  readonly lockedBackupsGoneAt: string | null;
 }
 
 const NOTHING: AccountDeletionRecord = Object.freeze({ closing: null, erasedAt: null });
@@ -60,15 +67,37 @@ function parseRecord(text: string): AccountDeletionRecord {
   return { closing: closing as AccountClosing | null, erasedAt: saved.erasedAt };
 }
 
-export async function readAccountDeletion(stateRoot: string): Promise<AccountDeletionRecord> {
-  const file = path.join(stateRoot, ACCOUNT_DELETION_FILE);
+async function readSmallFile(
+  stateRoot: string,
+  name: string,
+  invalid: string,
+): Promise<string | undefined> {
+  const file = path.join(stateRoot, name);
   const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
     throw error;
   });
-  if (!info) return NOTHING;
-  if (!info.isFile() || info.size > MAXIMUM_BYTES) throw new Error("ACCOUNT_DELETION_FILE_INVALID");
-  return parseRecord(await readFile(file, "utf8"));
+  if (!info) return undefined;
+  if (!info.isFile() || info.size > MAXIMUM_BYTES) throw new Error(invalid);
+  return readFile(file, "utf8");
+}
+
+export async function readAccountDeletion(stateRoot: string): Promise<AccountDeletionRecord> {
+  const text = await readSmallFile(
+    stateRoot,
+    ACCOUNT_DELETION_FILE,
+    "ACCOUNT_DELETION_FILE_INVALID",
+  );
+  return text === undefined ? NOTHING : parseRecord(text);
+}
+
+async function lockedBackupsGoneAt(stateRoot: string, erasedAt: string): Promise<string | null> {
+  const text = await readSmallFile(stateRoot, LOCKED_BACKUPS_FILE, "LOCKED_BACKUPS_FILE_INVALID");
+  if (text === undefined) return null;
+  const days = (JSON.parse(text) as { readonly goneWithinDays?: unknown }).goneWithinDays;
+  if (typeof days !== "number" || !Number.isInteger(days) || days < 1)
+    throw new Error("LOCKED_BACKUPS_FILE_INVALID");
+  return new Date(Date.parse(erasedAt) + days * DAY_MILLISECONDS).toISOString();
 }
 
 async function writeAccountDeletion(
@@ -131,27 +160,37 @@ export class AccountDeletion {
     return readAccountDeletion(this.#options.stateRoot);
   }
 
-  preview(): { readonly eraseAt: string } {
-    return { eraseAt: this.#eraseAt(this.#now()) };
+  async #plan(eraseAt: string): Promise<AccountErasePlan> {
+    return {
+      eraseAt,
+      lockedBackupsGoneAt: await lockedBackupsGoneAt(this.#options.stateRoot, eraseAt),
+    };
+  }
+
+  preview(): Promise<AccountErasePlan> {
+    return this.#plan(this.#eraseAt(this.#now()));
   }
 
   async publicStatus(): Promise<AccountPublicStatus> {
     const { closing, erasedAt } = await this.read();
+    const goneAt = erasedAt && (await lockedBackupsGoneAt(this.#options.stateRoot, erasedAt));
     return {
       closing: closing && {
         eraseAt: closing.eraseAt,
         erasing: closing.erasingSince !== null,
       },
       erasedAt,
+      lockedBackupsGoneAt: goneAt && Date.parse(goneAt) > this.#now().getTime() ? goneAt : null,
     };
   }
 
-  close(): Promise<{ readonly eraseAt: string }> {
+  close(): Promise<AccountErasePlan> {
     return this.#inTurn(async () => {
       const current = await this.read();
-      if (current.closing) return { eraseAt: current.closing.eraseAt };
+      if (current.closing) return this.#plan(current.closing.eraseAt);
       const now = this.#now();
       const eraseAt = this.#eraseAt(now);
+      const plan = await this.#plan(eraseAt);
       await writeAccountDeletion(this.#options.stateRoot, {
         ...current,
         closing: {
@@ -162,7 +201,7 @@ export class AccountDeletion {
         },
       });
       this.#options.onClosed?.();
-      return { eraseAt };
+      return plan;
     });
   }
 

@@ -51,7 +51,7 @@ public struct HimawariActivityCard<Trailing: View>: View {
 
     public var body: some View {
         HStack(spacing: 12) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -80,7 +80,7 @@ public struct HimawariIslandLabel: View {
 
     public var body: some View {
         HStack(spacing: 6) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             Text(title)
                 .font(.caption.weight(.semibold))

@@ -451,6 +451,51 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     });
   });
 
+  it("[ADR-0446] keeps the files the owner left out of a deletion, and another device naming different files is told so", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-files",
+      idempotencyKey: createIdempotencyKey("intent-files"),
+      targets: [
+        ...setup.approval.intentSnapshot.targets,
+        { type: "owner-file", ref: "trip.html" },
+        { type: "owner-file", ref: "menu.html" },
+      ],
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-files",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+    } as typeof setup.approval);
+    const answer = (name: string, keptFiles?: readonly string[]) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", `command-${name}`, `idem-${name}`, {
+          approvalRequestId: "approval-files",
+          expectedRevision: 1,
+          decision: "approved",
+          semanticSnapshotHash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: AUTHENTICATION.authenticationRef,
+          ...(keptFiles ? { keptFiles } : {}),
+        }),
+      });
+    await expect(answer("stranger", ["other.html"])).rejects.toMatchObject({
+      code: PORT_ERROR_CODES.INVALID_OPERATION,
+    });
+    const first = await answer("phone", ["menu.html"]);
+    expect(await setup.authorization.getApproval("approval-files")).toMatchObject({
+      status: "approved",
+      keptFiles: ["menu.html"],
+    });
+    expect((await answer("tablet", ["menu.html"])).resultRef).toBe(first.resultRef);
+    await expect(answer("mac")).rejects.toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
+  });
+
   it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation with its task and subthread named, and leaves other threads as frozen", async () => {
     const setup = await fixture({
       approvalOrigin: async (threadId) =>

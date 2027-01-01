@@ -23,12 +23,17 @@ const REAL_ADMISSION_TESTS = {
     imports: "apps/agent-service/src/production-run-composition.ts",
     uses: ["createProductionRunComposition("],
   },
+  "apps/agent-service/src/run-titles.ts": {
+    test: "test/integration/thread-run-lifecycle.test.ts",
+    imports: "apps/agent-service/src/production-run-composition.ts",
+    uses: ["createProductionRunComposition("],
+  },
   "apps/agent-service/src/production-projects.ts": {
     test: "test/support/project-line-bench.ts",
     imports: "apps/agent-service/src/production-projects.ts",
     uses: ["new ProductionProjects(", "createProductionRunComposition("],
   },
-  "packages/runtime-pi/src/pi-runtime-adapter.ts": {
+  "packages/runtime-pi/src/admitted-model-stream.ts": {
     test: "test/integration/thread-run-lifecycle.test.ts",
     imports: "apps/agent-service/src/production-run-composition.ts",
     uses: ["createProductionRunComposition("],

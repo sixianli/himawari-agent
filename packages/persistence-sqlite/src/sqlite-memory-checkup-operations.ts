@@ -70,41 +70,30 @@ export class SqliteMemoryCheckupOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memoryCheckup.listWeek":
-        return this.listWeek(payload as Scope & { weekStart: string });
-      case "memoryCheckup.createWeek":
-        return this.createWeek(
-          payload as Scope & {
-            weekStart: string;
-            items: readonly Pick<
-              MemoryCheckupItem,
-              "id" | "memoryId" | "relatedMemoryId" | "reason"
-            >[];
-            createdAt: string;
-          },
-        );
-      case "memoryCheckup.read":
-        return this.read(payload as Scope & { id: string });
-      case "memoryCheckup.recordAction":
-        return this.recordAction(
-          payload as Scope & {
-            id: string;
-            action: MemoryCheckupAction;
-            keptMemoryId: MemoryId | null;
-            before: MemoryCheckupBefore;
-            handledAt: string;
-          },
-        );
-      case "memoryCheckup.recordUndo":
-        return this.recordUndo(payload as Scope & { id: string; undoneAt: string });
-      case "memoryCheckup.listConfirmedSince":
-        return this.listConfirmedSince(payload as Scope & { since: string });
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown Memory checkup operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "memoryCheckup.listWeek": (payload: Scope & { weekStart: string }) => this.listWeek(payload),
+    "memoryCheckup.createWeek": (
+      payload: Scope & {
+        weekStart: string;
+        items: readonly Pick<MemoryCheckupItem, "id" | "memoryId" | "relatedMemoryId" | "reason">[];
+        createdAt: string;
+      },
+    ) => this.createWeek(payload),
+    "memoryCheckup.read": (payload: Scope & { id: string }) => this.read(payload),
+    "memoryCheckup.recordAction": (
+      payload: Scope & {
+        id: string;
+        action: MemoryCheckupAction;
+        keptMemoryId: MemoryId | null;
+        before: MemoryCheckupBefore;
+        handledAt: string;
+      },
+    ) => this.recordAction(payload),
+    "memoryCheckup.recordUndo": (payload: Scope & { id: string; undoneAt: string }) =>
+      this.recordUndo(payload),
+    "memoryCheckup.listConfirmedSince": (payload: Scope & { since: string }) =>
+      this.listConfirmedSince(payload),
+  };
 
   private listWeek(input: Scope & { weekStart: string }): readonly MemoryCheckupItem[] {
     return (

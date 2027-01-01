@@ -189,7 +189,7 @@ export const TOOL_RESULT_DEVICE_ACTION_DESCRIBE = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要用户确认。只能用这里列出的动作名和设备编号。这份清单会随用户在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。",
+  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要用户确认。只能用这里列出的动作名和设备编号。这份清单会随用户在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。设备下面的 access 是它现在报的每样系统权限：allowed 已允许，not_asked 还没问过用户，denied 用户在系统里拒绝过，off 用户在 App 里关掉了，unknown 系统不告诉有没有允许。没允许的不妨碍你用：照常发起动作，缺权限时授权卡会自动出现在对话里，用户点完系统会接着做；不要先问用户能不能开，也不要叫用户自己去设置里开。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_NO_DEVICE = fixedPrompt({
@@ -325,6 +325,51 @@ export const TOOL_RESULT_DEVICE_ACTION_REASON_OWNER_DENIED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "用户看过之后没有同意这个动作，所以没有做。不要再发起同样的动作，除非用户重新提出。",
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS = templatePrompt({
+  id: "tools.result.device-action.waiting-access",
+  purpose: "device_action 缺一样系统权限、授权卡已经放进对话时的说明",
+  usedBy: [TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("要先有“"),
+    slot("name"),
+    text(
+      "”权限才能做，还没做。授权卡已经放在对话里，用户点一下就行；允许以后系统会自动把这件事做完，再把结果送给你。回答里用一句话说你在等什么，不要叫用户去设置里找，也不要再发起同一个动作。不需要这样权限的部分，现在就接着做。",
+    ),
+  ],
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED = templatePrompt({
+  id: "tools.result.device-action.reason.access-denied",
+  purpose: "device_action 结果里的原因：授权卡出来以后用户没有允许那样权限",
+  usedBy: ["packages/application/src/services/device-action-service.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("用户没有允许“"),
+    slot("name"),
+    text(
+      "”，所以没有做。同一件事不要再请用户给这样权限；有别的办法就换一个，没有就照实说因为没有这样权限做不了。用户以后自己提起，再发起一次。",
+    ),
+  ],
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED = templatePrompt({
+  id: "tools.result.device-action.reason.access-unasked",
+  purpose: "device_action 结果里的原因：Himawari 自己想到的事缺权限，不为它打扰用户",
+  usedBy: ["packages/application/src/services/device-action-service.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("这台设备还没有“"),
+    slot("name"),
+    text(
+      "”权限，所以没有做。这件事是你自己想到的，不是用户让你做的，所以系统没有为它请用户授权。不要为这个告诉用户，也不要叫用户去开；没有它也能办的就接着办，办不了就放下。用户以后开口要用到时，授权卡会自动出现。",
+    ),
+  ],
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_REASON_PRESENCE_UNPROVEN = fixedPrompt({
@@ -541,7 +586,7 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_OPEN = fixedPrompt({
   usedBy: [REGISTRY_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "看 photos.find 找到的一张：photoId 照抄结果里的，不要猜。结果附上这张的大图；原图放进你的电脑，路径写在 file 里，聊天里也会给用户看到这张，所以只打开挑中的，不要一张张打开来找。done.words 是手机在图里认到的字，和图对不上时以图为准。原图在 iCloud 里时手机要先下载，可能晚一点到；done.rough 为 true 是只拿到了模糊的小图，不照它读字。视频只给封面，不取视频本身。",
+  text: "看 photos.find 找到的一张：photoId 照抄结果里的，不要猜。结果附上这张的大图；原图放进你的电脑，路径写在 file 里，字小或横着就用 read 打开它放大、转正，聊天里也会给用户看到这张，所以只打开挑中的，不要一张张打开来找。done.words 是手机在图里认到的字，和图对不上时以图为准。原图在 iCloud 里时手机要先下载，可能晚一点到；done.rough 为 true 是只拿到了模糊的小图，不照它读字。视频只给封面，不取视频本身。",
 });
 
 export const TOOL_RESULT_PHOTOS_SHEET = fixedPrompt({

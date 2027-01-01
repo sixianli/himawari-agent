@@ -9,7 +9,7 @@ import {
   resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
-import { chatFileName, renderChatFileCard } from "./production-chat-files.js";
+import { chatFileName, displayedPath, renderChatFileCard } from "./production-chat-files.js";
 import {
   type ComputerPlaceSource,
   computerWorkspaceTarget,
@@ -22,6 +22,7 @@ import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.
 export const BROWSER_DOWNLOADS_DIRECTORY = "downloads";
 const RECORD_DEADLINE_MS = 60_000;
 const RECORDED_AS = "bash";
+const LOOKED_AT = "web";
 
 export class BrowserFileError extends Error {
   readonly code: ToolFailureCode;
@@ -49,6 +50,13 @@ export interface BroughtFile {
   readonly source: ComputerPlaceSource;
   readonly inlineTokens: number;
   readonly saveCopy: FileChangeRecording["saveCopy"];
+  readonly lookedAtOnly?: true;
+}
+
+export interface SavedFile {
+  readonly card: string;
+  readonly relativePath: string;
+  readonly shownPath: string;
 }
 
 export interface BrowserUpload {
@@ -72,7 +80,7 @@ export class ProductionBrowserFiles {
     this.#options = options;
   }
 
-  async save({ invocation, name, bytes, saveCopy }: BrowserDownload): Promise<string> {
+  async save({ invocation, name, bytes, saveCopy }: BrowserDownload): Promise<SavedFile> {
     const { runId, toolCallId, executionDeadlineAt, dataClassification, context } = invocation;
     if (!context?.threadId || !executionDeadlineAt)
       throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
@@ -88,7 +96,11 @@ export class ProductionBrowserFiles {
       inlineTokens: await this.#options.inlineTokens(context.modelRef ?? ""),
       saveCopy,
     });
-    return renderChatFileCard({ grant, bytes: bytes.byteLength, placed });
+    return {
+      card: renderChatFileCard({ grant, bytes: bytes.byteLength, placed }),
+      relativePath: placed.path,
+      shownPath: displayedPath(grant, placed.path),
+    };
   }
 
   async bring({
@@ -102,6 +114,7 @@ export class ProductionBrowserFiles {
     source,
     inlineTokens,
     saveCopy,
+    lookedAtOnly,
   }: BroughtFile): Promise<{
     readonly grant: HostDirectoryGrant;
     readonly placed: ProductionComputerPlacedFile;
@@ -125,6 +138,7 @@ export class ProductionBrowserFiles {
       source,
       inlineTokens,
       deadlineAt,
+      ...(lookedAtOnly ? { reuse: true } : {}),
     });
     const hold = await fileChanges.holdFor(runId);
     const settled = await files.settle({
@@ -142,20 +156,28 @@ export class ProductionBrowserFiles {
       saveCopy,
       dataClassification,
     });
-    await fileChanges.record({
-      threadId,
-      runId,
-      toolCallId,
-      source: RECORDED_AS,
-      grant,
-      settled,
-      reader: files.reader(
-        ownerId,
-        new Date(this.#options.now() + RECORD_DEADLINE_MS).toISOString(),
-      ),
-      saveCopy,
-      files,
-    });
+    const seen = (change: { readonly path: string }) =>
+      lookedAtOnly === true && change.path === placed.path;
+    const recordings = [
+      { source: RECORDED_AS, changes: settled.changes.filter((change) => !seen(change)) },
+      { source: LOOKED_AT, changes: settled.changes.filter(seen) },
+    ] as const;
+    for (const { source: recordedAs, changes } of recordings)
+      if (changes.length > 0)
+        await fileChanges.record({
+          threadId,
+          runId,
+          toolCallId,
+          source: recordedAs,
+          grant,
+          settled: { ...settled, changes },
+          reader: files.reader(
+            ownerId,
+            new Date(this.#options.now() + RECORD_DEADLINE_MS).toISOString(),
+          ),
+          saveCopy,
+          files,
+        });
     return { grant, placed };
   }
 

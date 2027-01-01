@@ -12,6 +12,7 @@ import type {
   ThreadId,
   TriggerId,
   TurnId,
+  VoiceHeardAloud,
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type {
@@ -192,6 +193,7 @@ export interface FoldedOwnerMessage {
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
   readonly viaCall?: true;
+  readonly aloud?: VoiceHeardAloud;
   readonly chatApp?: string;
 }
 
@@ -269,21 +271,6 @@ export interface CommitAssistantMessageInput {
   readonly contentRef: PayloadRef;
   readonly dataClassification: DataClassification;
   readonly committedAt: string;
-  readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
-}
-
-export interface ForkThreadInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly sourceThreadId: ThreadId;
-  readonly sourceTurnId: TurnId;
-  readonly sourceWatermark: number;
-  readonly targetThread: ProductThread;
-  readonly summaryRefs: readonly PayloadRef[];
-  readonly policyRefs: readonly string[];
-  readonly idempotencyKey: IdempotencyKey;
-  readonly semanticFingerprint: string;
   readonly resultRef: PayloadRef;
   readonly authority: ProductAuthorityFence;
 }
@@ -604,7 +591,6 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
-  fork(input: ForkThreadInput): Promise<{ thread: ProductThread; receipt: ThreadMutationReceipt }>;
   list(query: ThreadListQuery): Promise<readonly ProductThread[]>;
   listMessages(
     ownerId: OwnerId,

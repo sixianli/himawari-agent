@@ -98,7 +98,7 @@ struct ChatPuck: View {
         }
         .accessibilityIdentifier("chat.avatar.\(doing)")
         .background {
-            if fixedSide == nil { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
+            if fixedSide == nil, state?.sightOpen != true { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
         }
         .animation(.puck(reduceMotion: reduceMotion), value: atLatest)
         .onChange(of: mood) { _, next in
@@ -119,7 +119,7 @@ struct ChatPuck: View {
         shown == .working ? "\(shown.rawValue).\(step.name)" : shown.rawValue
     }
 
-    private var atLatest: Bool { state?.nearLatest ?? true }
+    private var atLatest: Bool { state.map { $0.nearLatest && !$0.sightOpen } ?? true }
 
     private var side: CGFloat { fixedSide ?? sides.side(atLatest: atLatest) }
 
@@ -141,18 +141,29 @@ extension Animation {
 #if os(iOS)
 struct HeaderFade: View {
     let state: TranscriptState
+    let inCall: Bool
+    let underFlower: Bool
     private let sides = ChatPuckSides()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
-            EdgeFade(.top, height: inset + DesignTokens.Chat.puckTop + sides.side(atLatest: state.nearLatest) / 2, solid: 0)
+            let height = inset + reach
+            let soft = inCall ? DesignTokens.Chat.edgeSoft : height
+            EdgeFade(.top, height: height, solid: 1 - soft / height)
                 .offset(y: -inset)
         }
-        .animation(.puck(reduceMotion: reduceMotion), value: state.nearLatest)
+        .animation(.puck(reduceMotion: reduceMotion), value: reach)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private var reach: CGFloat {
+        if state.sightBottom > 0 { return state.sightBottom + DesignTokens.Chat.edgeSoft }
+        guard underFlower else { return 0 }
+        let flower = sides.side(atLatest: state.nearLatest && !state.sightOpen)
+        return DesignTokens.Chat.puckTop + (inCall ? flower + DesignTokens.Chat.edgeSoft : flower / 2)
     }
 }
 #endif
@@ -169,12 +180,14 @@ struct ComposerFade: View {
     }
 }
 
-struct EmptyChatFlower: View {
+struct EmptyChatMark: View {
+    private static let pixels = Int(DesignTokens.Chat.emptyMark * 3)
+
     @State private var start = Date()
 
     var body: some View {
         VStack(spacing: DesignTokens.Chat.emptyWordmarkGap) {
-            SunflowerMark(motion: .growingOnce(from: start))
+            LookMark(motion: .growingOnce(from: start), pixels: Self.pixels)
                 .frame(width: DesignTokens.Chat.emptyMark, height: DesignTokens.Chat.emptyMark)
             Wordmark(size: DesignTokens.Chat.emptyWordmarkSize, lineHeight: DesignTokens.Avatar.wordmarkLineHeight)
         }

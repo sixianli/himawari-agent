@@ -1,4 +1,4 @@
-import type { OwnerTimeZoneReader } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RuntimeProjectionImage } from "@himawari-agent/application";
 import {
   type DataClassification,
   type HealthFallbackDay,
@@ -49,6 +49,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE,
   TOOL_RESULT_DEVICE_ACTION_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED,
+  TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS,
   TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER,
   TOOL_RESULT_FILES_CHANGED_SINCE,
   TOOL_RESULT_FILES_LOCKED,
@@ -200,6 +201,7 @@ export interface DeviceActionRequest {
 export interface DeviceActionOutcome {
   readonly state: DeviceActionState;
   readonly awaitingDevice?: boolean;
+  readonly waitingAccess?: string;
   readonly reason?: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
   readonly brought?: DeviceActionBrought;
@@ -248,13 +250,17 @@ export interface PerceptionToolHooks {
     readonly name: string;
     readonly bytes: Uint8Array;
   }) => Promise<string>;
+  readonly keepPicture: (file: {
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }) => Promise<{ readonly card: string; readonly image?: RuntimeProjectionImage }>;
   readonly readFile: (path: string) => Promise<Uint8Array>;
 }
 
 export interface PerceptionToolResult {
   readonly value: unknown;
   readonly contentClassification?: DataClassification;
-  readonly images?: readonly DeviceActionPicture[];
+  readonly images?: readonly RuntimeProjectionImage[];
   readonly displayImages?: readonly DeviceActionPicture[];
 }
 
@@ -588,6 +594,15 @@ export class ProductionPerceptionTools {
             name: target.name,
             kind: target.kind,
             actions: offered(target).map(({ name }) => name),
+            ...(target.access
+              ? {
+                  access: target.access.map(({ id, name, state }) => ({
+                    id,
+                    name: name["zh-CN"],
+                    state,
+                  })),
+                }
+              : {}),
           })),
           actions: registry
             .filter(({ name }) => used.has(name))
@@ -652,6 +667,17 @@ export class ProductionPerceptionTools {
       ),
     };
     const outcome = await this.#options.perform(request);
+    if (outcome.waitingAccess !== undefined)
+      return {
+        value: {
+          done: false,
+          state: "waiting_access",
+          device: target.id,
+          note: renderPrompt(TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS, {
+            name: outcome.waitingAccess,
+          }),
+        },
+      };
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
     if (definition.outsideContent && outcome.evidence !== undefined)
@@ -875,9 +901,12 @@ export class ProductionPerceptionTools {
     if (done?.["originalMissing"] === true) notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
     if (pictures.length > 0 && !seen) notes.push(TOOL_RESULT_PHOTOS_NOT_SEEN.text);
     const files: string[] = [];
+    const closer: RuntimeProjectionImage[] = [];
     for (const original of originals)
       try {
-        files.push(await hooks.saveFile(original));
+        const kept = await hooks.keepPicture(original);
+        files.push(kept.card);
+        if (kept.image) closer.push(kept.image);
       } catch {
         notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
       }
@@ -892,7 +921,7 @@ export class ProductionPerceptionTools {
         ...(files.length === 0 ? {} : { file: files.join("\n") }),
         note: notes.join("\n"),
       },
-      ...(seen ? { images: pictures } : {}),
+      ...(seen ? { images: closer.length === pictures.length ? closer : pictures } : {}),
       ...(pictures.length > 0 ? { displayImages: pictures } : {}),
     };
   }

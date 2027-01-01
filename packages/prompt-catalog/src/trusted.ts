@@ -10,6 +10,7 @@ import * as evaluation from "./eval.js";
 import * as files from "./files.js";
 import * as inbox from "./inbox.js";
 import * as judgment from "./judgment.js";
+import * as looks from "./looks.js";
 import * as memory from "./memory.js";
 import * as messageEffort from "./message-effort.js";
 import * as online from "./online.js";
@@ -18,6 +19,7 @@ import * as passwordAsks from "./password-asks.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as phoneApps from "./phone-apps.js";
+import * as pictures from "./pictures.js";
 import * as proactive from "./proactive.js";
 import * as projectCoordinator from "./project-coordinator.js";
 import * as projects from "./projects.js";
@@ -48,6 +50,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     files,
     inbox,
     judgment,
+    looks,
     memory,
     messageEffort,
     online,
@@ -56,6 +59,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     passwordAsks,
     phone,
     phoneApps,
+    pictures,
     proactive,
     projectCoordinator,
     projects,

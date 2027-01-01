@@ -171,7 +171,7 @@ public enum DemoChatFixtures {
         ]
     }
 
-    private static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
+    static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
         var object: [String: Any] = [
             "messageId": id, "sequence": sequence, "role": role, "contentRef": "text:\(id)",
             "status": "committed", "committedAt": iso(date),
@@ -346,7 +346,7 @@ public enum DemoChatFixtures {
         return records
     }
 
-    private static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
+    static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
         var state = DemoChatState()
         let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50))
         state.threads = [decode(base)]
@@ -645,6 +645,19 @@ public enum DemoChatFixtures {
                 "text:m2": "改好了，植物换成了守卫，阳光换成了晶能。",
                 "text:m3": "Google 发来提醒：你的账号在一台新电脑上登录了 WPS。如果不是你本人，建议马上改密码。",
             ]
+        )
+    }
+
+    public static func deletingFiles() -> DemoChatState {
+        let start = todayAt(18, 2)
+        let runId = "run:own:demo-covers"
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: runId, at: start),
+                message("m2", 2, role: "agent", runId: runId, at: start.addingTimeInterval(20)),
+            ],
+            runs: [.done(runId, for: "m1")],
+            texts: ["text:m1": "旧封面不要了，清一下", "text:m2": "找到两张旧封面，你看一眼再删。"]
         )
     }
 
@@ -1994,7 +2007,10 @@ public extension DemoChatFixtures {
         let back = todayAt(10, 6)
         state.executions[onlineRoundRunId] = timed(runId: onlineRoundRunId, start: asked, [
             ("open-online", "online_computer", "去网上下载房租数据画图", "world", 1),
-        ])
+        ]) + [
+            ExecutionRecord(id: "app-a", sequence: 11, itemId: "app", kind: .tool, phase: .started, name: ProcessStep.appToolName, occurredAt: asked.addingTimeInterval(2), activity: "看仓库里的新问题", activityIcon: "world", input: #"{"action":"call","app":"github","tool":"list_issues"}"#),
+            ExecutionRecord(id: "app-b", sequence: 12, itemId: "app", kind: .tool, phase: .completed, name: ProcessStep.appToolName, occurredAt: asked.addingTimeInterval(4), activity: "", activityIcon: ""),
+        ]
         typealias Sub = BackgroundWork.Subthread
         func computer(_ id: String, title: String, brief: String, said: String) -> Sub {
             Sub(

@@ -1,16 +1,22 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type {
-  ApplePushEnvironment,
-  ApplePushSendResult,
-  WebPushLocale,
+import {
+  type ApplePushEnvironment,
+  type ApplePushSendResult,
+  type OwnerNoticeWords,
+  ownerNoticeMessageId,
+  type PushLanding,
+  type PushLocale,
 } from "@himawari-agent/application";
 import { readActiveAlertRegistrations } from "@himawari-agent/persistence-sqlite";
 import {
   APPLE_PUSH_SECRET_PURPOSE,
   createApplePushSender,
   JsonFileConfigurationPort,
+  keepOwnerNotice,
+  ownerNotice,
   readRestrictedPrivateKeyPem,
+  stableErrorCode,
 } from "@himawari-agent/platform-node";
 
 export const SERVER_OUTAGE_PUSH_KIND = "server_outage";
@@ -41,7 +47,7 @@ export const SERVER_OUTAGE_TEXT = {
     upTitle: "Himawari のサーバーが復旧しました",
     upBody: (minutes: number) => `最初の失敗から復旧まで約 ${minutes} 分`,
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 const TEST_PUSH_KIND = "push_test";
 const TEST_PUSH_COLLAPSE_ID = "push-test";
@@ -60,7 +66,7 @@ export const TEST_PUSH_TEXT = {
     title: "Himawari のテスト通知",
     body: "これはテスト通知です。届いていれば通知は正常です。操作は不要です",
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 export interface ServerOutageEvent {
   readonly state: "down" | "up";
@@ -104,32 +110,15 @@ export function parseServerOutageEvent(text: string): ServerOutageEvent {
   });
 }
 
-export function serverOutagePayload(event: ServerOutageEvent, locale: WebPushLocale): string {
+function serverOutageWords(event: ServerOutageEvent, locale: PushLocale): OwnerNoticeWords {
   const text = SERVER_OUTAGE_TEXT[locale];
   const minutes = Math.max(
     1,
     Math.round((Date.parse(event.at) - Date.parse(event.since)) / 60_000),
   );
-  return JSON.stringify({
-    aps: {
-      alert:
-        event.state === "down"
-          ? { title: text.downTitle, body: text.downBody(event.failedChecks) }
-          : { title: text.upTitle, body: text.upBody(minutes) },
-      sound: "default",
-      "thread-id": SERVER_OUTAGE_PUSH_KIND,
-      "interruption-level": event.state === "down" ? "time-sensitive" : "active",
-      category: "himawari.plain",
-    },
-    himawari: {
-      v: 1,
-      tag: COLLAPSE_ID,
-      kind: SERVER_OUTAGE_PUSH_KIND,
-      state: event.state,
-      navigate: "/",
-      actions: [],
-    },
-  });
+  return event.state === "down"
+    ? { title: text.downTitle, body: text.downBody(event.failedChecks) }
+    : { title: text.upTitle, body: text.upBody(minutes) };
 }
 
 export function absoluteOption(arguments_: readonly string[], name: string): string {
@@ -144,7 +133,13 @@ export interface AlertBroadcast {
   readonly secretDirectory: string;
   readonly collapseId: string;
   readonly expiresAtSeconds: number;
-  readonly payload: (locale: WebPushLocale) => string;
+  readonly kind: string;
+  readonly occurrence: string;
+  readonly at: string;
+  readonly state?: string;
+  readonly urgent?: boolean;
+  readonly onlyInChat?: boolean;
+  readonly words: (locale: PushLocale) => OwnerNoticeWords;
   readonly origins?: Readonly<Record<ApplePushEnvironment, string>>;
 }
 
@@ -161,11 +156,43 @@ type BroadcastOutcome =
 interface AlertDeviceOutcome {
   readonly environment: ApplePushEnvironment;
   readonly topic: string;
-  readonly locale: WebPushLocale;
+  readonly locale: PushLocale;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly lastDeliveredAt: string | null;
   readonly result: string;
+}
+
+export function alertPayload(
+  broadcast: Pick<AlertBroadcast, "words" | "kind" | "urgent" | "collapseId" | "state">,
+  locale: PushLocale,
+  landing: PushLanding,
+): string {
+  return JSON.stringify({
+    aps: {
+      alert: broadcast.words(locale),
+      sound: "default",
+      "thread-id": broadcast.kind,
+      "interruption-level": broadcast.urgent ? "time-sensitive" : "active",
+      category: "himawari.plain",
+    },
+    himawari: {
+      v: 1,
+      tag: broadcast.collapseId,
+      kind: broadcast.kind,
+      ...(broadcast.state === undefined ? {} : { state: broadcast.state }),
+      landing,
+      actions: [],
+    },
+  });
+}
+
+async function keepInChat(stateRoot: string, broadcast: AlertBroadcast): Promise<PushLanding> {
+  const notice = ownerNotice(broadcast);
+  await keepOwnerNotice(stateRoot, notice).catch((error: unknown) => {
+    process.stderr.write(`OWNER_NOTICE_NOT_KEPT ${stableErrorCode(error)}\n`);
+  });
+  return { to: "message", messageId: ownerNoticeMessageId(notice.id) };
 }
 
 export async function broadcastAlert(broadcast: AlertBroadcast): Promise<BroadcastOutcome> {
@@ -177,6 +204,9 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
       )
     : undefined;
   if (!applePush || !secret) return { skipped: "APPLE_PUSH_NOT_CONFIGURED" };
+  const landing = await keepInChat(configuration.stateRoot, broadcast);
+  if (broadcast.onlyInChat)
+    return { registrations: 0, sent: 0, failures: [], retryable: false, devices: [] };
   const registrations = readActiveAlertRegistrations(
     path.join(configuration.stateRoot, "data", "product.sqlite"),
     { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -210,7 +240,7 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
         priority: 10,
         expiresAtSeconds: broadcast.expiresAtSeconds,
         collapseId: broadcast.collapseId,
-        payload: broadcast.payload(registration.locale),
+        payload: alertPayload(broadcast, registration.locale, landing),
       });
       outcomes.push(outcome);
       devices.push({
@@ -255,7 +285,12 @@ export async function runOutagePush(
     secretDirectory,
     collapseId: COLLAPSE_ID,
     expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
-    payload: (locale) => serverOutagePayload(event, locale),
+    kind: SERVER_OUTAGE_PUSH_KIND,
+    occurrence: `${event.state}:${event.since}`,
+    at: event.at,
+    state: event.state,
+    urgent: event.state === "down",
+    words: (locale) => serverOutageWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });
   const header = { outputSchemaVersion: 1, command: "push.outage", state: event.state };
@@ -266,26 +301,6 @@ export async function runOutagePush(
     registrations: outcome.registrations,
     sent: outcome.sent,
     failures: outcome.failures,
-  });
-}
-
-export function testPushPayload(locale: WebPushLocale): string {
-  const text = TEST_PUSH_TEXT[locale];
-  return JSON.stringify({
-    aps: {
-      alert: { title: text.title, body: text.body },
-      sound: "default",
-      "thread-id": TEST_PUSH_KIND,
-      "interruption-level": "active",
-      category: "himawari.plain",
-    },
-    himawari: {
-      v: 1,
-      tag: TEST_PUSH_COLLAPSE_ID,
-      kind: TEST_PUSH_KIND,
-      navigate: "/",
-      actions: [],
-    },
   });
 }
 
@@ -305,7 +320,10 @@ export async function runTestPush(
     secretDirectory,
     collapseId: TEST_PUSH_COLLAPSE_ID,
     expiresAtSeconds: Math.floor(now / 1_000) + TEST_PUSH_LIFETIME_SECONDS,
-    payload: testPushPayload,
+    kind: TEST_PUSH_KIND,
+    occurrence: String(now),
+    at: new Date(now).toISOString(),
+    words: (locale) => TEST_PUSH_TEXT[locale],
     ...(options.origins ? { origins: options.origins } : {}),
   });
   const header = { outputSchemaVersion: 1, command: "push.test" };

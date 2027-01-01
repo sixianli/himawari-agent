@@ -5,6 +5,7 @@ import {
   DEVICE_ACTION_REGISTRY,
   type DeviceActionRecord,
   fixedTimeZone,
+  type RuntimeProjectionImage,
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import {
@@ -90,7 +91,12 @@ function answered(done: Record<string, unknown>) {
 }
 
 async function setup(
-  options: { seesImages?: boolean; keepsFiles?: boolean; look?: PhotoLook } = {},
+  options: {
+    seesImages?: boolean;
+    keepsFiles?: boolean;
+    look?: PhotoLook;
+    closer?: RuntimeProjectionImage;
+  } = {},
 ) {
   const h = await harness();
   const client = await pairAndConfirm(h);
@@ -124,10 +130,14 @@ async function setup(
         holdInTrial: async () => undefined,
         markExternalContent: () => h.externalContent.mark(createRunId("run-1"), "perception_read"),
         readFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
-        saveFile: async (file) => {
+        saveFile: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
+        keepPicture: async (file) => {
           if (options.keepsFiles === false) throw new Error("COMPUTER_NOT_CONFIGURED");
           saved.push(file);
-          return `file in downloads/${file.name}`;
+          return {
+            card: `file in downloads/${file.name}`,
+            ...(options.closer ? { image: options.closer } : {}),
+          };
         },
       },
     ) as Promise<PerceptionToolResult & { value: Record<string, unknown> }>;
@@ -222,6 +232,23 @@ describe("[PHOTOS] 照片留在手机里，要用时当场去找", () => {
     expect(opened.value["file"]).toBe("file in downloads/IMG_0412.HEIC");
     expect(opened.images).toHaveLength(1);
     expect(await leftOver()).toEqual([]);
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("[ADR-0443] 原图看得成时，给模型看的是从原图里取的，不再是手机缩小的那张", async () => {
+    const closer = {
+      mimeType: "image/jpeg",
+      data: Buffer.from("from-original").toString("base64"),
+    };
+    const { h, client, act } = await setup({ closer });
+    const device = await connectDevice(h, client, async (delivery) => {
+      await bring(h, client, delivery["id"], "view", "view.jpg", JPEG);
+      await bring(h, client, delivery["id"], "original", "IMG_0412.HEIC", ORIGINAL);
+      return answered({ photo: TICKET });
+    });
+    const opened = await act("photos.open", { photoId: TICKET.photoId });
+    expect(opened.images).toEqual([closer]);
     await device.close();
     await h.repository.close();
   });

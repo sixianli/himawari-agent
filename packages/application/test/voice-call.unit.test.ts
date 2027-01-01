@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   VoiceBrainNews,
   VoiceCallReport,
+  VoiceEarPort,
   VoicePhone,
   VoicePhoneMessage,
   VoiceSentence,
@@ -28,6 +29,7 @@ const PACE = {
   resultComingMs: 4_500,
   quietMs: 180_000,
   phoneGoneMs: 30_000,
+  called: { quietMs: 15_000, nothingSaidMs: 8_000 },
   millisecondsPerLetter: 200,
   paceLetters: 12,
   lastWordsLetters: 4,
@@ -50,8 +52,9 @@ const WORDS = {
   tryingAgain: "我再试一次。",
   failed: "这次没答上来。",
   notKept: "没存下来，你再说一遍。",
-  firstLook: "把写着密码的纸挪开。",
   asksOwner: (title: string) => `在等你同意：${title}。`,
+  asksOwnerAloud: "有一件事等你同意。",
+  answerIsWritten: "发到聊天里了。",
 };
 
 class HandClock {
@@ -89,7 +92,7 @@ class HandClock {
   }
 }
 
-function setup(options: { readonly cannotKeep?: boolean } = {}) {
+function setup(options: { readonly cannotKeep?: boolean; readonly ear?: VoiceEarPort } = {}) {
   const clock = new HandClock();
   const log: string[] = [];
   const phoneGot: VoicePhoneMessage[] = [];
@@ -106,6 +109,7 @@ function setup(options: { readonly cannotKeep?: boolean } = {}) {
     id: "call",
     pace: PACE,
     clock,
+    ear: options.ear,
     words: WORDS,
     phone,
     brain: {
@@ -244,6 +248,56 @@ describe("你说完一句，直接交给主对话", () => {
     expect(failures).toEqual(["ask"]);
     expect(said()).toBe(WORDS.notKept);
     expect(now().at(-1)).toBe("speaking");
+  });
+});
+
+describe("服务器自己听，写字比说话慢", () => {
+  const SPEECH = new Int16Array(320).fill(3_000);
+  const QUIET = new Int16Array(320).fill(3);
+
+  function slowEar(writingMs: number, writes: (soundMs: number) => string) {
+    const waiting: { clock: HandClock | null } = { clock: null };
+    const ear: VoiceEarPort = {
+      open: () => ({
+        writeDown: (sound) => {
+          const text = writes(sound.byteLength / 32);
+          return new Promise((resolve) => waiting.clock?.after(writingMs, () => resolve(text)));
+        },
+        close: () => undefined,
+      }),
+    };
+    const made = setup({ ear });
+    waiting.clock = made.clock;
+    const hears = async (block: Int16Array, milliseconds: number) => {
+      for (let at = 0; at < milliseconds; at += 20) {
+        made.call.micSound(new Uint8Array(block.buffer));
+        await made.clock.pass(20);
+      }
+    };
+    return { ...made, hears };
+  }
+
+  it("[ADR-0428-D10] 前半句先写出来、后半句还在写：等写完，整句才交", async () => {
+    const { hears, asked } = slowEar(3_000, (ms) => (ms < 1_200 ? "看看。" : "看看是什么东西。"));
+    await hears(QUIET, 400);
+    await hears(SPEECH, 1_800);
+    await hears(QUIET, 8_000);
+    expect(asked).toEqual(["看看是什么东西。"]);
+  });
+
+  it("[ADR-0428-D10] 反向：说完以后只剩杂音，不等它，照样交", async () => {
+    let noise = false;
+    const { hears, asked } = slowEar(700, () => (noise ? "" : "几点了"));
+    await hears(QUIET, 400);
+    await hears(SPEECH, 760);
+    await hears(QUIET, 1_200);
+    noise = true;
+    expect(asked).toEqual([]);
+    for (let time = 0; time < 6; time += 1) {
+      await hears(QUIET, 540);
+      await hears(SPEECH, 200);
+    }
+    expect(asked).toEqual(["几点了"]);
   });
 });
 
@@ -733,5 +787,84 @@ describe("text that is read aloud", () => {
       "第一句话。其余在聊天里。",
     );
     expect(clipSpokenText("没有句号的一长串文字", 6, "完。")).toBe("没有句号完。");
+  });
+});
+
+describe("喊名字接通的通话", () => {
+  const ended = (phoneGot: readonly VoicePhoneMessage[]) =>
+    phoneGot.flatMap((message) => (message.type === "ended" ? [message.reason] : []));
+
+  it("[ADR-0444-D4] 说完安静 15 秒就退下；喊了没说话 8 秒就退下", async () => {
+    const talked = setup();
+    talked.call.phoneCalledByName(null);
+    const run = await talked.says("明天几点开会");
+    talked.answers(run, "十点。");
+    talked.call.phonePlayed(1, 900);
+    await talked.clock.pass(14_900);
+    expect(ended(talked.phoneGot)).toEqual([]);
+    await talked.clock.pass(200);
+    expect(ended(talked.phoneGot)).toEqual(["quiet"]);
+
+    const silent = setup();
+    silent.call.phoneCalledByName(null);
+    await silent.clock.pass(7_900);
+    expect(ended(silent.phoneGot)).toEqual([]);
+    await silent.clock.pass(200);
+    expect(ended(silent.phoneGot)).toEqual(["quiet"]);
+  });
+
+  it("[ADR-0444-D4] 反向：它还在想、在办时不退下，答案照样念出来；点电话打的那种照旧等 3 分钟", async () => {
+    const { call, says, clock, phoneGot, answers, said } = setup();
+    call.phoneCalledByName(null);
+    const run = await says("查一下周六的票");
+    await clock.pass(60_000);
+    expect(ended(phoneGot)).toEqual([]);
+    answers(run, "还有两张。");
+    expect(said()).toBe("还有两张。");
+
+    const dialled = setup();
+    await dialled.clock.pass(179_000);
+    expect(ended(dialled.phoneGot)).toEqual([]);
+    await dialled.clock.pass(1_100);
+    expect(ended(dialled.phoneGot)).toEqual(["quiet"]);
+  });
+
+  it("[ADR-0444-D4] 一直没有结果的，等到平常的 3 分钟为止", async () => {
+    const { call, says, clock, phoneGot } = setup();
+    call.phoneCalledByName("owner");
+    await says("查一下周六的票");
+    await clock.pass(182_000);
+    expect(ended(phoneGot)).toEqual(["quiet"]);
+  });
+
+  it("[ADR-0444-D6] 从喇叭念的那一句，写进聊天的几行一个字也不念，边写边念时也不漏", async () => {
+    const { call, says, writes, answers, said } = setup();
+    call.phoneCalledByName("owner");
+    const run = await says("明天和谁见面");
+    const answer = "发到聊天里了。\n> 明天十点和王医生。\n> 在三楼。";
+    for (let end = 1; end <= answer.length; end += 1)
+      writes(run, answer.slice(0, end), "p1", end === answer.length);
+    answers(run, answer);
+    expect(said().trim()).toBe("发到聊天里了。");
+  });
+
+  it("[ADR-0444-D6] 它忘了先说一句时，替它说“发到聊天里了”；要同意的事不念出是什么", async () => {
+    const { call, says, answers, said, news } = setup();
+    call.phoneCalledByName("maybe_owner");
+    const run = await says("我的体检怎么样");
+    answers(run, "> 血压偏高。");
+    expect(said()).toBe("发到聊天里了。");
+    call.phonePlayed(1, 900);
+    news({ type: "asks", approvals: [{ approvalId: "a", runId: run, title: "给王医生发消息" }] });
+    expect(said()).toBe("发到聊天里了。|有一件事等你同意。");
+  });
+
+  it("[ADR-0444-D6] 反向：戴着耳机的那一句，引用的几行照常念", async () => {
+    const { call, says, answers, said } = setup();
+    call.phoneCalledByName("owner");
+    call.phoneCalledByName(null);
+    const run = await says("明天和谁见面");
+    answers(run, "> 明天十点和王医生。");
+    expect(said()).toContain("王医生");
   });
 });

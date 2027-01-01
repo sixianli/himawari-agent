@@ -8,7 +8,7 @@ import type {
   PhoneCallActivityRegistration,
   PhoneCallsLive,
   PhoneLiveCall,
-  WebPushLocale,
+  PushLocale,
 } from "@himawari-agent/application";
 
 export const PHONE_CALL_ACTIVITY_ATTRIBUTES_TYPE = "PhoneCallAttributes";
@@ -19,7 +19,7 @@ const TEXT = {
   "zh-CN": { calling: (shop: string) => `正在给${shop}打电话`, open: "点开能看到说了什么" },
   en: { calling: (shop: string) => `Calling ${shop}`, open: "Open to see what is being said" },
   ja: { calling: (shop: string) => `${shop}に電話しています`, open: "開くと会話が見られます" },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 export interface PhoneCallCardState {
   readonly phase: "dialing" | "talking" | "asking" | "yours" | "over";

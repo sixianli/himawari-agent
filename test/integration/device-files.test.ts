@@ -143,6 +143,7 @@ async function setup(computer: Record<string, Buffer> = {}, keepsFiles = true) {
         authorize: async () => undefined,
         holdInTrial: async () => undefined,
         markExternalContent: () => h.externalContent.mark(createRunId("run-1"), "perception_read"),
+        keepPicture: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
         saveFile: async (file) => {
           if (!keepsFiles) throw new Error("COMPUTER_NOT_CONFIGURED");
           saved.push(file);

@@ -28,6 +28,8 @@ struct EndToEndBackend: Sendable {
         let notSent: String
         let fileRequest: String
         let fileBody: String
+        let drawRequest: String
+        let drawnCaption: String
         let browseRequest: String
         let browseActivity: String
         let handOverRequest: String
@@ -71,6 +73,7 @@ struct EndToEndBackend: Sendable {
         let macBack: String
         let macNotUsed: String
         let seatsFound: String
+        let nothingShown: String
     }
 
     struct Login: Decodable, Sendable {
@@ -192,6 +195,21 @@ struct EndToEndBackend: Sendable {
         guard saved.name == name else { throw URLError(.cannotParseResponse) }
     }
 
+    func chosenLook() async throws -> String? {
+        struct Chosen: Decodable { let look: String? }
+        let chosen: Chosen = try await call("GET", "look")
+        return chosen.look
+    }
+
+    struct Notice: Decodable, Sendable {
+        let body: String
+        let push: String
+    }
+
+    func systemNotice() async throws -> Notice {
+        try await call("POST", "notice")
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")
@@ -200,6 +218,31 @@ struct EndToEndBackend: Sendable {
     func goOnline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "online")
+    }
+
+    func prepareCall() async throws -> String {
+        struct Prepared: Decodable { let folder: String }
+        let prepared: Prepared = try await call("POST", "call/prepare", timeout: 400)
+        return prepared.folder
+    }
+
+    enum Shown: String, Sendable {
+        case camera
+        case screen
+    }
+
+    func show(_ picture: String, on shown: Shown) async throws -> String {
+        struct Staged: Decodable { let says: String }
+        let staged: Staged = try await call(
+            "POST", "call/show",
+            query: [URLQueryItem(name: "where", value: shown.rawValue), URLQueryItem(name: "picture", value: picture)]
+        )
+        return staged.says
+    }
+
+    func say(_ question: String) async throws {
+        struct Said: Decodable { let said: Bool }
+        let _: Said = try await call("POST", "call/say", query: [URLQueryItem(name: "question", value: question)])
     }
 
     func connectMac() async throws {
@@ -475,5 +518,9 @@ extension XCUIApplication {
         XCTAssertTrue(waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
         next.tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 60), "signing in with the setup code and a passkey did not reach the chat")
+        let first = buttons["look.first.done"].firstMatch
+        guard first.waitForExistence(timeout: 10) else { return }
+        first.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 20), "keeping the sunflower did not close the first look page")
     }
 }

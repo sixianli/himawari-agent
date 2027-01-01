@@ -139,7 +139,7 @@ async function fixture(
     .run(OWNER_ID, AGENT_ID, protectedPayload.ref, CREATED_AT);
   database
     .prepare(
-      `INSERT INTO gateway_read_model_metadata (key, value, updated_at)
+      `INSERT INTO schema_metadata (key, value, updated_at)
       VALUES ('restore-proof', 'before-backup', ?)`,
     )
     .run(CREATED_AT);
@@ -361,7 +361,7 @@ function readProof(databasePath: string): string {
   const database = openQualifiedDatabase(databasePath);
   try {
     return database
-      .prepare("SELECT value FROM gateway_read_model_metadata WHERE key = 'restore-proof'")
+      .prepare("SELECT value FROM schema_metadata WHERE key = 'restore-proof'")
       .pluck()
       .get() as string;
   } finally {
@@ -372,9 +372,7 @@ function readProof(databasePath: string): string {
 function updateProof(databasePath: string, value: string): void {
   const database = openQualifiedDatabase(databasePath);
   try {
-    database
-      .prepare("UPDATE gateway_read_model_metadata SET value = ? WHERE key = 'restore-proof'")
-      .run(value);
+    database.prepare("UPDATE schema_metadata SET value = ? WHERE key = 'restore-proof'").run(value);
   } finally {
     database.close();
   }

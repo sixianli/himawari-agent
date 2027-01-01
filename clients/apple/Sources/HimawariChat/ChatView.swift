@@ -321,7 +321,7 @@ public struct ChatView: View {
     private var emptyHint: some View {
         ZStack {
             if store.isEmptyChat(threadId), !inCall, !insidePage {
-                EmptyChatFlower()
+                EmptyChatMark()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
             if store.isEmptyChat(threadId), let emptyNote {
@@ -346,7 +346,9 @@ public struct ChatView: View {
             }
             ChatPagePart(name: "chat-empty", look: ChatEmptyLook(page: pageLook, inCall: inCall, note: emptyNote)) { emptyHint }
             #if os(iOS)
-            if !insidePage { HeaderFade(state: transcriptState) }
+            if !insidePage || transcriptState.sightBottom > 0 {
+                HeaderFade(state: transcriptState, inCall: inCall, underFlower: !insidePage)
+            }
             #endif
             ChatPagePart(name: "chat-picture", look: pictureLook) { livePage }
             if showsBottomBar {
@@ -384,9 +386,11 @@ public struct ChatView: View {
     @ViewBuilder
     private var sightWindow: some View {
         if let sight = call?.sight, let camera = sight.camera, camera.source == .camera, let sightPicture, inCall {
+            let small = keyboardUp || showsBrowser
             CallSightWindow(
                 sight: sight,
-                size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
+                size: small ? .mini : sightEnlarged ? .full : .card,
+                bar: bottomCovered,
                 pills: reconnecting ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0,
                 underFlower: !insidePage,
                 picture: sightPicture(camera),
@@ -402,9 +406,11 @@ public struct ChatView: View {
             )
             .id(ObjectIdentifier(camera))
             .transition(.opacity)
+            .onChange(of: small, initial: true) { _, small in transcriptState.sightOpen = !small }
             .onDisappear {
                 guard sight.camera == nil || sight.camera === camera else { return }
                 transcriptState.sightBottom = 0
+                transcriptState.sightOpen = false
                 sightEnlarged = false
                 sight.close()
             }
@@ -1724,13 +1730,14 @@ struct ChatRowView: View, Equatable {
                     if let app = message.sentToChatApp {
                         ChatAppCaption(text: L.format("chat.sent.to.app", app), side: .her)
                     }
-                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message, nil), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                    HerBubble(text: actions.linkMentions?(text, message.projects) ?? text, quote: model.quote, jump: actions.jumpToQuote, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message, nil), selecting: model.selecting, pointed: model.pointed, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt), drawings: model.drawings, openFile: { actions.openFile($0, message.files.contains($0) ? message.files : [$0]) })
                 }
                 if message.call?.endsWhereItStopped == true {
                     VoiceCutLine()
                 }
-                if !message.files.isEmpty {
-                    MessageFilesView(files: message.files, open: actions.openFile, openChanges: actions.openFileChanges)
+                let cards = message.files.filter { !model.drawings.values.contains($0) || !DrawingStage.shared.draws($0) }
+                if !cards.isEmpty {
+                    MessageFilesView(files: cards, open: actions.openFile, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let card = actions.projectCard {
@@ -1846,6 +1853,8 @@ struct HerBubble: View {
     var pointed: PickedWords?
     var endSelect: () -> Void = {}
     var sentAt: Date?
+    var drawings: [String: MessageFile] = [:]
+    var openFile: (MessageFile) -> Void = { _ in }
     #if os(iOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #endif
@@ -1866,12 +1875,12 @@ struct HerBubble: View {
         #if os(iOS)
         let width = AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize)
         return quoted(lifted: false) {
-            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu, pickWord: pickWord ?? menu?.select, pointed: pointed, picks: selecting ? AnswerPicks(quote: menu?.quote, end: endSelect) : nil)
+            AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu, pickWord: pickWord ?? menu?.select, pointed: pointed, picks: selecting ? AnswerPicks(quote: menu?.quote, end: endSelect) : nil, drawings: drawings, openFile: openFile)
         }
-        .bubble(.her, menu: menu, lifted: AnyView(quoted(lifted: true) { AnswerBody(text: text, muted: failed, width: width) }))
+        .bubble(.her, menu: menu, lifted: AnyView(quoted(lifted: true) { AnswerBody(text: text, muted: failed, width: width, drawings: drawings, showsLikeness: true) }))
         #else
         quoted(lifted: false) {
-            AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode)
+            AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, drawings: drawings, openFile: openFile)
         }
         .bubble(.her, menu: menu)
         #endif

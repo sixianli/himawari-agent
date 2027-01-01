@@ -217,7 +217,7 @@ private struct MacApprovalDetail: View {
     }
 
     private var card: some View {
-        DetailPane(approval.title, note: approval.display?.purchase == nil && phoneCall == nil ? approval.display?.bodyPreview ?? model.source(of: approval) : nil) {
+        DetailPane(approval.title, note: approval.display?.purchase == nil && phoneCall == nil && !approval.deletesFiles ? approval.display?.bodyPreview ?? model.source(of: approval) : nil) {
             if let purchase = approval.display?.purchase {
                 PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
             }
@@ -262,7 +262,12 @@ private struct MacApprovalDetail: View {
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
-            if waiting {
+            if approval.deletesFiles, let heldFiles {
+                HeldDeletionFiles(store: heldFiles, approval: approval, answering: waiting)
+            }
+            if waiting, approval.deletesFiles, let heldFiles {
+                HeldDeletionAnswers(model: model, approval: approval, store: heldFiles)
+            } else if waiting {
                 if approval.display?.handOver == nil, !approval.hasThreeAnswers, !approval.asksForPassword {
                     AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                         .fixedSize(horizontal: approval.allowanceLimit == nil, vertical: false)

@@ -113,10 +113,13 @@ check_entitlements() {
     echo "TESTFLIGHT_BUNDLE ${bundle#"$archive/"}"
     codesign -d --entitlements - --xml "$bundle" 2>/dev/null | plutil -p - 2>/dev/null || echo "TESTFLIGHT_NO_ENTITLEMENTS"
   done < <(echo "$app"; find "$app" -mindepth 1 \( -name '*.app' -o -name '*.appex' \) -type d)
-  codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q "com.apple.security.application-groups" || {
-    echo "TESTFLIGHT_ENTITLEMENTS_MISSING Himawari.app has no App Group in its signature" >&2
-    exit 1
-  }
+  local shares_files
+  for shares_files in "$app" "$app/PlugIns/HimawariShareExtension.appex" "$app/PlugIns/HimawariListenActivity.appex"; do
+    codesign -d --entitlements - --xml "$shares_files" 2>/dev/null | grep -q "com.apple.security.application-groups" || {
+      echo "TESTFLIGHT_ENTITLEMENTS_MISSING $(basename "$shares_files") has no App Group in its signature" >&2
+      exit 1
+    }
+  done
   "$here/check-no-virtual-passkeys.sh" "$app"
 }
 

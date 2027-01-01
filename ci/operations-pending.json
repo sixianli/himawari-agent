@@ -1,43 +1,170 @@
 {
-  "说明": "每一项是约定里已定义、但缺后端实现、调用方或测试之一的操作（operations）；理由必须写明缺什么、为什么留着。名单里的操作一旦补齐，检查会要求移出；名单外出现缺项的操作直接报红（P1-4）。notInstalled 是还没装进生产网关已安装清单的操作；装进已安装清单后必须移出。",
+  "说明": "每一项是约定里已定义、但缺后端实现、调用方或测试之一的操作（operations）；why 写明缺什么、为什么留着；一直成立的写 \"lasting\": true，以后要接上或删掉的写到期日 due 和负责的线程 owner，到期没处理会报红（npm run check:exception-deadlines）。名单里的操作一旦补齐，检查会要求移出；名单外出现缺项的操作直接报红（P1-4）。notInstalled 是还没装进生产网关已安装清单的操作；装进已安装清单后必须移出。",
   "operations": {
-    "decision.stats.read": "评测数字（主动消息次数、有用比例、记忆自测）：后端和测试都在，iPhone 的评测页按 Andy 同意的 Himawari 页重排方案在 PR 851 删掉（App 里不放评测数字，数字留在服务器给开发和面试用），所以没有调用方（缺：调用方）。以后有地方用这些数时移出名单",
-    "device.list.read": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
-    "device.rename": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
-    "device.revoke": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
-    "files.list.read": "照片和文件的旧查询：ADR 0385 起 App 改用按分类查的 files.section.read，但已经装在手机上的旧版 App 还在调它，所以服务器先留着（缺：调用方）。旧版 App 都升级后连同后端和测试一起删",
-    "memory.basis.read": "记忆整理依据查询：P1-2 刚合入，生产已安装，记忆页还没接上（缺：调用方）。记忆页接入后移出名单",
-    "memory.rule.respond": "旧规则页的操作：ADR 0374 起规矩就是普通记忆，App 不再调它，但已经装在手机上的旧版 App 还可能发来，服务器留着格式并拒绝（缺：调用方）。去掉规则页的新版发出满 3 天后，连同后端和测试一起删",
-    "perception.usage.read": "感知记录和用量的查询与命令：iOS 第 3 批已实现后端和测试（test/integration/production-perception-control.test.ts），调用方是 iPhone 第 5 批的“感知到的”页和用量页（缺：调用方）。Andy 2026-11-12 定有 App 版就不做网页版，所以没有网页调用方；iPhone 页面接上后移出名单",
-    "proactive.pause": "手机“暂停系统主动提醒”专用的收紧类型（第 11 批）：调用方是 iPhone 原生 App 的设置页，网页仍用 proactive.settings.set（缺：调用方）。检查现在也扫 clients/apple 里的 Swift 调用方；这一项留在名单里是因为 iPhone 设置页还没有接上它",
-    "search.ask.read": "iOS 搜索页问答（第 06 屏）：处理程序已实现并有测试（字面匹配，不调模型，答案取最匹配的记忆或对话摘要，附来源和时间；没提问时返回建议问题），经设备接口 POST /api/device/v1/gateway 调；调用方是 iOS 原生搜索页，由今天页线程做（缺：调用方）。check:operations 现在也扫 clients/apple 里的 Swift 调用方，iOS 搜索页接上后自动要求移出名单",
-    "login.devices.read": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
-    "login.device.revoke": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
-    "login.devices.revoke_others": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
-    "decision.email.read": "一封邮件的判断和依据链：后端和测试都在，网页上的邮件判断页已随 Muse 对照按 ADR 0309 决定第 10 条删除，iPhone App 还没有页面调用它（缺：调用方）。iPhone 做邮件判断详情页时移出名单",
-    "search.authorization.set": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "search.authorization.read": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "push.kind.set": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "push.status.read": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "proactive.settings.set": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "proactive.insight.respond": "Mac 菜单栏的“别再提醒”等按钮在用，但走设备接口 home/act 再由服务端转成这条命令（apps/agent-service/src/production-home-binding.ts），客户端代码里搜不到这个名字，所以列在这里",
-    "proactive.review.read": "每周记忆体检：网页删掉后没人调，所以体检名单现在不会生成；Andy 2026-12-22 定留下体检（缺：App 页面），接上后移出名单",
-    "proactive.review.checkup": "每周记忆体检：网页删掉后没人调，所以体检名单现在不会生成；Andy 2026-12-22 定留下体检（缺：App 页面），接上后移出名单",
-    "sensitive.interceptions.read": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "sensitive.interceptions.clear": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
-    "decision.chain.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.reminder.respond": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.reminder.create": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.review.read": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.review.respond": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.review.reportMissed": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.create": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.category.set": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.page.viewed": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.person.respond": "网页删除后（ADR 0309）没有客户端再调用；iPhone 和 Mac App 要不要接这个功能、还是删掉这个接口，另行决定",
-    "memory.mcpSync.attentionResolve": "删除刹车的卡和用户电脑上的助手程序一起做（ADR 0370 决定 12）；现在没有入口能触发它",
-    "thread.list": "iPhone 的对话列表走设备接口，由 packages/platform-node/src/device-api-routes.ts 在服务端转成这条查询，客户端代码里搜不到这个名字，所以列在这里",
-    "thread.message.submit": "主对话发消息的旧类型：iPhone 和 Mac App 发消息走设备接口（clients/apple/Sources/HimawariCore/DeviceAPI.swift），不用这个网关操作；唯一的调用方是上线验收里的 r2l6 探测，2026-12-10 随删沙箱编程路线删掉（事故 I-261210-lo65）（缺：调用方）。后端和测试留着；删沙箱路线后续步骤里决定删掉这个操作还是改用它"
+    "decision.stats.read": {
+      "why": "评测数字（主动消息次数、有用比例、记忆自测）：后端和测试都在，iPhone 的评测页按 Andy 同意的 Himawari 页重排方案在 PR 851 删掉（App 里不放评测数字，数字留在服务器给开发和面试用），所以没有调用方（缺：调用方）。以后有地方用这些数时移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "device.list.read": {
+      "why": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "device.rename": {
+      "why": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "device.revoke": {
+      "why": "设备列表、改名、移除：App 走签名接口 /api/device/v1/devices，不调网关这组操作；但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "files.list.read": {
+      "why": "照片和文件的旧查询：ADR 0385 起 App 改用按分类查的 files.section.read，但已经装在手机上的旧版 App 还在调它，所以服务器先留着（缺：调用方）。旧版 App 都升级后连同后端和测试一起删",
+      "due": "2027-01-31",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.basis.read": {
+      "why": "记忆整理依据查询：P1-2 刚合入，生产已安装，记忆页还没接上（缺：调用方）。记忆页接入后移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.rule.respond": {
+      "why": "旧规则页的操作：ADR 0374 起规矩就是普通记忆，App 不再调它，但已经装在手机上的旧版 App 还可能发来，服务器留着格式并拒绝（缺：调用方）。去掉规则页的新版发出满 3 天后，连同后端和测试一起删",
+      "due": "2027-01-31",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "perception.usage.read": {
+      "why": "感知记录和用量的查询与命令：iOS 第 3 批已实现后端和测试（test/integration/production-perception-control.test.ts），调用方是 iPhone 第 5 批的“感知到的”页和用量页（缺：调用方）。Andy 2026-11-12 定有 App 版就不做网页版，所以没有网页调用方；iPhone 页面接上后移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "proactive.pause": {
+      "why": "手机“暂停系统主动提醒”专用的收紧类型（第 11 批）：调用方是 iPhone 原生 App 的设置页，网页仍用 proactive.settings.set（缺：调用方）。检查现在也扫 clients/apple 里的 Swift 调用方；这一项留在名单里是因为 iPhone 设置页还没有接上它",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "search.ask.read": {
+      "why": "iOS 搜索页问答（第 06 屏）：处理程序已实现并有测试（字面匹配，不调模型，答案取最匹配的记忆或对话摘要，附来源和时间；没提问时返回建议问题），经设备接口 POST /api/device/v1/gateway 调；调用方是 iOS 原生搜索页，由今天页线程做（缺：调用方）。check:operations 现在也扫 clients/apple 里的 Swift 调用方，iOS 搜索页接上后自动要求移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "login.devices.read": {
+      "why": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "login.device.revoke": {
+      "why": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "login.devices.revoke_others": {
+      "why": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "decision.email.read": {
+      "why": "一封邮件的判断和依据链：后端和测试都在，网页上的邮件判断页已随 Muse 对照按 ADR 0309 决定第 10 条删除，iPhone App 还没有页面调用它（缺：调用方）。iPhone 做邮件判断详情页时移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "search.authorization.set": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "search.authorization.read": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "push.kind.set": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "push.status.read": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "proactive.settings.set": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "proactive.insight.respond": {
+      "why": "Mac 菜单栏的“别再提醒”等按钮在用，但走设备接口 home/act 再由服务端转成这条命令（apps/agent-service/src/production-home-binding.ts），客户端代码里搜不到这个名字，所以列在这里",
+      "lasting": true
+    },
+    "proactive.review.read": {
+      "why": "每周记忆体检：网页删掉后没人调，所以体检名单现在不会生成；Andy 2026-12-22 定留下体检（缺：App 页面），接上后移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "proactive.review.checkup": {
+      "why": "每周记忆体检：网页删掉后没人调，所以体检名单现在不会生成；Andy 2026-12-22 定留下体检（缺：App 页面），接上后移出名单",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "sensitive.interceptions.read": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "sensitive.interceptions.clear": {
+      "why": "App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它，有生产用途，保留（缺：App 调用方）",
+      "lasting": true
+    },
+    "decision.chain.read": {
+      "why": "旧网页的依据链页删掉后没有页面调它；它是 ADR 0302 决定第 2 条，删之前要先改那份 ADR（缺：调用方）。到期前定：App 做这一页，还是连同 ADR 那一条一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.reminder.respond": {
+      "why": "首页提醒卡上的按钮在用，但走设备接口 home/act，再由服务端转成这条命令（apps/agent-service/src/production-home-binding.ts），客户端代码里搜不到这个名字，所以列在这里",
+      "lasting": true
+    },
+    "memory.reminder.create": {
+      "why": "旧网页提醒页的“新建提醒”在用，网页删掉后没有页面调它；它是 ADR 0150 决定第 3 条（缺：调用方）。到期前定：App 提醒页做新建，还是连同 ADR 那一条一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.review.read": {
+      "why": "旧网页的记忆待复核页在用，网页删掉后没有页面调它（缺：调用方）。到期前定：App 记忆页接上，还是连同后端和测试一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.review.respond": {
+      "why": "旧网页的记忆待复核页在用，网页删掉后没有页面调它（缺：调用方）。到期前定：App 记忆页接上，还是连同后端和测试一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.review.reportMissed": {
+      "why": "旧网页的记忆待复核页在用，网页删掉后没有页面调它（缺：调用方）。到期前定：App 记忆页接上，还是连同后端和测试一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.create": {
+      "why": "旧网页手动加一条记忆用的，网页删掉后没有页面调它；对话里说一句就能记（缺：调用方）。到期前定：App 记忆页做手动添加，还是连同后端和测试一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.category.set": {
+      "why": "旧网页给记忆换分类用的，网页删掉后没有页面调它（缺：调用方）。到期前定：App 记忆页接上，还是连同后端和测试一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.person.respond": {
+      "why": "旧网页确认“这两个称呼是不是同一个人”用的，网页删掉后没有页面调它（缺：调用方）。到期前定：App 接上，还是连同后端和测试一起删",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "memory.mcpSync.attentionResolve": {
+      "why": "删除刹车的卡和用户电脑上的助手程序一起做（ADR 0370 决定 12）；现在没有入口能触发它",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    },
+    "thread.list": {
+      "why": "iPhone 的对话列表走设备接口，由 packages/platform-node/src/device-api/threads.ts 在服务端转成这条查询，客户端代码里搜不到这个名字，所以列在这里",
+      "lasting": true
+    },
+    "thread.message.submit": {
+      "why": "主对话发消息的旧类型：iPhone 和 Mac App 发消息走设备接口（clients/apple/Sources/HimawariCore/DeviceAPI.swift），不用这个网关操作；唯一的调用方是上线验收里的 r2l6 探测，2026-12-10 随删沙箱编程路线删掉（事故 I-261210-lo65）（缺：调用方）。后端和测试留着；删沙箱路线后续步骤里决定删掉这个操作还是改用它",
+      "due": "2027-02-28",
+      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
+    }
   },
   "notInstalled": {}
 }

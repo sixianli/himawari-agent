@@ -12,7 +12,6 @@ import {
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
-  ThreadForkService,
   ThreadQueryService,
 } from "@himawari-agent/application";
 import { toolResultOutcome } from "@himawari-agent/application/run-observations";
@@ -1795,7 +1794,7 @@ describe("subthreads opened by the main conversation", () => {
       .listMessages(OWNER_ID, AGENT_ID, main, 0, 50);
     expect(shown.map(({ id }) => id)).toContain(answer[0]?.id);
     expect(f.query("SELECT 1 FROM decision_ledger WHERE kind = 'proactive'")).toEqual([]);
-    const finished = await f.repository.webPush().listFinishedRuns({
+    const finished = await f.repository.pushOutbox().listFinishedRuns({
       ...scope,
       afterCursor: "2000-01-01T00:00:00.000Z|",
       limit: 50,
@@ -4204,7 +4203,6 @@ describe("subthreads opened by the main conversation", () => {
       repository: f.threads,
       commands: f.commands,
       queries: new ThreadQueryService(f.threads),
-      forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
       deletion: new ThreadDeletionCoordinationService({
         repository: f.threads,
         clock,
@@ -4319,7 +4317,6 @@ describe("subthreads opened by the main conversation", () => {
       repository: f.threads,
       commands: f.commands,
       queries: new ThreadQueryService(f.threads),
-      forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
       deletion: new ThreadDeletionCoordinationService({
         repository: f.threads,
         clock,

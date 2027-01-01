@@ -23,7 +23,7 @@ struct ProjectGithubSection: View {
             PageLink {
                 ProjectMainBranchPage(store: store, projectId: page.projectId, github: github)
             } label: {
-                ProjectTwoLines(title: github.repository, detail: github.madeHere ? M.projectRepositoryPrivate : nil, icon: .code)
+                ProjectTwoLines(title: github.repository, detail: github.madeHere ? M.projectRepositoryPrivate : nil, service: .github, icon: .code)
             }
             .accessibilityIdentifier("project.repository")
             ServerSwitch(isOn: github.autoMerge, change: setAutoMerge) {
@@ -61,7 +61,7 @@ struct ProjectMainBranchPage: View {
         GroupedPage(github.repository) {
             Section {
                 Link(destination: github.url) {
-                    HerLinkLabel(title: M.projectOnGithub, icon: .world)
+                    HerLinkLabel(title: M.projectOnGithub, service: .github, icon: .world)
                 }
             }
             if let branch {
@@ -141,6 +141,7 @@ struct ProjectCheckRows: View {
 struct ProjectTwoLines: View {
     let title: String
     let detail: String?
+    var service: OutsideService? = nil
     let icon: IconName
 
     var body: some View {
@@ -155,9 +156,17 @@ struct ProjectTwoLines: View {
                 }
             }
         } icon: {
-            RowIcon(icon)
+            if let service {
+                ServiceLogo(service, fallback: icon)
+            } else {
+                RowIcon(icon)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
+
+extension OutsideService {
+    static let github = OutsideService.site("github.com")
 }

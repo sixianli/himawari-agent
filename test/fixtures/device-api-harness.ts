@@ -9,6 +9,7 @@ import {
   DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceAbilityStandingPort,
+  type DeviceActionAccessPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionLateRead,
   type DeviceActionOpenRequestPort,
@@ -34,7 +35,6 @@ import {
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
-  ThreadForkService,
   type ThreadMessageFilesPort,
   ThreadQueryService,
   VaultService,
@@ -75,6 +75,7 @@ import {
   DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
+  type DeviceServiceLogosPort,
   DeviceSignInService,
   displaySetupCode,
   EnvelopePayloadProtector,
@@ -101,6 +102,8 @@ import {
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import { utterancePrefetch } from "../../apps/agent-service/src/http-app.ts";
+import type { MadeLooks } from "../../apps/agent-service/src/made-looks.ts";
 import {
   ModelAvailability,
   type ModelProbe,
@@ -114,10 +117,6 @@ import {
 import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
-  type PhoneErrandEye,
-  ProductionPhoneErrands,
-} from "../../apps/agent-service/src/production-phone-errand.ts";
-import {
   type DeviceChatCatalogEntry,
   type DeviceChatModelJobs,
   deviceChatModels,
@@ -127,8 +126,8 @@ import { ProductionHomeControl } from "../../apps/agent-service/src/production-h
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
-  utterancePrefetch,
 } from "../../apps/agent-service/src/production-http-composition.ts";
+import { type LookShelf, ProductionLooks } from "../../apps/agent-service/src/production-looks.ts";
 import type {
   MacChromeBridge,
   MacChromeIdentity,
@@ -136,10 +135,14 @@ import type {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { passwordLines } from "../../apps/agent-service/src/production-password-lines.ts";
+import {
+  type PhoneErrandEye,
+  ProductionPhoneErrands,
+} from "../../apps/agent-service/src/production-phone-errand.ts";
+import { ProductionPushControl } from "../../apps/agent-service/src/production-push-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
-import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const HARNESS_STARTS_AT = "2026-11-12T00:00:00.000Z";
 
@@ -216,6 +219,7 @@ export interface Harness {
     readonly hub: DeviceActionHub;
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
     readonly standing: { current: DeviceAbilityStandingPort | undefined };
+    readonly access: { current: DeviceActionAccessPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
     readonly files: ProductionDeviceActionFiles;
@@ -236,6 +240,14 @@ export async function harness(
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
     readonly chatApps?: DeviceChatAppsPort;
+    readonly looks?: LookShelf;
+    readonly madeLooks?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly clock: ManualClock;
+      readonly onPictures: () => void;
+    }) => MadeLooks;
+    readonly serviceLogos?: DeviceServiceLogosPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -505,7 +517,6 @@ export async function harness(
         repository: threads,
         commands,
         queries: new ThreadQueryService(threads),
-        forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
         deletion: new ThreadDeletionCoordinationService({
           repository: threads,
           clock,
@@ -614,9 +625,9 @@ export async function harness(
       store: repository.sensitiveInterceptions(),
       clock,
     }),
-    webPushControl: new ProductionWebPushControl({
+    pushControl: new ProductionPushControl({
       configuration: { ownerId, agentId },
-      store: repository.webPush(),
+      store: repository.pushOutbox(),
       clock,
     }),
   });
@@ -691,6 +702,23 @@ export async function harness(
   await perception.prepareDirectories();
   const hub = new DeviceActionHub();
   const threadSignals = new ThreadSignalHub();
+  const looks = new ProductionLooks({
+    configuration: { ownerId, agentId },
+    store: repository.ownerLooks(),
+    clock: { now: () => now().toISOString() },
+    onChanged: () => threadSignals.lookChanged(),
+    ...(options.looks ? { shelf: options.looks } : {}),
+    ...(options.madeLooks
+      ? {
+          made: options.madeLooks({
+            repository,
+            protector,
+            clock,
+            onPictures: () => threadSignals.lookChanged(),
+          }),
+        }
+      : {}),
+  });
   const notifications = {
     hub: new DeviceNotificationHub(),
     presence: new DevicePresence(),
@@ -701,6 +729,7 @@ export async function harness(
     current: undefined,
   };
   const standing: Harness["actions"]["standing"] = { current: undefined };
+  const access: Harness["actions"]["access"] = { current: undefined };
   const openRequests: DeviceActionRecord[] = [];
   const requestOpen: DeviceActionOpenRequestPort = {
     requestOpen: async ({ record }) => {
@@ -740,6 +769,11 @@ export async function harness(
     standing: {
       active: async (ability) => (await standing.current?.active(ability)) ?? null,
       withdraw: async (ability) => standing.current?.withdraw(ability),
+    },
+    access: {
+      wanted: async (record) => (await access.current?.wanted(record)) ?? false,
+      ask: async (input) => (await access.current?.ask(input)) ?? null,
+      withdraw: async (approvalId) => access.current?.withdraw(approvalId),
     },
     lateReads: {
       arrived: async (late) => {
@@ -786,7 +820,9 @@ export async function harness(
     prepareRevoke: async (deviceId) => {
       revoking.push(deviceId);
       if (options.revokeHookFails === "prepare") throw new Error("PREPARE_WIPE_FAILED");
+      const left = await actions.service.leaving(deviceId);
       return async () => {
+        await left();
         if (options.revokeHookFails === "wipe") throw new Error("WIPE_FAILED");
         wiped.push(deviceId);
       };
@@ -939,6 +975,16 @@ export async function harness(
             connections: (scope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
                 ? options.connections
+                : undefined,
+          }
+        : {}),
+      looks: (scope) =>
+        scope.ownerId === ownerId && scope.agentId === agentId ? looks : undefined,
+      ...(options.serviceLogos
+        ? {
+            serviceLogos: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId
+                ? options.serviceLogos
                 : undefined,
           }
         : {}),
@@ -1096,6 +1142,7 @@ export async function harness(
       hub,
       authorization,
       standing,
+      access,
       openRequests,
       lateReads,
       files: actionFiles,

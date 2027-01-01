@@ -2033,8 +2033,6 @@ describe("memory page, reminders and rules", () => {
     expect(profiled()).toEqual([dated("我每天必须喝咖啡")]);
     expect(view.profileUsage.used).toBe(profiled().reduce((sum, text) => sum + text.length + 3, 0));
     expect(view.lastViewedAt).toBeNull();
-    await command(context.control, "memory.page.viewed", {}, "viewed-1");
-    expect((await overview(context.control)).lastViewedAt).toBe(context.clock.value);
   });
 
   it("[MEM-PIN][RULE-memory-visible] pins by category, so a sensitive relationship memory can be pinned but health cannot", async () => {

@@ -30,7 +30,7 @@ public struct PhoneErrandActivityWidget: Widget {
                         .environment(\.colorScheme, .dark)
                 }
             } minimal: {
-                SunflowerMark()
+                LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             }
         }

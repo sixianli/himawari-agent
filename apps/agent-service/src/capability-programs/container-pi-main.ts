@@ -1,13 +1,17 @@
-import { lstat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import {
+  PI_COMPUTER_SCRATCH,
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   piContainerRunnerInputSchema,
 } from "@himawari-agent/execution-contracts";
 import {
   COMMAND_OUTPUT_CEILING_MULTIPLIER,
   createSandboxedCodingOperations,
+  PICTURE_SIGNATURE_BYTES,
+  pictureKind,
 } from "@himawari-agent/platform-node";
 import { writeForegroundPiResult } from "./pi-foreground-result.js";
 
@@ -17,7 +21,7 @@ const COMPUTER_ENVIRONMENT = Object.freeze({ ...process.env });
 const CONTAINER_COMMAND_PATH =
   process.env["HIMAWARI_COMMAND_PATH"] ||
   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-const PRIVATE_DIRECTORY = "/tmp";
+const PRIVATE_DIRECTORY = PI_COMPUTER_SCRATCH;
 const WRITE_OPERATIONS = [
   "read",
   "create",
@@ -27,6 +31,21 @@ const WRITE_OPERATIONS = [
   "restore",
   "permanent_delete",
 ] as const;
+
+async function isPicture(file: string): Promise<boolean> {
+  try {
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const head = Buffer.alloc(PICTURE_SIGNATURE_BYTES);
+      const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
+      return pictureKind(head.subarray(0, bytesRead)) !== undefined;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+}
 
 try {
   if (!inputJson || process.argv.length > 2) throw new Error("PI_RUNNER_INPUT_INVALID");
@@ -74,6 +93,7 @@ try {
       mountPolicy: "fixed_device",
     },
     ...(["read", "edit", "write"].includes(input.tool) && target ? { targetPath: target } : {}),
+    filesReportTheirOwnLayer: input.workspace === PI_COMPUTER_SCRATCH,
     shell: "/bin/bash",
     privateDirectory: PRIVATE_DIRECTORY,
     commandEnvironment: COMPUTER_ENVIRONMENT,
@@ -84,20 +104,23 @@ try {
     "@himawari-agent/runtime-pi"
   );
   let commandExitCode: number | null = null;
-  const result = await executeSandboxedPiCodingTool({
-    name: input.tool,
-    toolCallId: input.toolCallId,
-    cwd: input.workspace,
-    parameters,
-    operations: {
-      ...operations,
-      async executeCommand(command) {
-        const completed = await operations.executeCommand(command);
-        commandExitCode = completed.exitCode;
-        return completed;
-      },
-    },
-  });
+  const result =
+    input.tool === "read" && target && (await isPicture(target))
+      ? { content: [], details: { picture: true }, isError: false }
+      : await executeSandboxedPiCodingTool({
+          name: input.tool,
+          toolCallId: input.toolCallId,
+          cwd: input.workspace,
+          parameters,
+          operations: {
+            ...operations,
+            async executeCommand(command) {
+              const completed = await operations.executeCommand(command);
+              commandExitCode = completed.exitCode;
+              return completed;
+            },
+          },
+        });
   await writeForegroundPiResult({
     tool: input.tool,
     result,

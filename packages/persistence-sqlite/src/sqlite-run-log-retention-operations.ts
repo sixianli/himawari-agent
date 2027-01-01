@@ -108,14 +108,13 @@ export class SqliteRunLogRetentionOperations {
     this.assertFence = assertFence;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    if (operation === "runLogRetention.expire") return this.expire(payload as ExpireRunLogsInput);
-    if (operation === "runLogRetention.expireThreadEvents")
-      return this.expireThreadEvents(payload as ExpireThreadEventsInput);
-    if (operation === "runLogRetention.purgeLegacy")
-      return this.purgeLegacy(payload as PurgeLegacyRunArtifactsInput);
-    return this.fail("PORT_INVALID_OPERATION", `Unknown run log retention operation ${operation}`);
-  }
+  readonly operations = {
+    "runLogRetention.expire": (payload: ExpireRunLogsInput) => this.expire(payload),
+    "runLogRetention.expireThreadEvents": (payload: ExpireThreadEventsInput) =>
+      this.expireThreadEvents(payload),
+    "runLogRetention.purgeLegacy": (payload: PurgeLegacyRunArtifactsInput) =>
+      this.purgeLegacy(payload),
+  };
 
   private expire(input: ExpireRunLogsInput): ExpireRunLogsResult {
     if (

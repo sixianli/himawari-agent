@@ -40,63 +40,51 @@ export class SqliteMemoryReminderOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memoryReminder.schedule":
-        return this.schedule((payload as { reminder: MemoryReminder }).reminder);
-      case "memoryReminder.listDue":
-        return this.listDue(
-          payload as { ownerId: OwnerId; agentId: AgentId; now: string; limit: number },
-        );
-      case "memoryReminder.countDue":
-        return this.countDue(payload as { ownerId: OwnerId; agentId: AgentId; now: string });
-      case "memoryReminder.listUpcoming":
-        return this.listUpcoming(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            from: string;
-            to: string;
-            limit: number;
-            remindAfter?: string;
-          },
-        );
-      case "memoryReminder.listCancelled":
-        return this.listCancelled(payload as { ownerId: OwnerId; agentId: AgentId; limit: number });
-      case "memoryReminder.listFloating":
-        return this.listFloating(payload as { ownerId: OwnerId; agentId: AgentId });
-      case "memoryReminder.moveFloating":
-        return this.moveFloating(
-          payload as {
-            id: string;
-            expectedUpdatedAt: string;
-            dueAt: string;
-            remindAt: string;
-            timeZone: string;
-            updatedAt: string;
-          },
-        );
-      case "memoryReminder.read":
-        return this.read((payload as { id: string }).id);
-      case "memoryReminder.update":
-        return this.update(
-          payload as {
-            id: string;
-            expectedUpdatedAt: string;
-            status: MemoryReminder["status"];
-            dueAt: string;
-            remindAt: string;
-            dismissedAt: string | null;
-            updatedAt: string;
-          },
-        );
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown Memory reminder operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "memoryReminder.schedule": (payload: { reminder: MemoryReminder }) =>
+      this.schedule(payload.reminder),
+    "memoryReminder.listDue": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      now: string;
+      limit: number;
+    }) => this.listDue(payload),
+    "memoryReminder.countDue": (payload: { ownerId: OwnerId; agentId: AgentId; now: string }) =>
+      this.countDue(payload),
+    "memoryReminder.listUpcoming": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      from: string;
+      to: string;
+      limit: number;
+      remindAfter?: string;
+    }) => this.listUpcoming(payload),
+    "memoryReminder.listCancelled": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      limit: number;
+    }) => this.listCancelled(payload),
+    "memoryReminder.listFloating": (payload: { ownerId: OwnerId; agentId: AgentId }) =>
+      this.listFloating(payload),
+    "memoryReminder.moveFloating": (payload: {
+      id: string;
+      expectedUpdatedAt: string;
+      dueAt: string;
+      remindAt: string;
+      timeZone: string;
+      updatedAt: string;
+    }) => this.moveFloating(payload),
+    "memoryReminder.read": (payload: { id: string }) => this.read(payload.id),
+    "memoryReminder.update": (payload: {
+      id: string;
+      expectedUpdatedAt: string;
+      status: MemoryReminder["status"];
+      dueAt: string;
+      remindAt: string;
+      dismissedAt: string | null;
+      updatedAt: string;
+    }) => this.update(payload),
+  };
 
   private limit(value: number) {
     if (!Number.isSafeInteger(value) || value < 0 || value > 200)

@@ -9,7 +9,6 @@ import type {
   AuditLedgerPort,
   AuthorityFence,
   AuthorityLeasePort,
-  AuthorityLeaseRecord,
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
@@ -30,6 +29,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MadeLookStorePort,
   MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -53,6 +53,7 @@ import type {
   ModelRouteAlertPort,
   ModelUsageStorePort,
   OwedStorePort,
+  OwnerLookStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerSkillStorePort,
@@ -69,6 +70,7 @@ import type {
   ProductStateRepositoryPort,
   ProjectGithubStorePort,
   ProjectStorePort,
+  PushOutboxStorePort,
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
@@ -98,7 +100,6 @@ import type {
   TrialStorePort,
   VaultStorePort,
   VoiceCallStorePort,
-  WebPushStorePort,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -119,7 +120,6 @@ import type {
 } from "@himawari-agent/domain";
 import {
   SqliteDurableAdapters,
-  type SqliteGatewayReadModel,
   type SqliteRecoveryAuthorityScope,
   type SqliteReliableEventConsumerDeduplicator,
   type SqliteReliableEventOutbox,
@@ -137,6 +137,9 @@ import {
 } from "./migration-engine.js";
 import {
   SqliteExecutionContext,
+  type SqliteOperationName,
+  type SqliteRequestPayload,
+  type SqliteRequestResult,
   type SqliteSlowOperation,
   type SqliteStuckWrite,
   type SqliteTimedOperation,
@@ -208,7 +211,6 @@ export interface SqliteOperationalStatus {
   readonly outboxPending: number;
   readonly backgroundJobsPending: number;
   readonly memoryProjectionPending: number;
-  readonly sseEventRows: number;
   readonly deletionPending: number;
 }
 
@@ -515,40 +517,40 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
     return Object.freeze({
       claim: (lease: AgentAuthorityLease, durationMs: number) =>
-        this.writeRequest<AuthorityLeaseRecord>("authority.claim", {
+        this.writeRequest("authority.claim", {
           lease,
           durationMs,
           now: clock.now(),
         }),
       current: (agentId: AgentId) =>
-        this.readRequest<AuthorityLeaseRecord | undefined>("authority.current", {
+        this.readRequest("authority.current", {
           agentId,
           now: clock.now(),
         }),
       renew: (leaseId: AuthorityLeaseId, durationMs: number) =>
-        this.writeRequest<AuthorityLeaseRecord>("authority.renew", {
+        this.writeRequest("authority.renew", {
           leaseId,
           durationMs,
           now: clock.now(),
         }),
       release: (leaseId: AuthorityLeaseId) =>
-        this.writeRequest<void>("authority.release", { leaseId, now: clock.now() }),
+        this.writeRequest("authority.release", { leaseId, now: clock.now() }),
     });
   }
 
   deploymentAuthorityPort(): DeploymentAuthorityStatePort {
     return Object.freeze({
       read: (deploymentId: DeploymentId) =>
-        this.readRequest<DeploymentAuthorityState | undefined>("deployment.read", {
+        this.readRequest("deployment.read", {
           deploymentId,
         }),
       save: (deployment: DeploymentAuthorityState, expectedRevision: number) =>
-        this.writeRequest<DeploymentAuthorityState>("deployment.save", {
+        this.writeRequest("deployment.save", {
           deployment,
           expectedRevision,
         }),
       assertCurrent: (fence: ProductAuthorityFence) =>
-        this.readRequest<DeploymentAuthorityState>("deployment.assertCurrent", { fence }),
+        this.readRequest("deployment.assertCurrent", { fence }),
     });
   }
 
@@ -806,8 +808,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.decisionLedger();
   }
 
-  webPush(): WebPushStorePort {
-    return this.durable.webPush();
+  pushOutbox(): PushOutboxStorePort {
+    return this.durable.pushOutbox();
   }
 
   applePush(): ApplePushStorePort {
@@ -890,6 +892,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.modelRouteAlerts();
   }
 
+  madeLooks(): MadeLookStorePort {
+    return this.durable.madeLooks();
+  }
+
+  ownerLooks(): OwnerLookStorePort {
+    return this.durable.ownerLooks();
+  }
+
   ownerPreferences(): OwnerPreferencesStorePort {
     return this.durable.ownerPreferences();
   }
@@ -941,10 +951,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.runLifecycle(ownerId, agentId, authority, this.now);
   }
 
-  gatewayReadModel(): SqliteGatewayReadModel {
-    return this.durable.gatewayReadModel();
-  }
-
   recoverySnapshot(): Promise<SqliteStartupRecovery> {
     this.assertOpen();
     return this.durable.recoverySnapshot();
@@ -967,7 +973,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     if (this.closed || this.checkpointInFlight) return;
     const startedAt = performance.now();
     this.checkpointInFlight = this.connections.checkpointContext
-      .request<SqliteCheckpointResult>("checkpoint", {})
+      .request("checkpoint", {})
       .then(
         (result) => {
           this.onCheckpoint?.({
@@ -986,9 +992,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   async operationalStatus(): Promise<SqliteOperationalStatus> {
     this.assertOpen();
-    const worker = await this.connections.context.request<
-      Omit<SqliteOperationalStatus, "queuedWriters" | "maxObservedQueuedWriters">
-    >("status", {});
+    const worker = await this.connections.context.request("status", {});
     return Object.freeze({
       ...worker,
       queuedWriters: this.queuedWriters,
@@ -1029,13 +1033,16 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.readContexts.length;
   }
 
-  private readRequest<TResult>(operation: string, payload: unknown): Promise<TResult> {
+  private readRequest<Name extends SqliteOperationName>(
+    operation: Name,
+    payload: SqliteRequestPayload<Name>,
+  ): Promise<SqliteRequestResult<Name>> {
     const live = this.live;
     if (!live) return Promise.reject(this.standingBy());
     const scope = this.scopes.getStore();
     if (scope) {
       this.assertScopeOpen(scope);
-      return this.connections.context.request<TResult>(operation, payload);
+      return this.connections.context.request(operation, payload);
     }
     let chosen = this.readContexts[0];
     for (const candidate of this.readContexts)
@@ -1067,22 +1074,25 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         });
       this.readStarts.add(starting);
     }
-    return chosen.request<TResult>(operation, payload);
+    return chosen.request(operation, payload);
   }
 
-  private async writeRequest<TResult>(operation: string, payload: unknown): Promise<TResult> {
+  private async writeRequest<Name extends SqliteOperationName>(
+    operation: Name,
+    payload: SqliteRequestPayload<Name>,
+  ): Promise<SqliteRequestResult<Name>> {
     this.assertOpen();
     const scope = this.scopes.getStore();
     if (scope) {
       this.assertScopeOpen(scope);
-      return this.connections.context.request<TResult>(operation, payload);
+      return this.connections.context.request(operation, payload);
     }
     while (this.scopeGate) await this.scopeGate;
     this.assertScopeUsable();
     this.queuedWriters += 1;
     this.maxObservedQueuedWriters = Math.max(this.maxObservedQueuedWriters, this.queuedWriters);
     try {
-      return await this.connections.context.request<TResult>(operation, payload);
+      return await this.connections.context.request(operation, payload);
     } finally {
       this.queuedWriters -= 1;
       if (!HOUSEKEEPING_WRITES.has(operation)) this.noteStoredChange();

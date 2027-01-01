@@ -18,6 +18,7 @@ import {
   executeProductionCodingRequest,
   resumeProductionComputerCommand,
 } from "../src/production-coding-workflow.js";
+import type { ProductionComputerLook } from "../src/production-computer-tools.js";
 import {
   FILE_CHANGE_CAPABILITY_REF,
   ProductionFileChanges,
@@ -28,6 +29,7 @@ import type {
   FileReadExecutionContext,
   ProductionFileReadServices,
 } from "../src/production-file-read-workflow.js";
+import { ProductionPictures } from "../src/production-pictures.js";
 import { WebToolMemory } from "../src/web-tool-memory.js";
 import { invocation, now, runtimeToolFixture } from "./runtime-tools.fixture.js";
 
@@ -540,6 +542,44 @@ describe("工具在主人自己的电脑里跑", () => {
       );
       expect(result).not.toMatchObject({ errorCode: "CODING_PATH_OUTSIDE_SCOPE" });
       expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool: "write", relativePath });
+    },
+  );
+
+  it.each([
+    ["ls", "/tmp", ""],
+    ["ls", "/tmp/page-check-a1/", "page-check-a1"],
+    ["read", "/tmp/page-check-a1/phone.png", "page-check-a1/phone.png"],
+    ["write", "/tmp/draft.md", "draft.md"],
+  ] as const)(
+    "[I-SELF-CHECK] 自己检查用的文件留在草稿区：%s %s 直接交给电脑，不用先抄进工作目录",
+    async (tool, path, relativePath) => {
+      const f = fixture();
+      const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+        async () => ({ modelContent: "pi-result.v1", isError: false, errorCode: null }),
+      );
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      await executeProductionCodingRequest(
+        { ...f.call, capabilityRef: `coding.${tool}`, arguments: { path, content: "hello" } },
+        tool,
+        services,
+        f.ctx,
+      );
+      expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool, root: "scratch", relativePath });
+    },
+  );
+
+  it.each(["/tmp/../etc/passwd", "/tmpfoo/a.txt"])(
+    "[I-SELF-CHECK][reverse] 借草稿区绕出去的路径 %s 照旧拒绝",
+    async (path) => {
+      const f = fixture();
+      const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>();
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      const call = { ...f.call, capabilityRef: "coding.read", arguments: { path } };
+      expect(await executeProductionCodingRequest(call, "read", services, f.ctx)).toMatchObject({
+        errorCode: "CODING_PATH_OUTSIDE_SCOPE",
+        dispatchState: "not_sent",
+      });
+      expect(execute).not.toHaveBeenCalled();
     },
   );
 
@@ -1340,6 +1380,210 @@ function hostWebFixture(
   return { f, services, secrets };
 }
 
+const LIMITS = { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_000_000, jpegQuality: 80 };
+
+function picturesFixture(
+  look: ProductionComputerLook = {
+    mediaType: "image/jpeg",
+    data: "UElDVFVSRQ==",
+    width: 3000,
+    height: 4000,
+    shownWidth: 1500,
+    shownHeight: 2000,
+  },
+  limits: typeof LIMITS | null = LIMITS,
+) {
+  const lookAtPicture = vi.fn(async () => look);
+  const bring = vi.fn(async () => ({
+    grant: { displayPath: "/workspace" },
+    placed: { path: "downloads/menu.jpg" },
+  }));
+  const pictures = new ProductionPictures({
+    ownerId: "owner:test" as never,
+    computer: { lookAtPicture } as never,
+    files: { bring } as never,
+    limits: async () => limits,
+    maximumBytes: () => 5_000_000,
+  });
+  return { pictures, lookAtPicture, bring };
+}
+
+describe("[ADR-0443] 看图", () => {
+  const readPicture = async (
+    args: RuntimeToolInvocation["arguments"],
+    seeing: ReturnType<typeof picturesFixture>,
+    picture = true,
+  ) => {
+    const f = fixture();
+    const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+      async () => ({
+        modelContent: "pi-result.v1",
+        isError: false,
+        errorCode: null,
+        ...(picture ? { picture: true as const } : {}),
+      }),
+    );
+    const result = await executeProductionCodingRequest(
+      { ...f.call, capabilityRef: "coding.read", arguments: args },
+      "read",
+      {
+        ...f.services,
+        authorize: allowRead(),
+        computer: { execute },
+        pictures: () => seeing.pictures,
+      },
+      f.ctx,
+    );
+    return { execute, result };
+  };
+
+  it("read 读到图片：模型看到图，也知道原图多大、怎么看清一块", async () => {
+    const seeing = picturesFixture();
+    const { result } = await readPicture({ path: "/workspace/photos/shelf.jpg" }, seeing);
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      modelImages: [{ mimeType: "image/jpeg", data: "UElDVFVSRQ==" }],
+    });
+    const said = (result as { modelContent: string }).modelContent;
+    for (const size of ["3000", "4000", "1500", "2000"]) expect(said).toContain(size);
+    expect(seeing.lookAtPicture).toHaveBeenCalledWith(
+      expect.objectContaining({ relativePath: "photos/shelf.jpg", limits: LIMITS }),
+    );
+  });
+
+  it("read 指定看哪块、转多少：原样交给裁剪，不再先当文件读一遍", async () => {
+    const seeing = picturesFixture();
+    const part = { left: 0.1, top: 0.2, right: 0.6, bottom: 0.7, turn: 90 };
+    const { execute } = await readPicture({ path: "shelf.jpg", picture: part }, seeing);
+    expect(execute).not.toHaveBeenCalled();
+    expect(seeing.lookAtPicture).toHaveBeenCalledWith(expect.objectContaining({ part }));
+  });
+
+  it("反向：普通文件照旧给文字，不去看图", async () => {
+    const seeing = picturesFixture();
+    const { result } = await readPicture({ path: "plan.md" }, seeing, false);
+    expect(result).toMatchObject({ modelContent: "pi-result.v1" });
+    expect(result).not.toHaveProperty("modelImages");
+    expect(seeing.lookAtPicture).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ left: 0, top: 0, right: 1 }],
+    [{ left: "0", top: 0, right: 1, bottom: 1, turn: 0 }],
+    [{ left: 0, top: 0, right: 1, bottom: 1, turn: 0, sharpen: 1 }],
+    [[0, 0, 1, 1]],
+  ])("反向：区域写得不对就说怎么写，什么都不执行：%j", async (picture) => {
+    const seeing = picturesFixture();
+    const { execute, result } = await readPicture({ path: "shelf.jpg", picture }, seeing);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      dispatchState: "not_sent",
+      errorCode: "PICTURE_PART_INVALID",
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(seeing.lookAtPicture).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["too_many_pixels", "PICTURE_TOO_LARGE"],
+    ["broken", "PICTURE_UNREADABLE"],
+    ["not_picture", "PICTURE_UNREADABLE"],
+    ["missing", "FILE_NOT_FOUND"],
+    ["outside", "FILE_NOT_FOUND"],
+    ["empty_area", "PICTURE_PART_INVALID"],
+    ["unavailable", "COMPUTER_UNAVAILABLE"],
+  ] as const)("反向：看不成（%s）就报 %s，不带图", async (problem, code) => {
+    const seeing = picturesFixture({ problem, width: 90000, height: 90000 });
+    const { result } = await readPicture({ path: "shelf.jpg" }, seeing);
+    expect(result).toMatchObject({ outcome: "failed", errorCode: code });
+    expect(result).not.toHaveProperty("modelImages");
+  });
+
+  it("反向：当前模型看不了图，照实说，不取图", async () => {
+    const seeing = picturesFixture(undefined, null);
+    const { result } = await readPicture({ path: "shelf.jpg" }, seeing);
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "PICTURE_MODEL_CANNOT_SEE" });
+    expect(seeing.lookAtPicture).not.toHaveBeenCalled();
+  });
+
+  const openedPicture = (discard = vi.fn(async () => undefined)) => ({
+    discard,
+    outcome: {
+      ok: true,
+      code: null,
+      output: JSON.stringify({ contentKind: "untrusted_picture", source: "shop.example.org" }),
+      withoutProvider: true as const,
+      picture: {
+        url: "https://shop.example.org/menu.jpg",
+        name: "menu.jpg",
+        file: "/tmp/menu",
+        bytes: 9,
+        mediaType: "image/jpeg",
+        extension: "jpg",
+        discard,
+      },
+    },
+  });
+
+  const openWeb = async (seeing: ReturnType<typeof picturesFixture>, saves = true) => {
+    const opened = openedPicture();
+    const memory = new WebToolMemory();
+    const remember = vi.spyOn(memory, "remember");
+    const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
+      async () => opened.outcome,
+    );
+    const { f, services } = hostWebFixture(execute, memory);
+    const result = await executeProductionCodingRequest(
+      {
+        ...f.call,
+        capabilityRef: "coding.web_fetch",
+        arguments: { url: "https://shop.example.org/menu.jpg" },
+      },
+      "web_fetch",
+      { ...services, pictures: () => seeing.pictures },
+      saves ? { ...f.ctx, saveCopy: async () => ({ ref: "copy:1" }) } : f.ctx,
+    );
+    return { ...opened, execute, remember, result };
+  };
+
+  it("打开的网址是图片：原图存下，模型看到图和原图在哪，临时文件删掉，不当成网页记住", async () => {
+    const seeing = picturesFixture();
+    const { discard, execute, remember, result } = await openWeb(seeing);
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({ pictureBytes: 5_000_000 });
+    expect(seeing.bring).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "/tmp/menu", name: "menu.jpg", lookedAtOnly: true }),
+    );
+    expect(result).toMatchObject({
+      outcome: "succeeded",
+      modelImages: [{ mimeType: "image/jpeg" }],
+    });
+    expect(JSON.parse((result as { modelContent: string }).modelContent)).toMatchObject({
+      contentKind: "untrusted_picture",
+      file: "/workspace/downloads/menu.jpg",
+    });
+    expect(discard).toHaveBeenCalledOnce();
+    expect(remember).not.toHaveBeenCalled();
+  });
+
+  it("反向：存不下来时说电脑用不了，不带图，临时文件照样删掉", async () => {
+    const seeing = picturesFixture();
+    seeing.bring.mockRejectedValueOnce(new Error("COMPUTER_NOT_CONFIGURED"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { discard, result } = await openWeb(seeing);
+    logged.mockRestore();
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "COMPUTER_UNAVAILABLE" });
+    expect(result).not.toHaveProperty("modelImages");
+    expect(discard).toHaveBeenCalledOnce();
+  });
+
+  it("模型看不了图时，原图照样存下，说清看不了", async () => {
+    const { result } = await openWeb(picturesFixture(undefined, null));
+    expect(result).toMatchObject({ outcome: "succeeded" });
+    expect(result).not.toHaveProperty("modelImages");
+    expect((result as { modelContent: string }).modelContent).toContain("downloads/menu.jpg");
+  });
+});
+
 it("[NL-2] runs web search in the service process", async () => {
   const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
     async () => ({ ok: true, code: null, output: '{"results":[]}' }),
@@ -1614,13 +1858,14 @@ function memoryArtifactStore() {
     latest: async ({ threadId, path }) => latest(threadId, path),
     get: async ({ id }) => rows.find((row) => row.id === id) ?? null,
     versions: async ({ threadId, path }) =>
-      rows.filter((row) => row.threadId === threadId && row.path === path),
+      rows.filter((row) => (threadId === null || row.threadId === threadId) && row.path === path),
     list: async () => ({ items: rows, nextCursor: null }),
     handedBack: async () => [],
-    markDeleted: async ({ threadId, paths, deletedAt, runId, toolCallId }) => {
+    madeInSameMatter: async () => [],
+    markDeleted: async ({ paths, deletedAt, runId, toolCallId }) => {
       let changed = 0;
       rows.forEach((row, index) => {
-        if (row.threadId === threadId && paths.includes(row.path) && row.deletedAt === null) {
+        if (paths.includes(row.path) && row.deletedAt === null) {
           rows[index] = { ...row, deletedAt, deletedRunId: runId, deletedToolCallId: toolCallId };
           changed++;
         }
@@ -1629,16 +1874,20 @@ function memoryArtifactStore() {
     },
     hold: async ({ change }) => {
       const existing = held.find((row) => row.id === change.id);
-      if (existing) return { change: existing, created: false };
+      if (existing) return { change: existing, created: false, replacedOn: [] };
       held.forEach((row, index) => {
         if (row.path === change.path && row.state === "pending")
           held[index] = { ...row, state: "replaced", settledAt: change.createdAt };
       });
       const row: HeldFileChange = { ...change, state: "pending", settledAt: null };
       held.push(row);
-      return { change: row, created: true };
+      return { change: row, created: true, replacedOn: [] };
     },
-    held: async ({ approvalId }) => held.find((row) => row.approvalId === approvalId) ?? null,
+    held: async (wanted) =>
+      held.filter((row) =>
+        "ids" in wanted ? wanted.ids.includes(row.id) : row.approvalId === wanted.approvalId,
+      ),
+    deletionCard: async () => null,
     settleHeld: async ({ id, state, settledAt }) => {
       const index = held.findIndex((row) => row.id === id);
       const row = held[index];

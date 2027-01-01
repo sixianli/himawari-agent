@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -27,7 +28,8 @@ struct ContextChipView: View {
     var body: some View {
         HStack(spacing: DesignTokens.Mac.statusBadgeGap) {
             if let icon = Self.icon(for: piece) {
-                Icon(icon, size: DesignTokens.Mac.chipIcon).foregroundStyle(Color.hmMuted)
+                InstalledAppIcon(bundleId: piece.bundleId, fallback: icon, size: DesignTokens.Mac.chipIcon)
+                    .foregroundStyle(Color.hmMuted)
             }
             Text(piece.name)
                 .hmType(DesignTokens.TypeScale.macChip)
@@ -55,11 +57,29 @@ struct ContextChipView: View {
     }
 }
 
-struct SunflowerBadge: View {
+struct InstalledAppIcon: View {
+    let bundleId: String?
+    let fallback: IconName
     let size: CGFloat
 
     var body: some View {
-        SunflowerMark()
+        if let app = bundleId.flatMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            Icon(fallback, size: size)
+        }
+    }
+}
+
+struct LookBadge: View {
+    let size: CGFloat
+
+    var body: some View {
+        LookMark()
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

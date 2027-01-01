@@ -1,6 +1,5 @@
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type {
   CancelCoordinatedRunInput,
   ChatAppAdapter,
@@ -9,7 +8,6 @@ import type {
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ProactiveSealPort,
-  RunModelSelection,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
   ThreadSkillNoticesPort,
@@ -17,14 +15,10 @@ import type {
   ThreadWaitNoticesPort,
 } from "@himawari-agent/application";
 import {
-  AgentThreadGatewayService,
+  type AgentThreadGatewayService,
   type AppFieldTitles,
   ApplicationPortError,
   type ApprovalRequest,
-  approvalBodyPreview,
-  DEFAULT_HOME_FEED,
-  DEFAULT_SEARCH_ASK,
-  DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceActionService,
   defaultDeviceHardLimits,
@@ -34,154 +28,93 @@ import {
   type GatewayAccessDecision,
   type GatewayAuthenticationContext,
   type GatewayV2InboundMessage,
-  GMAIL_SOURCE,
-  INBOX_LOOP_DEFAULTS,
-  isModelVisible,
   type JudgmentPort,
-  MAIL_INBOX_SOURCE_KIND,
   type McpMemorySyncStorePort,
   type OpeningLine,
   type OwnerIdentityStatePort,
-  OwnerProfileService,
-  type PairedDeviceScope,
   type PayloadProtectorPort,
   type PayloadStorePort,
-  PERCEPTION_CONFIGURATION_DEFAULTS,
-  PERCEPTION_SEARCH_INDEX_RULES,
   PORT_ERROR_CODES,
   type ProductConfiguration,
-  ProductThreadGatewayAdapter,
-  perceptionSearchEvidenceText,
   RecentAuthenticationGuard,
-  RUN_THINKING_LEVELS,
-  RunAccountReader,
-  type RunLifecyclePort,
   type SessionDeviceStatePort,
-  ThreadCommandService,
-  ThreadDeletionCoordinationService,
-  ThreadExecutionProjection,
-  ThreadForkService,
   type ThreadGatewayAccessPolicyPort,
   type ThreadMessageOptionsPort,
-  ThreadQueryService,
   type VaultService,
 } from "@himawari-agent/application";
-import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import type { ServiceLogos } from "@himawari-agent/platform-node";
 import {
   type AccountDeletion,
-  APP_CONNECTIONS_CALLBACK_PATH,
-  APP_CONNECTIONS_CLIENT_METADATA_PATH,
   type AppConnectionProfiles,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
-  BrowserTextPayloadReader,
-  BrowserThreadFiles,
-  buildHttpGatewayServer,
-  connectionMark,
   type DeviceActionHub,
-  type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePasswordsPort,
   type DevicePhoneErrands,
   type DevicePresence,
   type DeviceProgramPort,
-  DevicePushService,
-  DeviceSignInService,
   EnvelopePayloadProtector,
-  FileSetupCodeSource,
-  GMAIL_WEB_MANIFEST,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
   type HttpGatewayFinishedRequest,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
-  type HttpGatewayServerOptions,
-  PairedDeviceService,
   type PairedDeviceWarning,
   type PerceptionLimitWarning,
-  PerceptionService,
+  type PerceptionService,
   type ProductionAppConnections,
-  RuntimeHealthModel,
-  readWebManifestIcons,
-  ScopedThreadSearchTokenizer,
+  type RuntimeHealthModel,
   type ThreadSignalHub,
-  type UtterancePrefetchPort,
   type VoiceFrontLines,
 } from "@himawari-agent/platform-node";
-import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance } from "fastify";
-import { chatDeletionListFile } from "./chat-deletion-list-file.js";
-import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
-import { DomainExpiry } from "./domain-expiry.js";
+import { buildHttpApp } from "./http-app.js";
+import { createChatApps } from "./http-chat-apps.js";
+import { createChatDataJobs } from "./http-chat-data.js";
+import {
+  compositionError,
+  PRODUCTION_HTTP_COMPOSITION_ERROR_CODES,
+} from "./http-composition-error.js";
+import type { HttpContext } from "./http-context.js";
+import { openDevices } from "./http-devices.js";
+import { createGatewayV2 } from "./http-gateway-v2.js";
+import { createHome } from "./http-home.js";
+import { startInbox } from "./http-inbox.js";
+import {
+  attachAnswerSources,
+  attachTimedSources,
+  attachWorkSources,
+} from "./http-inbox-sources.js";
 import { httpListener } from "./http-listener.js";
+import { createMemoryPages } from "./http-memory-pages.js";
+import { createPasswordsPort } from "./http-passwords.js";
+import { openPerception } from "./http-perception.js";
+import { createSearches } from "./http-search.js";
+import { openThreadFiles } from "./http-thread-files.js";
+import { createThreadGateway } from "./http-thread-gateway.js";
+import { createThreadServices } from "./http-thread-services.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
-import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
-import {
-  PRODUCTION_ACTION_OPERATIONS,
-  type ProductionActionControl,
-  type ProductionActionTryUndo,
+import type {
+  ProductionActionControl,
+  ProductionActionTryUndo,
 } from "./production-action-control.js";
-import {
-  PRODUCTION_APP_REPORT_OPERATIONS,
-  ProductionAppReportControl,
-} from "./production-app-report-control.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
-import { ProductionApprovalAnswers } from "./production-approval-answers.js";
-import {
-  createProductionApprovalGateway,
-  PRODUCTION_APPROVAL_OPERATIONS,
-} from "./production-approval-gateway.js";
-import {
-  handedBackTo,
-  leftHandOvers,
-  ProductionBrowserHandOvers,
-} from "./production-browser-hand-overs.js";
-import {
-  deviceBrowser,
-  deviceBrowserLive,
-  type ProductionBrowserTools,
-} from "./production-browser-tools.js";
+import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { CompactionPause } from "./production-cache-keepalive.js";
-import { ProductionChatApps, type ProductionChatAppsOptions } from "./production-chat-apps.js";
-import { ProductionChatDays } from "./production-chat-days.js";
-import { ProductionChatDeletion } from "./production-chat-deletion.js";
-import {
-  PRODUCTION_CHAT_DELETION_OPERATIONS,
-  ProductionChatDeletionControl,
-} from "./production-chat-deletion-control.js";
-import { productionChatFiles } from "./production-chat-files.js";
-import {
-  ProductionChatMentions,
-  type ProductionChatMentionsOptions,
-} from "./production-chat-mentions.js";
+import type { ProductionChatAppsOptions } from "./production-chat-apps.js";
+import type { ProductionChatMentionsOptions } from "./production-chat-mentions.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
-import {
-  deviceExportArchive,
-  PRODUCTION_DATA_EXPORT_OPERATIONS,
-  ProductionDataExportControl,
-  productionDataExportJobs,
-} from "./production-data-export.js";
-import {
-  PRODUCTION_DECISION_EMAIL_OPERATIONS,
-  type ProductionDecisionEmail,
-} from "./production-decision-email.js";
-import {
-  appSymbolsReader,
-  contextLimitsOf,
-  evalRoundsReader,
-  PRODUCTION_DEVELOPER_OPERATIONS,
-  ProductionDeveloperControl,
-  payloadTextReader,
-  releaseHistoryReader,
-} from "./production-developer-control.js";
+import type { ProductionDecisionEmail } from "./production-decision-email.js";
 import type { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import {
   type DeviceChatCatalog,
@@ -189,209 +122,64 @@ import {
   type DeviceChatModelJobs,
   deviceChatModels,
 } from "./production-device-chat-models.js";
-import {
-  PRODUCTION_DEVICE_OPERATIONS,
-  ProductionDeviceControl,
-} from "./production-device-control.js";
 import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
-import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
-import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import {
-  inboxApprovalWaitMs,
-  makeWayAfter,
-  ownerHeardWithinMs,
-  productionInbox,
-} from "./production-inbox-composition.js";
-import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
+import type { InboxRunRegistry } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
-import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
-import { lettersInChatReader } from "./production-letters-in-chat.js";
-import {
-  PRODUCTION_LOGIN_DEVICE_OPERATIONS,
-  ProductionLoginDevicesControl,
-} from "./production-login-devices-control.js";
-import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
-import { type MacChromeCards, macBackTo } from "./production-mac-chrome-cards.js";
-import {
-  PRODUCTION_MAILBOX_OPERATIONS,
-  ProductionMailboxControl,
-} from "./production-mailbox-control.js";
-import { ProductionMainThread } from "./production-main-thread.js";
+import type { MacChromeBridge } from "./production-mac-chrome.js";
+import type { MacChromeCards } from "./production-mac-chrome-cards.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
-import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
-import { mcpAgentNames } from "./production-mcp-connections.js";
-import {
-  PRODUCTION_MCP_CONNECTION_OPERATIONS,
-  ProductionMcpConnectionsControl,
-} from "./production-mcp-connections-control.js";
 import type { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
-import { type ProductionMcpRead, registerMcpReadRoute } from "./production-mcp-read.js";
+import type { ProductionMcpRead } from "./production-mcp-read.js";
 import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import type { ProductionMemoryClassifier } from "./production-memory-classification.js";
 import type { ProductionQueryPrefetch } from "./production-memory-composition.js";
-import {
-  PRODUCTION_MEMORY_OPERATIONS,
-  ProductionMemoryControl,
-} from "./production-memory-control.js";
-import { undoMemoryChangeBatch } from "./production-memory-dream.js";
-import { ProductionMemoryInbox } from "./production-memory-inbox.js";
-import { memoryNoticesReader } from "./production-memory-notices.js";
-import {
-  PRODUCTION_MEMORY_SEARCH_OPERATIONS,
-  ProductionMemorySearch,
-  type ProductionMemorySearchOptions,
-} from "./production-memory-search.js";
-import { threadMessageFilesReader } from "./production-message-files.js";
-import { messageProjectsReader } from "./production-message-projects.js";
-import { flushSensitiveInterceptions } from "./production-model-egress.js";
-import { modelRequestTextReader } from "./production-model-request-texts.js";
-import { movedWordsReader } from "./production-moved-words.js";
+import type { ProductionMemoryControl } from "./production-memory-control.js";
+import type { ProductionMemorySearchOptions } from "./production-memory-search.js";
 import type { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import type { ProductionOwed } from "./production-owed.js";
-import {
-  PRODUCTION_OWED_OPERATIONS,
-  type ProductionOwedControl,
-} from "./production-owed-control.js";
+import type { ProductionOwedControl } from "./production-owed-control.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
-import { ProductionOwnerLetters } from "./production-owner-letters.js";
-import {
-  ProductionOwnerMessages,
-  registerOwnerMessageSource,
-} from "./production-owner-messages.js";
-import {
-  PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
-  ProductionOwnerPreferencesControl,
-} from "./production-owner-preferences-control.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
-import { recordingOwnerStops } from "./production-owner-stops.js";
-import { asksForPassword, type ProductionPasswordAsks } from "./production-password-asks.js";
-import { passwordLines } from "./production-password-lines.js";
-import {
-  PRODUCTION_PERCEPTION_OPERATIONS,
-  ProductionPerceptionControl,
-} from "./production-perception-control.js";
+import type { ProductionPasswordAsks } from "./production-password-asks.js";
 import type { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import type { ProductionPhone } from "./production-phone.js";
-import { PRODUCTION_PHONE_OPERATIONS } from "./production-phone-control.js";
-import {
-  PROACTIVE_GOOGLE_CALLBACK_PATH,
-  PRODUCTION_PROACTIVE_OPERATIONS,
-  type ProductionProactive,
-} from "./production-proactive.js";
+import type { ProductionProactive } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
-import {
-  PRODUCTION_PROJECT_OPERATIONS,
-  ProductionProjectsControl,
-  type ProductionProjectsControlOptions,
-} from "./production-projects-control.js";
-import { ProductionQuietHours } from "./production-quiet-hours.js";
-import {
-  PRODUCTION_QUIET_HOURS_OPERATIONS,
-  ProductionQuietHoursControl,
-} from "./production-quiet-hours-control.js";
+import type { ProductionProjectsControlOptions } from "./production-projects-control.js";
+import type { PushPresence } from "./production-push-outbox.js";
 import type { ProductionRealJobs } from "./production-real-jobs.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
-import { ProductionRoundRetry } from "./production-round-retry.js";
-import { configuredWorkspaceGrant } from "./production-run-policy.js";
-import { ProductionSaidWhileWorking } from "./production-said-while-working.js";
-import {
-  PRODUCTION_SEARCH_OPERATIONS,
-  ProductionSearchControl,
-  type ProductionSearchOptions,
-} from "./production-search.js";
-import {
-  PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
-  ProductionSensitiveInterceptionsControl,
-} from "./production-sensitive-interceptions-control.js";
-import {
-  PRODUCTION_SERVER_STATUS_OPERATIONS,
-  ProductionServerStatusControl,
-  readServerDeployment,
-  readServerDisk,
-  readServerHost,
-} from "./production-server-status-control.js";
+import type { ProductionSearchOptions } from "./production-search.js";
 import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
 import type { SkillTrialServices } from "./production-skill-composition.js";
-import {
-  PRODUCTION_SKILL_OPERATIONS,
-  type ProductionSkillControl,
-} from "./production-skill-control.js";
-import { skillTrialAnswered, withdrawSkillTrialCards } from "./production-skill-trial-reports.js";
+import type { ProductionSkillControl } from "./production-skill-control.js";
 import type { SoulServices } from "./production-soul-composition.js";
-import { PRODUCTION_SOUL_OPERATIONS } from "./production-soul-control.js";
 import { createProductionSpeech } from "./production-speech.js";
-import {
-  PRODUCTION_SPOKEN_DECISION_OPERATIONS,
-  ProductionSpokenDecisions,
-  spokenMessagesReader,
-} from "./production-spoken-decisions.js";
-import {
-  ProductionStepResults,
-  type ProductionStepResultsOptions,
-} from "./production-step-results.js";
-import {
-  cancelSubthreadRuns,
-  localTime,
-  type ProductionSubthreads,
-} from "./production-subthreads.js";
+import type { ProductionStepResultsOptions } from "./production-step-results.js";
+import type { ProductionSubthreads } from "./production-subthreads.js";
 import { ThreadDeletionRetry } from "./production-thread-deletion-retry.js";
-import { ProductionTimeZoneInbox } from "./production-time-zone-inbox.js";
-import {
-  PRODUCTION_TIMER_OPERATIONS,
-  ProductionTimerControl,
-  type TimerReminders,
-} from "./production-timer-control.js";
+import type { TimerReminders } from "./production-timer-control.js";
 import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
-import { createProductionVoice, type ProductionVoiceOptions } from "./production-voice.js";
-import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
-import { cancellingWithCards } from "./production-waiting-cards.js";
-import { WebPushPresence } from "./production-web-push.js";
-import {
-  PRODUCTION_WEB_PUSH_OPERATIONS,
-  ProductionWebPushControl,
-} from "./production-web-push-control.js";
-import { ProductionWordsPlacement } from "./production-words-placement.js";
+import type { ProductionVoiceOptions } from "./production-voice.js";
+import type { ProductionWaitingControl } from "./production-waiting.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
+
+export {
+  PRODUCTION_HTTP_COMPOSITION_ERROR_CODES,
+  ProductionHttpCompositionError,
+  type ProductionHttpCompositionErrorCode,
+} from "./http-composition-error.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
 type ProductAuthorityFence = ThreadCreateInput["authority"];
-
-export const PRODUCTION_HTTP_COMPOSITION_ERROR_CODES = Object.freeze({
-  CONFIGURATION_INCOMPLETE: "PRODUCTION_HTTP_CONFIGURATION_INCOMPLETE",
-  AUTHORITY_INVALID: "PRODUCTION_HTTP_AUTHORITY_INVALID",
-  SECRET_REFERENCE_INVALID: "PRODUCTION_HTTP_SECRET_REFERENCE_INVALID",
-  SECRET_MATERIAL_INVALID: "PRODUCTION_HTTP_SECRET_MATERIAL_INVALID",
-  SESSION_INVALID: "PRODUCTION_HTTP_SESSION_INVALID",
-} as const);
-
-export type ProductionHttpCompositionErrorCode =
-  (typeof PRODUCTION_HTTP_COMPOSITION_ERROR_CODES)[keyof typeof PRODUCTION_HTTP_COMPOSITION_ERROR_CODES];
-
-export class ProductionHttpCompositionError extends Error {
-  readonly code: ProductionHttpCompositionErrorCode;
-
-  constructor(code: ProductionHttpCompositionErrorCode) {
-    super(code);
-    this.name = "ProductionHttpCompositionError";
-    this.code = code;
-  }
-}
-
-const DEVICE_COMMAND_PATHS: ReadonlySet<string> = new Set(
-  ["messages", "shares", "threads", "gateway", "approvals/respond", "home/act"].map(
-    (route) => `/api/device/v1/${route}`,
-  ),
-);
-
-const VOICE_COMMAND_PATH = "/api/device/v1/voice";
 
 export interface ProductionHttpCompositionSecretSources {
   readonly provider: HostProviderSecretSource;
@@ -442,6 +230,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
   readonly onVoiceReport?: ProductionVoiceOptions["onReport"];
   readonly onVoicePhoneCondition?: ProductionVoiceOptions["onPhoneCondition"];
+  readonly onVoiceSight?: ProductionVoiceOptions["onSight"];
   readonly voiceEar?: ProductionVoiceOptions["ear"];
   readonly onRequestFinished?: (request: HttpGatewayFinishedRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
@@ -531,13 +320,14 @@ export interface ProductionHttpCompositionOptions {
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
   };
-  readonly webPush?: {
-    readonly presence: WebPushPresence;
+  readonly pushOutbox?: {
+    readonly presence: PushPresence;
     readonly applePush?: ProductionApplePush;
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
   readonly appProfiles?: AppConnectionProfiles;
+  readonly serviceLogos?: ServiceLogos;
   readonly chatApps?: {
     readonly adapters: readonly ChatAppAdapter[];
     readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
@@ -611,10 +401,6 @@ export interface ProductionHttpComposition {
   listen(opening?: () => void): Promise<string>;
   stopInbox(): Promise<void>;
   close(): Promise<void>;
-}
-
-function compositionError(code: ProductionHttpCompositionErrorCode): never {
-  throw new ProductionHttpCompositionError(code);
 }
 
 function soleSecret(
@@ -840,7 +626,7 @@ function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function authorityForConfiguration(
+export function authorityForConfiguration(
   configuration: ProductConfiguration,
   authority: ProductAuthorityFence,
 ): ProductAuthorityFence {
@@ -855,174 +641,6 @@ function authorityForConfiguration(
   }
   return authority;
 }
-
-function deviceConnections(
-  proactive: ProductionProactive | undefined,
-  apps: ProductionAppConnections | undefined,
-  profiles: AppConnectionProfiles | undefined,
-): DeviceConnectionsPort {
-  const gmail = async (source: ProductionProactive) => {
-    const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
-    const profile = known?.get(GMAIL_SOURCE.name);
-    if (connection.status === "connected")
-      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
-        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
-        canChange: null,
-      }));
-    return { ...connection, mark: connectionMark(profile) };
-  };
-  return {
-    list: async () => [
-      ...(proactive ? [await gmail(proactive)] : []),
-      ...(apps ? await apps.list() : []),
-    ],
-    begin: async ({ connection, ...input }) =>
-      proactive && connection === GMAIL_SOURCE.name
-        ? proactive.beginAppAuthorization(input)
-        : apps?.begin({ ...input, connection }),
-    complete: (input) =>
-      apps?.owns(input.state)
-        ? apps.complete(input)
-        : proactive
-          ? proactive.completeAppAuthorization(input)
-          : Promise.resolve("failed"),
-    disconnect: async ({ connection }) =>
-      apps && (await apps.definition(connection)) ? apps.disconnect(connection) : undefined,
-    add: async (input) => apps?.add(input),
-    remove: async ({ connection }) => apps?.remove(connection),
-  };
-}
-
-export function registerAppConnectionRoutes(
-  app: FastifyInstance,
-  connections: ProductionAppConnections,
-): void {
-  app.get(APP_CONNECTIONS_CLIENT_METADATA_PATH, async (_request, reply) =>
-    reply
-      .header("cache-control", "public, max-age=300")
-      .type("application/json")
-      .send(JSON.stringify(connections.clientMetadataDocument())),
-  );
-  app.get(APP_CONNECTIONS_CALLBACK_PATH, async (request, reply) => {
-    const query = request.query as Record<string, unknown>;
-    const text = (key: string) =>
-      typeof query[key] === "string" && (query[key] as string).length <= 2048
-        ? (query[key] as string)
-        : null;
-    const back = connections.callback({
-      state: text("state"),
-      code: text("code"),
-      error: text("error"),
-      iss: text("iss"),
-    });
-    if (back === undefined) return reply.code(400).header("cache-control", "no-store").send();
-    return reply
-      .header("cache-control", "no-store")
-      .header("referrer-policy", "no-referrer")
-      .redirect(back, 303);
-  });
-}
-
-export function registerProactiveRoutes(
-  app: FastifyInstance,
-  proactive: ProductionProactive,
-): void {
-  app.get(PROACTIVE_GOOGLE_CALLBACK_PATH, async (request, reply) => {
-    const query = request.query as Record<string, unknown>;
-    const text = (key: string) =>
-      typeof query[key] === "string" && (query[key] as string).length <= 2048
-        ? (query[key] as string)
-        : null;
-    const back = proactive.appCallback({
-      state: text("state"),
-      code: text("code"),
-      error: text("error"),
-    });
-    if (back === undefined) return reply.code(400).header("cache-control", "no-store").send();
-    return reply
-      .header("cache-control", "no-store")
-      .header("referrer-policy", "no-referrer")
-      .redirect(back, 303);
-  });
-}
-
-function routeOptions(
-  configuration: ProductConfiguration,
-  threadGateway: AgentThreadGatewayService,
-  payloadAdmission: ProductionHttpPayloadAdmission,
-  payloadRead: BrowserTextPayloadReader,
-  health: RuntimeHealthModel,
-  authority: ProductAuthorityFence,
-  memoryAvailable: boolean,
-  proactiveAvailable: boolean,
-  decisionEmailAvailable: boolean,
-  mcpConnectionsAvailable: boolean,
-  searchAvailable: boolean,
-  timersAvailable: boolean,
-  actionsAvailable: boolean,
-  skillsAvailable: boolean,
-  soulAvailable: boolean,
-  mailboxAvailable: boolean,
-  owedAvailable: boolean,
-  projectsAvailable: boolean,
-  phoneAvailable: boolean,
-): HttpGatewayServerOptions {
-  const http = configuration.http;
-  const operatorInstance = configuration.runPolicy?.operator === true;
-  if (!http || !configuration.identity) {
-    return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-  }
-  return {
-    threadGateway,
-    publicOrigin: configuration.publicOrigin,
-    maximumBodyBytes: http.maximumBodyBytes,
-    heartbeatMilliseconds: http.heartbeatMilliseconds,
-    health,
-    browserConfiguration: {
-      installedGatewayV2Operations: [
-        ...PRODUCTION_APPROVAL_OPERATIONS,
-        ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
-        ...PRODUCTION_WEB_PUSH_OPERATIONS,
-        ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
-        ...(decisionEmailAvailable ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
-        ...PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
-        ...(memoryAvailable ? PRODUCTION_QUIET_HOURS_OPERATIONS : []),
-        ...PRODUCTION_SENSITIVE_INTERCEPTION_OPERATIONS,
-        ...PRODUCTION_SERVER_STATUS_OPERATIONS,
-        ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
-        ...PRODUCTION_APP_REPORT_OPERATIONS,
-        ...PRODUCTION_DEVICE_OPERATIONS,
-        ...PRODUCTION_HOME_OPERATIONS,
-        ...PRODUCTION_WAITING_OPERATIONS,
-        ...(searchAvailable ? PRODUCTION_SEARCH_OPERATIONS : []),
-        ...(searchAvailable ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
-        ...PRODUCTION_DATA_EXPORT_OPERATIONS,
-        ...(memoryAvailable ? PRODUCTION_CHAT_DELETION_OPERATIONS : []),
-        ...PRODUCTION_FILES_OPERATIONS,
-        ...PRODUCTION_SPOKEN_DECISION_OPERATIONS,
-        ...PRODUCTION_LOGIN_DEVICE_OPERATIONS,
-        ...(mcpConnectionsAvailable ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
-        ...PRODUCTION_PERCEPTION_OPERATIONS,
-        ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
-        ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
-        ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
-        ...(soulAvailable ? PRODUCTION_SOUL_OPERATIONS : []),
-        ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
-        ...(owedAvailable ? PRODUCTION_OWED_OPERATIONS : []),
-        ...(projectsAvailable ? PRODUCTION_PROJECT_OPERATIONS : []),
-        ...(phoneAvailable ? PRODUCTION_PHONE_OPERATIONS : []),
-      ],
-      agentId: configuration.agentId,
-      deploymentId: configuration.deploymentId,
-      authorityEpoch: authority.authorityEpoch,
-      fencingToken: authority.fencingToken,
-    },
-    payloadAdmission,
-    payloadRead,
-  };
-}
-
-const CHAT_DELETION_COMPUTER_LIMIT_MS = 5 * 60_000;
 
 export async function createProductionHttpComposition(
   options: ProductionHttpCompositionOptions,
@@ -1072,11 +690,10 @@ export async function createProductionHttpComposition(
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
     ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
-  const speech = createProductionSpeech(
-    configuration,
-    (ref, version) => secretSources.provider.resolve(ref, version),
-    { store: repository.speechAllowance(), clock: { now: clock } },
-  );
+  const speech = createProductionSpeech(configuration, secretSources.provider, {
+    store: repository.speechAllowance(),
+    clock: { now: clock },
+  });
   const payloadKey = soleSecret(configuration, "payload-encryption");
   const payloadProtector = new EnvelopePayloadProtector({
     keys: secretSources.keys,
@@ -1115,232 +732,55 @@ export async function createProductionHttpComposition(
     now: clock,
   });
   const threads = repository.threadRepository();
-  const cancelWithCards = options.cancelRun
-    ? cancellingWithCards(
-        { ownerId, agentId, approvals: repository.authorizationStore(), clock: { now: clock } },
-        options.cancelRun,
-      )
-    : undefined;
-  let wakeInbox: () => void = () => undefined;
-  const threadCommands = new ThreadCommandService({
-    repository: threads,
-    clock: { now: clock },
-    authority: () => authorityForConfiguration(configuration, options.authority()),
-    ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
-  });
-  const answeringAgain = {
+  const http: HttpContext = {
+    options,
+    configuration,
+    repository,
     ownerId,
     agentId,
+    clock,
+    now,
+    payloadProtector,
+    authority,
     threads,
-    commands: threadCommands,
-    modelSelection: async () =>
-      ((await deviceModels?.ownerChoice({ ownerId, agentId })) as RunModelSelection | null) ?? null,
-    wakeRuns: () => options.inbox?.mainThread?.wakeRuns(),
-    clock: { now: clock },
   };
-  const roundRetry = new ProductionRoundRetry(answeringAgain);
-  const wordsPlacement = new ProductionWordsPlacement({
-    ...answeringAgain,
-    ...(options.inbox?.mainThread?.steering ? { steering: options.inbox.mainThread.steering } : {}),
-    ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
-  });
-  const threadDeletion = new ThreadDeletionCoordinationService({
-    repository: threads,
-    clock: { now: clock },
-    authority: () => authorityForConfiguration(configuration, options.authority()),
-    recentAuthentication,
-  });
-  const mainThread = new ProductionMainThread({
-    ownerId,
-    agentId,
-    threads,
-    commands: threadCommands,
-    payloads: repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-    clock: { now: clock },
-  });
-  const backgroundWork = options.inbox?.mainThread?.subthreads;
-  const execution = new ThreadExecutionProjection({
-    threads,
-    checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
-    memories: repository.productMemoryState(),
-    trace: repository.traceStore(),
-    payloads: () => repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-    ...(options.live ? { live: options.live } : {}),
-    ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
-  });
-  const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
-  const chatAppTitle = (app: string) =>
-    options.chatApps?.adapters.find(({ name }) => name === app)?.title ?? app;
-  const accounts = new RunAccountReader({
-    ownerId,
-    agentId,
-    trace: repository.traceStore(),
-    payloads: repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-  });
-  const threadAdapter = new ProductThreadGatewayAdapter({
-    ...(options.stepResults
-      ? {
-          stepResults: new ProductionStepResults({
-            ...options.stepResults,
-            ownerId,
-            agentId,
-            store: repository.stepResults(),
-            execution,
-            payloads: repository.payloadStore(ownerId, agentId),
-            protector: payloadProtector,
-            clock: { now: clock },
-          }),
-        }
-      : {}),
-    ...(backgroundWork
-      ? {
-          backgroundWork: {
-            read: () => backgroundWork.backgroundWork(),
-            roundsInBackground: () => backgroundWork.roundsInBackground(),
-            taskTree: (runId: string) => backgroundWork.taskTree(runId),
-            onlineComputer: (subthreadId: string) => backgroundWork.onlineComputer(subthreadId),
-            rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
-            stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
-              backgroundWork.stopByOwner(input),
-          },
-        }
-      : {}),
-    ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
-    spokenMessages: spokenMessagesReader(repository.decisionLedger()),
-    memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
-    ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
-    messageProjects: messageProjectsReader(repository.projects()),
-    movedWords: movedWordsReader({
-      store: repository.projects(),
-      threads,
-      mainThread: () => mainThread.read(),
-    }),
-    ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
-    ...(options.owedControl ? { owedNotices: options.owedControl } : {}),
-    ...(options.waitNotices ? { waitNotices: options.waitNotices } : {}),
-    ...(options.soulNotices ? { soulNotices: options.soulNotices } : {}),
+  const {
+    execution,
+    backgroundWork,
+    mainThread,
     chatAppTitle,
     messageFiles,
-    validateModelSelection: (selection, classification) => {
-      const model = options.modelCatalog
-        ?.entries()
-        .find((entry) => entry.ref === selection.modelRef);
-      const descriptor = configuration.modelDescriptors.find(
-        (entry) => entry.ref === selection.modelRef && entry.role !== "embedding",
-      );
-      if (
-        !model ||
-        (selection.thinkingLevel !== null &&
-          !model.thinkingLevels.includes(selection.thinkingLevel)) ||
-        !descriptor ||
-        !isModelVisible(classification)
-      )
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-          "MODEL_SELECTION_NOT_ALLOWED",
-        );
-    },
-    ...(cancelWithCards
-      ? {
-          cancelRun: recordingOwnerStops({
-            cancelRun: cancelWithCards,
-            metrics: repository.developerMetrics(),
-            ownerId,
-            agentId,
-            clock,
-            onFailure: (error) =>
-              options.inbox?.onDiagnostic?.({
-                event: "owner-stop.record_failed",
-                code: error instanceof Error ? error.name : "unknown",
-              }),
-          }),
-        }
-      : {}),
-    ...(options.live ? { live: options.live } : {}),
-    saidWords: async (runId) => {
-      try {
-        return (await accounts.read(runId)).answered;
-      } catch (error) {
-        options.inbox?.onDiagnostic?.({
-          event: "said-words.read_failed",
-          code: error instanceof Error ? error.name : "unknown",
-        });
-        return [];
-      }
-    },
+    cancelWithCards,
+    accounts,
+    roundRetry,
+    wordsPlacement,
+    threadCommands,
+    threadDeletion,
+    wakes,
+  } = createThreadServices(http, { deviceModels, recentAuthentication });
+  const { threadGateway, threadAccess } = createThreadGateway(http, {
     execution,
-    retryRun: (input) => roundRetry.retry(input),
-    ...(ownerHeardWithinMs(configuration) === undefined
-      ? {}
-      : { placeWords: (input) => wordsPlacement.place(input) }),
-    repository: threads,
-    commands: threadCommands,
-    queries: new ThreadQueryService(threads),
-    forks: new ThreadForkService({
-      repository: threads,
-      clock: { now: clock },
-      authority: () => authorityForConfiguration(configuration, options.authority()),
-    }),
-    deletion: threadDeletion,
+    backgroundWork,
     mainThread,
-    clock: { now: clock },
-    changes: repository.storedChanges(),
+    chatAppTitle,
+    messageFiles,
+    cancelWithCards,
+    accounts,
+    roundRetry,
+    wordsPlacement,
+    threadCommands,
+    threadDeletion,
+    sessionsState,
   });
-  const threadAccess = new ProductionThreadGatewayAccessPolicy({
-    ownerId,
-    agentId,
-    sessions: sessionsState,
-  });
-  const threadGateway = new AgentThreadGatewayService({
-    access: threadAccess,
-    changes: repository.storedChanges(),
-    controlPlane: threadAdapter,
-    reads: threadAdapter,
-  });
-  const payloadAdmission = new ProductionHttpPayloadAdmission({
-    ownerId,
-    agentId,
-    sessions: sessionsState,
-    payloads: repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-    clock,
-  });
-  const payloadRead = new BrowserTextPayloadReader({
-    payloads: () => repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-  });
-  const chatFiles = productionChatFiles({
-    stateRoot: configuration.stateRoot,
-    ownerId,
-    agentId,
-    threads: repository.threadRepository(),
-    payloads: repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-    admission: payloadAdmission,
-    ...(options.computer ? { computer: options.computer } : {}),
-    grant: configuredWorkspaceGrant(configuration, repository, { now: clock }),
-    contextWindow: chatModel && "contextWindow" in chatModel ? chatModel.contextWindow : undefined,
-    now,
-  });
-  const files = new BrowserThreadFiles({
-    ownerId,
-    agentId,
-    store: repository.threadArtifacts(),
-    payloads: () => repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-  });
-  const searchKey = createHmac("sha256", searchKeyMaterial)
-    .update("himawari.search.key.v2")
-    .digest();
-  const searchTokenizer = new ScopedThreadSearchTokenizer({
-    keys: { resolve: async () => searchKey },
-    projectionVersion: `thread-search-v2:${createHash("sha256").update(searchKey).digest("hex").slice(0, 24)}`,
-  });
-  const health = options.health ?? new RuntimeHealthModel({ publicMode: true, now: clock });
-  const memoryPayloads = repository.payloadStore(ownerId, agentId);
+  const {
+    memoryPayloads,
+    chatFiles,
+    payloadAdmission,
+    searchTokenizer,
+    health,
+    payloadRead,
+    files,
+  } = openThreadFiles(http, { sessionsState, chatModel, searchKeyMaterial });
   const retentionDeletion = () =>
     new SqliteGovernedDeletionAdapter({
       stateRoot: configuration.stateRoot,
@@ -1366,1349 +806,129 @@ export async function createProductionHttpComposition(
     },
     ...(options.threadDeletionDiagnostic ? { onDiagnostic: options.threadDeletionDiagnostic } : {}),
   });
-  const mainThreadInbox = options.inbox?.mainThread;
-  let ownerSpoke: () => void = () => undefined;
-  const ownerMessages = mainThreadInbox
-    ? new ProductionOwnerMessages({
-        ownerId,
-        agentId,
-        threads,
-        ...(mainThreadInbox.steering ? { steering: mainThreadInbox.steering } : {}),
-        ...(mainThreadInbox.ownerSpokeInLine ? { passOn: mainThreadInbox.ownerSpokeInLine } : {}),
-        limit: () =>
-          configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
-        clock: { now: clock },
-        waitMs: makeWayAfter(configuration).ownerWaitMs,
-        ...(ownerHeardWithinMs(configuration) === undefined
-          ? {}
-          : {
-              whileWorking: new ProductionSaidWhileWorking({
-                ownerId,
-                agentId,
-                threads,
-                payloads: memoryPayloads,
-                protector: payloadProtector,
-                judge: options.judge,
-                steps: async (threadId, run) => {
-                  const thread = await threads.read(ownerId, agentId, threadId);
-                  return thread
-                    ? execution.recentSteps({
-                        ownerId,
-                        agentId,
-                        threadId,
-                        answerLocale: thread.answerLocale,
-                        run,
-                      })
-                    : [];
-                },
-                onFailure: (error) => options.onWordsNotJudged?.(error),
-              }),
-            }),
-        overtaken: options.overtakenWords,
-        released: () => {
-          ownerSpoke();
-          mainThreadInbox.wakeRuns();
-        },
-      })
-    : undefined;
-  const mainInboxDelivery = mainThreadInbox
-    ? new ProductionInboxDelivery({
-        ownerId,
-        agentId,
-        mainThread,
-        threads,
-        changes: repository.storedChanges(),
-        commands: threadCommands,
-        runs: repository.runLifecycle(ownerId, agentId, authority),
-        ledger: repository.decisionLedger(),
-        externalContent: mainThreadInbox.externalContent,
-        registry: mainThreadInbox.registry,
-        searchTexts: mainThreadInbox.searchTexts,
-        payloads: repository.payloadStore(ownerId, agentId),
-        protector: payloadProtector,
-        clock: { now: clock },
-        approvalWaitMs: inboxApprovalWaitMs(configuration),
-        makeWayAfter: makeWayAfter(configuration),
-        eventsHeldBack: () => options.modelOutage?.allows(clock()) === false,
-        madeWay: () => mainThreadInbox.wakeRuns(),
-        ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
-        ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
-        ...(mainThreadInbox.steering
-          ? {
-              steerRun: (runId, ref, text, fromAbove) =>
-                mainThreadInbox.steering?.steer(runId, {
-                  ref,
-                  modelContent: text,
-                  ...(fromAbove && ownerHeardWithinMs(configuration) !== undefined
-                    ? { cutsIn: true as const }
-                    : {}),
-                }) ?? false,
-            }
-          : {}),
-        checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
-        ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
-        ...(ownerMessages ? { ownerMessages } : {}),
-        ...(options.ownMailbox
-          ? {
-              ownerLetters: new ProductionOwnerLetters({
-                ownerId,
-                agentId,
-                mailbox: () => options.ownMailbox?.mailbox,
-                commands: threadCommands,
-                push: repository.webPush(),
-                payloads: repository.payloadStore(ownerId, agentId),
-                protector: payloadProtector,
-                clock: { now: clock },
-              }),
-            }
-          : {}),
-        wakeRuns: mainThreadInbox.wakeRuns,
-        ...(options.browserTools
-          ? {
-              handedBack: handedBackTo(repository.authorizationStore(), options.browserTools),
-              macBack: macBackTo(repository.authorizationStore(), options.browserTools),
-            }
-          : {}),
-      })
-    : undefined;
-  if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
-  const inboxDelivery = options.inbox?.delivery ?? mainInboxDelivery;
-  const inbox = productionInbox({
-    configuration,
-    repository,
-    payloads: memoryPayloads,
-    protector: payloadProtector,
-    clock,
-    ...(inboxDelivery ? { delivery: inboxDelivery } : {}),
-    ...(options.modelOutage ? { model: options.modelOutage } : {}),
-    ...(options.inbox?.onDiagnostic ? { onDiagnostic: options.inbox.onDiagnostic } : {}),
+  const { mainThreadInbox, inbox, subthreads } = startInbox(http, {
+    memoryPayloads,
+    execution,
+    wakes,
+    mainThread,
+    threadCommands,
+    cancelWithCards,
   });
-  if (mainThreadInbox) {
-    registerOwnerMessageSource(inbox.inbox.sources);
-    const loop = inbox.loop;
-    if (loop) {
-      wakeInbox = () => loop.wake();
-      options.projectGithub?.onHeard(wakeInbox);
-    }
-  }
-  const reminderInbox = mainThreadInbox?.reminders;
-  if (reminderInbox) {
-    reminderInbox.registerSource(inbox.inbox.sources);
-    reminderInbox.attach(inbox.inbox);
-    reminderInbox.start();
-  }
-  const reviews = mainThreadInbox?.reviews;
-  if (reviews) {
-    reviews.registerSource(inbox.inbox.sources);
-    reviews.attach(inbox.inbox);
-    reviews.start();
-  }
-  const recovery = mainThreadInbox?.recovery;
-  if (recovery) {
-    recovery.registerSource(inbox.inbox.sources);
-    recovery.attach(inbox.inbox);
-    recovery.start();
-  }
-  const owed = mainThreadInbox?.owed;
-  if (owed) {
-    owed.registerSource(inbox.inbox.sources);
-    owed.attach(inbox.inbox);
-    owed.start();
-  }
-  const chatApps =
-    options.chatApps && mainThreadInbox
-      ? new ProductionChatApps({
-          scope: { ownerId, agentId },
-          adapters: options.chatApps.adapters,
-          publicOrigin: configuration.publicOrigin,
-          store: repository.chatApps(),
-          seal: options.chatApps.seal,
-          payloads: repository.payloadStore(ownerId, agentId),
-          protector: payloadProtector,
-          push: repository.webPush(),
-          attachments: {
-            files: chatFiles,
-            fileBytes: () => deviceConfiguration.limits["device.upload.file_bytes"],
-            transcribe: options.chatApps.transcribe,
-          },
-          intake: {
-            threads,
-            mainThread: () => mainThread.ensure(),
-            commands: threadCommands,
-            ownerChoice: async () =>
-              ((await deviceModels?.ownerChoice?.({ ownerId, agentId })) ??
-                null) as RunModelSelection | null,
-          },
-          replies: {
-            fileNames: async (turn, answer) =>
-              (
-                (
-                  await messageFiles.files({
-                    ownerId,
-                    agentId,
-                    threadId: turn.threadId,
-                    messages: await threads.readCommittedMessagesByIds({
-                      ownerId,
-                      agentId,
-                      threadId: turn.threadId as never,
-                      messageIds: [answer.messageId as never],
-                    }),
-                  })
-                ).get(answer.messageId) ?? []
-              ).map(({ name }) => name),
-            approvals: async (runId) =>
-              (
-                await repository
-                  .authorizationStore()
-                  .listApprovals(ownerId, agentId, { status: "pending" })
-              )
-                .filter((approval) => approval.runId === runId)
-                .map((approval) => ({
-                  id: approval.id,
-                  asksForPassword: asksForPassword(approval),
-                })),
-          },
-          now: clock,
-          onDiagnostic: options.chatApps.onDiagnostic,
-        })
-      : undefined;
-  const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
-  const approvalAnswers = mainThreadInbox
-    ? new ProductionApprovalAnswers({
-        threadOf: async (runId) => (await approvalRuns.readRun(runId as never))?.run.threadId,
-        mainThread,
-      })
-    : undefined;
-  if (approvalAnswers) {
-    approvalAnswers.registerSource(inbox.inbox.sources);
-    approvalAnswers.attach(inbox.inbox);
-  }
-  const ownBrowser = options.browserTools;
-  const browserHandOvers =
-    mainThreadInbox && ownBrowser
-      ? new ProductionBrowserHandOvers({
-          mainThread,
-          clearSite: (host) => ownBrowser.clearKeptSite(host),
-          stopAsking: (left) => ownBrowser.ownerDeclined(left),
-          openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
-        })
-      : undefined;
-  if (browserHandOvers) {
-    browserHandOvers.registerSource(inbox.inbox.sources);
-    browserHandOvers.attach(inbox.inbox);
-  }
-  if (mainThreadInbox && options.untoldResults) {
-    options.untoldResults.registerSources(inbox.inbox.sources);
-    await options.untoldResults.attach({ inbox: inbox.inbox, mainThread });
-  }
-  const lateReads = options.deviceActions?.lateReads;
-  if (mainThreadInbox && lateReads) {
-    lateReads.registerSources(inbox.inbox.sources);
-    const { steering } = mainThreadInbox;
-    lateReads.attach({
-      inbox: inbox.inbox,
-      mainThread,
-      ...(steering ? { steerRun: (runId, note) => steering.steer(runId, note) } : {}),
-    });
-  }
-  const macChromeCards = mainThreadInbox && options.macChromeCards;
-  if (macChromeCards) {
-    macChromeCards.registerSource(inbox.inbox.sources);
-    macChromeCards.attach(inbox.inbox, {
-      mainThread,
-      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
-    });
-  }
-  const passwordAsks = mainThreadInbox && options.passwordAsks;
-  if (passwordAsks) {
-    passwordAsks.registerSource(inbox.inbox.sources);
-    passwordAsks.attach(inbox.inbox, {
-      mainThread,
-      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
-    });
-  }
-  if (mainThreadInbox && options.actionTryUndo) {
-    options.actionTryUndo.registerSource(inbox.inbox.sources);
-    options.actionTryUndo.attach(inbox.inbox);
-  }
-  const memoryInbox = mainThreadInbox
-    ? new ProductionMemoryInbox({
-        ownerId,
-        agentId,
-        state: repository.productMemoryState(),
-        mainThread,
-        formatTime: (iso) => localTime(iso, options.ownerTimeZone.current()),
-        clock: { now: clock },
-        onFailure: (error: unknown) =>
-          options.inbox?.onDiagnostic?.({
-            event: "inbox.memory_source_failed",
-            error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
-          }),
-      })
-    : undefined;
-  if (memoryInbox) {
-    memoryInbox.registerSource(inbox.inbox.sources);
-    memoryInbox.attach(inbox.inbox);
-  }
-  const perceptionInbox = mainThreadInbox?.perception;
-  if (perceptionInbox) {
-    perceptionInbox.registerSource(inbox.inbox.sources);
-    perceptionInbox.attach(inbox.inbox);
-  }
-  if (mainThreadInbox) {
-    const timerReminders = mainThreadInbox.timerReminders;
-    const timeZoneInbox = new ProductionTimeZoneInbox({
-      timeZone: options.ownerTimeZone,
-      deviceName: async (deviceId) => (await repository.pairedDevices().readDevice(deviceId))?.name,
-      ...(timerReminders
-        ? { reminders: (windowMs: number) => timerReminders.writer.list(windowMs) }
-        : {}),
-      onFailure: (error) =>
-        options.inbox?.onDiagnostic?.({
-          event: "time_zone_inbox.failed",
-          error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
-        }),
-    });
-    timeZoneInbox.registerSource(inbox.inbox.sources);
-    timeZoneInbox.attach(inbox.inbox);
-  }
-  const subthreads = mainThreadInbox?.subthreads;
-  if (subthreads) {
-    subthreads.registerSources(inbox.inbox.sources);
-    const cancelRun = options.cancelRun;
-    subthreads.attach({
-      inbox: inbox.inbox,
-      ...(cancelRun
-        ? {
-            cancelThreadRuns: cancelSubthreadRuns({
-              listRuns: (threadId) =>
-                threads.listRuns(ownerId, agentId, threadId as never, { unfinished: true }),
-              cancelRun,
-              onFailure: (runId, error) =>
-                options.inbox?.onDiagnostic?.({
-                  event: "subthread.run_cancel_failed",
-                  runId,
-                  code:
-                    error instanceof ApplicationPortError
-                      ? error.code
-                      : error instanceof Error
-                        ? error.name
-                        : "unknown",
-                  error: error instanceof Error ? error.message.slice(0, 160) : "unknown",
-                }),
-            }),
-          }
-        : {}),
-    });
-    subthreads.startTimers();
-  }
-  const trials = mainThreadInbox?.trials;
-  if (trials) {
-    trials.registerSource(inbox.inbox.sources);
-    trials.attach(inbox.inbox);
-    trials.wake();
-  }
-  const skillTrials = mainThreadInbox?.skillTrials;
-  if (skillTrials) {
-    skillTrials.reports.registerSource(inbox.inbox.sources);
-    skillTrials.reports.attach(inbox.inbox);
-    skillTrials.trials.wake();
-  }
-  const soul = mainThreadInbox ? options.soul : undefined;
-  if (soul) {
-    soul.reports.registerSource(inbox.inbox.sources);
-    soul.reports.attach(inbox.inbox);
-    soul.start();
-  }
-  mainThreadInbox?.realJobs?.wake();
-  const proactive = options.proactive;
-  if (proactive) {
-    inbox.inbox.sources.register({
-      kind: MAIL_INBOX_SOURCE_KIND,
-      describe: "新邮件",
-      label: {
-        zh: "收到新邮件后",
-        en: "After a new email arrived",
-        ja: "新しいメールを受け取って",
-      },
-      externalContent: true,
-      fromOwner: false,
-      priority: 5,
-      reread: (sourceRef, signal) => proactive.rereadMailForInbox(sourceRef, signal),
-    });
-    proactive.attachInbox(inbox.inbox);
-  }
-  const ownMailbox = options.ownMailbox?.mailbox;
-  if (ownMailbox) {
-    ownMailbox.registerSources(inbox.inbox.sources);
-    await ownMailbox.attachInbox(inbox.inbox);
-  }
-  if (options.phone) {
-    options.phone.results.registerSources(inbox.inbox.sources);
-    options.phone.results.attach(inbox.inbox);
-  }
-  const quietHours = options.memory
-    ? new ProductionQuietHours({
-        configuration,
-        rules: repository.ownerRules(),
-        clock: { now: clock },
-      })
-    : undefined;
-  const agentNames = () => mcpAgentNames(repository.mcpConnections(), { ownerId, agentId });
-  const memoryControl = options.memory
-    ? new ProductionMemoryControl({
-        configuration,
-        state: repository.productMemoryState(),
-        jobs: repository.memoryProjectionJobs(),
-        unitOfWork: repository.unitOfWork(),
-        memory: options.memory.service,
-        profile: new OwnerProfileService({
-          state: repository.productMemoryState(),
-          pins: repository.memoryBook(),
-          readText: async (record) => {
-            const payload = await memoryPayloads.get(record.contentRef);
-            if (!payload || payload.contentType !== "text/plain") return undefined;
-            return new TextDecoder("utf-8", { fatal: true }).decode(
-              await payloadProtector.unprotect({ ownerId, agentId, payload }),
-            );
-          },
-          storeText: async () => {},
-          digest: (text) => createHash("sha256").update(text).digest("hex"),
-          timeZone: options.ownerTimeZone,
-        }),
-        basis: repository.memoryBasis(),
-        changeBatches: {
-          store: repository.memoryChangeBatches(),
-          undo: (batchId) =>
-            options.memory
-              ? undoMemoryChangeBatch(
-                  {
-                    store: repository.memoryChangeBatches(),
-                    state: repository.productMemoryState(),
-                    memory: options.memory.service,
-                    book: repository.memoryBook(),
-                    clock: { now: clock },
-                  },
-                  { ownerId, agentId },
-                  batchId,
-                )
-              : Promise.resolve(),
-        },
-        reminders: repository.memoryReminders(),
-        reviews: repository.memoryReviews(),
-        book: repository.memoryBook(),
-        ledger: repository.decisionLedger(),
-        ...(options.memory.allowances ? { allowances: options.memory.allowances } : {}),
-        payloads: memoryPayloads,
-        protector: payloadProtector,
-        clock: { now: clock },
-        timeZone: options.ownerTimeZone,
-        ...(options.memory.mcpSync ? { mcpSync: options.memory.mcpSync } : {}),
-        ...(options.memory.externalProposals
-          ? { externalProposals: options.memory.externalProposals, agentNames }
-          : {}),
-        ...(options.memory.classifier ? { classifier: options.memory.classifier } : {}),
-        ...(options.memory.importDuplicates
-          ? { importDuplicates: options.memory.importDuplicates }
-          : {}),
-      })
-    : undefined;
-  const pairedDevices = new PairedDeviceService({
-    store: repository.pairedDevices(),
-    configuration: () => deviceConfiguration,
-    ownerActive: async (scope) => {
-      if (scope.ownerId !== ownerId || scope.agentId !== agentId) return false;
-      return (await identityState.readByOwner(ownerId))?.status === "active";
-    },
-    ownerSubject: async (scope) => {
-      if (scope.ownerId !== ownerId || scope.agentId !== agentId) return undefined;
-      const binding = await identityState.readByOwner(ownerId);
-      return binding?.status === "active" ? binding.externalSubjectRef : undefined;
-    },
-    now,
-    ...(options.onDeviceWarning ? { onWarning: options.onDeviceWarning } : {}),
-    prepareRevoke: async (deviceId) => {
-      const report = (error: unknown) => options.onDevicePushFailed?.(error);
-      const wipe = await options.webPush?.applePush?.prepareWipe(deviceId).catch(report);
-      return wipe ? () => wipe().catch(report) : undefined;
-    },
+  attachTimedSources({ mainThreadInbox, inbox });
+  const chatApps = createChatApps(http, {
+    mainThreadInbox,
+    chatFiles,
+    deviceConfiguration,
+    mainThread,
+    threadCommands,
+    deviceModels,
+    messageFiles,
   });
-  const voice = createProductionVoice({
-    configuration,
-    calls: options.liveCalls,
-    ahead: options.askAhead,
-    judge: options.judge,
-    store: repository.voiceCalls(),
-    threads,
-    runs: approvalRuns,
-    commands: threadCommands,
-    approvals: repository.authorizationStore(),
-    gateway: threadGateway,
-    live: options.live,
-    authority: () => ({
-      deploymentId: configuration.deploymentId,
-      authorityEpoch: authority.authorityEpoch,
-      fencingToken: authority.fencingToken,
-    }),
-    modelTakesPictures: async () =>
-      takesPictures(
-        (await deviceModels?.ownerChoice({ ownerId, agentId }))?.modelRef ?? chatModel?.ref,
-      ),
-    modelSelection: async () => {
-      const choice = await deviceModels?.ownerChoice({ ownerId, agentId });
-      const thinkingLevel = RUN_THINKING_LEVELS.find((level) => level === choice?.thinkingLevel);
-      return choice && thinkingLevel ? { modelRef: choice.modelRef, thinkingLevel } : null;
-    },
-    readAloud: (runId) => options.openingLine?.readAloud(runId),
-    payloads: repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-    clock: { now: clock },
-    wake: () => options.onCommandAccepted?.(VOICE_COMMAND_PATH),
-    stillAllowed: (deviceId) => pairedDevices.stillActive(deviceId),
-    onFailure: (stage, callId, error) => options.onVoiceFailure?.(stage, callId, error),
-    onReport: options.onVoiceReport,
-    onPhoneCondition: options.onVoicePhoneCondition,
-    ear: options.voiceEar,
+  const {
+    approvalRuns,
+    approvalAnswers,
+    browserHandOvers,
+    macChromeCards,
+    passwordAsks,
+    memoryInbox,
+  } = await attachAnswerSources(http, { mainThreadInbox, mainThread, inbox, subthreads });
+  const { skillTrials, soul, ownMailbox } = await attachWorkSources(http, {
+    mainThreadInbox,
+    inbox,
+    subthreads,
   });
-  const pushPresence = options.webPush?.presence ?? new WebPushPresence();
-  const applePush = options.webPush?.applePush;
-  const devicePush = new DevicePushService({
-    store: repository.applePush(),
-    configuration: () => (applePush ? configuration.runPolicy?.applePush : undefined),
-    now,
-    onPresence: (deviceId, visible, at) => pushPresence.beat(`device:${deviceId}`, visible, at),
-    onRegistered: (_deviceId, pushType) => {
-      if (pushType === "widgets") applePush?.requestWidgetRefresh();
-    },
-    onPhoneActivity: (_deviceId, callId) => options.phone?.lockScreenArrived(callId),
+  const { agentNames, memoryControl, quietHours } = createMemoryPages(http, { memoryPayloads });
+  const { pairedDevices, devicePush, applePush, voice } = openDevices(http, {
+    deviceConfiguration,
+    identityState,
+    approvalRuns,
+    threadCommands,
+    threadGateway,
+    takesPictures,
+    deviceModels,
+    chatModel,
   });
-  const listApprovals = () =>
-    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
-  const waiting = new ProductionWaitingControl({
-    configuration,
-    listApprovals,
-    ...(options.memory?.externalProposals && options.memory.mcpSync
-      ? {
-          agents: {
-            proposals: options.memory.externalProposals,
-            projects: options.memory.mcpSync,
-            names: agentNames,
-          },
-        }
-      : {}),
-    clock: { now: clock },
+  const { home, waiting } = createHome(http, { agentNames, memoryControl, memoryPayloads });
+  const { perception, readTextPayload, perceptionConfiguration } = await openPerception(http, {
+    deviceConfiguration,
+    payloadAdmission,
+    searchTokenizer,
   });
-  const home = new ProductionHomeControl({
-    settings: configuration.runPolicy?.homeFeed ?? DEFAULT_HOME_FEED,
-    ...(options.proactive ? { proactive: options.proactive } : {}),
-    ...(memoryControl ? { memory: memoryControl } : {}),
-    listApprovals,
-    waitingCount: () => waiting.count(),
-    runThread: async (runId) =>
-      (
-        await repository
-          .runLifecycle(ownerId, agentId, authority)
-          .readRun(runId as Parameters<RunLifecyclePort["readRun"]>[0])
-      )?.run.threadId ?? null,
-    runs: repository.runLifecycle(ownerId, agentId, authority),
-    threadTitle: async (threadId) => {
-      const thread = await threads.read(
-        ownerId,
-        agentId,
-        threadId as Parameters<typeof threads.read>[2],
-      );
-      if (!thread || thread.status !== "active") return null;
-      const payload = thread.titleRef ? await memoryPayloads.get(thread.titleRef) : undefined;
-      if (!payload || payload.contentType !== "text/plain") return { title: null };
-      return {
-        dataClassification: storedClassification(payload.dataClassification),
-        title:
-          new TextDecoder("utf-8", { fatal: true })
-            .decode(await payloadProtector.unprotect({ ownerId, agentId, payload }))
-            .trim() || null,
-      };
-    },
-    clock: { now: clock },
-    onSourceFailure: (source, error) =>
-      options.onHomeDiagnostic?.({
-        event: "home.source_failed",
-        source,
-        error:
-          error instanceof ApplicationPortError
-            ? error.code
-            : error instanceof Error
-              ? error.name
-              : "unknown",
-      }),
+  const { searchControl, memorySearchControl } = createSearches(http, {
+    perception,
+    readTextPayload,
+    memoryPayloads,
   });
-  const searchControl = options.memory?.search
-    ? new ProductionSearchControl({
-        ownerId,
-        agentId,
-        settings: configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK,
-        timeZone: options.ownerTimeZone,
-        provider: options.memory.search.provider,
-        ...(options.memory.search.episodes ? { episodes: options.memory.search.episodes } : {}),
-        perception: {
-          search: async ({ query, limit }) => {
-            const found = await perception.search({
-              scope: { ownerId, agentId },
-              query,
-              limit,
-            });
-            const rows = await Promise.all(
-              found.map(async (record) => {
-                const spoken =
-                  record.contentRef === null
-                    ? undefined
-                    : await readTextPayload(record.contentRef).catch(() => undefined);
-                const written = perceptionSearchEvidenceText(record.type, record.evidence);
-                const text =
-                  [spoken ?? "", written].filter((part) => part !== "").join(" · ") || undefined;
-                return text === undefined
-                  ? []
-                  : [
-                      {
-                        recordId: record.id,
-                        origin: record.origin,
-                        occurredAt: new Date(record.occurredAtMs).toISOString(),
-                        dataClassification: record.dataClassification,
-                        text,
-                      },
-                    ];
-              }),
-            );
-            return rows.flat();
-          },
-        },
-        state: repository.productMemoryState(),
-        readText: async (record) => {
-          const payload = await memoryPayloads.get(record.contentRef);
-          if (!payload || payload.contentType !== "text/plain") return undefined;
-          return new TextDecoder("utf-8", { fatal: true }).decode(
-            await payloadProtector.unprotect({ ownerId, agentId, payload }),
-          );
-        },
-        clock: { now: clock },
-      })
-    : undefined;
-  const memorySearchControl = options.memory?.search
-    ? new ProductionMemorySearch({
-        ownerId,
-        agentId,
-        provider: options.memory.search.provider,
-        state: repository.productMemoryState(),
-        readText: async (record) => {
-          const payload = await memoryPayloads.get(record.contentRef);
-          if (!payload || payload.contentType !== "text/plain") return undefined;
-          return new TextDecoder("utf-8", { fatal: true }).decode(
-            await payloadProtector.unprotect({ ownerId, agentId, payload }),
-          );
-        },
-        embedOutsideRun: options.memory.search.embedOutsideRun,
-        requestTimeoutMs: configuration.deadlines.providerRequestMs,
-        clock: { now: clock },
-      })
-    : undefined;
-  const readTextPayload = async (contentRef: string) => {
-    const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
-    if (!payload || payload.contentType !== "text/plain") return undefined;
-    return new TextDecoder("utf-8", { fatal: true }).decode(
-      await payloadProtector.unprotect({ ownerId, agentId, payload }),
-    );
-  };
-  const perceptionSearchSettings = configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK;
-  const dataPackComputer = options.computer?.dataPack?.(ownerId);
-  const dataExportJobs = productionDataExportJobs({
-    ownerId,
-    agentId,
-    stateRoot: configuration.stateRoot,
-    databasePath: repository.databasePath,
-    protector: payloadProtector,
-    payloads: () => repository.payloadStore(ownerId, agentId),
-    ...(dataPackComputer ? { computer: dataPackComputer } : {}),
-    now: clock,
-    onFinished: (outcome) => {
-      void options.webPush?.applePush?.announceDataExport(outcome);
-    },
+  const { dataExportJobs, chatDeletion, chatMentions } = createChatDataJobs(http, {
+    chatFiles,
+    subthreads,
+    skillTrials,
+    readTextPayload,
   });
-  const computerFiles = options.computer?.files;
-  const cancelRun = options.cancelRun;
-  const pauseCompaction = options.pauseCompaction;
-  const chatDeletion = options.memory
-    ? new ProductionChatDeletion({
-        configuration,
-        store: repository.chatDeletions(),
-        payloads: repository.payloadStore(ownerId, agentId),
-        protector: payloadProtector,
-        memory: options.memory.service,
-        state: repository.productMemoryState(),
-        book: repository.memoryBook(),
-        uploads: chatFiles,
-        ...(computerFiles
-          ? {
-              computer: () =>
-                computerFiles.trash(
-                  ownerId,
-                  new Date(now().getTime() + CHAT_DELETION_COMPUTER_LIMIT_MS).toISOString(),
-                ),
-            }
-          : {}),
-        authority: () => authorityForConfiguration(configuration, options.authority()),
-        ...(cancelRun && pauseCompaction
-          ? {
-              stops: {
-                pause: pauseCompaction,
-                run: (runId: string, reasonRef: string) =>
-                  cancelRun({
-                    runId: runId as never,
-                    command: {
-                      idempotencyKey: `chat-deletion-stop:${runId}` as never,
-                      commandFingerprint: createHash("sha256")
-                        .update(`chat-deletion-stop\0${runId}`)
-                        .digest("hex"),
-                      payloadRef: reasonRef as never,
-                    },
-                  }),
-                tasks: async (threadId: string) => {
-                  await subthreads?.stopTree(threadId);
-                },
-              },
-            }
-          : {}),
-        ...(skillTrials
-          ? {
-              skillTrials: {
-                holding: (deleted) => skillTrials.trials.holding(deleted),
-                letGo: async (ids) => {
-                  await skillTrials.trials.letGo(ids);
-                  await withdrawSkillTrialCards(
-                    {
-                      ownerId,
-                      agentId,
-                      approvals: repository.authorizationStore(),
-                      clock: { now: clock },
-                    },
-                    ids,
-                  );
-                },
-              },
-            }
-          : {}),
-        list: chatDeletionListFile(
-          path.join(configuration.stateRoot, "data", "chat-deletions.json"),
-        ),
-        clock: { now: clock },
-      })
-    : undefined;
-  const chatMentions =
-    options.memory?.mentions && options.memory.search
-      ? new ProductionChatMentions({
-          ...options.memory.mentions,
-          configuration,
-          store: repository.chatDeletions(),
-          threads: repository.threadRepository(),
-          readText: readTextPayload,
-          embedOutsideRun: options.memory.search.embedOutsideRun,
-          requestTimeoutMs: configuration.deadlines.providerRequestMs,
-          newId: () => `chat-mentions:${randomUUID()}`,
-          clock: { now: clock },
-        })
-      : undefined;
-  const perceptionConfiguration =
-    configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
-  const proactiveConfiguration = configuration.runPolicy?.proactive;
-  const perception = new PerceptionService({
-    store: repository.perception(),
-    deviceConfiguration: () => deviceConfiguration,
-    configuration: () => perceptionConfiguration,
-    timeZone: options.ownerTimeZone,
-    protectText: async (input) =>
-      (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
-    uploadDirectory: path.join(configuration.stateRoot, "data", "device-uploads"),
-    searchIndex: {
-      version: `${searchTokenizer.projectionVersion}:${PERCEPTION_SEARCH_INDEX_RULES}:${perceptionSearchSettings.indexTermLimit}`,
-      rebuildBatch: perceptionSearchSettings.indexRebuildBatch,
-      termLimit: perceptionSearchSettings.indexTermLimit,
-      readText: readTextPayload,
-      document: (scope, text) =>
-        searchTokenizer.tokenizeDocument({
-          ownerId: scope.ownerId,
-          agentId: scope.agentId,
-          text,
-        }),
-      query: (scope, text) =>
-        searchTokenizer.tokenize({ ownerId: scope.ownerId, agentId: scope.agentId, text }),
-    },
-    ...(proactiveConfiguration
-      ? {
-          proactiveUsage: {
-            limit: () => proactiveConfiguration.dailyCostMicros,
-            usedSince: (scope, since) => repository.proactive().costSince({ ...scope, since }),
-          },
-        }
-      : {}),
-    ...(options.onPerceptionLimitWarning
-      ? { onLimitWarning: options.onPerceptionLimitWarning }
-      : {}),
-    now,
-  });
-  await perception.prepareDirectories();
-  await perception.resumeDeletions({ ownerId, agentId }).catch(() => undefined);
-  const approvalThreadTitle = classifiedThreadTitleReader({
-    configuration,
-    threads,
-    payloads: memoryPayloads,
-    protector: payloadProtector,
-  });
-  const gatewayV2 = createProductionApprovalGateway({
-    configuration,
-    repository,
-    access: threadAccess,
-    homeControl: home,
-    waitingControl: waiting,
-    ...(searchControl ? { searchControl } : {}),
-    ...(memorySearchControl ? { memorySearchControl } : {}),
+  const gatewayV2 = createGatewayV2(http, {
+    memoryPayloads,
+    threadAccess,
+    home,
+    waiting,
+    searchControl,
+    memorySearchControl,
     recentAuthentication,
-    clock: { now: clock },
-    authority: options.authority,
-    ...(options.deviceActions ||
-    approvalAnswers ||
-    browserHandOvers ||
-    macChromeCards ||
-    passwordAsks ||
-    options.heldFiles ||
-    soul ||
-    skillTrials
-      ? {
-          onApprovalResolved: async (approval) => {
-            if (await browserHandOvers?.answered(approval)) return;
-            if (await macChromeCards?.answered(approval)) return;
-            if (await passwordAsks?.answered(approval)) return;
-            await approvalAnswers?.answered(approval);
-            if (await soul?.proposals.answered(approval)) return;
-            await options.deviceActions?.service.reconcile(approval.id);
-            await options.heldFiles?.(approval);
-            if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
-          },
-        }
-      : {}),
-    ...(subthreads
-      ? {
-          approvalOrigin: async (threadId: string) => {
-            const origin = await subthreads.origin(threadId).catch(() => undefined);
-            if (!origin) return null;
-            const title = await approvalThreadTitle(origin.mainThreadId).catch(() => null);
-            return {
-              threadId: origin.mainThreadId,
-              threadTitle: title === null ? null : (approvalBodyPreview(title, 120) ?? null),
-              task: approvalBodyPreview(origin.matter, 128),
-              subthread: origin.title === null ? null : approvalBodyPreview(origin.title, 20),
-            };
-          },
-        }
-      : {}),
-    approvalChatApp: async (runId) => {
-      const app = await repository.chatApps().appOfRun({ ownerId, agentId, runId });
-      return app === null ? null : chatAppTitle(app);
-    },
-    ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
-    ...(memoryControl ? { memoryControl } : {}),
-    webPushControl: new ProductionWebPushControl({
-      configuration,
-      store: repository.webPush(),
-      clock: { now: clock },
-    }),
-    ...(options.proactive ? { proactiveControl: options.proactive } : {}),
-    ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
-    ...(quietHours
-      ? {
-          quietHoursControl: new ProductionQuietHoursControl({
-            configuration,
-            quietHours,
-            clock: { now: clock },
-          }),
-        }
-      : {}),
-    ownerPreferencesControl: new ProductionOwnerPreferencesControl({
-      configuration,
-      store: repository.ownerPreferences(),
-      clock: { now: clock },
-    }),
-    sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
-      configuration,
-      store: repository.sensitiveInterceptions(),
-      clock: { now: clock },
-      beforeRead: () => flushSensitiveInterceptions(repository),
-    }),
-    deviceControl: new ProductionDeviceControl({
-      configuration,
-      devices: pairedDevices,
-      deviceConfiguration: () => deviceConfiguration,
-      ...(options.deviceActions ? { abilities: options.deviceActions.service } : {}),
-      clock: { now: clock },
-    }),
-    ...(options.actionControl ? { actionControl: options.actionControl } : {}),
-    ...(options.skillControl ? { skillControl: options.skillControl } : {}),
-    ...(options.soul ? { soulControl: options.soul.control } : {}),
-    ...(options.phone ? { phoneControl: options.phone.control } : {}),
-    ...(ownMailbox
-      ? {
-          mailboxControl: new ProductionMailboxControl({
-            scope: { ownerId, agentId },
-            mailbox: ownMailbox,
-            ...(options.vault ? { vault: options.vault } : {}),
-            signature: async () => {
-              const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
-              return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;
-            },
-            expiry: new DomainExpiry({
-              domain: ownMailbox.domain,
-              now: () => Date.parse(clock()),
-            }),
-            clock: { now: clock },
-          }),
-        }
-      : {}),
-    ...(options.owedControl ? { owedControl: options.owedControl } : {}),
-    ...(options.inbox?.mainThread?.subthreads
-      ? {
-          timerControl: new ProductionTimerControl({
-            subthreads: options.inbox.mainThread.subthreads,
-            ...(options.inbox.mainThread.timerReminders
-              ? { reminders: options.inbox.mainThread.timerReminders }
-              : {}),
-            ...(options.inbox.mainThread.reviews
-              ? { reviews: options.inbox.mainThread.reviews }
-              : {}),
-            timeZone: options.ownerTimeZone,
-            scope: { ownerId, agentId },
-            clock: { now: clock },
-          }),
-        }
-      : {}),
-    spokenControl: new ProductionSpokenDecisions({
-      scope: { ownerId, agentId },
-      ledger: repository.decisionLedger(),
-      readText: async (ref) => {
-        const payload = await repository.payloadStore(ownerId, agentId).get(ref as never);
-        if (!payload || payload.contentType !== "text/plain") return null;
-        return new TextDecoder("utf-8", { fatal: true }).decode(
-          await payloadProtector.unprotect({ ownerId, agentId, payload }),
-        );
-      },
-      recallRuns: (limit) => repository.realEval().listRuns({ ownerId, agentId, limit }),
-      clock: { now: clock },
-    }),
-    perceptionControl: new ProductionPerceptionControl({
-      configuration,
-      perception,
-      perceptionConfiguration: () => perceptionConfiguration,
-      readText: async (contentRef) => {
-        const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
-        if (!payload || payload.contentType !== "text/plain") return undefined;
-        return new TextDecoder("utf-8", { fatal: true }).decode(
-          await payloadProtector.unprotect({ ownerId, agentId, payload }),
-        );
-      },
-      clock: { now: clock },
-    }),
-    serverStatusControl: new ProductionServerStatusControl({
-      configuration,
-      health,
-      clock: { now: clock },
-      deployment: () => readServerDeployment(fileURLToPath(import.meta.url)),
-      disk: () => readServerDisk(configuration.stateRoot),
-      host: () => readServerHost(),
-      checkDependencies: async () => {
-        const probed = await probeModelRoute({
-          configuration,
-          resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
-        });
-        if (options.modelRoute) options.modelRoute.probe(probed);
-        else health.observe(probed);
-      },
-      ...(options.memoryBackgroundStatus
-        ? {
-            memoryBackground: options.memoryBackgroundStatus.refresh.bind(
-              options.memoryBackgroundStatus,
-            ),
-          }
-        : {}),
-    }),
-    appReportControl: new ProductionAppReportControl({
-      ownerId,
-      agentId,
-      metrics: repository.developerMetrics(),
-      clock: { now: clock },
-    }),
-    ...(operatorInstance
-      ? {
-          developerControl: new ProductionDeveloperControl({
-            ownerId,
-            agentId,
-            timeZone: options.ownerTimeZone,
-            metrics: repository.developerMetrics(),
-            releaseHistory: releaseHistoryReader(
-              path.join(configuration.stateRoot, "releases"),
-              options.ownerTimeZone,
-            ),
-            evalRounds: evalRoundsReader(
-              path.join(configuration.stateRoot, "evals", "rounds.jsonl"),
-            ),
-            clock: { now: clock },
-            ...(configuration.runPolicy?.cacheAlert
-              ? { cacheAlert: configuration.runPolicy.cacheAlert }
-              : {}),
-            ...(configuration.runPolicy?.developerJudgement
-              ? { judgement: configuration.runPolicy.developerJudgement }
-              : {}),
-            endingsGoOn: configuration.runPolicy?.runEndings?.goOn === true,
-            ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
-              ? {}
-              : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
-            question: payloadTextReader({
-              ownerId,
-              agentId,
-              payloads: memoryPayloads,
-              protector: payloadProtector,
-            }),
-            symbols: appSymbolsReader(path.join(configuration.stateRoot, "app-symbols")),
-            requestText: modelRequestTextReader({
-              ownerId,
-              agentId,
-              index: repository.modelRequestTexts(),
-              payloads: memoryPayloads,
-              protector: payloadProtector,
-            }),
-            models: configuration.modelDescriptors,
-            contextLimits: contextLimitsOf(
-              configuration.modelDescriptors.map((descriptor) => ({
-                provider: descriptor.provider,
-                model: descriptor.model,
-                ...("contextWindow" in descriptor
-                  ? { contextWindow: descriptor.contextWindow }
-                  : {}),
-              })),
-            ),
-          }),
-        }
-      : {}),
-    dataExportControl: new ProductionDataExportControl({
-      configuration,
-      jobs: dataExportJobs,
-      clock: { now: clock },
-    }),
-    ...(chatDeletion
-      ? {
-          chatDeletionControl: new ProductionChatDeletionControl({
-            configuration,
-            deletion: chatDeletion,
-            days: new ProductionChatDays({
-              configuration,
-              store: repository.chatDeletions(),
-              timeZone: options.ownerTimeZone,
-              clock: { now: clock },
-            }),
-            ...(chatMentions ? { mentions: chatMentions } : {}),
-            clock: { now: clock },
-          }),
-        }
-      : {}),
-    filesControl: new ProductionFilesControl({
-      configuration,
-      store: repository.threadArtifacts(),
-      labels: repository.fileLabels(),
-      contentSearch: {
-        payloads: () => repository.payloadStore(ownerId, agentId),
-        protector: payloadProtector,
-      },
-      threadTitle: classifiedThreadTitleReader({
-        configuration,
-        threads,
-        payloads: memoryPayloads,
-        protector: payloadProtector,
-      }),
-      clock: { now: clock },
-    }),
-    ...(options.projects
-      ? {
-          projectsControl: new ProductionProjectsControl({
-            configuration,
-            ...options.projects,
-            clock: { now: clock },
-          }),
-        }
-      : {}),
-    loginDevicesControl: new ProductionLoginDevicesControl({
-      configuration,
-      state: repository.sessionDeviceState(),
-      recentAuthentication,
-      clock: { now: clock },
-    }),
-    ...(options.mcpRead
-      ? {
-          mcpConnectionsControl: new ProductionMcpConnectionsControl({
-            configuration,
-            store: repository.mcpConnections(),
-            ...(options.memory?.externalProposals
-              ? { proposals: options.memory.externalProposals }
-              : {}),
-            ...(options.memory?.mcpSync ? { projects: options.memory.mcpSync } : {}),
-            authorization: options.mcpRead.authorization,
-            minute: (connectionId) =>
-              options.mcpRead?.read.minuteUsage(connectionId) ?? {
-                reads: 0,
-                hookReads: 0,
-              },
-            hookReadsPerMinute: options.mcpRead.read.hookReadsPerMinute,
-            timeZone: options.ownerTimeZone,
-            clock: { now: clock },
-          }),
-        }
-      : {}),
+    approvalAnswers,
+    browserHandOvers,
+    macChromeCards,
+    passwordAsks,
+    soul,
+    skillTrials,
+    subthreads,
+    chatAppTitle,
+    memoryControl,
+    quietHours,
+    pairedDevices,
+    deviceConfiguration,
+    ownMailbox,
+    perception,
+    perceptionConfiguration,
+    health,
+    secretSources,
+    operatorInstance,
+    dataExportJobs,
+    chatDeletion,
+    chatMentions,
   });
-  const passwordSaid = passwordLines({
-    ownerId,
-    agentId,
-    threads: {
-      threadVisible: execution.threadVisible.bind(execution),
-      listRuns: threads.listRuns.bind(threads),
-    },
-    commands: threadCommands,
-    payloads: repository.payloadStore(ownerId, agentId),
-    protector: payloadProtector,
-    locale: async () =>
-      (await repository.ownerPreferences().read({ ownerId, agentId })).locale ?? "zh-CN",
-    now: clock,
+  const passwords: DevicePasswordsPort = createPasswordsPort(http, {
+    execution,
+    threadCommands,
+    passwordAsks,
   });
-  const passwords: DevicePasswordsPort = {
-    ...passwordSaid,
-    open: async ({ approvalRequestId, password }) =>
-      (await passwordAsks?.open(approvalRequestId, password)) ?? "gone",
-    askSaved: async (approvalRequestId) =>
-      (await passwordAsks?.askSaved(approvalRequestId)) ?? null,
-    openSaved: async ({ approvalRequestId, requestId }) =>
-      (await passwordAsks?.openSaved(approvalRequestId, requestId)) ?? "gone",
-  };
-  const app = buildHttpGatewayServer({
-    ...routeOptions(
-      configuration,
-      threadGateway,
-      payloadAdmission,
-      payloadRead,
-      health,
-      authority,
-      Boolean(memoryControl),
-      Boolean(options.proactive),
-      Boolean(options.decisionEmail),
-      Boolean(options.mcpRead),
-      Boolean(searchControl),
-      Boolean(options.inbox?.mainThread?.subthreads),
-      Boolean(options.actionControl),
-      Boolean(options.skillControl),
-      Boolean(options.soul),
-      Boolean(ownMailbox),
-      Boolean(options.owedControl),
-      Boolean(options.projects),
-      Boolean(options.phone),
-    ),
+  const app = buildHttpApp(http, {
+    threadGateway,
+    payloadAdmission,
+    payloadRead,
+    health,
+    memoryControl,
+    searchControl,
+    ownMailbox,
     gatewayV2,
     files,
-    ...(options.projectGithub
-      ? { githubEvents: options.projectGithub.receive.bind(options.projectGithub) }
-      : {}),
-    devices: {
-      service: pairedDevices,
-      home: { resolveAction: (input) => home.resolveAction(input) },
-      configuration: () => deviceConfiguration,
-      chatAttachments: () => chatAttachments,
-      chatFiles,
-      ...(options.deviceActions?.files ? { actionFiles: options.deviceActions.files } : {}),
-      ...(options.deviceActions?.phoneErrands
-        ? { phoneErrands: options.deviceActions.phoneErrands }
-        : {}),
-      ...(deviceModels ? { chatModels: deviceModels } : {}),
-      recordVoiceTiming: (input) => recordVoiceTiming(input),
-      listVoiceTiming: (limit) => listVoiceTiming(limit),
-      audit: repository.auditLedger(),
-      push: devicePush,
-      ...(options.onDeviceAuditFailed ? { onAuditFailed: options.onDeviceAuditFailed } : {}),
-      signIn: new DeviceSignInService({
-        scope: { ownerId, agentId },
-        store: repository.pairedDevices(),
-        publicOrigin: new URL(configuration.publicOrigin),
-        setupCodes: new FileSetupCodeSource(configuration.stateRoot),
-        now,
-        onSignedIn: (device) => {
-          void applePush?.announceSignedIn(device);
-        },
-        ...(options.account ? { account: options.account } : {}),
-      }),
-      ...(options.account ? { account: options.account } : {}),
-      appleAppIds: () => {
-        const apple = configuration.runPolicy?.applePush;
-        return apple ? apple.topics.map((topic) => `${apple.teamId}.${topic}`) : [];
-      },
-      exportArchive: deviceExportArchive({ ownerId, jobs: dataExportJobs }),
-      readExecutionImage: async ({ authentication, threadId, runId, sequence }) => {
-        if (authentication.ownerId !== ownerId)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_IMAGE_SCOPE_MISMATCH",
-          );
-        return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
-      },
-      ...(options.phone ? { phone: options.phone.control } : {}),
-      ...(configuration.runPolicy?.userComputers &&
-      configuration.runPolicy.browser &&
-      options.browserTools
-        ? {
-            ...(options.macChrome
-              ? {
-                  openBrowserChrome: (identity: MacChromeIdentity) =>
-                    (options.macChrome as MacChromeBridge).open(identity),
-                }
-              : {}),
-            openBrowserLive: deviceBrowserLive({
-              ownerId,
-              agentId,
-              threads: execution,
-              computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
-              leftHandOvers: leftHandOvers({
-                ownerId,
-                agentId,
-                store: repository.authorizationStore(),
-              }),
-              openingAgain: options.browserTools.openingAgain.bind(options.browserTools),
-              control: {
-                limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
-                warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
-              },
-              onMac: options.browserTools.onMac.bind(options.browserTools),
-              noticeTrouble: options.browserTools.noticeTrouble,
-              shownSession: options.browserTools.shownSession.bind(options.browserTools),
-            }),
-          }
-        : {}),
-      perception,
-      timeZones: options.ownerTimeZone,
-      ...(options.ownerScreens ? { screens: options.ownerScreens } : {}),
-      ...(options.deviceNotifications
-        ? {
-            notifications: {
-              hub: options.deviceNotifications.hub,
-              presence: options.deviceNotifications.presence,
-              settled: async ({ scope, ids }) =>
-                scope.ownerId === ownerId && scope.agentId === agentId
-                  ? ((await options.deviceNotifications?.settled(ids)) ?? [])
-                  : [],
-            },
-          }
-        : {}),
-      ...(options.threadSignals ? { threadSignals: options.threadSignals } : {}),
-      ...(options.deviceActions
-        ? {
-            actions: {
-              service: (scope) =>
-                scope.ownerId === ownerId && scope.agentId === agentId
-                  ? options.deviceActions?.service
-                  : undefined,
-              hub: options.deviceActions.hub,
-            },
-          }
-        : {}),
-      ...(options.vault
-        ? {
-            vault: (scope: PairedDeviceScope) =>
-              scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
-          }
-        : {}),
-      ...(options.projectProgram ? { program: options.projectProgram } : {}),
-      passwords: (scope: PairedDeviceScope) =>
-        scope.ownerId === ownerId && scope.agentId === agentId ? passwords : undefined,
-      ...(options.browserTools
-        ? (() => {
-            const port = deviceBrowser({
-              ownerId,
-              agentId,
-              threads: execution,
-              tools: options.browserTools,
-              ...(options.macChrome
-                ? { chrome: () => (options.macChrome as MacChromeBridge).status() }
-                : {}),
-            });
-            return {
-              browser: (scope: PairedDeviceScope) =>
-                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
-            };
-          })()
-        : {}),
-      ...(options.proactive || options.appConnections
-        ? {
-            connections: (scope: PairedDeviceScope) =>
-              scope.ownerId === ownerId && scope.agentId === agentId
-                ? deviceConnections(options.proactive, options.appConnections, options.appProfiles)
-                : undefined,
-          }
-        : {}),
-      ...(chatApps
-        ? {
-            chatApps: (scope: PairedDeviceScope) =>
-              scope.ownerId === ownerId && scope.agentId === agentId
-                ? chatApps.devicePort()
-                : undefined,
-          }
-        : {}),
-      voiceGates: () => DEFAULT_VOICE_GATES,
-      ...(speech ? { speech } : {}),
-      ...(voice
-        ? {
-            voice: {
-              open: (request) => voice.calls.open(request),
-              show: (from, picture) => voice.calls.show(from, picture),
-              read: (from, takenAtMs, words) => voice.calls.read(from, takenAtMs, words),
-              close: () => voice.calls.close(),
-            },
-          }
-        : {}),
-      ...(options.voiceFrontLines ? { voiceFronts: options.voiceFrontLines } : {}),
-      ...(options.queryPrefetch
-        ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
-        : {}),
-    },
-    ...(options.onRequestFinished ? { onRequestFinished: options.onRequestFinished } : {}),
-    ...(options.onClosed ? { onClosed: options.onClosed } : {}),
+    pairedDevices,
+    home,
+    deviceConfiguration,
+    chatAttachments,
+    chatFiles,
+    deviceModels,
+    recordVoiceTiming,
+    listVoiceTiming,
+    devicePush,
+    applePush,
+    dataExportJobs,
+    execution,
+    perception,
+    passwords,
+    chatApps,
+    speech,
+    secrets: secretSources.provider,
+    voice,
   });
-  if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
-  if (options.proactive) registerProactiveRoutes(app, options.proactive);
-  chatApps?.registerWebhook(app);
-  if (options.ownMailbox)
-    registerIncomingMailRoute(app, {
-      tokenSha256: options.ownMailbox.incomingTokenSha256,
-      mailbox: options.ownMailbox.mailbox,
-      onFailure: (error) => options.ownMailbox?.mailbox.reportFailure(error),
-    });
-  if (options.mcpRead) {
-    registerMcpReadRoute(app, options.mcpRead.read);
-    registerMcpAuthorizationRoutes(app, options.mcpRead.authorization, {
-      clock: { now: clock },
-      onFailure: options.mcpRead.onAuthorizationFailure,
-    });
-  }
-  const { phone } = options;
-  if (phone) app.addHook("preClose", () => phone.close());
-  if (voice)
-    app.addHook("preClose", async () => {
-      await voice.calls.close();
-    });
-  const onCommandAccepted = options.onCommandAccepted;
-  if (onCommandAccepted)
-    app.addHook("onResponse", async (request, reply) => {
-      const path = request.url.split("?", 1)[0] ?? "";
-      if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
-        onCommandAccepted(path);
-    });
   const listener = httpListener(
     app,
     unixSocketPath === undefined
@@ -2776,25 +996,4 @@ export async function createProductionHttpComposition(
       if (failed) throw failed.reason;
     },
   });
-}
-
-export function utterancePrefetch(
-  prefetch: ProductionQueryPrefetch,
-  perception: PerceptionService,
-  agentId: AgentId,
-): UtterancePrefetchPort {
-  return {
-    prepare: async ({ authentication, deviceId, utteranceId, text }) => {
-      const scope = { ownerId: authentication.ownerId as OwnerId, agentId };
-      if (!(await perception.reserveModelCost(scope, prefetch.estimateMicros(text))))
-        return { prepared: false, reason: "limit_reached" };
-      const prepared = await prefetch.queue.prepare({ deviceId, utteranceId, text }, (query) =>
-        prefetch.embedQuery(query),
-      );
-      return { prepared, reason: prepared ? null : "nothing_to_search" };
-    },
-    settle: (input) => {
-      prefetch.queue.settle(input);
-    },
-  };
 }

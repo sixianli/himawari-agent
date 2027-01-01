@@ -31,10 +31,12 @@ import BetterSqlite3 from "better-sqlite3";
 import {
   isProcessRecordWrite,
   SqliteDurableOperations,
+  type SqliteDurableOperationTable,
   type SqliteRecoveryAuthorityScope,
 } from "./sqlite-durable-operations.ts";
 import type { SqliteWorkerConfiguration } from "./sqlite-execution-context.js";
 import { keepStatements } from "./sqlite-kept-statements.ts";
+import { performSqliteOperation } from "./sqlite-operation-table.ts";
 import { loadVectorExtension } from "./sqlite-vector-extension.ts";
 
 interface WorkerRequest {
@@ -964,9 +966,6 @@ function operationalStatus() {
         .pluck()
         .get(),
     ),
-    sseEventRows: Number(
-      database.prepare("SELECT COUNT(*) FROM gateway_stream_events").pluck().get(),
-    ),
     deletionPending: Number(
       database
         .prepare("SELECT COUNT(*) FROM deletion_tombstones WHERE status != 'verified'")
@@ -977,13 +976,10 @@ function operationalStatus() {
 }
 
 function checkpoint() {
-  return (
-    database.pragma("wal_checkpoint(PASSIVE)") as Array<{
-      busy: number;
-      log: number;
-      checkpointed: number;
-    }>
-  )[0];
+  const [result] = database.pragma("wal_checkpoint(PASSIVE)") as [
+    { readonly busy: number; readonly log: number; readonly checkpointed: number },
+  ];
+  return result;
 }
 
 function reclaimFreePages(pages: unknown) {
@@ -1028,85 +1024,72 @@ function failureResponse(error: unknown) {
   };
 }
 
-function perform(request: WorkerRequest): unknown {
-  switch (request.operation) {
-    case "ready":
-      return { writerSequence: configuration.writerSequence };
-    case "readScopedState":
-      return readScopedState(request.payload as { ownerId: string; agentId: string; key: string });
-    case "read":
-      holdBeforeRead();
-      return readState((request.payload as { key: string }).key);
-    case "readAuthorityRevision":
-      return readAuthorityRevision();
-    case "listPending":
-      return listPending((request.payload as { limit: number }).limit);
-    case "markPublished": {
-      const payload = request.payload as { eventId: string; publishedAt: string };
-      return markPublished(payload.eventId, payload.publishedAt);
-    }
-    case "findCommandResult":
-      return findCommandResult(request.payload as CommandResultLookup);
-    case "findCommandCommit":
-      return findCommandCommit(request.payload as CommandResultLookup);
-    case "commit": {
-      const payload = request.payload as { input: CommitStateAndEventsInput };
-      return commitStateAndEvents(payload.input);
-    }
-    case "authority.claim": {
-      const payload = request.payload as {
-        lease: AgentAuthorityLease;
-        durationMs: number;
-        now: string;
-      };
-      return claimLease(payload.lease, payload.durationMs, payload.now);
-    }
-    case "authority.current": {
-      const payload = request.payload as { agentId: AgentId; now: string };
-      return currentLease(payload.agentId, payload.now);
-    }
-    case "authority.renew": {
-      const payload = request.payload as {
-        leaseId: AuthorityLeaseId;
-        durationMs: number;
-        now: string;
-      };
-      return renewLease(payload.leaseId, payload.durationMs, payload.now);
-    }
-    case "authority.release": {
-      const payload = request.payload as { leaseId: AuthorityLeaseId; now: string };
-      return releaseLease(payload.leaseId, payload.now);
-    }
-    case "deployment.read":
-      return readDeployment((request.payload as { deploymentId: DeploymentId }).deploymentId);
-    case "deployment.save": {
-      const payload = request.payload as {
-        deployment: DeploymentAuthorityState;
-        expectedRevision: number;
-      };
-      return saveDeployment(payload.deployment, payload.expectedRevision);
-    }
-    case "deployment.assertCurrent":
-      return assertCurrentDeployment((request.payload as { fence: ProductAuthorityFence }).fence);
-    case "recovery.run": {
-      const payload = recoveryRecord(request.payload, "payload");
-      return durableOperations.recoverStartupWithAuthority(
-        parseRecoveryScope(payload.scope),
-        parseRecoveryNow(payload.now),
-      );
-    }
-    case "status":
-      return operationalStatus();
-    case "checkpoint":
-      return checkpoint();
-    case "reclaimFreePages":
-      return reclaimFreePages((request.payload as { pages: unknown }).pages);
-    case "close":
-      database.close();
-      return null;
-    default:
-      return durableOperations.execute(request.operation, request.payload);
-  }
+const connectionOperations = {
+  ready: () => ({ writerSequence: configuration.writerSequence }),
+  readScopedState: (payload: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly key: string;
+  }) => readScopedState(payload),
+  read: (payload: { readonly key: string }) => {
+    holdBeforeRead();
+    return readState(payload.key);
+  },
+  readAuthorityRevision: () => readAuthorityRevision(),
+  listPending: (payload: { readonly limit: number }) => listPending(payload.limit),
+  markPublished: (payload: { readonly eventId: string; readonly publishedAt: string }) =>
+    markPublished(payload.eventId, payload.publishedAt),
+  findCommandResult: (payload: CommandResultLookup) => findCommandResult(payload),
+  findCommandCommit: (payload: CommandResultLookup) => findCommandCommit(payload),
+  commit: (payload: { readonly input: CommitStateAndEventsInput }) =>
+    commitStateAndEvents(payload.input),
+  "authority.claim": (payload: {
+    readonly lease: AgentAuthorityLease;
+    readonly durationMs: number;
+    readonly now: string;
+  }) => claimLease(payload.lease, payload.durationMs, payload.now),
+  "authority.current": (payload: { readonly agentId: AgentId; readonly now: string }) =>
+    currentLease(payload.agentId, payload.now),
+  "authority.renew": (payload: {
+    readonly leaseId: AuthorityLeaseId;
+    readonly durationMs: number;
+    readonly now: string;
+  }) => renewLease(payload.leaseId, payload.durationMs, payload.now),
+  "authority.release": (payload: { readonly leaseId: AuthorityLeaseId; readonly now: string }) =>
+    releaseLease(payload.leaseId, payload.now),
+  "deployment.read": (payload: { readonly deploymentId: DeploymentId }) =>
+    readDeployment(payload.deploymentId),
+  "deployment.save": (payload: {
+    readonly deployment: DeploymentAuthorityState;
+    readonly expectedRevision: number;
+  }) => saveDeployment(payload.deployment, payload.expectedRevision),
+  "deployment.assertCurrent": (payload: { readonly fence: ProductAuthorityFence }) =>
+    assertCurrentDeployment(payload.fence),
+  "recovery.run": (payload: {
+    readonly scope: SqliteRecoveryAuthorityScope;
+    readonly now: string;
+  }) => {
+    const asked = recoveryRecord(payload, "payload");
+    return durableOperations.recoverStartupWithAuthority(
+      parseRecoveryScope(asked.scope),
+      parseRecoveryNow(asked.now),
+    );
+  },
+  status: () => operationalStatus(),
+  checkpoint: () => checkpoint(),
+  reclaimFreePages: (payload: { readonly pages: number }) => reclaimFreePages(payload.pages),
+  close: () => {
+    database.close();
+    return null;
+  },
+};
+
+export type SqliteOperations = typeof connectionOperations & SqliteDurableOperationTable;
+
+function perform({ operation, payload }: WorkerRequest): unknown {
+  return Object.hasOwn(connectionOperations, operation)
+    ? performSqliteOperation(connectionOperations, operation, payload, applicationFailure)
+    : durableOperations.execute(operation, payload);
 }
 
 interface Answer {

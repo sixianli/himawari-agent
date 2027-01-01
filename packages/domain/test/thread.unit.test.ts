@@ -4,7 +4,6 @@ import {
   createThreadId,
   renameProductThread,
   setThreadAnswerLocale,
-  setThreadPinOrder,
   transitionProductThread,
   type ProductThread,
 } from "@himawari-agent/domain";
@@ -22,7 +21,6 @@ const THREAD: ProductThread = Object.freeze({
   pinOrder: null,
   answerLocale: "zh-CN",
   messageWatermark: 0,
-  lineage: null,
   createdAt: "2026-08-28T00:00:00.000Z",
   updatedAt: "2026-08-28T00:00:00.000Z",
 });
@@ -67,16 +65,11 @@ describe("Product Thread domain", () => {
     ).toThrow();
   });
 
-  it("accepts only explicit answer locales and stable pin ordering", () => {
+  it("accepts only explicit answer locales", () => {
     expect(setThreadAnswerLocale(THREAD, "ja", THREAD.updatedAt)).toMatchObject({
       answerLocale: "ja",
       revision: 2,
     });
-    expect(setThreadPinOrder(THREAD, 0, THREAD.updatedAt)).toMatchObject({
-      pinOrder: 0,
-      revision: 2,
-    });
     expect(() => setThreadAnswerLocale(THREAD, "zh", THREAD.updatedAt)).toThrow();
-    expect(() => setThreadPinOrder(THREAD, -1, THREAD.updatedAt)).toThrow();
   });
 });

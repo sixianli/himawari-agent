@@ -31,7 +31,9 @@ import {
 } from "../../apps/agent-service/src/production-chat-files.ts";
 import {
   type ComputerToolName,
+  computerFilePlace,
   createProductionComputerTools,
+  type PicturePart,
   type ProductionComputerTools,
 } from "../../apps/agent-service/src/production-computer-tools.ts";
 import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.js";
@@ -985,7 +987,9 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       hostId: grant.hostId,
       grant,
       parameters,
-      relativePath: typeof parameters["path"] === "string" ? String(parameters["path"]) : null,
+      ...(typeof parameters["path"] === "string"
+        ? computerFilePlace(grant, parameters["path"])
+        : { relativePath: null }),
       maximumOutputBytes: 256 * 1024,
       deadlineAt: new Date(Date.now() + 120_000).toISOString(),
     });
@@ -1052,7 +1056,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     const read = await call(grantA, "read", { path: "docs/plan.md" });
     expect(read.isError).toBe(false);
     expect(text(read)).toContain("向日葵 sunflower");
-    const listed = await call(grantA, "ls", { path: "" });
+    const listed = await call(grantA, "ls", { path: "." });
     expect(text(listed)).toContain("docs/");
     const found = await call(grantA, "find", { pattern: "*.md" });
     expect(text(found)).toContain("docs/plan.md");
@@ -1123,6 +1127,29 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     });
     expect(text(checked)).toContain('"sound":{"phone":"blocked","desktop":"on"}');
     expect(text(checked)).toContain("exit=1");
+    const report = JSON.parse(text(checked).split("\n")[0] ?? "") as {
+      readonly pictures: { readonly phone: string; readonly desktop: string };
+    };
+    for (const picture of Object.values(report.pictures)) {
+      expect(picture).toMatch(/^\/tmp\/page-check-/u);
+      const place = computerFilePlace(grantA, picture);
+      const seen = await tools.lookAtPicture?.({
+        ownerId: owner,
+        runId: `run-${run}`,
+        ...place,
+        limits: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 },
+        deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      });
+      expect(seen).toMatchObject({ mediaType: expect.stringMatching(/^image\//u) });
+      expect((await call(grantA, "read", { path: picture })).picture).toBe(true);
+    }
+    const folder = path.posix.dirname(report.pictures.phone);
+    expect(text(await call(grantA, "ls", { path: folder }))).toContain("phone.png");
+    const draft = `${folder}/draft.md`;
+    expect((await call(grantA, "write", { path: draft, content: "first\n" })).isError).toBe(false);
+    const edits = [{ oldText: "first", newText: "second" }];
+    expect((await call(grantA, "edit", { path: draft, edits })).isError).toBe(false);
+    expect(text(await call(grantA, "read", { path: draft }))).toContain("second");
   }, 300_000);
 
   it("[I-COMPUTER-HOME] 用 pip、npm 装的软件落在家目录，这一轮的电脑收掉、下一轮另开以后照样能用；放进 /tmp 的东西跟着这一轮没了", async () => {
@@ -1384,6 +1411,106 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(old?.unreadable).toBe("old_office_format");
     const copy = await call(grantA, "read", { path: "uploads/thread-q/合同.docx.txt" });
     expect(text(copy)).toContain("租期两年");
+  }, 300_000);
+
+  const PHONE_PICTURE =
+    "AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAAHsAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQArQgEBA3AAAAMAkAAAAwAAAwAeoBAgYWW6kkprm4CGgwIAAAMAMgAAAwACEGIAAQAHRAHBcrAiQAAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAACAAAAAYAAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEgQIDBAAAAINtZGF0AAAAdygBr1j5DpJf//aBX/9tfkPnlaMbGX6X/+N29V8QRP+oA6Ukh59RSOVg2gAJhFb/Zh+HpAgc5wp871VTIYw1tIAABjQIzAiAayXXr+UqgFfo2WGsFoAH/Ba/+TVXI82FD5MiYYBSVUACrBxCUE7BSvM8DDuBxvmA";
+
+  it("[ADR-0443] 电脑里的图片：认得出、给模型的大小合适，能从原图裁一块转正放大；看不成的说清原因", async () => {
+    const draw = (lines: readonly string[]) =>
+      manager.exec({
+        ownerId: owner,
+        argv: [
+          "python3",
+          "-c",
+          [
+            "import os, struct, zlib",
+            "from PIL import Image",
+            "os.makedirs('/home/himawari/workspace/pictures', exist_ok=True)",
+            "os.chdir('/home/himawari/workspace/pictures')",
+            ...lines,
+          ].join("\n"),
+        ],
+        allowedDomains: [],
+        deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+        maxOutputBytes: 65536,
+      });
+    const made = await draw([
+      "wall = Image.new('RGB', (4000, 3000), 'white')",
+      "wall.paste((200, 0, 0), (2000, 1500, 2400, 1700))",
+      "wall.paste((0, 0, 200), (2400, 1500, 2800, 1700))",
+      "wall.save('wall.png')",
+      "wall.save('wall.avif')",
+      `open('phone.heic', 'wb').write(__import__('base64').b64decode('${PHONE_PICTURE}'))`,
+      "mark = Image.Exif()",
+      "mark[274] = 6",
+      "wall.save('sideways.jpg', exif=mark, quality=95)",
+      "wall.resize((9000, 12000)).save('poster.jpg')",
+      "open('torn.png', 'wb').write(open('wall.png', 'rb').read()[:400])",
+      "open('words.png', 'w').write('not a picture')",
+      "def piece(kind, data): return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))",
+      "head = piece(b'IHDR', struct.pack('>IIBBBBB', 200000, 200000, 8, 2, 0, 0, 0))",
+      "open('bomb.png', 'wb').write(bytes.fromhex('89504e470d0a1a0a') + head + piece(b'IDAT', zlib.compress(b'0')) + piece(b'IEND', b''))",
+    ]);
+    expect(made.exitCode, new TextDecoder().decode(made.stderr)).toBe(0);
+    const look = async (name: string, part?: PicturePart) => {
+      const seen = await tools.lookAtPicture?.({
+        ownerId: owner,
+        runId: "run-pictures",
+        relativePath: `pictures/${name}`,
+        limits: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 },
+        ...(part ? { part } : {}),
+        deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      });
+      if (!seen) throw new Error("COMPUTER_CANNOT_LOOK");
+      return seen;
+    };
+    const whole = { width: 4000, height: 3000, shownWidth: 2000, shownHeight: 1500 };
+    expect(await look("wall.png")).toMatchObject({ ...whole, mediaType: "image/jpeg" });
+    expect(await look("wall.avif")).toMatchObject(whole);
+    expect(await look("phone.heic")).toMatchObject({ width: 128, height: 96 });
+    expect(await look("sideways.jpg")).toMatchObject({
+      width: 3000,
+      height: 4000,
+      shownWidth: 1500,
+      shownHeight: 2000,
+    });
+    expect(await look("poster.jpg")).toMatchObject({ width: 9000, height: 12000 });
+    const close = await look("wall.png", {
+      left: 0.5,
+      top: 0.5,
+      right: 0.7,
+      bottom: 0.5667,
+      turn: 90,
+    });
+    if ("problem" in close) throw new Error(close.problem);
+    expect(close.shownHeight).toBe(1600);
+    expect(close.shownHeight / close.shownWidth).toBeCloseTo(4, 0);
+    const colours = await manager.exec({
+      ownerId: owner,
+      argv: [
+        "python3",
+        "-c",
+        "import sys; from PIL import Image; p = Image.open(sys.stdin.buffer).convert('RGB'); print(p.getpixel((p.width // 2, p.height // 8)), p.getpixel((p.width // 2, p.height * 7 // 8)))",
+      ],
+      stdin: Buffer.from(close.data, "base64"),
+      allowedDomains: [],
+      deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+      maxOutputBytes: 4096,
+    });
+    const [, topRed, topBlue, bottomRed, bottomBlue] =
+      /\((\d+), \d+, (\d+)\) \((\d+), \d+, (\d+)\)/u.exec(
+        new TextDecoder().decode(colours.stdout),
+      ) ?? [];
+    expect(Number(topBlue)).toBeGreaterThan(Number(topRed));
+    expect(Number(bottomRed)).toBeGreaterThan(Number(bottomBlue));
+    expect(await look("bomb.png")).toMatchObject({ problem: "too_many_pixels", width: 200000 });
+    expect(await look("torn.png")).toMatchObject({ problem: "broken" });
+    expect(await look("words.png")).toMatchObject({ problem: "not_picture" });
+    expect(await look("gone.png")).toMatchObject({ problem: "missing" });
+    expect(await look("../../../../etc/passwd")).toMatchObject({ problem: "outside" });
+    expect((await call(grantA, "read", { path: "pictures/wall.png" })).picture).toBe(true);
+    expect((await call(grantA, "read", { path: "pictures/words.png" })).picture).toBeUndefined();
   }, 300_000);
 
   it("加了密码的 PDF、Word 和压缩包，密码对才打开，另一个命令看不到密码", async () => {

@@ -10,9 +10,12 @@ import {
   HostReadOnlyError,
   type HostReadOnlyPort,
   type ProductConfiguration,
+  type RuntimeProjectionImage,
+  resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
+  PI_COMPUTER_SCRATCH,
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   PI_CONTAINER_RUNNER_PATH,
   piContainerRunnerInputSchema,
@@ -39,6 +42,7 @@ import {
 } from "@himawari-agent/runtime-sandbox/computers";
 import type { ComputerCommands } from "./computer-commands.js";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
+import { COMPUTER_LOOK_SCRIPT } from "./production-computer-look-script.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
   COMPUTER_CHECK_SCRIPTS_SCRIPT,
@@ -62,6 +66,29 @@ export function computerWorkspaceTarget(target: string): string {
     : target;
 }
 
+export type ComputerRoot = "workspace" | "scratch";
+
+const COMPUTER_ROOTS: Readonly<Record<ComputerRoot, string>> = {
+  workspace: COMPUTER_WORKSPACE,
+  scratch: PI_COMPUTER_SCRATCH,
+};
+
+export interface ComputerFilePlace {
+  readonly root: ComputerRoot;
+  readonly relativePath: string;
+}
+
+export function computerFilePlace(grant: HostDirectoryGrant, requested: string): ComputerFilePlace {
+  const written = computerWorkspaceTarget(requested);
+  const target = written.replace(/\/+$/, "") || written;
+  const granted = grant.displayPath.replace(/\/+$/, "") || "/";
+  const within = (directory: string) => target === directory || target.startsWith(`${directory}/`);
+  const root = within(PI_COMPUTER_SCRATCH) && !within(granted) ? "scratch" : "workspace";
+  const scope = root === "scratch" ? { ...grant, displayPath: PI_COMPUTER_SCRATCH } : grant;
+  const top = target === "." || target === (root === "scratch" ? PI_COMPUTER_SCRATCH : granted);
+  return { root, relativePath: top ? "" : resolveHostFileReadPath(scope, target) };
+}
+
 export function isComputerTool(tool: string): tool is ComputerToolName {
   return (COMPUTER_TOOLS as readonly string[]).includes(tool);
 }
@@ -75,6 +102,7 @@ export interface ProductionComputerToolInput {
   readonly hostId: string;
   readonly grant: HostDirectoryGrant;
   readonly parameters: Readonly<Record<string, unknown>>;
+  readonly root?: ComputerRoot;
   readonly relativePath: string | null;
   readonly maximumOutputBytes: number;
   readonly deadlineAt: string;
@@ -90,7 +118,57 @@ export interface ProductionComputerToolResult {
   readonly modelContent: string;
   readonly isError: boolean;
   readonly errorCode: ToolFailureCode | null;
+  readonly picture?: true;
+  readonly image?: RuntimeProjectionImage;
 }
+
+export interface PictureLimits {
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly maxBytes: number;
+  readonly jpegQuality: number;
+}
+
+export interface PicturePart {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly turn: number;
+}
+
+export interface ProductionComputerLookInput {
+  readonly ownerId: string;
+  readonly runId: string;
+  readonly root?: ComputerRoot;
+  readonly relativePath: string;
+  readonly limits: PictureLimits;
+  readonly part?: PicturePart;
+  readonly deadlineAt: string;
+  readonly signal?: AbortSignal;
+}
+
+export type ProductionComputerLook =
+  | {
+      readonly mediaType: string;
+      readonly data: string;
+      readonly width: number;
+      readonly height: number;
+      readonly shownWidth: number;
+      readonly shownHeight: number;
+    }
+  | {
+      readonly problem:
+        | "broken"
+        | "empty_area"
+        | "missing"
+        | "not_picture"
+        | "outside"
+        | "too_many_pixels"
+        | "unavailable";
+      readonly width?: number;
+      readonly height?: number;
+    };
 
 export type ComputerPlaceSource = string | Uint8Array | AsyncIterable<Uint8Array>;
 
@@ -143,6 +221,7 @@ export interface ProductionComputerTools {
   attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
   stopRun?(input: { readonly ownerId: string; readonly runId: string }): Promise<void>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
+  lookAtPicture?(input: ProductionComputerLookInput): Promise<ProductionComputerLook>;
   placeSkill?(input: ProductionComputerPlaceSkillInput): Promise<string>;
   removePlacedFiles?(input: {
     readonly ownerId: string;
@@ -272,6 +351,8 @@ const SKILL_DIGEST_CHARACTERS = 12;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
 const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
 
+const LOOK_OUTPUT_OVERHEAD_BYTES = 4096;
+
 const COMMANDS_OUTPUT_LIMIT_BYTES = 64 * 1024;
 const COMMANDS_PRESENT_SCRIPT =
   'for name in "$@"; do if command -v "$name" >/dev/null 2>&1; then printf "%s\\n" "$name"; fi; done';
@@ -352,6 +433,10 @@ const ownDraft: ProductionDraftOf = async (runId) => runId;
 
 const SIGNALLED_EXIT_CODE = 128;
 
+function isPictureFile(details: unknown): boolean {
+  return (details as { readonly picture?: unknown } | null | undefined)?.picture === true;
+}
+
 function computerToolResult(executed: UserComputerExecResult): ProductionComputerToolResult {
   const output = new TextDecoder().decode(executed.stdout);
   if (executed.truncated)
@@ -360,9 +445,9 @@ function computerToolResult(executed: UserComputerExecResult): ProductionCompute
       isError: true,
       errorCode: "PI_RESULT_OUTPUT_LIMIT",
     };
-  let parsed: { readonly isError?: unknown } | null = null;
+  let parsed: { readonly isError?: unknown; readonly details?: unknown } | null = null;
   try {
-    parsed = JSON.parse(output) as { readonly isError?: unknown };
+    parsed = JSON.parse(output) as { readonly isError?: unknown; readonly details?: unknown };
   } catch {
     parsed = null;
   }
@@ -383,6 +468,7 @@ function computerToolResult(executed: UserComputerExecResult): ProductionCompute
     modelContent: output,
     isError: parsed.isError,
     errorCode: parsed.isError ? "COMPUTER_TOOL_FAILED" : null,
+    ...(!parsed.isError && isPictureFile(parsed.details) ? { picture: true as const } : {}),
   };
 }
 
@@ -726,11 +812,12 @@ export function createProductionComputerTools(options: {
     },
     async placeFile(input) {
       await seed(input.ownerId, input.grant);
+      const draft = input.draft === undefined ? undefined : await draftOf(input.draft);
       const part = path.posix.join(input.directory, `.${input.uploadId}.part`);
       const exec = (argv: readonly string[], stdin?: Uint8Array, maxOutputBytes = 4096) =>
         options.computers.exec({
           ownerId: input.ownerId,
-          ...(input.draft ? { draft: input.draft } : {}),
+          ...(draft ? { draft } : {}),
           argv,
           ...(stdin ? { stdin } : {}),
           cwd: COMPUTER_WORKSPACE,
@@ -775,6 +862,39 @@ export function createProductionComputerTools(options: {
       );
       if (placed.exitCode !== 0 || placed.truncated) throw placeFailure(placed.stderr);
       return JSON.parse(new TextDecoder().decode(placed.stdout)) as ProductionComputerPlacedFile;
+    },
+    async lookAtPicture(input) {
+      try {
+        const looked = await options.computers.exec({
+          ownerId: input.ownerId,
+          draft: await draftOf(input.runId),
+          argv: [
+            "python3",
+            "-I",
+            "-c",
+            COMPUTER_LOOK_SCRIPT,
+            COMPUTER_ROOTS[input.root ?? "workspace"],
+            input.relativePath,
+            JSON.stringify({
+              limits: input.limits,
+              ...(input.part ? { part: input.part } : {}),
+            }),
+          ],
+          cwd: COMPUTER_WORKSPACE,
+          allowedDomains: [],
+          deadlineAt: input.deadlineAt,
+          maxOutputBytes: input.limits.maxBytes + LOOK_OUTPUT_OVERHEAD_BYTES,
+          runtime: options.runtimeRoot(),
+          ...(input.signal ? { signal: input.signal } : {}),
+        });
+        if (looked.exitCode > SIGNALLED_EXIT_CODE) return { problem: "too_many_pixels" };
+        if (looked.exitCode !== 0 || looked.truncated) return { problem: "broken" };
+        return JSON.parse(new TextDecoder().decode(looked.stdout)) as ProductionComputerLook;
+      } catch (error) {
+        input.signal?.throwIfAborted();
+        if (error instanceof UserComputerError) return { problem: "unavailable" };
+        throw error;
+      }
     },
     async placeSkill(input) {
       await seed(input.ownerId, input.grant);
@@ -825,7 +945,7 @@ export function createProductionComputerTools(options: {
         toolCallId: input.toolCallId,
         hostId: input.hostId,
         canonicalRootId: input.grant.canonicalRootId,
-        workspace: COMPUTER_WORKSPACE,
+        workspace: COMPUTER_ROOTS[input.root ?? "workspace"],
         grantRef: input.grant.id,
         grantRevision: input.grant.revision,
         authorizationRef: input.grant.authorizationRef,

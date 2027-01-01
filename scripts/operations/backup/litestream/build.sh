@@ -24,7 +24,9 @@ source="$(cd "$work" && go mod download -json "github.com/benbjohnson/litestream
 cp -R "$source" "$work/source"
 chmod -R u+w "$work/source"
 cd "$work/source"
-patch --batch --fuzz=0 -p1 < "$here/short-write-lock.patch"
+for change in "$here"/*.patch; do
+  patch --batch --fuzz=0 -p1 < "$change"
+done
 
 for arch in $(python3 -I -c 'import json, sys; print(*json.load(open(sys.argv[1], encoding="utf-8"))["litestream"]["sha256"])' "$here/../pins.json"); do
   GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -buildid= -X main.Version=$version" -o "$output/litestream-$version-linux-$arch" ./cmd/litestream

@@ -2,7 +2,11 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
-import { ApplicationPortError, type PortErrorCode } from "@himawari-agent/application";
+import {
+  ApplicationPortError,
+  type PortErrorCode,
+  storedRunArtifactKey,
+} from "@himawari-agent/application";
 import {
   acquireStateRootLock,
   openQualifiedDatabase,
@@ -151,12 +155,12 @@ async function diagnosedState() {
       plaintext: new TextEncoder().encode(JSON.stringify(value)),
       createdAt: T1,
     });
-    artifacts.execute("runPayloadArtifact.commit", {
+    artifacts.operations["runPayloadArtifact.commit"]({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       runId: RUN_ID,
       purpose,
-      operationKey,
+      operationKey: storedRunArtifactKey(purpose, operationKey),
       payload,
       authority: {
         product: SERVICE_AUTHORITY.product,
@@ -170,7 +174,7 @@ async function diagnosedState() {
     await commit(operationKey, "trace", value);
   await commit("runtime-tool-diagnostic:rotated-key", "trace", { stage: "lost" }, "v2");
   await commit("runtime-tool-output:call-1", "trace", { text: "PRIVATE-TOOL-OUTPUT" });
-  await commit("model-input:turn-1", "context", { text: "PRIVATE-MODEL-INPUT" });
+  await commit("context:turn-1", "context", { text: "PRIVATE-MODEL-INPUT" });
   database.pragma("wal_checkpoint(TRUNCATE)");
 
   const root = await mkdtemp(path.join(tmpdir(), "himawari-admin-diagnose-"));
