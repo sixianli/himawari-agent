@@ -59,7 +59,7 @@ import {
 } from "./browser-payment.mjs";
 import { Flight, MOVING_SCALE, Picture } from "./browser-picture.mjs";
 import { BrowserPlace, webHost } from "./browser-place.mjs";
-import { chromium, ownSessionOf } from "./browser-playwright.mjs";
+import { beforeEachTry, chromium, ownSessionOf } from "./browser-playwright.mjs";
 import { openWayOut } from "./browser-proxy.mjs";
 import { agentsOf, DESKTOP, deskFor, isShape, Shapes, touched } from "./browser-shape.mjs";
 import { failureReason, REFUSED_LATELY, Sight, siteName } from "./browser-sight.mjs";
@@ -2286,7 +2286,9 @@ class BrowserSession {
     if (chooses) throw new BrowserError("BROWSER_FILE_WANTED");
     if (pressed) return;
     const press = () => target.click({ timeout, noWaitAfter: true, force: Boolean(behind) });
-    const pressing = behind ? this.#betweenPictures(target.page(), timeout, press) : press();
+    const pressing = behind
+      ? this.#betweenPictures(target.page(), timeout, press)
+      : this.#eachTryBetweenPictures(target.page(), press);
     await pressing.catch(async (error) => {
       await within(ask("inTheWay"), timeout);
       throw error;
@@ -2298,6 +2300,21 @@ class BrowserSession {
     try {
       await within(ready, timeout);
       await press();
+    } finally {
+      release();
+    }
+  }
+
+  async #eachTryBetweenPictures(page, press) {
+    let release = () => undefined;
+    const ready = () => {
+      release();
+      const turn = this.finger(page);
+      release = turn.release;
+      return turn.ready;
+    };
+    try {
+      await beforeEachTry(page, ready, press);
     } finally {
       release();
     }
