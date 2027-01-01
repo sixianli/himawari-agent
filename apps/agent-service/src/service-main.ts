@@ -304,7 +304,7 @@ import {
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
-import { productionOpeningExpired } from "./production-opening-words.js";
+import { productionOpeningWords } from "./production-opening-words.js";
 import { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import { ProductionOwed } from "./production-owed.js";
 import { ProductionOwedControl } from "./production-owed-control.js";
@@ -4695,7 +4695,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
-      const openingExpired = productionOpeningExpired({
+      const openingWords = productionOpeningWords({
         judge,
         source: runSources,
         onFailure: (error) =>
@@ -4739,7 +4739,7 @@ export async function startTenantRuntime(
         });
       runs = createProductionRunComposition({
         calls: liveCalls,
-        ...(openingExpired ? { openingExpired } : {}),
+        ...(openingWords ? { openingWords } : {}),
         endings: owedThings.endings(
           reviewEndings({
             runs: inboxRuns,

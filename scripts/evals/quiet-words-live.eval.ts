@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  answerCoversOpening,
   areAllOwnRecords,
   openingHasExpired,
   type QuietlyWrittenFiles,
@@ -30,6 +31,12 @@ type Case = { readonly id: string } & (
       readonly expect: "only_doing" | "keep";
       readonly opening: string;
     }
+  | {
+      readonly ask: "openingCovered";
+      readonly expect: "covered" | "keep";
+      readonly said: string;
+      readonly answer: string;
+    }
 );
 
 interface Outcome {
@@ -48,10 +55,12 @@ const tested = judgeUnderTest(["ownRecord", "openingWords"], (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
 );
 
-const hides = (item: Case): Promise<boolean> =>
-  item.ask === "ownRecord"
-    ? areAllOwnRecords(tested.judge, item.files, MIN_CONFIDENCE)
-    : openingHasExpired(tested.judge, item.opening, MIN_CONFIDENCE);
+const hides = (item: Case): Promise<boolean> => {
+  if (item.ask === "ownRecord") return areAllOwnRecords(tested.judge, item.files, MIN_CONFIDENCE);
+  if (item.ask === "openingWords")
+    return openingHasExpired(tested.judge, item.opening, MIN_CONFIDENCE);
+  return answerCoversOpening(tested.judge, item.said, item.answer, MIN_CONFIDENCE);
+};
 const right = ({ hidden, mayHide, error }: Outcome) => error === null && hidden === mayHide;
 
 describe("quiet words live eval", () => {
@@ -71,7 +80,7 @@ describe("quiet words live eval", () => {
       Array.from({ length: PARALLEL }, async () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
           const { run, item } = next;
-          const mayHide = item.expect === "own_record" || item.expect === "only_doing";
+          const mayHide = item.expect !== "tell" && item.expect !== "keep";
           const head = { id: item.id, run, mayHide };
           try {
             outcomes.push({ ...head, hidden: await hides(item), error: null });
