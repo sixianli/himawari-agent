@@ -322,6 +322,68 @@ describe("finding a sharp copy when an app only gives a tiny logo", () => {
     expect(web.asked).toEqual([]);
   });
 
+  it.each([
+    [
+      "components",
+      "components",
+      [{ "/": "/gp/*" }, { exclude: true, "?": { no: "1" } }, { "/": "/" }],
+    ],
+    ["paths", "paths", ["NOT /music/*", "*"]],
+  ])(
+    "takes the app that opens the website's home page, not one that opens a corner of it (%s)",
+    async (_, key, home) => {
+      const ids = { shop: "com.maker.Shop", music: "com.maker.music", old: "com.maker.old" };
+      const opening = (id: string, pages: unknown) => ({
+        appIDs: [`ABCDE12345.${id}`],
+        [key]: pages,
+      });
+      const corner = key === "paths" ? ["/music/*"] : [{ "/": "/music/*" }];
+      const shut = key === "paths" ? ["NOT /", "*"] : [{ "/": "/", exclude: true }, { "/": "*" }];
+      const bundles = [ids.shop, ids.music, ids.old].join(",");
+      const web = serving({
+        [`${linkedApps}maker.example`]: JSON.stringify({
+          applinks: {
+            details: [opening(ids.music, corner), opening(ids.old, shut), opening(ids.shop, home)],
+          },
+        }),
+        [lookup("us", bundles)]: store(
+          artwork("Maker Music: Songs", "music.png", { bundleId: ids.music }),
+          artwork("Maker Old Shop", "old.png", { bundleId: ids.old }),
+          artwork("Maker Shopping", "shop.png", { bundleId: ids.shop }),
+        ),
+        "https://store.example/shop.png": png(512, BLUE, () => true),
+        "https://store.example/music.png": png(512, RED, () => true),
+        "https://store.example/old.png": png(512, RED, () => true),
+      });
+      const mark = await readAppMark(
+        [],
+        web.fetchIcon,
+        [site("https://maker.example/")],
+        ["maker"],
+        false,
+      );
+      expect(widthOf(mark.light)).toBe(256);
+      expect(web.asked).toContain("https://store.example/shop.png");
+      expect(web.asked).not.toContain("https://store.example/music.png");
+    },
+  );
+
+  it("knows a website's app by the home page it opens when their names differ, and only for a website", async () => {
+    const opens = { appIDs: ["ABCDE12345.com.maker.market"], components: [{ "/": "*" }] };
+    const web = serving({
+      [`${linkedApps}maker.example`]: JSON.stringify({ applinks: { details: [opens] } }),
+      [lookup("us", "com.maker.market")]: store(
+        artwork("向日市場", "market.png", { bundleId: "com.maker.market" }),
+      ),
+      "https://store.example/market.png": png(512, BLUE, () => true),
+    });
+    const sites = [site("https://maker.example/")];
+    const asked = await readAppMark([], web.fetchIcon, sites, ["maker"], false);
+    expect(widthOf(asked.light)).toBe(256);
+    const connected = await readAppMark([], web.fetchIcon, sites, ["maker notes"]);
+    expect(connected.light).toBeNull();
+  });
+
   it("finds an app that only the mainland China store sells, linked from the phone version of its website", async () => {
     const web = serving({
       [`${linkedApps}m.maker.example`]: linking("com.maker.map"),
