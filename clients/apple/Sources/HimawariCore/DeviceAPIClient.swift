@@ -337,12 +337,14 @@ public final class DeviceHTTPClient: @unchecked Sendable {
 
     private struct BareErrorBody: Decodable {
         let code: String
+        let refusal: String?
     }
 
     static func check(_ response: HTTPExchangeResponse) throws -> Data {
         if (200..<300).contains(response.status) { return response.body }
         let body = (try? JSONDecoder().decode(ErrorBody.self, from: response.body))?.error
-        throw DeviceAPIError.server(status: response.status, code: errorCode(response.body), reason: body?.reason ?? body?.reasonCode)
+        let bare = body == nil ? try? JSONDecoder().decode(BareErrorBody.self, from: response.body) : nil
+        throw DeviceAPIError.server(status: response.status, code: body?.code ?? bare?.code, reason: body?.reason ?? body?.reasonCode ?? bare?.refusal)
     }
 
     private static func errorCode(_ body: Data) -> String? {

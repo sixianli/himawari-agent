@@ -83,7 +83,7 @@ describe("[I-261229-wbcy] no program name reaches the owner through what an acti
         { action: "files.find", arguments: { words: ["简历", "面接"] } },
         "zh",
       ),
-    ).toBe("在你给这台设备选过的文件夹里找：简历、面接");
+    ).toBe("在你选的文件夹里找：简历、面接");
     expect(named("device_action", { action: "calendar.delete", arguments: {} }, "zh")).toBe(
       DEVICE_ACTION_REGISTRY.get("calendar.delete")?.title["zh-CN"],
     );

@@ -1,0 +1,413 @@
+[
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "reminder",
+      "mutable-content": 1,
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "notificationId": "reminder",
+    "himawari": {
+      "v": 1,
+      "tag": "reminder",
+      "kind": "reminder",
+      "landing": {
+        "to": "message",
+        "messageId": "message:1",
+        "threadId": "thread:main"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "reminder",
+      "mutable-content": 1,
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "notificationId": "reminder",
+    "himawari": {
+      "v": 1,
+      "tag": "reminder",
+      "kind": "reminder",
+      "landing": {
+        "to": "message",
+        "messageId": "message:2",
+        "threadId": "thread:project",
+        "projectId": "project:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "reminder",
+      "mutable-content": 1,
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "notificationId": "reminder",
+    "himawari": {
+      "v": 1,
+      "tag": "reminder",
+      "kind": "reminder",
+      "landing": {
+        "to": "tasks"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "approval",
+      "mutable-content": 1,
+      "interruption-level": "time-sensitive",
+      "category": "himawari.plain"
+    },
+    "notificationId": "approval",
+    "himawari": {
+      "v": 1,
+      "tag": "approval",
+      "kind": "approval",
+      "landing": {
+        "to": "approval",
+        "approvalRequestId": "approval:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "run",
+      "mutable-content": 1,
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "notificationId": "run",
+    "himawari": {
+      "v": 1,
+      "tag": "run",
+      "kind": "run",
+      "landing": {
+        "to": "run",
+        "runId": "run:1",
+        "threadId": "thread:main"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "device_action",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "t",
+      "kind": "device_action",
+      "landing": {
+        "to": "device_action"
+      },
+      "actionId": "a",
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "device_signed_in",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "device-signed-in-device:1",
+      "kind": "device_signed_in",
+      "landing": {
+        "to": "device",
+        "deviceId": "device:1"
+      },
+      "deviceId": "device:1",
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "data_export",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "export:1",
+      "kind": "data_export",
+      "landing": {
+        "to": "data_export"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "vault_approval",
+      "interruption-level": "time-sensitive",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "vault-vault:1",
+      "kind": "vault_approval",
+      "landing": {
+        "to": "vault"
+      },
+      "vaultRequestId": "vault:1",
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "vault_code",
+      "interruption-level": "time-sensitive",
+      "category": "himawari.vault-code"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "vault-code-code:1",
+      "kind": "vault_code",
+      "landing": {
+        "to": "vault"
+      },
+      "vaultCodeRequestId": "code:1",
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "mcp_grant",
+      "interruption-level": "time-sensitive",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "mcp-grant-grant:1",
+      "kind": "mcp_grant",
+      "landing": {
+        "to": "agent_grant"
+      },
+      "mcpGrantId": "grant:1",
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "model_route",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "model-route",
+      "kind": "model_route",
+      "state": "down",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "memory_background",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "memory-background",
+      "kind": "memory_background",
+      "state": "down",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "server_outage",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "server_outage",
+      "kind": "server_outage",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "backup_alert",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "backup_alert",
+      "kind": "backup_alert",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "testflight_alert",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "testflight_alert",
+      "kind": "testflight_alert",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "magpie_alert",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "magpie_alert",
+      "kind": "magpie_alert",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "sound": "default",
+      "thread-id": "push_test",
+      "interruption-level": "active",
+      "category": "himawari.plain"
+    },
+    "himawari": {
+      "v": 1,
+      "tag": "push_test",
+      "kind": "push_test",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  }
+]

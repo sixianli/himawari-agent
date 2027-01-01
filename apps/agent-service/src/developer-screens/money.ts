@@ -1,4 +1,7 @@
-import type { DeveloperSpendFact } from "@himawari-agent/application/developer-metrics";
+import {
+  type DeveloperSpendFact,
+  LOOK_DRAWING_SPEND,
+} from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
 import { isRouteGroup } from "@himawari-agent/runtime-pi";
 import {
@@ -31,10 +34,11 @@ export const FORECAST_DAYS = 7;
 const TOP_RUNS = 5;
 const MONTH = "month";
 
-type Payer = "mine" | "own" | "memory";
+type Payer = "mine" | "own" | "memory" | "looks";
 
 function payer(spend: DeveloperSpendFact): Payer {
   if (spend.source === null) return "memory";
+  if (spend.source === LOOK_DRAWING_SPEND) return "looks";
   return spend.source === "user_message" ? "mine" : "own";
 }
 
@@ -43,9 +47,13 @@ const PAYERS = [
   { key: "own", swatch: "second", title: "它自己跑的", legend: "自己跑的" },
   { key: "memory", swatch: "third", title: "整理记忆", legend: "整理记忆" },
 ] as const;
+const DRAWN = { key: "looks", swatch: "materials", title: "画它的样子", legend: "画样子" } as const;
+
+const payersIn = ({ facts }: SpendRecord) =>
+  facts.spend.some((spend) => payer(spend) === "looks") ? [...PAYERS, DRAWN] : PAYERS;
 
 function paidBy(context: ScreenContext, from: number, to: number): Record<Payer, number> {
-  const totals = { mine: 0, own: 0, memory: 0 };
+  const totals = { mine: 0, own: 0, memory: 0, looks: 0 };
   for (const spend of context.facts.spend)
     if (spend.confirmed && within(spend.at, from, to)) totals[payer(spend)] += spend.costMicros;
   return totals;
@@ -97,7 +105,7 @@ export function monthSoFar(
 export function moneyFinding(context: ScreenContext): Finding {
   const { forecast, cap } = monthSoFar(context);
   const paid = paidBy(context, context.from, context.to);
-  const total = paid.mine + paid.own + paid.memory;
+  const total = paid.mine + paid.own + paid.memory + paid.looks;
   const facts = [
     `上限 ${wholeDollars(cap)}`,
     `${thisRange(context)}花了 ${dollars(total)}${
@@ -213,11 +221,11 @@ function dailyBlock(
     selected: day?.key ?? null,
     segments: (slot) => {
       const paid = paidBy(context, slot.start, slot.end);
-      return PAYERS.map(({ key, swatch }) => ({ swatch, value: paid[key] }));
+      return payersIn(context).map(({ key, swatch }) => ({ swatch, value: paid[key] }));
     },
     spoken: (slot) => dollars(spendIn(context, slot.start, slot.end)),
     open: (slot) => ({ screen: "money", target: slot.key === day?.key ? null : slot.key }),
-    legend: PAYERS.map(({ swatch, legend }) => ({ swatch, label: legend })),
+    legend: payersIn(context).map(({ swatch, legend }) => ({ swatch, label: legend })),
   });
 }
 
@@ -257,7 +265,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
     ...(monthly ? monthBlock(context) : [dailyBlock(context, list, day)]),
     ...section(
       `${when}，谁花的`,
-      PAYERS.map(({ key, swatch, title }) =>
+      payersIn(context).map(({ key, swatch, title }) =>
         row({
           title,
           value: money(paid[key]),
@@ -265,7 +273,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
             key === "own" && keptWarm > 0 ? `其中 ${dollars(keptWarm)} 是两轮之间续缓存` : null,
           bar: { share: paid[key] / most, swatch },
           open:
-            key === "memory" || day || paid[key] === 0
+            key === "memory" || key === "looks" || day || paid[key] === 0
               ? null
               : { screen: "runs", target: `${key}|costliest` },
         }),

@@ -30,6 +30,10 @@ export class DeviceNotificationHub {
     return listeners.length;
   }
 
+  sendToAll(frame: DeviceNotificationFrame): void {
+    for (const deviceId of [...this.#listeners.keys()]) this.send(deviceId, frame);
+  }
+
   listen(deviceId: string): {
     readonly next: () => Promise<DeviceNotificationFrame>;
     readonly close: () => void;

@@ -1,4 +1,5 @@
 import type { ApprovalRequest } from "@himawari-agent/application";
+import { asksForAccess } from "./production-device-access-asks.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const APPROVAL_ANSWER_EVENT_KIND = "approval_answer";
@@ -42,6 +43,7 @@ export class ProductionApprovalAnswers {
 
   async answered(approval: ApprovalRequest): Promise<void> {
     if (approval.status !== "approved" && approval.status !== "denied") return;
+    if (asksForAccess(approval)) return;
     const inbox = this.#inbox;
     if (!inbox) return;
     const threadId = await this.#options.threadOf(approval.runId);

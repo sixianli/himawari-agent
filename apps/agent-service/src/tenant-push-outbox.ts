@@ -116,7 +116,14 @@ export function createPushOutbox(
         : undefined;
     },
     ...(applePush ? { companion: applePush } : {}),
-    publicOrigin: configuration.publicOrigin,
+    projectOfThread: async (threadId) =>
+      (
+        await pushRepository.projects().coordinatedBy({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          threadId,
+        })
+      )?.id ?? null,
     timeZone: ownerTimeZone,
     readPushRules: async () =>
       (

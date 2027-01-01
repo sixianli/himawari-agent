@@ -170,6 +170,7 @@ export function approvalHandsOver(display: ApprovalDisplay | undefined): boolean
   return (
     display?.handOver !== undefined ||
     display?.passwordAsk !== undefined ||
+    display?.accessAsk !== undefined ||
     display?.macChrome?.state === "away"
   );
 }
