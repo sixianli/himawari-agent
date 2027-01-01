@@ -43,7 +43,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 <a id="safety-and-preconditions"></a>
 ## Safety and Preconditions
 
-- **清空不能反悔，没有任何备份留下。** 只在测试机上试；生产上只由主人自己在手机上发起，不替他写 `account-deletion.json`。
+- **清空不能反悔。** 装了 Cloudflare 上锁份时，还剩那一份，谁也没法提前删，最迟 30 天自己消失，密码也已经从服务器上删掉（[ADR 0441](../adr/0441-a-second-copy-nobody-can-delete.md) 决定 10）；别的备份都不留。 只在测试机上试；生产上只由主人自己在手机上发起，不替他写 `account-deletion.json`。
 - 清空期间备份停下：`himawari-backup` 打印 `BACKUP_ACCOUNT_ERASING`、退出码 75，所以这时上线会在上线前备份那一步停住，等清空完再上线。
 - 停用的 7 天里也不要上线：新版本要等后台进程就绪才算成功，停用时后台进程不启动，上线会失败并退回旧版本。
 
@@ -55,7 +55,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 <a id="procedure"></a>
 ## Procedure
 
-1. 程序自己每 5 分钟看一次（`himawari-account-erase.timer`），`account-deletion.json` 一变也会立刻看，不用人启动。清空按这个顺序做，做完一步记一步，失败就从那一步再来：删全部机外备份并换新的备份密码；删电脑的容器和磁盘；停服务，删数据目录；重新初始化、换新的加密钥匙；启动服务，确认可用，恢复备份。
+1. 程序自己每 5 分钟看一次（`himawari-account-erase.timer`），`account-deletion.json` 一变也会立刻看，不用人启动。清空按这个顺序做，做完一步记一步，失败就从那一步再来：删机外备份（上锁份除外）和跟写份，并换新的备份密码；删电脑的容器和磁盘；停服务，删数据目录；重新初始化、换新的加密钥匙；启动服务，确认可用，恢复备份。
 2. 程序做不了、要人做的：
    - Himawari 自己的邮箱收信在 Cloudflare 那边：手动运行 GitHub 工作流 “Cloudflare mail”，模式选 `close`。
    - 对象存储桶如果开过“版本保留”，旧版本要在 Oracle 控制台删。它们是用旧密码加密的，旧密码在服务器上已经删掉；主人自己另存的那份旧密码也要删。

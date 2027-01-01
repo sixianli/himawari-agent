@@ -32,6 +32,7 @@ LOCK = "backup.lock"
 ERASING = "account-erasing"
 RCLONE_NOT_FOUND = 3
 CLOUDFLARE_REMOTE = "himawari-cloudflare"
+LOCKED_COPIES_NOTE = "locked-backups.json"
 LOCKED_TAG = "locked"
 RESTIC_LOCKS = "locks"
 PROBE = "probe"
@@ -632,6 +633,17 @@ def parsed_time(value):
     return datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", value).replace("Z", "+00:00"))
 
 
+def say_how_long_locked_copies_stay(settings):
+    note = Path(settings["stateRoot"]) / LOCKED_COPIES_NOTE
+    if not locked_plan(settings):
+        if os.path.lexists(note):
+            run(as_service(settings, ["/bin/rm", "-f", str(note)]))
+        return
+    wanted = json.dumps({"goneWithinDays": settings["retention"]["maxDays"]})
+    if not note.is_file() or note.read_text(encoding="utf-8") != wanted:
+        run(as_service(settings, ["/bin/sh", "-c", 'cat > "$1.new" && mv -f "$1.new" "$1"', "sh", str(note)]), input_text=wanted)
+
+
 def copy_to_locked(settings, bundle, info, clock, output):
     plan = locked_plan(settings)
     if not plan:
@@ -876,6 +888,11 @@ def backup(settings, reason, clock, output, errors):
             raise unreachable
         return backup_staged(settings, reason, bundle, info, started, began, clock, output, errors)
     finally:
+        if reason == "hourly":
+            try:
+                say_how_long_locked_copies_stay(settings)
+            except (BackupError, OSError, ValueError, KeyError) as error:
+                print("BACKUP_LOCKED_NOTE_FAILED " + str(error), file=errors)
         if locks_today:
             try:
                 copy_to_locked(settings, bundle, info, clock, output)

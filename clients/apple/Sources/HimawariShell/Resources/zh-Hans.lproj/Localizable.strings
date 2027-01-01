@@ -11,13 +11,14 @@
 "signIn.serverMissing" = "服务器：还没设置";
 "signIn.server.hint" = "换一台服务器";
 "signIn.removed" = "这台设备已从设备列表移除。重新登录就能继续用。";
-"account.closed.title" = "账号会在 %@ 彻底删完";
+"account.closed.title" = "账号会在 %@ 删掉";
 "account.closed.detail" = "Himawari 已经停下，不再提醒你，也不再收新东西。";
 "account.closed.restore" = "用通行密钥登录，恢复账号";
 "account.closed.noPasskey" = "这台设备上没有能用的通行密钥，请在登录过 Himawari 的那台设备上恢复。";
 "account.erasing.title" = "正在彻底删除账号";
 "account.erasing.detail" = "已经不能恢复。删完后，这台设备上存着的密码钥匙也会一起清掉。";
-"account.erased" = "账号和里面的内容都删完了。要重新开始，请输入新的设置码。";
+"account.erased" = "账号和里面的内容都删了。要重新开始，请输入新的设置码。";
+"account.erased.lockedBackups" = "账号和里面的内容都删了。上锁的备份最迟%@自己消失。要重新开始，请输入新的设置码。";
 "signIn.retry" = "重试";
 "signIn.cancel" = "取消";
 "signIn.done" = "完成";

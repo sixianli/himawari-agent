@@ -735,5 +735,10 @@ extension AccountState {
         let days = Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
         return AccountState(closing: Closing(eraseAt: days.formatted(.iso8601), erasing: erasing), erasedAt: nil)
     }
+
+    static func demoErased() -> AccountState {
+        let gone = Date(timeIntervalSinceNow: 30 * 24 * 60 * 60)
+        return AccountState(closing: nil, erasedAt: Date().formatted(.iso8601), lockedBackupsGoneAt: gone.formatted(.iso8601))
+    }
 }
 #endif

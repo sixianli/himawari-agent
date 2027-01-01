@@ -863,11 +863,10 @@ function deviceConnections(
   const gmail = async (source: ProductionProactive) => {
     const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
     const profile = known?.get(GMAIL_SOURCE.name);
-    if (connection.status === "connected")
-      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
-        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
-        canChange: null,
-      }));
+    profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
+      icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
+      canChange: null,
+    }));
     return { ...connection, mark: connectionMark(profile) };
   };
   return {
