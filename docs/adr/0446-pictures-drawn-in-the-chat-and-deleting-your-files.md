@@ -38,7 +38,7 @@ verified_at: c63df05ceb599528c951c8d3791f982aa18856d1
 3. 删掉的文件能找回：同一份 ADR 决定 4 写“撤回就是用副本恢复到改之前（删掉的就恢复回来）”。副本可能没存成，`apps/agent-service/src/production-thread-artifacts.ts` 里 `copyRef` 可以是空的，这时撤不回。
 4. 卡片现在的字没写能不能找回：`apps/agent-service/src/production-file-change-approvals.ts` 写的是“删除先放在草稿里，你同意了才真的删；不同意就保持原样。”
 5. 聊天里的回答不认图片：`clients/apple/Sources/HimawariCore/AnswerMarkdown.swift` 的 `AnswerBlock` 只有段落、标题、列表、引用、代码、表格、横线。
-6. 未核实：聊天列表里同时有好几张活的网页时 iPhone 的内存和滚动。编码第一步先量，量不过就只让屏幕上那一张是活的，其余显示静止画面。
+6. 聊天列表里同时有好几张活的网页时的内存和滚动，2027-01-01 在模拟器上量过（[运行 53143103680](https://github.com/sixianli/himawari-agent/actions/runs/53143103680)，8 张一直在动的图来回滑，每档跑两遍）：每张活的图约占 30 MB，App 自己一直在 63～76 MB；同时活 1、2、3 张时晚到的帧是 5～7%、9～10%、6～8%，看不出随张数变多。所以最多同时活 3 张，其余显示静止画面。真机还没量。
 
 <a id="decisions"></a>
 

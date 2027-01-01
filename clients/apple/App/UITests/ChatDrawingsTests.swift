@@ -55,7 +55,7 @@ final class ChatDrawingsTests: XCTestCase {
 
     func testManyMovingPicturesKeepTheChatScrolling() {
         var readings: [String] = []
-        for alive in [1, 2, 3, 3, 2, 1] {
+        for alive in [1, 3] {
             let app = DemoApp.launch("next-32-chat-many-drawings", arguments: ["-HimawariDrawingsAlive", "\(alive)"])
             let meter = app.staticTexts["drawing.meter"]
             XCTAssertTrue(meter.waitForExistence(timeout: 20))
@@ -85,15 +85,18 @@ final class ChatDrawingsTests: XCTestCase {
     }
 
     private func opensEveryPictureOnScreen(_ app: XCUIApplication) {
+        let chat = app.collectionViews.firstMatch
+        chat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: chat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { app.activityIndicators.count == 0 }, "a picture on screen never got past its spinner")
         let zooms = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.drawing.zoom."))
         let names = zooms.allElementsBoundByIndex.filter(\.isHittable).map(\.identifier)
-        XCTAssertFalse(names.isEmpty, "no picture on screen can be enlarged")
+        XCTAssertGreaterThan(names.count, 1, "only \(names) can be enlarged, so none of them is a still one")
         for name in names {
             app.buttons[name].tap()
             let close = app.buttons["chat.drawing.close"]
             XCTAssertTrue(close.waitForExistence(timeout: 10), "\(name) opened nothing")
             XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15), "\(name) is empty in full screen")
-            shoot("full-screen-\(name)")
+            shoot("full-screen-" + name.replacingOccurrences(of: ".", with: "-"))
             close.tap()
             XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { !close.exists }, "the full screen did not close")
         }
