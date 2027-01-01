@@ -161,7 +161,7 @@ final class VoiceCallTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(picture.frame.minY, atWork.maxY - slack, "the camera window covers Himawari")
         XCTAssertLessThan(picture.frame.minY, place.maxY, "the picture did not move up into the room Himawari gave")
         attachScreenshot("voice-camera-open", app: app)
-        XCTAssertTrue(reminder.waitForNonExistence(timeout: 12), "the reminder stays in the picture")
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 30), "the reminder stays in the picture")
         attachScreenshot("voice-camera-after-the-reminder", app: app)
 
         let small = picture.frame.height

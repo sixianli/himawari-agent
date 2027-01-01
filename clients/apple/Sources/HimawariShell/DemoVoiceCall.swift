@@ -115,7 +115,8 @@ private final class DemoCallStage: Sendable {
                 server: DemoEyes(),
                 camera: { DemoCamera(.camera) },
                 screen: screen,
-                takeFirstTime: { [moment] in moment == .camera }
+                takeFirstTime: { [moment] in moment == .camera },
+                reminderSeconds: 20
             )
         )
     }

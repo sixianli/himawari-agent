@@ -98,7 +98,7 @@ struct ChatPuck: View {
         }
         .accessibilityIdentifier("chat.avatar.\(doing)")
         .background {
-            if fixedSide == nil { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
+            if fixedSide == nil, state?.sightOpen != true { CircleHalo(inner: side / 2, outer: side / 2 + DesignTokens.Chat.edgeHaloRing) }
         }
         .animation(.puck(reduceMotion: reduceMotion), value: atLatest)
         .onChange(of: mood) { _, next in
