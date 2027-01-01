@@ -119,7 +119,7 @@ python3 clients/apple/scripts/make-wordmark.py /tmp/cormorant/package/files/corm
 
 界面要和 Andy 批准的原型逐屏对照。`App` 的调试版带一套示例数据（`Sources/HimawariShell/DemoScenes.swift`，只在调试版里编译）：启动参数 `-HimawariDemoScene <场景名>` 让 App 直接显示某一屏，不连服务器。场景名就是截图文件名，以原型图的编号开头（例如 `16-chat-states-3-sending`），`motion-` 开头的是动效录屏。示例数据的时钟固定在 2026-11-12 15:00，截静态图时关掉动效，所以每次截出来一样。
 
-在 Mac 上一条命令（需要 Xcode 27 和 iPhone 16e 模拟器，宽 390 点）：
+在 Mac 上一条命令（需要 Xcode 27 和一款 390 点宽的 iPhone 模拟器，脚本自己挑最新系统能用的那款）：
 
 ```bash
 clients/apple/scripts/ui-review.sh
