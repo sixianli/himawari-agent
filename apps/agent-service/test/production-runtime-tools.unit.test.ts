@@ -575,7 +575,11 @@ it("[ADR-0428-D17] [ADR-0401-D13] looks at the shown picture as outside content,
 it("[ADR-0401-D11] saves the picture the owner told it to keep through the same files as everything else, REVERSE: says it was not saved when that fails", async () => {
   const f = fixture();
   const bytes = Buffer.from("PICTURE-SHOWN");
-  const save = vi.fn(async () => "/srv/work/downloads/水管接头.jpg");
+  const save = vi.fn(async () => ({
+    card: "/srv/work/downloads/水管接头.jpg",
+    relativePath: "downloads/水管接头.jpg",
+    shownPath: "/srv/work/downloads/水管接头.jpg",
+  }));
   const pictureToKeep = vi.fn(async () => ({
     mimeType: "image/jpeg" as const,
     bytes,

@@ -2051,8 +2051,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         gate,
         viewLook
           ? async (call) => ({
-              ...(await viewLook.keep(call, (photo) =>
-                this.#saveBroughtFile(call, undefined, photo),
+              ...(await viewLook.keep(
+                call,
+                async (photo) => (await this.#saveBroughtFile(call, undefined, photo)).card,
               )),
               contentClassification: "private",
             })
