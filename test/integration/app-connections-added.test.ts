@@ -188,7 +188,6 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
         websiteUrl: "https://ready.example/",
         clientId: "typed-client",
         clientSecret: "typed-pass",
-        trustsReadOnlyLabels: true,
       },
     );
     await h.connections.list();
@@ -242,7 +241,6 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
 
     const tools = await h.connections.tools(name);
     expect(tools?.map(({ name: tool }) => tool)).toEqual(["create_issue", "get_me"]);
-    expect((await h.connections.definition(name))?.trustsReadOnlyLabels).toBe(false);
   });
 
   it("uses its client ID metadata document when the sign-in server accepts one, without registering", async () => {
@@ -335,7 +333,6 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       scope: DRIVE.signIn?.scope,
     });
     expect(await h.connections.definition("google_drive")).toMatchObject({
-      trustsReadOnlyLabels: true,
       added: false,
     });
     await h.connections.disconnect("google_drive");

@@ -63,6 +63,11 @@ struct EndToEndBackend: Sendable {
         let paidEntry: String
         let shopName: String
         let shopTotal: String
+        let signUpRequest: String
+        let signUpCard: String
+        let signUpLeft: String
+        let signUpHost: String
+        let signedUp: String
         let fillRequest: String
         let filled: String
         let notFilled: String
@@ -79,6 +84,17 @@ struct EndToEndBackend: Sendable {
     struct Login: Decodable, Sendable {
         let username: String
         let password: String
+    }
+
+    struct SignUps: Decodable, Sendable {
+        struct Joined: Decodable, Sendable {
+            let email: String
+            let password: String
+        }
+
+        let joined: [Joined]
+        let confirmed: [String]
+        let codes: [String]
     }
 
     struct Approval: Decodable, Sendable {
@@ -165,6 +181,10 @@ struct EndToEndBackend: Sendable {
         return listed.approvals
     }
 
+    func signUps() async throws -> SignUps {
+        try await call("GET", "sign-ups")
+    }
+
     func orders() async throws -> [String] {
         struct Placed: Decodable { let orders: [String] }
         let placed: Placed = try await call("GET", "orders")
@@ -208,6 +228,16 @@ struct EndToEndBackend: Sendable {
 
     func systemNotice() async throws -> Notice {
         try await call("POST", "notice")
+    }
+
+    struct Outage: Decodable {
+        let downTitle: String
+        let upTitle: String
+        let changes: String
+    }
+
+    func serverOutage() async throws -> Outage {
+        try await call("POST", "outage")
     }
 
     func goOffline() async throws {

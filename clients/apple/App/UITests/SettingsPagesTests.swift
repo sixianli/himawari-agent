@@ -1737,9 +1737,20 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(untouched.buttons[settings].exists)
     }
 
-    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize() throws {
-        let scenes = try SourceText.cases(of: "ManageDemoScreen", in: "Sources/HimawariManage/ManageDemo.swift")
-        XCTAssertGreaterThan(scenes.count, 10, "found only \(scenes.count) settings pages in ManageDemo.swift")
+    private static let scrollParts = 5
+    private static let pagesOneTestHasTimeFor = 60
+
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1() throws { try scrollSettingsPages(part: 0) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2() throws { try scrollSettingsPages(part: 1) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3() throws { try scrollSettingsPages(part: 2) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4() throws { try scrollSettingsPages(part: 3) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5() throws { try scrollSettingsPages(part: 4) }
+
+    private func scrollSettingsPages(part: Int) throws {
+        let all = try SourceText.cases(of: "ManageDemoScreen", in: "Sources/HimawariManage/ManageDemo.swift")
+        XCTAssertGreaterThan(all.count, 10, "found only \(all.count) settings pages in ManageDemo.swift")
+        let scenes = all.enumerated().filter { $0.offset % Self.scrollParts == part }.map(\.element)
+        XCTAssertLessThanOrEqual(scenes.count, Self.pagesOneTestHasTimeFor, "one test cannot open \(scenes.count) pages before its Mac's time is up: add a part")
         for scene in scenes {
             let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
             Thread.sleep(forTimeInterval: 1)

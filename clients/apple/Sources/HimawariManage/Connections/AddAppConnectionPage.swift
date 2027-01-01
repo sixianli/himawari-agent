@@ -84,15 +84,13 @@ struct AppClientFields: View {
     var prompt = ""
 
     var body: some View {
-        LabeledContent(M.connectionAddClientId) {
+        VaultFieldRow(label: M.connectionAddClientId) {
             TextField(M.connectionAddClientId, text: $app.clientId, prompt: Text(prompt))
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
+                .accessibilityLabel(M.connectionAddClientId)
         }
-        LabeledContent(M.connectionAddClientSecret) {
+        VaultFieldRow(label: M.connectionAddClientSecret) {
             SecureField(M.connectionAddClientSecret, text: $app.clientSecret, prompt: Text(prompt))
+                .accessibilityLabel(M.connectionAddClientSecret)
         }
     }
 }

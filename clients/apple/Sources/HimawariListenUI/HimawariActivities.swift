@@ -38,6 +38,17 @@ public struct BackgroundWorkLiveState: Codable, Hashable, Sendable {
     }
 }
 
+extension View {
+    public func liveActivityCard(insets: EdgeInsets = EdgeInsets(
+        top: DesignTokens.Size.cardPaddingX,
+        leading: DesignTokens.Size.cardPaddingX,
+        bottom: DesignTokens.Size.cardPaddingX,
+        trailing: DesignTokens.Size.cardPaddingX
+    )) -> some View {
+        padding(insets).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
 public struct HimawariActivityCard<Trailing: View>: View {
     private let title: String
     private let subtitle: String
@@ -67,7 +78,7 @@ public struct HimawariActivityCard<Trailing: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
-        .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 14))
+        .liveActivityCard(insets: EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 14))
     }
 }
 

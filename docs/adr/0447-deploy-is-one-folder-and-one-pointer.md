@@ -11,7 +11,7 @@ superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2027-01-01"
 covers: "scripts/delivery-mode/**, .github/workflows/deploy-production.yml, .github/workflows/deploy-rehearsal.yml, scripts/install/**"
-implementation: not_started
+implementation: in_progress
 verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 ---
 
@@ -71,7 +71,9 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 
 改后整次约 5 分半（估计）。各段是各自的中位，加起来和总数会差几秒。
 
-**第一步量到的**（2027-01-02，演练 53156650028 和 53158353760，一台 GitHub 的 ARM 机器，数据库很小）：从开始上线到用上新版约 33 秒，其中备份 10 秒、解开到新文件夹 4 秒、交接 10 秒，失败请求 0 个；整次 1 分 22 秒到 1 分 48 秒。同一种机器上旧做法整次约 3 分 40 秒（演练 53152362988、53152048360）。生产的数据库和浏览器走查更慢，第二步上线后用生产的数字再填。
+**第一步量到的**（2027-01-02，演练 53156650028 和 53158353760，一台 GitHub 的 ARM 机器，数据库很小）：从开始上线到用上新版约 33 秒，其中备份 10 秒、解开到新文件夹 4 秒、交接 10 秒，失败请求 0 个；整次 1 分 22 秒到 1 分 48 秒。同一种机器上旧做法整次约 3 分 40 秒（演练 53152362988、53152048360）。生产的数据库和浏览器走查更慢。
+
+**生产第一次量到的**（2027-01-02 04:42 JST，运行 53189539579，只有这一次，不是中位）：从开始上线到用上新版 3 分 21 秒，其中约 2 分 15 秒在等每天一次的备份整理做完，扣掉后约 65 秒；安装 6 秒，交接 24 秒。整次 6 分 26 秒，浏览器走查占 2 分 37 秒。失败请求 0 个，最久的一个请求等了 3.6 秒。
 
 <a id="premises"></a>
 
@@ -107,14 +109,14 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 第一步写好，演练里跑通；差第二步生产用上 | 2027-01-15 |
-| 2 | 没做 | 第一步写好，运维脚本和备份已经认得这个指向；差第二步生产用上 | 2027-01-15 |
-| 3 | 没做 | 第一步写好，演练里跑通；差第二步生产用上 | 2027-01-15 |
+| 1 | 已做 | `scripts/deploy/test_deploy.py`「test_the_first_folder_deploy_takes_the_running_release_along_and_points_to_the_new_one」 | — |
+| 2 | 已做 | `scripts/deploy/test_deploy.py`「test_losing_power_at_any_moment_of_taking_the_old_release_along_still_starts_it_and_the_next_deploy_goes_through」；`scripts/deploy/test_deploy.py`「test_losing_power_between_the_handover_and_the_pointer_starts_the_old_release」 | — |
+| 3 | 已做 | `scripts/deploy/test_deploy.py`「test_the_pre_deploy_backup_ends_and_every_check_passes_before_the_old_release_is_touched」 | — |
 | 4 | 没做 | 第三步删，等第二步连续 20 次上线成功 | 2027-01-15 |
-| 5 | 没做 | 第一步写好，演练里跑通；差第二步生产用上 | 2027-01-15 |
-| 6 | 没做 | 第一步写好，演练里退回过两次；差第二步生产用上 | 2027-01-15 |
+| 5 | 已做 | `scripts/deploy/test_deploy.py`「test_the_next_deploy_keeps_two_releases_and_removes_the_one_before_them」 | — |
+| 6 | 已做 | `scripts/deploy/test_deploy.py`「test_going_back_points_to_the_release_before_and_restores_nothing_else」 | — |
 | 7 | 没做 | 第三步之后，新做法稳定一周再删 | 2027-01-15 |
-| 8 | 没做 | 第一步的演练都在，另外故意弄坏三次，旧版照常；差第二、三步的演练 | 2027-01-15 |
+| 8 | 已做 | `scripts/deploy/test_deploy.py`「test_it_says_every_line_the_rehearsal_looks_for」；`scripts/deploy/test_deploy.py`「test_a_new_release_that_stops_answering_hands_back」 | — |
 
 <a id="checks"></a>
 

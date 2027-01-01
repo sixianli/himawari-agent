@@ -6,9 +6,9 @@
         "body": "body"
       },
       "sound": "default",
+      "interruption-level": "active",
       "thread-id": "reminder",
       "mutable-content": 1,
-      "interruption-level": "active",
       "category": "himawari.plain"
     },
     "notificationId": "reminder",
@@ -16,6 +16,7 @@
       "v": 1,
       "tag": "reminder",
       "kind": "reminder",
+      "reason": "needs_you",
       "landing": {
         "to": "message",
         "messageId": "message:1",
@@ -31,9 +32,9 @@
         "body": "body"
       },
       "sound": "default",
+      "interruption-level": "active",
       "thread-id": "reminder",
       "mutable-content": 1,
-      "interruption-level": "active",
       "category": "himawari.plain"
     },
     "notificationId": "reminder",
@@ -41,6 +42,7 @@
       "v": 1,
       "tag": "reminder",
       "kind": "reminder",
+      "reason": "needs_you",
       "landing": {
         "to": "message",
         "messageId": "message:2",
@@ -57,9 +59,9 @@
         "body": "body"
       },
       "sound": "default",
+      "interruption-level": "active",
       "thread-id": "reminder",
       "mutable-content": 1,
-      "interruption-level": "active",
       "category": "himawari.plain"
     },
     "notificationId": "reminder",
@@ -67,6 +69,7 @@
       "v": 1,
       "tag": "reminder",
       "kind": "reminder",
+      "reason": "needs_you",
       "landing": {
         "to": "tasks"
       },
@@ -80,9 +83,9 @@
         "body": "body"
       },
       "sound": "default",
+      "interruption-level": "time-sensitive",
       "thread-id": "approval",
       "mutable-content": 1,
-      "interruption-level": "time-sensitive",
       "category": "himawari.plain"
     },
     "notificationId": "approval",
@@ -90,6 +93,7 @@
       "v": 1,
       "tag": "approval",
       "kind": "approval",
+      "reason": "needs_you",
       "landing": {
         "to": "approval",
         "approvalRequestId": "approval:1"
@@ -104,9 +108,9 @@
         "body": "body"
       },
       "sound": "default",
+      "interruption-level": "active",
       "thread-id": "run",
       "mutable-content": 1,
-      "interruption-level": "active",
       "category": "himawari.plain"
     },
     "notificationId": "run",
@@ -114,6 +118,7 @@
       "v": 1,
       "tag": "run",
       "kind": "run",
+      "reason": "needs_you",
       "landing": {
         "to": "run",
         "runId": "run:1",
@@ -129,14 +134,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "device_action",
       "interruption-level": "active",
+      "thread-id": "device_action",
       "category": "himawari.plain"
     },
+    "notificationId": "device_action-ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5y",
     "himawari": {
       "v": 1,
       "tag": "t",
       "kind": "device_action",
+      "reason": "needs_you",
       "landing": {
         "to": "device_action"
       },
@@ -151,14 +158,15 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "device_signed_in",
       "interruption-level": "active",
+      "thread-id": "device_signed_in",
       "category": "himawari.plain"
     },
     "himawari": {
       "v": 1,
       "tag": "device-signed-in-device:1",
       "kind": "device_signed_in",
+      "reason": "needs_you",
       "landing": {
         "to": "device",
         "deviceId": "device:1"
@@ -174,14 +182,15 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "data_export",
       "interruption-level": "active",
+      "thread-id": "data_export",
       "category": "himawari.plain"
     },
     "himawari": {
       "v": 1,
       "tag": "export:1",
       "kind": "data_export",
+      "reason": "waiting_for_it",
       "landing": {
         "to": "data_export"
       },
@@ -195,14 +204,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "vault_approval",
       "interruption-level": "time-sensitive",
+      "thread-id": "vault_approval",
       "category": "himawari.plain"
     },
+    "notificationId": "vault_approval-3hCKmvWnIN2DcEqB9o44-fhkIA7BHNI0",
     "himawari": {
       "v": 1,
       "tag": "vault-vault:1",
       "kind": "vault_approval",
+      "reason": "needs_you",
       "landing": {
         "to": "vault"
       },
@@ -217,14 +228,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "vault_code",
       "interruption-level": "time-sensitive",
+      "thread-id": "vault_code",
       "category": "himawari.vault-code"
     },
+    "notificationId": "vault_code-xAQiAeNqctV2gXRRJ6he1-RBrtE7ceoj",
     "himawari": {
       "v": 1,
       "tag": "vault-code-code:1",
       "kind": "vault_code",
+      "reason": "needs_you",
       "landing": {
         "to": "vault"
       },
@@ -239,14 +252,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "mcp_grant",
       "interruption-level": "time-sensitive",
+      "thread-id": "mcp_grant",
       "category": "himawari.plain"
     },
+    "notificationId": "mcp_grant-Xee32B8MWbroAiYGlTxwTGVkujk6W4lN",
     "himawari": {
       "v": 1,
       "tag": "mcp-grant-grant:1",
       "kind": "mcp_grant",
+      "reason": "needs_you",
       "landing": {
         "to": "agent_grant"
       },
@@ -261,14 +276,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "model_route",
       "interruption-level": "active",
+      "thread-id": "model_route",
       "category": "himawari.plain"
     },
+    "notificationId": "standing-model-route",
     "himawari": {
       "v": 1,
       "tag": "model-route",
       "kind": "model_route",
+      "reason": "waiting_for_it",
       "state": "down",
       "landing": {
         "to": "message",
@@ -283,16 +300,17 @@
         "title": "title",
         "body": "body"
       },
-      "sound": "default",
-      "thread-id": "memory_background",
-      "interruption-level": "active",
+      "interruption-level": "passive",
+      "thread-id": "model_route",
       "category": "himawari.plain"
     },
+    "notificationId": "over-model-route",
     "himawari": {
       "v": 1,
-      "tag": "memory-background",
-      "kind": "memory_background",
-      "state": "down",
+      "tag": "model-route",
+      "kind": "model_route",
+      "reason": "settled",
+      "state": "up",
       "landing": {
         "to": "message",
         "messageId": "message:notice:1"
@@ -307,14 +325,39 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "server_outage",
       "interruption-level": "active",
+      "thread-id": "server_outage",
       "category": "himawari.plain"
     },
+    "notificationId": "standing-server_outage",
     "himawari": {
       "v": 1,
       "tag": "server_outage",
       "kind": "server_outage",
+      "reason": "needs_you",
+      "landing": {
+        "to": "message",
+        "messageId": "message:notice:1"
+      },
+      "actions": []
+    }
+  },
+  {
+    "aps": {
+      "alert": {
+        "title": "title",
+        "body": "body"
+      },
+      "interruption-level": "passive",
+      "thread-id": "server_outage",
+      "category": "himawari.plain"
+    },
+    "notificationId": "over-server_outage",
+    "himawari": {
+      "v": 1,
+      "tag": "server_outage",
+      "kind": "server_outage",
+      "reason": "settled",
       "landing": {
         "to": "message",
         "messageId": "message:notice:1"
@@ -329,14 +372,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "backup_alert",
       "interruption-level": "active",
+      "thread-id": "backup_alert",
       "category": "himawari.plain"
     },
+    "notificationId": "standing-backup_alert",
     "himawari": {
       "v": 1,
       "tag": "backup_alert",
       "kind": "backup_alert",
+      "reason": "needs_you",
       "landing": {
         "to": "message",
         "messageId": "message:notice:1"
@@ -351,14 +396,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "testflight_alert",
       "interruption-level": "active",
+      "thread-id": "testflight_alert",
       "category": "himawari.plain"
     },
+    "notificationId": "standing-testflight_alert",
     "himawari": {
       "v": 1,
       "tag": "testflight_alert",
       "kind": "testflight_alert",
+      "reason": "needs_you",
       "landing": {
         "to": "message",
         "messageId": "message:notice:1"
@@ -373,36 +420,16 @@
         "body": "body"
       },
       "sound": "default",
-      "thread-id": "magpie_alert",
       "interruption-level": "active",
-      "category": "himawari.plain"
-    },
-    "himawari": {
-      "v": 1,
-      "tag": "magpie_alert",
-      "kind": "magpie_alert",
-      "landing": {
-        "to": "message",
-        "messageId": "message:notice:1"
-      },
-      "actions": []
-    }
-  },
-  {
-    "aps": {
-      "alert": {
-        "title": "title",
-        "body": "body"
-      },
-      "sound": "default",
       "thread-id": "push_test",
-      "interruption-level": "active",
       "category": "himawari.plain"
     },
+    "notificationId": "standing-push_test",
     "himawari": {
       "v": 1,
       "tag": "push_test",
       "kind": "push_test",
+      "reason": "needs_you",
       "landing": {
         "to": "message",
         "messageId": "message:notice:1"

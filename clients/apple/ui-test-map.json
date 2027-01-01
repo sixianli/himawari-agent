@@ -123,7 +123,11 @@
         "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
         "HimawariUITests/SettingsPagesTests/testTheCalendarPageSaysWhenItsAnswersWereNotReadAndOffersToTryAgain",
         "HimawariUITests/SettingsPagesTests/testTheRemindersPageOffersTheSameThreeAnswers",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -411,6 +415,14 @@
       ]
     },
     {
+      "feature": "改自己接的应用里的东西：卡上写人话（ADR 0450）",
+      "scenes": ["next-33-chat-app-card", "next-33-chat-app-card-named"],
+      "checks": "标题写“在 Notion 里新建页面”，下面是哪个数据库、标题、正文和点了会怎样，没有内部名和编号；没见过名字的数据库多一行“在 Notion 里打开”，只写网站名；知道名字的写“旅行清单”，没有这一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAnAppCardSaysWhatIsDoneToWhatAndOffersToOpenOnlyAThingWithNoKnownName"
+      ]
+    },
+    {
       "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清；字调到最大时，两个按钮上下排",
       "scenes": ["next-20-chat-hand-over-live", "next-20-chat-hand-over-take-over"],
       "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；不要密码的那种卡上按“去网页自己弄”，还有按小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1；最大字号下“输入密码”在上、“先不给”在下，都比自己的高度宽，普通字号下并排",
@@ -630,7 +642,11 @@
       ],
       "checks": "每一页都在最大字号下能滑到最后一行；改一条记忆时没存就退出去，记忆本身不变，再点改一改，刚打的字还在（删除等操作还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5",
         "HimawariUITests/SettingsPagesTests/testWhatYouTypedIntoAMemoryIsStillThereAfterGoingBackWithoutSaving"
       ]
     },
@@ -665,7 +681,11 @@
         "HimawariUITests/SettingsPagesTests/testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords",
         "HimawariUITests/SettingsPagesTests/testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -702,7 +722,11 @@
       "scenes": ["next-3-her-devices"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -720,7 +744,11 @@
         "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen",
         "HimawariUITests/ApprovalsTests/testAListThatCouldNotBeReadSaysSoInsteadOfNothingWaiting",
         "HimawariUITests/ApprovalsTests/testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -737,6 +765,14 @@
       "checks": "那一行在屏幕外、上面还盖着任务页时，点系统横幅：任务页关掉，聊天滚到那一行",
       "tests": [
         "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
+      ]
+    },
+    {
+      "feature": "事情好了，通知里原来那条就地变，不多出一条（ADR 0452）",
+      "scenes": [],
+      "checks": "“Himawari 现在用不了”出现在通知列表里，服务器恢复后同一条变成“Himawari 已恢复”，旧的那句没了，条数不变",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother"
       ]
     },
     {
@@ -768,7 +804,11 @@
       "scenes": ["next-3-her-notifications"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测；系统通知关着那一行要真改系统设置，模拟器演示里测不了）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -777,7 +817,11 @@
       "checks": "按“以后都行”“几天内都行”“这件事里都行”分组，行里没有撤销按钮；点进一条才有“以后先问我”，点了回到清单、只少这一条、空了的组不留标题；“发出前等几秒”在这一页，写着现在的秒数；没有时写“还没有”，不出空组；最大字号下能滑到最后一行（改天数和秒数要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -796,7 +840,11 @@
       "checks": "先列接下来的、暂停的排最后，没有暂停的不出空组；一条自己的页面里，继续在撤销上面，撤销下面写着撤了会怎样；每一页都在最大字号下能滑到最后一行（真的暂停、撤销要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTimersShowWhatComesNextFirstPausedOnesLastAndEveryActionSaysWhatItDoes",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -862,7 +910,11 @@
       "scenes": ["next-10-her-transfer", "next-10-her-import-preview"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -945,7 +997,11 @@
         "HimawariUITests/SettingsPagesTests/testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss",
         "HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
         "HimawariUITests/SettingsPagesTests/testTheMoneyPageFollowsTheColumnYouTapAndDrawsTheMonthAgainstItsCap",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -1067,7 +1123,7 @@
     {
       "feature": "对话底部发出前的倒计时和撤回",
       "scenes": ["next-16-chat-held"],
-      "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
+      "checks": "三封在等的信在输入框上面写“N 秒后：给田中发邀请信，等 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封，只剩一封时只写那一封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap"
       ]
@@ -1140,7 +1196,11 @@
         "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
         "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
         "HimawariUITests/SettingsPagesTests/testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -1195,7 +1255,11 @@
         "HimawariUITests/SettingsPagesTests/testACallThatCameInSaysWhoLeftWhatMessageAndNoCost",
         "HimawariUITests/SettingsPagesTests/testTheMonthlyLimitNeverDropsWhatWasTypedAndOnlySavesAWholeNumber",
         "HimawariUITests/SettingsPagesTests/testAPlaceThatRefusedAiIsAllowedAgainAndTheListEmpties",
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {
@@ -1545,7 +1609,11 @@
       "scenes": ["19-settings-more-1-abilities"],
       "checks": "在最大字号下能滑到最后一行（授权还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4",
+        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5"
       ]
     },
     {

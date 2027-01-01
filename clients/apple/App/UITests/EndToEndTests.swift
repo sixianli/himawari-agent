@@ -455,6 +455,47 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("the line the notification is about", app: app)
     }
 
+    func testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother() async throws {
+        let outage = try await backend.serverOutage()
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_NOTICE_CHANGES"] = outage.changes
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+
+        func entries(_ title: String) -> XCUIElementQuery {
+            springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
+        }
+        XCTAssertTrue(app.waitFor(30) { entries(outage.downTitle).firstMatch.exists }, "the notice that the server is down never appeared")
+        XCTAssertTrue(app.waitFor(30) { !entries(outage.downTitle).firstMatch.exists }, "the banner never went away by itself")
+        XCTAssertTrue(openNotificationList(springboard) { entries(outage.downTitle).firstMatch.exists }, "the notice is not in the list")
+        try await Task.sleep(for: .seconds(2))
+        let whileDown = entries(outage.downTitle).count
+        attachScreenshot("the server is down", app: springboard)
+
+        XCTAssertTrue(app.waitFor(120) { entries(outage.upTitle).firstMatch.exists }, "the notice never said the server is back")
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the same notice once the server is back", app: springboard)
+        XCTAssertEqual(entries(outage.downTitle).count, 0, "the old notice still says the server is down")
+        XCTAssertEqual(entries(outage.upTitle).count, whileDown, "the recovery is not the same one entry")
+    }
+
+    private func openNotificationList(_ springboard: XCUIApplication, isOpen: () -> Bool) -> Bool {
+        for _ in 0..<3 {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0)).press(
+                forDuration: 0.1,
+                thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+            )
+            if app.waitFor(5, isOpen) { return true }
+        }
+        return false
+    }
+
     func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
@@ -983,6 +1024,72 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
         signOut.tap()
         XCTAssertTrue(app.waitFor(30) { !signOut.exists }, "signing out did not take the site off the passwords page")
+    }
+
+    func testHimawariRegistersUnderItsOwnNameWithOneYesAPasswordMadeHereAndTheOwnersLastTap() async throws {
+        executionTimeAllowance = 600
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.signUpRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(text)
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", "注册")).firstMatch
+        XCTAssertTrue(app.waitFor(90) { reveal(agree) }, "no card before registering on the website")
+        XCTAssertTrue(app.texts(containing: answers.signUpCard).firstMatch.exists, "the card does not say what is being registered")
+        XCTAssertTrue(app.texts(containing: "请你过完网页的验证，再点提交").firstMatch.exists, "the card does not say the last step is the owner's")
+        attachScreenshot("the registration card", app: app)
+        agree.tap()
+        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
+        XCTAssertTrue(app.waitFor(120) { reveal(takeOver) }, "after one yes the phone made no password, or the page never came back to the owner for the last step")
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish with the last step left for the owner")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.signUpLeft), "the answer does not say the last step is the owner's")
+        let waiting = try await backend.signUps()
+        XCTAssertEqual(waiting.joined.count, 0, "the form was sent before the owner did their part")
+        attachScreenshot("only the last step left for the owner", app: app)
+        XCTAssertTrue(reveal(takeOver), "the hand-over card cannot be tapped")
+        takeOver.tap()
+        let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
+        guard app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch.waitForExistence(timeout: 60), page.waitForExistence(timeout: 60) else {
+            return XCTFail("tapping the card did not open the live browser in the owner's control")
+        }
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the filled form in the live browser", app: app)
+        let top = page.coordinate(withNormalizedOffset: .zero)
+        top.withOffset(CGVector(dx: 200, dy: 30)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "tapping the page's question did not bring up the keyboard")
+        let keyboard = app.keyboards.firstMatch
+        let digits = keyboard.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'more' OR label IN %@", ["123", "numbers", "数字", "数字键盘"])).firstMatch
+        XCTAssertTrue(digits.waitForExistence(timeout: 10), "the keyboard has no key for digits: \(keyboard.debugDescription)")
+        digits.tap()
+        let six = keyboard.descendants(matching: .any).matching(NSPredicate(format: "label == '6'")).firstMatch
+        XCTAssertTrue(six.waitForExistence(timeout: 10), "the keyboard did not switch to digits: \(keyboard.debugDescription)")
+        six.tap()
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the question answered by the owner", app: app)
+        top.withOffset(CGVector(dx: 200, dy: 110)).tap()
+        var sent = waiting
+        for _ in 0..<30 where sent.joined.isEmpty {
+            try await Task.sleep(for: .seconds(1))
+            sent = try await backend.signUps()
+        }
+        let account = try XCTUnwrap(sent.joined.first, "the owner's last tap did not send the form")
+        XCTAssertFalse(account.password.isEmpty, "the form went out without the password made on the phone")
+        attachScreenshot("the page after the owner's last tap", app: app)
+        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
+        guard giveBack.waitForExistence(timeout: 10) else { return XCTFail("no give-back button while the owner is in control") }
+        giveBack.tap()
+        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: answers.signedUp).exists }, "after giving the page back Himawari did not finish with the mailed code")
+        attachScreenshot("registered with the mailed code", app: app)
+        let done = try await backend.signUps()
+        XCTAssertEqual(done.confirmed, [account.email], "the website did not confirm the address")
+        for secret in [account.password] + done.codes {
+            XCTAssertFalse(app.texts(containing: secret).firstMatch.exists, "the password or the mailed code reached the chat")
+        }
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) && !$0.byRule }
+        XCTAssertEqual(approvals.map(\.status), ["approved", "approved"], "registering asked for more than one yes and one last step")
+        openPasswords()
+        XCTAssertTrue(app.texts(containing: answers.signUpHost).firstMatch.waitForExistence(timeout: 20), "the new login is not in the vault")
+        attachScreenshot("the new login in the vault", app: app)
     }
 
     private func laterAnswer(to text: String, saying said: String) -> XCUIElement {

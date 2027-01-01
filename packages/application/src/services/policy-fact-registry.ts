@@ -21,6 +21,7 @@ export const POLICY_FACT_CODES = Object.freeze({
   outsideEffectUnknown: "outside_effect_unknown",
   outsideEffectNone: "outside_effect_none",
   signedInSite: "signed_in_site",
+  ownAppThings: "own_app_things",
 } as const);
 
 export type PolicyFactCode = (typeof POLICY_FACT_CODES)[keyof typeof POLICY_FACT_CODES];
@@ -137,6 +138,14 @@ export const POLICY_FACT_REGISTRY: readonly PolicyFactDefinition[] = Object.free
         zh: "要用你登录着的网站",
         en: "Uses a site where you are signed in",
         ja: "ログイン中のサイトを使います",
+      },
+    },
+    {
+      code: POLICY_FACT_CODES.ownAppThings,
+      label: {
+        zh: "只改你自己放在应用里的东西，不删、不发给别人",
+        en: "Only changes your own things in the app; deletes nothing and sends nothing",
+        ja: "アプリにあるあなた自身のものだけを変更し、削除も送信もしません",
       },
     },
   ].map((definition) => Object.freeze({ ...definition, label: Object.freeze(definition.label) })),

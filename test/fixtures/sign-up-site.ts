@@ -6,6 +6,8 @@ export const SIGN_UP_SITE_HOST = "join.himawari.test";
 export const SIGN_UP_SITE = `https://${SIGN_UP_SITE_HOST}`;
 
 const SESSION = "himawari_joined";
+export const HUMAN_BOX_AT = { x: 200, y: 30 };
+export const HUMAN_SUBMIT_AT = { x: 200, y: 110 };
 const JOIN_FORM = `<h1>Create your free account</h1>
   <form method="post" action="/join">
     <label>Display name <input name="name"></label>
@@ -14,6 +16,17 @@ const JOIN_FORM = `<h1>Create your free account</h1>
     <label>Password again <input name="again" type="password" maxlength="24"></label>
     <label><input name="terms" type="checkbox" value="yes">I agree to the <a href="/terms">Terms of Service</a></label>
     <button type="submit">Create account</button>
+  </form>`;
+const HUMAN_FORM = `<h1>Sign Up</h1>
+  <p>Start with a free, no-obligation 7-day Business plan trial. When it ends you are moved to the Free plan automatically.</p>
+  <form method="post" action="/join">
+    <label>Email <input name="email" type="email"></label>
+    <label>Password <input name="password" type="password" maxlength="24"></label>
+    <label>Retype Password <input name="again" type="password" maxlength="24"></label>
+    <p>Are you human?</p>
+    <label>What is 3 + 3? <input name="sum" style="position:fixed;top:0;left:0;width:400px;height:60px"></label>
+    <label><input name="terms" type="checkbox" value="yes">I have read and agree to <a href="/terms">T&amp;C's</a></label>
+    <button type="submit" style="position:fixed;top:80px;left:0;width:400px;height:60px">Sign up</button>
   </form>`;
 const CODE_FORM = `<h1>Check your email</h1>
   <form method="post" action="/code">
@@ -42,8 +55,11 @@ export interface SignedUp {
   readonly terms: boolean;
 }
 
-export async function startSignUpSite(sendMail: (to: string, body: string) => Promise<void>) {
-  const { key, cert, spki } = await siteCertificate(SIGN_UP_SITE_HOST);
+export async function startSignUpSite(
+  sendMail: (to: string, body: string) => Promise<void>,
+  certificate?: Awaited<ReturnType<typeof siteCertificate>>,
+) {
+  const { key, cert, spki } = certificate ?? (await siteCertificate(SIGN_UP_SITE_HOST));
   const joined: SignedUp[] = [];
   const confirmed: string[] = [];
   const sent: { readonly code: string; readonly token: string }[] = [];
@@ -62,6 +78,7 @@ export async function startSignUpSite(sendMail: (to: string, body: string) => Pr
     const session = /himawari_joined=([0-9a-f]+)/u.exec(request.headers.cookie ?? "")?.[1] ?? "";
     const email = cookies.get(session);
     if (route === "GET /") return show("Join", JOIN_FORM);
+    if (route === "GET /signup") return show("Signup", HUMAN_FORM);
     if (route === "GET /terms") return show("Terms", "<p>Be kind.</p>");
     if (route === "GET /code") return show("Check your email", CODE_FORM);
     if (route === "GET /boxes") return show("Check your email", CODE_BOXES);
@@ -90,6 +107,8 @@ export async function startSignUpSite(sendMail: (to: string, body: string) => Pr
           password: fields.get("password") ?? "",
           terms: fields.get("terms") === "yes",
         };
+        if (fields.has("sum") && fields.get("sum") !== "6")
+          return show("Signup", `<p>Please answer the question.</p>${HUMAN_FORM}`);
         if (!account.email || !account.password || account.password !== fields.get("again"))
           return show("Join", `<p>The passwords do not match.</p>${JOIN_FORM}`);
         joined.push(account);

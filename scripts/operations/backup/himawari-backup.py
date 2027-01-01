@@ -43,6 +43,9 @@ FOLLOW_STATUS = "status.json"
 FOLLOW_TOLD = "told.json"
 RESTORE_DRILL = "restore-drill"
 RESTORE_DRILL_NOTE = "restore-drill.json"
+NEWEST_COPIES = "newest-copies.json"
+ANY_COPY = "every"
+NEVER_GOT_TO_RESTORE = ("RESTORE_DRILL_CUT_OFF", "BACKUP_REPOSITORY_UNREACHABLE")
 RESTORE_DRILL_UNITS = ("himawari-restore-drill.service", "himawari-restore-sandbox.service")
 RESTORE_DRILL_ENDS_WITHIN = datetime.timedelta(hours=4)
 LOCKED_REFUSAL = "ObjectLockedByBucketPolicy"
@@ -593,7 +596,25 @@ def note_restore_drill(settings, note):
 
 def tell_restore_drill_failed(settings, code, clock, errors):
     note_restore_drill(settings, {"state": "failed", "code": code, "at": iso_now(clock)})
-    alert(settings, {"state": "failed", "job": "drill", "copy": LOCKED_TAG, "code": code, "at": iso_now(clock)}, errors)
+    tell_cannot_restore(settings, {"copy": LOCKED_TAG}, code, clock, errors)
+
+
+def cannot_restore_note(settings, named):
+    return Path(settings["workRoot"]) / ("told-drill-" + named.get("copy", "scheduled") + ".json")
+
+
+def tell_cannot_restore(settings, named, code, clock, errors):
+    unfinished = {"unfinished": True} if code in NEVER_GOT_TO_RESTORE else {}
+    event = {"state": "failed", "job": "drill", "code": code, "at": iso_now(clock), **unfinished, **named}
+    note = cannot_restore_note(settings, named)
+    if alert(settings, event, errors) and not unfinished and not note.is_file():
+        write_json(note, {"since": event["at"]})
+
+
+def restored_again(settings, named, clock, errors):
+    note = cannot_restore_note(settings, named)
+    if note.is_file() and alert(settings, {"state": "recovered", "job": "drill", "since": read_json(note)["since"], "at": iso_now(clock), **named}, errors):
+        note.unlink()
 
 
 def check_restore_drill_ended(settings, clock, errors):
@@ -902,32 +923,70 @@ def newest_scheduled_copy(settings):
     return max((parsed_time(item["time"]) for item in json.loads(result.stdout or "[]") if set(SCHEDULED_TAGS) & set(item.get("tags") or [])), default=None)
 
 
-def check_copy(settings, copy, newest, max_age_hours, clock, output, errors):
-    named = {} if copy is None else {"copy": copy}
-    told = Path(settings["workRoot"]) / ("told-" + (copy or "scheduled") + ".json")
+def look_for_newest(newest):
     try:
-        latest = newest()
+        return newest(), None
     except (BackupError, ValueError, KeyError, TypeError, AttributeError) as error:
-        print("BACKUP_CHECK_FAILED " + (copy + " " if copy else "") + error_code(error), file=errors)
-        tell_once(settings, told, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock), **named}, errors)
+        return None, error_code(error)
+
+
+def newest_of_every_copy(settings, found):
+    path = Path(settings["workRoot"]) / NEWEST_COPIES
+    known = read_json(path)
+    for copy, (latest, _) in found.items():
+        if latest is not None:
+            known[copy or "scheduled"] = iso_time(latest.isoformat())
+    write_json(path, known)
+    followed = seconds_as_time(follow_status(settings).get("followedAt")) if follow_plan(settings) else None
+    return max((parsed_time(moment) for moment in (*known.values(), followed) if moment), default=None)
+
+
+def told_note(settings, copy):
+    return Path(settings["workRoot"]) / ("told-" + (copy or "scheduled") + ".json")
+
+
+def check_copy(settings, copy, looked, max_age_hours, clock, output, errors, tell):
+    named = {} if copy is None else {"copy": copy}
+    latest, unreadable = looked
+    if unreadable:
+        print("BACKUP_CHECK_FAILED " + (copy + " " if copy else "") + unreadable, file=errors)
+        tell(told_note(settings, copy), {"state": "failed", "job": "check", "code": unreadable, "at": iso_now(clock), **named})
         return 1
     now = clock().astimezone(datetime.timezone.utc)
     last = iso_time(latest.isoformat()) if latest is not None else None
     report = json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours, **named}, sort_keys=True)
     if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
-        fine_again(settings, told, datetime.timedelta(), named, clock, errors)
+        fine_again(settings, told_note(settings, copy), datetime.timedelta(), named, clock, errors)
         print("BACKUP_CHECK_OK " + report, file=output)
         return 0
     print("BACKUP_CHECK_STALE " + report, file=output)
-    tell_once(settings, told, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named}, errors)
+    tell(told_note(settings, copy), {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named})
     return 1
 
 
 def check(settings, max_age_hours, clock, output, errors):
-    results = [check_copy(settings, None, lambda: newest_scheduled_copy(settings), max_age_hours, clock, output, errors)]
     plan = locked_plan(settings)
+    found = {None: look_for_newest(lambda: newest_scheduled_copy(settings))}
     if plan:
-        results.append(check_copy(settings, LOCKED_TAG, lambda: newest_locked_copy(settings, clock), plan["staleAfterHours"], clock, output, errors))
+        found[LOCKED_TAG] = look_for_newest(lambda: newest_locked_copy(settings, clock))
+    newest = newest_of_every_copy(settings, found)
+    now = clock().astimezone(datetime.timezone.utc)
+    known = newest is not None or not any(unreadable for _, unreadable in found.values())
+    nothing_new = known and (newest is None or now - newest > datetime.timedelta(hours=max_age_hours))
+    if nothing_new:
+        last = iso_time(newest.isoformat()) if newest is not None else None
+        print("BACKUP_NOTHING_NEW " + json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours}, sort_keys=True), file=errors)
+        tell_once(settings, told_note(settings, ANY_COPY), {"state": "stale", "copy": ANY_COPY, "lastSuccessAt": last, "at": iso_now(clock)}, errors)
+    elif known:
+        fine_again(settings, told_note(settings, ANY_COPY), datetime.timedelta(), {"copy": ANY_COPY}, clock, errors)
+
+    def tell(note, event):
+        if not nothing_new:
+            tell_once(settings, note, event, errors)
+
+    results = [check_copy(settings, None, found[None], max_age_hours, clock, output, errors, tell)]
+    if plan:
+        results.append(check_copy(settings, LOCKED_TAG, found[LOCKED_TAG], plan["staleAfterHours"], clock, output, errors, tell))
         results.append(check_restore_drill_ended(settings, clock, errors))
     return max(results)
 
@@ -994,8 +1053,7 @@ def maintain(settings, clock, output):
     return 0
 
 
-def drill(settings, clock, output, errors):
-    summary = backup(settings, "drill", clock, output, errors)
+def drill(settings, summary, clock, output):
     work = Path(settings["workRoot"])
     target = work / ("drill-" + now_compact(clock))
     target.mkdir(mode=0o700, parents=True)
@@ -1230,20 +1288,22 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
                 print("BACKUP_MAINTAIN_FAILED " + str(error), file=errors)
                 return 1
         ping(settings, "/start", opener=opener)
+        reason = "drill" if arguments.command == "drill" else arguments.reason
+        restoring = False
         try:
-            if arguments.command == "run":
-                summary = backup(settings, arguments.reason, clock, output, errors)
-            else:
-                summary = drill(settings, clock, output, errors)
+            summary = backup(settings, reason, clock, output, errors)
+            if arguments.command == "drill":
+                restoring = True
+                summary = drill(settings, summary, clock, output)
+                restored_again(settings, {}, clock, errors)
         except (BackupError, OSError, ValueError, KeyError) as error:
             message = ("DRILL_FAILED " if arguments.command == "drill" else "BACKUP_FAILED ") + str(error)
             print(message, file=errors)
             ping(settings, "/fail", message, opener=opener)
-            if arguments.command == "run":
-                event = {"state": "failed", "job": "backup", "reason": arguments.reason, "code": error_code(error), "at": iso_now(clock)}
+            if restoring:
+                tell_cannot_restore(settings, {}, error_code(error), clock, errors)
             else:
-                event = {"state": "failed", "job": "drill", "code": error_code(error), "at": iso_now(clock)}
-            alert(settings, event, errors)
+                alert(settings, {"state": "failed", "job": "backup", "reason": reason, "code": error_code(error), "at": iso_now(clock)}, errors)
             return 1
         ping(settings, "", json.dumps(summary, sort_keys=True), opener=opener)
         return 0

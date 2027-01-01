@@ -324,6 +324,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       memories: { readMany: async () => [] },
       readMemoryText: async () => undefined,
       listApprovals: async () => [],
+      readApproval: async () => undefined,
       awaitingCount: async () => 0,
       runThread: async () => null,
       threadTitle: async () => null,

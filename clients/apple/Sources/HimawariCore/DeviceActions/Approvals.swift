@@ -112,6 +112,8 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
                 guard value.hasPrefix("https://"), let url = URL(string: value), url.host()?.isEmpty == false else { return nil }
                 return url
             }
+
+            public var shown: String { link?.host() ?? value }
         }
     }
 
@@ -183,8 +185,10 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
     }
 
     public var title: String {
-        display?.displayTitle ?? intent.operation
+        display?.displayTitle ?? Self.untitled.localized()
     }
+
+    static let untitled: LocalizedLine = ["zh-CN": "做一件要你同意的事", "ja": "許可が必要なことを行う", "en": "Do something that needs your OK"]
 }
 
 public extension PendingApproval.Display {

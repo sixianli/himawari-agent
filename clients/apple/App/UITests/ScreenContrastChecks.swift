@@ -160,6 +160,54 @@ extension AccessibilityAuditTests {
         XCTAssertEqual(try length(line: true), try length(line: false), accuracy: 1, "a progress bar was counted as words (run 52519343839)")
     }
 
+    func testTheRimOfAGlassButtonIsNotTakenForWords() throws {
+        for (ink, readable) in [(CGFloat(240), true), (CGFloat(70), false)] {
+            let ratio = try weakest(on: 30) { context in
+                context.setStrokeColor(gray(75))
+                context.setLineWidth(1)
+                context.addPath(CGPath(roundedRect: page.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 29, cornerHeight: 29, transform: nil))
+                context.strokePath()
+                write("挂断", gray(ink), at: 120)
+            }
+            XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable, "\(ink) inside a rim measured \(String(describing: ratio)) (nightly audit of 2027-01-01, next-23-phone-live)")
+        }
+    }
+
+    func testTheCornersOfABubbleAreNotTakenForWords() throws {
+        for (ink, readable) in [(CGFloat(240), true), (CGFloat(95), false)] {
+            let ratio = try weakest(on: 12) { context in
+                context.setFillColor(gray(50))
+                context.addPath(CGPath(roundedRect: page, cornerWidth: 20, cornerHeight: 20, transform: nil))
+                context.fillPath()
+                write("把三班车整理成 JSON", gray(ink), at: 40)
+            }
+            XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable, "\(ink) in a bubble measured \(String(describing: ratio)) (nightly audit of 2027-01-01, next-5-chat-json)")
+        }
+    }
+
+    func testTheDashesAroundAButtonAreNotTakenForWords() throws {
+        for (ink, readable) in [(CGFloat(60), true), (CGFloat(170), false)] {
+            let ratio = try weakest(on: white, ignoringEdges: true) { context in
+                context.setStrokeColor(gray(170))
+                context.setLineWidth(1)
+                context.setLineDash(phase: 0, lengths: [2.5, 2.5])
+                context.addPath(CGPath(roundedRect: Self.box(6, 6, 288, 48), cornerWidth: 20, cornerHeight: 20, transform: nil))
+                context.strokePath()
+                write("看看会删掉什么", gray(ink), at: 80)
+            }
+            XCTAssertEqual(try XCTUnwrap(ratio) >= Self.passing, readable, "\(ink) inside dashes measured \(String(describing: ratio)) (nightly audit of 2027-01-01, next-21-chat-delete-offered)")
+        }
+    }
+
+    func testAPaleBlockOfWordsReachingTwoSidesStillCounts() throws {
+        let ratio = try weakest(on: white) { context in
+            fill(context, 200, Self.box(0, 0, 130, 60))
+            write("看不清", gray(150), at: 30)
+            write("清楚", gray(black), at: 200)
+        }
+        XCTAssertLessThan(try XCTUnwrap(ratio), Self.passing, "a filled block was taken for an outline and hid the pale words on it")
+    }
+
     func testAnEmptyFrameProvesNothing() throws {
         let nothing = try weakest(on: white) { _ in }
         XCTAssertNil(nothing)

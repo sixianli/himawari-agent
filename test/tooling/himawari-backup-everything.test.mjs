@@ -20,9 +20,9 @@ import {
   command,
   database,
   put,
-  realRestic,
   removeServers,
   reported,
+  resticWithCheapKeys,
   rows,
 } from "../support/backup-server.mjs";
 
@@ -32,7 +32,7 @@ const summary = (child) => reported(child, "BACKUP_PASSED");
 
 beforeAll(() => {
   buildSqliteRsync();
-  restic = realRestic();
+  restic = resticWithCheapKeys();
 }, 240_000);
 
 afterEach(removeServers);

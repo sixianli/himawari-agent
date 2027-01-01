@@ -75,6 +75,28 @@ struct LetterGrowth {
     var grewAsFarAsASystemBarLets: Bool { standard > 0 && largest >= standard * Self.smallestBarGrowth }
 }
 
+struct SeenWords {
+    struct Word: CustomStringConvertible, Sendable {
+        let text: String
+        let frame: CGRect
+
+        var description: String { "\(text) @(\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height)))" }
+    }
+
+    let words: [Word]
+    let named: [CGRect]
+    let statusBar: CGRect
+
+    var unread: [Word] {
+        words.filter { word in
+            let middle = CGPoint(x: word.frame.midX, y: word.frame.midY)
+            return !statusBar.contains(middle) && !named.contains { $0.contains(middle) }
+        }
+    }
+
+    var everyWordIsReadAloud: Bool { !words.isEmpty && unread.isEmpty }
+}
+
 struct DrawnWords: Equatable {
     let tallest: CGFloat
     let length: CGFloat

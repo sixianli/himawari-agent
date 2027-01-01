@@ -1155,7 +1155,7 @@ describe("合并队列 [ADR-0268]", () => {
           [draft, "apple.yml", "completed"],
         ],
         checks: [
-          [157225804157, "tooling", draftCi, "skipped", at],
+          [157225804157, "security", draftCi, "skipped", at],
           [157225803997, "ci/required", draftCi, "skipped", at],
           [157225817692, "apple/changes", draft, "skipped", at],
           [157225817990, "apple/iphone", draft, "skipped", at],
@@ -1258,7 +1258,7 @@ describe("合并队列 [ADR-0268]", () => {
             suite: 137591291862,
             checks: {
               [draftName]: [157208953572, "failure"],
-              tooling: [157208953001, "skipped"],
+              security: [157208953001, "skipped"],
             },
           },
           {
@@ -1278,7 +1278,7 @@ describe("合并队列 [ADR-0268]", () => {
             suite: 138790197985,
             checks: {
               "ci/required": [158716729198, ready],
-              tooling: [158702732600, "success"],
+              security: [158702732600, "success"],
             },
           },
           {
@@ -1287,7 +1287,7 @@ describe("合并队列 [ADR-0268]", () => {
             suite: 138790200369,
             checks: {
               [draftName]: [158700741212, "skipped"],
-              tooling: [158700739614, "skipped"],
+              security: [158700739614, "skipped"],
             },
           },
           {
@@ -1316,7 +1316,7 @@ describe("合并队列 [ADR-0268]", () => {
           event: "workflow_dispatch",
           checks: {
             "ci/required": [158826942518, "success"],
-            tooling: [158811243630, "skipped"],
+            security: [158811243630, "skipped"],
           },
         };
         const queueSees = async (rounds) => {

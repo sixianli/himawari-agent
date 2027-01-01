@@ -14,6 +14,8 @@ import {
   type DeviceActionRecord,
   type GovernedApprovalRequest,
   HER_WORDS_PUSH_PREFIX,
+  interruptionOf,
+  type LockScreenReason,
   type MemoryReminder,
   type MessageUrgency,
   type NotificationAction,
@@ -21,9 +23,13 @@ import {
   type OwnerNoticeOccurrence,
   type OwnerNoticeWords,
   type PairedDeviceScope,
+  type PushClass,
   type PushLanding,
   type PushLocale,
   type PushOutboxItem,
+  type PushReason,
+  pushClassOf,
+  systemNoticeId,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
@@ -40,10 +46,17 @@ import {
 import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import { PLACED_ON_MAC } from "./mac-placement.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
+import {
+  type PhoneRequestKind,
+  type PhoneRequests,
+  phoneRequestNotificationId,
+} from "./phone-requests.js";
 import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
+  PUSH_TEXT,
   type PushCompanionChannel,
   type PushContent,
+  type PushWords,
   pushTopic,
 } from "./production-push-outbox.js";
 
@@ -56,6 +69,10 @@ const BADGE_COLLAPSE_ID = "himawari-badge";
 const ACTIVITY_BATCH = 20;
 const ACTIVITY_READ_BATCH = 500;
 const BACKGROUND_END_LINGER_SECONDS = 30;
+const SHOWN_WATCH_MS = 48 * 3_600_000;
+const SHOWN_BATCH = 200;
+const EXPIRED_IN_PLACE_WITHIN_MS = 3_600_000;
+const CONCLUSION_LIFETIME_SECONDS = 24 * 3_600;
 const TOKEN_PRUNE_AFTER_MS = 7 * 24 * 3_600_000;
 const TERMINAL_PHASES: ReadonlySet<AppleLiveActivityPhase> = new Set([
   "completed",
@@ -65,36 +82,26 @@ const TERMINAL_PHASES: ReadonlySet<AppleLiveActivityPhase> = new Set([
 
 const MODEL_REFUSAL_TEXT = {
   "zh-CN": {
-    quota: "模型供应商说额度用完了，要去它那里充值或调高花费上限",
-    key: (status: number) => `模型服务拒绝了请求（HTTP ${status}），多半是密钥失效或套餐到期`,
-    limit: (status: number) => `模型服务在限流（HTTP ${status}）`,
-    server: (status: number) => `模型服务出错（HTTP ${status}）`,
-    other: (status: number | null) =>
-      status === null ? "模型服务拒绝了请求" : `模型服务拒绝了请求（HTTP ${status}）`,
+    quota: "模型的额度用完了，要你去充值或调高花费上限",
+    key: "模型服务不认现在的密钥或套餐，多半要你去续费或换密钥",
+    busy: "模型服务现在太忙，过一会儿会自己好，你不用做什么",
+    broken: "模型服务那边出了故障，等它修好就行，你不用做什么",
+    other: "模型服务拒绝了请求，还不知道原因，先等一等",
   },
   en: {
-    quota:
-      "The model provider says the quota is used up; add credit or raise the spend limit there",
-    key: (status: number) =>
-      `The model service refused the request (HTTP ${status}), most likely an invalid key or an ended plan`,
-    limit: (status: number) => `The model service is rate limiting (HTTP ${status})`,
-    server: (status: number) => `The model service is failing (HTTP ${status})`,
-    other: (status: number | null) =>
-      status === null
-        ? "The model service refused the request"
-        : `The model service refused the request (HTTP ${status})`,
+    quota: "The model's quota is used up. Please add credit or raise the spend limit",
+    key: "The model service doesn't accept the current key or plan. You probably need to renew it or change the key",
+    busy: "The model service is too busy right now. It clears up by itself and there is nothing to do",
+    broken: "The model service is having trouble. Just wait for it; there is nothing to do",
+    other:
+      "The model service refused the request and the reason isn't known yet. Please wait a bit",
   },
   ja: {
-    quota:
-      "モデルの提供元が枠を使い切ったと言っています。提供元でチャージするか上限を上げてください",
-    key: (status: number) =>
-      `モデルサービスがリクエストを拒否しました（HTTP ${status}）。キーの失効かプランの期限切れの可能性が高いです`,
-    limit: (status: number) => `モデルサービスがレート制限中です（HTTP ${status}）`,
-    server: (status: number) => `モデルサービスでエラーが起きています（HTTP ${status}）`,
-    other: (status: number | null) =>
-      status === null
-        ? "モデルサービスがリクエストを拒否しました"
-        : `モデルサービスがリクエストを拒否しました（HTTP ${status}）`,
+    quota: "モデルの利用枠を使い切りました。チャージするか上限を上げてください",
+    key: "モデルサービスが今のキーかプランを受け付けません。更新かキーの変更が必要な可能性が高いです",
+    busy: "モデルサービスが混み合っています。しばらくすると戻ります。操作は不要です",
+    broken: "モデルサービス側で障害が起きています。復旧をお待ちください。操作は不要です",
+    other: "モデルサービスに拒否されました。原因はまだわかりません。しばらくお待ちください",
   },
 } as const satisfies Record<PushLocale, unknown>;
 
@@ -109,10 +116,10 @@ function modelRefusal(
 ): string {
   const text = MODEL_REFUSAL_TEXT[locale];
   if (quotaExceeded) return text.quota;
-  if (status === 401 || status === 402 || status === 403) return text.key(status);
-  if (status === 429) return text.limit(status);
-  if (status !== null && status >= 500) return text.server(status);
-  return text.other(status);
+  if (status === 401 || status === 402 || status === 403) return text.key;
+  if (status === 429) return text.busy;
+  if (status !== null && status >= 500) return text.broken;
+  return text.other;
 }
 
 export const APPLE_PUSH_TEXT = {
@@ -131,23 +138,24 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantTitle: "有 agent 想接入 Himawari",
     mcpGrantBody: (name: string, host: string) =>
       `「${name}」（${host}）。点开后用面容 ID 批准或拒绝`,
+    mcpGrantExpiredBody: (name: string) => `「${name}」想接入 Himawari`,
     signedInTitle: "新设备已登录",
     exportReadyTitle: "你的数据打包好了",
     exportReadyBody: (hours: number) => `${hours} 小时内存到手机上，之后服务器上的这份会删掉。`,
     exportFailedTitle: "数据没有打包成功",
     exportFailedBody: "点开可以再试一次。",
-    modelDownTitle: "Himawari 调不通模型了",
+    modelDownTitle: "Himawari 现在回答不了",
     modelDownBody: (refused: RefusedCall) =>
-      `${modelRefusal("zh-CN", refused)}，对话和记忆整理都会失败。恢复后会再通知你`,
-    modelUpTitle: "Himawari 的模型已恢复",
+      `${modelRefusal("zh-CN", refused)}。好了这条会自己变成“已恢复”`,
+    modelUpTitle: "Himawari 已恢复",
     modelUpBody: (minutes: number) =>
-      `从第一次被拒到恢复，约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}`,
-    memoryBackgroundDownTitle: "记忆后台整理没在跑",
+      `刚才约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}回答不了，现在可以照常聊`,
+    memoryBackgroundDownTitle: "整理记忆的活停了",
     memoryBackgroundDownBody: (since: string) =>
-      `${since} 之后一次都没检查。回答不受影响，但连带修改、做梦和片段总结都停着。恢复后会再通知你`,
-    memoryBackgroundUpTitle: "记忆后台整理恢复了",
+      `${since} 之后没再整理过。聊天不受影响，你不用做什么；好了会在这里说一声`,
+    memoryBackgroundUpTitle: "整理记忆的活恢复了",
     memoryBackgroundUpBody: (minutes: number) =>
-      `停了约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}，停着时排上的会接着做`,
+      `停了约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}，停着时攒下的会接着做`,
   },
   en: {
     approve: "Approve",
@@ -164,24 +172,25 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantTitle: "An agent wants to connect to Himawari",
     mcpGrantBody: (name: string, host: string) =>
       `“${name}” (${host}). Open to approve or decline with Face ID`,
+    mcpGrantExpiredBody: (name: string) => `“${name}” wanted to connect to Himawari`,
     signedInTitle: "New device signed in",
     exportReadyTitle: "Your data is ready",
     exportReadyBody: (hours: number) =>
       `Save it within ${hours} hours. After that the copy on the server is deleted.`,
     exportFailedTitle: "Your data couldn't be packed",
     exportFailedBody: "Open to try again.",
-    modelDownTitle: "Himawari can't reach its model",
+    modelDownTitle: "Himawari can't answer right now",
     modelDownBody: (refused: RefusedCall) =>
-      `${modelRefusal("en", refused)}, so chats and memory upkeep will fail. You'll hear again when it recovers.`,
-    modelUpTitle: "Himawari's model is back",
+      `${modelRefusal("en", refused)}. This notification will change when it's back.`,
+    modelUpTitle: "Himawari is back",
     modelUpBody: (minutes: number) =>
-      `About ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} from the first refusal to recovery`,
-    memoryBackgroundDownTitle: "Background memory upkeep isn't running",
+      `It couldn't answer for about ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}. You can chat as usual.`,
+    memoryBackgroundDownTitle: "Tidying up memories has stopped",
     memoryBackgroundDownBody: (since: string) =>
-      `No check since ${since}. Answers are fine, but linked changes, dreaming and conversation summaries are on hold. You'll hear again when it recovers.`,
-    memoryBackgroundUpTitle: "Background memory upkeep is running again",
+      `Nothing has been tidied since ${since}. Chat is not affected and there is nothing to do. You'll see a line here when it's fine again.`,
+    memoryBackgroundUpTitle: "Tidying up memories is running again",
     memoryBackgroundUpBody: (minutes: number) =>
-      `It was stopped for about ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}. Work queued meanwhile will be done next.`,
+      `It was stopped for about ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}. What piled up will be done next.`,
   },
   ja: {
     approve: "承認",
@@ -198,24 +207,25 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantTitle: "エージェントが Himawari への接続を求めています",
     mcpGrantBody: (name: string, host: string) =>
       `「${name}」（${host}）。開いて Face ID で承認または拒否`,
+    mcpGrantExpiredBody: (name: string) => `「${name}」が Himawari への接続を求めていました`,
     signedInTitle: "新しいデバイスがログインしました",
     exportReadyTitle: "データの準備ができました",
     exportReadyBody: (hours: number) =>
       `${hours} 時間以内に保存してください。その後サーバー上のコピーは削除されます。`,
     exportFailedTitle: "データをまとめられませんでした",
     exportFailedBody: "開いてもう一度お試しください。",
-    modelDownTitle: "Himawari がモデルを呼び出せません",
+    modelDownTitle: "Himawari は今答えられません",
     modelDownBody: (refused: RefusedCall) =>
-      `${modelRefusal("ja", refused)}。会話も記憶の整理も失敗します。復旧したらまたお知らせします`,
-    modelUpTitle: "Himawari のモデルが復旧しました",
+      `${modelRefusal("ja", refused)}。復旧するとこの通知が変わります`,
+    modelUpTitle: "Himawari が復旧しました",
     modelUpBody: (minutes: number) =>
-      `最初の拒否から復旧まで約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}`,
-    memoryBackgroundDownTitle: "記憶のバックグラウンド整理が止まっています",
+      `約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}答えられませんでしたが、今は普通に話せます`,
+    memoryBackgroundDownTitle: "記憶の整理が止まっています",
     memoryBackgroundDownBody: (since: string) =>
-      `${since} 以降、一度も確認していません。回答には影響しませんが、連動修正・夢・会話のまとめが止まっています。復旧したらまたお知らせします`,
-    memoryBackgroundUpTitle: "記憶のバックグラウンド整理が復旧しました",
+      `${since} 以降、整理していません。チャットに影響はなく、操作は不要です。戻ったらここでお知らせします`,
+    memoryBackgroundUpTitle: "記憶の整理が再開しました",
     memoryBackgroundUpBody: (minutes: number) =>
-      `約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}止まっていました。止まっている間に積まれた分を続けて行います`,
+      `約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}止まっていました。たまった分を続けて行います`,
   },
 } as const satisfies Record<PushLocale, unknown>;
 
@@ -238,11 +248,21 @@ function clip(text: string, bytes: number): string {
   return `${result}…`;
 }
 
-const INTERRUPTION_LEVELS: Readonly<Record<MessageUrgency, string>> = Object.freeze({
+const INTERRUPTION_LEVELS = Object.freeze({
   low: "passive",
   normal: "active",
   high: "time-sensitive",
-});
+} as const satisfies Record<MessageUrgency, string>);
+
+const LOCK_SCREEN_REASONS = Object.freeze({
+  approval: "needs_you",
+  scheduled_reminder: "needs_you",
+  mail_reminder: "needs_you",
+  proposal: "needs_you",
+  her_words: "waiting_for_it",
+  run_result: "waiting_for_it",
+  unknown: "needs_you",
+} as const satisfies Record<PushClass, LockScreenReason>);
 
 export function applePushAlertPayload(input: {
   readonly title: string;
@@ -254,21 +274,23 @@ export function applePushAlertPayload(input: {
   readonly badge?: number | undefined;
   readonly actions: readonly ApplePushAction[];
   readonly urgency?: MessageUrgency | undefined;
+  readonly reason: PushReason;
 }): string {
   const build = (title: string, body: string) =>
     JSON.stringify({
       aps: {
         alert: { title, body },
-        sound: "default",
-        ...(input.badge === undefined ? {} : { badge: input.badge }),
-        "thread-id": input.kind,
-        "mutable-content": 1,
-        "interruption-level":
+        ...interruptionOf(
+          input.reason,
           input.urgency !== undefined
             ? INTERRUPTION_LEVELS[input.urgency]
             : input.kind === "approval"
               ? "time-sensitive"
               : "active",
+        ),
+        ...(input.badge === undefined ? {} : { badge: input.badge }),
+        "thread-id": input.kind,
+        "mutable-content": 1,
         category: input.actions.length > 0 ? "himawari.actions" : "himawari.plain",
       },
       notificationId: input.tag,
@@ -276,6 +298,7 @@ export function applePushAlertPayload(input: {
         v: 1,
         tag: input.tag,
         kind: input.kind,
+        reason: input.reason,
         landing: input.landing,
         ...(input.approvalRequestId === undefined
           ? {}
@@ -302,18 +325,20 @@ export function applePushOpenRequestPayload(input: {
   readonly actionId: string;
   readonly ownerPresence: boolean;
 }): string {
+  const reason: LockScreenReason = "needs_you";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      ...interruptionOf(reason, input.ownerPresence ? "time-sensitive" : "active"),
       "thread-id": "device_action",
-      "interruption-level": input.ownerPresence ? "time-sensitive" : "active",
       category: "himawari.plain",
     },
+    notificationId: phoneRequestNotificationId("device_action", input.actionId),
     himawari: {
       v: 1,
       tag: input.tag,
       kind: "device_action",
+      reason,
       landing: { to: "device_action" } satisfies PushLanding,
       actionId: input.actionId,
       actions: [],
@@ -329,18 +354,19 @@ export function applePushDeviceSignedInPayload(input: {
   readonly body: string;
   readonly deviceId: string;
 }): string {
+  const reason: LockScreenReason = "needs_you";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      ...interruptionOf(reason, "active"),
       "thread-id": DEVICE_SIGNED_IN_PUSH_KIND,
-      "interruption-level": "active",
       category: "himawari.plain",
     },
     himawari: {
       v: 1,
       tag: `device-signed-in-${input.deviceId}`,
       kind: DEVICE_SIGNED_IN_PUSH_KIND,
+      reason,
       landing: { to: "device", deviceId: input.deviceId } satisfies PushLanding,
       deviceId: input.deviceId,
       actions: [],
@@ -355,18 +381,19 @@ export function applePushDataExportPayload(input: {
   readonly body: string;
   readonly exportId: string;
 }): string {
+  const reason: LockScreenReason = "waiting_for_it";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      ...interruptionOf(reason, "active"),
       "thread-id": DATA_EXPORT_PUSH_KIND,
-      "interruption-level": "active",
       category: "himawari.plain",
     },
     himawari: {
       v: 1,
       tag: input.exportId,
       kind: DATA_EXPORT_PUSH_KIND,
+      reason,
       landing: { to: "data_export" } satisfies PushLanding,
       actions: [],
     },
@@ -379,19 +406,22 @@ export function applePushVaultApprovalPayload(input: {
   readonly title: string;
   readonly body: string;
   readonly requestId: string;
+  readonly expired?: boolean;
 }): string {
+  const reason: PushReason = input.expired ? "settled" : "needs_you";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      ...interruptionOf(reason, "time-sensitive"),
       "thread-id": VAULT_APPROVAL_PUSH_KIND,
-      "interruption-level": "time-sensitive",
       category: "himawari.plain",
     },
+    notificationId: phoneRequestNotificationId("vault_approval", input.requestId),
     himawari: {
       v: 1,
       tag: `vault-${input.requestId}`,
       kind: VAULT_APPROVAL_PUSH_KIND,
+      reason,
       landing: { to: "vault" } satisfies PushLanding,
       vaultRequestId: input.requestId,
       actions: [],
@@ -408,18 +438,20 @@ export function applePushVaultCodePayload(input: {
   readonly body: string;
   readonly requestId: string;
 }): string {
+  const reason: LockScreenReason = "needs_you";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: clip(input.body, VAULT_CODE_BODY_BYTES) },
-      sound: "default",
+      ...interruptionOf(reason, "time-sensitive"),
       "thread-id": VAULT_CODE_PUSH_KIND,
-      "interruption-level": "time-sensitive",
       category: VAULT_CODE_PUSH_CATEGORY,
     },
+    notificationId: phoneRequestNotificationId("vault_code", input.requestId),
     himawari: {
       v: 1,
       tag: `vault-code-${input.requestId}`,
       kind: VAULT_CODE_PUSH_KIND,
+      reason,
       landing: { to: "vault" } satisfies PushLanding,
       vaultCodeRequestId: input.requestId,
       actions: [],
@@ -437,18 +469,20 @@ export function applePushModelRoutePayload(input: {
   readonly state: "down" | "up";
   readonly landing: PushLanding;
 }): string {
+  const reason: PushReason = input.state === "down" ? "waiting_for_it" : "settled";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      ...interruptionOf(reason, "active"),
       "thread-id": MODEL_ROUTE_PUSH_KIND,
-      "interruption-level": "active",
       category: "himawari.plain",
     },
+    notificationId: systemNoticeId(MODEL_ROUTE_COLLAPSE_ID, reason),
     himawari: {
       v: 1,
       tag: MODEL_ROUTE_COLLAPSE_ID,
       kind: MODEL_ROUTE_PUSH_KIND,
+      reason,
       state: input.state,
       landing: input.landing,
       actions: [],
@@ -456,33 +490,7 @@ export function applePushModelRoutePayload(input: {
   });
 }
 
-export const MEMORY_BACKGROUND_PUSH_KIND = "memory_background" as const;
-const MEMORY_BACKGROUND_COLLAPSE_ID = "memory-background";
-
-export function applePushMemoryBackgroundPayload(input: {
-  readonly title: string;
-  readonly body: string;
-  readonly state: "down" | "up";
-  readonly landing: PushLanding;
-}): string {
-  return JSON.stringify({
-    aps: {
-      alert: { title: input.title, body: input.body },
-      sound: "default",
-      "thread-id": MEMORY_BACKGROUND_PUSH_KIND,
-      "interruption-level": "active",
-      category: "himawari.plain",
-    },
-    himawari: {
-      v: 1,
-      tag: MEMORY_BACKGROUND_COLLAPSE_ID,
-      kind: MEMORY_BACKGROUND_PUSH_KIND,
-      state: input.state,
-      landing: input.landing,
-      actions: [],
-    },
-  });
-}
+const MEMORY_BACKGROUND_NOTICE_KIND = "memory_background";
 
 export const MCP_GRANT_PUSH_KIND = "mcp_grant" as const;
 const MCP_GRANT_NAME_BYTES = 120;
@@ -491,19 +499,22 @@ export function applePushMcpGrantPayload(input: {
   readonly title: string;
   readonly body: string;
   readonly grantId: string;
+  readonly expired?: boolean;
 }): string {
+  const reason: PushReason = input.expired ? "settled" : "needs_you";
   return JSON.stringify({
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      ...interruptionOf(reason, "time-sensitive"),
       "thread-id": MCP_GRANT_PUSH_KIND,
-      "interruption-level": "time-sensitive",
       category: "himawari.plain",
     },
+    notificationId: phoneRequestNotificationId("mcp_grant", input.grantId),
     himawari: {
       v: 1,
       tag: `mcp-grant-${input.grantId}`,
       kind: MCP_GRANT_PUSH_KIND,
+      reason,
       landing: { to: "agent_grant" } satisfies PushLanding,
       mcpGrantId: input.grantId,
       actions: [],
@@ -531,6 +542,7 @@ export interface ProductionApplePushOptions extends PairedDeviceScope {
   readonly configuration: () => ApplePushConfiguration;
   readonly threadTitle: (threadId: string) => Promise<{ readonly title: string | null } | null>;
   readonly backgroundWork?: () => Promise<ThreadBackgroundWork>;
+  readonly phoneRequests?: PhoneRequests;
   readonly keepNotice: (notice: OwnerNoticeOccurrence) => Promise<PushLanding>;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
   readonly now: () => string;
@@ -541,6 +553,14 @@ export interface ProductionApplePushOptions extends PairedDeviceScope {
     readonly code?: string;
   }) => void;
   readonly onFailure: (error: unknown) => void;
+}
+
+interface AskedOnPhone {
+  readonly kind: PhoneRequestKind;
+  readonly id: string;
+  readonly expiresAt: string;
+  readonly collapseId: string;
+  readonly expired?: (locale: PushLocale) => string;
 }
 
 export class ProductionApplePush implements PushCompanionChannel {
@@ -567,6 +587,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     string,
     { readonly shown?: number; readonly attempts: number; readonly notBefore: number }
   >();
+  readonly #concludeAgainAt = new Map<string, number>();
+  readonly #asked = new Map<string, AskedOnPhone>();
   #widgetsDirtyForAll = true;
   #homeDigest: string | undefined;
 
@@ -632,6 +654,12 @@ export class ProductionApplePush implements PushCompanionChannel {
       );
       const now = this.#options.now();
       const tag = `device-action-${record.id}`;
+      this.#watch({
+        kind: "device_action",
+        id: record.id,
+        expiresAt: record.expiresAt,
+        collapseId: tag,
+      });
       for (const registration of registrations) {
         const text = APPLE_PUSH_TEXT[registration.locale];
         const result = await this.#transmit("alert", "device_action", {
@@ -739,6 +767,20 @@ export class ProductionApplePush implements PushCompanionChannel {
       ).filter(
         (registration) => registration.status === "active" && this.#configured(registration),
       );
+      const collapseId = `vault-${input.requestId}`;
+      this.#watch({
+        kind: "vault_approval",
+        id: input.requestId,
+        expiresAt: input.expiresAt,
+        collapseId,
+        expired: (locale) =>
+          applePushVaultApprovalPayload({
+            title: PUSH_TEXT[locale].approvalExpired,
+            body: APPLE_PUSH_TEXT[locale].vaultTitle,
+            requestId: input.requestId,
+            expired: true,
+          }),
+      });
       const now = this.#options.now();
       for (const registration of registrations) {
         const text = APPLE_PUSH_TEXT[registration.locale];
@@ -749,7 +791,7 @@ export class ProductionApplePush implements PushCompanionChannel {
           pushType: "alert",
           priority: 10,
           expiresAtSeconds: Math.floor(Date.parse(input.expiresAt) / 1_000),
-          collapseId: `vault-${input.requestId}`,
+          collapseId,
           payload: applePushVaultApprovalPayload({
             title: text.vaultTitle,
             body: text.vaultBody,
@@ -773,6 +815,13 @@ export class ProductionApplePush implements PushCompanionChannel {
       await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
     ).filter((registration) => registration.status === "active" && this.#configured(registration));
     if (registrations.length === 0) throw new Error("VAULT_CODE_NO_PHONE");
+    const collapseId = `vault-code-${input.requestId}`;
+    this.#watch({
+      kind: "vault_code",
+      id: input.requestId,
+      expiresAt: input.expiresAt,
+      collapseId,
+    });
     const now = this.#options.now();
     const host = new URL(input.origin).host;
     let delivered = 0;
@@ -785,7 +834,7 @@ export class ProductionApplePush implements PushCompanionChannel {
         pushType: "alert",
         priority: 10,
         expiresAtSeconds: Math.floor(Date.parse(input.expiresAt) / 1_000),
-        collapseId: `vault-code-${input.requestId}`,
+        collapseId,
         payload: applePushVaultCodePayload({
           title: text.codeTitle,
           body: text.codeBody(input.purpose, host),
@@ -810,6 +859,22 @@ export class ProductionApplePush implements PushCompanionChannel {
       ).filter(
         (registration) => registration.status === "active" && this.#configured(registration),
       );
+      const collapseId = `mcp-grant-${input.id}`.slice(0, 64);
+      this.#watch({
+        kind: "mcp_grant",
+        id: input.id,
+        expiresAt: input.expiresAt,
+        collapseId,
+        expired: (locale) =>
+          applePushMcpGrantPayload({
+            title: PUSH_TEXT[locale].approvalExpired,
+            body: APPLE_PUSH_TEXT[locale].mcpGrantExpiredBody(
+              clip(input.clientName, MCP_GRANT_NAME_BYTES),
+            ),
+            grantId: input.id,
+            expired: true,
+          }),
+      });
       const now = this.#options.now();
       for (const registration of registrations) {
         const text = APPLE_PUSH_TEXT[registration.locale];
@@ -820,7 +885,7 @@ export class ProductionApplePush implements PushCompanionChannel {
           pushType: "alert",
           priority: 10,
           expiresAtSeconds: Math.floor(Date.parse(input.expiresAt) / 1_000),
-          collapseId: `mcp-grant-${input.id}`.slice(0, 64),
+          collapseId,
           payload: applePushMcpGrantPayload({
             title: text.mcpGrantTitle,
             body: text.mcpGrantBody(
@@ -841,11 +906,10 @@ export class ProductionApplePush implements PushCompanionChannel {
     announcement: MemoryBackgroundAnnouncement,
     timeZone: string,
   ): Promise<void> {
-    await this.#notify({
-      kind: MEMORY_BACKGROUND_PUSH_KIND,
-      collapseId: MEMORY_BACKGROUND_COLLAPSE_ID,
-      since: announcement.since,
-      state: announcement.state,
+    await this.#options.keepNotice({
+      kind: MEMORY_BACKGROUND_NOTICE_KIND,
+      occurrence: `${announcement.state}:${announcement.since}`,
+      at: this.#options.now(),
       words: (locale) => {
         const text = APPLE_PUSH_TEXT[locale];
         return announcement.state === "down"
@@ -865,61 +929,38 @@ export class ProductionApplePush implements PushCompanionChannel {
               body: text.memoryBackgroundUpBody(outageMinutes(announcement)),
             };
       },
-      payload: applePushMemoryBackgroundPayload,
     });
   }
 
   async announceModelRoute(announcement: ModelRouteAnnouncement): Promise<void> {
-    await this.#notify({
-      kind: MODEL_ROUTE_PUSH_KIND,
-      collapseId: MODEL_ROUTE_COLLAPSE_ID,
-      since: announcement.since,
-      state: announcement.state,
-      words: (locale) => {
-        const text = APPLE_PUSH_TEXT[locale];
-        return announcement.state === "down"
-          ? { title: text.modelDownTitle, body: text.modelDownBody(announcement) }
-          : { title: text.modelUpTitle, body: text.modelUpBody(outageMinutes(announcement)) };
-      },
-      payload: applePushModelRoutePayload,
-    });
-  }
-
-  async #notify(notice: {
-    readonly kind: string;
-    readonly collapseId: string;
-    readonly since: string;
-    readonly state: "down" | "up";
-    readonly words: (locale: PushLocale) => OwnerNoticeWords;
-    readonly payload: (
-      input: OwnerNoticeWords & {
-        readonly state: "down" | "up";
-        readonly landing: PushLanding;
-      },
-    ) => string;
-  }): Promise<void> {
+    const words = (locale: PushLocale): OwnerNoticeWords => {
+      const text = APPLE_PUSH_TEXT[locale];
+      return announcement.state === "down"
+        ? { title: text.modelDownTitle, body: text.modelDownBody(announcement) }
+        : { title: text.modelUpTitle, body: text.modelUpBody(outageMinutes(announcement)) };
+    };
     const now = this.#options.now();
     const landing = await this.#options.keepNotice({
-      kind: notice.kind,
-      occurrence: `${notice.state}:${notice.since}`,
+      kind: MODEL_ROUTE_PUSH_KIND,
+      occurrence: `${announcement.state}:${announcement.since}`,
       at: now,
-      words: notice.words,
+      words,
     });
     const registrations = (
       await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
     ).filter((registration) => registration.status === "active" && this.#configured(registration));
     for (const registration of registrations) {
-      const result = await this.#transmit("alert", notice.kind, {
+      const result = await this.#transmit("alert", MODEL_ROUTE_PUSH_KIND, {
         token: registration.token,
         environment: registration.environment,
         topic: registration.topic,
         pushType: "alert",
-        priority: 10,
+        priority: announcement.state === "down" ? 10 : 5,
         expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + MODEL_ROUTE_LIFETIME_SECONDS,
-        collapseId: notice.collapseId,
-        payload: notice.payload({
-          ...notice.words(registration.locale),
-          state: notice.state,
+        collapseId: MODEL_ROUTE_COLLAPSE_ID,
+        payload: applePushModelRoutePayload({
+          ...words(registration.locale),
+          state: announcement.state,
           landing,
         }),
       });
@@ -1024,6 +1065,134 @@ export class ProductionApplePush implements PushCompanionChannel {
     });
   }
 
+  async conclude(input: Parameters<PushCompanionChannel["conclude"]>[0]): Promise<void> {
+    const { store } = this.#options;
+    const { now } = input;
+    await this.#concludeRequests(now, input.accountLocale);
+    const shown = await store.listShown({
+      ...this.#scope(),
+      since: new Date(Date.parse(now) - SHOWN_WATCH_MS).toISOString(),
+      limit: SHOWN_BATCH,
+    });
+    for (const entry of shown) {
+      const { item, registration } = entry;
+      const key = `${item.sourceKey} ${registration.id}`;
+      if (Date.parse(now) < (this.#concludeAgainAt.get(key) ?? 0)) continue;
+      const fate = await input.fate(item);
+      if (fate.now === "waiting") continue;
+      const locale = input.accountLocale ?? registration.locale;
+      const tooLate =
+        fate.now === "expired" &&
+        Date.parse(now) - Date.parse(fate.since) > EXPIRED_IN_PLACE_WITHIN_MS;
+      const result =
+        tooLate || !this.#configured(registration)
+          ? undefined
+          : fate.now === "expired"
+            ? await this.#sayExpired(entry, now, fate.build(locale))
+            : await this.#withdraw(registration, pushTopic(item.sourceKey), now);
+      if (result?.kind === "retry" || result?.kind === "rate_limited") {
+        this.#concludeAgainAt.set(key, Date.parse(now) + RETRY_DELAYS_MS[0]);
+        continue;
+      }
+      this.#concludeAgainAt.delete(key);
+      if (result) await this.#applyRegistrationOutcome(registration, result, now);
+      await store.concludeShown({
+        ...this.#scope(),
+        sourceKey: item.sourceKey,
+        registrationId: registration.id,
+        code: fate.now === "expired" ? "PUSH_EXPIRED_IN_PLACE" : "PUSH_WITHDRAWN",
+        now,
+      });
+    }
+  }
+
+  #watch(asked: AskedOnPhone): void {
+    if (this.#options.phoneRequests) this.#asked.set(asked.collapseId, asked);
+  }
+
+  async settledRequests(notificationIds: readonly string[]): Promise<readonly string[]> {
+    return (await this.#options.phoneRequests?.settled(notificationIds)) ?? [];
+  }
+
+  async #concludeRequests(now: string, accountLocale: PushLocale | null): Promise<void> {
+    const { phoneRequests } = this.#options;
+    if (!phoneRequests || this.#asked.size === 0) return;
+    for (const asked of [...this.#asked.values()]) {
+      if (await phoneRequests.isWaiting(asked.kind, asked.id)) continue;
+      this.#asked.delete(asked.collapseId);
+      const { expired } = asked;
+      const ranOut = Date.parse(now) >= Date.parse(asked.expiresAt);
+      const registrations = (
+        await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
+      ).filter(
+        (registration) => registration.status === "active" && this.#configured(registration),
+      );
+      for (const registration of registrations) {
+        const result =
+          ranOut && expired
+            ? await this.#transmit("alert", `${asked.kind}-expired`, {
+                token: registration.token,
+                environment: registration.environment,
+                topic: registration.topic,
+                pushType: "alert",
+                priority: 5,
+                expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + CONCLUSION_LIFETIME_SECONDS,
+                collapseId: asked.collapseId,
+                payload: expired(accountLocale ?? registration.locale),
+              })
+            : await this.#withdraw(
+                registration,
+                phoneRequestNotificationId(asked.kind, asked.id),
+                now,
+              );
+        await this.#applyRegistrationOutcome(registration, result, now);
+      }
+    }
+  }
+
+  async #sayExpired(
+    { item, registration }: ApplePushDue,
+    now: string,
+    content: PushWords,
+  ): Promise<ApplePushSendResult> {
+    const tag = pushTopic(item.sourceKey);
+    return this.#transmit("alert", `${item.kind}-expired`, {
+      token: registration.token,
+      environment: registration.environment,
+      topic: registration.topic,
+      pushType: "alert",
+      priority: 5,
+      expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + CONCLUSION_LIFETIME_SECONDS,
+      collapseId: tag,
+      payload: applePushAlertPayload({
+        title: content.title,
+        body: content.body,
+        landing: content.landing,
+        tag,
+        kind: item.kind,
+        reason: "settled",
+        actions: [],
+      }),
+    });
+  }
+
+  async #withdraw(
+    registration: ApplePushRegistration,
+    notificationId: string,
+    now: string,
+  ): Promise<ApplePushSendResult> {
+    return this.#transmit("background", "withdraw", {
+      token: registration.token,
+      environment: registration.environment,
+      topic: registration.topic,
+      pushType: "background",
+      priority: 5,
+      expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + CONCLUSION_LIFETIME_SECONDS,
+      collapseId: null,
+      payload: JSON.stringify({ aps: { "content-available": 1 }, notificationId }),
+    });
+  }
+
   async #actions(
     entry: ApplePushDue,
     now: string,
@@ -1115,6 +1284,7 @@ export class ProductionApplePush implements PushCompanionChannel {
         approvalRequestId: approval?.id,
         badge,
         urgency,
+        reason: LOCK_SCREEN_REASONS[pushClassOf(item)],
         actions: await this.#actions(entry, now, locale, approval),
       }),
     });

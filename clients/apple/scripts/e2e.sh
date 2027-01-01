@@ -136,7 +136,7 @@ TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   >"$work/test.log" 2>&1
 status=$?
 tests_seconds=$((SECONDS - tests_started))
-grep -E 'error:|Test Case .* (passed|failed|skipped)|\*\* TEST|E2E_[A-Z_]+_MS|UI_QUERY_SLOW|UI_WAIT_TIMEOUT|UI_SEND_MOTION' "$work/test.log"
+grep -E 'error:|execution time allowance|Test Case .* (passed|failed|skipped)|\*\* TEST|E2E_[A-Z_]+_MS|UI_QUERY_SLOW|UI_WAIT_TIMEOUT|UI_SEND_MOTION' "$work/test.log"
 log_jobs=()
 stall_predicate='process == "Himawari" AND (eventMessage CONTAINS "main thread busy for" OR eventMessage CONTAINS "main thread was busy for" OR eventMessage CONTAINS "Keyboard queue task timeout detected")'
 xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact \
