@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53128044038",
-    "53131229800"
+    "53131229800",
+    "53136244950"
   ],
   "current": {
     "base": null,
@@ -78,9 +79,9 @@
           "e2e:HimawariUITests/EndToEndTests/testProbe277TapRightAfterEveryLaunch",
           "e2e:HimawariUITests/EndToEndTests/testProbe278TapAfterEveryAnswer"
         ],
-        "state": "running",
-        "run": "53136244950",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       }
     ],
