@@ -36,6 +36,17 @@
       "red": [],
       "flaky": [],
       "unrun": 1
+    },
+    {
+      "sha": "b2f13222636bff44365d06cf6b03323112a2f239",
+      "base": null,
+      "state": "undecided",
+      "at": "2027-01-01T06:12:55.946Z",
+      "startedAt": "2027-01-01T05:25:18.592Z",
+      "units": 1,
+      "red": [],
+      "flaky": [],
+      "unrun": 1
     }
   ],
   "seconds": {},
@@ -59,20 +70,17 @@
   ],
   "current": {
     "base": null,
-    "head": "b2f13222636bff44365d06cf6b03323112a2f239",
+    "head": "9110fa885a672bbfb1548a677795853bf4422873",
     "units": [
       "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
     ],
     "known": [],
-    "id": "53094199726",
+    "id": "53098981852",
     "nightly": true,
-    "at": "2027-01-01T05:25:18.592Z",
+    "at": "2027-01-01T06:12:55.946Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "53094199726",
-      "53094899735"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -80,48 +88,16 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "53094199726",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "failed"
-          }
-        ]
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
-        ],
         "state": "waiting",
         "run": null,
         "failures": 0,
         "results": null
       },
       {
-        "id": "build-2",
-        "kind": "build",
+        "id": "part-1",
+        "kind": "tests",
         "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "53094899735",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "failed"
-          }
-        ]
-      },
-      {
-        "id": "build-3",
-        "kind": "build",
-        "units": [
-          "build"
+          "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
         ],
         "state": "waiting",
         "run": null,
