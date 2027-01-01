@@ -214,7 +214,10 @@ function followingHost() {
   mkdirSync(stateDirectory);
   const rcloneConfig = path.join(fixture.root, "rclone-cloudflare.conf");
   writeFileSync(rcloneConfig, "");
-  executable(path.join(fixture.root, "systemctl"), "#!/bin/sh\nexit 0\n");
+  executable(
+    path.join(fixture.root, "systemctl"),
+    "#!/bin/sh\necho ActiveState=active\necho ActiveEnterTimestamp=@0\n",
+  );
   const settings = JSON.parse(readFileSync(fixture.settings, "utf8"));
   writeFileSync(
     fixture.settings,

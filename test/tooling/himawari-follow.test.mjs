@@ -283,10 +283,28 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     const follower = followerOf(host);
     await caughtUp(host, follower);
     await follower.stop();
-    systemctlSays(host, 3);
+    systemctlSays(host, "inactive");
     expect((await runOn(host, new Date(Date.now() + 50 * 60_000), "check-follow")).status).toBe(0);
     const late = await runOn(host, new Date(Date.now() + 61 * 60_000), "check-follow");
     expect(late.stdout, late.stderr).toContain("BACKUP_FOLLOW_BEHIND");
+  }, 60_000);
+
+  it("gives it time to catch up once a deploy has started it again, and still says so when it never does", async () => {
+    const host = await serverWithCloudflare();
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    await follower.stop();
+    const stopped = followedAt(host) * 1000;
+    const minutesIn = (minutes) => new Date(stopped + minutes * 60_000);
+    systemctlSays(host, "active", minutesIn(8));
+    for (const minutes of [8.2, 9, 12.9]) {
+      const early = await runOn(host, minutesIn(minutes), "check-follow");
+      expect(early.stdout, early.stderr).toContain("BACKUP_FOLLOW_OK");
+      expect(early.stderr).not.toContain("BACKUP_ALERT");
+    }
+    const never = await runOn(host, minutesIn(13.2), "check-follow");
+    expect(never.stdout, never.stderr).toContain("BACKUP_FOLLOW_BEHIND");
+    expect(never.stderr).toContain("BACKUP_ALERT");
   }, 60_000);
 
   it.each([["while it runs"], ["while it is stopped"]])(

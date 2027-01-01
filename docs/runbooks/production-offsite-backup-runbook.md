@@ -85,7 +85,7 @@ Oracle 账号没了，或者有人进了服务器把备份也删了，还有这�
 - 文件先以 `unfinished-` 开头的名字传到最上层，传完整了才改名放到正式位置，断在一半的文件不会混进来。
 - 它不跟写入抢数据库：不许强行清空写入日志（`npm run check:database-log` 拦），存整份时也不挡住聊天写入。后一条靠我们给 Litestream 加的一处小修改，见[更新](#update)。
 - 上线和退回停 `himawari-backup.timer` 时，它跟着停；定时器打开时跟着开。退回换了数据库文件，它认得出来，会重新存一份整的再接着跟。
-- 每分钟查一次进度（`himawari-follow-check.timer`）：开着却落后超过 5 分钟，或者停了超过 1 小时，推送到 Andy 的 iPhone，并在主对话留一行。反复落后又追上算同一件事，只推一条；追上后又连续落后超过 1 小时，再推一条。连续一个整份重传周期（24 小时）不落后才算好，主对话补一行“恢复正常了”，不推送。连不上 Cloudflare 时聊天照常，恢复后自己补传。
+- 每分钟查一次进度（`himawari-follow-check.timer`）：这次启动已满 5 分钟还落后超过 5 分钟，或者停着加刚启动合起来超过 1 小时，推送到 Andy 的 iPhone，并在主对话留一行。上线会让它停几分钟，重新启动后先给它 5 分钟追上。反复落后又追上算同一件事，只推一条；追上后又连续落后超过 1 小时，再推一条。连续一个整份重传周期（24 小时）不落后才算好，主对话补一行“恢复正常了”，不推送。连不上 Cloudflare 时聊天照常，恢复后自己补传。
 
 各个时间都在 `scripts/operations/backup/cloudflare-storage.json` 的 `follow`。没有 Cloudflare 钥匙时服务不启动。
 
@@ -213,7 +213,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - `himawari-restore drill` 打印 `RESTORE_DRILL_PASSED`，说明只用 Cloudflare 就能重新跑起来；运维入口选 `backup-restore-drill` 随时跑一次。
 - 改了备份程序以后，运维入口选 `backup-prove` 验收一遍：`lostSeconds` 是写到一半突然停掉时丢的秒数（超过 15 就报错），`quiet` 和 `following` 是没有跟写、有跟写时写一次数据库的耗时。它只用自己造的数据。
 - `himawari-backup prove-locked` 往 Cloudflare 写一个小文件，再试着删掉和改写，都被拒、内容还在，才打印 `BACKUP_LOCK_PROVED`。
-- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行；紧跟着的 `OPS_BACKUP_FOLLOW_TROUBLES` 先给最近一小时报错的总次数，再按报错的种类各写一行：几次、第一次和最后一次的时间、最后一句。
+- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行；紧跟着的 `OPS_BACKUP_FOLLOW_TROUBLES` 先给最近一小时报错的总次数，再按报错的种类各写一行：几次、第一次和最后一次的时间、最后一句。`OPS_BACKUP_FOLLOW_CHECKS` 是最近一小时每分钟检查各种结果的次数。
 - `himawari-follow restore --target <空目录>` 从 Cloudflare 取回跟写份，做完整检查后打印 `BACKUP_FOLLOW_RESTORED`；它不碰正在用的数据库。
 - `himawari-backup status` 的 `locked` 是上锁份：有几份、最老和最新的时间；运维入口里是 `OPS_BACKUP_LOCKED` 一行。
 - `himawari-backup status` 里能看到 hourly、pre-deploy、drill 等快照。

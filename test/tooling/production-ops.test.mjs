@@ -5200,6 +5200,7 @@ esac
     );
     expect(child.stdout).not.toContain("f".repeat(64));
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).toMatch(/OPS_BACKUP_FOLLOW_CHECKS lastHour .*BACKUP_FOLLOW_PILED_UP=1/u);
     expect(child.stdout.match(/OPS_BACKUP_FOLLOW_TROUBLES .*/gu)).toEqual([
       "OPS_BACKUP_FOLLOW_TROUBLES total=3 kinds=2",
       "OPS_BACKUP_FOLLOW_TROUBLES count=2 first=2027-01-01T09:00:01 last=2027-01-01T09:20:01 said=ERROR monitor error cannot write address 409",
