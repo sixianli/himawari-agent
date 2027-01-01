@@ -9,6 +9,7 @@ final class StagedCall {
     private static let talksAlone = 8.0
     private static let stopsWithin = 4.0
     private static let wholeLongAnswer = 40.0
+    private static let stoppedForAVoice = "voices-1-mistakes-0"
 
     private let test: XCTestCase
     private let app: XCUIApplication
@@ -62,7 +63,13 @@ final class StagedCall {
         test.attachScreenshot("Himawari talks on and can be cut in on", app: app)
 
         try await backend.say("what-is-this-2")
-        XCTAssertTrue(app.waitFor(Self.stopsWithin, poll: 0.05) { self.status != speaking }, "Himawari talked on over the owner's voice")
+        let stopsBy = Date().addingTimeInterval(Self.stopsWithin)
+        var heard = false
+        while !heard, Date() < stopsBy {
+            try await Task.sleep(for: .milliseconds(200))
+            heard = try await backend.toldByCalls().conditions.contains { $0.microphone.contains(Self.stoppedForAVoice) }
+        }
+        XCTAssertTrue(heard, "Himawari talked on over the owner's voice")
         test.attachScreenshot("the owner cut in", app: app)
         let deadline = Date().addingTimeInterval(Self.longestAnswer)
         while Date() < deadline, try await said().count < answersBefore + 2 { try await Task.sleep(for: .milliseconds(500)) }
@@ -78,7 +85,7 @@ final class StagedCall {
         let report = try XCTUnwrap(told.reports.dropFirst(callsBefore).last, "the call left no report")
         XCTAssertEqual(report.cutIns, 1, "\(report)")
         XCTAssertLessThan(report.phoneSpokeSeconds, Self.wholeLongAnswer, "Himawari read the long answer to its end")
-        XCTAssertTrue(told.conditions.contains { $0.microphone.contains("voices-1-mistakes-0") }, "\(told.conditions)")
+        XCTAssertTrue(told.conditions.contains { $0.microphone.contains(Self.stoppedForAVoice) }, "\(told.conditions)")
     }
 
     private var status: String { app.descendants(matching: .any)["voice.status"].firstMatch.label }
