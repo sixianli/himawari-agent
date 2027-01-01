@@ -346,7 +346,9 @@ public struct ChatView: View {
             }
             ChatPagePart(name: "chat-empty", look: ChatEmptyLook(page: pageLook, inCall: inCall, note: emptyNote)) { emptyHint }
             #if os(iOS)
-            if !insidePage { HeaderFade(state: transcriptState) }
+            if !insidePage || transcriptState.sightBottom > 0 {
+                HeaderFade(state: transcriptState, inCall: inCall, underFlower: !insidePage)
+            }
             #endif
             ChatPagePart(name: "chat-picture", look: pictureLook) { livePage }
             if showsBottomBar {
@@ -384,9 +386,11 @@ public struct ChatView: View {
     @ViewBuilder
     private var sightWindow: some View {
         if let sight = call?.sight, let camera = sight.camera, camera.source == .camera, let sightPicture, inCall {
+            let small = keyboardUp || showsBrowser
             CallSightWindow(
                 sight: sight,
-                size: keyboardUp || showsBrowser ? .mini : sightEnlarged ? .full : .card,
+                size: small ? .mini : sightEnlarged ? .full : .card,
+                bar: bottomCovered,
                 pills: reconnecting ? transcriptState.pillsHeight + DesignTokens.Chat.puckBannerGap : 0,
                 underFlower: !insidePage,
                 picture: sightPicture(camera),
@@ -402,9 +406,11 @@ public struct ChatView: View {
             )
             .id(ObjectIdentifier(camera))
             .transition(.opacity)
+            .onChange(of: small, initial: true) { _, small in transcriptState.sightOpen = !small }
             .onDisappear {
                 guard sight.camera == nil || sight.camera === camera else { return }
                 transcriptState.sightBottom = 0
+                transcriptState.sightOpen = false
                 sightEnlarged = false
                 sight.close()
             }
