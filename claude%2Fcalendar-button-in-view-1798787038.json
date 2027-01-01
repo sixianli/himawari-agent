@@ -25,7 +25,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53104541030"
+      "53104541030",
+      "53105380936"
     ],
     "tasks": [
       {
@@ -50,8 +51,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53105380936",
         "failures": 0,
         "results": null
       }
