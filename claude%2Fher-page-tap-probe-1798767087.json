@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53069692232",
-    "53072216835"
+    "53072216835",
+    "53073573434"
   ],
   "current": {
     "base": null,
@@ -54,10 +55,16 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53073573434",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo",
+            "state": "failed",
+            "seconds": 24.529
+          }
+        ]
       },
       {
         "id": "part-2",
