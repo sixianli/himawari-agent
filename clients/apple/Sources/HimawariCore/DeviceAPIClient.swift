@@ -102,6 +102,55 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         }
     }
 
+    public static let heardIdleTimeout: TimeInterval = 12
+    static let heardTries = 3
+
+    private func untilHeard(_ asked: URLRequest, waitsItsOwnTime: Bool = false, signedAgain: (() async throws -> URLRequest)? = nil) async throws -> HTTPExchangeResponse {
+        var asking = asked
+        var lost: URLError?
+        for _ in 1..<Self.heardTries {
+            if !waitsItsOwnTime { asking.timeoutInterval = Self.heardIdleTimeout }
+            let round = connectionRound
+            do {
+                return try Self.told(try await exchange.send(asking), after: signedAgain == nil ? lost : nil)
+            } catch let error as URLError where Self.mayHaveBeenLost(error) && !Task.isCancelled {
+                leaveConnections(of: round)
+                lost = error
+                if let signedAgain { asking = try await signedAgain() }
+            }
+        }
+        asking.timeoutInterval = asked.timeoutInterval
+        return try Self.told(try await exchange.send(asking), after: signedAgain == nil ? lost : nil)
+    }
+
+    private static func told(_ response: HTTPExchangeResponse, after lost: URLError?) throws -> HTTPExchangeResponse {
+        guard let lost, response.status == 401, answersCannotBeToldAgain.contains(errorCode(response.body) ?? "") else { return response }
+        throw AnswerLost(error: lost)
+    }
+
+    private static let answersCannotBeToldAgain: Set<String> = ["DEVICE_NONCE_REPLAYED", "DEVICE_SIGNATURE_CLOCK_SKEW"]
+
+    private struct AnswerLost: Error { let error: URLError }
+
+    private func heard(_ request: DeviceRequest) async throws -> HTTPExchangeResponse {
+        do {
+            return try await untilHeard(
+                try await signed(request),
+                waitsItsOwnTime: request.idleTimeout != nil,
+                signedAgain: request.method == "GET" ? { [self] in try await signed(request) } : nil
+            )
+        } catch let lost as AnswerLost {
+            throw lost.error
+        }
+    }
+
+    static func mayHaveBeenLost(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost: true
+        default: false
+        }
+    }
+
     public func use(_ credentials: DeviceCredentials?) {
         lock.withLock {
             self.credentials = credentials
@@ -186,7 +235,8 @@ public final class DeviceHTTPClient: @unchecked Sendable {
             urlRequest.httpBody = body
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        return try await exchange.send(urlRequest)
+        guard method == "GET" || path.hasSuffix("/finish") else { return try await exchange.send(urlRequest) }
+        return try await untilHeard(urlRequest)
     }
 
     public func upload(path: String, header: String, grant: String, body: Data, contentType: String) async throws -> Data {
@@ -204,8 +254,7 @@ public final class DeviceHTTPClient: @unchecked Sendable {
     }
 
     private func perform(_ request: DeviceRequest, allowClockRetry: Bool) async throws -> Data {
-        let urlRequest = try await signed(request)
-        let response = try await exchange.send(urlRequest)
+        let response = try await heard(request)
         if allowClockRetry, response.status == 401, let serverTime = Self.serverTime(response.body) {
             lock.withLock { clockOffset = serverTime.timeIntervalSince(now()) }
             return try await perform(request, allowClockRetry: false)
@@ -293,8 +342,11 @@ public final class DeviceHTTPClient: @unchecked Sendable {
     static func check(_ response: HTTPExchangeResponse) throws -> Data {
         if (200..<300).contains(response.status) { return response.body }
         let body = (try? JSONDecoder().decode(ErrorBody.self, from: response.body))?.error
-        let code = body?.code ?? (try? JSONDecoder().decode(BareErrorBody.self, from: response.body))?.code
-        throw DeviceAPIError.server(status: response.status, code: code, reason: body?.reason ?? body?.reasonCode)
+        throw DeviceAPIError.server(status: response.status, code: errorCode(response.body), reason: body?.reason ?? body?.reasonCode)
+    }
+
+    private static func errorCode(_ body: Data) -> String? {
+        (try? JSONDecoder().decode(ErrorBody.self, from: body))?.error.code ?? (try? JSONDecoder().decode(BareErrorBody.self, from: body))?.code
     }
 
     static func serverTime(_ body: Data) -> Date? {
