@@ -42,7 +42,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53108639306"
+      "53108639306",
+      "53109509058"
     ],
     "tasks": [
       {
@@ -67,8 +68,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53109509058",
         "failures": 0,
         "results": null
       }
