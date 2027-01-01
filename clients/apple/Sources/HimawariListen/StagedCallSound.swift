@@ -34,7 +34,7 @@ final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
         timer.setEventHandler { [weak self] in self?.tick() }
         lock.withLock {
             self.timer = timer
-            ticked = .now()
+            ticked = ContinuousClock.now
         }
         timer.activate()
         condition("staged")
