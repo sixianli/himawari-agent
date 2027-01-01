@@ -8,6 +8,7 @@ import {
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   BACKGROUND_AWAITING_APPROVAL,
   BACKGROUND_DONE_COMMAND,
@@ -632,7 +633,7 @@ function outcomeText(task: BackgroundCommand): string {
     : renderPrompt(BACKGROUND_FAILED, { errorCode: result.errorCode ?? "未知错误" });
 }
 
-function refused(errorCode: string, modelContent: string): RuntimeToolExecutionResult {
+function refused(errorCode: ToolFailureCode, modelContent: string): RuntimeToolExecutionResult {
   return {
     outcome: "failed",
     dispatchState: "not_sent",

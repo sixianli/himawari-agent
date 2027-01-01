@@ -1,5 +1,6 @@
 #!/bin/bash
 set -uo pipefail
+exec 3<&0 < /dev/null
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 instance_name="${HIMAWARI_DEPLOY_INSTANCE:-andy-production}"
@@ -95,7 +96,7 @@ ensure_computers() {
   local running_release installed status
   running_release="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse COMPUTERS_RELEASE_UNREADABLE "cannot read the running release from $unit_path on $host" 7
   echo "CI_DEPLOY_COMPUTERS $running_release"
-  installed="$(remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release'")"
+  installed="$(remote "bash '$repo/scripts/operations/computers/install-computers.sh' ensure --release '$running_release' --images '$package/computer-images.json'")"
   status=$?
   echo "$installed"
   browser_unchanged=0
@@ -143,6 +144,17 @@ check_browser() {
   refuse BROWSER_BROKEN "the release runs, but the browser does not pass, and neither does the one before it on the same sites" 10
 }
 
+packages="$output_root/incoming-package"
+package="$packages/unpacked"
+trap 'rm -rf "$packages"' EXIT
+receive_package() {
+  echo "CI_DEPLOY_PACKAGE"
+  rm -rf "$packages"
+  mkdir -p "$packages" || refuse PACKAGE_REFUSED "cannot write $packages" 3
+  /usr/bin/python3 -I "$here/release-package/package.py" unpack - "$package" --tree "$(git -C "$repo" rev-parse "$commit^{tree}")" <&3 || refuse PACKAGE_REFUSED "the release package has to come in on standard input and hold exactly the content of $commit; see the RELEASE_PACKAGE_REFUSED line above" 3
+  exec 3<&-
+}
+
 since_read_from_host=0
 if [[ -z "$since" ]]; then
   since_read_from_host=1
@@ -154,6 +166,7 @@ echo "CI_DEPLOY_RUNNING $since"
 if [[ "$since" == "$commit" ]]; then
   echo "CI_DEPLOY_SKIPPED already-running"
   if [[ "$since_read_from_host" == 1 ]]; then
+    receive_package
     ensure_computers
     check_browser "$running_dir"
   fi
@@ -201,8 +214,12 @@ on_exit() {
   [[ -z "$handoff_pid" ]] || kill -TERM "$handoff_pid" 2>/dev/null || true
   resume_backup_timers
   [[ -z "$prepare_log" ]] || rm -f "$prepare_log"
+  rm -rf "$packages"
 }
 trap on_exit EXIT
+
+receive_package
+
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 
 writeback_background="${HIMAWARI_DEPLOY_DIRTY_BACKGROUND_BYTES:-4194304}"
@@ -249,9 +266,6 @@ remote "cd /var/lib/himawari/state/data && for f in product.sqlite product.sqlit
 echo "CI_DEPLOY_CONFIG_DIRECTORY_OWNERSHIP"
 remote 'config="$(dirname /etc/himawari/config.json)"; owner="$(stat -c %U /etc/himawari/config.json)"; [ "$owner" != root ] && chown "$owner:$owner" "$config"' || refuse CONFIG_DIRECTORY_OWNERSHIP_FAILED "cannot give the service account the configuration directory /etc/himawari on $host, so S7_HANDOVER could not write config.json.next there" 3
 
-echo "CI_DEPLOY_BUILDER_HOME_OWNERSHIP"
-remote 'tools="$(getent passwd himawari-build | cut -d: -f6)/packet-builder/tools"; for d in "$tools/home" "$tools/tmp"; do [ -d "$d" ] && chown -R himawari-build:himawari-build "$d"; done; true' || refuse BUILDER_HOME_OWNERSHIP_FAILED "cannot give the packet builder its own tool home back on $host" 3
-
 echo "CI_DEPLOY_NODE_OWNERSHIP"
 remote "chown -R root:root /opt/himawari/node && chmod -R go-w /opt/himawari/node" || refuse NODE_OWNERSHIP_FAILED "cannot make /opt/himawari/node root-owned on $host" 3
 
@@ -272,7 +286,7 @@ fi
 
 echo "CI_DEPLOY_PREPARE $commit"
 prepare_log="$(mktemp)"
-/usr/bin/python3 -I "$here/make-packet.py" prepare --instance "$instance_name" --host "$host" --commit "$commit" --since "$since" --output-root "$output_root" 2>&1 | tee "$prepare_log"
+/usr/bin/python3 -I "$here/make-packet.py" prepare --instance "$instance_name" --host "$host" --commit "$commit" --since "$since" --package "$package" --output-root "$output_root" 2>&1 | tee "$prepare_log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || refuse PREPARE_FAILED "make-packet.py prepare did not produce a packet" 3
 packet="$(sed -n 's/^PACKET_READY //p' "$prepare_log" | tail -1 | /usr/bin/python3 -I -c 'import json,sys; print(json.loads(sys.stdin.read())["packet"])')"
 [[ -d "$packet" ]] || refuse PACKET_MISSING "no PACKET_READY line" 3

@@ -145,6 +145,10 @@ public final class VaultSession: Sendable {
     public func add(_ values: VaultItemValues) async throws {
         let (state, existing) = try verified(try await transport.snapshot())
         let keyring = try usable(existing, for: state)
+        if values.kind == .file {
+            let kept = try state.items.filter { $0.kind == .file }.contains { try keyring.open($0.sealed).values == values.values }
+            if kept { return }
+        }
         let item: VaultSealedItem
         do { item = try keyring.seal(id: VaultContract.newItemId(), item: values, version: 1) } catch { throw VaultSessionError.invalidValue }
         try await submit(state, keyring: keyring, items: state.items.map(\.sealed) + [item], upserts: [item], deletes: [], rotation: false)

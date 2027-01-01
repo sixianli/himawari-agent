@@ -67,7 +67,7 @@ it(
           choices: ["same", "different"],
           data: { left: "Andy 住在东京", right: "Andy 家在东京" },
         }),
-      ).resolves.toEqual({ choice: "same", confidence: 950 });
+      ).resolves.toMatchObject({ choice: "same", confidence: 950 });
       expect(asked).toHaveLength(1);
       expect(asked[0]?.url).toBe("/v1/systemone");
       expect(asked[0]?.headers.authorization).toBe("Bearer eval-key");

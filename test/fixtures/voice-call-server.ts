@@ -78,6 +78,7 @@ export interface VoiceCallServerOptions {
   readonly live?: ExecutionLiveFeed;
   readonly ear?: VoiceEarPort;
   readonly ahead?: ProductionVoiceOptions["ahead"];
+  readonly judge?: ProductionVoiceOptions["judge"];
   readonly sees?: boolean;
   readonly modelTakesPictures?: boolean;
   readonly wake?: () => void;
@@ -128,6 +129,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         } as unknown as ProductConfiguration,
         calls: liveCalls,
         ahead: options.ahead,
+        judge: options.judge,
         store: options.endWritten
           ? writesTheEndAfter(parts.repository.voiceCalls(), options.endWritten)
           : parts.repository.voiceCalls(),
@@ -225,8 +227,11 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       resultRef: contentRef as never,
     });
   };
-  const writes = async (text: string, step = 1, run?: string) =>
-    live.assistantText({ threadId, runId: run ?? (await askedRun()), timestamp: step, text });
+  const writes = async (text: string, step = 1, run?: string) => {
+    const message = { threadId, runId: run ?? (await askedRun()), timestamp: step };
+    live.assistantText({ ...message, text });
+    live.assistantTextOver(message);
+  };
   return {
     h,
     client,

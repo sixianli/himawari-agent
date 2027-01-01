@@ -119,6 +119,10 @@ function mirrorOfMain(directory) {
     "scripts/delivery-mode/instances/andy-production.json",
     "scripts/voice-front/front.json",
     "scripts/phone-line",
+    "scripts/operations/backup",
+    "scripts/operations/computers/settings.json",
+    "packages/testing/src/device-test-client.ts",
+    "packages/testing/src/passkey-authenticator.ts",
     "scripts/operations/connection-trial.mjs",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
@@ -1807,7 +1811,15 @@ add.run("web_fetch", null, process.argv[2]);`,
     fill(path.join(deployBase, "production/two-change-packet-01/materials/big"), 2048);
     fill(path.join(stateRoot, "workspace/thread-1/secret-dinner/big"), 2048);
     fill(path.join(computers, "computers/secret-owner/big"), 2048);
-    const computersConfig = path.join(directory, "computers.json");
+    for (const day of ["20261220", "20261221"])
+      fill(path.join(stateRoot, `c46ff048e286d-${day}-evidence/copy`), 1024);
+    fill(path.join(stateRoot, "state/data/chat-uploads/secret-photo"), 1024);
+    const browser = path.join(computers, "computers/one-browser");
+    fill(path.join(browser, "disk.img"), 4);
+    fill(path.join(browser, "home/secret-report"), 1024);
+    fill(path.join(browser, "home/.himawari/browser/profile/Default/Cache/secret-page"), 1024);
+    const computersConfig = path.join(directory, "etc/himawari-computers/config.json");
+    mkdirSync(path.dirname(computersConfig), { recursive: true });
     writeFileSync(computersConfig, JSON.stringify({ stateDirectory: computers }));
     const docker = path.join(directory, "docker");
     writeFileSync(
@@ -1828,7 +1840,16 @@ add.run("web_fetch", null, process.argv[2]);`,
     expect(child.stdout).toMatch(/OPS_DISK_USE mb=5 folders=2 \S+\/deploy\/production\n/);
     expect(child.stdout).toContain("OPS_DISK_USE_PACKETS mb=5 packets=2 materials");
     expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/workspace\/thread-1\n/);
-    expect(child.stdout).toMatch(/OPS_DISK_USE mb=2 folders=1 \S+\/computers\/computers\n/);
+    expect(child.stdout).toMatch(/OPS_DISK_USE mb=\d folders=2 \S+\/computers\/computers\n/);
+    expect(child.stdout).toMatch(
+      /OPS_DATA_FOLDER kb=20\d\d count=2 \S+\/himawari\/\*-\*-evidence\n/,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DATA_FOLDER kb=10\d\d count=1 \S+\/state\/data\/chat-uploads\n/,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DATA_FOLDER kb=10\d\d count=1 browser-profile\/Default\/Cache\n/,
+    );
     expect(child.stdout).not.toContain("secret");
     expect(child.stdout).toContain("OPS_DISK_USE_DOCKER type=Images total=4 active=2 size=9GB");
     expect(child.stdout).toContain("OPS_DISK_USE_IMAGE himawari/project:abc id=1 size=4GB");
@@ -2741,7 +2762,7 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     const journal = path.join(directory, "journal");
     writeFileSync(
       journal,
-      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\necho '{"timestamp":"2026-12-14T21:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T21:58:57.895Z","component":"agent-service","event":"memory-background.failed","work":"memory-dream","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T22:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\n`,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\necho '{"timestamp":"2026-12-14T21:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T21:58:57.895Z","component":"agent-service","event":"memory-background.failed","work":"memory-dream","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T22:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-15T01:00:00.000Z","component":"agent-service","event":"memory-background.exam_hold","work":"memory-dream","held":true}'\necho '{"timestamp":"2026-12-15T01:00:01.000Z","component":"agent-service","event":"memory-background.exam_hold","work":"memory-cascade","held":true}'\necho '{"timestamp":"2026-12-15T02:00:00.000Z","component":"agent-service","event":"memory-background.exam_hold","work":"memory-dream","held":false}'\n`,
     );
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
@@ -2778,6 +2799,9 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     );
     expect(child.stdout).toContain(
       'OPS_MEMORY_BACKGROUND_SITES since="30 days ago" memory-dream|PORT_NOT_AUTHORITATIVE|Model invocation admission is unavailable|1|2026-12-14T21:58:57.895Z;memory-episode|PORT_NOT_AUTHORITATIVE|Model invocation admission is unavailable|2|2026-12-14T22:58:56.347Z;',
+    );
+    expect(child.stdout).toContain(
+      "OPS_MEMORY_EXAM_HOLD work|held|since memory-cascade|true|2026-12-15T01:00:01.000Z;memory-dream|false|2026-12-15T02:00:00.000Z;",
     );
     expect(child.stdout).not.toContain("should-not-print");
   });
@@ -3420,7 +3444,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
   });
 
-  it("owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key", () => {
+  const exportsThroughTheRelease = (action, command) => {
     const directory = temporary();
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-16-81d94d42");
@@ -3462,20 +3486,22 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
     };
     releaseKnows(release, "export-chats", "export-run-trace");
-    const tooOld = run("owed-things", directory, environment).child;
+    const tooOld = run(action, directory, environment).child;
     expect(tooOld.status).toBe(70);
     expect(tooOld.stderr).toContain(
-      "OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data export-owed yet",
+      `OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data ${command} yet`,
     );
     expect(existsSync(path.join(directory, "calls"))).toBe(false);
-    releaseKnows(release, "export-chats", "export-owed");
-    const { child } = run("owed-things", directory, environment);
+    releaseKnows(release, "export-chats", command);
+    const { child } = run(action, directory, environment);
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_EVAL_CHATS "counts":{"things":4,"wakes":1}');
     expect(child.stdout).not.toContain("打电话");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
-      /cli data export-owed --live --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator owed-things/,
+      new RegExp(
+        `cli data ${command} --live --config /etc/himawari/config.json --secret-dir /var/lib/himawari/state/secrets --out \\S+/chats --operator ${action}`,
+      ),
     );
     const log = path.join(directory, "ops.log");
     writeFileSync(log, child.stdout);
@@ -3487,7 +3513,13 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(unpacked, "chats", "owed-things.json"), "utf8")).toContain(
       "打电话",
     );
-  });
+  };
+
+  it("owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key", () =>
+    exportsThroughTheRelease("owed-things", "export-owed"));
+
+  it("memory-changes exports through the release CLI, prints only the counts, and seals the rest to the eval key", () =>
+    exportsThroughTheRelease("memory-changes", "export-memory-changes"));
 
   it("eval-chats names the export error code without printing what the export wrote", () => {
     const directory = temporary();
@@ -5070,7 +5102,7 @@ esac
     const directory = temporary();
     const { settings, tool, calls, systemdRun } = backupTool(
       directory,
-      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
+      `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}, "locked": {"state": "read", "count": 3, "oldest": "2026-11-27T18:41:02Z", "newest": "2026-11-29T18:41:02Z"}, "follow": {"state": "read", "followedAt": "2026-11-29T18:59:50Z", "behindSeconds": 10}, "restoreDrill": {"state": "passed", "at": "2026-11-29T19:00:00.000Z", "oldCopyToo": False}}))`,
     );
     const restic = path.join(directory, "restic");
     writeFileSync(
@@ -5085,13 +5117,49 @@ esac
         resticPath: restic,
         stateRoot: "/var/lib/himawari",
         extraPaths: ["/var/lib/extra"],
+        sources: ["/var/lib/himawari*", "/etc/himawari*"],
+        notBackedUp: [{ path: "/var/lib/himawari/state/models", reason: "a public download" }],
       }),
     );
+    const summary = {
+      sources: ["/var/lib/himawari", "/etc/himawari"],
+      liveDatabases: 4,
+      databasesCopiedAsFiles: 0,
+      notCovered: 2,
+      uploadedBytes: 4096,
+      seconds: 12.5,
+      listedButNotHere: ["/var/lib/himawari/release-cleanup"],
+      backupId: "secret dinner",
+    };
+    const restored = {
+      newest: {
+        database: "follow",
+        takenAt: "2026-11-29T18:41:02.000Z",
+        newestMessageAt: "2026-11-29T18:59:40.000Z",
+        messages: 812,
+        newestMessageCharacters: 9,
+        memories: 40,
+        attachments: 3,
+        attachmentBytes: 1500,
+        attachmentSha256: "f".repeat(64),
+        computerFiles: 7,
+        computerFileBytes: 12,
+        readyMs: 2500,
+      },
+      oldest: null,
+    };
+    const journalctl = path.join(directory, "journalctl-with-backup");
+    writeFileSync(
+      journalctl,
+      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\nTEXT\n`,
+    );
+    chmodSync(journalctl, 0o755);
     const { child } = run("backup-status", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
       HIMAWARI_OPS_SYSTEMD_RUN: systemdRun,
+      HIMAWARI_OPS_JOURNALCTL: journalctl,
       HIMAWARI_OPS_SAMPLE_PAD_SECONDS: "0",
     });
     expect(child.status, child.stderr).toBe(0);
@@ -5107,9 +5175,25 @@ esac
       "OPS_BACKUP_LATEST count=4 hourly=none daily=2026-11-29T18:39:40Z pre-deploy=2026-11-29T07:58:11Z manual=none drill=2026-11-29T19:20:00Z",
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LOCKED state=read count=3 oldest=2026-11-27T18:41:02Z newest=2026-11-29T18:41:02Z",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_FOLLOW state=read followedAt=2026-11-29T18:59:50Z behindSeconds=10",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_RESTORE_DRILL state=passed at=2026-11-29T19:00:00.000Z code=none oldCopyToo=False",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_RESTORED newest database=follow takenAt=2026-11-29T18:41:02.000Z newestMessageAt=2026-11-29T18:59:40.000Z messages=812 newestMessageCharacters=9 memories=40 attachments=3 attachmentBytes=1500 computerFiles=7 computerFileBytes=12 readyMs=2500",
+    );
+    expect(child.stdout).not.toContain("f".repeat(64));
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
     expect(child.stdout).toContain(
-      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra",
+      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_LAST_RUN sources=2 liveDatabases=4 databasesCopiedAsFiles=0 notCovered=2 uploadedBytes=4096 seconds=12 listedButNotHere=/var/lib/himawari/release-cleanup",
     );
     expect(child.stdout).toContain(
       "OPS_BACKUP_REPOSITORY mode=raw-data totalMB=3072 files=120 snapshots=40",
@@ -5123,6 +5207,76 @@ esac
       `--settings ${settings} status\n--settings ${settings} expiring --max-days 30\n`,
     );
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  const cloudflareKey = JSON.stringify({
+    accountId: "a1".repeat(16),
+    accessKeyId: "b2".repeat(16),
+    secretAccessKey: "c3".repeat(32),
+  });
+  const installCloudflare = (directory, behaviour, input = cloudflareKey) => {
+    const root = path.join(directory, "root");
+    mkdirSync(path.join(root, "etc/himawari-backup"), { recursive: true });
+    writeFileSync(
+      path.join(root, "etc/himawari-backup/settings.json"),
+      '{"stateRoot":"/var/lib/himawari/state"}',
+    );
+    const { settings, tool, calls } = backupTool(directory, behaviour);
+    const { child } = run(
+      "backup-cloudflare-install",
+      directory,
+      {
+        BACKUP_ROOT: root,
+        BACKUP_SYSTEMCTL: "true",
+        HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+        HIMAWARI_OPS_BACKUP: tool,
+        HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+        HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_CLOUDFLARE_WAIT_SECONDS: "0",
+      },
+      input,
+    );
+    const key = path.join(root, "etc/himawari-backup/rclone-cloudflare.conf");
+    return { child, key, calls };
+  };
+
+  it("[ADR-0441] installs the Cloudflare key and says so only after deleting and overwriting were refused", () => {
+    const directory = temporary();
+    const { child, key, calls } = installCloudflare(
+      directory,
+      `tries = open(${JSON.stringify(path.join(directory, "backup-calls"))}).read().count("--wait-seconds")
+if "--wait-seconds" in sys.argv and tries < 3:
+  print("BACKUP_REPOSITORY_UNREACHABLE: secret-bucket 403", file=sys.stderr)
+  sys.exit(1)`,
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_CLOUDFLARE delete=refused overwrite=refused readable=yes",
+    );
+    expect(statSync(key).mode & 0o777).toBe(0o600);
+    expect(readFileSync(calls, "utf8").match(/--wait-seconds/g)).toHaveLength(3);
+    expect(child.stdout).not.toContain("c3c3");
+  });
+
+  it("[ADR-0441] REVERSE: fails when the lock does not hold or when the key is not one", () => {
+    const open = installCloudflare(
+      temporary(),
+      `if "--wait-seconds" in sys.argv:
+  print("BACKUP_LOCK_NOT_WORKING: deletefile was not refused", file=sys.stderr)
+  sys.exit(1)`,
+    );
+    expect(open.child.status).toBe(70);
+    expect(open.child.stderr).toContain(
+      "OPS_REFUSED BACKUP_LOCK_NOT_PROVED: code=BACKUP_LOCK_NOT_WORKING attempts=1",
+    );
+    expect(open.child.stdout).not.toContain("OPS_DONE");
+
+    const wrong = installCloudflare(temporary(), "", "hunter2");
+    expect(wrong.child.status).toBe(70);
+    expect(wrong.child.stderr).toContain("CLOUDFLARE_KEY_INVALID");
+    expect(`${wrong.child.stdout}${wrong.child.stderr}`).not.toContain("hunter2");
+    expect(existsSync(wrong.key)).toBe(false);
   });
 
   it("names only the error code when the snapshot list cannot be read", () => {
@@ -6267,6 +6421,46 @@ process.exitCode = input === "{}" ? 1 : 0;
       'OPS_REAL_JOBS_LOADED "counts":{"jobs":1,"limitMicros":4000000}',
     );
     expect(child.stdout).not.toContain("带伞");
+  });
+
+  it("[ADR-0440] memory-corrections hands the sealed list to the release CLI, and says only what waits and how many were put right", () => {
+    const directory = temporary();
+    const heard = path.join(directory, "heard");
+    const { release, seal, environment } = realJobsEnvironment(
+      directory,
+      `cat > ${JSON.stringify(heard)}\necho '{"command":"data.load-memory-corrections","counts":{"undo":1,"reword":1}}'`,
+    );
+    releaseKnows(release, "load-memory-corrections");
+    const sealed = seal('{"text":"养了一只猫"}');
+    const { child } = run("memory-corrections", directory, environment, sealed);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(readFileSync(heard, "utf8")).toBe('{"text":"养了一只猫"}');
+    expect(child.stdout).toContain('OPS_MEMORY_CORRECTIONS_LOADED "counts":{"undo":1,"reword":1}');
+    expect(child.stdout).not.toContain("猫");
+
+    const evals = path.dirname(environment.HIMAWARI_OPS_EVAL_ROUNDS);
+    mkdirSync(evals, { recursive: true });
+    writeFileSync(path.join(evals, "memory-corrections.sealed.json"), "{}");
+    const journal = path.join(directory, "journalctl-memory-corrections");
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo '{"timestamp":"2026-12-31T10:00:00.000Z","component":"agent-service","event":"memory-corrections.done","undone":13,"skipped":0,"reworded":1,"changedSince":0}'
+`,
+    );
+    chmodSync(journal, 0o755);
+    const looked = run(
+      "memory-corrections",
+      directory,
+      { ...environment, HIMAWARI_OPS_JOURNALCTL: journal },
+      "\n",
+    ).child;
+    expect(looked.status).toBe(0);
+    expect(looked.stdout).toContain("OPS_MEMORY_CORRECTIONS_LIST waiting");
+    expect(looked.stdout).toContain(
+      'OPS_MEMORY_CORRECTIONS_EVENT "timestamp":"2026-12-31T10:00:00.000Z" "event":"memory-corrections.done" "undone":13 "skipped":0 "reworded":1 "changedSince":0',
+    );
   });
 
   it("[ADR-0400] real-jobs without a list only looks: what is waiting, how far it got, and scores without any words", () => {

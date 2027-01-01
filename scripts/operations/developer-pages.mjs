@@ -15,7 +15,9 @@ const WITHOUT_OWNER_TEXT = new Set([
   "failed",
   "ttft",
   "recall",
+  "toolerror",
 ]);
+const OPENED_FOR_EVERY_TARGET = new Set(["toolerror"]);
 const START = [
   "home",
   "proactive",
@@ -96,10 +98,14 @@ const control = new ProductionDeveloperControl({
 
 const queue = START.map((screen) => ({ screen, target: null }));
 const seen = new Set();
+const opened = new Set();
+const pageOf = ({ screen, target }) =>
+  OPENED_FOR_EVERY_TARGET.has(screen) ? `${screen} ${target}` : screen;
 let failed = 0;
 while (queue.length > 0) {
   const route = queue.shift();
-  if (seen.has(route.screen)) continue;
+  if (opened.has(pageOf(route))) continue;
+  opened.add(pageOf(route));
   seen.add(route.screen);
   const started = performance.now();
   try {
@@ -110,8 +116,11 @@ while (queue.length > 0) {
     const elapsed = Math.round(performance.now() - started);
     developerScreenSnapshotPayloadSchema.parse(payload);
     const verdict = payload.blocks.find((block) => block.kind === "verdict");
+    const page = OPENED_FOR_EVERY_TARGET.has(route.screen)
+      ? ` page=${JSON.stringify(payload.title)}`
+      : "";
     const words = WITHOUT_OWNER_TEXT.has(route.screen)
-      ? ` title=${JSON.stringify(verdict?.title ?? null)} detail=${JSON.stringify(verdict?.detail ?? null)}`
+      ? `${page} title=${JSON.stringify(verdict?.title ?? null)} detail=${JSON.stringify(verdict?.detail ?? null)}`
       : "";
     say(
       `OPS_DEVPAGE ${route.screen} ms=${elapsed} blocks=${payload.blocks.length} judgement=${verdict?.judgement ?? "none"}${words}`,
@@ -130,7 +139,7 @@ while (queue.length > 0) {
 }
 const unseen = [...BUILT_DEVELOPER_SCREENS].filter((screen) => !seen.has(screen)).sort();
 say(
-  `OPS_DEVPAGES opened=${seen.size - failed} failed=${failed} unseen=${unseen.join(",") || "none"}`,
+  `OPS_DEVPAGES opened=${opened.size - failed} failed=${failed} unseen=${unseen.join(",") || "none"}`,
 );
 database.close();
 process.exitCode = failed ? 1 : 0;

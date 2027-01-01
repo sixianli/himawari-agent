@@ -384,7 +384,7 @@ extension ChatStore {
     }
 
     func finishedSteps(of message: ThreadMessage, in threadId: String) -> [ProcessStep]? {
-        guard message.role == .agent, let runId = message.runId, run(runId, in: threadId)?.status == "completed" else { return nil }
+        guard message.role == .agent, let runId = message.runId, status(ofRun: runId, in: threadId) == "completed" else { return nil }
         let steps = steps(ofRun: runId)
         return steps.isEmpty ? nil : steps
     }

@@ -36,6 +36,8 @@ function host() {
       passwordFile: path.join(root, "password"),
       rcloneConfig: path.join(root, "rclone.conf"),
       retention: {},
+      sources: [],
+      notBackedUp: [],
       keepLocal: 1,
     }),
   );

@@ -74,6 +74,7 @@
 "handOver.needsYou" = "Needs you for a moment";
 "handOver.signIn" = "Enter password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
+"handOver.filePasswordNotSaved" = "The file is open, but the password was not saved to the vault.";
 "macChrome.always" = "Always use my Mac for this site";
 "macChrome.openMyself" = "I’ll open the site myself";
 "macApp.always" = "Always allow";

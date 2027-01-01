@@ -48,6 +48,7 @@ import {
   standingRequestConfirmer,
   ThreadCommandService,
   unreadablePushRule,
+  usualThinkingLevel,
   VaultService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
@@ -157,6 +158,7 @@ import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import { PlanProviders } from "./plan-providers.js";
 import {
   connectedPlanUsage,
   type PlanLimit,
@@ -259,6 +261,7 @@ import {
   type ProductionMemoryComposition,
 } from "./production-memory-composition.js";
 import { findSourceMessageIds } from "./production-memory-control.js";
+import { applyMemoryCorrections } from "./production-memory-corrections.js";
 import { DEFAULT_DREAM_SETTINGS } from "./production-memory-dream.js";
 import { ProductionMemoryFileImport } from "./production-memory-file-import.js";
 import {
@@ -280,7 +283,6 @@ import { ProductionMissedRecords } from "./production-missed-records.js";
 import { ModelAllowance } from "./production-model-allowance.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
 import {
-  AGAIN_ON_MAIN_MODEL,
   createProductionModelCompositionFromConfiguration,
   type ProductionConfiguredModelComposition,
   type ProductionGenerationDescriptor,
@@ -302,7 +304,8 @@ import {
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
-import { productionOpeningExpired } from "./production-opening-words.js";
+import { productionOpeningWords } from "./production-opening-words.js";
+import { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import { ProductionOwed } from "./production-owed.js";
 import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
@@ -395,6 +398,7 @@ import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionViewLook } from "./production-view-look.js";
 import {
   type CancelRun,
+  cancellingWithCards,
   type ReplacedCard,
   replaceWaitingCard,
 } from "./production-waiting-cards.js";
@@ -1561,7 +1565,26 @@ export async function startTenantRuntime(
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
     };
+    const keptPlanUsage = () =>
+      readPlanUsage(configuration, {
+        kept: true,
+        resolveSecret: (secretRef, secretVersion) =>
+          sources.provider.resolve(secretRef, secretVersion),
+      });
+    const planProviders = new PlanProviders({
+      usage: keptPlanUsage,
+      now: () => clock.now(),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "plan_providers.unread",
+          code: stableErrorCode(error),
+        }),
+    });
+    const coveredByPlan = ({ ref }: { readonly ref: string }) =>
+      planProviders.covers(modelCatalog.current.owners.get(ref) ?? null);
     const availability = new ModelAvailability({
+      coveredByPlan: (provider) => planProviders.covers(provider),
       connection:
         configuration.modelDescriptors.find(({ role }) => role === "primary")?.provider ?? "",
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -1613,14 +1636,16 @@ export async function startTenantRuntime(
       }),
       rounds: () => readModelExams(path.join(configuration.stateRoot, "evals", "rounds.jsonl")),
       catalog: () =>
-        conversationModels().map((descriptor) => ({
-          ...examinable(descriptor),
-          usesTools: true,
-          contextTokens: descriptor.contextWindow,
-        })),
+        conversationModels()
+          .filter(coveredByPlan)
+          .map((descriptor) => ({
+            ...examinable(descriptor),
+            usesTools: true,
+            contextTokens: descriptor.contextWindow,
+            thinkingLevels: descriptor.thinkingLevels ?? [],
+          })),
       onFailure: modelJobsFailed,
     };
-    const modelJobs = new ModelJobs(examined);
     const automaticModelRef =
       configuration.modelDescriptors.find(({ role }) => role === "primary")?.ref ?? "";
     const monthEndSpend = () =>
@@ -1630,13 +1655,28 @@ export async function startTenantRuntime(
         now: Date.parse(clock.now()),
         timeZone: ownerTimeZone.current(),
       });
+    const usualLevel = async (modelRef: string) => {
+      const saved = await requireValue(repository)
+        .ownerPreferences()
+        .read({ ownerId: configuration.ownerId, agentId: configuration.agentId });
+      const main = await mainModel.current();
+      const levels = conversationModels().find(({ ref }) => ref === modelRef)?.thinkingLevels ?? [];
+      return (
+        usualThinkingLevel(levels, {
+          byOwner: saved.thinkingLevel,
+          byExam: main.modelRef === modelRef ? main.thinkingLevel : undefined,
+        }) ?? null
+      );
+    };
     const mainModel = new MainModel({
       ...examined,
       automaticRef: () => automaticModelRef,
       spend: monthEndSpend,
       historyStillCached: async () => (await runs?.cacheKeepalive.historyStillCached()) ?? true,
     });
+    const modelJobs = new ModelJobs({ ...examined, usualLevel });
     const considerModels = async () => {
+      await planProviders.refresh();
       await mainModel.consider();
       try {
         const evals = path.join(configuration.stateRoot, "evals");
@@ -1650,14 +1690,16 @@ export async function startTenantRuntime(
               .read({ ownerId: configuration.ownerId, agentId: configuration.agentId }),
             automaticRef: automaticModelRef,
             earlier: await readEarlierCandidates(evals),
-            models: conversationModels().map((descriptor) => ({
-              ...examinable(descriptor),
-              cost: descriptor.cost,
-              thinkingLevels: descriptor.thinkingLevels ?? [],
-              contextWindow: descriptor.contextWindow,
-              maxTokens: descriptor.maxTokens,
-              messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
-            })),
+            models: conversationModels()
+              .filter(coveredByPlan)
+              .map((descriptor) => ({
+                ...examinable(descriptor),
+                cost: descriptor.cost,
+                thinkingLevels: descriptor.thinkingLevels ?? [],
+                contextWindow: descriptor.contextWindow,
+                maxTokens: descriptor.maxTokens,
+                messagesEndpoint: descriptor.nativeApi === "anthropic-messages",
+              })),
             spend: await monthEndSpend(),
           }),
         );
@@ -1671,12 +1713,7 @@ export async function startTenantRuntime(
       mainModel.answered(response.modelRef, response.model);
     };
     const modelAllowance = new ModelAllowance({
-      quotas: () =>
-        readPlanUsage(configuration, {
-          kept: true,
-          resolveSecret: (secretRef, secretVersion) =>
-            sources.provider.resolve(secretRef, secretVersion),
-        }),
+      quotas: keptPlanUsage,
       elsewhere: (since, until) =>
         readSpendOutsideProjects({
           metrics: activeRepository.developerMetrics(),
@@ -1713,7 +1750,7 @@ export async function startTenantRuntime(
         admission: modelAdmission,
         onModelResponse: observeModelResponse,
       });
-      void availability.checkUnseen();
+      void planProviders.refresh().then(() => availability.checkUnseen());
       const memoryFactory = dependencies.memoryCompositionFactory ?? createDefaultMemoryComposition;
       memoryComposition = await memoryFactory({
         configuration,
@@ -1915,9 +1952,33 @@ export async function startTenantRuntime(
           authority: activeAuthority.authorityLease(),
           command: input.command,
           reasonCode: "OWNER_REQUESTED_STOP",
+          ...(input.leavesNoWords ? { leavesNoWords: true as const } : {}),
         });
         browser?.approvalOver(input.runId);
       };
+      const overtakenWords = new ProductionOvertakenWords({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        threads: repository.threadRepository(),
+        runs: repository.runLifecycle(configuration.ownerId, configuration.agentId, authority),
+        calls: liveCalls,
+        cancelRun: cancellingWithCards(
+          {
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            approvals: repository.authorizationStore(),
+            clock,
+          },
+          stopRun,
+        ),
+        clock,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_words.not_taken_back",
+            code: stableErrorCode(error),
+          }),
+      });
       const payloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const artifacts = repository.runPayloadArtifactPort(
         configuration.ownerId,
@@ -2699,6 +2760,10 @@ export async function startTenantRuntime(
           getApproval: (id) => requireValue(repository).authorizationStore().getApproval(id),
         },
         ...(computer ? { computer } : {}),
+        vault: {
+          scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+          service: activeVault,
+        },
         grant: configuredWorkspaceGrant(configuration, repository, clock),
         locale: async () =>
           (
@@ -4630,7 +4695,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
-      const openingExpired = productionOpeningExpired({
+      const openingWords = productionOpeningWords({
         judge,
         source: runSources,
         onFailure: (error) =>
@@ -4674,7 +4739,7 @@ export async function startTenantRuntime(
         });
       runs = createProductionRunComposition({
         calls: liveCalls,
-        ...(openingExpired ? { openingExpired } : {}),
+        ...(openingWords ? { openingWords } : {}),
         endings: owedThings.endings(
           reviewEndings({
             runs: inboxRuns,
@@ -4853,6 +4918,15 @@ export async function startTenantRuntime(
             event: "model.call_written_in_thought",
             runId: request.runId,
           }),
+        onWentRoundInCircles: (request, { characters, again }) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.went_round_in_circles",
+            runId: request.runId,
+            modelRef: request.modelRef,
+            characters,
+            again,
+          }),
         onModelStreamResent: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4892,6 +4966,7 @@ export async function startTenantRuntime(
           }),
         onRunSettled: (runId, status) => {
           browser?.settled(runId, status);
+          void overtakenWords.told(runId);
           const files = computer?.files;
           const changes = fileReadServices.fileChanges;
           if (files && changes)
@@ -4928,8 +5003,8 @@ export async function startTenantRuntime(
                   job: "thread-title",
                   mainModelRef: request.modelRef,
                   materialTokens: approximateTokens(prompt),
-                  ask: (modelRef, again) =>
-                    generateTitle({ ...request, modelRef }, prompt, gate, again),
+                  ask: (choice, again) =>
+                    generateTitle({ ...request, ...choice }, prompt, gate, again),
                   check: (answer) => {
                     parseThreadTitle(answer);
                   },
@@ -4946,8 +5021,8 @@ export async function startTenantRuntime(
                   job: "step-results",
                   mainModelRef: request.modelRef,
                   materialTokens: approximateTokens(prompt),
-                  ask: (modelRef, again) =>
-                    generateStepResults({ ...request, modelRef }, prompt, gate, call, again),
+                  ask: (choice, again) =>
+                    generateStepResults({ ...request, ...choice }, prompt, gate, call, again),
                   check: call.check,
                 }),
             }
@@ -5126,6 +5201,14 @@ export async function startTenantRuntime(
                       code: stableErrorCode(error),
                     }),
                 },
+                held: (job) => modelJobs.held(job),
+                onBackgroundHold: (work, held) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "memory-background.exam_hold",
+                    work,
+                    held,
+                  }),
                 onBackgroundFailure: (work, error) =>
                   writeServiceDiagnostic(errorOutput, {
                     component: "agent-service",
@@ -5135,24 +5218,26 @@ export async function startTenantRuntime(
                     ...siteField(error),
                   }),
                 generate: (request, prompt, gate, purpose, call) => {
-                  const generateText = modelComposition?.composition.generateText;
-                  if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
+                  const generateMemoryText = modelComposition?.composition.generateMemoryText;
+                  if (!generateMemoryText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
                   return modelJobs.run({
                     job: call.job,
                     mainModelRef: request.modelRef,
                     materialTokens: approximateTokens(prompt),
                     check: call.check,
-                    ask: (modelRef, again) =>
-                      generateText({ ...request, modelRef }, prompt, gate, {
-                        purpose: modelUsagePurpose(purpose),
-                        invocationId: `${call.invocationId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
-                        retryToolCall: call.retryToolCall,
-                        maxOutputTokens: call.maxOutputTokens ?? 1024,
-                        reasoningOutputTokens: 4096,
-                        disableThinking: true,
-                        requestTimeoutMs: call.requestTimeoutMs ?? 45000,
-                        errorPrefix: "MEMORY_CAPTURE",
-                      }),
+                    ask: (choice, again) =>
+                      generateMemoryText(
+                        { ...request, ...choice },
+                        prompt,
+                        gate,
+                        {
+                          job: call.job,
+                          invocationId: call.invocationId,
+                          retryToolCall: call.retryToolCall,
+                          purpose: modelUsagePurpose(purpose),
+                        },
+                        again,
+                      ),
                   });
                 },
               },
@@ -5382,6 +5467,7 @@ export async function startTenantRuntime(
         ownerTimeZone,
         judge,
         liveCalls,
+        overtakenWords,
         askAhead: {
           begin: (sentence) =>
             runs?.askAhead({
@@ -5644,7 +5730,7 @@ export async function startTenantRuntime(
           entries: () => modelCatalogEntries,
           refresh: async () => {
             await modelCatalog.refresh();
-            void availability.checkUnseen();
+            void planProviders.refresh().then(() => availability.checkUnseen());
           },
         },
         onCommandAccepted: () => {
@@ -5667,6 +5753,7 @@ export async function startTenantRuntime(
             loudestDecibels: report.loudestDecibels ?? "none",
             firstWordsMs: report.firstWordsMs ?? "none",
             answerWaitsMs: report.answerWaitsMs.map(String),
+            hungUpAfterMs: report.hungUpAfterMs ?? "none",
           }),
         onVoiceFailure: (stage, callId, error) =>
           writeServiceDiagnostic(errorOutput, {
@@ -5814,6 +5901,42 @@ export async function startTenantRuntime(
       await memoryWorker?.start();
       await runs.loop.start();
       runs.memoryBackground?.start();
+      const correcting = durableMemory;
+      if (correcting)
+        void applyMemoryCorrections(
+          {
+            scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+            protector,
+            stateRoot: configuration.stateRoot,
+          },
+          () => {
+            const products = requireValue(repository);
+            return {
+              store: products.memoryChangeBatches(),
+              state: products.productMemoryState(),
+              book: products.memoryBook(),
+              memory: correcting,
+              payloads: products.payloadStore(configuration.ownerId, configuration.agentId),
+              clock: { now: () => clock.now() },
+            };
+          },
+        ).then(
+          (report) => {
+            if (report)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "memory-corrections.done",
+                ...report,
+              });
+          },
+          (error: unknown) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "memory-corrections.failed",
+              code: stableErrorCode(error),
+              ...siteField(error),
+            }),
+        );
       runs.roundTitleBackground?.start();
       runs.memoryBackgroundStatus?.start();
       void runs.cacheKeepalive.start().catch((error: unknown) =>

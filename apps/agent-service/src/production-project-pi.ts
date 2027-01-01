@@ -7,7 +7,9 @@ import {
   type ProjectLine,
   type UserComputers,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { ACCEPTANCE_REPORT_TOOL } from "./project-acceptance-extension.js";
 import { reachComputer } from "./project-computer-reach.js";
+import { PROJECT_LETTER_TOOL, PROJECT_STEPS_TOOL } from "./project-letter-extension.js";
 
 export interface ProjectPiModel {
   readonly id: string;
@@ -58,15 +60,28 @@ const HEADER_END = 10;
 
 const WORK_PLACE = "work";
 export const PROGRAM_PLACE = "open";
-const BROWSER_SERVER = "/usr/local/bin/himawari-project-browser";
+const BROWSER_COMMAND = "/usr/local/bin/himawari-project-browser";
+const BROWSER_SERVER = "browser";
+
+export const PROJECT_PI_TOOLS = Object.freeze([
+  "read",
+  "write",
+  "edit",
+  "bash",
+  "codemode",
+  `mcp__${BROWSER_SERVER}__`,
+  PROJECT_LETTER_TOOL,
+  PROJECT_STEPS_TOOL,
+  ACCEPTANCE_REPORT_TOOL,
+]);
 
 const PI_SETTINGS = JSON.stringify({ retry: { maxRetries: 8 } });
 
 const browser = (exposure: "direct" | "codemode") =>
   JSON.stringify({
     mcpServers: {
-      browser: {
-        command: BROWSER_SERVER,
+      [BROWSER_SERVER]: {
+        command: BROWSER_COMMAND,
         description: "真的浏览器：打开网页、点按钮、填表、截图，用来亲手试做好的网页",
         exposure,
       },
@@ -138,7 +153,7 @@ case "$command" in
     mkdir -p "$agent"
     cat > "$agent/models.json"
     [ -e "$agent/settings.json" ] || printf '%s' '${PI_SETTINGS}' > "$agent/settings.json"
-    if [ -x "${BROWSER_SERVER}" ] && [ ! -e "$agent/mcp.json" ]; then printf '%s' "$browser" > "$agent/mcp.json"; fi
+    if [ -x "${BROWSER_COMMAND}" ] && [ ! -e "$agent/mcp.json" ]; then printf '%s' "$browser" > "$agent/mcp.json"; fi
     printf '%s' "$instructions" > "$state/instructions.md"
     rm -f "$live/pi.in"
     mkfifo "$live/pi.in"

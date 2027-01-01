@@ -90,6 +90,12 @@ function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
   };
 }
 
+interface ShownFrom {
+  readonly authentication: GatewayAuthenticationContext;
+  readonly deviceId: string;
+  readonly callId: string;
+}
+
 export class ProductionVoiceCalls {
   readonly #options: ProductionVoiceCallsOptions;
   #live: LiveCall | null = null;
@@ -112,25 +118,22 @@ export class ProductionVoiceCalls {
     return opened;
   }
 
-  show(
-    from: {
-      readonly authentication: GatewayAuthenticationContext;
-      readonly deviceId: string;
-      readonly callId: string;
-    },
-    picture: CallPicture,
-  ): boolean {
-    this.#mustBeOwner(from.authentication);
+  read(from: ShownFrom, takenAtMs: number, words: string): void {
+    this.#viewShownFrom(from)?.read(takenAtMs, words);
+  }
+
+  show(from: ShownFrom, picture: CallPicture): boolean {
+    const view = this.#viewShownFrom(from);
+    view?.show(picture);
+    return view !== null;
+  }
+
+  #viewShownFrom({ authentication, callId, deviceId }: ShownFrom): CallView | null {
+    this.#mustBeOwner(authentication);
     const live = this.#live;
-    if (
-      !live?.view ||
-      !live.call ||
-      live.place.callId !== from.callId ||
-      live.place.deviceId !== from.deviceId
-    )
-      return false;
-    live.view.show(picture);
-    return true;
+    if (!live?.view || !live.call) return null;
+    const { place } = live;
+    return place.callId === callId && place.deviceId === deviceId ? live.view : null;
   }
 
   async close(): Promise<void> {

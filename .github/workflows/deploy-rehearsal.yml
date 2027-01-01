@@ -156,7 +156,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service -u himawari-account-erase.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service -u himawari-account-erase.service -u himawari-backup.service -u himawari-follow.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -165,12 +165,44 @@ jobs:
           name: deploy-rehearsal-replay-logs
           path: ${{ env.REHEARSAL_LOGS }}
           retention-days: 14
+  package:
+    name: deploy-rehearsal/package
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/release-package
   rehearse:
     name: deploy-rehearsal/old-to-new
     needs: [scope, replay]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+      attestations: read
     env:
       HIMAWARI_REHEARSAL_MODEL_CACHE: /tmp/rehearsal-model-cache
       REHEARSAL_LOGS: /tmp/rehearsal-logs
@@ -214,9 +246,19 @@ jobs:
           echo "old=$old" >> "$GITHUB_OUTPUT"
           echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "model=$model_sha" >> "$GITHUB_OUTPUT"
+          if git cat-file -e "$old:scripts/delivery-mode/release-package/package.py" 2> /dev/null; then
+            echo "packaged=true" >> "$GITHUB_OUTPUT"
+          fi
           echo "旧版本 ${old} → 新版本 ${new}" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$REHEARSAL_LOGS"
           df -h / | tee -a "$REHEARSAL_LOGS/disk.txt"
+      - name: 取旧版本当初那份安装包，不再编译一遍
+        if: ${{ steps.plan.outputs.packaged == 'true' }}
+        env:
+          OLD: ${{ steps.plan.outputs.old }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/delivery-mode/fetch-package.mjs rehearsal-old "$OLD" "$RUNNER_TEMP/old-package" 2>&1 | tee "$REHEARSAL_LOGS/old-package.log"; exit "${PIPESTATUS[0]}"
       - name: 取回缓存的本机向量模型
         id: embedding-model
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -226,8 +268,11 @@ jobs:
       - name: 像新生产机一样装好旧版本，并留下旧版本会留下的东西
         env:
           OLD: ${{ steps.plan.outputs.old }}
+          PACKAGED: ${{ steps.plan.outputs.packaged }}
         run: |
-          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh host "$OLD" "$GITHUB_WORKSPACE" 2>&1 | tee "$REHEARSAL_LOGS/host.log"
+          package=()
+          [ "$PACKAGED" != true ] || package=("$RUNNER_TEMP/old-package/release-package.tar")
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh host "$OLD" "$GITHUB_WORKSPACE" "${package[@]}" 2>&1 | tee "$REHEARSAL_LOGS/host.log"
           code="${PIPESTATUS[0]}"
           sudo chmod -R a+rX "$HIMAWARI_REHEARSAL_MODEL_CACHE" 2>/dev/null || true
           exit "$code"
@@ -239,13 +284,23 @@ jobs:
           key: rehearsal-embedding-${{ steps.plan.outputs.model }}
       - name: 让每小时的定时备份改成每 2 秒一次，上线和退回改库期间一次都不许启动（I-261213-2367）
         run: sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh backup-storm
-      - name: 用这次的上线包从旧版本切到新版本
+      - name: 等这次编译出的安装包，核对来源；通过之后上线用的就是它
+        env:
+          NEW: ${{ steps.plan.outputs.new }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/delivery-mode/fetch-package.mjs rehearsal-new "$NEW" "$RUNNER_TEMP/new-package" 2>&1 | tee "$REHEARSAL_LOGS/new-package.log"
+          code="${PIPESTATUS[0]}"
+          grep -h '^RELEASE_PACKAGE_FETCHED' "$REHEARSAL_LOGS/new-package.log" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: 用这份安装包从旧版本切到新版本
         env:
           NEW: ${{ steps.plan.outputs.new }}
         run: |
           set +e
           log="$REHEARSAL_LOGS/deploy-new.log"
-          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" > "$log" 2>&1
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/new-package/release-package.tar" > "$log" 2>&1
           code=$?
           tail -n 80 "$log"
           grep -h '^HANDOFF_GAP' "$log" >> "$GITHUB_STEP_SUMMARY" || echo "- 这次上线没有 HANDOFF_GAP 行" >> "$GITHUB_STEP_SUMMARY"
@@ -253,6 +308,18 @@ jobs:
       - name: 再退回旧版本，旧版本要能起来
         run: |
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh rollback 2>&1 | tee "$REHEARSAL_LOGS/rollback.log"
+          exit "${PIPESTATUS[0]}"
+      - name: 只用 Cloudflare 上的备份，在断网隔开的地方把 Himawari 重新跑起来，读回刚说的话和刚传的文件
+        run: |
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh restore "$GITHUB_WORKSPACE" 2>&1 | tee "$REHEARSAL_LOGS/restore.log"
+          exit "${PIPESTATUS[0]}"
+      - name: 对照检查清单，少跑一条就不算过；清单也不许悄悄变短
+        env:
+          OLD: ${{ steps.plan.outputs.old }}
+        run: |
+          before="$RUNNER_TEMP/checks-before.json"
+          git show "$OLD:scripts/delivery-mode/rehearsal/checks.json" > "$before" 2> /dev/null || : > "$before"
+          python3 -I scripts/delivery-mode/rehearsal/check_inventory.py scripts/delivery-mode/rehearsal/checks.json "$REHEARSAL_LOGS" "$before" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - name: 当作删掉的账号满了七天，库、文件、电脑、备份全清空，服务重新可用
         if: ${{ needs.scope.outputs.erase == '1' }}
@@ -268,7 +335,7 @@ jobs:
         run: |
           set +e
           log="$REHEARSAL_LOGS/deploy-after-erase.log"
-          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" > "$log" 2>&1
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/new-package/release-package.tar" > "$log" 2>&1
           code=$?
           tail -n 80 "$log"
           python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed
@@ -276,7 +343,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service -u himawari-account-erase.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service -u himawari-account-erase.service -u himawari-backup.service -u himawari-follow.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

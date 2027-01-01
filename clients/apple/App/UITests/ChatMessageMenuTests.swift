@@ -151,6 +151,32 @@ final class ChatMessageMenuTests: XCTestCase {
         }
     }
 
+    func testLinesWithDivisionSignsAndMixedQuotesDoNotBreakElsewhereWhenSelectingStarts() throws {
+        for textSize in ["UICTContentSizeCategoryM", nil, "UICTContentSizeCategoryXL"] {
+            let size = textSize ?? "default"
+            let app = DemoApp.launch("next-31-chat-mixed-quotes", appearance: "light", textSize: textSize)
+            let tapped = answerLine(endingWith: "手冲咖啡的换算。", in: app)
+            let watched = ["要重新试。", "会发涩。", "不再鼓泡。"].map { answerLine(endingWith: $0, in: app).frame }
+            let before = try watched.map { try ink(in: $0, of: app) }
+            attachScreenshot("mixed-quotes-reading-\(size)", app: app)
+            tapped.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).doubleTap()
+            XCTAssertTrue(app.textViews["chat.selectInPlace"].firstMatch.waitForExistence(timeout: 5), "double-tapping did not start selecting at \(size)")
+            Thread.sleep(forTimeInterval: 0.6)
+            let menu = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 5), "selecting did not show the edit menu at \(size)")
+            attachScreenshot("mixed-quotes-selecting-\(size)", app: app)
+            var compared = 0
+            for (area, drawn) in zip(watched, before) where menu.frame.insetBy(dx: 0, dy: -24).intersects(area) == false {
+                let moved = try drawn.symmetricDifference(ink(in: area, of: app)).count
+                XCTAssertGreaterThan(drawn.count, 2000, "no words were found at \(area)")
+                XCTAssertLessThan(moved, drawn.count / 100, "\(moved) of \(drawn.count) dark pixels at \(area) changed at \(size) when selecting started, so the lines broke elsewhere")
+                compared += 1
+            }
+            XCTAssertGreaterThanOrEqual(compared, 2, "the edit menu covers most of the paragraphs at \(size), so this checks too little")
+            app.terminate()
+        }
+    }
+
     private func ink(in area: CGRect, of app: XCUIApplication) throws -> Set<Int> {
         let window = app.windows.firstMatch
         let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
@@ -344,7 +370,7 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testOneOrdinaryLongPressOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne() {
-        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第20站")
+        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第30站")
         let short = singlePresses(scene: "04-chat", text: "8:50 出门")
         XCTAssertEqual(short.filter { $0 != nil }.count, short.count, "single 0.6 second presses on a short answer did not all open its menu: \(short)")
         XCTAssertEqual(long.filter { $0 != nil }.count, long.count, "single 0.6 second presses on a long answer opened its menu only \(long.filter { $0 != nil }.count) of \(long.count) times (seconds per press: \(long)); the short answer's: \(short)")
@@ -357,17 +383,35 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertEqual(long.filter { $0 != nil }.count, long.count, "presses drifting 4 points on a long answer opened its menu only \(long.filter { $0 != nil }.count) of \(long.count) times (seconds per press: \(long)); the short answer's: \(short)")
     }
 
+    private func assertHimawariLeavesFree(_ line: XCUIElement, _ name: String, in app: XCUIApplication) {
+        let himawari = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        XCTAssertFalse(himawari.exists && himawari.frame.contains(CGPoint(x: line.frame.midX, y: line.frame.midY)), "the finger would land on Himawari \(himawari.frame), not on \(name) \(line.frame): press a line Himawari does not cover")
+    }
+
+    func testPressingTheWordsBesideHimawariOpensTheMenuOfTheAnswer() {
+        let app = DemoApp.launch("next-17-chat-long-answer")
+        let himawari = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        XCTAssertTrue(himawari.waitForExistence(timeout: 10), "Himawari is not on screen")
+        let lines = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "站：")).allElementsBoundByIndex
+        let level = himawari.frame.midY
+        guard let line = lines.first(where: { $0.frame.minY <= level && $0.frame.maxY >= level }) else { return XCTFail("no line of the answer is beside Himawari \(himawari.frame)") }
+        let words = line.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        XCTAssertLessThan(words.screenPoint.x, himawari.frame.minX - 10, "the finger would land on Himawari")
+        let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
+        XCTAssertTrue(DemoApp.longPress(at: words, for: 1, until: copy), "long-pressing the words beside Himawari at \(words.screenPoint) did not open the menu of the answer")
+        app.terminate()
+    }
+
     private func singlePresses(scene: String, text: String, tries: Int = 5, drift: CGFloat? = nil) -> [TimeInterval?] {
         let app = DemoApp.launch(scene)
         let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10), "\(text) is not on screen in \(scene)")
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(text) cannot be touched in \(scene)")
+        assertHimawariLeavesFree(target, "\(text) in \(scene)", in: app)
         let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
         var seconds: [TimeInterval?] = []
         for index in 0..<tries {
             if let drift {
-                let himawari = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
-                XCTAssertFalse(himawari.exists && himawari.frame.contains(CGPoint(x: target.frame.midX, y: target.frame.midY)), "the finger would land on Himawari \(himawari.frame), not on \(text) \(target.frame): press a line Himawari does not cover")
                 seconds.append(DemoApp.wobblyPressSeconds(target, drift: drift, hold: 0.6, until: copy, patience: 2))
             } else {
                 seconds.append(DemoApp.singlePressSeconds(target, for: 0.6, until: copy, patience: 2))
@@ -385,18 +429,19 @@ final class ChatMessageMenuTests: XCTestCase {
 
     func testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd() {
         let app = DemoApp.launch("next-17-chat-long-answer")
-        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 10), "line 20 of the long answer is not on screen")
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "line 20 of the long answer cannot be touched")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第30站")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "line 30 of the long answer is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "line 30 of the long answer cannot be touched")
+        assertHimawariLeavesFree(line, "line 30 of the long answer", in: app)
         let before = line.frame
         let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
         XCTAssertTrue(DemoApp.longPress(line, for: 1.5, until: copy), "long-pressing the long answer did not open its menu")
         let lift = app.descendants(matching: .any)["chat.lift.bubble"].firstMatch
         XCTAssertTrue(lift.waitForExistence(timeout: 5), "a long answer was not lifted into the scrollable layer")
         attachScreenshot("long-answer-lifted", app: app)
-        let lifted = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
-        XCTAssertTrue(lifted.waitForExistence(timeout: 5), "the lifted answer does not show line 20")
-        XCTAssertGreaterThanOrEqual(lifted.frame.height, before.height * 0.98, "the lifted answer was shrunk: line 20 went from \(before.height) to \(lifted.frame.height) points tall")
+        let lifted = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第30站")).firstMatch
+        XCTAssertTrue(lifted.waitForExistence(timeout: 5), "the lifted answer does not show line 30")
+        XCTAssertGreaterThanOrEqual(lifted.frame.height, before.height * 0.98, "the lifted answer was shrunk: line 30 went from \(before.height) to \(lifted.frame.height) points tall")
         let last = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第40站")).firstMatch
         let scroll = app.descendants(matching: .any)["chat.lift.scroll"].firstMatch
         let reached = DemoApp.waitUntil(timeout: 1) { last.exists && last.frame.maxY <= copy.frame.minY && last.frame.minY >= 0 }
@@ -475,11 +520,12 @@ final class ChatMessageMenuTests: XCTestCase {
     }
 
     func testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt() {
-        for (scene, text) in [("04-chat", "8:50 出门"), ("next-17-chat-long-answer", "第20站")] {
+        for (scene, text) in [("04-chat", "8:50 出门"), ("next-17-chat-long-answer", "第30站")] {
             let app = DemoApp.launch(scene, arguments: ["-himawari.lift.timing", "1"])
             let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
             XCTAssertTrue(target.waitForExistence(timeout: 10), "\(text) is not on screen in \(scene)")
             XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(text) cannot be touched in \(scene)")
+            assertHimawariLeavesFree(target, "\(text) in \(scene)", in: app)
             let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
             let probe = app.descendants(matching: .any)["chat.lift.timing"].firstMatch
             var openings: [String] = []

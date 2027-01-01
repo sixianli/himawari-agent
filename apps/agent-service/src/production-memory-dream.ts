@@ -12,6 +12,7 @@ import {
   type MemoryCategory,
   type MemoryChangeBatch,
   type MemoryChangeBatchAction,
+  type MemoryChangeBatchItem,
   type MemoryChangeBatchPosition,
   type MemoryChangeBatchResumable,
   type MemoryChangeBatchStorePort,
@@ -45,6 +46,8 @@ import {
   MEMORY_WRITE_POLICY_VERSION,
   type MemoryWriteInput,
   type MemoryWritePerson,
+  memoryChangeKey,
+  memoryWordingRef,
   type ProductionMemoryWriter,
 } from "./production-memory-write.js";
 
@@ -74,16 +77,12 @@ export interface DreamSettings {
   readonly enabled: boolean;
   readonly windowShare: number;
   readonly extraDreamOwnerMessages: number;
-  readonly maximumOutputTokens: number;
-  readonly requestTimeoutMs: number;
 }
 
 export const DEFAULT_DREAM_SETTINGS: DreamSettings = Object.freeze({
   enabled: true,
   windowShare: 0.5,
   extraDreamOwnerMessages: 40,
-  maximumOutputTokens: 8192,
-  requestTimeoutMs: 300_000,
 });
 
 export interface DreamMemory {
@@ -578,7 +577,7 @@ export class ProductionMemoryDream {
       return undefined;
     }
     try {
-      const result = await this.#dream(plan, batch, settings);
+      const result = await this.#dream(plan, batch);
       await this.#close(request, batch, "completed", plan.through, outer, null);
       this.#options.onResult?.(result);
       return result;
@@ -855,7 +854,6 @@ export class ProductionMemoryDream {
   async #output(
     plan: DreamPlan,
     batch: MemoryChangeBatch,
-    settings: DreamSettings,
   ): Promise<{ readonly text: string; readonly fresh: boolean }> {
     const { request } = plan;
     if (batch.outputRef) {
@@ -868,8 +866,6 @@ export class ProductionMemoryDream {
       batchId: batch.id,
       invocationId: `${batch.id}:${batch.attempts}`,
       retryToolCall: false,
-      maxOutputTokens: settings.maximumOutputTokens,
-      requestTimeoutMs: settings.requestTimeoutMs,
       job: "memory-dream",
       check: async (answer) => {
         const { changes, invalid } = await this.#parse(plan, answer);
@@ -913,12 +909,8 @@ export class ProductionMemoryDream {
     await this.#options.store.attachOutput({ id: batch.id, outputRef: ref });
   }
 
-  async #dream(
-    plan: DreamPlan,
-    batch: MemoryChangeBatch,
-    settings: DreamSettings,
-  ): Promise<DreamResult> {
-    const output = await this.#output(plan, batch, settings);
+  async #dream(plan: DreamPlan, batch: MemoryChangeBatch): Promise<DreamResult> {
+    const output = await this.#output(plan, batch);
     const parsed = await this.#parse(plan, output.text);
     if (output.fresh) await this.#keep(plan, batch, output.text);
     const written: Record<MemoryChangeBatchAction, number> = { created: 0, updated: 0, trashed: 0 };
@@ -962,7 +954,7 @@ export class ProductionMemoryDream {
       quote === null ? undefined : plan.owners.find(({ text }) => textHoldsQuote(quote, text));
     const threadId = said?.message.threadId ?? null;
     const common: Omit<MemoryWriteInput, "text"> = {
-      key: `${batch.id}:${ordinal}`,
+      key: memoryChangeKey(batch.id, ordinal),
       runId: batch.id,
       threadId,
       ownerWords: (said ? [said] : []).map(({ text, before, message }) => ({
@@ -1017,11 +1009,15 @@ export class ProductionMemoryDream {
       });
       return updated.replayed ? undefined : record(updated.memoryId, "updated", before);
     }
-    if (change.action === "forget") {
-      const kept = await this.#byNumber(request, change.duplicateOf);
-      if (!kept || kept.status !== "active") throw new Error("MEMORY_DREAM_DUPLICATE_MISSING");
-    }
-    const forgotten = await this.#options.writer.forget({ runId: batch.id, number: change.number });
+    const kept =
+      change.action === "forget" ? await this.#byNumber(request, change.duplicateOf) : undefined;
+    if (change.action === "forget" && kept?.status !== "active")
+      throw new Error("MEMORY_DREAM_DUPLICATE_MISSING");
+    const forgotten = await this.#options.writer.forget({
+      runId: batch.id,
+      number: change.number,
+      ...(kept ? { duplicateOf: kept.id } : {}),
+    });
     return forgotten.replayed ? undefined : record(forgotten.memoryId, "trashed", before);
   }
 }
@@ -1040,6 +1036,11 @@ export interface MemoryBatchUndoOptions {
 export interface MemoryBatchUndoResult {
   readonly undone: number;
   readonly skipped: readonly MemoryId[];
+}
+
+function stillAsLeft(item: MemoryChangeBatchItem, current: ProductMemoryRecord): boolean {
+  if (item.action === "trashed") return current.revision === item.afterRevision;
+  return current.contentRef === memoryWordingRef(memoryChangeKey(item.batchId, item.ordinal));
 }
 
 export async function undoMemoryChangeBatch(
@@ -1064,7 +1065,7 @@ export async function undoMemoryChangeBatch(
   for (const item of items) {
     if (item.undoneRevision !== null) continue;
     const current = await options.state.read(item.memoryId);
-    if (!current || current.revision !== item.afterRevision) {
+    if (!current || !stillAsLeft(item, current)) {
       skipped.push(item.memoryId);
       continue;
     }
@@ -1080,7 +1081,7 @@ export async function undoMemoryChangeBatch(
     )
       restored = await options.memory.restoreVersion({
         memoryId: item.memoryId,
-        expectedRevision: item.afterRevision,
+        expectedRevision: current.revision,
         contentRef: item.beforeContentRef,
         stance: item.beforeStance,
         origin: item.beforeOrigin,

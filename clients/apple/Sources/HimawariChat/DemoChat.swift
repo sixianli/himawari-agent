@@ -50,7 +50,7 @@ actor DemoHeldActions: HeldActionsSource {
 
 extension ChatStore {
     public func demoStop(_ runId: String) {
-        details = details.mapValues { detail in
+        details.update { detail in
             ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
                 guard run.runId == runId else { return run }
                 return DemoChatFixtures.DemoRun(runId: runId, question: run.progress?.forMessageId, status: "cancelled", line: .stopped).summary(revision: run.revision + 1)
@@ -60,7 +60,7 @@ extension ChatStore {
     }
 
     public func demoTryAgain(_ runId: String) {
-        details = details.mapValues { detail in
+        details.update { detail in
             ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
                 guard run.runId == runId else { return run }
                 return DemoChatFixtures.DemoRun.working("\(runId):again", for: run.progress?.forMessageId, .preparing, since: Date()).summary()
@@ -69,7 +69,7 @@ extension ChatStore {
     }
 
     public func demoPlaceWords(_ messageId: String, changing jobRunId: String?) {
-        details = details.mapValues { detail in
+        details.update { detail in
             ThreadDetail(thread: detail.thread, messages: detail.messages, runs: detail.runs.map { run in
                 guard let progress = run.progress, progress.messageId == messageId, let receipt = progress.receipt else { return run }
                 var moved = jobRunId == nil
@@ -118,16 +118,16 @@ extension ChatStore {
         )
         store.frozen = true
         store.threads = state.threads
-        store.texts = state.texts
-        store.details = state.details
+        store.texts.replace(with: state.texts)
+        store.details.replace(with: state.details)
         store.queued = state.queued
-        store.streaming = state.streaming
+        store.streaming.replace(with: state.streaming)
         store.connection = state.connection
         store.offlineShown = state.connection != .online
-        store.executions = state.executions
+        store.executions.replace(with: state.executions)
         store.backgroundWork = state.backgroundWork
         store.written = state.written
-        store.held = state.held
+        store.held.replace(with: state.held)
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
         if let upload = state.photoUpload { store.demoShow(upload) }
@@ -245,7 +245,7 @@ public enum DemoChatFixtures {
                 runId: runId,
                 revision: revision,
                 status: status,
-                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, line: line, receipt: receipt, answer: answer)
+                progress: RoundProgress(messageId: question, forMessageId: question, receivedAt: receivedAt, startedAt: line == .queued ? nil : receivedAt, inBackground: inBackground, tookStep: true, line: line, receipt: receipt, answer: answer)
             )
         }
     }
@@ -355,12 +355,13 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func answered() -> DemoChatState {
+    public static func answered(stoppedReading: Bool = false) -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(
             messages: [
                 message("m1", 1, role: "owner", at: start),
-                message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13)),
+                message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+                    .merging(stoppedReading ? ["call": ["callId": "call-1", "cut": true, "lastWordsRef": "call-stopped:1"] as [String: Any]] : [:]) { $1 },
             ],
             runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": question, "text:m2": answer]
@@ -532,6 +533,25 @@ public enum DemoChatFixtures {
             messages: said.enumerated().map { message("m\($0.offset)", $0.offset + 1, role: $0.element.0, at: start.addingTimeInterval(Double($0.offset) * 90)) },
             runs: [],
             texts: Dictionary(uniqueKeysWithValues: said.enumerated().map { ("text:m\($0.offset)", $0.element.1) })
+        )
+    }
+
+    public static let mixedQuotesAnswer = """
+    下面是手冲咖啡的换算。
+
+    先说粉水比：一壶咖啡的水量 ÷ 粉量，大约十五就合适，喜欢浓一点就往十三靠。袋子上印的“适合手冲"指的是磨得多粗，跟豆子好坏没有关系，换了磨豆机要重新试。
+
+    再说时间：从倒水到滴完的秒数 ÷ 倒水次数，就是每一段该等多久，“等水面降下去"再倒下一次，水柱别冲到滤纸边上，不然喝起来会发涩。
+
+    - **“闷蒸三十秒”**：这是为了让新鲜豆子先“排一排气"，水只要刚好打湿咖啡粉，等到表面不再鼓泡。
+    """
+
+    public static func mixedQuotes() -> DemoChatState {
+        let start = todayAt(14, 20)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), message("m2", 2, role: "agent", at: start.addingTimeInterval(12))],
+            runs: [],
+            texts: ["text:m1": "手冲咖啡怎么算水量", "text:m2": mixedQuotesAnswer]
         )
     }
 

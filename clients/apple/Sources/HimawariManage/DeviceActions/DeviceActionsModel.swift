@@ -47,6 +47,7 @@ public final class DeviceActionsModel {
     #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
     typealias FillsPage = @MainActor (PasswordEntry) async -> PasswordFilled
     @ObservationIgnored var fillsPage: FillsPage?
+    @ObservationIgnored var opensWithSaved: (@MainActor () async -> PasswordFilled)?
     #endif
     @ObservationIgnored private let executor: DeviceActionExecutor?
     @ObservationIgnored private let confirm: DeviceKeySigner?
@@ -354,7 +355,56 @@ public final class DeviceActionsModel {
             busy.remove(approval.id)
             return .refused(code: code)
         }
-        return await settle(approval, .opened, api: api)
+        let saved = entry.keeps ? await save(entry, unsaved: DeviceActionsText.filePasswordNotSaved) : false
+        return await settle(approval, saved ? .openedAndSaved : .opened, api: api)
+    }
+
+    func hasFilePasswords() async -> Bool {
+        guard let api else { return opensWithSaved != nil }
+        return (try? await api.vaultSnapshot())?.items.contains { $0.kind == .file } ?? false
+    }
+
+    func openWithSaved(_ approval: PendingApproval) async -> PasswordFilled? {
+        if let opensWithSaved {
+            let filled = await opensWithSaved()
+            if case .filled = filled { await respond(approval, approved: true) }
+            return filled
+        }
+        guard let api, let confirm, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        let opening: PasswordOpening
+        do {
+            guard let requestId = try await api.askSavedPasswords(for: approval.id) else {
+                busy.remove(approval.id)
+                return .refused(code: "failed")
+            }
+            if let refusal = await agree(to: requestId, file: approval.display?.passwordAsk?.name ?? "", api: api, confirm: confirm) {
+                busy.remove(approval.id)
+                return .notKept(refusal)
+            }
+            opening = try await api.openWithSavedPasswords(approvalRequestId: approval.id, requestId: requestId)
+        } catch {
+            busy.remove(approval.id)
+            return nil
+        }
+        if case let .refused(code) = opening {
+            busy.remove(approval.id)
+            return .refused(code: code)
+        }
+        return await settle(approval, .openedWithSaved, api: api)
+    }
+
+    private func agree(to requestId: String, file: String, api: DeviceAPI, confirm: DeviceKeySigner) async -> PasswordRefusal? {
+        let vault = VaultAssembly.model(api: api, confirmKey: confirm)
+        do {
+            try await vault.approve(requestId, reason: M.vaultFileReason(file))
+            Haptics.shared.report(.faceIDSucceeded)
+            return nil
+        } catch {
+            Haptics.shared.report(.faceIDFailed)
+            if let request = vault.request(requestId) { try? await vault.deny(request) }
+            return VaultAssembly.message(error).map(PasswordRefusal.failed) ?? .cancelled
+        }
     }
 
     private func keepAsked(_ approval: PendingApproval, entry: PasswordEntry) async -> PasswordFilled? {
@@ -389,14 +439,14 @@ public final class DeviceActionsModel {
             busy.remove(approval.id)
             return .refused(code: code)
         }
-        let saved = entry.keeps ? await save(entry) : false
+        let saved = entry.keeps ? await save(entry, unsaved: DeviceActionsText.loginNotSaved) : false
         return await settle(approval, saved ? .filledAndSaved : .filled, api: api)
     }
 
-    private func save(_ entry: PasswordEntry) async -> Bool {
+    private func save(_ entry: PasswordEntry, unsaved: String) async -> Bool {
         guard let api, let confirm else { return false }
         let refusal = await PasswordKeeper.keep(entry, api: api, confirmKey: confirm)
-        if refusal != nil { problem = DeviceActionsText.loginNotSaved }
+        if refusal != nil { problem = unsaved }
         return refusal == nil
     }
     #endif

@@ -672,3 +672,12 @@ describe("[PROMPT-WORDING] [ADR-0400] the main conversation is told to see a job
     expect(HIMAWARI_IDENTITY).toContain("用户拒绝过的事、别人明确拒绝的事不算走不通，不绕着试");
   });
 });
+
+describe("[ADR-0440] 级联修改的说明", () => {
+  it("写清什么才算有关系，也写清删掉一条不等于别的记忆不对", () => {
+    const said = catalog.MEMORY_CASCADE.text;
+    expect(said).toMatch(/很可能不再属实[^；]*很可能已经用不上了[^；]*才算有关系/);
+    expect(said).toMatch(/只是话题相近[^。]*都不输出/);
+    expect(said).toMatch(/after 为 null 时，主人只是不要这一条了[^：]*更不说明别的记忆不对/);
+  });
+});

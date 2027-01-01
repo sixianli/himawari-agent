@@ -86,6 +86,7 @@ import type {
   SessionDeviceStatePort,
   SkillTrialStorePort,
   SoulStorePort,
+  SpeechAllowanceStorePort,
   StateRecord,
   StoredChangesPort,
   SubthreadStorePort,
@@ -709,6 +710,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mailAllowance();
   }
 
+  speechAllowance(): SpeechAllowanceStorePort {
+    return this.durable.speechAllowance();
+  }
+
   phoneCalls(): PhoneCallStorePort {
     return this.durable.phoneCalls();
   }
@@ -950,8 +955,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.startupRecovery(scope, this.now());
   }
 
-  checkpoint(mode: "passive" | "truncate" = "passive"): Promise<SqliteCheckpointResult> {
-    return this.writeRequest("checkpoint", { mode });
+  checkpoint(): Promise<SqliteCheckpointResult> {
+    return this.writeRequest("checkpoint", {});
   }
 
   reclaimFreePages(pages: number): Promise<{ reclaimed: number; remaining: number }> {
@@ -962,7 +967,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     if (this.closed || this.checkpointInFlight) return;
     const startedAt = performance.now();
     this.checkpointInFlight = this.connections.checkpointContext
-      .request<SqliteCheckpointResult>("checkpoint", { mode: "passive" })
+      .request<SqliteCheckpointResult>("checkpoint", {})
       .then(
         (result) => {
           this.onCheckpoint?.({

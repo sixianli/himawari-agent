@@ -422,7 +422,6 @@
 "voice.status.muted" = "消音中";
 "voice.status.reconnecting" = "つながりません、再接続中";
 "voice.cut" = "ここで止めました";
-"voice.cut.reading" = "読み上げを途中で止めました";
 "voice.ignored" = "ほかの人の声が聞こえたので、反応しませんでした";
 "voice.ignored.mine" = "私が言いました";
 "voice.problem.microphone" = "マイクを開始できませんでした。もう一度お試しください";
@@ -438,6 +437,10 @@
 "voice.sight.denied" = "カメラを許可すると Himawari が見られます";
 "voice.sight.failed" = "カメラを開始できませんでした。もう一度お試しください";
 "voice.sight.unsent" = "映像を送れなかったので、カメラを閉じました";
+"voice.sight.camera" = "カメラ";
+"voice.sight.screen" = "この iPhone の画面";
+"voice.sight.screen.failed" = "画面を共有できませんでした。もう一度お試しください";
+"voice.sight.screen.unsent" = "画面を送れなかったので、共有を止めました";
 
 "online.title" = "ネットにつながるパソコン";
 "online.sent" = "渡したもの";

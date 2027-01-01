@@ -84,7 +84,7 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     const f = fixture();
     const authorize = vi.fn<OwnerScope["authorize"]>(async () => ({
       decision: "DENY",
-      reasonCode: "asked_the_exit",
+      reasonCode: "approval_denied",
       alternativesAllowed: false,
     }));
     const tools = new ProductionRuntimeTools({
@@ -131,7 +131,7 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     const { tools, authorize } = await offered({ trials: trial, reminders: { run } });
     expect(
       await tools.execute(call("reminder.set", { text: "交周报", due: "2026-11-06T15:00" })),
-    ).toMatchObject({ outcome: "failed", errorCode: "asked_the_exit" });
+    ).toMatchObject({ outcome: "failed", errorCode: "approval_denied" });
     expect(authorize).toHaveBeenCalledTimes(1);
     expect(trial.recordAction).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();

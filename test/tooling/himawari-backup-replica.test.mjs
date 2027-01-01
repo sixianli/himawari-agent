@@ -55,18 +55,28 @@ command = arguments[0]
 if command == "cat":
     sys.exit(0)
 if command == "backup":
-    source = arguments[-1]
+    sources = [value for flag, value in zip(arguments, arguments[1:]) if value.startswith("/") and flag != "--exclude"]
     if "chat-deletions" in arguments:
         print(json.dumps({"message_type": "summary", "snapshot_id": "list", "data_added": 1}))
         sys.exit(0)
     with open(log + ".source", "w") as handle:
-        handle.write(source)
+        handle.write(json.dumps(sources))
     print(json.dumps({"message_type": "summary", "snapshot_id": "snap%d" % sum(1 for _ in open(log)), "data_added": 4096}))
     sys.exit(0)
 if command == "restore":
     target = arguments[arguments.index("--target") + 1]
-    source = open(log + ".source").read()
-    shutil.copytree(source, target + source, symlinks=True)
+    for source in json.load(open(log + ".source")):
+        if os.path.isdir(source):
+            shutil.copytree(source, target + source, symlinks=True, dirs_exist_ok=True)
+        else:
+            shutil.copy(source, target + source)
+    sys.exit(0)
+if command == "ls":
+    for source in json.load(open(log + ".source")):
+        print(json.dumps({"path": source}))
+        for folder, folders, files in os.walk(source):
+            for name in folders + files:
+                print(json.dumps({"path": os.path.join(folder, name)}))
     sys.exit(0)
 if command == "snapshots":
     listed = log + ".snapshots"
@@ -115,6 +125,10 @@ function host({ brokenRelease = false } = {}) {
       resticPath: path.join(root, "restic"),
       sqliteRsyncPath: sqliteRsync,
       retention: { hourly: 24, daily: 7, weekly: 4, preDeploy: 5, manual: 5, drill: 2 },
+      sources: [state, path.join(root, "config.json")],
+      notBackedUp: [
+        { path: path.join(state, "data/product.sqlite*"), reason: "copied by sqlite3_rsync" },
+      ],
     }),
   );
   const database = new DatabaseSync(path.join(state, "data", "product.sqlite"));
@@ -171,7 +185,7 @@ describe("himawari-backup keeps a replica and uploads it", () => {
       readFileSync(path.join(fixture.root, "work/replica/backup-info.json"), "utf8"),
     );
     expect(info).toMatchObject({
-      schema: "himawari.offsite-backup.v2",
+      schema: "himawari.offsite-backup.v3",
       reason: "hourly",
       rowCounts: { runs: 401 },
     });
@@ -181,19 +195,14 @@ describe("himawari-backup keeps a replica and uploads it", () => {
       .map((line) => JSON.parse(line))
       .filter((call) => call[0] === "backup");
     expect(uploads).toHaveLength(2);
-    expect(uploads.every((call) => call.at(-1) === path.join(fixture.root, "work/replica"))).toBe(
-      true,
+    const everything = ["work/replica", "config.json", "state"].map((place) =>
+      path.join(fixture.root, place),
     );
+    expect(uploads.map((call) => call.slice(-3))).toEqual([everything, everything]);
     expect(uploads[1]).toEqual(expect.arrayContaining(["--tag", "hourly"]));
-    expect(
-      readFileSync(
-        path.join(fixture.root, "work/replica/state/data/payload-ciphertext/a.bin"),
-        "utf8",
-      ),
-    ).toBe("sealed");
-    expect(
-      readFileSync(path.join(fixture.root, "work/replica/state/secrets/payload-key.v1"), "utf8"),
-    ).toBe("11".repeat(32));
+    expect(existsSync(path.join(fixture.root, "work/replica/state/data/payload-ciphertext"))).toBe(
+      false,
+    );
     fixture.database.close();
   });
 
@@ -305,9 +314,7 @@ describe("[ADR-0375] deleted chats do not come back from a backup", () => {
     const fixture = host();
     writeFileSync(listOf(fixture), '{"format":1,"deletions":[]}\n');
     expect(backupCommand(fixture, "run", "--reason", "hourly").status).toBe(0);
-    expect(
-      readFileSync(path.join(fixture.root, "work/replica/state/data/chat-deletions.json"), "utf8"),
-    ).toBe('{"format":1,"deletions":[]}\n');
+    expect(callsOf(fixture).find(([command]) => command === "backup")).toContain(fixture.state);
     expect(callsOf(fixture).filter((call) => call.includes("chat-deletions"))).toEqual([
       [
         "backup",

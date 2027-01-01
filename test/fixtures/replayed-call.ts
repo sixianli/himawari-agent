@@ -41,6 +41,8 @@ export interface ReplayedCall {
   readonly used: Readonly<Record<string, number>>;
   readonly failures: readonly string[];
   readonly timeline: readonly string[];
+  readonly answers: readonly { readonly to: string | null; readonly text: string }[];
+  readonly staleAnswers: readonly string[];
 }
 
 type AnsweredCallOptions = NonNullable<Parameters<typeof answeredCall>[1]>;
@@ -78,12 +80,14 @@ export async function replayCall(
     readonly model?: AnsweredCallOptions["model"];
     readonly storedTexts?: AnsweredCallOptions["storedTexts"];
     readonly judge?: AnsweredCallOptions["judge"];
+    readonly callJudge?: AnsweredCallOptions["callJudge"];
   },
 ): Promise<ReplayedCall> {
   const names = new Map(tools.map(({ capabilityRef, name }) => [capabilityRef, name]));
   const used: Record<string, number> = {};
   let looking = 0;
   let looked = 0;
+  let lookedAt = Number.POSITIVE_INFINITY;
   const startedAt = performance.now();
   const timeline: string[] = [];
   const note = (what: string) =>
@@ -101,6 +105,7 @@ export async function replayCall(
       await new Promise((resolve) => setTimeout(resolve, result.afterMs));
       looking -= 1;
       looked += 1;
+      lookedAt = performance.now();
       note(`办完 ${name}`);
       return result.text;
     },
@@ -129,6 +134,13 @@ export async function replayCall(
     (looking > 0 ? now() === "working" : looked > 0 || over() || quiet());
   const spoken: { readonly line: ReplayLine; readonly at: number }[] = [];
   for (const line of item.lines) {
+    const last = spoken.at(-1);
+    if (last?.line.whileWorking && last.line.wants === "speaks")
+      await until(
+        `“${last.line.say}” to be answered`,
+        () => over() || heard.some(({ at, message }) => at > last.at && message.type === "saying"),
+        TURN_MS,
+      );
     if (line.whileWorking)
       await until(`work to be going on before “${line.say}”`, () => worksOrIsOver(), TURN_MS);
     else if (spoken.length > 0) {
@@ -156,6 +168,9 @@ export async function replayCall(
   }
   await until("the last line to be over", () => over() || quiet(), TURN_MS);
   if (!over()) await call.hangUp();
+  const messages = await call.messages();
+  const questionOf = (runId: string | null) =>
+    messages.find((message) => message.role === "owner" && message.runId === runId)?.text ?? null;
   const lines = spoken.map(({ line, at }, index) => {
     const during = heard.filter(
       (event) => event.at >= at && event.at < (spoken[index + 1]?.at ?? Number.POSITIVE_INFINITY),
@@ -174,7 +189,36 @@ export async function replayCall(
   for (const { message } of heard)
     if (message.type === "saying")
       byReply.set(message.reply, [...(byReply.get(message.reply) ?? []), message.text]);
-  return { lines, replies: [...byReply.values()], used, failures: call.failures(), timeline };
+  const told = [...byReply].find(([, pieces]) =>
+    item.toldOnce.some((about) => new RegExp(about, "u").test(pieces.join(""))),
+  )?.[0];
+  const begun = (reply: number) =>
+    heard.find(({ message }) => message.type === "speaking" && message.reply === reply);
+  const toldAt = (told === undefined ? undefined : begun(told)?.at) ?? Number.NEGATIVE_INFINITY;
+  const urges = new Set(
+    spoken.flatMap(({ line, at }) =>
+      line.whileWorking && !line.wants && at < toldAt ? [line.say] : [],
+    ),
+  );
+  const staleAnswers = [...byReply].flatMap(([reply, pieces]) => {
+    const start = begun(reply);
+    if (reply === told || !start || start.at < lookedAt || start.message.type !== "speaking")
+      return [];
+    const reads = start.message.readsMessageId;
+    const runId = messages.find(({ id }) => id === reads)?.runId ?? reads;
+    return urges.has(questionOf(runId) ?? "") ? [pieces.join("")] : [];
+  });
+  return {
+    lines,
+    replies: [...byReply.values()],
+    used,
+    failures: call.failures(),
+    timeline,
+    answers: messages.flatMap(({ role, runId, text }) =>
+      role === "agent" && text ? [{ to: questionOf(runId), text }] : [],
+    ),
+    staleAnswers,
+  };
 }
 
 const bare = (text: string) => text.replace(/[\s\p{P}]/gu, "");

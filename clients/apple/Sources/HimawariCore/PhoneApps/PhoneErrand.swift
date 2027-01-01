@@ -104,6 +104,10 @@ public struct PhoneErrandTally: Sendable, Equatable {
 
 public struct PhoneErrandOver: Error, Sendable, Equatable {
     public let end: PhoneErrandEnd
+
+    public init(end: PhoneErrandEnd) {
+        self.end = end
+    }
 }
 
 public struct PhoneErrandBusy: Error, Sendable, Equatable {}

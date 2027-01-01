@@ -4,10 +4,19 @@ import Observation
 public struct VoiceCallLiveState: Codable, Hashable, Sendable {
     public var status: VoiceStatus
     public var startedAt: Date
+    public var seesScreen: Bool
 
-    public init(status: VoiceStatus, startedAt: Date) {
+    public init(status: VoiceStatus, startedAt: Date, seesScreen: Bool = false) {
         self.status = status
         self.startedAt = startedAt
+        self.seesScreen = seesScreen
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let kept = try decoder.container(keyedBy: CodingKeys.self)
+        status = try kept.decode(VoiceStatus.self, forKey: .status)
+        startedAt = try kept.decode(Date.self, forKey: .startedAt)
+        seesScreen = try kept.decodeIfPresent(Bool.self, forKey: .seesScreen) ?? false
     }
 
     public var muted: Bool { status == .muted }
@@ -46,7 +55,7 @@ public final class VoiceCallLiveCard {
         self.refreshEvery = refreshEvery
         self.now = now
         let states = Observations { [call, status] in
-            call.startedAt.map { VoiceCallLiveState(status: status(), startedAt: $0) }
+            call.startedAt.map { VoiceCallLiveState(status: status(), startedAt: $0, seesScreen: call.sight?.sharesScreen ?? false) }
         }
         watching = Task { [weak self] in
             for await state in states {

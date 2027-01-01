@@ -23,6 +23,19 @@ const TURN_MS = 90_000;
 const NOTICED_MS = 10_000;
 const STILL_MS = 1_500;
 const SHOWS_EVERY_MS = 1_000;
+const GREETING = "喂，听得到吗？";
+
+export interface ReadByPhone {
+  readonly width: number;
+  readonly height: number;
+  readonly lines: readonly {
+    readonly text: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
+}
 
 export async function callThatShows(
   replies: Replies,
@@ -60,13 +73,29 @@ export async function callThatShows(
   const protect = vi.spyOn(call.h.protector, "protect");
   const written = () =>
     protect.mock.calls.map(([{ plaintext }]) => new TextDecoder().decode(plaintext)).join("\n");
-  const shows = async (picture: Buffer, at: number) => {
+  const shows = async (
+    picture: Buffer,
+    at: number,
+    read?: ReadByPhone,
+    of: "camera" | "screen" = "camera",
+  ) => {
+    if (read) {
+      const { statusCode } = await send(
+        call.h,
+        signedRequest(call.h, call.client, {
+          method: "POST",
+          path: "/api/device/v1/voice/pictures/words",
+          body: JSON.stringify({ ...read, shownIn: { call: call.callId, at } }),
+        }),
+      );
+      if (statusCode !== 200) throw new Error(`WORDS_NOT_TAKEN ${statusCode}`);
+    }
     const { statusCode } = await send(
       call.h,
       signedRequest(call.h, call.client, {
         method: "POST",
         path: "/api/device/v1/voice/pictures",
-        query: `call=${call.callId}&at=${at}&width=1080&height=1920&scale=0.5`,
+        query: `call=${call.callId}&at=${at}&width=1080&height=1920&scale=0.5${of === "screen" ? "&shows=screen" : ""}`,
         body: picture,
         contentType: "image/jpeg",
       }),
@@ -81,30 +110,35 @@ export async function callThatShows(
 export interface ShownQuestion {
   readonly asked: string;
   readonly picture: Buffer;
+  readonly read?: ReadByPhone | undefined;
   readonly tools: readonly RuntimeToolDescriptor[];
-  readonly elsewhere: string;
+  readonly elsewhere: (tool: string, given: RuntimeToolInvocation["arguments"]) => string;
 }
 
 export interface ShownAnswer {
   readonly said: string;
   readonly did: readonly string[];
   readonly looks: number;
+  readonly askedAt: number;
   readonly firstSaidMs: number | null;
   readonly failures: readonly string[];
 }
 
 export async function answerWhileShown(
-  { asked, picture, tools, elsewhere }: ShownQuestion,
+  { asked, picture, read, tools, elsewhere }: ShownQuestion,
   { replies = [], ...options }: CallOptions & { readonly replies?: Replies },
 ): Promise<ShownAnswer> {
   const names = new Map(tools.map(({ capabilityRef, name }) => [capabilityRef, name]));
   const did: string[] = [];
+  let asking = false;
   const { call, shows } = await callThatShows(replies, {
     ...options,
+    reviewsEndings: () => asking,
     tools: [viewLookDescriptor(), viewCloseDescriptor(), ...tools],
     returns: ({ capabilityRef, arguments: given }) => {
-      did.push(`${names.get(capabilityRef) ?? capabilityRef} ${JSON.stringify(given)}`);
-      return elsewhere;
+      const tool = names.get(capabilityRef) ?? capabilityRef;
+      did.push(`${tool} ${JSON.stringify(given)}`);
+      return elsewhere(tool, given);
     },
   });
   const { phone } = call;
@@ -114,34 +148,45 @@ export async function answerWhileShown(
     const message = JSON.parse(data.toString()) as VoicePhoneMessage;
     if (message.type === "said") phone.tell({ type: "played", reply: message.reply, playedMs: 1 });
   });
-  let takenAt = 1_000;
-  await shows(picture, takenAt);
-  const showing = setInterval(() => {
-    takenAt += SHOWS_EVERY_MS;
-    void shows(picture, takenAt).catch(() => undefined);
-  }, SHOWS_EVERY_MS);
-  try {
+  const says = async (words: string) => {
     const before = phone.states().length;
-    const askedAt = performance.now();
-    let firstSaidMs: number | null = null;
-    phone.socket.on("message", (data) => {
-      const { type } = JSON.parse(data.toString()) as VoicePhoneMessage;
-      if (type === "saying") firstSaidMs ??= Math.round(performance.now() - askedAt);
-    });
-    phone.says(asked);
-    await until(`“${asked}” to be noticed`, () => phone.states().length > before, NOTICED_MS);
+    phone.says(words);
+    await until(`“${words}” to be noticed`, () => phone.states().length > before, NOTICED_MS);
     await until(
-      `“${asked}” to be answered`,
+      `“${words}” to be answered`,
       () => phone.states().at(-1) === "listening" && performance.now() - heardAt > STILL_MS,
       TURN_MS,
     );
+  };
+  await says(GREETING);
+  asking = true;
+  const greeted = phone.told.length;
+  const didBefore = did.length;
+  const ranBefore = call.ran.length;
+  let takenAt = 1_000;
+  await shows(picture, takenAt, read);
+  const showing = setInterval(() => {
+    takenAt += SHOWS_EVERY_MS;
+    void shows(picture, takenAt, read).catch(() => undefined);
+  }, SHOWS_EVERY_MS);
+  try {
+    const saidAt = performance.now();
+    const askedAt = Date.now();
+    let firstSaidMs: number | null = null;
+    phone.socket.on("message", (data) => {
+      const { type } = JSON.parse(data.toString()) as VoicePhoneMessage;
+      if (type === "saying") firstSaidMs ??= Math.round(performance.now() - saidAt);
+    });
+    await says(asked);
     return {
       said: phone.told
+        .slice(greeted)
         .flatMap((message) => (message.type === "saying" ? [message.text] : []))
         .join("")
         .trim(),
-      did,
-      looks: call.ran.length - did.length,
+      did: did.slice(didBefore),
+      looks: call.ran.length - ranBefore - (did.length - didBefore),
+      askedAt,
       firstSaidMs,
       failures: call.failures(),
     };

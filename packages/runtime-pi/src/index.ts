@@ -61,6 +61,7 @@ export {
   type PiModelTransportOptions,
   ProtectedPiModelPayloadBoundary,
   type ProtectedPiModelPayloadBoundaryOptions,
+  THINKING_TOKENS,
 } from "./pi-model-transport.js";
 export {
   type AnswersInTime,
@@ -81,6 +82,7 @@ export {
   type PiModelFallback,
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
+  requestWithHistory,
 } from "./pi-runtime-adapter.js";
 export {
   boundPictureModel,

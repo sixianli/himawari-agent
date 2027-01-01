@@ -74,6 +74,7 @@
 "handOver.needsYou" = "少し来てください";
 "handOver.signIn" = "パスワードを入力";
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";
+"handOver.filePasswordNotSaved" = "ファイルは開きましたが、パスワードは金庫に保存できませんでした。";
 "macChrome.always" = "このサイトは今後も Mac を使う";
 "macChrome.openMyself" = "自分でサイトを開く";
 "macApp.always" = "今後も許可";

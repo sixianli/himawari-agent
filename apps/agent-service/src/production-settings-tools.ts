@@ -9,6 +9,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   type ChatSetting,
   type ChatSettingName,
@@ -54,10 +55,10 @@ const VERSION_FIELDS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 export class SettingsToolError extends Error {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly note: string;
   readonly detail: string | undefined;
-  constructor(code: string, note: string, detail?: string) {
+  constructor(code: ToolFailureCode, note: string, detail?: string) {
     super(code);
     this.name = "SettingsToolError";
     this.code = code;

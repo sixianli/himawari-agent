@@ -422,7 +422,6 @@
 "voice.status.muted" = "Muted";
 "voice.status.reconnecting" = "Can’t connect, trying again";
 "voice.cut" = "Stopped here";
-"voice.cut.reading" = "Stopped partway through reading";
 "voice.ignored" = "Heard someone else, ignored it";
 "voice.ignored.mine" = "That was me";
 "voice.problem.microphone" = "The microphone didn’t start. Tap to try again";
@@ -438,6 +437,10 @@
 "voice.sight.denied" = "Allow the camera so Himawari can see";
 "voice.sight.failed" = "The camera didn’t start. Tap to try again";
 "voice.sight.unsent" = "The picture didn’t get through, so the camera was turned off";
+"voice.sight.camera" = "Camera";
+"voice.sight.screen" = "My phone screen";
+"voice.sight.screen.failed" = "The screen didn’t start. Tap to try again";
+"voice.sight.screen.unsent" = "The picture didn’t get through, so screen sharing was turned off";
 
 "online.title" = "Online computer";
 "online.sent" = "What went in";

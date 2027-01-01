@@ -99,11 +99,12 @@ class Tools implements RuntimeToolPort {
   async preflight(invocation: Parameters<RuntimeToolPort["preflight"]>[0]) {
     if (invocation.capabilityRef === "context.end_call" && !this.live)
       return {
-        allowed: false,
+        allowed: false as const,
+        errorCode: "END_CALL_NOT_IN_CALL" as const,
         permissionDecisionRef: "end-call",
         reasonCode: "END_CALL_NOT_IN_CALL",
       };
-    return { allowed: true, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
+    return { allowed: true as const, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
   }
 
   async execute({ capabilityRef }: Parameters<RuntimeToolPort["execute"]>[0]) {
@@ -130,7 +131,9 @@ export async function conversation(
   options: {
     readonly limits?: Partial<CallLimits>;
     readonly fastFirst?: boolean;
+    readonly onlyChosen?: boolean;
     readonly tokensPerSecond?: number;
+    readonly sentAway?: (runId: string) => Promise<boolean>;
   } = {},
 ) {
   const model = await createScriptedModelFixture(replies, options.tokensPerSecond);
@@ -143,6 +146,7 @@ export async function conversation(
   const askedAgain: string[] = [];
   const ahead: AheadOutcome[] = [];
   const shown = new Map<unknown, string>();
+  const over: string[] = [];
   let rounds = 0;
   const adapter = new PiAgentRuntimeAdapter({
     timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -152,6 +156,7 @@ export async function conversation(
     calls: {
       spokenInCall: async () => tools.live,
       hangUp: (runId) => hungUp.push(runId),
+      ...(options.sentAway ? { sentAway: options.sentAway } : {}),
       tryingAgain: (runId) => triedAgain.push(runId),
     },
     asksAhead: {
@@ -163,7 +168,7 @@ export async function conversation(
     },
     answersInTime: {
       applies: async () => true,
-      otherRoute: () => FAST,
+      otherRoute: () => (options.onlyChosen ? undefined : FAST),
       onOtherRouteAsked: (_request, ref) => otherRoutes.push(ref),
       inCalls: {
         firstRoute: () => (options.fastFirst ? FAST : undefined),
@@ -185,6 +190,10 @@ export async function conversation(
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (request, ordinal) => `${request.runId}:${ordinal}`,
     onAssistantText: (_request, { timestamp, text }) => shown.set(timestamp, text),
+    onAssistantTextOver: (_request, { timestamp }) => {
+      const words = shown.get(timestamp);
+      if (words && over.at(-1) !== words) over.push(words);
+    },
   });
   const runs = async (words: string, more: Partial<RuntimeRequest> = {}) => {
     rounds += 1;
@@ -240,5 +249,6 @@ export async function conversation(
     tools,
     projection,
     shown: () => [...shown.values()].filter(Boolean),
+    over: () => [...over],
   };
 }

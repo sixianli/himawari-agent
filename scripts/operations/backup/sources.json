@@ -1,0 +1,206 @@
+{
+  "sources": ["/var/lib/himawari*", "/etc/himawari*"],
+  "notBackedUp": [
+    {
+      "path": "/var/lib/himawari/state/data/product.sqlite*",
+      "reason": "正在使用的数据库不能直接复制文件。它由 sqlite3_rsync 复制成一份完整的副本，备份的是那份副本。",
+      "madeBy": {
+        "file": "scripts/operations/backup/himawari-backup.py",
+        "text": "REPLICA_DATABASE = "
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/recovery-points",
+      "reason": "这是整个数据库的旧副本，当前的数据库每次都会备份；把旧副本也备出去，删掉的聊天会在备份里多留很久，超过答应的 30 天。",
+      "madeBy": {
+        "file": "packages/persistence-sqlite/src/sqlite-recovery-point.ts",
+        "text": "\"recovery-points\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/data/pre-migration-*",
+      "reason": "这是整个数据库的旧副本，当前的数据库每次都会备份；把旧副本也备出去，删掉的聊天会在备份里多留很久，超过答应的 30 天。",
+      "madeBy": {
+        "file": "apps/admin-cli/src/index.ts",
+        "text": "\"pre-migration-\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/.raw-restore-*-original",
+      "reason": "这是整个数据库的旧副本，当前的数据库每次都会备份；把旧副本也备出去，删掉的聊天会在备份里多留很久，超过答应的 30 天。",
+      "madeBy": {
+        "file": "scripts/delivery-mode/release-cleanup-remote.py",
+        "text": "raw-restore-"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/data.before-restore-*",
+      "reason": "这是整个数据库的旧副本，当前的数据库每次都会备份；把旧副本也备出去，删掉的聊天会在备份里多留很久，超过答应的 30 天。",
+      "madeBy": {
+        "file": "scripts/operations/backup/himawari-backup.py",
+        "text": "data.before-restore-"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/*-evidence*",
+      "reason": "每次上线时的检查记录，里面有整个数据库的旧副本；上线结果在 GitHub 上也有。",
+      "madeBy": {
+        "file": "scripts/delivery-mode/release-cleanup-remote.py",
+        "text": "-evidence"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/release-cleanup",
+      "reason": "清理旧上线记录时留下的归档，内容来自上面那些检查记录。",
+      "madeBy": {
+        "file": "scripts/delivery-mode/release-cleanup.py",
+        "text": "/release-cleanup"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/qualification",
+      "reason": "上线前试装用的假数据，每次上线都会重新生成。",
+      "madeBy": {
+        "file": "scripts/delivery-mode/release-cleanup.py",
+        "text": "newQualificationEvidenceRoot"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/models",
+      "reason": "从公开地址下载的模型文件，启动时按固定版本重新下载。",
+      "downloadedAgain": true,
+      "madeBy": {
+        "file": "packages/platform-node/src/local-onnx-embedding.ts",
+        "text": "\"models\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/runtime",
+      "reason": "程序运行时的临时目录，每个版本启动时重新建。",
+      "madeBy": {
+        "file": "packages/platform-node/src/state-root-layout.ts",
+        "text": "path.join(stateRoot, \"runtime\")"
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/.himawari-*lock*",
+      "reason": "记着此刻是哪台机器上的哪个程序正在用这些数据。带到新机器上，Himawari 会以为旧机器还在用而拒绝启动。",
+      "madeBy": {
+        "file": "packages/persistence-sqlite/src/state-root-lock.ts",
+        "text": "\".himawari-state-root.lock\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari/state/cache",
+      "reason": "缓存，丢了会重新算出来。",
+      "madeBy": {
+        "file": "packages/platform-node/src/state-root-layout.ts",
+        "text": "path.join(stateRoot, \"cache\")"
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/disk.img*",
+      "reason": "电脑的硬盘文件。备份时把它打开，里面的每个文件单独备份，所以不再备整块硬盘。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/disk.ts",
+        "text": "\"disk.img\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/drafts.img*",
+      "reason": "草稿用的硬盘文件，同样是打开后逐个文件备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/drafts.ts",
+        "text": "\"drafts.img\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/views",
+      "reason": "把草稿和原文件叠在一起看的目录，不占空间，两边的文件都已各自备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/drafts.ts",
+        "text": "\"views\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/system",
+      "reason": "把项目装的东西和系统镜像叠在一起看的目录，装的东西在 home/system 里，已经备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/project-disk.ts",
+        "text": "SYSTEM_DIRECTORY = \"system\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/home/.himawari/browser/profile/*Cache",
+      "reason": "浏览器自己存的网页缓存，丢了会重新下载；登录状态、网站数据都在别的文件里，照样备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/types.ts",
+        "text": "BROWSER_PROFILE_DIRECTORY = \"profile\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/home/.himawari/browser/profile/*/*Cache",
+      "reason": "浏览器自己存的网页缓存，丢了会重新下载；登录状态、网站数据都在别的文件里，照样备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/types.ts",
+        "text": "BROWSER_PROFILE_DIRECTORY = \"profile\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/home/.himawari/browser/profile/*/Service Worker/CacheStorage",
+      "reason": "浏览器自己存的网页缓存，丢了会重新下载；登录状态、网站数据都在别的文件里，照样备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/types.ts",
+        "text": "BROWSER_PROFILE_DIRECTORY = \"profile\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-computers/computers/*/home/.himawari/browser/profile/*/Service Worker/ScriptCache",
+      "reason": "浏览器自己存的网页缓存，丢了会重新下载；登录状态、网站数据都在别的文件里，照样备份。",
+      "madeBy": {
+        "file": "packages/runtime-sandbox/src/user-computer/types.ts",
+        "text": "BROWSER_PROFILE_DIRECTORY = \"profile\""
+      }
+    },
+    {
+      "path": "/var/lib/himawari-backup",
+      "reason": "备份程序自己的工作目录。里面那份数据库副本会单独交给备份，其余是缓存。",
+      "madeBy": {
+        "file": "scripts/operations/backup/install-backup.sh",
+        "text": "/var/lib/himawari-backup"
+      }
+    },
+    {
+      "path": "/etc/himawari-backup",
+      "reason": "打开备份的密码和钥匙。放进备份里没有用，因为要先有它才能打开备份；密码 Andy 自己保存了一份。",
+      "madeBy": {
+        "file": "scripts/operations/backup/install-backup.sh",
+        "text": "/etc/himawari-backup"
+      }
+    },
+    {
+      "path": "/var/lib/himawari-deploy",
+      "reason": "上线用的代码和安装包，都能从 GitHub 重新取。",
+      "madeBy": {
+        "file": "scripts/operations/production-ops.sh",
+        "text": "/var/lib/himawari-deploy"
+      }
+    },
+    {
+      "path": "/var/lib/himawari-follow",
+      "reason": "跟写程序记自己传到哪里的地方，里面是等着上传的数据库改动；丢了它会重新传一份完整的。",
+      "madeBy": {
+        "file": "scripts/operations/backup/cloudflare-storage.json",
+        "text": "/var/lib/himawari-follow"
+      }
+    },
+    {
+      "path": "/var/lib/himawari-restore",
+      "reason": "取回备份时放下载内容的地方，就是备份本身。",
+      "madeBy": {
+        "file": "scripts/operations/account/settings.json",
+        "text": "/var/lib/himawari-restore"
+      }
+    }
+  ]
+}

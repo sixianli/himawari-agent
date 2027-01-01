@@ -63,6 +63,8 @@ function host({ restic, pushExit = 0 }) {
       rcloneConfig: path.join(root, "rclone.conf"),
       resticPath: path.join(root, "restic"),
       retention: { hourly: 24, daily: 7, weekly: 4, preDeploy: 5, manual: 5, drill: 2 },
+      sources: [],
+      notBackedUp: [],
     }),
   );
   return { root, record, settings };

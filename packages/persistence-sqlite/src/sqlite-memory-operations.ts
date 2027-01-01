@@ -46,6 +46,7 @@ import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-o
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import {
   closeDerivations,
+  mergeIntoKept,
   recordDerivations,
   walkDerivations,
 } from "./sqlite-memory-derivation-operations.ts";
@@ -679,6 +680,7 @@ export class SqliteMemoryOperations {
     history?: MemoryHistoryNote;
     ledger?: DecisionLedgerWrite;
     derivation?: MemoryDerivationWrite;
+    duplicateOf?: MemoryId;
   }): ProductMemoryRecord {
     if (input.ledger) {
       const problem = validateLedgerWrite(input.ledger);
@@ -705,6 +707,8 @@ export class SqliteMemoryOperations {
         if (input.ledger) insertLedgerRow(this.database, input.ledger);
         if (input.derivation)
           recordDerivations(this.database, saved, input.derivation, saved.updatedAt, this.fail);
+        if (input.duplicateOf)
+          mergeIntoKept(this.database, saved, input.duplicateOf, saved.updatedAt, this.fail);
         return saved;
       })
       .immediate();

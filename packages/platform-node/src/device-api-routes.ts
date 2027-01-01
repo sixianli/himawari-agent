@@ -38,6 +38,7 @@ import {
   parsePhoneErrandNumbers,
   parsePhoneErrandView,
   secretsInPicture,
+  wordsLeftToRead,
   supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
@@ -234,9 +235,12 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "browser/sign-in", signed: true },
   { method: "POST", path: "passwords/said", signed: true },
   { method: "POST", path: "passwords/open", signed: true },
+  { method: "POST", path: "passwords/saved", signed: true },
+  { method: "POST", path: "passwords/saved/open", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
   { method: "GET", path: "browser/chrome/socket", signed: false },
+  { method: "GET", path: "speech", signed: true },
   { method: "POST", path: "speech", signed: true },
   { method: "POST", path: "connections/list", signed: true },
   { method: "POST", path: "connections/authorization", signed: true },
@@ -484,7 +488,14 @@ export interface DeviceBrowserPort {
 export const DEVICE_PASSWORD_OPENINGS = ["opened", "wrong_password", "gone", "failed"] as const;
 export type DevicePasswordOpening = (typeof DEVICE_PASSWORD_OPENINGS)[number];
 
-export const DEVICE_PASSWORD_OUTCOMES = ["filled", "filled_and_saved", "saved", "opened"] as const;
+export const DEVICE_PASSWORD_OUTCOMES = [
+  "filled",
+  "filled_and_saved",
+  "saved",
+  "opened",
+  "opened_and_saved",
+  "opened_with_saved",
+] as const;
 export type DevicePasswordOutcome = (typeof DEVICE_PASSWORD_OUTCOMES)[number];
 
 export interface DevicePasswordsPort {
@@ -495,6 +506,11 @@ export interface DevicePasswordsPort {
   open(input: {
     readonly approvalRequestId: string;
     readonly password: string;
+  }): Promise<DevicePasswordOpening>;
+  askSaved(approvalRequestId: string): Promise<{ readonly requestId: string } | null>;
+  openSaved(input: {
+    readonly approvalRequestId: string;
+    readonly requestId: string;
   }): Promise<DevicePasswordOpening>;
 }
 
@@ -636,6 +652,7 @@ export interface DeviceApiRouteOptions {
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
   readonly showInVoiceCall?: ShowInVoiceCall;
+  readonly readInVoiceCall?: ReadInVoiceCall;
   readonly voiceCalls?: boolean;
   readonly threadGateway: AgentThreadGatewayPort;
   readonly gateways: DeviceGateways;
@@ -975,14 +992,14 @@ const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
 const BASE64_GROUP_CHARACTERS = 4;
 
-export type ShowInVoiceCall = (
-  from: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly deviceId: string;
-    readonly callId: string;
-  },
-  picture: CallPicture,
-) => boolean;
+interface ShownInVoiceCall {
+  readonly authentication: GatewayAuthenticationContext;
+  readonly deviceId: string;
+  readonly callId: string;
+}
+
+export type ShowInVoiceCall = (from: ShownInVoiceCall, picture: CallPicture) => boolean;
+export type ReadInVoiceCall = (from: ShownInVoiceCall, takenAtMs: number, words: string) => void;
 
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
 const JPEG_END = Buffer.from([0xff, 0xd9]);
@@ -1795,14 +1812,36 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       });
 
       device.post("/voice/pictures/words", async (request, reply) => {
-        await authenticate(request);
+        const { authentication, device: shownBy } = await authenticate(request);
         let words: VoicePictureWords;
         try {
           words = parseVoicePictureWords(json(request));
         } catch {
           return options.rejectBody(400);
         }
-        return options.sendJson(reply, 200, { covered: secretsInPicture(words.lines, words) });
+        const { lines, shownIn } = words;
+        const covered = secretsInPicture(lines, words);
+        if (shownIn)
+          options.readInVoiceCall?.(
+            { authentication, deviceId: shownBy.id, callId: shownIn.call },
+            shownIn.at,
+            wordsLeftToRead(lines, covered),
+          );
+        return options.sendJson(reply, 200, { covered });
+      });
+
+      device.get("/speech", async (request, reply) => {
+        await authenticate(request);
+        if (!options.speech)
+          return options.sendJson(reply, 200, { ready: false, reason: "not_connected" });
+        const answer = await options.speech.forOneMoreCall();
+        return options.sendJson(
+          reply,
+          200,
+          answer.kind === "enough"
+            ? { ready: true }
+            : { ready: false, reason: "month_used_up", again: answer.again },
+        );
       });
 
       device.post("/speech", async (request, reply) => {
@@ -1833,9 +1872,11 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           const status =
             code === SPEECH_ERROR_CODES.INPUT_INVALID || code === SPEECH_ERROR_CODES.SENSITIVE_TEXT
               ? 422
-              : code === SPEECH_ERROR_CODES.FIRST_AUDIO_TIMEOUT
-                ? 504
-                : 502;
+              : code === SPEECH_ERROR_CODES.MONTH_USED_UP
+                ? 429
+                : code === SPEECH_ERROR_CODES.FIRST_AUDIO_TIMEOUT
+                  ? 504
+                  : 502;
           return options.sendJson(reply, status, { code });
         }
         const started = performance.now();
@@ -2251,6 +2292,38 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           approvalRequestId: approvalRequestId as string,
           password: password as string,
         });
+        return opening === "opened"
+          ? options.sendJson(reply, 200, { opened: true })
+          : options.sendJson(reply, 409, { code: opening });
+      });
+
+      device.post("/passwords/saved", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["approvalRequestId"]);
+        const { approvalRequestId } = body;
+        if (typeof approvalRequestId !== "string" || !MACHINE_STRING.test(approvalRequestId))
+          return options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        const asked = await passwords.askSaved(approvalRequestId);
+        return asked
+          ? options.sendJson(reply, 200, { requestId: asked.requestId })
+          : options.sendJson(reply, 409, { code: "failed" });
+      });
+
+      device.post("/passwords/saved/open", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["approvalRequestId", "requestId"]);
+        const { approvalRequestId, requestId } = body;
+        if (typeof approvalRequestId !== "string" || !MACHINE_STRING.test(approvalRequestId))
+          return options.rejectBody(400);
+        if (typeof requestId !== "string" || !MACHINE_STRING.test(requestId))
+          return options.rejectBody(400);
+        const passwords =
+          options.passwords?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        const opening = await passwords.openSaved({ approvalRequestId, requestId });
         return opening === "opened"
           ? options.sendJson(reply, 200, { opened: true })
           : options.sendJson(reply, 409, { code: opening });

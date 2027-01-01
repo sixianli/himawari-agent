@@ -668,18 +668,18 @@ describe("SQLite product-state transaction boundary", () => {
     await repository.close();
   });
 
-  it("keeps passive checkpoint bounded by a long reader and truncates after release", async () => {
+  it("keeps passive checkpoint bounded by a long reader and copies everything after release", async () => {
     const { databasePath, repository } = await integrationRepository("reader");
     const reader = openQualifiedDatabase(databasePath);
     reader.exec("BEGIN");
     reader.prepare("SELECT COUNT(*) FROM reliable_events").pluck().get();
     await repository.commitStateAndEvents(commitInput("reader"));
 
-    const bounded = await repository.checkpoint("passive");
+    const bounded = await repository.checkpoint();
     expect(bounded.log).toBeGreaterThanOrEqual(bounded.checkpointed);
     reader.exec("ROLLBACK");
-    const released = await repository.checkpoint("truncate");
-    expect(released).toMatchObject({ busy: 0, log: 0, checkpointed: 0 });
+    const released = await repository.checkpoint();
+    expect(released).toMatchObject({ busy: 0, checkpointed: released.log });
 
     reader.close();
     await repository.close();

@@ -16,6 +16,10 @@ import { sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import {
+  type ModelCallLimits,
+  modelJobLimits,
+} from "../../apps/agent-service/src/model-job-calls.ts";
+import {
   chatMentionsPrompt,
   parseChatMentions,
 } from "../../apps/agent-service/src/production-chat-mentions.ts";
@@ -45,7 +49,11 @@ const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const JUDGE_MODEL = process.env["EVAL_JUDGE_MODEL"]?.trim() || OPENCODE_GO_MODEL;
 const JUDGE_COST = evalModelCost(process.env, "EVAL_JUDGE_COST");
-const MAXIMUM_OUTPUT_TOKENS = 4096;
+const WITHOUT_OWN_EXAM: ModelCallLimits = {
+  maxOutputTokens: 4096,
+  reasoningOutputTokens: 4096,
+  requestTimeoutMs: 300_000,
+};
 const PROMPT = process.env["EVAL_PROMPT"];
 const PROMPTS = PROMPT?.split(",");
 const ONLY = process.env["EVAL_ONLY"]?.split(",");
@@ -81,8 +89,8 @@ function importDuplicateJudge(): JudgmentUnderTest {
   return duplicateJudge;
 }
 
-async function generate(prompt: string): Promise<string> {
-  const { text, ...cost } = await examinee.ask(prompt, MAXIMUM_OUTPUT_TOKENS);
+async function generate(prompt: string, limits = WITHOUT_OWN_EXAM): Promise<string> {
+  const { text, ...cost } = await examinee.ask(prompt, limits);
   measured = cost;
   return text;
 }
@@ -161,7 +169,10 @@ const importComparison =
 
 const adapters: Record<string, (question: Question) => Promise<Checked>> = {
   "thread.title": async ({ input, expect: wanted }) => {
-    const output = await generate(threadTitlePrompt(String(input["userMessage"])));
+    const output = await generate(
+      threadTitlePrompt(String(input["userMessage"])),
+      modelJobLimits("thread-title"),
+    );
     try {
       const title = parseThreadTitle(output);
       const reasons: string[] = [];
@@ -234,6 +245,7 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
         dataClassification: "private",
         lines: lines.map(({ role, text, at }) => ({ role, text, committedAt: at })),
       }),
+      modelJobLimits("episode-summary"),
     );
     const summary = output.trim();
     const reasons: string[] = [];

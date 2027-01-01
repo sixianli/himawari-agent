@@ -15,7 +15,7 @@ import {
 } from "@himawari-agent/application";
 
 export type CancelRun = (
-  input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
+  input: Pick<CancelCoordinatedRunInput, "runId" | "command" | "leavesNoWords">,
 ) => Promise<void>;
 
 export interface WaitingCardScope {

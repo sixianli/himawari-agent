@@ -81,6 +81,15 @@ jobs:
           [ -n "$image" ] && [ -n "$project_image" ] || { echo "::error::电脑镜像没建出来"; exit 1; }
           echo "HIMAWARI_EVAL_COMPUTER_IMAGE=${image}" >> "$GITHUB_ENV"
           echo "HIMAWARI_EVAL_PROJECT_IMAGE=${project_image}" >> "$GITHUB_ENV"
+      - name: 开考前先让验收的代理在考场的电脑里真打开一次网页，打不开就不考（不问真模型，不花钱）
+        run: |
+          sudo -E env "PATH=$PWD/.ci-output/tools/bin:$PATH" \
+            HIMAWARI_COMPUTER_QUALIFICATION=1 \
+            HIMAWARI_COMPUTER_RUNTIME=runsc \
+            HIMAWARI_PROJECT_COMPUTER_IMAGE="$HIMAWARI_EVAL_PROJECT_IMAGE" \
+            HIMAWARI_CONTAINER_DOCKER_CLI=/usr/bin/docker \
+            npx vitest run --config test/qualification/vitest.user-computer.config.ts project-computer -t "用真浏览器打开网页"
+          sudo find "$PWD" -xdev -user root -exec chown -h "$(id -u):$(id -g)" {} +
       - name: 起每人一台电脑的服务；以前考试留下的 PR 和提交，在电脑里都看不到
         run: |
           past="$RUNNER_TEMP/past-exams.json"

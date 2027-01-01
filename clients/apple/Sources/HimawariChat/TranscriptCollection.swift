@@ -32,6 +32,7 @@ struct TranscriptCollection: UIViewRepresentable {
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
         let coordinator = context.coordinator
+        TranscriptCost.shared.listUpdated()
         let bringsOlder = coordinator.isAboutToShowOlderRows(models)
         let built = TranscriptCost.shared.configures
         MainWork.shared.measure(bringsOlder ? "older-rows" : "list-update") {
@@ -102,11 +103,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var environment = EnvironmentValues()
     private var timeReveal: TimeReveal?
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "transcript")
+    private var follower: TranscriptFollower?
     private var pinned = true {
         didSet {
             guard pinned != oldValue, let view else { return }
+            if !pinned { follower?.stop() }
             let gap = Int(latestOffset(in: view) - view.contentOffset.y)
-            Self.logger.info("pinned=\(self.pinned) gap=\(gap) touched=\(self.userTouched) tracking=\(view.isTracking) decelerating=\(view.isDecelerating) settling=\(self.settling) rows=\(self.order.count)")
+            Self.logger.info("pinned=\(self.pinned) gap=\(gap) touched=\(self.userTouched) tracking=\(view.isTracking) decelerating=\(view.isDecelerating) following=\(self.follower?.isMoving == true) rows=\(self.order.count)")
         }
     }
     private var landed = false
@@ -126,17 +129,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userTouched = false
-    private var settling = false {
-        didSet {
-            guard settling != oldValue, let view else { return }
-            Self.logger.info("settling=\(self.settling) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) pinned=\(self.pinned)")
-        }
-    }
+    private var insets = UIEdgeInsets.zero
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
     private let heights = TranscriptHeights()
     private var restyles = 0
+    private var waiting: (transcript: TranscriptCollection, environment: EnvironmentValues, from: Int)?
 
     private struct Look: Equatable {
         let colorScheme: ColorScheme
@@ -148,6 +147,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     static let nearTopRatio: CGFloat = 1
+    static let nearScreens: CGFloat = 2
 
     func makeView() -> TranscriptCollectionView {
         let layout = TranscriptStackLayout()
@@ -183,10 +183,17 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             MainActor.assumeIsolated { view.contentSizeChanged() }
         }
         self.view = view
+        follower = TranscriptFollower(view) { [weak self] in
+            guard let self, let view = self.view, self.pinned, !self.userMoving else { return nil }
+            return self.latestOffset(in: view)
+        } stopped: { [weak self] in
+            self?.useInsets()
+        }
         #if DEBUG
+        SendMotionWatch.shared.watch(view)
         RowHeightWatch.shared.watch(view) { [weak self] in
             guard let self else { return "" }
-            return "settling=\(self.settling) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"
+            return "following=\(self.follower?.isMoving == true) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"
         }
         #endif
         return view
@@ -245,7 +252,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         !order.isEmpty && next.count > order.count && next.last?.row.id == order.last
     }
 
-    func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
+    func update(with transcript: TranscriptCollection, environment: EnvironmentValues, mayWait: Bool = true) {
         guard let view, let source else { return }
         #if DEBUG
         TranscriptBuilds.shared.listUpdated()
@@ -258,7 +265,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             userHasScrolled = false
             nearTopHeight = nil
             holding = false
+            waiting = nil
         }
+        let wasPinned = pinned
         holdWhilePicking(transcript.models, in: view)
         followChatTextSize(of: view, environment: environment)
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
@@ -274,18 +283,34 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         watched = transcript.watched
         found = transcript.found
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
-        if view.contentInset != insets {
-            view.contentInset = insets
-            view.verticalScrollIndicatorInsets = insets
+        let insetsChanged = self.insets != insets
+        if insetsChanged {
+            #if DEBUG
+            SendMotionWatch.shared.note("bottom inset \(Int(self.insets.bottom))>\(Int(insets.bottom))")
+            #endif
+            self.insets = insets
+            let glidesThere = landed && pinned && !reduceMotion && !userMoving
+            useInsets(keepingRoomBelow: glidesThere)
         }
 
+        var rising: [String] = []
         let newOrder = transcript.models.map(\.row.id)
         var newModels: [String: ChatRowModel] = [:]
         for model in transcript.models { newModels[model.row.id] = model }
         let changed = newOrder.filter { id in models[id].map { $0 != newModels[id] } ?? false }
+        let difference = TranscriptWaiting.firstDifference(from: order, to: newOrder, changed: Set(changed))
+        waiting = nil
+        if mayWait, let difference, !lookChanged, rowsBelowMayWait(for: transcript),
+           TranscriptWaiting.canWait(firstDifference: difference, nearThrough: lastRowNearTheScreen(in: view)) {
+            waiting = (transcript, environment, difference)
+            return finishUpdate(transcript)
+        }
+        if difference != nil { TranscriptCost.shared.listApplied() }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
         let stayPinned = pinned || !landed
-        let anchor = landed && (prepended || !stayPinned) && (newOrder != order || !changed.isEmpty) ? readingAnchor(in: view, keeping: Set(newOrder)) : nil
+        let rowsChanged = newOrder != order || !changed.isEmpty
+        let handedOver = newOrder != order ? TranscriptArrivals.handedOver(from: order, to: transcript.models.map(\.row)) : [:]
+        let anchor = landed && rowsChanged ? readingAnchor(in: view, keeping: Set(newOrder), handedOver: handedOver) : nil
         models = newModels
         useAnswerStyle(transcript.models, environment: environment)
         if lookChanged { restyle() }
@@ -293,33 +318,22 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
             #if DEBUG
-            RowHeightWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) settling=\(settling) pinned=\(stayPinned)")
+            SendMotionWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) changed=\(changed.count)")
+            RowHeightWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) pinned=\(stayPinned)")
             #endif
             order = newOrder
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
-            if let arriving, landed, stayPinned, !reduceMotion, anchor == nil, let layout = view.collectionViewLayout as? TranscriptStackLayout {
-                layout.rising = Set(arriving.map { IndexPath(item: $0, section: 0) })
-                settling = true
-                UIView.animate(.smooth) {
-                    source.apply(snapshot, animatingDifferences: true)
-                    view.layoutIfNeeded()
-                    let target = latestOffset(in: view)
-                    if abs(view.contentOffset.y - target) > 0.5 { view.contentOffset.y = target }
-                } completion: { [weak self] in
-                    self?.settling = false
-                    self?.contentSizeChanged()
-                }
-                return finishUpdate(transcript)
-            }
             let layout = view.collectionViewLayout as? TranscriptStackLayout
+            layout?.handOver(handedOver)
             layout?.held = anchor
             MainWork.shared.measure("rows-apply") {
                 source.apply(snapshot, animatingDifferences: false)
             }
             layout?.held = nil
+            if let arriving, landed, stayPinned, !reduceMotion { rising = arriving.map { newOrder[$0] } }
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
             snapshot.reconfigureItems(changed)
@@ -328,10 +342,52 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
         if let anchor {
             MainWork.shared.measure("rows-hold") { keep(anchor, in: view) }
-        } else if stayPinned, !settling, !userMoving {
+        }
+        rise(rising, in: view)
+        if stayPinned, !prepended, !userMoving, difference != nil || insetsChanged || lookChanged || !landed || !wasPinned {
             followLatest()
         }
         finishUpdate(transcript)
+    }
+
+    private func useInsets(keepingRoomBelow: Bool = false) {
+        guard let view else { return }
+        var used = insets
+        if keepingRoomBelow { used.bottom = max(insets.bottom, view.contentInset.bottom) }
+        guard view.contentInset != used else { return }
+        view.contentInset = used
+        view.verticalScrollIndicatorInsets = used
+    }
+
+    private func rise(_ ids: [String], in view: UICollectionView) {
+        guard !ids.isEmpty else { return }
+        view.layoutIfNeeded()
+        let cells = ids.compactMap { id in order.firstIndex(of: id).flatMap { view.cellForItem(at: IndexPath(item: $0, section: 0)) } }
+        let travel = cells.reduce(0) { $0 + $1.bounds.height }
+        for cell in cells { cell.contentView.transform = CGAffineTransform(translationX: 0, y: travel) }
+        UIView.animate(springDuration: Glide.seconds, bounce: 0, options: .allowUserInteraction) {
+            for cell in cells { cell.contentView.transform = .identity }
+        }
+    }
+
+    private func rowsBelowMayWait(for transcript: TranscriptCollection) -> Bool {
+        landed && !pinned && !holding
+            && transcript.jump == lastJump && transcript.latestJumps == lastLatestJumps
+            && transcript.watched.map(order.contains) ?? true
+    }
+
+    private func lastRowNearTheScreen(in view: UICollectionView) -> Int? {
+        let near = CGRect(x: 0, y: view.contentOffset.y, width: view.bounds.width, height: view.bounds.height * Self.nearScreens)
+        return view.collectionViewLayout.layoutAttributesForElements(in: near)?.map(\.indexPath.item).max()
+    }
+
+    private func bringWaitingRowsWhenNear(in view: UICollectionView) {
+        guard let waiting, let last = lastRowNearTheScreen(in: view), !TranscriptWaiting.canWait(firstDifference: waiting.from, nearThrough: last) || last >= order.count - 1 else { return }
+        Task { [weak self] in
+            guard let self, let waiting = self.waiting else { return }
+            self.waiting = nil
+            self.update(with: waiting.transcript, environment: waiting.environment, mayWait: false)
+        }
     }
 
     private func holdWhilePicking(_ rows: [ChatRowModel], in view: UICollectionView) {
@@ -342,11 +398,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         pinned = !holds && latestOffset(in: view) - view.contentOffset.y <= 1
     }
 
-    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> HeldRow? {
+    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>, handedOver: [String: String]) -> HeldRow? {
         let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
         let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
-            guard path.item < order.count, ids.contains(order[path.item]), let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
-            return (order[path.item], frame)
+            guard path.item < order.count, let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
+            let id = handedOver[order[path.item]] ?? order[path.item]
+            return ids.contains(id) ? (id, frame) : nil
         }
         guard let held = candidates.first(where: { $0.frame.maxY > visibleTop }) ?? candidates.last else { return nil }
         return HeldRow(id: held.id, top: held.frame.minY - view.contentOffset.y)
@@ -365,8 +422,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
         if transcript.latestJumps != lastLatestJumps {
             lastLatestJumps = transcript.latestJumps
+            if userMoving, !view.isTracking {
+                view.setContentOffset(view.contentOffset, animated: false)
+                userStopped()
+            }
             pinned = true
-            scrollToLatest(animated: !reduceMotion)
+            if !userMoving { followLatest() }
         }
         if let jump = transcript.jump, jump != lastJump {
             lastJump = jump
@@ -467,7 +528,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         snapshot.reconfigureItems(snapshot.itemIdentifiers)
         source.apply(snapshot, animatingDifferences: false)
         view.collectionViewLayout.invalidateLayout()
-        if pinned || !landed { scrollToLatest(animated: false) }
+        if pinned || !landed { scrollToLatest() }
     }
 
     private func scrollToTop() {
@@ -479,15 +540,21 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     private func latestOffset(in view: UICollectionView) -> CGFloat {
-        max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+        let below = view.adjustedContentInset.bottom - view.contentInset.bottom + insets.bottom
+        return max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + below)
     }
 
-    private func scrollToLatest(animated: Bool) {
+    private func scrollToLatest() {
         guard let view, !order.isEmpty else { return }
+        follower?.stop()
+        useInsets()
         view.layoutIfNeeded()
         let target = latestOffset(in: view)
         if abs(view.contentOffset.y - target) > 0.5 {
-            view.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
+            #if DEBUG
+            SendMotionWatch.shared.note("scroll to latest \(Int(view.contentOffset.y))>\(Int(target))")
+            #endif
+            view.setContentOffset(CGPoint(x: 0, y: target), animated: false)
         }
         if !order.isEmpty, view.bounds.height > 0 { landed = true }
     }
@@ -510,9 +577,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     private func contentSizeChanged() {
         if let view, !pinned { noteWhetherNear(latestOffset(in: view) - view.contentOffset.y) }
-        guard view != nil, !userMoving, !settling else { return }
+        guard view != nil, !userMoving else { return }
         if !landed {
-            scrollToLatest(animated: false)
+            scrollToLatest()
         } else if pinned {
             followLatest()
         }
@@ -521,20 +588,21 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private func followLatest() {
         guard let view, !order.isEmpty else { return }
         guard landed, !reduceMotion else {
-            scrollToLatest(animated: false)
+            scrollToLatest()
             return
         }
         view.layoutIfNeeded()
         let target = latestOffset(in: view)
-        guard abs(view.contentOffset.y - target) > 0.5 else { return }
-        UIView.animate(withDuration: Self.followSeconds, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
-            view.contentOffset.y = target
-        }
+        guard follower?.isMoving != true else { return }
+        guard abs(view.contentOffset.y - target) > 0.5 else { return useInsets() }
+        #if DEBUG
+        SendMotionWatch.shared.note("follow \(Int(view.contentOffset.y))>\(Int(target))")
+        #endif
+        follower?.follow()
     }
 
-    static let followSeconds: TimeInterval = 0.25
-
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        follower?.stop()
         if let shown = scrollView.layer.presentation()?.bounds.origin, scrollView.layer.animationKeys()?.isEmpty == false {
             scrollView.layer.removeAllAnimations()
             scrollView.contentOffset = shown
@@ -554,6 +622,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let gap = latestOffset(in: view) - view.contentOffset.y
         if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = !holding && gap <= 1 }
         noteWhetherNear(gap)
+        bringWaitingRowsWhenNear(in: view)
         if watched != nil { lookForWatched() }
         let far = gap > view.bounds.height
         if far != wasFar {
@@ -576,6 +645,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        guard userTouched else { return }
         userStopped()
     }
 
@@ -586,7 +656,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         guard let view else { return }
         if pinned {
-            if !settling, !userMoving { followLatest() }
+            if !userMoving { followLatest() }
         } else {
             pinned = !holding && latestOffset(in: view) - view.contentOffset.y <= 1
         }
@@ -604,7 +674,13 @@ public final class TranscriptCost {
     public private(set) var longestLayoutSeconds: Double = 0
     public private(set) var mostSizingsOfOneRow = 0
     public private(set) var mostRowsBuiltForOlder: Int?
+    public private(set) var listUpdates = 0
+    public private(set) var listChanges = 0
     private var sizingsByRow: [String: Int]?
+
+    func listUpdated() { listUpdates += 1 }
+
+    func listApplied() { listChanges += 1 }
 
     func sized(_ key: String?, since started: CFTimeInterval) {
         sizingSeconds += CACurrentMediaTime() - started

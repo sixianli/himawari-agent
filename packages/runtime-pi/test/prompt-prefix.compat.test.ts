@@ -293,7 +293,11 @@ class ConversationProjection implements RuntimeProjectionPort {
 
 class SearchTools implements RuntimeToolPort {
   async preflight() {
-    return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
+    return {
+      allowed: true as const,
+      permissionDecisionRef: "permission",
+      reasonCode: "grant_allows",
+    };
   }
 
   async execute(invocation: { readonly capabilityRef: string }) {

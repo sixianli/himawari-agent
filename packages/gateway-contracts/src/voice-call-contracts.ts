@@ -9,6 +9,7 @@ import {
   literal,
   machineString,
   object,
+  optional,
   parseJson,
   type Schema,
 } from "./validation.js";
@@ -73,6 +74,7 @@ const pictureSchema = object({
   width: integer(1, PICTURE_SIDE),
   height: integer(1, PICTURE_SIDE),
   orientation: enumeration(["up", "down", "left", "right"]),
+  shows: enumeration(["camera", "screen"]),
 });
 
 export interface VoicePictureLabel extends InferSchema<typeof pictureSchema> {
@@ -85,7 +87,7 @@ export interface VoicePictureLabel extends InferSchema<typeof pictureSchema> {
   }[];
 }
 
-const PICTURE_PARAMETERS = ["call", "at", "width", "height", "scale", "up", "covered"];
+const PICTURE_PARAMETERS = ["call", "at", "width", "height", "scale", "up", "covered", "shows"];
 
 export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
   const given = new URLSearchParams(rawQuery);
@@ -103,6 +105,7 @@ export function parseVoicePictureLabel(rawQuery: string): VoicePictureLabel {
     width: whole(given.get("width")),
     height: whole(given.get("height")),
     orientation: given.get("up") ?? "up",
+    shows: given.get("shows") ?? "camera",
   });
   if (!VOICE_CALL_ID_PATTERN.test(label.callId))
     throw new ContractValidationError("$.call", "is not a voice call number");
@@ -129,6 +132,7 @@ const PICTURE_LINE_LETTERS = 2000;
 const pictureWordsSchema = object({
   width: integer(1, PICTURE_SIDE),
   height: integer(1, PICTURE_SIDE),
+  shownIn: optional(object({ call: machineString, at: integer(0) })),
   lines: array(
     object({
       text: codePointString(PICTURE_LINE_LETTERS, { allowLineBreaks: true }),
@@ -145,5 +149,7 @@ export function parseVoicePictureWords(input: unknown): VoicePictureWords {
   const words = pictureWordsSchema.parse(input);
   if (words.lines.length > PICTURE_LINES)
     throw new ContractValidationError("$.lines", "has too many lines");
+  if (words.shownIn && !VOICE_CALL_ID_PATTERN.test(words.shownIn.call))
+    throw new ContractValidationError("$.shownIn.call", "is not a voice call number");
   return words;
 }

@@ -45,6 +45,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { ProductionOvertakenWords } from "../../apps/agent-service/src/production-overtaken-words.ts";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -59,6 +60,7 @@ import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.t
 import { PiAgentRuntimeAdapter } from "../../packages/runtime-pi/src/index.ts";
 import {
   createScriptedModelFixture,
+  longThought,
   type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import {
@@ -73,6 +75,11 @@ const deploymentId = createDeploymentId("deployment-messages-inbox");
 const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const lease = { leaseId: createAuthorityLeaseId("lease-messages-inbox"), fencingToken: 1 };
 const scope = { ownerId, agentId };
+
+interface Judged {
+  readonly choice: string;
+  readonly confidence: number;
+}
 
 interface Asked {
   readonly said: string;
@@ -98,15 +105,13 @@ describe("the owner's messages go through the inbox", () => {
   async function fixture(
     options: {
       readonly eventsPerRun?: number;
-      readonly meansJob?: (question: Asked) => {
-        readonly choice: string;
-        readonly confidence: number;
-      };
+      readonly meansJob?: (question: Asked) => Judged | Promise<Judged>;
     } = {},
   ) {
     const { meansJob } = options;
     const clock = new ManualClock("2026-09-04T00:00:00.000Z");
     const asked: Asked[] = [];
+    const judgedOn: { readonly instructions: string; readonly choices: readonly string[] }[] = [];
     const late: { readonly waitedMs: number }[] = [];
     const wordFailures: unknown[] = [];
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-owner-inbox-"));
@@ -229,7 +234,8 @@ describe("the owner's messages go through the inbox", () => {
           protector,
           judge: {
             settings: () => ({ modelRef: "judge", minConfidence: 900, timeoutMs: 1_000 }),
-            judge: async ({ data }) => {
+            judge: async ({ data, instructions, choices }) => {
+              judgedOn.push({ instructions, choices });
               const question = data as unknown as Asked;
               asked.push(question);
               return meansJob(question) as never;
@@ -240,12 +246,27 @@ describe("the owner's messages go through the inbox", () => {
         })
       : undefined;
     let released = 0;
+    const takenBack: { readonly runId: string; readonly leavesNoWords: boolean }[] = [];
+    const overtaken = new ProductionOvertakenWords({
+      ownerId,
+      agentId,
+      threads,
+      runs: repository.runLifecycle(ownerId, agentId, authority),
+      calls: undefined,
+      cancelRun: async ({ runId, leavesNoWords }) => {
+        takenBack.push({ runId, leavesNoWords: leavesNoWords === true });
+        exec("UPDATE runs SET status = 'cancelled' WHERE id = ?", runId);
+      },
+      clock,
+      onFailure: (error) => wordFailures.push(error),
+    });
     const ownerMessages = new ProductionOwnerMessages({
       ownerId,
       agentId,
       threads,
       steering,
       ...(whileWorking ? { whileWorking } : {}),
+      overtaken,
       limit: () => options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
       clock,
       released: () => {
@@ -414,8 +435,11 @@ describe("the owner's messages go through the inbox", () => {
       (await threads.readRoundFacts({ ownerId, agentId, runIds: [runId as RunId] }))[0]?.receipt;
     return {
       asked,
+      judgedOn,
       late,
       wordFailures,
+      overtaken,
+      takenBack,
       receipt,
       clock,
       repository,
@@ -1222,9 +1246,109 @@ describe("the owner's messages go through the inbox", () => {
       expect((await f.receipt(later.message.runId))?.heardAt).toBeNull();
     });
 
+    const theSameJob = () => sure("still_job_1");
+    const finishes = (f: Fixture, runId: RunId, status = "completed") => {
+      f.exec("UPDATE runs SET status = ? WHERE id = ?", status, runId);
+      return f.overtaken.told(runId);
+    };
+
+    it("[ADR-0437-D1] every kind of answer the judge may give is explained in the question it is asked", async () => {
+      const f = await fixture({ meansJob: theSameJob });
+      await working(f);
+      await f.send("urge", "好了没有");
+      await f.deliver();
+      const [question] = f.judgedOn;
+      expect(question?.choices).toEqual(["job_1", "still_job_1", "separate"]);
+      for (const explained of ["选那一件的 id", "选 still_ 加那一件的 id", "选 separate"])
+        expect(question?.instructions).toContain(explained);
+    });
+
+    it("[ADR-0437-D4] typed urging is answered on its own, and is taken back without a trace once the job has answered first", async () => {
+      const f = await fixture({ meansJob: theSameJob });
+      const job = await working(f);
+      const urge = await f.send("urge", "好了没有");
+      await f.deliver();
+      expect(job.notes).toEqual([]);
+      expect(await f.claimable()).toEqual([urge.message.runId]);
+      expect(await f.receipt(urge.message.runId)).toMatchObject({
+        meant: "same_job",
+        jobRunId: job.runId,
+        heardAt: null,
+      });
+      await f.answer(job.runId, "做好了，点开就能玩。");
+      f.clock.advance(1_000);
+      await finishes(f, job.runId);
+      expect(f.takenBack).toEqual([{ runId: urge.message.runId, leavesNoWords: true }]);
+      expect(await f.receipt(urge.message.runId)).toMatchObject({ heardAt: f.clock.now() });
+      expect(f.wordFailures).toEqual([]);
+    });
+
+    it("[ADR-0437-D4] a job that failed also takes the urging back; REVERSE: one stopped by the owner, or one that said nothing, leaves it to be answered", async () => {
+      for (const [status, taken] of [
+        ["failed", 1],
+        ["cancelled", 0],
+        ["completed", 0],
+      ] as const) {
+        const f = await fixture({ meansJob: theSameJob });
+        const job = await working(f);
+        await f.send("urge", "好了没有");
+        await f.deliver();
+        await finishes(f, job.runId, status);
+        expect(f.takenBack).toHaveLength(taken);
+      }
+    });
+
+    it("[ADR-0437-D3] of three in a row only the last is left to answer", async () => {
+      const f = await fixture({ meansJob: theSameJob });
+      await working(f);
+      const said = [];
+      for (const [name, words] of [
+        ["one", "好了没有"],
+        ["two", "戳泡泡的那个"],
+        ["three", "还要多久"],
+      ] as const) {
+        said.push(await f.send(name, words));
+        await f.deliver();
+      }
+      expect(f.takenBack.map(({ runId }) => runId)).toEqual(
+        said.slice(0, 2).map(({ message }) => message.runId),
+      );
+      expect(await f.claimable()).toEqual([said[2]?.message.runId]);
+    });
+
+    it("[ADR-0437-D2] is taken back at once when the job answered while the sentence was being judged", async () => {
+      let answers = async () => undefined as unknown;
+      const f = await fixture({
+        meansJob: async () => {
+          await answers();
+          return theSameJob();
+        },
+      });
+      const job = await working(f);
+      const urge = await f.send("urge", "好了没有");
+      answers = async () => {
+        await f.answer(job.runId, "做好了。");
+        await finishes(f, job.runId);
+      };
+      await f.deliver();
+      expect(f.takenBack.map(({ runId }) => runId)).toEqual([urge.message.runId]);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "cancelled", runId: job.runId });
+    });
+
+    it("[ADR-0437-D1] REVERSE: another matter is never taken back when the job answers", async () => {
+      const f = await fixture({ meansJob: () => sure("separate") });
+      const job = await working(f);
+      await f.send("other", "一打鸡蛋是几个");
+      await f.deliver();
+      await f.answer(job.runId, "做好了。");
+      await finishes(f, job.runId);
+      expect(f.takenBack).toEqual([]);
+    });
+
     it("REVERSE: when the judge is not sure, or gives no answer, the old way decides", async () => {
       for (const meansJob of [
         () => ({ choice: "job_1", confidence: 700 }),
+        () => ({ choice: "still_job_1", confidence: 700 }),
         () => {
           throw new Error("JUDGE_DOWN");
         },
@@ -1531,7 +1655,7 @@ describe("the owner's messages go through the inbox", () => {
       return { run, requests };
     };
 
-    const THOUGHT = "先想好关卡、障碍和计分。".repeat(350);
+    const THOUGHT = longThought(350);
 
     const replayOfDecember27 = async (
       options: Parameters<typeof fixture>[0],

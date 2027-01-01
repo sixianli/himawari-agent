@@ -70,7 +70,6 @@ export type {
   RuntimeWebHistory,
 } from "./ports/intelligence.js";
 export {
-  type JudgmentAnswer,
   type JudgmentAnswers,
   type JudgmentAsk,
   type JudgmentChoices,
@@ -81,6 +80,7 @@ export {
   type JudgmentPort,
   type JudgmentQuestion,
   type JudgmentSettings,
+  type JudgmentSpread,
   type JudgmentsConfiguration,
   type JudgmentTogether,
 } from "./ports/judgment.js";
@@ -160,6 +160,7 @@ export type {
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
+export type { ToolFailureCode } from "./ports/tool-failures.js";
 export { type RunInCallPort, VOICE_CALL_SOURCE_ATTRIBUTE } from "./ports/voice-call.js";
 export { addressAppearsIn, addressWrittenIn } from "./services/address-appearance.js";
 export {
@@ -209,4 +210,4 @@ export {
 } from "./services/run-account.js";
 export { soulVersionIn, splitSoul } from "./services/soul-section.js";
 export { stepsWithoutResult } from "./services/steps-without-result.js";
-export { closestThinkingLevel } from "./services/thinking-levels.js";
+export { closestThinkingLevel, usualThinkingLevel } from "./services/thinking-levels.js";

@@ -34,6 +34,7 @@ import {
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type RuntimeToolPort,
+  type RuntimeToolPreflightDecision,
   type RuntimeToolSettledResult,
   type RuntimeWebHistory,
   runArtifactKey,
@@ -45,6 +46,7 @@ import {
   type ToolPlaceMark,
   WEB_FETCH_MAXIMUM_OFFSET,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import type { AppConfirmation } from "@himawari-agent/platform-node";
 import {
   renderPrompt,
@@ -124,7 +126,7 @@ import {
   type OwnerScopeIntentExtras,
 } from "./owner-scope-authorization.js";
 import { callAsFingerprinted } from "./parameter-fingerprint.js";
-import { type ArgumentProblem, argumentProblems } from "./production-action-arguments.js";
+import { argumentProblems, type ToolRejection } from "./production-action-arguments.js";
 import {
   APP_ACTION_EXTERNAL_ORIGIN,
   type AppCallAccess,
@@ -409,7 +411,7 @@ const MEMORY_FILE_PROGRESS_NOTES = {
   MEMORY_WRITE_FILE_SPLIT_FAILED: TOOL_RESULT_MEMORY_WRITE_FILE_SPLIT_FAILED,
 } as const;
 
-function memoryWriteFailure(error: unknown): { readonly errorCode: string; readonly note: string } {
+function memoryWriteFailure(error: unknown): ToolRejection {
   if (error instanceof MemoryFileUnfinishedError)
     return {
       errorCode: error.code,
@@ -470,12 +472,13 @@ function ledgerOutcome(
   return { state: "done", errorCode: null };
 }
 
-interface ToolRejection {
-  readonly errorCode: string;
-  readonly note: string;
-  readonly problems?: readonly ArgumentProblem[];
-  readonly open?: string;
-  readonly lines?: readonly string[];
+function offeredOrNot(
+  offered: boolean,
+  decision: Pick<RuntimeToolPreflightDecision, "permissionDecisionRef" | "reasonCode">,
+): RuntimeToolPreflightDecision {
+  return offered
+    ? { ...decision, allowed: true }
+    : { ...decision, allowed: false, errorCode: "TOOL_NOT_OFFERED" };
 }
 
 class TellFirst {
@@ -504,7 +507,7 @@ function outboundRefusal(
   verdict: "carries" | "secret",
   kind: OutgoingContent["kind"],
 ): RuntimeToolSettledResult {
-  const [errorCode, note] =
+  const [errorCode, note]: readonly [ToolFailureCode, string] =
     verdict === "secret"
       ? ["OUTBOUND_SECRET_NOT_SENT", TOOL_RESULT_OUTBOUND_SECRET.text]
       : [
@@ -2711,7 +2714,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     );
   }
 
-  async preflight(value: RuntimeToolInvocation) {
+  async preflight(value: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision> {
     const invocation = takeActionReason(this.#registry, value);
     if (
       this.#options.talkOnlyRun?.(invocation.runId) &&
@@ -2721,15 +2724,17 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         allowed: false,
         permissionDecisionRef: `talk-only:${digest([invocation.runId, invocation.toolCallId])}`,
         reasonCode: "TALK_ONLY_RUN",
+        errorCode: "TALK_ONLY_RUN",
       };
     if (this.#isTaskManagement(invocation)) {
       await this.#options.assertRunActive(invocation.runId);
-      return {
-        allowed:
-          this.#exposed.has(invocation.runId) && this.#background?.manages(invocation) === true,
-        permissionDecisionRef: `task-management:${digest([invocation.runId, invocation.toolCallId])}`,
-        reasonCode: "TASK_RESOURCE_AUTHORITY_REQUIRED",
-      };
+      return offeredOrNot(
+        this.#exposed.has(invocation.runId) && this.#background?.manages(invocation) === true,
+        {
+          permissionDecisionRef: `task-management:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: "TASK_RESOURCE_AUTHORITY_REQUIRED",
+        },
+      );
     }
     const row = this.#builtinRow(invocation);
     if (row) {
@@ -2742,6 +2747,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `owner-tell:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "OWNER_TELL_QUIET_RUN",
+          errorCode: "OWNER_TELL_QUIET_RUN",
         };
       if (
         row.capabilityRef === REPLY_SKIP_CAPABILITY_REF &&
@@ -2752,6 +2758,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `reply-skip:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "REPLY_SKIP_OWNER_WAITS",
+          errorCode: "REPLY_SKIP_OWNER_WAITS",
         };
       if (
         row.capabilityRef === END_CALL_CAPABILITY_REF &&
@@ -2761,31 +2768,32 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           allowed: false,
           permissionDecisionRef: `end-call:${digest([invocation.runId, invocation.toolCallId])}`,
           reasonCode: "END_CALL_NOT_IN_CALL",
+          errorCode: "END_CALL_NOT_IN_CALL",
         };
       const legacy = BUILTIN_PREFLIGHT[row.targetType] ?? {
         prefix: "owner-scope",
         reasonCode: "OWNER_SCOPE",
       };
-      return {
-        allowed:
-          this.#exposed.has(invocation.runId) &&
+      return offeredOrNot(
+        this.#exposed.has(invocation.runId) &&
           (row.executor === RUNTIME_CONTEXT_EXECUTOR || this.#builtinExecutor(row) !== undefined) &&
           (row.authorization !== "owner_scope" || this.#options.ownerScope !== undefined),
-        permissionDecisionRef: `${legacy.prefix}:${digest([invocation.runId, invocation.toolCallId])}`,
-        reasonCode: legacy.reasonCode,
-      };
+        {
+          permissionDecisionRef: `${legacy.prefix}:${digest([invocation.runId, invocation.toolCallId])}`,
+          reasonCode: legacy.reasonCode,
+        },
+      );
     }
     await this.#options.assertRunActive(invocation.runId);
     const valid = this.#exposed.has(invocation.runId) && this.#codingTool(invocation) !== undefined;
-    return {
-      allowed: valid && this.#options.fileRead !== undefined,
+    return offeredOrNot(valid && this.#options.fileRead !== undefined, {
       permissionDecisionRef: `tool-workflow:${digest([invocation.runId, invocation.toolCallId])}`,
       reasonCode: !valid
         ? "FILE_READ_REQUEST_INVALID"
         : this.#options.fileRead
           ? "FILE_READ_WORKFLOW_REQUIRED"
           : "FILE_READ_AUTHORIZATION_UNAVAILABLE",
-    };
+    });
   }
 
   async execute(

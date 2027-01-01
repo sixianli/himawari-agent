@@ -23,6 +23,7 @@ import { productionRunEndings } from "../../apps/agent-service/src/production-ru
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
+import { endingsReview } from "../fixtures/run-endings.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -103,7 +104,7 @@ async function turn(
           ? {
               outcome: "failed" as const,
               resultRef: null,
-              errorCode: "WEATHER_CITY_UNKNOWN",
+              errorCode: "WEB_FETCH_UNREACHABLE" as const,
               externalActionId: null,
               modelContent: "没查到",
             }
@@ -115,27 +116,11 @@ async function turn(
               modelContent: "晴",
             },
       observe: true,
-      endings: ({ ownerId, agentId, repository, protector, now }) =>
-        productionRunEndings({
-          configuration: { ownerId, agentId, runPolicy: { runEndings: { goOn } } } as never,
+      endings: (given) =>
+        endingsReview({
+          ...given,
           judge,
-          threads: repository.threadRepository(),
-          runs: repository.threadRepository(),
-          payloads: repository.payloadStore(ownerId, agentId),
-          protector,
-          source: repository.runExecutionSource(ownerId, agentId),
-          inboxRuns: { get: () => undefined },
-          subthreads: {
-            taskOf: async () => undefined,
-            tasksReportedIn: async () => [],
-            waitingFor: async () => [],
-          },
-          account: async () => ({ steps: [] }),
-          reminders: async () => [],
-          commands: () => [],
-          recoveries: async () => [],
-          store: repository.runObservations(),
-          now,
+          goOn,
           onFailure: (error) => failures.push(error),
         }),
     },
@@ -619,7 +604,7 @@ const request: RunEndingCheckRequest = {
 describe("[ADR-0400] asking how a run ended", () => {
   it("asks where the job got to with everything, and whether it was tried with only the answer and the steps", async () => {
     const { judge, askedEndings, askedProofs } = await judging(["stopped_short"]);
-    expect(await new RunEndingJudgment(judge).check(request)).toEqual({
+    expect(await new RunEndingJudgment(judge).check(request)).toMatchObject({
       ending: { choice: "stopped_short", confidence: 950 },
       proof: { choice: "fine", confidence: 950 },
       claim: { choice: "fine", confidence: 950 },

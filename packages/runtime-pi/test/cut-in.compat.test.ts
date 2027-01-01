@@ -76,7 +76,7 @@ class Tools implements RuntimeToolPort {
   }
 
   async preflight() {
-    return { allowed: true, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
+    return { allowed: true as const, permissionDecisionRef: "allowed", reasonCode: "grant_allows" };
   }
 
   async execute(

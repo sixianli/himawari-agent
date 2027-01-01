@@ -49,6 +49,11 @@
         "minConfidence": 900,
         "timeoutMs": 8000
       },
+      "sentAway": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 4000
+      },
       "purchase": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
@@ -125,7 +130,11 @@
       }
     },
     "voiceCall": {
-      "quietSeconds": 180
+      "quietSeconds": 180,
+      "view": {
+        "keepSeconds": 5,
+        "keepPictures": 4
+      }
     },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
@@ -157,7 +166,13 @@
       "voice": "Serena",
       "languageType": "Chinese",
       "firstAudioTimeoutMs": 1500,
-      "maximumCharacters": 600
+      "nextAudioTimeoutMs": 3000,
+      "maximumCharacters": 600,
+      "monthly": {
+        "mostUsdCents": 100,
+        "keptForOneCallUsdCents": 10,
+        "usdCentsPerTenThousandCharacters": 10
+      }
     },
     "computers": {
       "browser": {

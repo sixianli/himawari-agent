@@ -30,6 +30,9 @@
     "packages/platform-node/src/**",
     "packages/persistence-sqlite/src/migration-engine.ts",
     "packages/runtime-sandbox/src/user-computer/**",
+    "scripts/migration-conflicts/**",
+    ".github/workflows/release-package.yml",
+    ".github/actions/release-package/**",
     ".github/workflows/deploy-production.yml"
   ],
   "replay": [

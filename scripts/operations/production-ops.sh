@@ -120,6 +120,47 @@ if [[ "$action" == typed-secret-count ]]; then
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
+if [[ "$action" == first-word-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  [[ -x "$node_bin" && -r "$config" ]] || refuse FIRST_WORD_UNAVAILABLE "$node_bin or $config is missing" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/first-word-probe.mjs scripts/operations/gateway-talk.mjs test/fixtures/call-first-word-eval/dataset.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse FIRST_WORD_SCRIPT_MISSING "main in $mirror has no scripts/operations/first-word-probe.mjs" 70
+  chmod -R a+rX "$work"
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$work/scripts/operations/first-word-probe.mjs" "$config" "$state_root/state/secrets" "$database" "$work/test/fixtures/call-first-word-eval/dataset.json" "$(dirname "$eval_rounds")/candidates.json") || refuse FIRST_WORD_UNANSWERED "the model that answers the chat did not answer; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+if [[ "$action" == sight-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  [[ -x "$node_bin" && -r "$config" ]] || refuse SIGHT_PROBE_UNAVAILABLE "$node_bin or $config is missing" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  sight_words="$(find "${serving:-$install_root/none}" -maxdepth 8 -path '*/node_modules/@himawari-agent/prompt-catalog/dist/index.js' 2> /dev/null | head -1)"
+  [[ -n "$sight_words" ]] || refuse SIGHT_PROBE_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/sight-probe.mjs scripts/operations/gateway-talk.mjs test/fixtures/call-first-word-eval/dataset.json test/fixtures/live-view-eval/dataset.json test/fixtures/live-view-eval/photos 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse SIGHT_PROBE_SCRIPT_MISSING "main in $mirror has no scripts/operations/sight-probe.mjs" 70
+  chmod -R a+rX "$work"
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$work/scripts/operations/sight-probe.mjs" "$config" "$state_root/state/secrets" "$database" "$sight_words" "$work/test/fixtures" "$(dirname "$eval_rounds")/candidates.json") || refuse SIGHT_PROBE_UNANSWERED "seeing is off or a line went unanswered; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+if [[ "$action" == last-request-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  asking_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
+  [[ -n "$serving" && -n "$asking_program" && -e "$(dirname "$asking_program")/ask-last-again.js" ]] \
+    || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot ask the last request again yet; wait for the deploy that carries it" 70
+  echo "OPS_MODEL last_connection {\"slowStartAfterIdle\":\"$(cat /proc/sys/net/ipv4/tcp_slow_start_after_idle 2> /dev/null || echo unknown)\",\"congestion\":\"$(cat /proc/sys/net/ipv4/tcp_congestion_control 2> /dev/null || echo unknown)\"}"
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$asking_program" ask-last-again --config "$config" --secret-dir "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_MODEL last_[a-z_]+ ')
+  [[ "$?" -eq 0 ]] || refuse LAST_REQUEST_UNANSWERED "something went unanswered; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 if [[ "$action" == exam-candidates ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
@@ -139,7 +180,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -182,6 +223,9 @@ summary() {
   local background_sites
   background_sites="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-background.failed"' | grep -F '"site":"' | sed -nE 's/.*"timestamp":"([^"]+)".*"work":"([a-z-]+)".*"code":"([A-Z0-9_]+)".*"site":"([^"]*)".*/\2|\3|\4|\1/p' | awk -F'|' '{key = $1 "|" $2 "|" $3; count[key]++; last[key] = $4} END {for (key in count) print key "|" count[key] "|" last[key]}' | sort | head -20 | tr '\n' ';')"
   echo "OPS_MEMORY_BACKGROUND_SITES since=\"30 days ago\" ${background_sites:-none}"
+  local exam_holds
+  exam_holds="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-background.exam_hold"' | sed -nE 's/.*"timestamp":"([^"]+)".*"work":"([a-z-]+)".*"held":(true|false).*/\2|\3|\1/p' | awk -F'|' '{last[$1] = $2 "|" $3} END {for (work in last) print work "|" last[work]}' | sort | tr '\n' ';')"
+  echo "OPS_MEMORY_EXAM_HOLD work|held|since ${exam_holds:-none}"
   if [[ -x "$node_bin" && -f "$database" ]]; then
     (cd /tmp && "$node_bin" --no-warnings - "$database" "$config" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
@@ -514,7 +558,7 @@ if [[ "$action" == testflight-daily-status ]]; then
   exit 0
 fi
 
-if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-things ]]; then
+if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-things || "$action" == memory-changes ]]; then
   trace_since=""
   if [[ "$action" == run-trace ]]; then
     IFS= read -r -t 2 trace_since || true
@@ -529,6 +573,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
   release_command="export-chats"
   [[ "$action" == run-trace ]] && release_command="export-run-trace"
   [[ "$action" == owed-things ]] && release_command="export-owed"
+  [[ "$action" == memory-changes ]] && release_command="export-memory-changes"
   admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
   [[ -n "$admin_cli_dist" ]] && grep -rqF -- "\"$release_command\"" "$admin_cli_dist" \
     || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} has no data $release_command yet; the ops script comes from main but the command runs from the serving release, so wait for the deploy that carries it" 70
@@ -541,6 +586,8 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live --since "$trace_since" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
   elif [[ "$action" == owed-things ]]; then
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-owed --live --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator owed-things 2>&1)"
+  elif [[ "$action" == memory-changes ]]; then
+    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-memory-changes --live --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator memory-changes 2>&1)"
   else
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-chats --live --allow-unsealed --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator eval-chats 2>&1)"
   fi
@@ -622,6 +669,12 @@ const location = page.headers.get("location");
 say("authorize_page", `status=${page.status} location=${location ? new URL(location, "https://github.com").pathname : "none"} mentions_redirect_uri=${/redirect_uri/iu.test(text)}`);
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
+const pixels = (mark) => {
+  const bytes = Buffer.from(String(mark ?? "").split(",")[1] ?? "", "base64");
+  return bytes.subarray(1, 4).toString("latin1") === "PNG" ? bytes.readUInt32BE(16) : mark ? "not_png" : "none";
+};
+for (const { name, mark_light: light, mark_dark: dark, read_at: readAt } of database.prepare("SELECT name, mark_light, mark_dark, read_at FROM app_connection_profiles").all())
+  say("logo_pixels", `${word(name)} light=${pixels(light)} dark=${pixels(dark)} read_at=${readAt}`);
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -1014,6 +1067,32 @@ reach_magpie() {
 
 magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
 
+if [[ "$action" == cloud-voice-probe ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  [[ -x "$node_bin" && -r "$config" ]] || refuse CLOUD_VOICE_UNAVAILABLE "$node_bin or $config is missing" 70
+  voice_script="$(git -C "$mirror" show main:scripts/operations/cloud-voice-probe.mjs 2> /dev/null)"
+  [[ -n "$voice_script" ]] || refuse CLOUD_VOICE_SCRIPT_MISSING "main in $mirror has no scripts/operations/cloud-voice-probe.mjs" 70
+  voice_provider="$("$node_bin" -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).speech?.provider ?? ""' "$config")"
+  if [[ -n "$voice_provider" ]] && reach_magpie; then
+    voice_gateway="$(cd /tmp && "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$node_bin" --no-warnings -e '
+const { readFileSync } = require("node:fs");
+const file = `${process.env.XDG_CONFIG_HOME ?? `${process.env.HOME}/.config`}/magpie/providers.json`;
+const host = (address) => (URL.canParse(address ?? "") ? new URL(address).host : null);
+const listed = (JSON.parse(readFileSync(file, "utf8")).providers ?? []).map(({ id, preset, chat, anthropic, key, keys = [], ...rest }) => ({ id, preset: preset ?? null, host: host(chat ?? anthropic), keys: Math.max(keys.length, key ? 1 : 0), flags: Object.keys(rest).filter((name) => rest[name] === true) }));
+for (const one of listed) console.log(`OPS_SPEECH gateway_provider ${JSON.stringify(one)}`);
+if (!listed.some(({ id, keys }) => id === process.argv[1] && keys > 0)) console.log(`OPS_SPEECH gateway_lacks ${JSON.stringify({ provider: process.argv[1] })}`);
+' "$voice_provider" 2> /dev/null)" || refuse CLOUD_VOICE_GATEWAY_UNREADABLE "the gateway's list of services could not be read" 70
+    printf '%s\n' "$voice_gateway"
+    if [[ "$voice_gateway" == *"OPS_SPEECH gateway_lacks "* ]]; then
+      echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      exit 0
+    fi
+  fi
+  (cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module - "$config" "$state_root/state/secrets" <<< "$voice_script") || refuse CLOUD_VOICE_SILENT "the voice did not say every sentence; see the lines above" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 try_connections() {
   "$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$node_bin" --no-warnings "$trial_program" try-connections --config "$2" --secret-dir "$state_root/state/secrets" 2>&1 \
     | grep -aE '^\{"step":"[a-z]+"|"code":"[A-Z0-9_]+"' | cut -c1-300 | sed "s/^/OPS_CONNECTION_TRIAL $1 /"
@@ -1348,31 +1427,45 @@ for (const line of readFileSync(process.argv[1], "utf8").split("\n").filter(Bool
   exit 0
 fi
 
-if [[ "$action" == real-jobs ]]; then
-  [[ -x "$node_bin" ]] || refuse REAL_JOBS_NODE_MISSING "$node_bin is not executable" 70
+load_sealed_list() {
+  local prefix="$1" command="$2" outcome status code serving serving_path admin_cli_dist
+  [[ -x "$node_bin" ]] || refuse "${prefix}_NODE_MISSING" "$node_bin is not executable" 70
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   head -c "$((eval_record_limit + 1))" > "$work/in"
-  if grep -q '[^[:space:]]' "$work/in"; then
-    [[ "$(wc -c < "$work/in")" -le "$eval_record_limit" ]] || refuse REAL_JOBS_TOO_LARGE "more than $eval_record_limit bytes on standard input" 65
-    git -C "$mirror" show main:scripts/operations/real-jobs-transport.mjs > "$work/transport.mjs" 2> /dev/null && [[ -s "$work/transport.mjs" ]] \
-      || refuse REAL_JOBS_SCRIPT_MISSING "main in $mirror has no scripts/operations/real-jobs-transport.mjs" 70
-    releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-    serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
-    [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse REAL_JOBS_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
-    serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
-    admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
-    [[ -n "$admin_cli_dist" ]] && grep -rqF -- '"load-real-jobs"' "$admin_cli_dist" \
-      || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} has no data load-real-jobs yet; the ops script comes from main but the command runs from the serving release, so wait for the deploy that carries it" 70
-    outcome="$("$node_bin" "$work/transport.mjs" open "$eval_record_key" < "$work/in" 2> /dev/null \
-      | "$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data load-real-jobs --live --config "$config" --secret-dir "$state_root/state/secrets" --operator real-jobs 2>&1)"
-    status=$?
-    if [[ "$status" -ne 0 ]]; then
-      code="$(printf '%s' "$outcome" | grep -oE '"error":\{"code":"[A-Z][A-Z0-9_]{0,63}"' | tail -1 | cut -d'"' -f6)"
-      refuse REAL_JOBS_LOAD_FAILED "the list was not loaded code=${code:-none}" 70
-    fi
-    echo "OPS_REAL_JOBS_LOADED $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}')"
+  grep -q '[^[:space:]]' "$work/in" || return 0
+  [[ "$(wc -c < "$work/in")" -le "$eval_record_limit" ]] || refuse "${prefix}_TOO_LARGE" "more than $eval_record_limit bytes on standard input" 65
+  git -C "$mirror" show main:scripts/operations/real-jobs-transport.mjs > "$work/transport.mjs" 2> /dev/null && [[ -s "$work/transport.mjs" ]] \
+    || refuse "${prefix}_SCRIPT_MISSING" "main in $mirror has no scripts/operations/real-jobs-transport.mjs" 70
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse "${prefix}_RELEASE_UNKNOWN" "$unit_path names no release with bin/himawari under $install_root/releases" 70
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
+  admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
+  [[ -n "$admin_cli_dist" ]] && grep -rqF -- "\"$command\"" "$admin_cli_dist" \
+    || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} has no data $command yet; the ops script comes from main but the command runs from the serving release, so wait for the deploy that carries it" 70
+  outcome="$("$node_bin" "$work/transport.mjs" open "$eval_record_key" < "$work/in" 2> /dev/null \
+    | "$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data "$command" --live --config "$config" --secret-dir "$state_root/state/secrets" --operator "$action" 2>&1)"
+  status=$?
+  if [[ "$status" -ne 0 ]]; then
+    code="$(printf '%s' "$outcome" | grep -oE '"error":\{"code":"[A-Z][A-Z0-9_]{0,63}"' | tail -1 | cut -d'"' -f6)"
+    refuse "${prefix}_LOAD_FAILED" "the list was not loaded code=${code:-none}" 70
   fi
+  echo "OPS_${prefix}_LOADED $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}')"
+}
+
+if [[ "$action" == memory-corrections ]]; then
+  load_sealed_list MEMORY_CORRECTIONS load-memory-corrections
+  if [[ -e "$(dirname "$eval_rounds")/memory-corrections.sealed.json" ]]; then echo "OPS_MEMORY_CORRECTIONS_LIST waiting"; else echo "OPS_MEMORY_CORRECTIONS_LIST none"; fi
+  "$journalctl_bin" -u "$unit" --since "2 days ago" --no-pager -q -o cat 2> /dev/null | grep -F '"event":"memory-corrections.' \
+    | sed -nE 's/.*("timestamp":"[^"]+").*("event":"memory-corrections\.[a-z]+")(.*)/\1 \2 \3/p' | grep -oE '"timestamp":"[^"]*"|"event":"[a-z.-]+"|"(undone|skipped|reworded|changedSince)":[0-9]+|"code":"[A-Z0-9_]+"' \
+    | awk '/^"timestamp"/ && line != "" {print "OPS_MEMORY_CORRECTIONS_EVENT " line; line = ""} {line = line $0 " "} END {if (line != "") print "OPS_MEMORY_CORRECTIONS_EVENT " line}' | tail -20
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == real-jobs ]]; then
+  load_sealed_list REAL_JOBS load-real-jobs
   if [[ -e "$(dirname "$eval_rounds")/real-jobs.sealed.json" ]]; then echo "OPS_REAL_JOBS_LIST waiting"; else echo "OPS_REAL_JOBS_LIST none"; fi
   "$journalctl_bin" -u "$unit" --since "2 days ago" --no-pager -q -o cat 2> /dev/null | grep -F '"event":"real-jobs.' \
     | grep -oE '"timestamp":"[^"]*"|"event":"real-jobs\.[a-z]+"|"job":"[a-z0-9-]+"|"(ok|jobs|spentMicros)":[0-9]+|"code":"[A-Z0-9_]+"' \
@@ -2437,15 +2530,34 @@ backup_code() {
 
 backup_report() {
   local timer service
-  for timer in himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer; do
+  for timer in himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-restore-drill.timer himawari-backup-check.timer; do
     echo "OPS_BACKUP_TIMER $timer $("$systemctl_bin" show "$timer" --no-pager -p ActiveState -p LastTriggerUSec -p NextElapseUSecRealtime 2>&1 | tr '\n' ' ')"
   done
-  for service in himawari-backup.service himawari-backup-maintain.service himawari-backup-drill.service himawari-backup-check.service; do
+  for service in himawari-backup.service himawari-backup-maintain.service himawari-backup-drill.service himawari-restore-drill.service himawari-backup-check.service; do
     echo "OPS_BACKUP_SERVICE $service $("$systemctl_bin" show "$service" --no-pager -p ActiveState -p Result -p ExecMainStatus -p ExecMainExitTimestamp 2>&1 | tr '\n' ' ')"
   done
   local names
-  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+  names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-restore-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL|RESTORE)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
+line = sys.stdin.readline()
+try:
+    summary = json.loads(line.split(" ", 1)[1])
+    counts = " ".join("%s=%d" % (name, len(summary[name]) if isinstance(summary[name], list) else int(summary[name])) for name in ("sources", "liveDatabases", "databasesCopiedAsFiles", "notCovered", "uploadedBytes", "seconds") if name in summary)
+    gone = ",".join(re.sub(r"[^A-Za-z0-9/._*-]", "", str(item))[:120] for item in summary.get("listedButNotHere", []))
+    print("OPS_BACKUP_LAST_RUN %s listedButNotHere=%s" % (counts, gone or "none"))
+except (IndexError, KeyError, TypeError, ValueError):
+    print("OPS_BACKUP_LAST_RUN unavailable")'
+  "$journalctl_bin" -t himawari-restore-drill --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^RESTORE_DRILL_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
+line = sys.stdin.readline()
+try:
+    for name, read in json.loads(line.split(" ", 1)[1]).items():
+        if read:
+            times = " ".join("%s=%s" % (key, re.sub(r"[^0-9TZ:.+-]", "", str(read.get(key)))) for key in ("takenAt", "newestMessageAt"))
+            counts = " ".join("%s=%d" % (key, int(read.get(key, 0))) for key in ("messages", "newestMessageCharacters", "memories", "attachments", "attachmentBytes", "computerFiles", "computerFileBytes", "readyMs"))
+            print("OPS_BACKUP_RESTORED %s database=%s %s %s" % (re.sub("[^a-z]", "", name), re.sub("[^a-z]", "", str(read.get("database"))), times, counts))
+except (AttributeError, IndexError, TypeError, ValueError):
+    print("OPS_BACKUP_RESTORED none")'
   "$python_bin" -I - "$backup_settings" <<'PY'
 import json, re, subprocess, sys
 from pathlib import Path
@@ -2455,7 +2567,7 @@ except (OSError, ValueError) as error:
     print("OPS_BACKUP_SCOPE unavailable %s" % type(error).__name__)
     sys.exit(0)
 safe = lambda value: re.sub(r"[^A-Za-z0-9/._-]", "", str(value))[:120]
-print("OPS_BACKUP_SCOPE stateRoot=%s extraPaths=%s" % (safe(settings.get("stateRoot")), ",".join(safe(item) for item in settings.get("extraPaths", [])) or "none"))
+print("OPS_BACKUP_SCOPE stateRoot=%s extraPaths=%s sources=%s notBackedUp=%d" % (safe(settings.get("stateRoot")), ",".join(safe(item) for item in settings.get("extraPaths", [])) or "none", ",".join(re.sub(r"[^A-Za-z0-9/._*-]", "", str(item))[:120] for item in settings.get("sources", [])) or "none", len(settings.get("notBackedUp", []))))
 environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RESTIC_REPOSITORY": str(settings.get("repository", "")), "RESTIC_PASSWORD_FILE": str(settings.get("passwordFile", "")), "RCLONE_CONFIG": str(settings.get("rcloneConfig", "")), "RESTIC_CACHE_DIR": str(Path(str(settings.get("workRoot", "/tmp"))) / "cache")}
 for mode in ("raw-data", "restore-size"):
     try:
@@ -2498,6 +2610,12 @@ for row in rows[-8:]:
     found = [tag for tag in row.get("tags") or [] if tag in kinds]
     print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
 print("OPS_BACKUP_DELETION_LIST %s" % (safe(report.get("deletionListAt") or "none")))
+locked = report.get("locked") or {}
+print("OPS_BACKUP_LOCKED state=%s count=%d oldest=%s newest=%s" % (safe(locked.get("state", "unknown")), int(locked.get("count", 0)), safe(locked.get("oldest", "none")), safe(locked.get("newest", "none"))))
+follow = report.get("follow") or {}
+drilled = report.get("restoreDrill") or {}
+print("OPS_BACKUP_RESTORE_DRILL state=%s at=%s code=%s oldCopyToo=%s" % (safe(drilled.get("state", "never")), safe(drilled.get("at", "none")), safe(drilled.get("code", "none")), safe(drilled.get("oldCopyToo", "none"))))
+print("OPS_BACKUP_FOLLOW state=%s followedAt=%s behindSeconds=%s" % (safe(follow.get("state", "unknown")), safe(follow.get("followedAt") or "none"), safe(follow.get("behindSeconds"))))
 if expiring is None:
     print("OPS_BACKUP_EXPIRING unavailable")
 else:
@@ -2513,15 +2631,40 @@ PY
   return "$status"
 }
 
-if [[ "$action" == backup-status || "$action" == backup-run ]]; then
+if [[ "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-cloudflare-install ]]; then
   if [[ ! -f "$backup_settings" ]]; then
     echo "OPS_BACKUP_NOT_INSTALLED $backup_settings"
     refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
   fi
 fi
 
+if [[ "$action" == backup-cloudflare-install ]]; then
+  cloudflare_work="$(mktemp -d)"
+  trap 'rm -rf "$cloudflare_work"' EXIT
+  git -C "$mirror" archive main scripts/operations/backup scripts/operations/computers/settings.json packages/testing/src/device-test-client.ts packages/testing/src/passkey-authenticator.ts 2> /dev/null | tar -x -C "$cloudflare_work" 2> /dev/null || refuse BACKUP_SCRIPT_MISSING "main in $mirror has no scripts/operations/backup" 70
+  bash "$cloudflare_work/scripts/operations/backup/install-backup.sh" cloudflare > "$cloudflare_work/out" 2>&1 || refuse BACKUP_CLOUDFLARE_KEY_REFUSED "$(grep -oE '\bCLOUDFLARE_KEY_INVALID\b|\bNOT_INSTALLED\b' "$cloudflare_work/out" | head -1)" 70
+  echo "OPS_BACKUP_CLOUDFLARE key=installed"
+  for (( attempt = 1; ; attempt++ )); do
+    (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" prove-locked --wait-seconds 900) > "$cloudflare_work/out" 2> "$cloudflare_work/err" && break
+    [[ "$(backup_code "$cloudflare_work/err")" == BACKUP_REPOSITORY_UNREACHABLE && "$attempt" -lt 6 ]] || refuse BACKUP_LOCK_NOT_PROVED "code=$(backup_code "$cloudflare_work/err") attempts=$attempt" 70
+    sleep "${HIMAWARI_OPS_CLOUDFLARE_WAIT_SECONDS:-10}"
+  done
+  echo "OPS_BACKUP_CLOUDFLARE delete=refused overwrite=refused readable=yes"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == backup-status ]]; then
   backup_report || refuse BACKUP_STATUS_FAILED "the snapshot list could not be read; see OPS_BACKUP_LATEST" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == backup-restore-drill ]]; then
+  drill_exit=0
+  "$systemctl_bin" start himawari-restore-drill.service || drill_exit=$?
+  backup_report || refuse BACKUP_STATUS_FAILED "the snapshot list could not be read; see OPS_BACKUP_LATEST" 70
+  [[ "$drill_exit" -eq 0 ]] || refuse BACKUP_RESTORE_DRILL_FAILED "see OPS_BACKUP_RESTORE_DRILL" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -2791,6 +2934,30 @@ for packet in packets.iterdir() if packets.is_dir() else []:
             parts[part.name] = (total + int(found), count + 1)
 for name, (total, count) in sorted(parts.items(), key=lambda item: -item[1][0])[:12]:
     print("OPS_DISK_USE_PACKETS mb=%s packets=%d %s" % (megabytes(total), count, clean(name)))
+def folder_size(path):
+    found = subprocess.run(["nice", "-n", "19", "ionice", "-c", "3", "du", "-s", "-x", "-B1", str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split("\t")[0]
+    return int(found) if found.isdigit() else 0
+def data_folders(directory, label, alike=re.compile(r"\d{8}")):
+    groups = {}
+    for child in directory.iterdir() if directory.is_dir() and not directory.is_symlink() else []:
+        name = re.sub(r"c[0-9a-f]{12}|\d{8}(T\d{6}(\d{3})?Z)?|(?<=schema)\d+", "*", child.name) if alike.search(child.name) else child.name
+        size, count = groups.get(name, (0, 0))
+        groups[name] = (size + folder_size(child), count + 1)
+    for name, (size, count) in sorted(groups.items(), key=lambda item: (-item[1][0], item[0]))[:60]:
+        print("OPS_DATA_FOLDER kb=%d count=%d %s/%s" % (size // 1024, count, label, clean(name)))
+state = Path(state_root)
+data_folders(state, clean(state))
+data_folders(state / "state", clean(state / "state"))
+data_folders(state / "state" / "data", clean(state / "state" / "data"))
+for beside in sorted([*state.parent.glob(state.name + "-*"), *Path(computers_config).parent.parent.glob("himawari*")]):
+    data_folders(beside, clean(beside))
+if computers:
+    for computer in sorted(Path(computers, "computers").glob("*")):
+        if not (computer / "disk.img").exists() or folder_size(computer / "home") < floor:
+            continue
+        data_folders(computer, "computer:" + clean(computer.name))
+        for folder in ("", "Default"):
+            data_folders(computer / "home" / ".himawari" / "browser" / "profile" / folder, "browser-profile/" + folder)
 def listed(label, *arguments):
     try:
         answer = subprocess.run([docker, *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=300)

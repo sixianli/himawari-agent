@@ -38,20 +38,9 @@ extension VoiceStatus {
     }
 }
 
-extension MessageCall.Ending {
-    var text: String {
-        switch self {
-        case .saidHere: L.text("voice.cut")
-        case .stoppedReading: L.text("voice.cut.reading")
-        }
-    }
-}
-
 struct VoiceCutLine: View {
-    let ending: MessageCall.Ending
-
     var body: some View {
-        Text(ending.text)
+        Text(L.text("voice.cut"))
             .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
             .padding(.horizontal, DesignTokens.Chat.callCutEdge)
@@ -105,7 +94,7 @@ struct VoiceCaptionBubble: View {
                 OwnerBubble(text: text, maxWidth: ownerWidth)
             } else {
                 HerBubble(text: text, maxWidth: herWidth)
-                if spot.cut { VoiceCutLine(ending: .saidHere) }
+                if spot.cut { VoiceCutLine() }
             }
         }
     }
@@ -194,7 +183,18 @@ struct VoiceCallBar: View {
 
     @ViewBuilder
     private var sightButton: some View {
-        if let sight = call.sight, call.canShow || sight.isOpen {
+        if let sight = call.sight, call.canShow, sight.offersScreen, !sight.isOpen {
+            Menu {
+                Button(L.text("voice.sight.camera")) { sight.open(.camera) }
+                Button(L.text("voice.sight.screen")) { sight.open(.screen) }
+            } label: {
+                Icon(.video, size: metrics.icon)
+            }
+            .menuStyle(.button)
+            .buttonStyle(DotButtonStyle(look: .line, dot: metrics.dot, target: metrics.target))
+            .accessibilityLabel(Text(L.text("voice.sight.open")))
+            .accessibilityIdentifier("voice.sight")
+        } else if let sight = call.sight, call.canShow || sight.isOpen {
             button(
                 .video,
                 label: sight.isOpen ? "voice.sight.close" : "voice.sight.open",

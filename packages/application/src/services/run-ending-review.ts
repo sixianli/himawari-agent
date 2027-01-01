@@ -10,6 +10,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import type { RuntimeRequest } from "../ports/intelligence.js";
 import {
+  RUN_ENDING_CHOICES,
   RUN_ENDING_GAPS,
   type RunEndingAnswer,
   type RunEndingCheckPort,
@@ -96,16 +97,24 @@ function meaningOf(
   }
 }
 
+function chanceOfGap({ chances }: RunEndingAnswer["ending"], facts: EndingFacts): number {
+  return RUN_ENDING_CHOICES.filter((choice) => isGap(meaningOf(choice, facts))).reduce(
+    (total, choice) => total + chances[choice],
+    0,
+  );
+}
+
 export function judgeRunEnding(
   { ending, proof, claim }: RunEndingAnswer,
   facts: EndingFacts,
 ): JudgedEnding {
   const meaning = meaningOf(ending.choice, facts);
-  if (claim.choice === "only_said" && (!isGap(meaning) || claim.confidence > ending.confidence))
+  const confidence = isGap(meaning) ? chanceOfGap(ending, facts) : ending.confidence;
+  if (claim.choice === "only_said" && (!isGap(meaning) || claim.confidence > confidence))
     return { ending: "only_said", confidence: claim.confidence };
   return !isGap(meaning) && proof.choice === "untested" && facts.steps.length > 0
     ? { ending: "unproven", confidence: proof.confidence }
-    : { ending: meaning, confidence: ending.confidence };
+    : { ending: meaning, confidence };
 }
 
 export function sureOfGap(

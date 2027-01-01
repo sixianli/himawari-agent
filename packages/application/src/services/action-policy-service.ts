@@ -14,6 +14,7 @@ import type {
   GovernedGrantRecord,
   PermissionDecision,
   PermissionDenyDecision,
+  PermissionDenyRule,
   PermissionPolicy,
 } from "../ports/authorization.js";
 import { ACTION_KINDS, ACTION_RISK_LEVELS } from "../ports/authorization.js";
@@ -23,6 +24,7 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
+import type { ToolFailureCode } from "../ports/tool-failures.js";
 import {
   approvalMatchesIntent,
   canonicalAuthorizationSnapshot,
@@ -231,7 +233,7 @@ export interface ActionPolicyServiceDependencies {
 export function capabilityDenial(
   facts: CapabilityAuthorizationFacts | undefined,
   intent: GovernedActionIntent,
-): string | null {
+): ToolFailureCode | null {
   if (!facts) return "capability_not_registered";
   if (facts.version !== intent.capabilityVersion) return "capability_version_mismatch";
   if (!facts.operations.includes(intent.operation)) return "operation_not_declared";
@@ -315,7 +317,7 @@ export class ActionPolicyService {
       if (denial) return this.finish(intent, "DENY", denial, now, false);
 
       const deniedRule = this.dependencies.policy.rules.find(
-        (rule) =>
+        (rule): rule is PermissionDenyRule =>
           rule.effect === "DENY" &&
           rule.capabilityRefs.includes(intent.capabilityRef) &&
           rule.operations.includes(intent.operation) &&
@@ -670,7 +672,7 @@ export class ActionPolicyService {
   private async finish(
     intent: GovernedActionIntent,
     decision: "DENY",
-    reasonCode: string,
+    reasonCode: ToolFailureCode,
     now: string,
     alternativesAllowed: boolean,
     extra: Pick<PermissionDenyDecision, "automaticReview"> = {},

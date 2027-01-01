@@ -70,12 +70,13 @@ final class VoiceCallTests: XCTestCase {
         XCTAssertEqual(wave.label, SourceText.zh(module, "voice.start"))
     }
 
-    func testCuttingInShowsWhereTheAnswerStoppedAndAnUninterruptedChatDoesNot() {
+    func testCuttingInSaysSoOnlyUnderWordsThatStopThere() {
         let app = DemoApp.launch("voice-3-cut")
         let cut = element("voice.cut", in: app)
         XCTAssertTrue(cut.waitForExistence(timeout: 10), "nothing says where the answer stopped")
         let owner = labelled("等一下，是周日", in: app)
         XCTAssertTrue(owner.waitForExistence(timeout: 5), "what was said while cutting in is not shown")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "voice.cut").count, 1, "an answer shown in full also says that it stopped")
         attachScreenshot("voice-cut", app: app)
         XCTAssertGreaterThan(owner.frame.minY, cut.frame.minY, "what was said after the cut is above it")
         app.terminate()
@@ -179,6 +180,26 @@ final class VoiceCallTests: XCTestCase {
         expect("voice.status.listening", in: app)
     }
 
+    func testShowingThePhoneScreenIsChosenFromTheSameButtonAndNeedsNoWindow() {
+        let app = DemoApp.launch("voice-13-screen")
+        let sight = app.buttons["voice.sight"].firstMatch
+        XCTAssertTrue(sight.waitForExistence(timeout: 10), "a call that can see offers nothing to show")
+        checkTouchSizes(["voice.type", "voice.sight", "voice.mute", "voice.end"], in: app)
+        sight.tap()
+        let screen = app.buttons[SourceText.zh(module, "voice.sight.screen")].firstMatch
+        XCTAssertTrue(screen.waitForExistence(timeout: 5), "the phone screen is not offered")
+        XCTAssertTrue(app.buttons[SourceText.zh(module, "voice.sight.camera")].firstMatch.exists, "the camera is not offered")
+        attachScreenshot("voice-screen-offered", app: app)
+        screen.tap()
+        expect("voice.status.looking", in: app)
+        XCTAssertFalse(element("voice.sight.picture", in: app).exists, "sharing the screen opened the camera window")
+        XCTAssertEqual(sight.label, SourceText.zh(module, "voice.sight.close"))
+        attachScreenshot("voice-screen-shared", app: app)
+        sight.tap()
+        expect("voice.status.listening", in: app)
+        XCTAssertEqual(sight.label, SourceText.zh(module, "voice.sight.open"))
+    }
+
     func testACallThatCannotSeeOffersNoCamera() {
         let app = DemoApp.launch("voice-4-working")
         expect("写大阪两天的行程", in: app)
@@ -203,7 +224,7 @@ final class VoiceCallTests: XCTestCase {
     func testTheLockScreenCardShowsHowLongTheCallIsAndCanMuteAndEndIt() {
         let app = DemoApp.launch("voice-7-lock-screen")
         XCTAssertTrue(labelled("4:12", in: app).waitForExistence(timeout: 10), "the card does not say how long the call has been")
-        checkTouchSizes(["voice.card.mute", "voice.card.end"], in: app)
+        checkTouchSizes(["voice.card.mute", "voice.card.end", "voice.card.stopShowing"], in: app)
         attachScreenshot("voice-lock-screen", app: app)
     }
 

@@ -4,16 +4,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
+import { DEMO_SCENES } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { SUITE_WORKFLOW } from "../../scripts/ci/capacity-retry.mjs";
 import {
   hostedRunnerLabels,
   isMacRunner,
   macRunnerLabel,
-  nextXcodeRunnerLabel,
+  olderMacRunnerLabel,
   repositoryRoot,
 } from "../../scripts/ci/contracts.mjs";
 import { macQueue } from "../../scripts/ci/mac-queue.mjs";
 import { concludeRound, gitIn } from "../../scripts/ci/main-iphone.mjs";
+import { planAudit } from "../../scripts/ci/main-iphone-audit.mjs";
 import { rememberedProbe, searchOnward } from "../../scripts/ci/main-iphone-locate.mjs";
 import {
   auditOutcome,
@@ -71,7 +73,7 @@ function mainBranch() {
     run("commit", "--quiet", "-m", text);
     return run("rev-parse", "HEAD");
   };
-  return { commit, git: gitIn(directory) };
+  return { commit, directory, git: gitIn(directory) };
 }
 
 function github() {
@@ -94,7 +96,7 @@ function github() {
   const mac = (name, status, conclusion = null) => ({
     id: 1,
     name,
-    labels: ["macos-26"],
+    labels: ["xcode-27"],
     status,
     conclusion,
   });
@@ -110,8 +112,10 @@ function github() {
   return { api, runs, add, mac, dispatched, suite };
 }
 
+const plannedAudit = (audit, state) => (typeof audit === "function" ? audit(state) : audit);
+
 function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
-  const { commit, git } = mainBranch();
+  const { commit, directory, git } = mainBranch();
   const base = commit("clients/apple/App/Page.swift", "0");
   const head = commit("clients/apple/App/Page.swift", "1");
   let state = { ...emptyState(), rounds: [{ sha: base, state: "green", red: [] }] };
@@ -140,7 +144,7 @@ function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
       git,
       plan: options.plan ?? plan,
       nightly: options.nightly ?? false,
-      shardsFor: options.shards ? async () => options.shards : null,
+      auditFor: options.audit ? async (state) => plannedAudit(options.audit, state) : null,
       macs: options.macs,
       api: hub.api,
       now: options.now ?? NOW,
@@ -188,6 +192,8 @@ function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
     base,
     head,
     commit,
+    directory,
+    git,
     plans,
     take,
     finish,
@@ -432,7 +438,10 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
   });
 
   it("仓库里准用的每种机器都分得清是 Mac 还是 Linux", () => {
-    expect(hostedRunnerLabels.filter(isMacRunner)).toEqual([macRunnerLabel, nextXcodeRunnerLabel]);
+    expect([...hostedRunnerLabels, olderMacRunnerLabel].filter(isMacRunner)).toEqual([
+      macRunnerLabel,
+      olderMacRunnerLabel,
+    ]);
   });
 
   it("已经派出去、还没开始领的运行算在内，不重复派", async () => {
@@ -623,12 +632,14 @@ describe("什么时候开新的一轮", () => {
   });
 });
 
+const scenesSource = (names) =>
+  `enum DemoScene: String {\n${names.map((name) => `  case scene = "${name}"\n`).join("")}}\n`;
 const auditDone = (unit, scenes = []) => [
-  { unit, state: scenes.length > 0 ? "failed" : "passed", scenes, unfinished: [] },
+  { unit, state: scenes.length > 0 ? "failed" : "passed", scenes, unfinished: [], left: [] },
 ];
 
 describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回去接着领，和整套测试合用两台 Mac", () => {
-  const shards = Array.from({ length: 7 }, (_, index) => `${index}/7`);
+  const audit = [...Array.from({ length: 7 }, (_, index) => [`page-${index}`]), "scroll"];
   const HOUR = 3600 * 1000;
   const quiet = (options) => {
     const at = world(options);
@@ -657,7 +668,7 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
 
   it("照 12-25 那晚重放：4/7 真红、别的 6 份和测速头几次都没给到 Mac，最后每一份都有结果，红的只报那一份", async () => {
     const at = quiet();
-    const first = await at.take({ shards });
+    const first = await at.take({ audit });
     expect(first).toMatchObject({ id: "audit-build", units: ["build"] });
     await at.finish(first, passed(["build"]));
     at.lose(first, { conclusion: "success" });
@@ -683,7 +694,7 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
 
   it("审计红了只报告：不重跑、不去找是哪次合并；编译没过就直接收尾，几份审计记成没测", async () => {
     const at = quiet();
-    const build = await at.take({ shards: ["0/1"] });
+    const build = await at.take({ audit: [["one"], "scroll"] });
     const scroll = await at.take();
     expect(scroll.id).toBe("scroll");
     expect(await at.finish(build, failed(["build"]))).toMatchObject({ concluding: "" });
@@ -698,7 +709,7 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
     const at = world({ parts: [[a], [b]] });
     const build = await at.take({ nightly: true });
     await at.finish(build, passed(["build"]));
-    const [one, two] = [await at.take({ shards }), await at.take()];
+    const [one, two] = [await at.take({ audit }), await at.take()];
     expect([one.id, two.id]).toEqual(["part-1", "part-2"]);
     expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
     await at.finish(one, passed([a]));
@@ -710,8 +721,8 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
   it("白天各用一台：审计没跑完的份不会把整套测试挤住，整套测试也不会让审计一直等", async () => {
     const at = world({ parts: [[a], [b], [c]] });
     await built(at);
-    const audit = await at.take({ shards });
-    expect(audit.id).toBe("part-1");
+    const suite = await at.take({ audit });
+    expect(suite.id).toBe("part-1");
     const second = await at.take();
     expect(second.id).toBe("audit-build");
     await at.finish(second, passed(["build"]));
@@ -721,7 +732,7 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
 
   it("半夜只让出包；到了白天，PR 检查在等就先让，等它拿到再接着领，已经测完的份不重测", async () => {
     const at = quiet();
-    const build = await at.take({ shards });
+    const build = await at.take({ audit });
     await at.finish(build, passed(["build"]));
     at.lose(build, { conclusion: "success" });
     at.add(7, "apple.yml", [at.mac("apple/iphone", "queued")]);
@@ -742,25 +753,73 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
 
   it("GitHub 自己的定时晚几小时又来一次，不重开；昨晚没测完的，今晚换成最新的 main，并记下哪几份没测", async () => {
     const at = quiet();
-    const build = await at.take({ shards });
+    const build = await at.take({ audit });
     await at.finish(build, passed(["build"]));
     at.lose(build, { conclusion: "success" });
-    await at.take({ shards: ["0/1"], now: NOW + 4 * HOUR });
+    await at.take({ audit: [["one"], "scroll"], now: NOW + 4 * HOUR });
     expect(at.audit().id).toBe(build.run);
-    const tonight = await at.take({ shards: ["0/1"], now: NOW + 24 * HOUR });
+    const tonight = await at.take({ audit: [["one"], "scroll"], now: NOW + 24 * HOUR });
     expect(at.audit().id).toBe(tonight.run);
     expect(at.state().audits).toHaveLength(1);
     expect(at.state().audits[0].unrun).toEqual([
-      ...shards.map((each) => `audit:${each}`),
+      ...Array.from({ length: 7 }, (_, index) => `audit:${index}/7`),
       "scroll",
     ]);
   });
 
+  it("照 12-30 到 12-31 重放：每晚只拿到 3 台 Mac，每一页和滚动测速都轮得到，没审过的先审；换轮时昨晚审出的新问题不丢", async () => {
+    const names = Array.from({ length: 351 }, (_, index) => `page-${index}`);
+    const at = quiet();
+    at.commit(DEMO_SCENES, scenesSource(names));
+    const night = async (index, macs) => {
+      const page = `night-${index}`;
+      names.push(page);
+      const head = at.commit(DEMO_SCENES, scenesSource(names));
+      at.edit((state) => ({ ...state, rounds: [{ sha: head, state: "green", red: [] }] }));
+      const now = NOW + index * 24 * HOUR;
+      const planned = (state) =>
+        planAudit({ state, head, git: at.git, root: at.directory, isInput: () => true });
+      const audited = [];
+      let taken = await at.take({ audit: planned, head, now });
+      for (let mac = 0; mac <= macs && taken.id; mac += 1) {
+        const { id, scenes } = taken.task;
+        audited.push(...(scenes ?? [id]));
+        const over = (scenes ?? []).filter((scene) => scene === "night-1");
+        const measured = Object.fromEntries((scenes ?? []).map((scene) => [scene, 45]));
+        await at.finish(
+          taken,
+          scenes
+            ? [{ ...auditDone(taken.units[0], over)[0], seconds: measured }]
+            : passed(taken.units),
+        );
+        at.lose(taken, { conclusion: "success" });
+        if (mac < macs) taken = await at.take({ head, now: now + mac * 60_000 });
+      }
+      return audited;
+    };
+    const first = await night(0, 3);
+    const second = await night(1, 3);
+    expect(first).toHaveLength(1 + 3 * 30);
+    expect(second.filter((scene) => scene !== "audit-build" && first.includes(scene))).toEqual([]);
+    const done = new Set([...first, ...second]);
+    let nights = 2;
+    while (nights < 8 && ![...names, "scroll"].every((name) => done.has(name))) {
+      for (const each of await night(nights, 3)) done.add(each);
+      nights += 1;
+    }
+    expect([...names.slice(0, 351), "scroll"].filter((name) => !done.has(name))).toEqual([]);
+    expect(nights).toBeLessThanOrEqual(6);
+    const news = at
+      .state()
+      .audits.flatMap(({ fresh, told }) => fresh.scenes.map(({ scene }) => ({ scene, told })));
+    expect(news).toEqual([{ scene: "night-1", told: false }]);
+  });
+
   it("上次测全以来没改 App 就不开；审计还没跑完时有新合并，整套测试照样开新的一轮", async () => {
     const at = quiet();
-    expect(await at.take({ shards: [] })).toMatchObject({ id: null, why: "nothing-new-to-test" });
+    expect(await at.take({ audit: [] })).toMatchObject({ id: null, why: "nothing-new-to-test" });
     expect(at.audit()).toBe(null);
-    await at.take({ shards });
+    await at.take({ audit });
     at.dispatched.head = at.commit("clients/apple/App/Page.swift", "2");
     expect(await at.next()).toContain("started for");
   });
@@ -772,9 +831,11 @@ describe("[I-261209-l9v2] 每晚的审计和测速：没分到 Mac 的份放回�
       current: { id: "1" },
       audit: { id: "9" },
       audits: [{ sha: "a" }],
+      audited: { "04-chat": { sha: "a", at: "2026-12-30T17:45:00Z", over: false } },
     };
     expect(settledOnTop(settled)(latest)).toMatchObject({
       current: null,
+      audited: latest.audited,
       audit: { id: "9" },
       audits: [{ sha: "a" }],
     });
@@ -864,7 +925,7 @@ describe("main-iphone.yml 照这个办法接起来", () => {
   const { jobs, concurrency, env, on } = read(SUITE_WORKFLOW);
 
   it("一次运行最多占一台 Mac：编译、测试、定位、审计、测速选一个", () => {
-    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26");
+    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "xcode-27");
     expect(macs.map(([id, job]) => [id, job.if, job.needs])).toEqual(
       ["build", "tests", "locate", "audit", "scroll"].map((id) => [
         id,

@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ExecutionLiveFeed,
   INBOX_LOOP_DEFAULTS,
+  type JudgmentPort,
   OpeningLine,
   ownerMessagesPrompt,
 } from "@himawari-agent/application";
@@ -19,6 +20,7 @@ import {
   InboxLoop,
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { ProductionOvertakenWords } from "../../apps/agent-service/src/production-overtaken-words.ts";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -31,6 +33,7 @@ import {
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { agentId, authority, authorityLease, type Harness, ownerId } from "./device-api-harness.ts";
 import { runsWithTestModel, SYSTEM_TEXT } from "./production-run-harness.ts";
+import { endingsReview } from "./run-endings.ts";
 import { type VoiceCallServerOptions, voiceCallServer } from "./voice-call-server.ts";
 
 type Runs = ReturnType<typeof runsWithTestModel>;
@@ -47,11 +50,13 @@ function ownerInbox(
   { repository, protector, clock }: Harness,
   {
     judge,
+    overtaken,
     pictureSaidWith,
     wakeRuns,
     onFailure,
   }: {
     readonly judge: Judge | undefined;
+    readonly overtaken: ProductionOvertakenWords;
     readonly pictureSaidWith: Steering["pictureSaidWith"];
     readonly wakeRuns: () => void;
     readonly onFailure: (error: unknown) => void;
@@ -91,6 +96,7 @@ function ownerInbox(
       steps: async () => [],
       onFailure,
     }),
+    overtaken,
     limit: () => INBOX_LOOP_DEFAULTS.eventsPerRun,
     clock,
     released: wakeRuns,
@@ -134,6 +140,9 @@ export async function answeredCall(
     readonly model?: Options["model"] | undefined;
     readonly tools?: Options["tools"];
     readonly judge?: Judge | undefined;
+    readonly endingJudge?: JudgmentPort | undefined;
+    readonly reviewsEndings?: () => boolean;
+    readonly callJudge?: VoiceCallServerOptions["judge"];
     readonly returns?: (invocation: RuntimeToolInvocation) => string | Promise<string>;
     readonly seesAgain?: (invocation: RuntimeToolInvocation) => Promise<{
       readonly modelContent: string;
@@ -152,6 +161,7 @@ export async function answeredCall(
     live,
     readAloud: (runId) => openingLine.readAloud(runId),
     ...(options.ear ? { ear: options.ear } : {}),
+    ...(options.callJudge ? { judge: options.callJudge } : {}),
     ...(options.sees ? { sees: true } : {}),
     ...(options.modelTakesPictures === undefined
       ? {}
@@ -196,12 +206,49 @@ export async function answeredCall(
   const model =
     options.model ?? (await createScriptedModelFixture(replies, options.tokensPerSecond));
   const adapters = createReferenceAdapterSet({ clock: h.clock });
+  const overtaken = new ProductionOvertakenWords({
+    ownerId,
+    agentId,
+    threads: h.repository.threadRepository(),
+    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    calls: liveCalls,
+    cancelRun: async (input) => {
+      await runs?.coordinator.cancel({
+        ...input,
+        ownerId,
+        agentId,
+        authority: authorityLease as never,
+        reasonCode: "OWNER_REQUESTED_STOP",
+      });
+    },
+    clock: h.clock,
+    onFailure: (error) => void failures.push(String(error)),
+  });
   inbox = ownerInbox(h, {
     judge: options.judge,
+    overtaken,
     pictureSaidWith: seen,
     wakeRuns: () => runs?.loop.wakeup(),
     onFailure: (error) => void failures.push(String(error)),
   });
+  const reviewed =
+    options.endingJudge &&
+    endingsReview({
+      ownerId,
+      agentId,
+      repository: h.repository,
+      protector: h.protector,
+      judge: options.endingJudge,
+      goOn: true,
+      now: () => h.clock.now(),
+      onFailure: (error) => void failures.push(String(error)),
+    });
+  const endings = reviewed && {
+    review: async (input: Parameters<typeof reviewed.review>[0]) =>
+      (options.reviewsEndings?.() ?? true)
+        ? reviewed.review(input)
+        : { goOn: null, showReply: false },
+  };
   runs = runsWithTestModel({
     ownerId,
     agentId,
@@ -226,6 +273,7 @@ export async function answeredCall(
     openingLine,
     calls: liveCalls satisfies LiveCalls,
     onAskedAhead: (_runId, outcome) => ahead.push(outcome),
+    onRunSettled: (runId) => void overtaken.told(runId),
     answersInTime: {
       otherRoute: () => undefined,
       inCalls: { firstRoute: () => undefined },
@@ -243,6 +291,7 @@ export async function answeredCall(
         anySimilarity: true,
       }),
     ...(options.recall ?? {}),
+    ...(endings ? { endings } : {}),
     repository: h.repository,
     authority: {
       authorityFence: () => authority,

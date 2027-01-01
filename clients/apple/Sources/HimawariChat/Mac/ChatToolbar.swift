@@ -15,7 +15,7 @@ struct ChatToolbar: ToolbarContent {
             ChatNow(mood: mood, step: step, status: ChatNow.status(store: store, threadId: threadId))
         }
         .sharedBackgroundVisibility(.hidden)
-        if let strip = store.ongoing(in: threadId).strip {
+        if let strip = store.ongoingOutline(in: threadId).strip {
             ToolbarSpacer(.flexible)
             ToolbarItem {
                 Button(action: toggleBackground) {

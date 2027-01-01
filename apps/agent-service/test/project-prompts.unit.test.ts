@@ -5,6 +5,7 @@ import {
   type PromptEntry,
   promptCatalogEntries,
   TOOL_RESULT_SUBTHREAD_REJECTED,
+  TOOL_RUN_PROJECT,
   TRUSTED_PROMPT_TEXTS,
   trustedPromptTexts,
 } from "@himawari-agent/prompt-catalog";
@@ -49,6 +50,12 @@ describe("做项目和验收的提示词", () => {
 
   it("[ADR-0366] 用子线程工具去碰一个项目，退回的话告诉模型该换哪个工具", () => {
     expect(TOOL_RESULT_SUBTHREAD_REJECTED.text).toMatch(/PROJECT_LINE [^；]*project_manage/u);
+  });
+
+  it("[I-261231-7qoa] 问用户花多少时，说明里讲清他答之前只能花到现在的上限，不许说已经按要的数做", () => {
+    expect(TOOL_RUN_PROJECT.text).toMatch(
+      /问的是钱，把数写进 budget[^；]*他答之前只能花到现在的上限，到了就停[^；]*照实说/u,
+    );
   });
 
   it("[ADR-0414] 主对话和统筹的工具收哪些动作、哪些栏，说明里就逐个讲清怎么用；反向：说明没讲到的收不进来", () => {

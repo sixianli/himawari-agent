@@ -385,6 +385,12 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect(batch?.sourceThrough?.messageId).toBe("message-3");
     const items = await world.batches.listItems(result?.batchId ?? "");
     expect(items.map(({ action }) => action)).toEqual(["updated", "created", "trashed"]);
+    const doubted = await world.batches.pendingCascades({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      limit: 10,
+    });
+    expect(doubted.map(({ memoryId }) => memoryId)).toEqual([world.osaka.memoryId]);
   });
 
   it("tells the owner in the conversation only when the dream threw a memory away, not when it only added or rewrote", async () => {

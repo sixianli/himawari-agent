@@ -35,7 +35,7 @@ import {
   memoryModelErrorCode,
 } from "./memory-model-call.js";
 import type { MemoryWorkRequest } from "./production-memory-background.js";
-import type { ProductionMemoryWriter } from "./production-memory-write.js";
+import { memoryChangeKey, type ProductionMemoryWriter } from "./production-memory-write.js";
 
 type MemoryId = ProductMemoryRecord["id"];
 
@@ -47,8 +47,6 @@ export interface CascadeSettings {
   readonly maximumDerived: number;
   readonly maximumRelated: number;
   readonly requestsPerPass: number;
-  readonly maximumOutputTokens: number;
-  readonly requestTimeoutMs: number;
 }
 
 export const DEFAULT_CASCADE_SETTINGS: CascadeSettings = Object.freeze({
@@ -57,8 +55,6 @@ export const DEFAULT_CASCADE_SETTINGS: CascadeSettings = Object.freeze({
   maximumDerived: 30,
   maximumRelated: 10,
   requestsPerPass: 5,
-  maximumOutputTokens: 8192,
-  requestTimeoutMs: 300_000,
 });
 
 export interface CascadeMemory {
@@ -222,6 +218,14 @@ function oneLine(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
 }
 
+function sameWords(one: string, other: string): boolean {
+  const words = (text: string) =>
+    oneLine(text.normalize("NFKC"))
+      .replace(/[\s。．.;；]+$/u, "")
+      .toLowerCase();
+  return words(one) === words(other);
+}
+
 export class ProductionMemoryCascade {
   readonly #options: ProductionMemoryCascadeOptions;
   #stopping = false;
@@ -314,7 +318,7 @@ export class ProductionMemoryCascade {
       return undefined;
     }
     try {
-      const result = await this.#cascade(plan, batch, settings);
+      const result = await this.#cascade(plan, batch);
       await this.#finish(batch, "completed", null, false);
       await done("cascaded");
       return result;
@@ -503,7 +507,6 @@ export class ProductionMemoryCascade {
   async #output(
     plan: CascadePlan,
     batch: MemoryChangeBatch,
-    settings: CascadeSettings,
   ): Promise<{ readonly text: string; readonly fresh: boolean }> {
     if (batch.outputRef) {
       const payload = await this.#options.payloads.get(batch.outputRef);
@@ -525,8 +528,6 @@ export class ProductionMemoryCascade {
       batchId: batch.id,
       invocationId: `${batch.id}:${batch.attempts}`,
       retryToolCall: false,
-      maxOutputTokens: settings.maximumOutputTokens,
-      requestTimeoutMs: settings.requestTimeoutMs,
       job: "memory-cascade",
       check: async (answer) => {
         if ((await this.#parse(plan, answer)).invalid > 0)
@@ -564,12 +565,8 @@ export class ProductionMemoryCascade {
     await this.#options.store.attachOutput({ id: batch.id, outputRef: ref });
   }
 
-  async #cascade(
-    plan: CascadePlan,
-    batch: MemoryChangeBatch,
-    settings: CascadeSettings,
-  ): Promise<CascadeResult> {
-    const output = await this.#output(plan, batch, settings);
+  async #cascade(plan: CascadePlan, batch: MemoryChangeBatch): Promise<CascadeResult> {
+    const output = await this.#output(plan, batch);
     const derivedByNumber = new Map(plan.derived.map((item) => [item.number, item]));
     const relatedByNumber = new Map(plan.related.map((item) => [item.number, item]));
     const parsed = await this.#parse(plan, output.text);
@@ -647,6 +644,7 @@ export class ProductionMemoryCascade {
   ): Promise<"updated" | MemoryChangeFlag> {
     const fallback: MemoryChangeFlag = derived ? "stale" : "unsure";
     if (change.action !== "update") return this.#flag(batch, candidate.record.id, change.action);
+    if (sameWords(change.text, candidate.text)) throw new Error("MEMORY_CASCADE_SAME_WORDS");
     if (plan.imported && !derived) return this.#flag(batch, candidate.record.id, "unsure");
     const basisId = derived ? derived.via : plan.changed.id;
     const basis = await this.#options.state.read(basisId);
@@ -657,7 +655,7 @@ export class ProductionMemoryCascade {
     if (!before || before.status !== "active" || before.revision !== candidate.record.revision)
       throw new Error("MEMORY_WRITE_CHANGED");
     const updated = await this.#options.writer.update({
-      key: `${batch.id}:${ordinal}`,
+      key: memoryChangeKey(batch.id, ordinal),
       runId: batch.id,
       threadId: null,
       number: candidate.number,

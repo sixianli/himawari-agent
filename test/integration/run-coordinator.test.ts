@@ -1,8 +1,8 @@
 import {
   type AgentRuntimePort,
   activeHandoverPause,
-  ContextFormationService,
   CALL_HUNG_UP,
+  ContextFormationService,
   NOTHING_SAID,
   PASSED_OVER,
   PORT_ERROR_CODES,
@@ -1134,6 +1134,29 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
     });
     expect(words.stopped).toHaveBeenCalledExactlyOnceWith(f.input.runId);
     expect(cancel.mock.calls[0]?.[0]).toMatchObject({ stoppedAnswerRef: "words-when-stopped" });
+  });
+
+  it("[ADR-0437-D4] keeps no words of a Run that is taken back because another one already told the result", async () => {
+    const words = endingWords();
+    const f = await fixture(
+      "ending-words-taken-back",
+      { run: vi.fn(async function* () {}), cancel: vi.fn(async () => {}) },
+      undefined,
+      words,
+    );
+    const { cancel } = keptOn(f);
+    const stored = await f.coordinator.cancel({
+      ownerId: f.input.ownerId,
+      agentId: f.input.agentId,
+      runId: f.input.runId,
+      authority: f.authority,
+      command: f.input.commands.cancelled,
+      reasonCode: "OWNER_REQUESTED",
+      leavesNoWords: true,
+    });
+    expect(stored.run.status).toBe("cancelled");
+    expect(words.stopped).not.toHaveBeenCalled();
+    expect(cancel.mock.calls[0]?.[0]).not.toHaveProperty("stoppedAnswerRef");
   });
 
   it("[reverse] adds nothing to a finished answer, and still fails cleanly when the words cannot be read", async () => {

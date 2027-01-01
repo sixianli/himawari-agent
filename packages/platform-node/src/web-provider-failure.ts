@@ -1,4 +1,5 @@
 import { WebProviderError, type WebProviderFailureCode } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 
 export function webProviderFailure(error: unknown): WebProviderError {
   if (error instanceof WebProviderError) return error;
@@ -20,7 +21,7 @@ export function webProviderFailure(error: unknown): WebProviderError {
   return new WebProviderError(code, message || code);
 }
 
-type FailureReport = { readonly code: string; readonly message: string };
+type FailureReport = { readonly code: ToolFailureCode; readonly message: string };
 
 const searchReports: Readonly<Record<WebProviderFailureCode, FailureReport>> = {
   RATE_LIMITED: {
@@ -92,14 +93,14 @@ function report(reports: Readonly<Record<WebProviderFailureCode, FailureReport>>
 }
 
 export function publicSearchFailure(error: unknown): {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly output: string;
 } {
   return report(searchReports, error);
 }
 
 export function publicFetchFailure(error: unknown): {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly output: string;
 } {
   return report(fetchReports, error);

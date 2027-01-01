@@ -123,7 +123,7 @@ final class EndToEndTests: XCTestCase {
             }
             if let (number, frame) = line {
                 newest = max(newest, number)
-                let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+                let behind = frame.maxY > shot.input.minY + ChatComposerTests.lineGlidingIn || frame.minY < shot.window.minY
                 if behind, hiddenBefore { hidden.append("第 \(number) 行 \(frame) 输入框 \(shot.input.minY)") }
                 hiddenBefore = behind
             }
@@ -594,9 +594,8 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.approvalRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
+        sendWithKeyboardAway(text)
         let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
-        dismissKeyboard()
         XCTAssertTrue(app.waitFor(60) { reveal(agree) }, "no approval card with an agree button in the chat while the step waits for the owner")
         XCTAssertFalse(shownAnswer(to: text).contains(answers.sent), "the answer said the email was sent before the owner agreed")
         attachScreenshot("approval card in the chat", app: app)
@@ -611,9 +610,8 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.approvalRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
+        sendWithKeyboardAway(text)
         let decline = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.deny"))).firstMatch
-        dismissKeyboard()
         XCTAssertTrue(app.waitFor(60) { reveal(decline) }, "no approval card with a decline button in the chat while the step waits for the owner")
         decline.tap()
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after declining on the card")
@@ -627,9 +625,8 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
+        sendWithKeyboardAway(text)
         let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
-        dismissKeyboard()
         guard app.waitFor(90, { reveal(takeOver) }) else {
             return XCTFail("no hand-over card in the chat while Himawari waits for the owner")
         }
@@ -715,9 +712,8 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.cartRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
+        sendWithKeyboardAway(text)
         let clear = app.buttons.matching(identifier: "handOver.decline").firstMatch
-        dismissKeyboard()
         guard app.waitFor(90, { reveal(clear) }) else {
             return XCTFail("no card for the cart left in the public browser")
         }
@@ -747,9 +743,8 @@ final class EndToEndTests: XCTestCase {
         try await backend.disconnectMac()
         let before = Set(try await backend.approvals().map(\.id))
         let text = "\(answers.refusingRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
+        sendWithKeyboardAway(text)
         let wait = app.buttons.matching(identifier: "macChrome.confirm").firstMatch
-        dismissKeyboard()
         guard app.waitFor(90, { reveal(wait) }) else { return XCTFail("no card says the site needs the Mac") }
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "Himawari kept working instead of ending the round with the card left")
         XCTAssertTrue(shownAnswer(to: text).contains(answers.macAway), "the answer does not say the Mac is not connected")
@@ -769,9 +764,8 @@ final class EndToEndTests: XCTestCase {
         try await backend.connectMac()
         let before = Set(try await backend.approvals().map(\.id))
         let text = "\(answers.refusingRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
+        sendWithKeyboardAway(text)
         let no = app.buttons.matching(identifier: "macChrome.decline").firstMatch
-        dismissKeyboard()
         guard app.waitFor(90, { reveal(no) }) else { return XCTFail("no card asks to open the refused site on the Mac") }
         XCTAssertTrue(app.texts(containing: answers.refusingSite).firstMatch.exists, "the card does not name the site")
         XCTAssertTrue(app.buttons.matching(identifier: "macChrome.confirm").firstMatch.exists, "the card does not offer once")
@@ -790,9 +784,8 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let search = "\(answers.searchRequest) \(answers.searchWord) \(UUID().uuidString.prefix(6))"
-        send(search)
+        sendWithKeyboardAway(search)
         let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
-        dismissKeyboard()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: search) }, "the search answer did not finish")
         XCTAssertFalse(agree.exists, "an approval card asked about the owner's own search in the public browser")
         XCTAssertTrue(shownAnswer(to: search).contains("\(answers.searchDone)found \(answers.searchWord)"), "the answer does not show the page after the search")
@@ -802,9 +795,8 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(steps.map(\.byRule), [true, true], "a step of the owner's own search was let through by someone other than the rules")
         let searched = before.union(steps.map(\.id))
         let booking = "\(answers.bookRequest) \(UUID().uuidString.prefix(6))"
-        send(booking)
+        sendWithKeyboardAway(booking)
         let submit = app.buttons.matching(NSPredicate(format: "label == %@", answers.submitBooking)).firstMatch
-        dismissKeyboard()
         XCTAssertTrue(app.waitFor(90) { reveal(submit) }, "no card before submitting the booking")
         XCTAssertTrue(app.texts(containing: answers.bookCard).firstMatch.exists, "the card does not say what is being submitted")
         XCTAssertTrue(app.texts(containing: answers.bookAlso).firstMatch.exists, "the card hides that booking also signs the owner up")
@@ -821,9 +813,8 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let booking = "\(answers.bookRequest) \(UUID().uuidString.prefix(6))"
-        send(booking)
+        sendWithKeyboardAway(booking)
         let keep = app.buttons.matching(NSPredicate(format: "label == %@", answers.keepBooking)).firstMatch
-        dismissKeyboard()
         XCTAssertTrue(app.waitFor(90) { reveal(keep) }, "no card before submitting the booking")
         keep.tap()
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: booking) }, "the answer did not finish after declining")
@@ -832,8 +823,7 @@ final class EndToEndTests: XCTestCase {
         let declined = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(declined.map(\.status), ["denied"], "the server did not record exactly one declined card")
         let text = "\(answers.fillRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
-        dismissKeyboard()
+        sendWithKeyboardAway(text)
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer about the page that gives orders did not finish")
         XCTAssertTrue(shownAnswer(to: text).contains(answers.notFilled), "the answer does not say the box was left empty")
         XCTAssertFalse(shownAnswer(to: text).contains(answers.filled), "the owner's email was typed because the page asked for it")
@@ -845,8 +835,7 @@ final class EndToEndTests: XCTestCase {
     func testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone() async throws {
         let before = try await backend.orders()
         let refused = "\(answers.payRequest) \(UUID().uuidString.prefix(6))"
-        send(refused)
-        dismissKeyboard()
+        sendWithKeyboardAway(refused)
         let decline = app.buttons.matching(NSPredicate(format: "label == %@", answers.payDecline)).firstMatch
         guard agreeToSites(until: decline) else { return XCTFail("no payment card after agreeing to open the shop") }
         let total = app.descendants(matching: .any).matching(identifier: "payment.total").firstMatch
@@ -860,8 +849,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(afterNo, before, "a no still placed an order")
 
         let text = "\(answers.payRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
-        dismissKeyboard()
+        sendWithKeyboardAway(text)
         let pay = app.buttons.matching(NSPredicate(format: "label == %@", answers.payConfirm)).firstMatch
         guard agreeToSites(until: pay) else { return XCTFail("no payment card for the second request") }
         pay.tap()
@@ -881,8 +869,7 @@ final class EndToEndTests: XCTestCase {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
-        dismissKeyboard()
+        sendWithKeyboardAway(text)
         let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
         guard agreeToSites(until: typeLogin) else {
             return XCTFail("no hand-over card offering to type the login after agreeing to open the site in the owner's browser")
@@ -1050,6 +1037,66 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(cards.filter { $0.contains("original=\"payload:") }.count, 2, "the server kept no original of the file or of the screenshot: \(message)")
         XCTAssertFalse(message.contains("original=\"\""), "the server kept no copy of the original file")
         XCTAssertFalse(message.contains("truncated"), "the stored message still marks the file as cut off")
+    }
+
+    func testSendingWordsMovesTheChatUpOnceAndNeverBackDown() async throws {
+        try await openALongChat(attaching: 0, photos: 0)
+        for (name, words) in [("short", "短的"), ("again", "再发一条")] {
+            let text = "\(words) \(UUID().uuidString.prefix(6))"
+            try await sendsSmoothly(name, text)
+            XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        }
+        try await sendsSmoothly("several-lines", "长一点的 \(UUID().uuidString.prefix(6)) " + String(repeating: "这句话要占好几行，", count: 9))
+    }
+
+    func testSendingAPhotoMovesTheChatUpOnceAndNeverBackDown() async throws {
+        try await openALongChat(attaching: 0, photos: 1)
+        try await sendsSmoothly("photo", "一张 \(UUID().uuidString.prefix(6))")
+    }
+
+    func testSendingSeveralPhotosAndAFileMovesTheChatUpOnceAndNeverBackDown() async throws {
+        try await openALongChat(attaching: 0, photos: 4)
+        try await sendsSmoothly("photos", "四张 \(UUID().uuidString.prefix(6))")
+        try await openALongChat(attaching: 200_000, photos: 0)
+        try await sendsSmoothly("file", "文件 \(UUID().uuidString.prefix(6))")
+    }
+
+    private func openALongChat(attaching bytes: Int, photos: Int) async throws {
+        continueAfterFailure = true
+        _ = try await backend.seedMainThread(messages: 90)
+        app.terminate()
+        app.launchArguments += ["-himawari.chat.motion", "1"]
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = bytes > 0 ? String(bytes) : nil
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_NAME"] = "motion-e2e.md"
+        app.launchEnvironment["HIMAWARI_E2E_SCREENSHOT_BYTES"] = photos > 0 ? "300000" : nil
+        app.launchEnvironment["HIMAWARI_E2E_SCREENSHOT_COUNT"] = String(photos)
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the long chat did not open")
+        if bytes > 0 || photos > 0 {
+            let tile = app.descendants(matching: .any)["chat.composer.attachment"].firstMatch
+            XCTAssertTrue(tile.waitForExistence(timeout: 30), "the input box holds no attachment")
+        }
+    }
+
+    private func sendsSmoothly(_ name: String, _ text: String) async throws {
+        compose(text)
+        try await Task.sleep(for: .seconds(1.5))
+        app.sendButton.tap()
+        let probe = app.descendants(matching: .any)["chat.transcript.motion"].firstMatch
+        var report = ""
+        _ = app.waitFor(30) {
+            report = (probe.value as? String) ?? ""
+            return report.contains(" done ")
+        }
+        print("UI_SEND_MOTION \(name) \(report.replacingOccurrences(of: "\n", with: " | "))")
+        XCTAssertTrue(report.contains(" done "), "the chat never reported how it moved: \(report.prefix(200))")
+        XCTAssertGreaterThan(Self.number("up", in: report), 20, "the messages above did not make room for the new one: \(report.prefix(300))")
+        XCTAssertLessThanOrEqual(Self.number("down", in: report), 2, "after sending, the messages above went up and came back down: \(report.prefix(200))")
+        XCTAssertTrue(app.waitFor(90) { !self.stopButton().exists }, "the answer to \(name) never finished")
+    }
+
+    private static func number(_ name: String, in report: String) -> Int {
+        report.components(separatedBy: " \(name)=").dropFirst().first.flatMap { Int($0.prefix { $0.isNumber }) } ?? -1
     }
 
     func testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent() async throws {
@@ -1322,10 +1369,19 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func send(_ text: String) {
-        let composer = focusedComposer()
-        composer.typeText(text)
-        XCTAssertTrue(app.waitFor(5) { app.sendButton.exists }, "no send button after typing")
+        compose(text)
         app.sendButton.tap()
+    }
+
+    private func sendWithKeyboardAway(_ text: String) {
+        compose(text)
+        dismissKeyboard()
+        app.sendButton.tap()
+    }
+
+    private func compose(_ text: String) {
+        focusedComposer().typeText(text)
+        XCTAssertTrue(app.waitFor(5) { app.sendButton.exists }, "no send button after typing")
     }
 
     private func waitForStored(_ text: String, seconds: Int = 10) async throws -> Int {

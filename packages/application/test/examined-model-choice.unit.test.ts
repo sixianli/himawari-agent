@@ -16,6 +16,7 @@ const needs = (over: Partial<ModelJobNeeds> = {}): ModelJobNeeds => ({
   usesTools: false,
   materialTokens: 10_000,
   someoneWaits: false,
+  mustPass: false,
   exam,
   ...over,
 });
@@ -40,6 +41,29 @@ const result = (modelRef: string, passed: number, over: Partial<ExamResult> = {}
 });
 
 describe("独立小活挑模型", () => {
+  it("[ADR-0440] 会改记忆的活只从最多错一题的里面挑；一个都没过线就不挑", () => {
+    const models = [model("a"), model("b")];
+    const cheapButWrong = result("a", 10, { usdPerQuestion: 0.0001 });
+    const passing = result("b", 11);
+    expect(
+      bestExaminedModelForJob(needs({ mustPass: true }), models, [cheapButWrong, passing])
+        ?.modelRef,
+    ).toBe("b");
+    expect(bestExaminedModelForJob(needs(), models, [cheapButWrong, passing])?.modelRef).toBe("a");
+    expect(bestExaminedModelForJob(needs({ mustPass: true }), models, [cheapButWrong])).toBeNull();
+  });
+
+  it("[ADR-0440] 同一个型号按思考档位分开比；这一档现在选不了，就不用它的成绩", () => {
+    const sat = [
+      result("a", 3, { thinkingLevel: "off", usdPerQuestion: 0.001 }),
+      result("a", 11, { thinkingLevel: "low" }),
+    ];
+    const pick = (thinkingLevels: string[]) =>
+      bestExaminedModelForJob(needs(), [model("a", { thinkingLevels })], sat)?.thinkingLevel;
+    expect(pick(["off", "low"])).toBe("low");
+    expect(pick(["off"])).toBe("off");
+  });
+
   it("成绩差两道以上时，再快再便宜也用成绩好的", () => {
     const best = bestExaminedModelForJob(
       needs({ someoneWaits: true }),

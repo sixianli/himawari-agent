@@ -141,6 +141,8 @@ import type { ProductionVoice } from "../../apps/agent-service/src/production-vo
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
+export const HARNESS_STARTS_AT = "2026-11-12T00:00:00.000Z";
+
 export const ownerId = createOwnerId("owner-device-api");
 export const agentId = createAgentId("agent-device-api");
 const deploymentId = createDeploymentId("deployment-device-api");
@@ -311,6 +313,7 @@ export async function harness(
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly openWithPassword?: DevicePasswordsPort["open"];
+    readonly savedPasswords?: Pick<DevicePasswordsPort, "askSaved" | "openSaved">;
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly onAccountClosed?: () => void;
@@ -366,7 +369,7 @@ export async function harness(
     )
     .run(ownerId, agentId);
   database.close();
-  const clock = options.clock ?? new ManualClock("2026-11-12T00:00:00.000Z");
+  const clock = options.clock ?? new ManualClock(HARNESS_STARTS_AT);
   const now = () => new Date(clock.now());
   const repository = await SqliteProductStateRepository.open({
     stateRoot,
@@ -381,6 +384,7 @@ export async function harness(
   const chatModelOptions = options.chatModels;
   const modelAvailability = chatModelOptions
     ? new ModelAvailability({
+        coveredByPlan: () => true,
         connection: "magpie",
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
@@ -858,6 +862,7 @@ export async function harness(
             voice: {
               open: (request) => voice.calls.open(request),
               show: (from, picture) => voice.calls.show(from, picture),
+              read: (from, takenAtMs, words) => voice.calls.read(from, takenAtMs, words),
               close: () => voice.calls.close(),
             },
             voiceFronts: new VoiceFrontLines(),
@@ -907,6 +912,9 @@ export async function harness(
                 now: () => clock.now(),
               }),
               open: options.openWithPassword ?? (async () => "gone" as const),
+              askSaved: async () => null,
+              openSaved: async () => "gone" as const,
+              ...options.savedPasswords,
             }
           : undefined,
       ...(options.browserTools

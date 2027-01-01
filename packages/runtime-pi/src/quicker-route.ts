@@ -16,6 +16,28 @@ export function reacts(event: AssistantMessageEvent): boolean {
   return event.type === "text_delta" ? event.delta !== "" : event.type !== "text_end";
 }
 
+export function whenItReacts(
+  stream: AssistantMessageEventStream,
+  reacted: () => void,
+): AssistantMessageEventStream {
+  const output = createAssistantMessageEventStream();
+  void (async () => {
+    let silent = true;
+    try {
+      for await (const event of stream) {
+        if (silent && reacts(event)) {
+          silent = false;
+          reacted();
+        }
+        output.push(event);
+      }
+    } finally {
+      output.end();
+    }
+  })().catch(() => undefined);
+  return output;
+}
+
 export function quickerRoute(options: {
   readonly first: ModelRoute;
   readonly other: () => ModelRoute | undefined;

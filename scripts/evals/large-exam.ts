@@ -30,6 +30,7 @@ const GITHUB_STOPS_AT_MS = 100 * MINUTE;
 export interface LargeQuestion {
   readonly id: string;
   readonly message: string;
+  readonly answer: string;
   readonly repository: Readonly<Record<string, string>>;
   readonly changes?: readonly {
     readonly id: string;
@@ -46,6 +47,7 @@ export interface LargeExam {
   readonly dataset: { readonly metric: string };
   readonly question: LargeQuestion;
   readonly checkedLater?: boolean;
+  readonly agreedQuota?: { readonly weekly: number };
   put(repository: ExamRepository): Promise<void>;
   inspect?(
     made: MadeProjects,
@@ -78,6 +80,7 @@ export async function runLargeExam(exam: LargeExam) {
   const repository = new ExamRepository(github);
   const progress = noteProgress(LARGE_EXAM_OUTPUT, question.id, repository, () => bench.spentUsd);
   const quota = watchQuota(process.env["EVAL_API_KEY"], {
+    agreed: exam.agreedQuota,
     onReached: (why) => progress.say(`EVAL_QUOTA_REACHED ${why}`),
   });
   let watching: ReturnType<ExamRepository["watch"]> | undefined;
@@ -102,6 +105,8 @@ export async function runLargeExam(exam: LargeExam) {
         },
       })),
       approves: ["owner.project.manage"],
+      answer: question.answer.replace("{cap}", String(exam.capUsd)),
+      onAnswer: (say) => progress.say(`它问了，用户答：${say}`),
       settleMs: SETTLE_MS,
       endsAt: beganAt + SETTLE_MS,
       installed: (door) => {

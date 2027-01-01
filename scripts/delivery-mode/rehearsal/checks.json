@@ -1,0 +1,475 @@
+{
+  "decidedIn": "docs/adr/0436-the-package-that-passed-the-rehearsal-is-the-one-that-goes-live.md",
+  "retired": [],
+  "checks": [
+    {
+      "id": "old-release-runs",
+      "log": "host.log",
+      "what": "旧版装好并且能起来",
+      "line": "^REHEARSAL_HOST_READY commit=[0-9a-f]{40} release=/opt/himawari/releases/"
+    },
+    {
+      "id": "old-node-locked",
+      "log": "host.log",
+      "what": "装的 Node 是锁定的那一份",
+      "line": "^FIRST_INSTALL_NODE v[0-9.]+ sha256=[0-9a-f]{64}$"
+    },
+    {
+      "id": "old-workspace-grant",
+      "log": "host.log",
+      "what": "旧版有生产那样的工作目录授权",
+      "line": "^REHEARSAL_WORKSPACE_GRANT "
+    },
+    {
+      "id": "old-backup-runs",
+      "log": "host.log",
+      "what": "旧版的异地备份能跑完一次",
+      "line": "^BACKUP_PASSED \\{.*\"reason\": \"manual\".*\"result\": \"passed\""
+    },
+    {
+      "id": "old-embedding-digest",
+      "log": "host.log",
+      "what": "本机向量模型和生产是同一份",
+      "line": "^REHEARSAL_EMBEDDING [^ ]+ [0-9a-f]{64}$"
+    },
+    {
+      "id": "old-computers-ready",
+      "log": "host.log",
+      "what": "旧版的电脑服务装好",
+      "line": "^COMPUTERS_READY image="
+    },
+    {
+      "id": "old-computer-runs-commands",
+      "log": "host.log",
+      "what": "电脑能跑命令",
+      "line": "\\{\"passed\":true,.*\"name\":\"computer_runs_commands\",\"passed\":true"
+    },
+    {
+      "id": "old-computer-under-gvisor",
+      "log": "host.log",
+      "what": "电脑在隔离层里跑",
+      "line": "\\{\"passed\":true,.*\"name\":\"computer_runs_under_gvisor\",\"passed\":true"
+    },
+    {
+      "id": "old-computer-keeps-files",
+      "log": "host.log",
+      "what": "电脑里的文件留得住",
+      "line": "\\{\"passed\":true,.*\"name\":\"computer_keeps_files_between_calls\",\"passed\":true"
+    },
+    {
+      "id": "old-computer-other-user",
+      "log": "host.log",
+      "what": "别的用户看不到你的文件",
+      "line": "\\{\"passed\":true,.*\"name\":\"other_user_cannot_see_files\",\"passed\":true"
+    },
+    {
+      "id": "old-computer-network-closed",
+      "log": "host.log",
+      "what": "没放行的网站上不去",
+      "line": "\\{\"passed\":true,.*\"name\":\"network_closed_without_allowed_sites\",\"passed\":true"
+    },
+    {
+      "id": "old-computer-coding-tools",
+      "log": "host.log",
+      "what": "写代码的工具能写能读，文件落在工作目录里",
+      "line": "\\{\"passed\":true,.*\"name\":\"new_release_coding_tool_writes\",\"passed\":true.*\"name\":\"new_release_coding_tool_reads\",\"passed\":true.*\"name\":\"coding_tool_file_lands_in_workspace\",\"passed\":true.*\"name\":\"coding_tool_home_holds_workspace\",\"passed\":true"
+    },
+    {
+      "id": "old-check-computer-left-behind",
+      "log": "host.log",
+      "what": "留下一台挂着已删旧版的检查用电脑，像生产那样",
+      "line": "^REHEARSAL_OLD_STATE check computers mount "
+    },
+    {
+      "id": "backups-keep-firing",
+      "log": "deploy-new.log",
+      "what": "切换期间定时备份真的在不停触发",
+      "line": "^REHEARSAL_BACKUP_STORM_ALIVE$"
+    },
+    {
+      "id": "deploy-entry-checkout",
+      "log": "deploy-new.log",
+      "what": "走和 GitHub 上线一样的入口，取到要上线的提交",
+      "line": "^DEPLOY_ENTRY_CHECKED_OUT [0-9a-f]{40}$"
+    },
+    {
+      "id": "backup-before-deploy",
+      "log": "deploy-new.log",
+      "what": "上线前先备份成功",
+      "line": "^BACKUP_PASSED \\{.*\"reason\": \"pre-deploy\".*\"result\": \"passed\""
+    },
+    {
+      "id": "backup-timers-paused",
+      "log": "deploy-new.log",
+      "what": "切换前停掉定时备份",
+      "line": "^CI_DEPLOY_BACKUP_TIMERS_PAUSED himawari-backup.timer himawari-backup-drill.timer$"
+    },
+    {
+      "id": "backup-timers-resumed",
+      "log": "deploy-new.log",
+      "what": "切换后恢复定时备份",
+      "line": "^CI_DEPLOY_BACKUP_TIMERS_RESUMED himawari-backup.timer himawari-backup-drill.timer$"
+    },
+    {
+      "id": "next-boot-pinned",
+      "log": "deploy-new.log",
+      "what": "下次开机还用现在的内核",
+      "line": "^HOST_SYSTEM_OK$"
+    },
+    {
+      "id": "room-before-deploy",
+      "log": "deploy-new.log",
+      "what": "上线前查剩余磁盘",
+      "line": "^CI_DEPLOY_ROOM free=[0-9]+ stopsBelow=[0-9]+$"
+    },
+    {
+      "id": "package-provenance",
+      "log": "new-package.log",
+      "what": "安装包是 GitHub 上那个工作流从这次的提交编译的",
+      "line": "^RELEASE_PACKAGE_FETCHED \\{"
+    },
+    {
+      "id": "package-received",
+      "log": "deploy-new.log",
+      "what": "机器收到的安装包逐个文件核对过",
+      "line": "^RELEASE_PACKAGE \\{"
+    },
+    {
+      "id": "package-source-clean",
+      "log": "deploy-new.log",
+      "what": "编译用的代码没有没提交的改动",
+      "line": "^RELEASE_PACKAGE_CHECK source-clean passed$"
+    },
+    {
+      "id": "package-git-modes",
+      "log": "deploy-new.log",
+      "what": "文件权限和 git 里记的一样",
+      "line": "^RELEASE_PACKAGE_CHECK git-modes passed$"
+    },
+    {
+      "id": "package-build",
+      "log": "deploy-new.log",
+      "what": "编译成功，编译时的检查全过",
+      "line": "^RELEASE_PACKAGE_CHECK build passed$"
+    },
+    {
+      "id": "package-build-record",
+      "log": "deploy-new.log",
+      "what": "安装包就是这次编译出来的那一份",
+      "line": "^RELEASE_PACKAGE_CHECK build-record passed$"
+    },
+    {
+      "id": "package-source-inputs",
+      "log": "deploy-new.log",
+      "what": "安装包里的每个文件能对回源代码",
+      "line": "^RELEASE_PACKAGE_CHECK source-inputs passed$"
+    },
+    {
+      "id": "package-installed-dependencies",
+      "log": "deploy-new.log",
+      "what": "装的依赖和锁定的一样",
+      "line": "^RELEASE_PACKAGE_CHECK installed-dependencies passed$"
+    },
+    {
+      "id": "package-python-material",
+      "log": "deploy-new.log",
+      "what": "带的 Python 是锁定的那一份",
+      "line": "^RELEASE_PACKAGE_CHECK python-material passed$"
+    },
+    {
+      "id": "packet-checks",
+      "log": "deploy-new.log",
+      "what": "出包检查全过",
+      "line": "^PACKET_STEP packet-checks "
+    },
+    {
+      "id": "packet-check-source-cache-fixtures",
+      "log": "deploy-new.log",
+      "what": "安装程序认得出被改过的缓存",
+      "line": "^PACKET_CHECK install/verify-source-cache-fixtures\\.mjs passed$"
+    },
+    {
+      "id": "packet-check-fixtures",
+      "log": "deploy-new.log",
+      "what": "维护步骤的固定样例",
+      "line": "^PACKET_CHECK maintenance/verify-fixtures\\.mjs passed$"
+    },
+    {
+      "id": "packet-check-startup-failure-events-fixtures",
+      "log": "deploy-new.log",
+      "what": "启动失败的事件记得下来",
+      "line": "^PACKET_CHECK systemd/verify-startup-failure-events-fixtures\\.mjs passed$"
+    },
+    {
+      "id": "packet-check-doctor-fixtures",
+      "log": "deploy-new.log",
+      "what": "健康检查的固定样例",
+      "line": "^PACKET_CHECK systemd/fixtures/verify-doctor-fixtures\\.mjs passed$"
+    },
+    {
+      "id": "packet-check-finalize-bindings",
+      "log": "deploy-new.log",
+      "what": "冻结时填进去的值核对得出错",
+      "line": "^PACKET_CHECK inputs/verify-finalize-bindings\\.py passed$"
+    },
+    {
+      "id": "packet-check-packet-consistency",
+      "log": "deploy-new.log",
+      "what": "一致性检查自己抓得住错",
+      "line": "^PACKET_CHECK inputs/verify-packet-consistency\\.py passed$"
+    },
+    {
+      "id": "packet-check-this-packet-consistent",
+      "log": "deploy-new.log",
+      "what": "这份包前后一致",
+      "line": "^PACKET_CHECK inputs/check-packet-consistency\\.py passed$"
+    },
+    {
+      "id": "packet-check-steps",
+      "log": "deploy-new.log",
+      "what": "每个上线步骤的固定样例",
+      "line": "^PACKET_CHECK steps/verify-steps\\.py passed$"
+    },
+    {
+      "id": "packet-frozen",
+      "log": "deploy-new.log",
+      "what": "按生产现状冻结安装包，并在生产数据上试跑授权和维护步骤",
+      "line": "^PACKET_STEP freeze "
+    },
+    {
+      "id": "packet-ready",
+      "log": "deploy-new.log",
+      "what": "安装包就绪",
+      "line": "^PACKET_READY \\{"
+    },
+    {
+      "id": "door-installed",
+      "log": "deploy-new.log",
+      "what": "服务前面的门口装好",
+      "line": "^DOOR_INSTALLED \\{.*\"active\": true"
+    },
+    {
+      "id": "generated-packet",
+      "log": "deploy-new.log",
+      "what": "包是程序生成的，没人手改",
+      "line": "^GENERATED_PACKET passed$"
+    },
+    {
+      "id": "script-checkout",
+      "log": "deploy-new.log",
+      "what": "上线脚本和包是同一个版本",
+      "line": "^SCRIPT_CHECKOUT passed$"
+    },
+    {
+      "id": "preflight-root",
+      "log": "deploy-new.log",
+      "what": "上线前检查：登录身份",
+      "line": "^PREFLIGHT_CHECK ROOT_LOGIN passed$"
+    },
+    {
+      "id": "preflight-hostname",
+      "log": "deploy-new.log",
+      "what": "上线前检查：是这台机器",
+      "line": "^PREFLIGHT_CHECK HOSTNAME passed$"
+    },
+    {
+      "id": "preflight-service",
+      "log": "deploy-new.log",
+      "what": "上线前检查：旧版在服务",
+      "line": "^PREFLIGHT_CHECK SERVICE_ACTIVE passed$"
+    },
+    {
+      "id": "preflight-opt-free",
+      "log": "deploy-new.log",
+      "what": "上线前检查：程序盘空间",
+      "line": "^PREFLIGHT_CHECK OPT_FREE passed$"
+    },
+    {
+      "id": "preflight-state-free",
+      "log": "deploy-new.log",
+      "what": "上线前检查：数据盘空间",
+      "line": "^PREFLIGHT_CHECK STATE_FREE passed$"
+    },
+    {
+      "id": "preflight-config",
+      "log": "deploy-new.log",
+      "what": "上线前检查：配置没变",
+      "line": "^PREFLIGHT_CHECK CONFIG_UNCHANGED_SINCE_FREEZE passed$"
+    },
+    {
+      "id": "preflight-unit",
+      "log": "deploy-new.log",
+      "what": "上线前检查：服务定义没变",
+      "line": "^PREFLIGHT_CHECK UNIT_UNCHANGED_SINCE_FREEZE passed$"
+    },
+    {
+      "id": "preflight-authority",
+      "log": "deploy-new.log",
+      "what": "上线前检查：授权没变",
+      "line": "^PREFLIGHT_CHECK AUTHORITY_UNCHANGED_SINCE_FREEZE passed$"
+    },
+    {
+      "id": "preflight-room-after",
+      "log": "deploy-new.log",
+      "what": "上线前检查：装完还剩够空间",
+      "line": "^PREFLIGHT_CHECK ROOT_FREE_AFTER_INSTALL passed$"
+    },
+    {
+      "id": "preflight-kernel",
+      "log": "deploy-new.log",
+      "what": "上线前检查：下次开机的内核",
+      "line": "^PREFLIGHT_CHECK NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL passed$"
+    },
+    {
+      "id": "preflight-embedding",
+      "log": "deploy-new.log",
+      "what": "上线前检查：向量模型在",
+      "line": "^PREFLIGHT_CHECK LOCAL_EMBEDDING_ARTIFACT_INSTALLED passed$"
+    },
+    {
+      "id": "preflight-targets",
+      "log": "deploy-new.log",
+      "what": "上线前检查：四个新目录都还没有",
+      "line": "^PREFLIGHT_CHECK TARGET_PATH_ABSENT /[^ ]+ passed$",
+      "times": 4
+    },
+    {
+      "id": "step-transport",
+      "log": "deploy-new.log",
+      "what": "安装包逐个文件核对着送到位",
+      "line": "^DEPLOY_STEP_PASSED S1_TRANSPORT$"
+    },
+    {
+      "id": "step-install",
+      "log": "deploy-new.log",
+      "what": "安装，并逐个文件核对装好的内容",
+      "line": "^DEPLOY_STEP_PASSED S1_INSTALL$"
+    },
+    {
+      "id": "step-computer-check",
+      "log": "deploy-new.log",
+      "what": "新版的电脑检查：能跑命令、互相隔离、上不了不该上的网",
+      "line": "^DEPLOY_STEP_PASSED S6_COMPUTER_CHECK$"
+    },
+    {
+      "id": "step-copy-check",
+      "log": "deploy-new.log",
+      "what": "在旧数据的副本上试迁移，旧版还能打开",
+      "line": "^DEPLOY_STEP_PASSED S1_COPY_CHECK$"
+    },
+    {
+      "id": "step-handover",
+      "log": "deploy-new.log",
+      "what": "不停服交接",
+      "line": "^DEPLOY_STEP_PASSED S7_HANDOVER$"
+    },
+    {
+      "id": "deploy-passed",
+      "log": "deploy-new.log",
+      "what": "整次上线通过",
+      "line": "^DEPLOY_RESULT \\{\"result\":\"passed\",\"stoppedAt\":\"\",\"exit\":0"
+    },
+    {
+      "id": "new-release-ready",
+      "log": "deploy-new.log",
+      "what": "新版从门口进来能答话",
+      "line": "^CI_DEPLOY_READY [0-9a-f]{40}$"
+    },
+    {
+      "id": "handoff-gap",
+      "log": "deploy-new.log",
+      "what": "交接时断线不超过 App 的宽限",
+      "line": "^HANDOFF_GAP_WITHIN: "
+    },
+    {
+      "id": "new-computer-images-from-package",
+      "log": "deploy-new.log",
+      "what": "电脑镜像就是安装包里写明的那两份，按校验值取",
+      "line": "^COMPUTERS_IMAGES_FETCHED computer=sha256:[0-9a-f]{64} project=sha256:[0-9a-f]{64}$"
+    },
+    {
+      "id": "package-computer-images",
+      "log": "deploy-new.log",
+      "what": "做包时核对过：电脑镜像已经放进镜像库，不登录也取得到",
+      "line": "^RELEASE_PACKAGE_CHECK computer-images passed$"
+    },
+    {
+      "id": "new-computers-ready",
+      "log": "deploy-new.log",
+      "what": "新版的电脑服务装好",
+      "line": "^COMPUTERS_READY image="
+    },
+    {
+      "id": "room-after-deploy",
+      "log": "deploy-new.log",
+      "what": "上线后查剩余磁盘够不够再开一台电脑",
+      "line": "^CI_DEPLOY_ROOM_(ENOUGH|LOW) free=[0-9]+"
+    },
+    {
+      "id": "browser-walk",
+      "log": "deploy-new.log",
+      "what": "新版的浏览器走一遍真网站",
+      "line": "^OPS_WALK_RESULT \\{\"sites\":[1-9]"
+    },
+    {
+      "id": "no-backup-during-deploy",
+      "log": "deploy-new.log",
+      "what": "换版本期间备份一次都没启动",
+      "line": "^REHEARSAL_NO_BACKUP_DURING_DEPLOY "
+    },
+    {
+      "id": "follow-after-deploy",
+      "log": "deploy-new.log",
+      "what": "上线后跟写到 Cloudflare 的那份自己追上，恢复出来是现在的库",
+      "line": "^REHEARSAL_FOLLOW_RESTORED when=deploy "
+    },
+    {
+      "id": "rollback-storm-alive",
+      "log": "rollback.log",
+      "what": "退回期间定时备份真的在不停触发",
+      "line": "^REHEARSAL_BACKUP_STORM_ALIVE$"
+    },
+    {
+      "id": "rollback-backups-held",
+      "log": "rollback.log",
+      "what": "退回时停掉定时备份",
+      "line": "^ROLLBACK_BACKUPS_HELD "
+    },
+    {
+      "id": "rollback-timers-resumed",
+      "log": "rollback.log",
+      "what": "退回后恢复定时备份",
+      "line": "^ROLLBACK_BACKUP_TIMERS_RESUMED "
+    },
+    {
+      "id": "rollback-passed",
+      "log": "rollback.log",
+      "what": "退回旧版通过",
+      "line": "^ROLLBACK_PASSED "
+    },
+    {
+      "id": "no-backup-during-rollback",
+      "log": "rollback.log",
+      "what": "退回期间备份一次都没启动",
+      "line": "^REHEARSAL_NO_BACKUP_DURING_ROLLBACK "
+    },
+    {
+      "id": "old-release-ready-again",
+      "log": "rollback.log",
+      "what": "退回后旧版能答话",
+      "line": "^REHEARSAL_ROLLBACK_RESULT \\{\"exit\":0,.*\"ready\":\"yes\"\\}$"
+    },
+    {
+      "id": "follow-after-rollback",
+      "log": "rollback.log",
+      "what": "退回换了数据库以后，跟写份重新存一份整的，恢复出来是退回后的库",
+      "line": "^REHEARSAL_FOLLOW_RESTORED when=rollback "
+    },
+    {
+      "id": "restored-from-cloudflare",
+      "log": "restore.log",
+      "what": "只用 Cloudflare 上的备份就能把 Himawari 重新跑起来，刚说的话、刚传的文件和电脑里的文件都读得回来",
+      "line": "^REHEARSAL_RESTORED messages=[1-9][0-9]* attachments=[1-9][0-9]* computerFiles=[1-9][0-9]*$"
+    }
+  ]
+}

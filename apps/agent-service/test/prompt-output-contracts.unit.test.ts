@@ -86,6 +86,10 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "judgment.one-of-several",
         "judgment.own-record",
         "judgment.opening-words",
+        "judgment.opening-words-covered",
+        "view.danger-question",
+        "view.watch-doing-question",
+        "view.watch-waiting-question",
         "judgment.recall-pick",
         "judgment.recall-pick-each",
         "judgment.recall-use",
@@ -106,6 +110,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "run-ending.proof-question",
         "run-ending.question",
         "chat.said-while-working.question",
+        "chat.sent-away.question",
       ].sort(),
     );
   });

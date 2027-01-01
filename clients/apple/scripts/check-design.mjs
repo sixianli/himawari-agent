@@ -58,11 +58,14 @@ export const TEXT_CONTRAST = {
 };
 
 const BUTTON_STYLE_FILE = "Sources/HimawariDesign/ProminentButton.swift";
-export const DISABLED_BUTTON_FILL = {
-  light: "rgba(120, 120, 128, 0.16)",
-  dark: "rgba(120, 120, 128, 0.32)",
+export const DISABLED_BUTTONS = {
+  "iOS 26": {
+    fill: { light: "rgba(120, 120, 128, 0.16)", dark: "rgba(120, 120, 128, 0.32)" },
+    labelOpacity: 0.76,
+  },
+  "iOS 27": { fill: { light: "#b4b4b7", dark: "#6a6a6b" }, labelOpacity: 1 },
 };
-export const DISABLED_LABEL_OPACITY = 0.76;
+const SYSTEM_PRIMARY = { light: "#000000", dark: "#ffffff" };
 
 const WEB_RULES = [
   {
@@ -468,6 +471,29 @@ export function findPageSkeletonViolations(source, file) {
       });
   });
   return violations;
+}
+
+const SEGMENTED = /\bSegmentPicker\(|\.pickerStyle\(\.segmented\)/u;
+const ROW_HOLDER = /^(?:(GroupedPage)|Section|ToolbarItem|[VHZ]Stack|Lazy[VH]Stack)\b.*\{$/u;
+
+export function findLooseSegments(source, file) {
+  const lines = source.split("\n");
+  const depth = (line) => line.search(/\S/u);
+  return lines.flatMap((line, index) => {
+    if (!SEGMENTED.test(line)) return [];
+    let inner = depth(line);
+    for (let above = index - 1; above >= 0 && inner > 0; above -= 1) {
+      const indent = depth(lines[above]);
+      if (indent < 0 || indent >= inner) continue;
+      inner = indent;
+      const holder = lines[above].trim().match(ROW_HOLDER);
+      if (!holder) continue;
+      return holder[1]
+        ? [{ file, line: index + 1, code: "segments-outside-section", text: line.trim() }]
+        : [];
+    }
+    return [];
+  });
 }
 
 const SWALLOWED_FAILURE = /\btry\?\s+await\b/u;
@@ -1087,10 +1113,13 @@ export function findDisabledLabelProblems(source, tokens, rule = TEXT_CONTRAST) 
         code: "label-ignores-disabled",
         text: line.trim(),
       });
-    const disabled = line.match(/\bisEnabled\s*\?[^:]+:\s*Color\.hm([A-Z]\w*)/u)?.[1];
+    const disabled = line.match(/\bisEnabled\s*\?[^:]+:\s*Color\.(?:hm([A-Z]\w*)|primary\b)/u);
     if (!disabled) return;
-    const name = disabled[0].toLowerCase() + disabled.slice(1);
-    for (const [appearance, fill] of Object.entries(DISABLED_BUTTON_FILL)) {
+    const name = disabled[1] ? disabled[1][0].toLowerCase() + disabled[1].slice(1) : "primary";
+    const states = Object.entries(DISABLED_BUTTONS).flatMap(([system, { fill, labelOpacity }]) =>
+      Object.entries(fill).map(([appearance, color]) => [system, labelOpacity, appearance, color]),
+    );
+    for (const [system, labelOpacity, appearance, fill] of states) {
       const palette = tokens.color[appearance];
       const base = parseColor(palette.bg).slice(0, 3);
       const pages = {
@@ -1099,15 +1128,17 @@ export function findDisabledLabelProblems(source, tokens, rule = TEXT_CONTRAST) 
       };
       for (const [page, value] of Object.entries(pages)) {
         const button = over(parseColor(fill), over(parseColor(value), base));
-        const [red, green, blue, alpha = 1] = parseColor(palette[name]);
-        const label = over([red, green, blue, alpha * DISABLED_LABEL_OPACITY], button);
+        const [red, green, blue, alpha = 1] = parseColor(
+          disabled[1] ? palette[name] : SYSTEM_PRIMARY[appearance],
+        );
+        const label = over([red, green, blue, alpha * labelOpacity], button);
         const ratio = contrastRatio(label, button);
         if (ratio < rule.minimum)
           problems.push({
             file: BUTTON_STYLE_FILE,
             line: index + 1,
             code: "disabled-label-contrast",
-            text: `${appearance} ${name} on a disabled button over ${page} ${ratio.toFixed(2)}:1 < ${rule.minimum}:1`,
+            text: `${appearance} ${name} on a disabled ${system} button over ${page} ${ratio.toFixed(2)}:1 < ${rule.minimum}:1`,
           });
       }
     }
@@ -1179,6 +1210,7 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       const relative = path.relative(root, file);
       problems.push(...findViolations(source, relative));
       problems.push(...findSwallowedFailures(source, relative));
+      problems.push(...findLooseSegments(source, relative));
       problems.push(...findWordlessFailures(source, relative));
       problems.push(...findEndlessPictures(source, relative));
       problems.push(...findReturningScrollers(source, relative));
@@ -1336,7 +1368,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); app-without-accent: every app target sets ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor, without it filled buttons turn the system blue; no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; label-ignores-disabled, disabled-label-contrast: the system swaps the fill of a disabled button for a grey one (secondarySystemFill), so a label color in ProminentButton.swift must change with isEnabled and still reach 4.5:1 on that grey (I-261223-2jsi); prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; menu-row-opens-only-on-its-words: Menu("words") in a list row opens only where the words are, so write Button(title) { choosing = true } with .confirmationDialog, or give the Menu a label that fills the row; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; page-skeleton: every page under the main screen (ADR 0385) is GroupedPage(title) { Section { ... } } from HimawariDesign, which owns the list style, page color, row height and spacing, so do not write List, Form, ScrollView, .listStyle, a card or a minimum row height in the page; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-page-title-cut-short: the system keeps the title of an empty page on one line, so at the largest text size it ends in …, use UnavailableState(title, systemImage:) or Label(wholeTitle:systemImage:) from HimawariDesign; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile (an answer of the server is read with gateway.snapshot(…, as:) or gateway.read(…, decode:), which decode off the main thread); switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; chat-assembled-elsewhere: iPhone and Mac share one chat page, MainChat in RootView.swift, so what is added there works on both; a second ChatView(...) in a shell misses it and the owner cannot approve or take over (I-261130-verc), so use MainChat with its own MainChatDoors; copies-by-hand: SystemCopy.write(text) copies on both iPhone and Mac, a pasteboard write behind #if os(iOS) said Copied on the Mac and copied nothing; phone-sheet-on-mac: a Mac window has no page that rises from below (ADR 0394), open it in the right inspector or push it inside its own column with PaneStack, and give a shared sheet its height with .sheetHeights([...]); mascot-over-words: on a Mac the sunflower stands in the title bar of the window, which no message can scroll under (Mac/ChatToolbar.swift, I-261230-q5js), drawn anywhere else in the chat it covers a table or an answer; phone-size-on-mac: a size meant for a finger looks oversized next to a mouse, read DesignTokens.Mac or give the token an onMac value in tokens.json; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; cut-short-timer: doing it again restarts .task(id:), and the old round wakes up at once and hides what the new round just showed, so guard !Task.isCancelled right after the sleep; uncapped-loop: on a 120 Hz iPhone a bare .animation redraws twice as often as before, use TimelineView(.looping) or give a minimumInterval; wakes-stills: a view that sets \\.stillFrames keeps the stillness it was given (covered || stillFrames), otherwise what is inside starts moving again and no screenshot of it ever settles; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; scroller-comes-back: on a Mac with a mouse .hidden still shows a scroller that takes width, and lazy rows measured again at the new width make it come and go until AppKit crashes the app, so write .scrollIndicators(.never) next to LazyVStack or LazyVGrid, or keep the scroller and put the rows of a Mac page in SteadyScroll; squeezed-buttons: two wide buttons side by side leave half a row each, so at the largest text sizes their words stand one letter per line; use ButtonPair { main } other: { other } from HimawariDesign, which puts them one above the other there; squeezed-tile: FileTypeTile keeps its own size, so a smaller .frame only makes it spill over what is around it, draw Icon(FileType.icon(forName:)) where a small one is needed; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; compared-on-main-only: SwiftUI also looks for == off the main thread, where a @MainActor Equatable view does not count as Equatable, so in some launches .equatable() skips nothing and the whole page is rebuilt with the chat under it (I-261223-lpfk), so write View, Equatable with nonisolated static func == and nonisolated let for what it compares; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); app-without-accent: every app target sets ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor, without it filled buttons turn the system blue; no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; label-ignores-disabled, disabled-label-contrast: the system swaps the fill of a disabled button for a grey one (secondarySystemFill), so a label color in ProminentButton.swift must change with isEnabled and still reach 4.5:1 on that grey (I-261223-2jsi); prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; menu-row-opens-only-on-its-words: Menu("words") in a list row opens only where the words are, so write Button(title) { choosing = true } with .confirmationDialog, or give the Menu a label that fills the row; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; page-skeleton: every page under the main screen (ADR 0385) is GroupedPage(title) { Section { ... } } from HimawariDesign, which owns the list style, page color, row height and spacing, so do not write List, Form, ScrollView, .listStyle, a card or a minimum row height in the page; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-page-title-cut-short: the system keeps the title of an empty page on one line, so at the largest text size it ends in …, use UnavailableState(title, systemImage:) or Label(wholeTitle:systemImage:) from HimawariDesign; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; segments-outside-section: put a segmented Picker in its own Section { ... }, loose in the page it shares a group with rows that come and go, and on iOS 27 the first tap on it is lost (I-270101-w9zf); closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile (an answer of the server is read with gateway.snapshot(…, as:) or gateway.read(…, decode:), which decode off the main thread); switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; chat-assembled-elsewhere: iPhone and Mac share one chat page, MainChat in RootView.swift, so what is added there works on both; a second ChatView(...) in a shell misses it and the owner cannot approve or take over (I-261130-verc), so use MainChat with its own MainChatDoors; copies-by-hand: SystemCopy.write(text) copies on both iPhone and Mac, a pasteboard write behind #if os(iOS) said Copied on the Mac and copied nothing; phone-sheet-on-mac: a Mac window has no page that rises from below (ADR 0394), open it in the right inspector or push it inside its own column with PaneStack, and give a shared sheet its height with .sheetHeights([...]); mascot-over-words: on a Mac the sunflower stands in the title bar of the window, which no message can scroll under (Mac/ChatToolbar.swift, I-261230-q5js), drawn anywhere else in the chat it covers a table or an answer; phone-size-on-mac: a size meant for a finger looks oversized next to a mouse, read DesignTokens.Mac or give the token an onMac value in tokens.json; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; cut-short-timer: doing it again restarts .task(id:), and the old round wakes up at once and hides what the new round just showed, so guard !Task.isCancelled right after the sleep; uncapped-loop: on a 120 Hz iPhone a bare .animation redraws twice as often as before, use TimelineView(.looping) or give a minimumInterval; wakes-stills: a view that sets \\.stillFrames keeps the stillness it was given (covered || stillFrames), otherwise what is inside starts moving again and no screenshot of it ever settles; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; scroller-comes-back: on a Mac with a mouse .hidden still shows a scroller that takes width, and lazy rows measured again at the new width make it come and go until AppKit crashes the app, so write .scrollIndicators(.never) next to LazyVStack or LazyVGrid, or keep the scroller and put the rows of a Mac page in SteadyScroll; squeezed-buttons: two wide buttons side by side leave half a row each, so at the largest text sizes their words stand one letter per line; use ButtonPair { main } other: { other } from HimawariDesign, which puts them one above the other there; squeezed-tile: FileTypeTile keeps its own size, so a smaller .frame only makes it spill over what is around it, draw Icon(FileType.icon(forName:)) where a small one is needed; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; compared-on-main-only: SwiftUI also looks for == off the main thread, where a @MainActor Equatable view does not count as Equatable, so in some launches .equatable() skips nothing and the whole page is rebuilt with the chat under it (I-261223-lpfk), so write View, Equatable with nonisolated static func == and nonisolated let for what it compares; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }

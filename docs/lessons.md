@@ -327,7 +327,6 @@ verified_at: ""
   - 操作包里的 `inputs/check-packet-consistency.py <操作包目录>`：核对验收输入清单和四份 `OWNED-SHA256SUMS` 的每一条摘要；对每个没登记的文件，只要有已登记的文件按路径或文件名引用它，就判为漏登记；从操作包材料里的候选安装包读出 `runtime-sandbox/dist/` 下的三个文件，核对 `bootstrap.mjs` 写死的摘要，并要求每个替换锚点在对应文件里恰好出现一次。任何一项不符就打印问题清单，以退出码 1 结束。
   - 生产入口 `.ci-output/production/run-fourth-step.sh` 在执行每个生产步骤（包括第一步上传）前先运行它，不通过就打印 FOURTH_PACKET_INCONSISTENT，以退出码 3 结束，不连接生产服务器。安装演练脚本 run-fourth-rehearsal.sh 的第一阶段也先运行它。下一次起草操作包时，入口脚本和检查脚本随包一起复制，检查跟着生效。
   - 验证：直接对第三次的操作包 `2026-10-12-third-deploy-packet-03` 运行，检查指出了当年导致 S6 失败的三个过期摘要和三处锚点不符，以及 `raw-copy-recovery.mjs` 漏登记；修正后的第四次操作包通过。夹具 `inputs/verify-packet-consistency.py` 在副本上重现过期探针摘要、漏登记的载入文件、过期的目录摘要、漏登记的被载入模块和改过的已登记脚本五种情况，都以退出码 1 拒绝，未改动的副本通过。在临时副本上弄坏一条摘要后运行入口脚本，以退出码 3 停下，放在 `PATH` 里的假 `ssh` 一次也没被调用。
-  - 补充（2026-10-16）：run-cand.sh 生成记录工具后，先确认工具里不再残留 `fourth-source-inputs-01`，并且工具里写死的位置正好是它实际存放的位置，否则打印 CAPTURE_PATH_LEFT 或 `CAPTURE_TOOL_PATH_MISMATCH` 并以退出码 2 结束，不再运行记录步骤。验证：按 run-cand.sh 的方式只替换版本号、不替换目录名时，检查打印 CAPTURE_PATH_LEFT 并以退出码 2 结束；两处都替换后通过。
   - 补充（2026-10-16，第五次之后）：前面的检查只核对“清单记的摘要”和“文件实际内容”，没核对清单自己的身份字段是不是这一次的。`check-packet-consistency.py` 现在从验收输入清单的真实使用者 `finalize-cloud-inputs.py` 读出这一次的工作目录、发布目录、`schema` 和 `profile`，要求清单的 `schema`、`profile`、`runtime`、`sourceRoot`、`evidenceRoot` 与之相等，并且清单里其余以 `/var/tmp/` 或 `/opt/himawari/releases/` 开头的路径都在这一次的目录下，否则打印 CLOUD_INPUT_IDENTITY_STALE 并以退出码 1 结束；读不到这些值时打印 CLOUD_INPUT_CONSUMER_IDENTITY_NOT_FOUND。期望值取自使用者脚本，不由检查自己另写一份。验证：夹具 `verify-packet-consistency.py` 新增旧 `schema`、旧 `profile`、旧工作目录下的路径、旧发布目录下的 `runtime` 四种情况，加检查前四种都以退出码 0 漏过，加检查后都以退出码 1 拒绝，10 个夹具全部通过；对修正前的操作包，旧检查判通过，新检查报 11 处。
   - 限制：只能发现“被已登记文件按名字引用”的漏登记；按拼接出来的路径载入的文件发现不了。身份字段只检查验收输入清单，期望值只取 `finalize-cloud-inputs.py` 一处，`run-cloud-acceptance.sh`、`run-network-preparation.py` 等其他使用者里写死的同一组值不比对；路径只看 `/var/tmp/` 和 `/opt/himawari/releases/` 两个前缀。其他清单里的格式名（例如 `composition-source-contract.json` 的 `schema`）没有脚本校验，仍可能留着上一次的名字。
 - 第六次变更第六次 S6 在 `S6_READ` 失败（2026-10-24，R2-D30），同样出在 `bootstrap.mjs`，但不是摘要过期：
@@ -646,16 +645,8 @@ verified_at: ""
   - 2026-10-19：云测试账号的 ci-lane.sh 新加 `l3` 模式，用通用的 `step` 函数运行 `local.mjs`，`step` 把原始退出码写成 `layer3=1 seconds=…`，结尾的判定只要看到非零就报 `FAILED`。
 - 第三次的根因：判定规则只写在提醒里，每个新脚本都要重新想起“不能看退出码”；而按退出码判定是写脚本时最顺手的写法，复用通用的 `step` 函数时尤其看不出来。没有任何东西在脚本到达测试主机之前检查它怎么判定第 3 层。
 - 硬约束（2026-10-19 写好，2026-10-21 审核通过并启用）：
-  - 判定脚本 `.ci-output/handoff/scripts/layer3-verdict.py <local-summary.json> <被测提交> <要求的检查>`：读 `local.mjs` 写出的 `local-summary.json`，要求 `context.testedSha` 等于被测提交、`checks` 恰好是要求的几项（同一项出现两次判 `DUPLICATE_CHECK`）且都是 `passed`、`publicationFailures` 里只有 `SECURITY_REVIEW_HTTP_NOT_FOUND`；全部满足打印 `LAYER3_VERDICT_PASSED` 并以 0 退出，否则打印 `LAYER3_VERDICT_FAILED <原因>` 并以 1 退出。文件缺失、不是 JSON、字段缺失都判失败。
-  - 云测试账号的 ci-lane.sh `l3` 分支：`local.mjs` 的退出码只接受 0 和 1，其他值写 `layer3_abnormal_exit=<退出码>` 并判失败；是 0 或 1 时用锁定的 Python（`$HIMAWARI_CI_PYTHON -I`）运行判定脚本，`layer3=` 一行记判定结果，`seconds=` 从 `local.mjs` 启动时算起。两份脚本已放到 `/srv/himawari-ci/lane/`。
-  - 所有代理：往测试主机传文件只能经过 `hermes-upload.sh` 和 ci-upload.sh。两个入口在连接之前检查要上传的文件：出现 `local.mjs` 而没有出现 `layer3-verdict.py` 时打印 `*_LAYER3_VERDICT_MISSING` 并以退出码 72 结束，不连接（[代理工具 Runbook 的排障表](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/runbooks/agent-tooling-runbook.md#troubleshooting)）。
-  - 验证：
-    - `.ci-output/handoff/scripts/test-layer3-verdict.sh` 的 11 个样例全部通过（通过、`test` 失败、多一项、少一项、重复项、别的发布失败、被测提交不同、缺字段、缺文件、坏 JSON、期望提交不同）。
-    - `.ci-output/handoff/scripts/test-ssh-wrappers.sh` 115 个用例全部通过；其中每个入口有 2 拒 2 放的上传用例。改动前的入口把按退出码判定的旧版 ci-lane.sh 直接发出（替身 `ssh` 被调用）；第一轮只匹配 `scripts/ci/local.mjs` 的入口把“先 `cd scripts/ci` 再 `node local.mjs`”的文件直接发出；现在的入口对两者都以 72 拒绝。
-    - 真实报告：Hermes 第 3 层 `cc-layer3-882cc959-r1` 的 `local-summary.json`（`local.mjs` 退出码 1，构建和测试都通过）判为通过；云测试账号 `r2p2-l3-01` 的报告（`test` 为 `infrastructure_failed`）在本机和云上用锁定的 Python 都判为失败。证据在本地 `.ci-output/handoff/layer3-verdict/` 的 `before/`、`after/`、`before-2/`、`after-2/`、`claude-review-2/`。
-  - 限制：
-    - 入口检查只看文字：只在说明文字里提到 `local.mjs` 的脚本也会被拦（改文字即可）；文件里提到 `layer3-verdict.py` 却不真正用它判定时拦不住，仍靠审核。
-    - 已经在测试主机上的旧脚本（例如 Hermes 上的 run-l3w.sh 和另外 7 个调用 `local.mjs` 的脚本）不受影响，下次上传时会被拦下，届时改成用判定脚本。
+  - 判定只有一处：`scripts/delivery-mode/release-package/build-verdict.py <local-summary.json> <被测提交>`。它读 `local.mjs` 写出的 `local-summary.json`，要求 `context.testedSha` 等于被测提交、检查恰好是要求的那一项而且是 `passed`、`publicationFailures` 里只有 `SECURITY_REVIEW_HTTP_NOT_FOUND`；文件缺失、不是 JSON、字段缺失都判失败。
+  - 唯一还这样用 `local.mjs` 的是打包脚本 `scripts/delivery-mode/release-package/build-package.sh`：不看退出码，只看这个判定，没过就以 `BUILD_NOT_PASSED` 停下，不出包。测试在 `scripts/delivery-mode/test_collect_dependencies.py`。原来那台测试主机、它的上传入口和旧判定脚本已经不用了（[当时的写法](https://github.com/sixianli/himawari-agent/blob/9604e8fb453b06aeef5bf4befbaec99c67d06fa4/docs/lessons.md#layer3-exit-code)）。
 
 [回到目录](#编码代理反复犯的错误)
 
@@ -726,7 +717,7 @@ verified_at: ""
 - 第三次的根因：前几次之后只修了各自的那个问题（更新前端目录、改上下文窗口），并在上线脚本里多读回几项服务端的值；从来没有一步要求“在浏览器里打开这个版本，按用户的用法走一遍”。`deploy.sh`（上线脚本）对这件事没有任何条件，代理只读回服务端状态就能上线。
 - 硬约束（2026-10-26）：
   - 2026-11-30 这道检查整个删掉：它点的是要删的网页（ADR 0309），Andy 2026-11-27 定 CI 不再跑网页浏览器检查，它还在上线时偶发超时挡住上线；App 的端到端验收改由 `.github/workflows/apple.yml` 跑 `clients/apple/scripts/e2e.sh`。原先的做法：`scripts/delivery-mode/deploy.sh` 在上线前检查之前先核对操作包里的 browser-acceptance/walkthrough.json，其中的 `artifactSha256` 必须等于操作包 inputs/bindings.json 里候选安装包的 `candidate.archiveSha256`，并且 7 项检查都记为通过：首页打开并登录（`accept-homepage`）、设置里“允许联网搜索”能勾上（`accept-search-toggle`）、搜新闻有带网址的结果且过程里有“搜索网页”这一步（`accept-news-search`）、长回答从第 1 段到最后一段都显示（`accept-long-answer`）、模型跑一条统计行数的命令并在回答里看到命令真实算出的结果（`accept-run-command`，2026-10-29 因 I-10 加入）、记忆页能打开且没有报错（`accept-memory-page`）、服务重启后已经打开的页面仍能用开关和搜索（`accept-after-restart`）。缺文件、安装包对不上、任何一项没通过，`deploy.sh` 以退出码 5 停下，结果为 `no-browser-acceptance`，生产机上什么都不动。
-  - 这个文件只能由产品路径测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 里的“release acceptance in a real browser”写出：它在 Hermes 上把这个安装包装好，用 Chromium 打开真实页面，联网搜索走真实的 Exa 服务，测试结束时写出 `browser-acceptance.json`，再原样复制到操作包里。
+  - 这个文件只能由产品路径测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 里的“release acceptance in a real browser”写出：它在 Hermes 上把这个安装包装好，用 Chromium 打开真实页面，联网搜索走真实的 Exa 服务，测试结束时写出结果文件，再原样复制到操作包里。
   - 验证：`scripts/delivery-mode/test_deploy.py` 新增三项，缺文件、换了安装包、一项失败或缺一项时 `deploy.sh` 都以 5 退出且一个上线步骤都没跑（Hermes `news-latency/evidence/ck13/` 与 `ck16/`，`test-deploy-rc=0`）。第十一次的操作包没有这份文件，检查报 BROWSER_ACCEPTANCE_MISSING 并拒绝（`ck13/`，`gate-eleventh-rc=1`）。同一个网页验收对第十一次的安装包 `aa563155` 重现了 Andy 遇到的问题：前五项通过，“服务重启后已经打开的页面”这一项在设置里等了 60 秒开关仍勾不上，测试失败（`pp15-old-accept/`）；对修好的 `470b6d30` 六项全部通过（`pp15-new-accept/`，2026-10-26T10:41:56Z），第十二次操作包带着这份结果通过了检查。
   - 限制：网页验收用的是按脚本回答的模拟模型，证明不了生产上真实模型的配置和生产机的网络；生产上的读回和 Andy 的试用仍然要做。验收每次从新装的数据开始，测不出“上线前已经给过的搜索许可在新版本里失效”这类和旧数据有关的问题，这一类靠 `test/integration/public-search-authorization.test.ts` 覆盖。检查只看文件内容，手写一份同样内容的文件也能通过，所以只能复制测试写出的那份。
 

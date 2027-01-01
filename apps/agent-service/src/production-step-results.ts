@@ -25,8 +25,6 @@ const GOT_ENDING_CHARACTERS = 1_000;
 const RESULT_CHARACTERS = 200;
 const TITLE_CHARACTERS = 60;
 
-export const STEP_RESULT_OUTPUT_TOKENS_PER_STEP = 160;
-
 type StepResult = ThreadStepResults[number];
 
 export interface FinishedStep {

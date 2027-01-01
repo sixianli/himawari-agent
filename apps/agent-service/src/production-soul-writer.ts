@@ -10,6 +10,7 @@ import {
   type StandingRequestQuestion,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   TOOL_RESULT_SOUL_CHANGED,
   TOOL_RESULT_SOUL_INVALID,
@@ -56,9 +57,9 @@ const WORDS_PROBLEMS: Readonly<Record<StandingWordsProblem, keyof typeof NOTES>>
 };
 
 export class SoulToolError extends Error {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly note: string;
-  constructor(code: string, note: string) {
+  constructor(code: ToolFailureCode, note: string) {
     super(code);
     this.name = "SoulToolError";
     this.code = code;

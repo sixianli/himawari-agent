@@ -17,6 +17,7 @@ import {
   findEndlessPictures,
   findFontViolations,
   findForgetfulSwitches,
+  findLooseSegments,
   findMainOnlyComparisons,
   findMainThreadReads,
   findPageSkeletonViolations,
@@ -193,15 +194,26 @@ it("rejects a main button whose words keep the color for the filled state while 
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
   ).toEqual([
-    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
-    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
+    "light onText on a disabled iOS 26 button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled iOS 26 button over systemGroupedBackground 1.08:1 < 4.5:1",
+    "light onText on a disabled iOS 27 button over systemGroupedBackground 2.01:1 < 4.5:1",
+    "dark onText on a disabled iOS 27 button over systemGroupedBackground 3.09:1 < 4.5:1",
   ]);
   expect(
     findDisabledLabelProblems(follows("hmMuted"), tokens)
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
-  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
-  expect(codes(follows("hmText"))).toEqual([]);
+  ).toEqual([
+    "light muted on a disabled iOS 26 button over systemGroupedBackground 3.25:1 < 4.5:1",
+    "light muted on a disabled iOS 27 button over systemGroupedBackground 3.38:1 < 4.5:1",
+    "dark muted on a disabled iOS 27 button over systemGroupedBackground 2.59:1 < 4.5:1",
+  ]);
+  expect(
+    findDisabledLabelProblems(follows("hmText"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["dark text on a disabled iOS 27 button over systemGroupedBackground 4.24:1 < 4.5:1"]);
+  expect(codes(follows("primary"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
@@ -1689,4 +1701,32 @@ it("catches a file tile squeezed into a smaller frame, which spilled over the ed
                 }
                 .frame(width: 80)`;
   expect(findSqueezedTiles(natural, file)).toEqual([]);
+});
+
+it("rejects a segmented switch loose in the page, whose first tap iOS 27 loses (I-270101-w9zf)", () => {
+  const picker = (pad) =>
+    [
+      'Picker(L.text("delete.title"), selection: $model.segment) {',
+      "    ForEach(PerceptionDeletionSegment.allCases, id: \\.self) { segment in",
+      "        Text(segment.rawValue).tag(segment)",
+      "    }",
+      "}",
+      ".pickerStyle(.segmented)",
+    ].map((line) => pad + line);
+  const shipped = ['GroupedPage(L.text("delete.title")) {', ...picker("    "), "    content", "}"];
+  const fixed = [
+    'GroupedPage(L.text("delete.title")) {',
+    "    Section {",
+    ...picker("        "),
+    "    }",
+    "    content",
+    "}",
+  ];
+  const codes = (lines) => findLooseSegments(lines.join("\n"), "X.swift").map((v) => v.code);
+  expect(codes(shipped)).toEqual(["segments-outside-section"]);
+  expect(
+    codes(["GroupedPage(title) {", "    SegmentPicker(selection: $part, options: parts)", "}"]),
+  ).toEqual(["segments-outside-section"]);
+  expect(codes(fixed)).toEqual([]);
+  expect(codes(["VStack(spacing: 0) {", ...picker("    "), "}"])).toEqual([]);
 });

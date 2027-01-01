@@ -1,0 +1,72 @@
+--- a/db.go
++++ b/db.go
+@@ -2643,6 +2643,9 @@
+ 	}()
+ 	lockSnapshot := func() error {
+ 		if exec.writeTx == nil {
++			if err := db.bumpLitestreamSeq(ctx); err != nil {
++				return fmt.Errorf("pin wal before snapshot: %w", err)
++			}
+ 			var err error
+ 			snapshotTx, err = db.db.BeginTx(ctx, nil)
+ 			if err != nil {
+@@ -2707,6 +2710,13 @@
+ 	mode := fi.Mode()
+ 	commit := uint32(fi.Size() / int64(db.pageSize))
+ 
++	if snapshotTx != nil && db.rtx != nil {
++		if err := rollback(snapshotTx); err != nil {
++			return result, fmt.Errorf("release snapshot barrier: %w", err)
++		}
++		snapshotTx = nil
++	}
++
+ 	// Build a mapping of changed page numbers and their latest content.
+ 	db.setSyncDiagPhase(diagPhaseSyncPageMap,
+ 		func(s *diagState) {
+--- /dev/null
++++ b/short_write_lock_test.go
+@@ -0,0 +1,43 @@
++package litestream
++
++import (
++	"os"
++	"testing"
++)
++
++func TestDB_SnapshotLetsWritersContinue(t *testing.T) {
++	db, sqldb := newWALResetTestDB(t)
++	insertWALResetRows(t, sqldb, 80)
++	written := false
++	db.openLTXFile = func(name string, flag int, perm os.FileMode) (ltxStagingFile, error) {
++		if _, err := sqldb.Exec(`UPDATE data SET value='late' WHERE id=1`); err != nil {
++			t.Fatalf("a writer had to wait for the full copy: %v", err)
++		}
++		written = true
++		return defaultOpenLTXFile(name, flag, perm)
++	}
++	if err := db.Sync(t.Context()); err != nil {
++		t.Fatal(err)
++	}
++	db.openLTXFile = defaultOpenLTXFile
++	if !written {
++		t.Fatal("the full copy was never staged")
++	}
++	restored := assertWALResetRestore(t, db, 80)
++	var size int
++	if err := restored.QueryRow(`SELECT length(value) FROM data WHERE id=1`).Scan(&size); err != nil {
++		t.Fatal(err)
++	}
++	if size == len("late") {
++		t.Fatal("the full copy holds a write made after it began")
++	}
++	if err := db.Sync(t.Context()); err != nil {
++		t.Fatal(err)
++	}
++	if err := assertWALResetRestore(t, db, 80).QueryRow(`SELECT length(value) FROM data WHERE id=1`).Scan(&size); err != nil {
++		t.Fatal(err)
++	}
++	if size != len("late") {
++		t.Fatalf("the write made during the full copy was lost: size=%d", size)
++	}
++}

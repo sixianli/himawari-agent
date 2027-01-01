@@ -32,7 +32,7 @@ struct ListenEval {
     himawari-listen-eval prepare --phone DIR --corpora DIR --synthetic DIR --out DIR [--seed 8] [--noise-snr 5] [--far-db 20]
     himawari-listen-eval run --clips DIR [--engines transcriber,dictation] [--out FILE]
     himawari-listen-eval owner-gate --speakers DIR [--noise DIR] [--count 20] [--sentences 80] [--snr 10] [--seed 7]
-    himawari-listen-eval call-words --speakers DIR --noise DIR --sounds DIR [--count 60] [--sounds-count 120] [--seed 7]
+    himawari-listen-eval call-words --speakers DIR --noise DIR --sounds DIR [--count 60] [--sounds-count 120] [--seed 7] [--keep DIR]
     himawari-listen-eval first-sound
     """
 
@@ -81,6 +81,7 @@ enum EvalFailure: Error, CustomStringConvertible {
     case missingFile(String)
     case noVoices(String)
     case synthesisFailed(String)
+    case neverFinished(String)
     case noEnrollment
 
     var description: String {
@@ -89,6 +90,7 @@ enum EvalFailure: Error, CustomStringConvertible {
         case let .missingFile(path): "file not found: \(path)"
         case let .noVoices(language): "no installed system voice for \(language); add one in System Settings → Accessibility → Spoken Content"
         case let .synthesisFailed(text): "say failed for: \(text)"
+        case let .neverFinished(name): "dictation never finished \(name)"
         case .noEnrollment: "the phone folder has no voiceprint recordings (enroll-001 … enroll-003)"
         }
     }

@@ -447,10 +447,35 @@ describe("decision requests", () => {
     expect(sent["questions"]).toEqual(questions);
   });
 
+  it("lets pictures through as they are and masks the words beside them", async () => {
+    const picture = { type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/4AAQ==" } };
+    const { raw, sent } = await send("/systemone", {
+      model: "m",
+      state: [picture, { said: `密码：${PASSWORD}` }],
+      questions,
+    });
+    expect(raw).not.toContain(PASSWORD);
+    expect((sent["state"] as unknown[])[0]).toEqual(picture);
+  });
+
+  it.each([
+    ["words in place of the picture", { url: `密码：${PASSWORD}` }],
+    ["words after the picture", { url: `data:image/jpeg;base64,/9j/ 密码：${PASSWORD}` }],
+    ["words beside the picture", { url: "data:image/png;base64,iVBO", alt: `密码：${PASSWORD}` }],
+  ])("REVERSE: %s are masked like any other words", async (_name, image) => {
+    const { raw } = await send("/systemone", {
+      model: "m",
+      state: [{ type: "image_url", image_url: image }],
+      questions,
+    });
+    expect(raw).not.toContain(PASSWORD);
+  });
+
   it("REVERSE: refuses a decision request it cannot read", async () => {
     for (const body of [
       { model: "m", questions },
       { model: "m", state: {}, questions: ["?"] },
+      { model: "m", state: {}, questions, assets: { one: "data:image/png;base64,iVBO" } },
     ])
       await expect(send("/systemone", body)).rejects.toBeInstanceOf(ModelEgressRefusedError);
   });

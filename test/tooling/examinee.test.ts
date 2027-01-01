@@ -5,6 +5,8 @@ import { type Examinee, openExaminee } from "../../scripts/evals/examinee.ts";
 const THINKS_ALWAYS = "claude-2/claude-sonnet-5-6";
 const CAN_STOP_THINKING = "claude-2/claude-haiku-5-5";
 
+const LIMITS = { maxOutputTokens: 1024, reasoningOutputTokens: 1024, requestTimeoutMs: 60_000 };
+
 const open: Examinee[] = [];
 
 afterEach(async () => {
@@ -89,7 +91,7 @@ describe("考试时的答题人", () => {
       model: THINKS_ALWAYS,
       answers: [() => answer("订票")],
     });
-    const answered = await examinee.ask("起个标题", 1024);
+    const answered = await examinee.ask("起个标题", LIMITS);
     expect(answered.text).toBe("订票");
     expect(answered.usd).toBeCloseTo(0.003, 9);
     expect(answered.ms).toBeGreaterThanOrEqual(0);
@@ -108,14 +110,46 @@ describe("考试时的答题人", () => {
     expect(JSON.stringify(asked[0]?.body?.["messages"])).toContain("起个标题");
   });
 
+  it("[ADR-0440] 想得太久、线上早就不等了的回答，算没交卷", async () => {
+    const { examinee } = await sit({ model: THINKS_ALWAYS, answers: [() => answer("订票")] });
+    expect((await examinee.ask("起个标题", { ...LIMITS, requestTimeoutMs: -1 })).text).toBe("");
+  });
+
   it("能关思考的就关掉，和生产一样", async () => {
     const { examinee, asked } = await sit({
       model: CAN_STOP_THINKING,
       answers: [() => answer("订票")],
     });
-    await examinee.ask("起个标题", 1024);
+    await examinee.ask("起个标题", LIMITS);
     expect(examinee.thinkingLevel).toBe("off");
     expect(asked[0]?.body?.["thinking"]).toEqual({ type: "disabled" });
+  });
+
+  it("点名想多深时，发出去的就是那一档，成绩上也写那一档", async () => {
+    vi.stubEnv("EVAL_BASE_URL", "https://models.invalid/v1");
+    vi.stubEnv("EVAL_MODEL", "thinks-when-asked");
+    vi.stubEnv("EVAL_API_KEY", "loopback-fixture-key");
+    vi.stubEnv("EVAL_THINKING_LEVEL", "high");
+    const efforts: unknown[] = [];
+    const examinee = await openExaminee({
+      capUsd: 1,
+      pauseMs: () => 0,
+      fetch: async (_url, init) => {
+        efforts.push(
+          JSON.parse(new TextDecoder().decode(init.body as Uint8Array))["reasoning_effort"],
+        );
+        const chunk = (choice: object, rest = {}) =>
+          `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, ...choice }], ...rest })}\n\n`;
+        return new Response(
+          `${chunk({ delta: { role: "assistant", content: "订票" }, finish_reason: null })}${chunk({ delta: {}, finish_reason: "stop" }, { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } })}data: [DONE]\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    open.push(examinee);
+    expect((await examinee.ask("起个标题", LIMITS)).text).toBe("订票");
+    expect(efforts).toEqual(["high"]);
+    expect(examinee.thinkingLevel).toBe("high");
   });
 
   it("模型商忙就再问，写不完就算没交卷，不让整场考试停下", async () => {
@@ -123,7 +157,7 @@ describe("考试时的答题人", () => {
       model: CAN_STOP_THINKING,
       answers: [() => refused(529), () => answer("写到一半", "max_tokens")],
     });
-    expect(await examinee.ask("起个标题", 1024)).toMatchObject({ text: "", usd: 0.01024 });
+    expect(await examinee.ask("起个标题", LIMITS)).toMatchObject({ text: "", usd: 0.01024 });
     expect(asked).toHaveLength(2);
   });
 
@@ -133,7 +167,7 @@ describe("考试时的答题人", () => {
       answers: [],
       capUsd: 0.000_1,
     });
-    await expect(examinee.ask("起个标题", 1024)).rejects.toThrow("EVAL_BUDGET_WOULD_EXCEED");
+    await expect(examinee.ask("起个标题", LIMITS)).rejects.toThrow("EVAL_BUDGET_WOULD_EXCEED");
     expect(asked).toHaveLength(0);
   });
 

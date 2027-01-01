@@ -805,6 +805,20 @@ class ScriptCheckoutGateTest(DeployHarness):
         code, result, calls = self.deploy_with_cleanup()
         self.assertEqual((code, result['result']), (0, 'passed'))
 
+    def test_a_package_built_from_a_merge_queue_candidate_must_hold_exactly_what_main_holds(self):
+        root = Path(self.directory.name)
+        git = ['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        run = lambda *arguments: subprocess.run([*git, *arguments], capture_output=True, text=True, check=True).stdout.strip()
+        empty = subprocess.run([*git, 'mktree'], input='', capture_output=True, text=True, check=True).stdout.strip()
+        release = run('rev-parse', 'HEAD')
+        path = self.packet / 'packet-parameters.json'
+        for tree, expected in ((empty, (7, 'old-scripts')), (release + '^{tree}', (0, 'passed'))):
+            built = run('commit-tree', tree, '-m', 'the candidate')
+            self.point_packet_at(built)
+            path.write_text(json.dumps({**json.loads(path.read_text()), 'RELEASE_COMMIT': release}))
+            code, result, calls = self.deploy_with_cleanup()
+            self.assertEqual((code, result['result']), expected, tree)
+
 
 class GeneratedPacketGateTest(DeployHarness):
     TAG = '[PG-1]'

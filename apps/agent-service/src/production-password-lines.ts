@@ -17,18 +17,24 @@ const WORDING: Readonly<Record<BrowserLocale, Readonly<Record<DevicePasswordOutc
       filled_and_saved: "已经填好，也存进了保险箱",
       saved: "已经存进保险箱",
       opened: "已经打开，密码没有保存",
+      opened_and_saved: "已经打开，密码存进了保险箱",
+      opened_with_saved: "已经用存过的密码打开",
     },
     en: {
       filled: "Filled in, not saved",
       filled_and_saved: "Filled in and saved in the vault",
       saved: "Saved in the vault",
       opened: "Opened. The password wasn't saved",
+      opened_and_saved: "Opened, and the password is in the vault",
+      opened_with_saved: "Opened with a saved password",
     },
     ja: {
       filled: "入力しました。保存はしていません",
       filled_and_saved: "入力して、金庫にも保存しました",
       saved: "金庫に保存しました",
       opened: "開きました。パスワードは保存していません",
+      opened_and_saved: "開いて、パスワードを金庫に保存しました",
+      opened_with_saved: "保存したパスワードで開きました",
     },
   });
 

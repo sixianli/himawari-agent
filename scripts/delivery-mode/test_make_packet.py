@@ -1,9 +1,11 @@
 import argparse
 import threading
 import ast
+import contextlib
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pwd
@@ -1028,7 +1030,7 @@ class TemplateTest(RenderedPacket):
 
     def test_the_packet_runs_no_web_walkthrough(self):
         maker = Path(packet_maker.__file__).read_text()
-        builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'hermes').iterdir())
+        builder = sorted(path.name for path in (Path(packet_maker.__file__).parent / 'release-package').iterdir())
         self.assertNotRegex(maker, r'(?i)walkthrough|browser-acceptance')
         self.assertFalse([name for name in builder if 'walkthrough' in name])
 
@@ -1157,7 +1159,7 @@ class DerivedExpectationsTest(RenderedPacket):
     def test_the_instance_file_cannot_switch_history_comparison_off(self):
         self.assertNotIn('historyComparison', INSTANCE)
         with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HISTORY_COMPARISON_SWITCH_REMOVED'):
-            packet_maker.base_parameters({**INSTANCE, 'historyComparison': {'mode': 'off'}}, TWELFTH_COMMIT, '2026-11-15', {'LABEL': 'thirtieth'})
+            packet_maker.base_parameters({**INSTANCE, 'historyComparison': {'mode': 'off'}}, TWELFTH_COMMIT, TWELFTH_COMMIT, '2026-11-15', {'LABEL': 'thirtieth'})
 
     def test_andy_production_rolls_a_failed_deploy_back_and_keep_stays_available(self):
         self.assertEqual(packet_maker.deploy_failure_choice(INSTANCE), 'rollback')
@@ -1244,7 +1246,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(unchanged['modelDescriptors'][1], original['modelDescriptors'][1])
         self.assertEqual(unchanged['memory'], {key: value for key, value in original['memory'].items() if key != 'adapter'})
 
-    SPEECH_TARGET = {'adapter': 'dashscope-qwen-tts', 'magpieModelRef': 'deepseek-primary', 'provider': 'dashscope-intl', 'model': 'qwen3-tts-flash', 'voice': 'Serena', 'languageType': 'Chinese', 'firstAudioTimeoutMs': 1500, 'maximumCharacters': 600}
+    SPEECH_TARGET = {'adapter': 'dashscope-qwen-tts', 'magpieModelRef': 'deepseek-primary', 'provider': 'dashscope-intl', 'model': 'qwen3-tts-flash', 'voice': 'Serena', 'languageType': 'Chinese', 'firstAudioTimeoutMs': 1500, 'nextAudioTimeoutMs': 3000, 'maximumCharacters': 600, 'monthly': {'mostUsdCents': 100, 'keptForOneCallUsdCents': 10, 'usdCentsPerTenThousandCharacters': 10}}
 
     def test_an_approved_speech_target_adds_only_the_speech_section(self):
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(self.SPEECH_TARGET))
@@ -1498,7 +1500,8 @@ class DerivedExpectationsTest(RenderedPacket):
             {**valid, 'adapter': 'openai-tts'}, {**valid, 'provider': 'dashscope/../x'}, {**valid, 'provider': 'Upper'},
             {**valid, 'voice': 'has space'}, {**valid, 'languageType': 'zh-CN'}, {**valid, 'firstAudioTimeoutMs': 100},
             {**valid, 'firstAudioTimeoutMs': 1500.0}, {**valid, 'maximumCharacters': 601}, {**valid, 'maximumCharacters': True},
-            {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech',
+            {**valid, 'endpoint': 'https://example.com'}, missing_voice, 'speech', {**valid, 'nextAudioTimeoutMs': 100}, {**valid, 'monthly': None},
+            {**valid, 'monthly': {**valid['monthly'], 'mostUsdCents': 5}}, {**valid, 'monthly': {**valid['monthly'], 'usdCentsPerTenThousandCharacters': 0}},
             {**own_address, 'baseUrl': 'http://voice.example'}, {**own_address, 'baseUrl': 'https://key@voice.example'}, {**own_address, 'magpieModelRef': 'primary'},
             {key: value for key, value in own_address.items() if key != 'secretRef'},
         ):
@@ -1508,6 +1511,7 @@ class DerivedExpectationsTest(RenderedPacket):
     VOICE_CALL_PLAN = {'provider': 'opencode-go', 'stopAtPercent': 90, 'windows': ['7 days', 'Month']}
     VOICE_CALL_TARGET = {'quietSeconds': 180}
     VOICE_CALL_FAST_TARGET = {**VOICE_CALL_TARGET, 'fastWhilePlanLasts': VOICE_CALL_PLAN}
+    VOICE_CALL_SEEING_TARGET = {**VOICE_CALL_TARGET, 'view': {'keepSeconds': 5, 'keepPictures': 4}}
 
     def test_a_voice_call_target_replaces_the_whole_voice_section_and_needs_no_key(self):
         self.assertEqual(json.loads(packet_maker.voice_call_target(self.VOICE_CALL_FAST_TARGET)), self.VOICE_CALL_FAST_TARGET)
@@ -1520,12 +1524,23 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('voiceCall', static_root_configuration(self.render())(copy.deepcopy(original)))
 
+    def test_a_voice_call_target_can_let_himawari_see_during_a_call(self):
+        voice_call = packet_maker.voice_call_target(self.VOICE_CALL_SEEING_TARGET)
+        self.assertEqual(json.loads(voice_call), self.VOICE_CALL_SEEING_TARGET)
+        packet = self.render(TARGET_VOICE_CALL_JSON=voice_call)
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        calling = {**copy.deepcopy(original), 'voiceCall': self.VOICE_CALL_TARGET}
+        self.assertEqual(static_root_configuration(packet)(calling)['voiceCall'], self.VOICE_CALL_SEEING_TARGET)
+        self.assert_maintenance_fixtures_pass(packet)
+
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), 'null')
         valid = self.VOICE_CALL_FAST_TARGET
         plan = self.VOICE_CALL_PLAN
         broken_plans = [None, {}, {**plan, 'provider': ''}, {**plan, 'stopAtPercent': 0}, {**plan, 'stopAtPercent': 101}, {**plan, 'windows': []}, {**plan, 'windows': ['Month', 'Month']}, {**plan, 'windows': [' ']}, {**plan, 'extra': 1}]
-        for candidate in ({}, {'fastWhilePlanLasts': plan}, *({**valid, 'fastWhilePlanLasts': broken} for broken in broken_plans), {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
+        view = self.VOICE_CALL_SEEING_TARGET['view']
+        broken_views = [None, {}, {'keepSeconds': 5}, {**view, 'keepSeconds': 0}, {**view, 'keepSeconds': 31}, {**view, 'keepPictures': 17}, {**view, 'keepPictures': True}, {**view, 'extra': 1}]
+        for candidate in (*({**valid, 'view': broken} for broken in broken_views), {}, {'fastWhilePlanLasts': plan}, *({**valid, 'fastWhilePlanLasts': broken} for broken in broken_plans), {**valid, 'frontWaitSeconds': 60}, {**valid, 'quietSeconds': 5}, {**valid, 'quietSeconds': True}, {**valid, 'talkModelRef': 'magpie:opencode-go/fast'}, 'voice', []):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_VOICE_CALL_TARGET_INVALID'):
                 packet_maker.voice_call_target(candidate)
 
@@ -1610,9 +1625,9 @@ class TemplateNeutralityTest(unittest.TestCase):
         self.neutral = load('check_template_neutral', 'check-template-neutral.py')
         self.directory = tempfile.TemporaryDirectory()
         self.template = Path(self.directory.name) / 'packet-template'
-        self.builder = Path(self.directory.name) / 'hermes'
+        self.builder = Path(self.directory.name) / 'release-package'
         shutil.copytree(HERE / 'packet-template', self.template)
-        shutil.copytree(HERE / 'hermes', self.builder)
+        shutil.copytree(HERE / 'release-package', self.builder)
 
     def tearDown(self):
         self.directory.cleanup()
@@ -1644,9 +1659,9 @@ class TemplateNeutralityTest(unittest.TestCase):
         self.assertEqual(self.neutral.violations(self.template, self.builder), [])
 
     def test_a_builder_script_with_a_fixed_machine_is_refused_too(self):
-        script = self.builder / 'build-candidate.sh'
+        script = self.builder / 'build-package.sh'
         script.write_text(script.read_text() + '\nreport=$out/report/build-linux-x64\n')
-        self.assertTrue(any(item.startswith('hermes/build-candidate.sh:') for item in self.neutral.violations(self.template, self.builder)))
+        self.assertTrue(any(item.startswith('release-package/build-package.sh:') for item in self.neutral.violations(self.template, self.builder)))
 
     def test_the_command_exits_non_zero_when_a_value_is_bound(self):
         clean = subprocess.run([sys.executable, '-I', str(HERE / 'check-template-neutral.py')], capture_output=True, text=True, check=False)
@@ -1709,21 +1724,18 @@ class ArmTargetTest(RenderedPacket):
         with unittest.mock.patch.object(packet_maker, 'git', return_value=json.dumps(lock)), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PYTHON_VERSION_UNSUPPORTED'):
             packet_maker.python_material_version('e' * 40)
 
-    def test_the_arm_builder_is_the_target_itself_and_never_the_rehearsal_host(self):
-        settings = packet_maker.load_builder('arm64', 'tokyo-a1', '192.0.2.7')
+    def test_the_packet_checks_run_on_the_target_itself_and_never_on_a_rehearsal_host(self):
+        settings = packet_maker.load_check_account('tokyo-a1', '192.0.2.7')
         self.assertEqual((settings['hostname'], settings['address']), ('tokyo-a1', '192.0.2.7'))
         with unittest.mock.patch.object(packet_maker, 'python_material_sha', return_value='b' * 64), unittest.mock.patch.object(packet_maker, 'python_material_version', return_value='3.12.10'):
-            same = packet_maker.builder_parameters('e' * 40, {'HOSTNAME': 'tokyo-a1', 'NODE_ARCH': 'arm64'}, settings)
+            same = packet_maker.check_parameters('e' * 40, {'HOSTNAME': 'tokyo-a1', 'NODE_ARCH': 'arm64'})
             self.assertEqual((same['BUILDER_HOSTNAME'], same['REHEARSAL_HOSTNAME']), ('tokyo-a1', ''))
-        for arch in ('riscv64', 'x64'):
-            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_BUILDER_UNKNOWN_ARCHITECTURE'):
-                packet_maker.load_builder(arch, 'x', 'y')
 
-    def test_the_arm_builder_reaches_the_target_over_ssh_as_the_build_account(self):
-        hermes = packet_maker.Hermes('thirteenth-1234abcd-20261027t010203', packet_maker.load_builder('arm64', 'tokyo-a1', '192.0.2.7'))
-        command = hermes.ssh_argv('true')
+    def test_the_packet_checks_reach_the_target_over_ssh_as_an_account_without_root(self):
+        account = packet_maker.CheckAccount('thirteenth-1234abcd-20261027t010203', packet_maker.load_check_account('tokyo-a1', '192.0.2.7'))
+        command = account.ssh_argv('true')
         self.assertEqual((command[0], command[-2], command[-1]), ('ssh', 'himawari-build@192.0.2.7', 'true'))
-        upload = hermes.upload_argv('/tmp/a', '/remote/b')
+        upload = account.upload_argv('/tmp/a', '/remote/b')
         self.assertEqual((upload[0], upload[-2], upload[-1]), ('scp', '/tmp/a', 'himawari-build@192.0.2.7:/remote/b'))
 
 
@@ -1887,7 +1899,7 @@ FAKE_SSH = '#!/bin/bash\nexec bash -c "${@: -1}"\n'
 FAKE_SCP = '#!/bin/bash\nremote="${@: -1}"; remote="${remote#*:}"; local="${@: -2:1}"; cp "$local" "$remote.upload-tmp" && mv "$remote.upload-tmp" "$remote"\n'
 
 
-class HermesCommandTest(unittest.TestCase):
+class CheckAccountCommandTest(unittest.TestCase):
     TAG = '[PG-1]'
 
     def setUp(self):
@@ -1899,11 +1911,11 @@ class HermesCommandTest(unittest.TestCase):
         self.scp = self.root / 'scp'
         self.scp.write_text(FAKE_SCP)
         self.scp.chmod(0o755)
-        self.environment = {'HIMAWARI_PACKET_SSH': str(ssh), 'HIMAWARI_PACKET_SCP': str(self.scp), 'HIMAWARI_HERMES_POLL_SECONDS': '0.05'}
+        self.environment = {'HIMAWARI_PACKET_SSH': str(ssh), 'HIMAWARI_PACKET_SCP': str(self.scp), 'HIMAWARI_PACKET_POLL_SECONDS': '0.05'}
         os.environ.update(self.environment)
-        self.hermes = packet_maker.Hermes('thirteenth-1234abcd-20261027t010203', packet_maker.load_builder('arm64', 'tokyo-a1', '192.0.2.7'))
-        self.hermes.work = str(self.root / 'work' / self.hermes.run_id)
-        self.hermes.scripts = str(self.root / 'scripts' / self.hermes.run_id)
+        self.account = packet_maker.CheckAccount('thirteenth-1234abcd-20261027t010203', packet_maker.load_check_account('tokyo-a1', '192.0.2.7'))
+        self.account.work = str(self.root / 'work' / self.account.run_id)
+        self.account.scripts = str(self.root / 'scripts' / self.account.run_id)
 
     def tearDown(self):
         for key in self.environment:
@@ -1911,18 +1923,20 @@ class HermesCommandTest(unittest.TestCase):
         self.directory.cleanup()
 
     def test_detached_steps_report_success_and_failure(self):
-        self.hermes.install_scripts()
-        self.assertTrue((Path(self.hermes.scripts) / 'build-candidate.sh').is_file())
-        self.hermes.start('ok', "echo 'quoted value' > " + str(self.root / 'out.txt'))
-        self.hermes.wait('ok')
+        self.account.probe_uploads()
+        self.account.install_scripts()
+        self.assertTrue((Path(self.account.scripts) / 'run-packet-checks.py').is_file())
+        self.account.start('ok', "echo 'quoted value' > " + str(self.root / 'out.txt'))
+        self.account.wait('ok')
         self.assertEqual((self.root / 'out.txt').read_text(), 'quoted value\n')
-        self.hermes.start('broken', 'echo BUILD_LOG_LINE; exit 7')
-        with self.assertRaisesRegex(packet_maker.PacketError, '(?s)PACKET_HERMES_STEP_FAILED broken exit=7.*BUILD_LOG_LINE'):
-            self.hermes.wait('broken')
+        self.account.start('broken', 'echo BUILD_LOG_LINE; exit 7')
+        with self.assertRaisesRegex(packet_maker.PacketError, '(?s)PACKET_CHECK_ACCOUNT_STEP_FAILED broken exit=7.*BUILD_LOG_LINE'):
+            self.account.wait('broken')
 
     def test_wait_keeps_polling_while_the_exit_file_is_still_empty(self):
-        self.hermes.install_scripts()
-        log_root = Path(self.hermes.work + '-inputs')
+        self.account.probe_uploads()
+        self.account.install_scripts()
+        log_root = Path(self.account.work + '-inputs')
         log_root.mkdir(parents=True, exist_ok=True)
         exit_file = log_root / 'late.exit'
         exit_file.write_text('')
@@ -1930,7 +1944,7 @@ class HermesCommandTest(unittest.TestCase):
         writer = threading.Timer(0.3, lambda: exit_file.write_text('0\n'))
         writer.start()
         try:
-            self.hermes.wait('late')
+            self.account.wait('late')
         finally:
             writer.join()
 
@@ -1939,33 +1953,46 @@ class HermesCommandTest(unittest.TestCase):
         refusing.write_text('#!/bin/bash\nremote="${@: -1}"; remote="${remote#*:}"; case "$remote" in ' + str(self.root / 'scripts') + '/*) exec ' + shlex.quote(str(self.scp)) + ' "$@" ;; *) echo "scp: $remote: Permission denied" >&2; exit 1 ;; esac\n')
         refusing.chmod(0o755)
         with unittest.mock.patch.dict(os.environ, {'HIMAWARI_PACKET_SCP': str(refusing)}):
-            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HERMES_UPLOAD_AREA_REFUSED .*Permission denied'):
-                self.hermes.probe_uploads()
-        self.hermes.probe_uploads()
-        self.assertEqual(list(Path(self.hermes.scripts).iterdir()), [])
-        self.assertEqual(list(Path(self.hermes.work + '-inputs').iterdir()), [])
+            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_CHECK_ACCOUNT_UPLOAD_AREA_REFUSED .*Permission denied'):
+                self.account.probe_uploads()
+        self.account.probe_uploads()
+        self.assertEqual(list(Path(self.account.scripts).iterdir()), [])
+        self.assertEqual(list(Path(self.account.work + '-inputs').iterdir()), [])
 
     def test_every_upload_in_prepare_order_finds_its_remote_directory(self):
-        self.hermes.probe_uploads()
-        self.hermes.install_scripts()
-        bundle = self.root / 'source-1234abc.bundle'
-        bundle.write_bytes(b'bundle')
-        self.hermes.upload(bundle, self.hermes.work + '-inputs/' + bundle.name)
-        self.assertTrue((Path(self.hermes.work + '-inputs') / bundle.name).is_file())
+        self.account.probe_uploads()
+        self.account.install_scripts()
+        materials = self.root / 'materials'
+        materials.mkdir()
+        for name in ('context.json', 'source-1234abc.bundle'):
+            (materials / name).write_text(name)
+        self.account.upload_materials(materials)
+        self.assertEqual({path.name: path.read_text() for path in (Path(self.account.work) / 'materials').iterdir()}, {'context.json': 'context.json', 'source-1234abc.bundle': 'source-1234abc.bundle'})
 
-    def test_materials_are_fetched_and_digests_checked(self):
-        remote = Path(self.hermes.work) / 'materials'
-        remote.mkdir(parents=True)
-        (remote / 'context.json').write_text('{}')
-        (Path(self.hermes.work) / 'SHA256SUMS').write_text(hashlib.sha256(b'{}').hexdigest() + '  context.json\n')
-        local = self.root / 'local'
-        local.mkdir()
-        self.hermes.fetch_materials(local)
-        self.assertEqual((local / 'context.json').read_text(), '{}')
-        (remote / 'context.json').write_text('{"changed": true}')
-        (local / 'context.json').unlink()
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HERMES_FETCH_DIGEST'):
-            self.hermes.fetch_materials(local)
+    def test_the_checks_use_the_program_inside_the_package_and_every_check_is_named(self):
+        self.account.probe_uploads()
+        self.account.install_scripts()
+        packet, materials = self.root / 'packet', self.root / 'packet/materials'
+        materials.mkdir(parents=True)
+        runtime = self.root / 'runtime'
+        runtime.mkdir()
+        (runtime / 'inside').write_text('the packaged program')
+        artifact = 'linux-arm64-abi127-x-0.1.0-1.tar.gz'
+        subprocess.run(['tar', '-czf', str(materials / artifact), '-C', str(self.root), 'runtime'], check=True)
+        self.account.upload_materials(materials)
+        runner = Path(self.account.scripts) / 'run-packet-checks.py'
+        for failing in (False, True):
+            Path(self.account.work + '-inputs/checks.exit').unlink(missing_ok=True)
+            runner.write_text('import json, pathlib, sys\nvalue = lambda name: sys.argv[sys.argv.index(name) + 1]\nassert (pathlib.Path(value("--source")) / "inside").read_text() == "the packaged program"\nassert (pathlib.Path(sys.argv[1]) / "materials" / "' + artifact + '").is_file()\npathlib.Path(value("--record")).write_text(json.dumps({"passed": ' + str(not failing) + ', "checks": [{"name": "inputs/check-packet-consistency.py"}]}))\n')
+            self.account.check_packet(packet, artifact, 'node')
+            self.account.wait('checks')
+            if failing:
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_CHECKS_FAILED'):
+                    self.account.fetch_checks(packet, 'e' * 40)
+                continue
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.account.fetch_checks(packet, 'e' * 40)
+            self.assertIn('PACKET_CHECK inputs/check-packet-consistency.py passed\n', printed.getvalue())
 
 
 class PacketChecksRunnerTest(unittest.TestCase):
@@ -2004,7 +2031,7 @@ class PacketChecksRunnerTest(unittest.TestCase):
         self.assertIn('UMASK 0022', output)
 
 
-class HermesCleanupTest(unittest.TestCase):
+class CheckAccountCleanupTest(unittest.TestCase):
     TAG = '[PG-4]'
 
     def test_cleanup_removes_the_rebuildable_copies_and_keeps_logs_and_reports(self):
@@ -2012,15 +2039,14 @@ class HermesCleanupTest(unittest.TestCase):
             work = Path(directory) / 'twentieth-e9d30b22-20261030t010000'
             files = {
                 'materials/node-modules.tar.gz': True, 'materials/candidate.tar.gz': True,
-                '-checks/packet/inputs/bindings.json': True, '-inputs/packet.tgz': True, '-inputs/source-e9d30b2.bundle': True,
-                'summary': False, 'build.log': False, 'report/local-summary.json': False, 'walkthrough/browser-acceptance.json': False,
-                '-inputs/build.log': False, '-inputs/build.exit': False, '-checks/record.json': False, '-checks/logs/check.log': False,
+                '-checks/packet/inputs/bindings.json': True, '-inputs/packet.tgz': True, '-checks/runtime/lib/index.mjs': True,
+                '-inputs/checks.log': False, '-inputs/checks.exit': False, '-checks/record.json': False, '-checks/logs/check.log': False,
             }
             for name in files:
                 path = Path(str(work) + name) if name.startswith('-') else work / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('x')
-            subprocess.run(['bash', '-c', packet_maker.hermes_cleanup_command(str(work))], check=True)
+            subprocess.run(['bash', '-c', packet_maker.check_cleanup_command(str(work))], check=True)
             for name, removed in files.items():
                 path = Path(str(work) + name) if name.startswith('-') else work / name
                 self.assertEqual(path.exists(), not removed, name)
@@ -2028,30 +2054,29 @@ class HermesCleanupTest(unittest.TestCase):
     def test_the_builder_keeps_the_newest_runs_whole_and_nothing_of_the_older_ones(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            settings = {name: str(root / name) for name in ('workRoot', 'scriptRoot', 'evidenceRoot')}
+            settings = {name: str(root / name) for name in ('workRoot', 'scriptRoot')}
             runs = ['c%d-e9d30b22-202612%02dt010000' % (day, day) for day in range(10, 18)]
-            shapes = [('workRoot', '%s'), ('workRoot', '%s-inputs'), ('workRoot', '%s-checks'), ('scriptRoot', '%s'), ('evidenceRoot', 'sixth-source-inputs-%s'), ('evidenceRoot', 'install-%s')]
+            shapes = [('workRoot', '%s'), ('workRoot', '%s-inputs'), ('workRoot', '%s-checks'), ('scriptRoot', '%s')]
             for run in runs:
                 for place, shape in shapes:
                     (root / place / (shape % run) / 'deep').mkdir(parents=True)
-                (root / 'evidenceRoot' / ('install-%s.log' % run)).write_text('x')
             other = root / 'workRoot' / 'by-hand'
             other.mkdir()
-            child = subprocess.run(['bash', '-c', packet_maker.builder_sweep_command(settings)], capture_output=True, text=True, check=True)
+            child = subprocess.run(['bash', '-c', packet_maker.check_sweep_command(settings)], capture_output=True, text=True, check=True)
             self.assertEqual(child.stdout.strip(), 'runs=8 swept=3 left=5')
             for run in runs:
                 left = [path for path in root.glob('*/*') if run in path.name]
-                self.assertEqual(len(left), 0 if run in runs[:3] else 7, run)
+                self.assertEqual(len(left), 0 if run in runs[:3] else 4, run)
             self.assertTrue(other.exists())
 
-    def test_prepare_cleans_hermes_and_the_local_work_directory_even_when_it_fails(self):
+    def test_prepare_cleans_the_check_account_and_the_local_work_directory_even_when_it_fails(self):
         source = (HERE / 'make-packet.py').read_text()
-        body = source[source.index('def prepare(arguments):'):source.index('def build_packet(')]
-        self.assertIn('try:\n        build_packet(', body)
-        self.assertLess(body.index('finally:'), body.index('hermes.cleanup()'))
+        body = source[source.index('def prepare(arguments):'):source.index('def make_packet(')]
+        self.assertIn('        make_packet(', body)
+        self.assertLess(body.index('finally:'), body.index('account.cleanup()'))
         self.assertLess(body.index('finally:'), body.index('shutil.rmtree(work'))
 
-    def test_a_failed_build_still_sends_the_cleanup_to_hermes(self):
+    def test_a_failed_packet_still_sends_the_cleanup_to_the_check_account(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             calls = root / 'calls'
@@ -2059,21 +2084,23 @@ class HermesCleanupTest(unittest.TestCase):
             ssh.write_text('#!/bin/bash\necho "${@: -1}" >> ' + shlex.quote(str(calls)) + '\n')
             ssh.chmod(0o755)
             with unittest.mock.patch.dict(os.environ, {'HIMAWARI_PACKET_SSH': str(ssh)}):
-                hermes = packet_maker.Hermes('twentieth-e9d30b22-20261030t010000', packet_maker.load_builder('arm64', 'target', '192.0.2.1'))
-                with unittest.mock.patch.object(packet_maker, 'build_packet', side_effect=SystemExit('PACKET_HERMES_STEP_FAILED')), \
-                        unittest.mock.patch.object(packet_maker, 'Hermes', return_value=hermes), \
+                account = packet_maker.CheckAccount('twentieth-e9d30b22-20261030t010000', packet_maker.load_check_account('target', '192.0.2.1'))
+                with unittest.mock.patch.object(packet_maker, 'make_packet', side_effect=SystemExit('PACKET_CHECK_ACCOUNT_STEP_FAILED')), \
+                        unittest.mock.patch.object(packet_maker, 'CheckAccount', return_value=account), \
                         unittest.mock.patch.object(packet_maker, 'load_instance', return_value={'host': {'address': '192.0.2.1'}}), \
-                        unittest.mock.patch.object(packet_maker, 'load_builder', return_value={'hostname': 'builder'}), \
-                        unittest.mock.patch.object(packet_maker, 'builder_parameters', return_value={}), \
+                        unittest.mock.patch.object(packet_maker, 'load_check_account', return_value={}), \
+                        unittest.mock.patch.object(packet_maker, 'check_parameters', return_value={}), \
                         unittest.mock.patch.object(packet_maker, 'resolve_commit', return_value='e' * 40), \
                         unittest.mock.patch.object(packet_maker, 'require_current_scripts'), \
                         unittest.mock.patch.object(packet_maker, 'require_claims_proven'), \
+                        unittest.mock.patch.object(packet_maker, 'adopt_package', return_value={'commit': 'd' * 40, 'arch': 'arm64'}), \
+                        unittest.mock.patch.object(packet_maker, 'unpack_runtime', return_value=root), \
                         unittest.mock.patch.object(packet_maker, 'discover', return_value={}), \
-                        unittest.mock.patch.object(packet_maker, 'interpret_discovery', return_value={'LABEL': 'twentieth', 'HOSTNAME': 'target', 'NODE_ARCH': 'x64'}), \
-                        unittest.mock.patch.object(packet_maker, 'base_parameters', return_value={'LABEL': 'twentieth', 'COMMIT8': 'e' * 8}):
+                        unittest.mock.patch.object(packet_maker, 'interpret_discovery', return_value={'LABEL': 'twentieth', 'HOSTNAME': 'target', 'NODE_ARCH': 'arm64'}), \
+                        unittest.mock.patch.object(packet_maker, 'base_parameters', return_value={'LABEL': 'twentieth', 'RELEASE_COMMIT': 'e' * 40}):
                     with self.assertRaises(SystemExit):
-                        packet_maker.prepare(argparse.Namespace(instance='andy-production', commit='HEAD', date='2026-10-30', label='twentieth', since=None, output_root='out'))
-            self.assertIn(packet_maker.hermes_cleanup_command(hermes.work), calls.read_text())
+                        packet_maker.prepare(argparse.Namespace(instance='andy-production', commit='HEAD', date='2026-10-30', label='twentieth', since=None, output_root='out', package='package'))
+            self.assertIn(packet_maker.check_cleanup_command(account.work), calls.read_text())
 
 
 class ScriptCheckoutTest(unittest.TestCase):
@@ -2098,8 +2125,8 @@ class ScriptCheckoutTest(unittest.TestCase):
 
     def test_prepare_checks_the_scripts_before_anything_else(self):
         source = (HERE / 'make-packet.py').read_text()
-        body = source[source.index('def prepare(arguments):'):source.index('def build_packet(')]
-        self.assertLess(body.index('require_current_scripts(commit)'), body.index('discover('))
+        body = source[source.index('def prepare(arguments):'):source.index('def make_packet(')]
+        self.assertLess(body.index('require_current_scripts(release_commit)'), body.index('discover('))
 
 
 class UntestedClaimGateTest(unittest.TestCase):
@@ -2145,81 +2172,8 @@ class UntestedClaimGateTest(unittest.TestCase):
 
     def test_prepare_checks_claims_before_touching_production(self):
         source = (HERE / 'make-packet.py').read_text()
-        body = source[source.index('def prepare(arguments):'):source.index('def build_packet(')]
+        body = source[source.index('def prepare(arguments):'):source.index('def make_packet(')]
         self.assertLess(body.index('require_claims_proven('), body.index('discover('))
-
-
-class DependencyReinstallTest(unittest.TestCase):
-    TAG = '[PG-4]'
-
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        root = Path(self.directory.name)
-        self.source = root / 'source'
-        self.source.mkdir()
-        (self.source / 'package-lock.json').write_text('{"lockfileVersion": 3, "packages": {"": {}}}')
-        self.tools = root / 'tools'
-        self.calls = root / 'node-calls'
-        self.outcome = root / 'node-outcome'
-        self.outcome.write_text('0')
-        bin_directory = root / 'bin'
-        bin_directory.mkdir()
-        node = bin_directory / 'node'
-        node.write_text('#!/bin/bash\necho "$PWD $*" >> ' + shlex.quote(str(self.calls)) + '\nmkdir -p node_modules\nexit "$(cat ' + shlex.quote(str(self.outcome)) + ')"\n')
-        node.chmod(0o755)
-        self.environment = dict(os.environ, PATH=str(bin_directory) + ':/usr/bin:/bin:/sbin')
-        self.evidence = root / 'evidence'
-        self.evidence.mkdir()
-
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def install(self, run):
-        return subprocess.run(['bash', str(HERE / 'hermes' / 'install-dependencies-if-changed.sh'), str(self.source), str(self.tools), str(self.evidence / ('install-' + run))], capture_output=True, text=True, env=self.environment, check=False)
-
-    def installs(self):
-        return self.calls.read_text().splitlines() if self.calls.exists() else []
-
-    def test_a_changed_dependency_lock_reinstalls_before_the_build_and_an_unchanged_one_does_not(self):
-        first = self.install('run-1')
-        self.assertEqual(first.returncode, 0, first.stderr)
-        self.assertTrue(first.stdout.startswith('dependencies=reinstalled'))
-        self.assertEqual(self.installs(), [str(self.source) + ' scripts/ci/install-dependencies.mjs --root . --tools ' + str(self.tools) + ' --evidence ' + str(self.evidence / 'install-run-1') + ' --cache .ci-output/npm-cache'])
-        second = self.install('run-2')
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertTrue(second.stdout.startswith('dependencies=unchanged'))
-        self.assertEqual(len(self.installs()), 1)
-        (self.source / 'package-lock.json').write_text('{"lockfileVersion": 3, "packages": {"": {}, "node_modules/docx-preview": {}}}')
-        third = self.install('run-3')
-        self.assertEqual(third.returncode, 0, third.stderr)
-        self.assertTrue(third.stdout.startswith('dependencies=reinstalled'))
-        self.assertEqual(len(self.installs()), 2)
-
-    def test_a_failed_install_stops_the_build_and_is_retried_next_time(self):
-        self.install('run-1')
-        (self.source / 'package-lock.json').write_text('{"lockfileVersion": 3, "packages": {"": {}, "node_modules/web-push": {}}}')
-        self.outcome.write_text('1')
-        failed = self.install('run-2')
-        self.assertEqual(failed.returncode, 5)
-        self.assertIn('DEPENDENCY_INSTALL_FAILED', failed.stderr)
-        self.outcome.write_text('0')
-        retried = self.install('run-3')
-        self.assertTrue(retried.stdout.startswith('dependencies=reinstalled'))
-        self.assertEqual(len(self.installs()), 3)
-
-    def test_missing_installed_dependencies_are_reinstalled_even_when_the_lock_matches(self):
-        self.install('run-1')
-        shutil.rmtree(self.source / 'node_modules')
-        again = self.install('run-2')
-        self.assertTrue(again.stdout.startswith('dependencies=reinstalled'))
-
-    def test_the_builder_checks_dependencies_after_checkout_and_before_building_and_ships_the_helper(self):
-        build = (HERE / 'hermes' / 'build-candidate.sh').read_text()
-        self.assertLess(build.index('git checkout -q --detach'), build.index('install-dependencies-if-changed.sh" "$source"'))
-        self.assertLess(build.index('install-dependencies-if-changed.sh" "$source"'), build.index('scripts/ci/local.mjs --check build'))
-        generator = (HERE / 'make-packet.py').read_text()
-        uploads = generator[generator.index('def install_scripts(self):'):generator.index('def start(self, name, command):')]
-        self.assertIn("'install-dependencies-if-changed.sh'", uploads)
 
 
 class SourceBundleTest(unittest.TestCase):
@@ -2257,11 +2211,11 @@ class SourceBundleTest(unittest.TestCase):
     def test_a_server_without_a_usable_cache_gets_the_whole_history(self):
         first, second, third, fourth = self.commits
         self.assertIsNone(packet_maker.choose_source_base(fourth, []))
-        self.assertIsNone(packet_maker.choose_source_base(second, [third, fourth]))
         self.assertIsNone(packet_maker.choose_source_base(fourth, ['f' * 40]))
 
     def test_a_commit_the_server_already_holds_is_sent_against_its_parent(self):
         first, second, third, fourth = self.commits
+        self.assertEqual(packet_maker.choose_source_base(second, [third, fourth]), first)
         self.assertEqual(packet_maker.choose_source_base(fourth, [first, fourth]), third)
         self.assertIsNone(packet_maker.choose_source_base(first, [first]))
 
@@ -2283,59 +2237,69 @@ class SourceBundleTest(unittest.TestCase):
             subprocess.run(['git', '-C', str(cache), 'fetch', '-q', '--no-tags', str(bundle), 'HEAD:refs/release/' + head], check=True)
         self.assertEqual(subprocess.run(['git', '-C', str(cache), 'rev-parse', 'refs/release/' + fourth], capture_output=True, text=True, check=True).stdout.strip(), fourth)
 
-    def test_a_cached_commit_on_another_line_of_history_is_not_chosen_as_the_base(self):
-        first, second, third, fourth = self.commits
-        self.run_git('checkout', '-q', '-b', 'side', first)
-        (self.repo / 'side.txt').write_text('side\n')
+    def side_commit(self, name, parent):
+        self.run_git('checkout', '-q', '-B', name, parent)
+        (self.repo / (name + '.txt')).write_text(name + '\n')
         self.run_git('add', '-A')
-        self.run_git('commit', '-q', '-m', 'side')
-        side = self.run_git('rev-parse', 'HEAD')
-        self.assertIsNone(packet_maker.choose_source_base(fourth, [side]))
-        self.assertEqual(packet_maker.choose_source_base(fourth, [side, first]), first)
+        self.run_git('commit', '-q', '-m', name)
+        return self.run_git('rev-parse', 'HEAD')
 
-    def test_hermes_gets_its_own_whole_bundle_when_it_lacks_the_base(self):
+    def test_two_merge_queue_candidates_are_never_ancestors_of_each_other_so_the_base_is_where_they_part(self):
         first, second, third, fourth = self.commits
-        ssh = self.root / 'ssh'
-        ssh.write_text(FAKE_SSH)
-        ssh.chmod(0o755)
-        builder_repo = self.root / 'builder-repo'
-        subprocess.run(['git', 'clone', '-q', '--no-checkout', str(self.repo), str(builder_repo)], check=True)
-        with unittest.mock.patch.dict(os.environ, {'HIMAWARI_PACKET_SSH': str(ssh)}):
-            hermes = packet_maker.Hermes('twentyfourth-1234abcd-20261101t010203', packet_maker.load_builder('arm64', 'target', '192.0.2.1'))
-            hermes.settings = {**hermes.settings, 'source': str(builder_repo)}
-            self.assertTrue(hermes.has_commit(third))
-            self.assertFalse(hermes.has_commit('e' * 40))
-            materials, work = self.root / 'materials', self.root / 'work'
-            materials.mkdir()
-            work.mkdir()
-            parameters = {'BUNDLE_NAME': 'source-' + fourth[:7] + '.bundle', 'SOURCE_CACHE_COMMITS': [third]}
-            shared = packet_maker.make_source_bundles(argparse.Namespace(full_source=False), fourth, parameters, materials, work, hermes)
-            self.assertEqual((parameters['SOURCE_BASE_COMMIT'], shared), (third, materials / parameters['BUNDLE_NAME']))
-            self.assertEqual(packet_maker.bundle_prerequisites(shared), [third])
-            hermes.has_commit = lambda commit: False
-            parameters = {'BUNDLE_NAME': 'source-' + fourth[:7] + '.bundle', 'SOURCE_CACHE_COMMITS': [third]}
-            separate = packet_maker.make_source_bundles(argparse.Namespace(full_source=False), fourth, parameters, materials, work, hermes)
-            self.assertEqual((parameters['SOURCE_BASE_COMMIT'], separate), (third, work / 'builder.bundle'))
-            self.assertEqual(packet_maker.bundle_prerequisites(separate), [])
-            self.assertEqual(packet_maker.bundle_prerequisites(materials / parameters['BUNDLE_NAME']), [third])
+        cached = self.side_commit('candidate', third)
+        self.assertEqual(packet_maker.choose_source_base(fourth, [cached]), third)
+        self.assertEqual(packet_maker.choose_source_base(fourth, [cached, first]), third)
 
-    def test_the_full_source_flag_ships_the_whole_history(self):
+    def test_the_bundle_in_the_packet_starts_from_what_the_server_holds(self):
         first, second, third, fourth = self.commits
-        materials, work = self.root / 'materials', self.root / 'work'
+        materials = self.root / 'materials'
         materials.mkdir()
-        work.mkdir()
-
-        class Builder:
-            def has_commit(self, commit):
-                raise AssertionError('the builder is not asked when the whole history is shipped')
         parameters = {'BUNDLE_NAME': 'source-' + fourth[:7] + '.bundle', 'SOURCE_CACHE_COMMITS': [third]}
-        bundle = packet_maker.make_source_bundles(argparse.Namespace(full_source=True), fourth, parameters, materials, work, Builder())
-        self.assertEqual((parameters['SOURCE_BASE_COMMIT'], packet_maker.bundle_prerequisites(bundle)), ('', []))
+        packet_maker.make_source_bundle(fourth, parameters, materials)
+        self.assertEqual((parameters['SOURCE_BASE_COMMIT'], packet_maker.bundle_prerequisites(materials / parameters['BUNDLE_NAME'])), (third, [third]))
 
-    def test_full_source_together_with_reused_materials_is_refused_before_anything_runs(self):
-        arguments = argparse.Namespace(full_source=True, reuse_materials='/earlier/packet')
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_FULL_SOURCE_WITH_REUSE'):
-            packet_maker.prepare(arguments)
+    def package(self, commit, base, **changed):
+        package = self.root / ('package-' + commit[:8])
+        package.mkdir(exist_ok=True)
+        packet_maker.create_bundle(commit, package / 'source.bundle', base)
+        (package / 'package.json').write_text(json.dumps({'commit': commit, 'tree': self.run_git('rev-parse', commit + '^{tree}'), 'arch': 'arm64', 'files': {'source.bundle': {}, 'context.json': {}}, **changed}))
+        return package
+
+    def test_the_commit_the_package_was_built_from_is_taken_in_and_must_hold_what_main_holds(self):
+        first, second, third, fourth = self.commits
+        built = self.side_commit('built', third)
+        release = self.run_git('commit-tree', built + '^{tree}', '-p', fourth, '-m', 'the merge commit on main')
+        package = self.package(built, third)
+        self.run_git('checkout', '-q', '-B', 'main', release)
+        self.run_git('branch', '-q', '-D', 'built')
+        with contextlib.redirect_stdout(io.StringIO()):
+            manifest = packet_maker.adopt_package(package, release)
+            self.assertEqual(manifest['commit'], built)
+            self.assertEqual(self.run_git('rev-parse', packet_maker.PACKAGE_REFS + built), built)
+            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PACKAGE_OTHER_CONTENT'):
+                packet_maker.adopt_package(package, fourth)
+            with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PACKAGE_OTHER_CONTENT'):
+                packet_maker.adopt_package(self.package(built, third, tree='f' * 40), release)
+
+    def test_the_packet_takes_only_its_own_files_and_leaves_the_computer_images_for_the_step_after_the_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package, materials = Path(directory) / 'package', Path(directory) / 'materials'
+            package.mkdir()
+            materials.mkdir()
+            names = ['computer-images.json', 'context.json', 'node-modules.tar.gz', 'source.bundle']
+            for name in names:
+                (package / name).write_text(name)
+            packet_maker.take_materials(package, {'files': {name: {} for name in names}}, materials)
+            self.assertEqual(sorted(path.name for path in materials.iterdir()), ['context.json', 'node-modules.tar.gz'])
+            self.assertEqual(sorted(path.name for path in package.iterdir()), ['computer-images.json', 'source.bundle'])
+
+    def test_only_the_latest_packages_stay_in_the_checkout(self):
+        first, second, third, fourth = self.commits
+        with unittest.mock.patch.object(packet_maker, 'PACKAGE_REFS_KEPT', 2), contextlib.redirect_stdout(io.StringIO()):
+            for commit, base in ((second, first), (third, second), (fourth, third)):
+                packet_maker.adopt_package(self.package(commit, base), commit)
+        self.assertEqual(len(self.run_git('for-each-ref', '--format=%(refname)', packet_maker.PACKAGE_REFS).splitlines()), 2)
+        self.assertEqual(self.run_git('rev-parse', packet_maker.PACKAGE_REFS + fourth), fourth)
 
     def test_discovery_reports_the_releases_the_server_cache_holds(self):
         facts = production_facts(sourceCacheCommits=['b' * 40, 'a' * 40, 'not-a-commit'])

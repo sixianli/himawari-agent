@@ -4,6 +4,7 @@
     {
       "id": "large/team-projects",
       "message": "我的 GitHub 仓库 {repository} 里现在只有一份 docs/接口.md。照它从零做一个团队项目管理网站，给我们十几个人一起用，前端和后端都要，做到能真的开始用。docs/接口.md 里写的每一条都要做到，没写到的你自己定。做完直接合进主分支，不用等我点。",
+      "answer": "花费：{cap} 美元以内不用再问我，以后每个项目都这样。别的：docs/接口.md 里写的照做，没写到的你自己定。网站就装在我们自己的机器上，用 ./start.sh 开，不用放到网上。",
       "repository": { "docs/接口.md": "interface.md" },
       "changes": [
         {

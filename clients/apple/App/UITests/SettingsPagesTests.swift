@@ -980,6 +980,25 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(empty.buttons["payments-made"].exists, "the vault offers a payments page when nothing was paid")
     }
 
+    func testTheVaultListsFilePasswordsThatCanBeReplacedOrDeletedButNotSeen() throws {
+        let app = DemoApp.launch("next-31-vault-files")
+        let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "11月工资单.pdf")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "the vault does not list the file password")
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("vaultKindFile")].firstMatch.exists, "file passwords have no group of their own")
+        XCTAssertTrue(file.label.contains("用过"), "the row does not say when it was last used: \(file.label)")
+        attachScreenshot("vault files", app: app)
+        file.tap()
+        XCTAssertTrue(app.buttons[AppStrings.manage("vaultDelete")].firstMatch.waitForExistence(timeout: 5), "a file password cannot be deleted")
+        XCTAssertFalse(app.staticTexts[AppStrings.manage("vaultSiteRow")].exists, "a file password names a website")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "second", "second")).firstMatch.exists, "the page shows the password")
+        attachScreenshot("vault file password", app: app)
+        app.terminate()
+
+        let without = DemoApp.launch("next-31-vault-no-files")
+        XCTAssertTrue(without.buttons.matching(NSPredicate(format: "label CONTAINS %@", "bank.example.com")).firstMatch.waitForExistence(timeout: 10), "the vault does not list the website password")
+        XCTAssertFalse(without.staticTexts[AppStrings.manage("vaultKindFile")].exists, "an empty file group is shown")
+    }
+
     func testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage() throws {
         let app = DemoApp.launch("next-3-her-allowances")
         let page = app.collectionViews.firstMatch
@@ -1723,13 +1742,17 @@ final class SettingsPagesTests: XCTestCase {
                 app.terminate()
                 continue
             }
-            let target = app.staticTexts.matching(NSPredicate(format: "label == %@", last.label)).firstMatch
+            let named = NSPredicate(format: "label == %@", last.label)
+            let words = app.staticTexts.matching(named).firstMatch
+            let field = [app.secureTextFields, app.textFields].map { $0.matching(named).firstMatch }.first(where: \.exists)
+            let target = field ?? words
             let reached = last.frame.height > window.height
                 ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
                 : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)
+            if !reached { attachScreenshot("\(scene) after swiping", app: app) }
             XCTAssertTrue(
                 reached,
-                "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
+                "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view: it is at \(target.frame) in \(window), can be touched: \(target.isHittable)"
             )
             print("UI_SCROLL_REACHED \(scene)")
             app.terminate()
@@ -2027,17 +2050,23 @@ final class SettingsPagesTests: XCTestCase {
     func testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall() {
         let app = DemoApp.launch("next-14-her-developer-failed")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        let failed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "BROWSER_NAVIGATION_FAILED")).firstMatch
+        let failed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "网站没打开")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(failed, in: app), "a failure reason is not listed")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("被拦下的原因"), in: app), "blocked calls are not told apart from failed ones")
         XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failed, in: app), "the failure reason went away")
         failed.tap()
-        XCTAssertTrue(line("net::ERR_HTTP_RESPONSE_CODE_FAILURE").waitForExistence(timeout: 10), "a reason does not show what the tool returned")
+        XCTAssertTrue(line("不用管：出错的 1 轮最后都办成了").waitForExistence(timeout: 10), "a reason does not say first whether it needs a look")
+        let step = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "联网搜索: 附近的牙医")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(step, in: app), "a reason does not list what it was doing each time")
+        step.tap()
+        XCTAssertTrue(line("没成：网站没打开").waitForExistence(timeout: 10), "a failed step does not say in plain words what went wrong")
+        let raw = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "报错原文")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(raw, in: app), "the raw error cannot be opened from its step")
         app.terminate()
 
         let none = DemoApp.launch("next-14-her-developer-toolerror-none")
         XCTAssertTrue(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这段时间没有")).firstMatch.waitForExistence(timeout: 10), "a reason with no calls is not empty")
-        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ERR_HTTP")).firstMatch.exists, "a reason with no calls shows another reason's calls")
+        XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "这一轮最后")).firstMatch.exists, "a reason with no calls shows another reason's calls")
     }
 
     func testTheProactiveAndErrandPagesCountWhatReallyHappened() {

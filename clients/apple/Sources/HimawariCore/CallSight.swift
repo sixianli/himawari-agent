@@ -1,7 +1,13 @@
 import Foundation
 import Observation
 
+public enum SightSource: Sendable, Equatable {
+    case camera
+    case screen
+}
+
 public protocol CallCamera: AnyObject, Sendable {
+    var source: SightSource { get }
     var pictures: AsyncStream<LivePicture> { get }
     var hasLight: Bool { get }
     func mayLook() async -> Bool
@@ -17,6 +23,8 @@ public final class CallSight {
         case cameraDenied
         case cameraFailed
         case notSeen
+        case screenFailed
+        case screenNotSeen
     }
 
     public typealias Tell = @Sendable (PictureViewState) async -> Void
@@ -25,10 +33,12 @@ public final class CallSight {
     public private(set) var hasLight = false
     public private(set) var lit = false
     public private(set) var seeing = false
+    public private(set) var sharesScreen = false
     public var notice: Notice?
 
     @ObservationIgnored private let server: LivePictureServer
     @ObservationIgnored private let makeCamera: @MainActor () -> CallCamera
+    @ObservationIgnored private let makeScreen: (@MainActor () -> CallCamera)?
     @ObservationIgnored private let takeFirstTime: @MainActor () -> Bool
     @ObservationIgnored private let giveUpSeconds: TimeInterval
     @ObservationIgnored private var line: (callId: String, tell: Tell)?
@@ -39,36 +49,39 @@ public final class CallSight {
     public init(
         server: LivePictureServer,
         camera: @escaping @MainActor () -> CallCamera,
+        screen: (@MainActor () -> CallCamera)? = nil,
         takeFirstTime: @escaping @MainActor () -> Bool,
         giveUpSeconds: TimeInterval = 15
     ) {
         self.server = server
         makeCamera = camera
+        makeScreen = screen
         self.takeFirstTime = takeFirstTime
         self.giveUpSeconds = giveUpSeconds
     }
 
     public var isOpen: Bool { camera != nil }
+    public var offersScreen: Bool { makeScreen != nil }
 
     public func toggle() {
         isOpen ? close() : open()
     }
 
-    public func open() {
-        guard !isOpen, line != nil else { return }
+    public func open(_ source: SightSource = .camera) {
+        guard !isOpen, line != nil, let make = source == .camera ? makeCamera : makeScreen else { return }
         notice = nil
-        let camera = makeCamera()
+        let camera = make()
         self.camera = camera
         looking = Task { [weak self] in
             guard await camera.mayLook() else {
-                self?.lose(camera, .cameraDenied)
+                self?.lose(camera, source == .camera ? .cameraDenied : nil)
                 return
             }
             guard !Task.isCancelled else { return }
             do {
                 try await camera.open()
             } catch {
-                self?.lose(camera, .cameraFailed)
+                self?.lose(camera, source == .camera ? .cameraFailed : .screenFailed)
                 return
             }
             guard self?.opened(camera) == true else {
@@ -88,6 +101,7 @@ public final class CallSight {
         camera.close()
         hasLight = false
         lit = false
+        sharesScreen = false
         stopSending()
     }
 
@@ -115,8 +129,9 @@ public final class CallSight {
     private func opened(_ camera: CallCamera) -> Bool {
         guard self.camera === camera else { return false }
         hasLight = camera.hasLight
+        sharesScreen = camera.source == .screen
         startSending()
-        if takeFirstTime(), let line { Task { await line.tell(.firstTime) } }
+        if !sharesScreen, takeFirstTime(), let line { Task { await line.tell(.firstTime) } }
         return true
     }
 
@@ -168,7 +183,7 @@ public final class CallSight {
         unseen = Task { [weak self, giveUpSeconds] in
             try? await Task.sleep(for: .seconds(giveUpSeconds))
             guard !Task.isCancelled else { return }
-            self?.lose(camera, .notSeen)
+            self?.lose(camera, camera.source == .camera ? .notSeen : .screenNotSeen)
         }
     }
 }

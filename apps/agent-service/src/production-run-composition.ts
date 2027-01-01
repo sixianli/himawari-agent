@@ -77,6 +77,7 @@ import {
   memoryModelErrorCode,
 } from "./memory-model-call.js";
 import { watchModelCharge } from "./model-charge-watch.js";
+import type { ModelJob } from "./model-jobs.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { answerPlacing } from "./production-answer-places.js";
@@ -130,6 +131,7 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import type { OpeningWordsVerdicts } from "./production-opening-words.js";
 import type { ProductionProjects } from "./production-projects.js";
 import {
   type AnsweredWithRecall,
@@ -169,9 +171,7 @@ export interface ProductionRunCompositionOptions {
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly calls?: RunInCallPort;
   readonly endings?: RunEndingReviewPort;
-  readonly openingExpired?: NonNullable<
-    PiAgentRuntimeAdapterDependencies["openingWords"]
-  >["expired"];
+  readonly openingWords?: OpeningWordsVerdicts;
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -227,7 +227,9 @@ export interface ProductionRunCompositionOptions {
       readonly announce?: (announcement: MemoryBackgroundAnnouncement) => Promise<void>;
       readonly onStatusFailure?: (error: unknown) => void;
     };
+    readonly held?: (job: ModelJob) => Promise<boolean>;
     readonly onBackgroundFailure?: (work: string, error: unknown) => void;
+    readonly onBackgroundHold?: (work: string, held: boolean) => void;
   };
   readonly configuration: Pick<
     ProductConfiguration,
@@ -258,7 +260,10 @@ export interface ProductionRunCompositionOptions {
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
   readonly live?: Pick<ExecutionLiveFeed, "changed" | "thought">;
-  readonly openingLine?: Pick<OpeningLine, "assistantText" | "withdraw" | "toolProgress">;
+  readonly openingLine?: Pick<
+    OpeningLine,
+    "assistantText" | "assistantTextOver" | "withdraw" | "toolProgress"
+  >;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -278,6 +283,7 @@ export interface ProductionRunCompositionOptions {
     summary: { readonly sharedHead: boolean },
   ) => void;
   readonly onCallWrittenInThought?: (request: RuntimeRequest) => void;
+  readonly onWentRoundInCircles?: PiAgentRuntimeAdapterDependencies["onWentRoundInCircles"];
   readonly onAskedAgainWithRecall?: (request: RuntimeRequest) => void;
   readonly onAskedAhead?: AsksAhead["onSettled"];
   readonly onModelStreamResent?: (
@@ -730,6 +736,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
             timestamp: message.timestamp,
             text: recallCitations.liveText(message.text),
           }),
+        onAssistantTextOver: (
+          { threadId, runId }: RuntimeRequest,
+          { timestamp }: { readonly timestamp: unknown },
+        ) => options.openingLine?.assistantTextOver({ threadId, runId, timestamp }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
           options.openingLine?.toolProgress({
             threadId: request.threadId,
@@ -793,10 +803,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.endings ? { endings: options.endings } : {}),
-    ...(options.openingExpired
+    ...(options.openingWords
       ? {
           openingWords: {
-            expired: options.openingExpired,
+            ...options.openingWords,
             withdrawn: ({ threadId, runId }, { timestamp }) =>
               options.openingLine?.withdraw({ threadId, runId, timestamp }),
           },
@@ -846,6 +856,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.onCallWrittenInThought
       ? { onCallWrittenInThought: options.onCallWrittenInThought }
       : {}),
+    onWentRoundInCircles: (request, dropped) => {
+      const { threadId, runId } = request;
+      options.openingLine?.withdraw({ threadId, runId, timestamp: dropped.timestamp });
+      options.onWentRoundInCircles?.(request, dropped);
+    },
     ...(options.onModelStreamResent ? { onModelStreamResent: options.onModelStreamResent } : {}),
     cacheRetention: async (request: RuntimeRequest) =>
       request.threadId !== null &&
@@ -1044,6 +1059,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
       throw error;
     }
   }
+  const examHold = (job: ModelJob) => {
+    const held = memoryCaptureOptions?.held;
+    return held ? { held: () => held(job) } : {};
+  };
   const memoryWork: MemoryBackgroundWork[] = [
     ...(memoryEpisodes
       ? [
@@ -1059,6 +1078,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ? [
           {
             name: "memory-dream",
+            ...examHold("memory-dream"),
             run: (request: MemoryWorkRequest) => memoryDream.runDue(request),
             backlog: (scope: MemoryWorkScope) => memoryDream.backlog(scope),
             stop: () => memoryDream.stop(),
@@ -1069,6 +1089,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ? [
           {
             name: "memory-cascade",
+            ...examHold("memory-cascade"),
             run: (request: MemoryWorkRequest) => memoryCascade.runPending(request),
             backlog: async (scope: MemoryWorkScope) => {
               const pending = await memoryBatchStore.cascadeBacklog(scope);
@@ -1089,6 +1110,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           paused: memoryPaused,
           context: (latest) => memoryBackgroundContext(latest),
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
+          onHold: (name, held) => memoryCaptureOptions.onBackgroundHold?.(name, held),
           ...(options.modelOutage ? { model: options.modelOutage } : {}),
           describeFailure: (error) => ({
             code: memoryModelErrorCode(error),

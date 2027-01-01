@@ -497,16 +497,22 @@ struct AvatarPlaybackTests {
         let (view, driver) = flower(.thinking)
         AvatarPlayback.run(view, driver: driver, still: true, shown: true)
         #expect(view.isPlaying, "drawing stopped before the still frame was drawn")
+        #expect(AvatarPlayback.waitsForAStillFrame(driver), "a screenshot could be taken of an empty circle")
 
         Self.draw(0 ..< 1, with: driver)
         for _ in 0 ..< 100 where view.isPlaying { await Task.yield() }
         #expect(!view.isPlaying, "a still flower keeps being drawn")
         #expect(!view.rendersContinuously, "a still flower keeps being drawn")
+        #expect(!AvatarPlayback.waitsForAStillFrame(driver), "the screenshot waits for a flower that is already drawn")
 
         AvatarPlayback.run(view, driver: driver, still: false, shown: true)
         Self.draw(1 ..< 10, with: driver)
         for _ in 0 ..< 100 { await Task.yield() }
         #expect(view.isPlaying, "the flower did not start moving again")
+
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        AvatarPlayback.end(view, driver: driver)
+        #expect(!AvatarPlayback.waitsForAStillFrame(driver), "the screenshot waits for a flower that was taken away")
     }
 
     @Test func aStillFlowerShowsANewMood() throws {

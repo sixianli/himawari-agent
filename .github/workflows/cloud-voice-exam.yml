@@ -1,0 +1,88 @@
+name: Cloud voice exam
+on:
+  workflow_dispatch:
+    inputs:
+      exam:
+        description: speech 比几种云端声音念错多少、多久出声；listening 和苹果听写听同一批公开录音，先要有一次 voice-front-phone 的 sureness；live 看边听边说的模型能不能只当耳朵和嘴
+        required: true
+        type: choice
+        options:
+          - speech
+          - listening
+          - live
+      most_usd:
+        description: 照价目最多花多少美元，到了就停（送的额度也照价目算）
+        required: true
+        type: string
+        default: "0.5"
+      listener:
+        description: listening 用哪种听法：headset 贴近嘴边，room 离得远；带 keen 的更不容易漏掉很短的话，也更容易把杂音当成话
+        required: true
+        type: choice
+        default: headset
+        options:
+          - headset
+          - room
+          - headset-keen
+          - room-keen
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cloud-voice-exam
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  exam:
+    name: cloud-voice/exam
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXAM: ${{ inputs.exam }}
+      OUT: ${{ github.workspace }}/.ci-output/cloud-voice
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 没有阿里云的地址和钥匙就在这里停，有就先从日志里遮掉
+        env:
+          PASTED: ${{ secrets.DASHSCOPE }}
+        run: |
+          [ -n "$PASTED" ] || { echo "::error::仓库还没有密钥 DASHSCOPE"; exit 1; }
+          for part in $PASTED; do echo "::add-mask::$part"; done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: 取苹果听写听过的那批公开录音
+        if: ${{ inputs.exam == 'listening' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=voice-front-heard&per_page=20" --jq '[.artifacts[] | select(.expired | not) | .id][0] // empty')"
+          [ -n "$kept" ] || { echo "::error::先跑一次 voice-front-phone 的 sureness"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$kept/zip" > "$RUNNER_TEMP/heard.zip"
+          unzip -q "$RUNNER_TEMP/heard.zip" -d "$RUNNER_TEMP/heard"
+      - name: 考
+        env:
+          DASHSCOPE: ${{ secrets.DASHSCOPE }}
+          MOST_USD: ${{ inputs.most_usd }}
+          LISTENER: ${{ inputs.listener }}
+        run: node scripts/cloud-voice-exam/exam.mjs "$EXAM" "$OUT" "$RUNNER_TEMP/heard"
+      - name: 留下成绩和合成的录音（没有用户数据）
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cloud-voice-${{ inputs.exam }}-${{ github.run_id }}
+          path: .ci-output/cloud-voice
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

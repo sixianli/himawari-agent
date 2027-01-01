@@ -17,6 +17,7 @@ import {
   PROJECT_LINE_HEADER,
   type ProjectLine,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { ProjectModelEstimates } from "./production-project-model-estimate.js";
 import {
   ProjectModelStreamRestorer,
   restoreModelAnswer,
@@ -79,8 +80,6 @@ const FORWARDED_REQUEST_HEADERS = [
   "x-client-request-id",
   "x-session-affinity",
 ] as const;
-const SENT_BYTES_PER_TOKEN = 3;
-const STREAMED_BYTES_PER_TOKEN = 40;
 const FORWARDED_RESPONSE_HEADERS = ["content-type", "retry-after"] as const;
 const HIDDEN_KEY = "[key]";
 const MODEL_SILENT_MS = 5 * 60_000;
@@ -93,18 +92,6 @@ export class ProjectModelSilentError extends Error {
     this.name = "ProjectModelSilentError";
   }
 }
-
-const streamedTokens = (bytes: number) => Math.ceil(bytes / STREAMED_BYTES_PER_TOKEN);
-
-const estimated = (sentBytes: number, answerBytes: number): ProjectModelOutcome => ({
-  kind: "estimated",
-  usage: {
-    inputTokens: Math.ceil(sentBytes / SENT_BYTES_PER_TOKEN),
-    outputTokens: streamedTokens(answerBytes),
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-  },
-});
 
 type Fields = Record<string, unknown>;
 
@@ -218,6 +205,7 @@ function upstreamHeaders(
 export function createProjectModelRelay(options: ProjectModelRelayOptions) {
   const send = options.fetch ?? fetch;
   const failed = options.onFailure ?? (() => undefined);
+  const estimates = new ProjectModelEstimates();
 
   async function relay(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const line = decodeProjectLine(request.headers[PROJECT_LINE_HEADER]);
@@ -273,7 +261,15 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
       (input: string, init?: RequestInit): Promise<Response> => send(input, init),
     );
     const requestText = JSON.stringify(sent);
-    const sentBytes = Buffer.byteLength(requestText);
+    const asked = {
+      messages: Array.isArray(body["messages"]) ? body["messages"] : [],
+      sentBytes: Buffer.byteLength(requestText),
+    };
+    const speaker = `${line.ownerId}:${line.project}:${line.line}`;
+    const estimated = (answerBytes: number): ProjectModelOutcome => ({
+      kind: "estimated",
+      usage: estimates.usage(speaker, asked, answerBytes),
+    });
     const address = `${admission.baseUrl.replace(/\/$/u, "")}/${endpoint}`;
     const silence = setTimeout(
       () => breakOff(new ProjectModelSilentError()),
@@ -301,7 +297,7 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
           "请求里有遮不掉的密码或密钥，没有发给模型",
         );
       }
-      await settle(stopped ? estimated(sentBytes, 0) : { kind: "unreached" });
+      await settle(stopped ? estimated(0) : { kind: "unreached" });
       if (!stopped) failed(error);
       return refuse(response, 502, "PROJECT_MODEL_UNREACHABLE", "连不上模型服务，稍后重试");
     }
@@ -321,9 +317,7 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
           new Response(detail || null, { status: upstream.status, headers: upstream.headers }),
         ),
       );
-      await settle(
-        upstream.ok ? estimated(sentBytes, 0) : { kind: "refused", httpStatus: upstream.status },
-      );
+      await settle(upstream.ok ? estimated(0) : { kind: "refused", httpStatus: upstream.status });
       response.writeHead(upstream.ok ? 502 : upstream.status, headers);
       response.end(detail);
       return;
@@ -368,13 +362,20 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
       response.destroy();
     }
     const used = usage.finish();
-    if (!used) await settle(estimated(sentBytes, answerBytes));
+    if (used && complete) estimates.learn(speaker, asked, used, answerBytes);
+    if (!used) await settle(estimated(answerBytes));
     else
       await settle({
         kind: "used",
         usage: complete
           ? used
-          : { ...used, outputTokens: Math.max(used.outputTokens, streamedTokens(answerBytes)) },
+          : {
+              ...used,
+              outputTokens: Math.max(
+                used.outputTokens,
+                estimates.outputTokens(speaker, answerBytes),
+              ),
+            },
         complete,
       });
     if (restorer === "whole")

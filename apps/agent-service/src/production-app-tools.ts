@@ -7,6 +7,7 @@ import {
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   type AppConfirmation,
   AppConfirmationUnsupportedError,
@@ -108,9 +109,9 @@ export interface AppCodeComputer {
 }
 
 export class AppToolError extends Error {
-  readonly code: string;
+  readonly code: ToolFailureCode;
   readonly note: string;
-  constructor(code: string, note: string) {
+  constructor(code: ToolFailureCode, note: string) {
     super(code);
     this.name = "AppToolError";
     this.code = code;

@@ -98,7 +98,7 @@ function fixture() {
       _signal?: AbortSignal,
     ): Promise<PermissionDecision> => ({
       decision: "DENY",
-      reasonCode: "test-denied",
+      reasonCode: "policy_rule_denied",
       alternativesAllowed: false,
     }),
   );
@@ -1500,7 +1500,11 @@ it.each([
 
 it("[NL-2] marks a host web fetch that ran and failed as dispatched and does not cache it", async () => {
   const execute = vi.fn<NonNullable<ProductionFileReadServices["hostWeb"]>["execute"]>(
-    async () => ({ ok: false, code: "WEB_FETCH_FAILED", output: '{"error":"WEB_FETCH_FAILED"}' }),
+    async () => ({
+      ok: false,
+      code: "WEB_FETCH_UNAVAILABLE",
+      output: '{"error":"WEB_FETCH_UNAVAILABLE"}',
+    }),
   );
   const memory = new WebToolMemory();
   const run = (toolCallId: string) => {
@@ -1521,7 +1525,7 @@ it("[NL-2] marks a host web fetch that ran and failed as dispatched and does not
   expect(first.result).toMatchObject({
     outcome: "failed",
     dispatchState: "accepted",
-    errorCode: "WEB_FETCH_FAILED",
+    errorCode: "WEB_FETCH_UNAVAILABLE",
   });
   await run("call-b");
   expect(execute).toHaveBeenCalledTimes(2);
@@ -1708,7 +1712,7 @@ it("changes only authority after the run was carried over and still rejects chan
   });
   proof.mockResolvedValue(true);
   expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
-    errorCode: "test-denied",
+    errorCode: "policy_rule_denied",
   });
   const calls = f.authorize.mock.calls.length;
   expect(

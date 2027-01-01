@@ -128,12 +128,24 @@ enum DemoApp {
 
     static func scrollUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
         let window = app.windows.firstMatch.frame
+        var lookingFurtherDown = true
+        var lastSeen: [String] = []
         for _ in 0..<(swipes * 3) {
-            let frame = try? element.snapshot().frame
-            if let frame, frame.minY >= window.minY, frame.maxY <= window.maxY + 1, element.isHittable { return true }
-            drag(app, contentUp: !(frame.map { $0.minY < window.minY } ?? false))
+            guard let frame = try? element.snapshot().frame else {
+                let seen = placedTexts(in: app)
+                if seen == lastSeen { lookingFurtherDown.toggle() }
+                lastSeen = seen
+                drag(app, contentUp: lookingFurtherDown)
+                continue
+            }
+            if frame.minY >= window.minY, frame.maxY <= window.maxY + 1, element.isHittable { return true }
+            drag(app, contentUp: frame.minY >= window.minY)
         }
         return onScreen(element, in: app)
+    }
+
+    private static func placedTexts(in app: XCUIApplication) -> [String] {
+        (try? nodes(of: .staticText, in: app).map { "\($0.label) \($0.frame)" }) ?? []
     }
 
     static func scrollUntilBottomOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {

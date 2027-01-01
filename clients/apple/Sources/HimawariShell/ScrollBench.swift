@@ -11,6 +11,7 @@ enum ScrollBench {
     static let secondsKey = "HimawariScrollSeconds"
     static let resultFile = "himawari-scroll-bench.json"
     static let startedFile = "himawari-scroll-bench.started"
+    static let sampledFile = "himawari-scroll-bench.sampled"
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
     static let settleChecks = 15
@@ -21,11 +22,17 @@ enum ScrollBench {
     static let parentRedrawSeconds = 0.5
     static let idleSeconds = 6.0
     static let baselineRows = 400
+    static let feedChanges = 40
+    static let feedChangesWhileSampled = 1000
+    static let feedWaitSeconds = 0.15
+    static let feedMovingSeconds = 0.25
+    static let feedReadsAt = 0.6
 
     enum Target: Equatable {
         case chat(DemoChatFixtures.ScrollLoad, systemFont: Bool)
         case sheet(SheetPage, overChat: Bool, parentRedraws: Bool)
         case idle(IdleScene, still: Bool)
+        case feed(DemoFeed, moving: Bool)
         case baseline
 
         init?(rawValue: String) {
@@ -58,6 +65,13 @@ enum ScrollBench {
                 switch modifier {
                 case nil: self = .idle(scene, still: false)
                 case "still": self = .idle(scene, still: true)
+                default: return nil
+                }
+            case "feed":
+                guard let feed = DemoFeed(rawValue: parts[1]) else { return nil }
+                switch modifier {
+                case nil: self = .feed(feed, moving: false)
+                case "moving": self = .feed(feed, moving: true)
                 default: return nil
                 }
             default:
@@ -103,6 +117,12 @@ enum ScrollBench {
         try? Data().write(to: file, options: .atomic)
     }
 
+    static func needsChange(after made: Int) -> Bool {
+        if made < feedChanges { return true }
+        guard UserDefaults.standard.double(forKey: secondsKey) > 0, made < feedChangesWhileSampled else { return false }
+        return !FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory.appendingPathComponent(sampledFile).path)
+    }
+
     static func write(_ report: ScrollReport, load: String) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(resultFile)
         let data = (try? JSONSerialization.data(withJSONObject: report.json(load: load), options: [.sortedKeys])) ?? Data()
@@ -127,9 +147,107 @@ struct ScrollBenchView: View {
             SheetScrollBench(page: page, overChat: overChat, parentRedraws: parentRedraws, label: label)
         case .idle(let scene, let still):
             IdleBench(scene: scene, still: still, label: label)
+        case .feed(let feed, let moving):
+            FeedBench(feed: feed, moving: moving, label: label)
         case .baseline:
             BaselineBench(label: label)
         }
+    }
+}
+
+struct FeedCost {
+    private(set) var processor: [Double] = []
+    private(set) var pages: [Int] = []
+    private(set) var parts: [Int] = []
+    private(set) var work: [String: Double] = [:]
+
+    mutating func add(_ spent: MainWorkTotals) {
+        processor.append((spent.processor?.thread ?? 0) * 1000)
+        pages.append(spent.notes["chat-view", default: 0])
+        parts.append(spent.notes["chat-part", default: 0])
+        work.merge(spent.seconds, uniquingKeysWith: +)
+    }
+
+    var json: [String: Any] {
+        let sorted = processor.sorted()
+        let tenths = { (value: Double) in (value * 10).rounded() / 10 }
+        return [
+            "changes": processor.count,
+            "mainCpuMsMedian": sorted.isEmpty ? 0 : tenths(sorted[sorted.count / 2]),
+            "mainCpuMsWorst": tenths(sorted.last ?? 0),
+            "mainCpuMsEach": processor.map(tenths),
+            "chatViewsEach": pages,
+            "chatPartsEach": parts,
+            "workMsPerChange": work.mapValues { ($0 * 100_000 / Double(max(1, processor.count))).rounded() / 100 },
+        ]
+    }
+}
+
+private struct FeedBench: View {
+    let feed: DemoFeed
+    let moving: Bool
+    let label: String
+    @State private var store = ChatStore.demo(DemoChatFixtures.feedLoad())
+    @State private var redraws = 0
+
+    var body: some View {
+        let redraw = redraws
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId, openHerPage: { _ = redraw })
+            .environment(\.listClock, DemoChatFixtures.now)
+            .environment(\.stillFrames, true)
+            .task {
+                try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+                ScrollBench.write(moving ? await whileMoving() : await atRest(), load: label)
+            }
+    }
+
+    private func change(_ index: Int) {
+        if feed == .redraw { redraws += 1 }
+        store.demoFeed(feed, index)
+    }
+
+    private func whileMoving() async -> ScrollReport {
+        let feeding = Task {
+            var index = 1
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(ScrollBench.feedMovingSeconds))
+                change(index)
+                index += 1
+            }
+        }
+        let report = await ScrollDriver(speed: ScrollBench.speed).run()
+        feeding.cancel()
+        return report
+    }
+
+    private func atRest() async -> ScrollReport {
+        var report = ScrollReport()
+        guard let list = ScrollDriver.largestScrollView(inSheet: false) else {
+            report.problem = "no scroll view"
+            return report
+        }
+        list.delegate?.scrollViewWillBeginDragging?(list)
+        list.setContentOffset(CGPoint(x: 0, y: list.contentSize.height * ScrollBench.feedReadsAt), animated: false)
+        list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false)
+        try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+        let parkedAt = list.contentOffset.y
+        var cost = FeedCost()
+        report.cpu.start()
+        ScrollBench.markStarted()
+        var index = 0
+        while ScrollBench.needsChange(after: index) {
+            index += 1
+            let before = MainWork.shared.reading()
+            change(index)
+            try? await Task.sleep(for: .seconds(ScrollBench.feedWaitSeconds))
+            cost.add(MainWork.shared.reading().since(before))
+        }
+        report.cpu.stop()
+        report.contentHeight = list.contentSize.height
+        report.reachedTop = true
+        report.feed = cost
+        if abs(list.contentOffset.y - parkedAt) > 1 { report.problem = "the reader was moved from \(parkedAt) to \(list.contentOffset.y)" }
+        return report
     }
 }
 
@@ -253,7 +371,9 @@ private struct SheetScrollBench: View {
         let covered = PageBuilds.byTitle
         work.deeper = ManageBench.deeperPage
         var report = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
-        report.cpu.coveredPageBuilds = covered.reduce(0) { $0 + PageBuilds.byTitle[$1.key, default: 0] - $1.value }
+        let rebuilt = covered.map { (title: $0.key, times: PageBuilds.byTitle[$0.key, default: 0] - $0.value) }.filter { $0.times > 0 }
+        report.cpu.coveredPageBuilds = rebuilt.reduce(0) { $0 + $1.times }
+        report.cpu.coveredPagesRebuilt = rebuilt.map(\.title).sorted()
         report.reachedTop = PageBuilds.byTitle.count > covered.count
         if !report.reachedTop { report.problem = "no deeper page opened" }
         return report
@@ -339,8 +459,14 @@ struct CPUSpan {
     var mostSizingsOfOneRow = 0
     var pageBuilds = 0
     var coveredPageBuilds: Int?
+    var coveredPagesRebuilt: [String] = []
     var chatViewBuilds = 0
+    var chatPartBuilds = 0
+    var listUpdates = 0
+    var listChanges = 0
+    private var listAtStart = (updates: 0, changes: 0)
     private var chatViewsAtStart = 0
+    private var chatPartsAtStart = 0
     var mostRowsBuiltForOlder: Int?
     var jumpButtonsBuilt = 0
     private var jumpButtonsAtStart = 0
@@ -353,6 +479,7 @@ struct CPUSpan {
     mutating func start() {
         let cost = TranscriptCost.shared
         cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
+        listAtStart = (cost.listUpdates, cost.listChanges)
         cost.resetLongest()
         cost.countSizingsPerRow()
         cost.forgetOlderArrivals()
@@ -360,6 +487,7 @@ struct CPUSpan {
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         pageBuildsAtStart = PageBuilds.total
         chatViewsAtStart = Self.chatViewsSoFar
+        chatPartsAtStart = Self.chatPartsSoFar
         started = (ProcessorTime.used(), CACurrentMediaTime())
     }
 
@@ -374,9 +502,12 @@ struct CPUSpan {
         self.started = nil
         pageBuilds = PageBuilds.total - pageBuildsAtStart
         chatViewBuilds = Self.chatViewsSoFar - chatViewsAtStart
+        chatPartBuilds = Self.chatPartsSoFar - chatPartsAtStart
         jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
+            listUpdates = cost.listUpdates - listAtStart.updates
+            listChanges = cost.listChanges - listAtStart.changes
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
             sizings = cost.sizings - cellsAtStart.sizings
             configureSeconds = cost.configureSeconds - cellsAtStart.configure
@@ -392,6 +523,11 @@ struct CPUSpan {
     @MainActor
     private static var jumpButtonsSoFar: Int {
         MainWork.shared.totals.notes[MainWork.jumpButtonBuilt, default: 0]
+    }
+
+    @MainActor
+    private static var chatPartsSoFar: Int {
+        MainWork.shared.totals.notes["chat-part", default: 0]
     }
 
     @MainActor
@@ -415,9 +551,13 @@ struct CPUSpan {
             "cellLayoutMsPerS": per(layoutSeconds),
             "pageBuilds": pageBuilds,
             "chatViewBuilds": chatViewBuilds,
+            "chatPartBuilds": chatPartBuilds,
+            "listUpdates": listUpdates,
+            "listChanges": listChanges,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
         if let coveredPageBuilds { counted["coveredPageBuilds"] = coveredPageBuilds }
+        if !coveredPagesRebuilt.isEmpty { counted["coveredPagesRebuilt"] = coveredPagesRebuilt }
         if let mostRowsBuiltForOlder { counted["mostRowsBuiltForOlder"] = mostRowsBuiltForOlder }
         return counted
     }
@@ -432,6 +572,7 @@ struct ScrollReport {
     var contentHeight: CGFloat = 0
     var problem: String?
     var opening: FrameLog?
+    var feed: FeedCost?
 
     func json(load: String) -> [String: Any] {
         var all = FrameLog()
@@ -455,6 +596,7 @@ struct ScrollReport {
             "cpu": cpu.json,
         ]
         if let problem { object["problem"] = problem }
+        if let feed { object["feed"] = feed.json }
         if let opening { object["opening"] = opening.json }
         return object
     }
@@ -550,7 +692,7 @@ final class ScrollDriver: NSObject {
         finish = nil
     }
 
-    private static func largestScrollView(inSheet: Bool) -> UIScrollView? {
+    static func largestScrollView(inSheet: Bool) -> UIScrollView? {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         let roots: [UIView] = inSheet
             ? windows.compactMap { topPresented(from: $0.rootViewController)?.view }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { WebProviderId } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   createWebProvider,
   fetchWithProviders,
@@ -28,7 +29,7 @@ import {
 
 export interface WebToolOutcome {
   readonly ok: boolean;
-  readonly code: string | null;
+  readonly code: ToolFailureCode | null;
   readonly output: string;
   readonly fellBackFrom?: readonly WebProviderAttempt[];
 }

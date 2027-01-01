@@ -407,7 +407,13 @@ describe("strict product configuration", () => {
       voice: "Serena",
       languageType: "Chinese",
       firstAudioTimeoutMs: 1500,
+      nextAudioTimeoutMs: 3000,
       maximumCharacters: 600,
+      monthly: {
+        mostUsdCents: 100,
+        keptForOneCallUsdCents: 10,
+        usdCentsPerTenThousandCharacters: 10,
+      },
     };
     const withSpeech = (change: Record<string, unknown>, provider = "magpie") => {
       const input = config(path.join(tmpdir(), "himawari-speech"));
@@ -429,7 +435,9 @@ describe("strict product configuration", () => {
         voice: "Serena",
         languageType: "Chinese",
         firstAudioTimeoutMs: 1500,
+        nextAudioTimeoutMs: 3000,
         maximumCharacters: 600,
+        monthly: speech.monthly,
       });
     });
 
@@ -445,6 +453,15 @@ describe("strict product configuration", () => {
       { name: "a provider id with a path", change: { provider: "dashscope/../x" } },
       { name: "a first-audio limit below 200 ms", change: { firstAudioTimeoutMs: 100 } },
       { name: "more than 600 characters a sentence", change: { maximumCharacters: 601 } },
+      { name: "no monthly limit", change: { monthly: undefined } },
+      {
+        name: "a free price",
+        change: { monthly: { ...speech.monthly, usdCentsPerTenThousandCharacters: 0 } },
+      },
+      {
+        name: "one call kept larger than the month",
+        change: { monthly: { ...speech.monthly, keptForOneCallUsdCents: 101 } },
+      },
     ])("refuses $name", ({ change }) => {
       expect(() =>
         parseProductConfiguration(withSpeech(change), "2026-11-26T00:00:00.000Z"),

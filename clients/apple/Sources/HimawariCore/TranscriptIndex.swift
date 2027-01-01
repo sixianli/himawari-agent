@@ -5,7 +5,6 @@ public struct TranscriptIndex: Sendable {
 
     public let entries: [TranscriptLayout.Entry]
     public let quotes: [String: String]
-    public let latestQuestion: String?
     private let messages: [ThreadMessage]
     private let runs: [ThreadRunSummary]
     public let writing: [String]
@@ -28,7 +27,6 @@ public struct TranscriptIndex: Sendable {
         matters = page.matters
         underTheirQuestion = page.underTheirQuestion
         quotes = page.quotes
-        latestQuestion = messages.last { $0.role == .owner }?.messageId
         positionOfRun = Dictionary(runs.enumerated().map { ($0.element.runId, $0.offset) }, uniquingKeysWith: { first, _ in first })
         var positions: [String: Int] = [:]
         positions.reserveCapacity(messages.count)

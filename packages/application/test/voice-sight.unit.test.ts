@@ -13,6 +13,7 @@ function pictureAt(takenAtMs: number): CallPicture {
     height: 1920,
     scale: 0.5,
     orientation: "up",
+    shows: "camera",
     covered: [],
   };
 }
@@ -35,6 +36,23 @@ describe("the pictures of a call live only in memory", () => {
     expect(taken(view.latest(4))).toEqual([2_000, 3_000, 4_000, 6_500]);
     clock.at = 8_500;
     expect(taken(view.latest(4))).toEqual([4_000, 6_500]);
+  });
+
+  it("[ADR-0401-D8] what the phone read goes with that picture only, and is gone once the camera is closed", () => {
+    const view = viewAt({ at: 0 });
+    view.read(1_000, "食塩相当量 0.60g");
+    view.show(pictureAt(1_000));
+    view.show(pictureAt(2_000));
+    expect(view.latest(4).map(({ words }) => words)).toEqual(["食塩相当量 0.60g", undefined]);
+
+    view.read(3_000, "旧的字");
+    view.show(pictureAt(4_000));
+    expect(view.latest(1)[0]?.words).toBeUndefined();
+
+    view.read(5_000, "关掉前的字");
+    view.close();
+    view.show(pictureAt(5_000));
+    expect(view.latest(1)[0]?.words).toBeUndefined();
   });
 
   it("[ADR-0401-D4] still sees a scene that does not move, because the phone says nothing changed", () => {

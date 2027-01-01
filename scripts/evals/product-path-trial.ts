@@ -29,6 +29,7 @@ import {
   toolUsageFor,
 } from "../../test/fixtures/tool-loading.ts";
 import { type RelayExchange, startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { EffortWatch } from "./effort-sent.ts";
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
@@ -44,7 +45,9 @@ import {
   unsettledLineEndings,
 } from "./eval-projects.ts";
 import type { OwnerAnswer, OwnerAtHand } from "./owner-at-hand.ts";
+import { OwnerWhoAnswers } from "./owner-who-answers.ts";
 import { type ToolUse, toolUsesIn } from "./project-talk-score.mjs";
+import { sayWhenReady } from "./say-when-ready.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const MESSAGES_ENDPOINT = "/v1/messages";
@@ -83,6 +86,8 @@ export interface TrialInput {
   readonly files?: readonly { readonly path: string; readonly content: string }[] | undefined;
   readonly turns: readonly Turn[];
   readonly approves?: readonly string[];
+  readonly answer?: string;
+  readonly onAnswer?: (say: string) => void;
   readonly settleMs?: number;
   readonly endsAt?: number;
   readonly disturb?: (service: Pick<ProductPathInstallation, "start" | "stop">) => Promise<void>;
@@ -135,6 +140,7 @@ export interface TrialOutcome {
   readonly lateTurns: readonly string[];
   readonly interjections: readonly Interjection[];
   readonly answers: readonly string[];
+  readonly answered: readonly Interjection[];
   readonly summary: unknown;
   readonly toolCalls: number;
   readonly receiptsUsd: number;
@@ -151,6 +157,7 @@ export interface TrialOutcome {
   readonly measures: readonly TurnMeasure[];
   readonly modelCalls: readonly RelayExchange[];
   readonly toolUses: readonly ToolUse[];
+  readonly effortsSent: Readonly<Record<string, number>>;
   readonly runs: readonly {
     readonly runId: string;
     readonly threadId: string;
@@ -435,6 +442,8 @@ export async function openProductPathBench(build: {
   const reasoningLevels = EFFORT ? PRODUCT_PATH_MODEL.thinkingLevels : [];
   let modelCalls: RelayExchange[] = [];
   let toolUses = new Map<string, ToolUse>();
+  let effortWatch = new EffortWatch();
+  let owner: OwnerWhoAnswers | undefined;
   const relay = await startModelRelay({
     upstream: EVAL_UPSTREAM,
     apiKey: API_KEY,
@@ -453,8 +462,10 @@ export async function openProductPathBench(build: {
       }
       loadingWatch.observe(bytes);
       const request = JSON.parse(bytes.toString("utf8"));
+      effortWatch.observe(request);
       for (const name of requestToolNames(request)) offeredTools.add(name);
       for (const use of toolUsesIn(request)) toolUses.set(use.id, use);
+      owner?.hears(request);
     },
     answered: (exchange) => {
       modelCalls.push(exchange);
@@ -489,6 +500,9 @@ export async function openProductPathBench(build: {
     requestCount = 0;
     modelCalls = [];
     toolUses = new Map();
+    owner = input.answer === undefined ? undefined : new OwnerWhoAnswers(input.answer);
+    const answered: Interjection[] = [];
+    effortWatch = new EffortWatch();
     const spentBeforeUsd = budget.spentUsd;
     loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
@@ -585,21 +599,28 @@ export async function openProductPathBench(build: {
         return wanted.length > 0;
       };
       let sentAt = Date.now();
+      const stopped = () =>
+        input.stopWhen?.({
+          interjections,
+          modelCalls,
+          databasePath: installation.databasePath,
+          sentAt,
+        }) ?? false;
+      const answerAsks = async () => {
+        const say = owner?.next();
+        if (say === undefined) return false;
+        answered.push({ say, sentAt: Date.now() });
+        await device.send(main, say);
+        input.onAnswer?.(say);
+        return true;
+      };
       const settleTurn = async (readyWhen?: () => boolean) => {
         const settled = await settle(
           installation.databasePath,
           Math.min(settleMs, Math.max(0, (input.endsAt ?? Number.POSITIVE_INFINITY) - Date.now())),
-          answerApprovals,
+          async () => (await answerApprovals()) || (await answerAsks()),
           attending !== null,
-          () =>
-            readyWhen?.() ||
-            input.stopWhen?.({
-              interjections,
-              modelCalls,
-              databasePath: installation.databasePath,
-              sentAt,
-            }) ||
-            false,
+          () => readyWhen?.() || stopped(),
           input.stillWaiting,
           () => input.disturb?.(installation) ?? Promise.resolve(),
         );
@@ -624,12 +645,14 @@ export async function openProductPathBench(build: {
       for (const turn of input.turns) {
         const { afterOpened, afterToolCalls, afterSeconds, readyWhen } = turn;
         if (readyWhen) {
-          if ((await settleTurn(readyWhen)) === "timeout") break;
-          sentAt = Date.now();
-          interjections.push({ say: turn.say, sentAt });
-          await device.send(main, turn.say);
-          turnsSent += 1;
-          continue;
+          const send = async (say: string) => {
+            sentAt = Date.now();
+            interjections.push({ say, sentAt });
+            await device.send(main, say);
+            turnsSent += 1;
+          };
+          if (await sayWhenReady(turn, { settle: settleTurn, stopped, send })) continue;
+          break;
         }
         if (afterSeconds !== undefined) {
           const wait = Math.max(0, sentAt + afterSeconds * 1_000 - Date.now());
@@ -719,12 +742,14 @@ export async function openProductPathBench(build: {
       );
       await installation.close();
     }
+    effortWatch.requireSent(EFFORT);
     return {
       ending,
       turnsSent,
       lateTurns,
       interjections,
       answers,
+      answered,
       summary,
       toolCalls,
       receiptsUsd: budget.spentUsd - spentBeforeUsd,
@@ -734,6 +759,7 @@ export async function openProductPathBench(build: {
       measures,
       modelCalls,
       toolUses: [...toolUses.values()],
+      effortsSent: effortWatch.seen(),
       runs,
       toolLoading: loadingWatch.seen(),
       approvalsGiven,

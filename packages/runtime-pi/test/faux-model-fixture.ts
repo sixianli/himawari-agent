@@ -166,3 +166,22 @@ export async function createScriptedModelFixture(
   };
   return { models, descriptor, observed };
 }
+
+const THOUGHT_ABOUT = [
+  "关卡",
+  "障碍",
+  "计分",
+  "音效",
+  "画面",
+  "操作",
+  "难度",
+  "存档",
+  "奖励",
+  "敌人",
+];
+const about = (seed: number) =>
+  THOUGHT_ABOUT[Math.floor(Math.abs(Math.sin(seed) * 10_000)) % THOUGHT_ABOUT.length];
+
+export function longThought(sentences: number): string {
+  return `先想好关卡。${Array.from({ length: sentences }, (_, at) => `先想好${about(at)}和${about(at * 3 + 1)}。`).join("")}`;
+}

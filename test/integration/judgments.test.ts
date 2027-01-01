@@ -677,7 +677,7 @@ describe("[ADR-0403] what a judgment costs", () => {
           choices: ["explicit", "not_explicit"],
           data: {},
         }),
-      ).toEqual({ choice: "explicit", confidence: 950 });
+      ).toMatchObject({ choice: "explicit", confidence: 950 });
       await composition.close();
       expect(outcomes).toEqual([["ownerIntent", null]]);
       const readonly = new Database(databasePath, { readonly: true });
@@ -717,6 +717,7 @@ describe("[ADR-0403] what a judgment costs", () => {
       });
       const ref = `magpie:${JUDGE}`;
       const availability = new ModelAvailability({
+        coveredByPlan: () => true,
         connection: "magpie",
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
@@ -764,7 +765,7 @@ describe("[ADR-0403] what a judgment costs", () => {
       ]);
 
       refused = false;
-      expect(await ask()).toEqual({ choice: "explicit", confidence: 950 });
+      expect(await ask()).toMatchObject({ choice: "explicit", confidence: 950 });
       await availability.idle();
       expect(await stored()).toEqual([]);
       await composition.close();

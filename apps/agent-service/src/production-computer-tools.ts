@@ -11,6 +11,7 @@ import {
   type HostReadOnlyPort,
   type ProductConfiguration,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   PI_CONTAINER_RUNNER_PATH,
@@ -88,7 +89,7 @@ export type ProductionComputerAttachInput = Pick<
 export interface ProductionComputerToolResult {
   readonly modelContent: string;
   readonly isError: boolean;
-  readonly errorCode: string | null;
+  readonly errorCode: ToolFailureCode | null;
 }
 
 export type ComputerPlaceSource = string | Uint8Array | AsyncIterable<Uint8Array>;

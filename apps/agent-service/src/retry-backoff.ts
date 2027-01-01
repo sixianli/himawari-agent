@@ -7,15 +7,20 @@ export interface RetryBackoffSettings {
 
 const JITTER_SHARE = 0.2;
 
+function spreadOut(ms: number, random: () => number): number {
+  return Math.round(ms * (1 + JITTER_SHARE * Math.min(Math.max(random(), 0), 1)));
+}
+
 export function retryDelayMs(
   failures: number,
   settings: RetryBackoffSettings,
   random: () => number = Math.random,
 ): number {
   const doublings = Math.min(Math.max(1, Math.trunc(failures)) - 1, 30);
-  const base = Math.min(settings.longestRetryMs, settings.firstRetryMs * 2 ** doublings);
-  const spread = Math.min(Math.max(random(), 0), 1);
-  return Math.round(base * (1 + JITTER_SHARE * spread));
+  return spreadOut(
+    Math.min(settings.longestRetryMs, settings.firstRetryMs * 2 ** doublings),
+    random,
+  );
 }
 
 export interface ModelOutageBreakerOptions {
@@ -27,7 +32,6 @@ export interface ModelOutageBreakerOptions {
 export class ModelOutageBreaker {
   readonly #options: ModelOutageBreakerOptions;
   readonly #recovered = new Set<() => void>();
-  #refusals = 0;
   #lastAt: string | null = null;
   #nextTrialAt = 0;
 
@@ -37,8 +41,7 @@ export class ModelOutageBreaker {
 
   observe(outage: ModelRouteOutage | null): void {
     if (!outage) {
-      if (this.#refusals === 0) return;
-      this.#refusals = 0;
+      if (!this.down()) return;
       this.#lastAt = null;
       this.#nextTrialAt = 0;
       for (const listener of this.#recovered) {
@@ -49,11 +52,16 @@ export class ModelOutageBreaker {
       return;
     }
     if (outage.lastAt === this.#lastAt) return;
-    this.#refusals += 1;
     this.#lastAt = outage.lastAt;
+    const { firstRetryMs, longestRetryMs } = this.#options.settings();
+    const lastAt = Date.parse(outage.lastAt);
+    const lasted = lastAt - Date.parse(outage.since);
     this.#nextTrialAt =
-      Date.parse(outage.lastAt) +
-      retryDelayMs(this.#refusals, this.#options.settings(), this.#options.random);
+      lastAt +
+      spreadOut(
+        Math.min(longestRetryMs, firstRetryMs + lasted),
+        this.#options.random ?? Math.random,
+      );
   }
 
   async settle(): Promise<void> {
@@ -61,15 +69,15 @@ export class ModelOutageBreaker {
   }
 
   down(): boolean {
-    return this.#refusals > 0;
+    return this.#lastAt !== null;
   }
 
   allows(now: string): boolean {
-    return this.#refusals === 0 || Date.parse(now) >= this.#nextTrialAt;
+    return !this.down() || Date.parse(now) >= this.#nextTrialAt;
   }
 
   nextTrialAt(): string | null {
-    return this.#refusals === 0 ? null : new Date(this.#nextTrialAt).toISOString();
+    return this.down() ? new Date(this.#nextTrialAt).toISOString() : null;
   }
 
   onRecovered(listener: () => void): () => void {

@@ -25,12 +25,15 @@ import {
   createDataExportTextPolicy,
   EnvelopePayloadProtector,
   JsonFileConfigurationPort,
+  parseMemoryCorrections,
   parseRealJobRound,
   RestrictedSecretFileSource,
+  writeMemoryCorrections,
   writeRealJobs,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
 import { BROWSER_USE_FILE, buildBrowserUseExport } from "./browser-use-export.js";
+import { buildMemoryChangesExport, MEMORY_CHANGES_FILE } from "./memory-changes-export.js";
 import { buildOwedExport, OWED_EXPORT_FILE } from "./owed-export.js";
 import { buildRunTraceExport, RUN_TRACE_FILE } from "./run-trace-export.js";
 import { lockStoppedTarget } from "./stopped-target-lock.js";
@@ -53,12 +56,19 @@ const ACTIONS = [
   "export-run-trace",
   "export-browser-use",
   "export-owed",
+  "export-memory-changes",
   "load-real-jobs",
+  "load-memory-corrections",
   "inspect",
   "import",
 ] as const;
 const WINDOW_ACTIONS: readonly DataAction[] = ["export-run-trace", "export-browser-use"];
-const LIVE_ONLY_ACTIONS: readonly DataAction[] = ["export-owed", "load-real-jobs"];
+const LIVE_ONLY_ACTIONS: readonly DataAction[] = [
+  "export-owed",
+  "export-memory-changes",
+  "load-real-jobs",
+  "load-memory-corrections",
+];
 const LIVE_ACTIONS: readonly DataAction[] = [
   "export-chats",
   ...LIVE_ONLY_ACTIONS,
@@ -255,6 +265,19 @@ export async function runDataCommand(
       counts: { jobs: round.jobs.length, limitMicros: round.limitMicros },
     });
   }
+  if (action === "load-memory-corrections") {
+    const corrections = parseMemoryCorrections(await readAll(input));
+    await writeMemoryCorrections(
+      { scope, protector, stateRoot: configuration.stateRoot, now: now() },
+      corrections,
+    );
+    return Object.freeze({
+      outputSchemaVersion: 1,
+      command: "data.load-memory-corrections",
+      operator,
+      counts: { undo: corrections.undo.length, reword: corrections.reword.length },
+    });
+  }
   const passphrase = await readPassphrase(values.get("--passphrase-file"));
   const live = flags.has("--live");
   const databasePath = path.join(configuration.stateRoot, "data", "product.sqlite");
@@ -360,6 +383,24 @@ export async function runDataCommand(
         return Object.freeze({
           outputSchemaVersion: 1,
           command: "data.export-owed",
+          operator,
+          out,
+          counts: result.counts,
+        });
+      }
+      if (action === "export-memory-changes") {
+        const out = values.get("--out");
+        if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+        const result = await buildMemoryChangesExport({
+          database,
+          scope,
+          protector,
+          policy: createDataExportTextPolicy(),
+        });
+        await writePortableDirectory(out, new Map([[MEMORY_CHANGES_FILE, result.file]]));
+        return Object.freeze({
+          outputSchemaVersion: 1,
+          command: "data.export-memory-changes",
           operator,
           out,
           counts: result.counts,

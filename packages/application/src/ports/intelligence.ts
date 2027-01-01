@@ -6,6 +6,7 @@ import type { ModelRefusalReason } from "./model-availability.js";
 import type { ModelInvocationPricing } from "./model-invocation.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
+import type { ToolFailureCode } from "./tool-failures.js";
 
 export type { ProductContextEnvelopeV1 } from "./context-projection.js";
 
@@ -421,6 +422,8 @@ export interface RuntimeProjectionContext {
 export interface RuntimeProjectionImage {
   readonly mimeType: string;
   readonly data: string;
+  readonly ofPhoneScreen?: true;
+  readonly words?: string;
 }
 
 export interface RuntimeProjectionContextBlock {
@@ -572,11 +575,10 @@ export interface RuntimeToolInvocation {
   readonly dataClassification: DataClassification;
 }
 
-export interface RuntimeToolPreflightDecision {
-  readonly allowed: boolean;
+export type RuntimeToolPreflightDecision = {
   readonly permissionDecisionRef: string;
   readonly reasonCode: string;
-}
+} & ({ readonly allowed: true } | { readonly allowed: false; readonly errorCode: ToolFailureCode });
 
 export interface RuntimeApprovalWait {
   readonly approvalRequestId: string;
@@ -594,10 +596,10 @@ export interface RuntimeToolSettledResult {
   readonly executionTiming?: { readonly startedAt: string; readonly endedAt: string };
   readonly outcome: "succeeded" | "failed" | "result_unknown";
   readonly resultRef: PayloadRef | null;
-  readonly errorCode: string | null;
+  readonly errorCode: ToolFailureCode | null;
   readonly externalActionId: string | null;
   readonly modelContent: string;
-  readonly modelImages?: readonly { readonly mimeType: string; readonly data: string }[];
+  readonly modelImages?: readonly RuntimeProjectionImage[];
   readonly displayImageRef?: PayloadRef;
   readonly contentClassification?: DataClassification;
   readonly refused?: true;

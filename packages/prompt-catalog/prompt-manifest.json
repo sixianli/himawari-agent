@@ -525,9 +525,9 @@
     "reason": "当场停下时 Pi 会丢掉写到一半的回答，由我们把想到和写到的带回去接着做，不从头来；接在最后，前面的缓存不动"
   },
   "chat.said-while-working.question": {
-    "sha256": "2504137bae2395901f77d4ef1c1fdfd67b8e3941e4f398b1d7267fa12d2a894c",
-    "changedIn": "ADR 0418",
-    "reason": "你在它干活时又说一句，先认出是不是在改手上哪一件，是就当场停下来听；分不清时选不打断的那一项"
+    "sha256": "4e5b4848ab7394dc0b4520276f470be9987a7bb54bf79d226fa67e14259023fe",
+    "changedIn": "ADR 0437",
+    "reason": "你在它干活时又说一句，先认出是在改手上哪一件、只是在催或重复同一件，还是另一件事；改的当场停下来听，催的等结果一起答，分不清时选不打断的那一项"
   },
   "chat.said-while-working.step-answering": {
     "sha256": "dde84ae68d85d719d12b4fc07fccf4e706b1e2d2189759302b65eea2fab5ac5c",
@@ -538,6 +538,11 @@
     "sha256": "0738eeb8848fb90b8136ce6b0d132ff22d9db4bb868b69b6ff9a07e2126eb11f",
     "changedIn": "ADR 0418",
     "reason": "判断你这句是不是在改手上的活时，告诉判断模型那件活正在想"
+  },
+  "chat.sent-away.question": {
+    "sha256": "47ea3299287ad86909de021476eab8d8b11656e1461d236f80a71003b3dd4408",
+    "changedIn": "ADR 0439",
+    "reason": "通话里叫它走要马上挂断，单独问一次判断模型；分不清就选留下，照旧由主对话定"
   },
   "chat.soul": {
     "sha256": "c2bb23c18a75c0869f85ae135ec4d64893ebeac73cc1c80b0dd32e9474f6806e",
@@ -753,6 +758,11 @@
     "sha256": "a7f38ad4b623d22adfe47302d454e2407f4027844bd5762408fbc0fbe5c17e22",
     "changedIn": "ADR 0335 决定 4",
     "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "chat.went-round-in-circles": {
+    "sha256": "cbbedcfb94e2adbab3fed0d1b6b3f8c79087bfbe61f924bce6dbbd73c72fcd80",
+    "changedIn": "I-261231-h6ak",
+    "reason": "新增：模型写着写着原地重复、停不下来时，整段丢掉让它重来一次"
   },
   "conditions.board.header": {
     "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
@@ -984,6 +994,11 @@
     "changedIn": "I-261229-zavg",
     "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
+  "inbox.events.preface.owner-action": {
+    "sha256": "e46df0845176ecdb80294f81926586aab958cf16f99ebd9f44453738a60b3d20",
+    "changedIn": "I-261229-zavg",
+    "reason": "用户填了密码卡或点了试着撤回以后的那一轮，开头说清最后写的回答直接显示给用户，免得同一句答两遍"
+  },
   "inbox.events.preface.owner-mail": {
     "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
     "changedIn": "ADR 0382",
@@ -1194,6 +1209,11 @@
     "changedIn": "ADR 0390",
     "reason": "新增：动手前先说的那句话，在回答写出来以后还有没有用；过期了就从气泡里收掉，拿不准留着"
   },
+  "judgment.opening-words-covered": {
+    "sha256": "4103156ad99091432d1d339364fe898d8e965bf79bc23d83df427d0cc7f911ef",
+    "changedIn": "ADR 0390",
+    "reason": "新增：第一次没收掉的话，等回答写完后连回答一起再判一次；回答里已经有了就收掉，拿不准留着"
+  },
   "judgment.own-record": {
     "sha256": "9225bc6573469819bda2b20de22c66cd497d68977082db8eb4020480aca67bfb",
     "changedIn": "ADR 0422",
@@ -1360,9 +1380,9 @@
     "reason": "Andy 2026-11-12 同意的“主动提议下一步”方案第 0 步：近期安排加入带日期的记忆；这 7 天的提醒全部读到且其中没有它时才写“这 7 天里没有提醒”"
   },
   "memory.cascade": {
-    "sha256": "635a5ae1f1c89b8b216bb228a7c3289e4429bce03c6a479eaf93dcd57fccd339",
-    "changedIn": "ADR 0318",
-    "reason": "ADR 0318 第 2 步：一条记忆改了或删了，由它推出的记忆按推导关系跟着改或标过时，检索到的相关记忆要么改要么标拿不准"
+    "sha256": "0873bcc13760f92597ecac4cda58ebd3cc4fd61b305db75a7b4563486bcbf146",
+    "changedIn": "ADR 0440",
+    "reason": "ADR 0440 决定 4：说清什么叫“有关系”，以及删掉一条只是不要这一条，不说明别的不对；意思没变就不改（事故 I-261231-cak1）"
   },
   "memory.cascade.imported": {
     "sha256": "a3833f396aa624c1cbeff0187138834d63fdef05761d9a8bdb174e37ef65f766",
@@ -4374,6 +4394,41 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "tools.result.device-action.usage.mac-app-allow": {
+    "sha256": "22743c0a9c9ec0688fc2b95136ae9a3b4b141106c9578e6516f18b7af2681cc1",
+    "changedIn": "2024",
+    "reason": "ADR 0399：卡上说清要在那个软件里做什么，并让用户能选以后都行"
+  },
+  "tools.result.device-action.usage.mac-app-change": {
+    "sha256": "217fa14203110f96f25c40a87a9c70f2cf12c8344fa79bd6987deae73c7518f7",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-commit": {
+    "sha256": "c7bd84291b4b56c4197a0726417f0428eee1e696f4ee59c84409589146a4d628",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-finish": {
+    "sha256": "8dbf6b69a8602470336c619c041738fe2ab760322dae7311e34833a1da04b478",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-list": {
+    "sha256": "3d37cbb68efc366d246a5f83177b9ca322cde060c3b1924887454f349112a5cb",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-look": {
+    "sha256": "1be77ac60256e07ecf973338dcc1c61b27261c7dfb3433c007db4f8ead4e798c",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-open": {
+    "sha256": "3ef6f97f2437dc248627482f16c18833b4e76a5900250c77f6aed73e2965d07c",
+    "changedIn": "PR 2024",
+    "reason": "在 Mac 软件里打开的文件改成照抄 files.find 的 fileId"
+  },
   "tools.result.device-action.describe": {
     "sha256": "3806576f41cfb38ec9842f289f28f26120ab4d52e169027df05cbb94d4e1ac0c",
     "changedIn": "提示词改版 PR②",
@@ -4970,9 +5025,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.run-project": {
-    "sha256": "6458c37bf385a778820c75b12b727b2771bd96e23a45327dea1fd00c8c19be59",
+    "sha256": "6f80580b1967cbf5563e4612609a2dda1b608c6c8d862e06ce3d18b597c07e96",
     "changedIn": "ADR 0414",
-    "reason": "ADR 0414 决定 15：能打开的一版攒着等用户回来只说一条，几件要定的一次点完"
+    "reason": "问用户花多少的时候照实说：大考一里它问完就说“我先按 40 美元开始做”，其实他答之前只能花到默认的 1 美元，到了就停"
   },
   "tools.schedule-task": {
     "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",
@@ -5270,14 +5325,24 @@
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
   "chat.call-sight-rules": {
-    "sha256": "8172825bea3a87778a13cbf1dee5c6288f011b5a4ad0fd855eb1a9414c0f8cc6",
-    "changedIn": "ADR 0401 决定 6、13",
-    "reason": "画面改由主对话自己看：看不清怎么说、和画面无关就不提、涂黑的和画面里的字怎么对待，从看图模型的提示词搬到这里，放在图前面，一代历史只附一次"
+    "sha256": "574e7c4a09f59f83bf871647937d51390329bdbbcc2ae5b629c0631fe68970f5",
+    "changedIn": "ADR 0401 决定 6、8、13",
+    "reason": "考题暴露两条规矩抢一句话：问怎么弄时该说下一步，关系到电的又说只说看到了什么；分开写清。另写明画面是手机自动拍的，没说到就当没有；记事先说是什么东西；断了的零件不说装回去能用，没查到不凭印象报店名；数字两次读的不一样就请拿近（决定 8）；步骤照动手先后说、坏了先对用处和毛病、看得见的够答就不叫重拍；糊得认不出时只说看不清和怎么挪，不补一句像是什么：四遍整套考试里两次瞎编都出在补的那一句；问能不能、是不是、为什么时，答完结论还要说下一步，教动手丢的分多半是缺这一句；放坏的吃的说扔掉，考题里说过煮熟吃掉"
   },
   "chat.live-picture": {
     "sha256": "076c61fdcf3b0d3d921d8f185d9829af75317506cc24639f3f9ec1fb69d97a7e",
     "changedIn": "ADR 0401 决定 12",
     "reason": "跟在带图的那句话后面；图拿掉以后这句留着，前后一字不差"
+  },
+  "chat.picture-words": {
+    "sha256": "9853ba7dc448677ac1fe3de19c853f2ec7922925d4875c846a0ea748a9099bcd",
+    "changedIn": "ADR 0401 决定 8",
+    "reason": "手机从画面认出的字，跟在带图的那句话后面给主模型核对数字，和图一起从历史里拿掉"
+  },
+  "chat.screen-picture": {
+    "sha256": "780ab6a84ceae5b24c0b5dee8fe1149ec634f48f43d46b110864d7f47b451217",
+    "changedIn": "ADR 0401 第 4 步",
+    "reason": "ADR 0401 第 4 步：通话里给它看手机屏幕时，要让它知道这不是镜头拍的，看不清该请用户放大或翻页，不说挪手机"
   },
   "tool-result.view-model-cannot-see": {
     "sha256": "68b4633a99a15019978b3929d14e813ae5044cd304c0e508c0b3e5537afe8bdb",
@@ -5289,39 +5354,29 @@
     "changedIn": "ADR 0401 决定 5、12",
     "reason": "再看一眼拿到的是一张新画面，不再是别的模型写的文字"
   },
-  "tools.result.device-action.usage.mac-app-allow": {
-    "sha256": "22743c0a9c9ec0688fc2b95136ae9a3b4b141106c9578e6516f18b7af2681cc1",
-    "changedIn": "2024",
-    "reason": "ADR 0399：卡上说清要在那个软件里做什么，并让用户能选以后都行"
+  "view.danger-question": {
+    "sha256": "d070abb95ec2e83a17dfc6187a2fa02133a8e0ca5cea4f16829ab81fc4d17ca4",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：画面开着时固定多问的一件，有没有正在发生的危险；平常做饭、可能会危险都不算，免得乱叫"
   },
-  "tools.result.device-action.usage.mac-app-change": {
-    "sha256": "217fa14203110f96f25c40a87a9c70f2cf12c8344fa79bd6987deae73c7518f7",
-    "changedIn": "ADR 0399 第 2 步",
-    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  "view.watch-doing-question": {
+    "sha256": "526d9e2fae6dd2faba6c0a3b7dde1d053da3697f0754e4e8363fa3c077857872",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：他一步一步动手时，看连着的几张画面判断这一步是不是正在做错；还没动手、拿不准都不算错"
   },
-  "tools.result.device-action.usage.mac-app-commit": {
-    "sha256": "c7bd84291b4b56c4197a0726417f0428eee1e696f4ee59c84409589146a4d628",
-    "changedIn": "ADR 0399 第 2 步",
-    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  "view.watch-waiting-question": {
+    "sha256": "483c59a5adda2a321fcb7d82b419a6ab5755a2518491f53458f494bf37a9ab65",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：他托 Himawari 看住一件事时，看连着的几张画面判断等的事发生了没有；看着像的不算"
   },
-  "tools.result.device-action.usage.mac-app-finish": {
-    "sha256": "8dbf6b69a8602470336c619c041738fe2ab760322dae7311e34833a1da04b478",
-    "changedIn": "ADR 0399 第 2 步",
-    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  "view.watch-confirm": {
+    "sha256": "10d9372a64f25c2a5107910de380dc8572f36d3996f45b3deec93163c27d7873",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：判断模型常把看不清的工具当成徒手，所以由主模型再看一眼，真错了才写要说的那一句"
   },
-  "tools.result.device-action.usage.mac-app-list": {
-    "sha256": "3d37cbb68efc366d246a5f83177b9ca322cde060c3b1924887454f349112a5cb",
-    "changedIn": "ADR 0399 第 2 步",
-    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
-  },
-  "tools.result.device-action.usage.mac-app-look": {
-    "sha256": "1be77ac60256e07ecf973338dcc1c61b27261c7dfb3433c007db4f8ead4e798c",
-    "changedIn": "ADR 0399 第 2 步",
-    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
-  },
-  "tools.result.device-action.usage.mac-app-open": {
-    "sha256": "3ef6f97f2437dc248627482f16c18833b4e76a5900250c77f6aed73e2965d07c",
-    "changedIn": "PR 2024",
-    "reason": "在 Mac 软件里打开的文件改成照抄 files.find 的 fileId"
+  "view.watch-confirm-asked": {
+    "sha256": "8eb1b66c8823bf910d0d28ca0d8c56dcf245bcc310fd097a4a89efb67bd20f3d",
+    "changedIn": "ADR 0401 决定 7",
+    "reason": "新增：再看一眼时跟在图片后面的这一句"
   }
 }

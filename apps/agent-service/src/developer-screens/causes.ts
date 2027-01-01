@@ -57,5 +57,5 @@ export function causeOf(code: string | null): {
   const known = CAUSES[code];
   return known
     ? { key: code, ...known, cutOff }
-    : { key: code, name: "没见过的错误", where: code, cutOff };
+    : { key: code, name: "没见过的错误", where: "还没写过说明", cutOff };
 }

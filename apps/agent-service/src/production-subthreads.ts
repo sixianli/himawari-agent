@@ -111,6 +111,7 @@ import {
   TOOL_WAIT_RESULT,
 } from "@himawari-agent/prompt-catalog";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { LookAgain } from "./look-again.ts";
 import { onlyArguments, unfitArgument, wrongArgument } from "./production-action-arguments.js";
 import { handedOverThreads } from "./production-browser-hand-overs.js";
 import {
@@ -202,7 +203,6 @@ const PASS_ON_RETRY_MS = 100;
 const TIMER_MISFIRE_GRACE_MS = 400 * 86_400_000;
 const TIMER_MIN_MINUTES = 5;
 const TIMER_MAX_MINUTES = 525_600;
-const LOOK_AGAIN_WITHIN_MS = 24 * 60 * 60_000;
 const TIMER_DUE_BATCH = 50;
 const TIMER_LIST_LIMIT = 200;
 const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed"];
@@ -886,9 +886,14 @@ export class ProductionSubthreads {
   #ticking: Promise<void> | undefined;
 
   readonly #conditions: ProductionConditionTasks;
+  readonly #lookAgain: LookAgain;
 
   constructor(options: ProductionSubthreadsOptions) {
     this.#options = options;
+    this.#lookAgain = new LookAgain({
+      now: () => options.clock.now(),
+      look: () => this.projectRunEnded(),
+    });
     this.#conditions = new ProductionConditionTasks({
       scope: { ownerId: options.ownerId, agentId: options.agentId },
       store: options.store,
@@ -1557,13 +1562,7 @@ export class ProductionSubthreads {
         return line ? this.#remaining(line) : 0;
       },
       overBudget: (threadId) => this.overBudget(threadId),
-      lookAgainAt: (at) => {
-        const waitMs = Date.parse(at) - Date.parse(this.#options.clock.now());
-        setTimeout(
-          () => this.projectRunEnded(),
-          Math.min(LOOK_AGAIN_WITHIN_MS, Math.max(0, waitMs)),
-        ).unref();
-      },
+      lookAgainAt: (at) => this.#lookAgain.at(at),
       continueAfterFailure: (threadId, runId, text) => this.#continueProject(threadId, runId, text),
       stuck: (threadId, runId, text) => this.#projectStuck(threadId, runId, text),
       settle: (threadId, runId, text) => this.#settleProject(threadId, runId, text),

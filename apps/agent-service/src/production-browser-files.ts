@@ -8,6 +8,7 @@ import {
   type RuntimeToolInvocation,
   resolveHostFileReadPath,
 } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import { chatFileName, renderChatFileCard } from "./production-chat-files.js";
 import {
   type ComputerPlaceSource,
@@ -23,8 +24,8 @@ const RECORD_DEADLINE_MS = 60_000;
 const RECORDED_AS = "bash";
 
 export class BrowserFileError extends Error {
-  readonly code: string;
-  constructor(code: string) {
+  readonly code: ToolFailureCode;
+  constructor(code: ToolFailureCode) {
     super(code);
     this.code = code;
   }

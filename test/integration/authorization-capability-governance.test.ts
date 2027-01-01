@@ -55,7 +55,7 @@ const POLICY: PermissionPolicy = {
       dataClassifications: ["restricted"],
       sideEffects: ["irreversible"],
       maxCostMicros: 0,
-      reasonCode: "account_root_denied",
+      reasonCode: "policy_rule_denied",
     },
     {
       id: "allow-bounded-read",
@@ -193,10 +193,10 @@ describe("S4 authorization and capability governance", () => {
     });
     await expect(
       service.evaluate(denied, { uiAvailable: true, approvalExpiresAt: T1 }),
-    ).resolves.toMatchObject({ decision: "DENY", reasonCode: "account_root_denied" });
+    ).resolves.toMatchObject({ decision: "DENY", reasonCode: "policy_rule_denied" });
     expect(traces).toMatchObject([
       { decision: "ALLOW", reasonCode: "bounded_read_allowed" },
-      { decision: "DENY", reasonCode: "account_root_denied" },
+      { decision: "DENY", reasonCode: "policy_rule_denied" },
     ]);
     await expect(
       service.evaluate(
@@ -379,7 +379,7 @@ describe("authorization continuity", () => {
     const action = { ...original, resourceRefs: ["account:owner", "repo:approved/project"] };
     expect(
       await f.service().evaluate(action, { uiAvailable: true, approvalExpiresAt: T1 }),
-    ).toMatchObject({ decision: "DENY", reasonCode: "account_root_denied" });
+    ).toMatchObject({ decision: "DENY", reasonCode: "policy_rule_denied" });
   });
   it("does not revive a denied action after policy relaxation", async () => {
     const f = await continuityFixture([]);

@@ -26,9 +26,18 @@ struct VoiceCallCommandCenterTests {
         center.handler = { log.handled.append($0) }
         await center.perform(.mute)
         await center.perform(.unmute)
+        await center.perform(.stopShowing)
         await center.perform(.end)
-        #expect(log.handled == [.mute, .unmute, .end])
+        #expect(log.handled == [.mute, .unmute, .stopShowing, .end])
         #expect(log.ended == 0)
+    }
+
+    @Test func theIslandSaysTheScreenIsSeenWhateverElseTheCallIsDoing() {
+        let start = Date(timeIntervalSince1970: 0)
+        let shared = Set(VoiceStatus.allCases.map { VoiceCallLiveState(status: $0, startedAt: start, seesScreen: true).shortText })
+        #expect(shared.count == 1)
+        #expect(!shared.contains(VoiceCallLiveState(status: .listening, startedAt: start).shortText))
+        #expect(shared.allSatisfy { !$0.hasPrefix("live.call.") && $0.count <= 14 })
     }
 
     @Test func everyStatusHasItsOwnShortWords() {

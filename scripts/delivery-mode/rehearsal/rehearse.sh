@@ -4,16 +4,21 @@ umask 022
 
 usage() {
   cat >&2 <<'TEXT'
-usage: rehearse.sh host <old commit> <checkout>
+usage: rehearse.sh host <old commit> <checkout> [<release package of the old commit>]
        rehearse.sh backup-storm
-       rehearse.sh deploy <commit> <checkout>
+       rehearse.sh deploy <commit> <checkout> [<release package of the commit>]
        rehearse.sh rollback
+       rehearse.sh restore <checkout>
        rehearse.sh erase-account <checkout>
        rehearse.sh status
 Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
-off-site backup included, with a local directory standing in for the object storage bucket; backup-storm makes
+off-site backup included, with local directories standing in for the object storage at Oracle and at Cloudflare; backup-storm makes
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
-for production; rollback restores the release that ran before the last deploy; erase-account pretends the owner deleted the
+for production, and with a package the machine is given that package and a commit of its own that holds the same content,
+because main gets a merge commit of its own too; without one the commit is from before packages and builds on the machine;
+rollback restores the release that ran before the last deploy; restore says something, sends a file, and proves that the
+weekly drill starts Himawari from Cloudflare alone, cut off from this machine and the network, and reads both back (ADR 0441); erase-account proves that a backup holds a folder nobody
+registered and a computer whose disk is not mounted, and leaves out what is registered (ADR 0441), then pretends the owner deleted the
 account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
 timer-started backup ran while they were changing the database.
 TEXT
@@ -21,14 +26,17 @@ TEXT
 }
 
 here="$(cd "$(dirname "$0")" && pwd)"
-base="${HIMAWARI_REHEARSAL_ROOT:-/var/lib/himawari-rehearsal}"
+base="${HIMAWARI_REHEARSAL_ROOT:-/var/lib/rehearsal-of-himawari}"
 origin="$base/origin.git"
 entry_library=/usr/local/lib/himawari-deploy
 deploy_base=/var/lib/himawari-deploy
 unit_path=/etc/systemd/system/himawari-prod.service
 release_pattern='/opt/himawari/releases/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}'
 backup_store="$base/object-store"
+cloudflare_store="$base/cloudflare"
+follow_program=/usr/local/sbin/himawari-follow
 backup_storm=/etc/systemd/system/himawari-backup.timer.d/rehearsal-every-few-seconds.conf
+storm_answers_within="${HIMAWARI_REHEARSAL_STORM_SECONDS:-120}"
 backup_units=(-u himawari-backup.service -u himawari-backup-drill.service)
 
 refuse() {
@@ -131,9 +139,36 @@ install_backup() {
   BACKUP_METADATA_URL="file://$metadata" bash "$installer" install --namespace rehearsal --bucket rehearsal || refuse BACKUP_INSTALL_FAILED "$installer"
   install -d -m 0700 "$backup_store"
   printf '[himawari-oci]\ntype = alias\nremote = %s\n' "$backup_store" > /etc/himawari-backup/rclone.conf
-  chmod 0600 /etc/himawari-backup/rclone.conf
+  install -d -m 0700 "$cloudflare_store"
+  printf '[himawari-cloudflare]\ntype = alias\nremote = %s\n' "$cloudflare_store" > /etc/himawari-backup/rclone-cloudflare.conf
+  chmod 0600 /etc/himawari-backup/rclone.conf /etc/himawari-backup/rclone-cloudflare.conf
   /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual || refuse BACKUP_FIRST_RUN_FAILED "the old release's backup did not run on this host"
   echo "REHEARSAL_BACKUP_INSTALLED store=$backup_store"
+}
+
+newest_migration() {
+  python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("select count(*), max(sequence) from schema_migration_ledger").fetchone())' "$1"
+}
+
+follow_catches_up() {
+  local when="$1" began state_root back
+  [[ -x "$follow_program" ]] || { echo "REHEARSAL_FOLLOW_NOT_IN_THIS_RELEASE when=$when"; return 0; }
+  began="$(date +%s)"
+  state_root="$(config_value stateRoot)"
+  for _ in $(seq 1 60); do
+    if python3 -I -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])).get("followedAt") or 0) > float(sys.argv[2]) else 1)' /var/lib/himawari-follow/status.json "$began" 2>/dev/null; then
+      back="$(mktemp -d -p "$base")"
+      /usr/bin/python3 -I "$follow_program" restore --target "$back/copy" || { rm -rf "$back"; return 1; }
+      [[ "$(newest_migration "$back/copy/product.sqlite")" == "$(newest_migration "$state_root/data/product.sqlite")" ]] || { rm -rf "$back"; echo "REHEARSAL_FOLLOW_COPY_DIFFERS when=$when"; return 1; }
+      rm -rf "$back"
+      echo "REHEARSAL_FOLLOW_RESTORED when=$when seconds=$(($(date +%s) - began))"
+      return 0
+    fi
+    sleep 2
+  done
+  journalctl --no-pager -o cat -u himawari-follow.service -n 40
+  echo "REHEARSAL_FOLLOW_BEHIND when=$when"
+  return 1
 }
 
 backup_starts() {
@@ -142,10 +177,14 @@ backup_starts() {
 
 require_storm_alive() {
   [[ -f "$backup_storm" ]] || return 0
-  local now
-  sleep 6
-  now="$(date +%s)"
-  [[ -n "$(backup_starts "$((now - 6))" "$now")" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not fire in the last 6 seconds, so this run could not show whether backups stay away from the database"
+  local since now
+  since="$(($(date +%s) + 1))"
+  while :; do
+    sleep 1
+    now="$(date +%s)"
+    [[ -z "$(backup_starts "$since" "$now")" ]] || break
+    [[ "$((now - since))" -lt "$storm_answers_within" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not start a new backup in $storm_answers_within seconds, so this run could not show whether backups stay away from the database"
+  done
   echo "REHEARSAL_BACKUP_STORM_ALIVE"
 }
 
@@ -176,22 +215,60 @@ mode="$1"
 shift
 
 publish() {
-  local checkout="$1" commit="$2"
+  local checkout="$1" commit="$2" readers="${3:-every-account}"
   if [[ ! -d "$origin" ]]; then
     mkdir -p "$base"
     chmod 0755 "$base"
     git init --quiet --bare "$origin" || refuse ORIGIN_FAILED "$origin"
+    [[ "$readers" == every-account ]] || printf '%s/objects\n' "$(git -C "$checkout" rev-parse --absolute-git-dir)" > "$origin/objects/info/alternates" || refuse ORIGIN_FAILED "$origin"
   fi
   git -C "$checkout" push --quiet --force "$origin" "$commit:refs/heads/main" || refuse PUBLISH_FAILED "$commit"
   chmod -R a+rX "$origin"
+}
+
+same_content_as() {
+  local checkout="$1" commit="$2" date parent parents=()
+  date="$(git -C "$checkout" show -s --format=%cI "$commit")" || return 1
+  for parent in $(git -C "$checkout" show -s --format=%P "$commit"); do parents+=(-p "$parent"); done
+  GIT_AUTHOR_NAME=rehearsal GIT_AUTHOR_EMAIL=rehearsal@localhost GIT_AUTHOR_DATE="$date" \
+    GIT_COMMITTER_NAME=rehearsal GIT_COMMITTER_EMAIL=rehearsal@localhost GIT_COMMITTER_DATE="$date" \
+    git -C "$checkout" commit-tree "$commit^{tree}" "${parents[@]}" -m "The merge commit main gets for $commit"
 }
 
 running_release() {
   grep -o -m1 -E "$release_pattern" "$unit_path"
 }
 
+leave_an_unmounted_computer() {
+  local folder="$1" word="$2" inside
+  inside="$(mktemp -d)"
+  printf '%s\n' "$word" > "$inside/$word.txt"
+  install -d -m 0700 "$folder/home"
+  truncate -s 32M "$folder/disk.img"
+  mkfs.ext4 -q -F -d "$inside" "$folder/disk.img" || refuse COMPUTER_DISK_FAILED "$folder"
+  rm -rf "$inside"
+}
+
+everything_is_backed_up() {
+  local word="$1" data_root="$2" state_root="$3" computers_root="$4" listed place problems=()
+  listed="$(mktemp)"
+  RCLONE_CONFIG=/etc/himawari-backup/rclone.conf RESTIC_PASSWORD_FILE=/etc/himawari-backup/restic-password \
+    RESTIC_REPOSITORY="$(python3 -I -c 'import json; print(json.load(open("/etc/himawari-backup/settings.json"))["repository"])')" \
+    restic ls --no-lock --tag manual latest > "$listed" || refuse BACKUP_LIST_FAILED "$backup_store"
+  for place in "$state_root/added-later" "$data_root/workspace/files" "$state_root/data/device-uploads" "$computers_root/computers/rehearsal" "$computers_root/computers/rehearsal-disk/home"; do
+    grep -qxF "$place/$word.txt" "$listed" || problems+=("missing:$place")
+  done
+  for place in "$data_root/rehearsal-evidence" "$computers_root/computers/rehearsal-disk/disk.img" "$state_root/data/product.sqlite"; do
+    grep -qxF "$place" "$listed" && problems+=("should-be-left-out:$place")
+  done
+  mountpoint -q "$computers_root/computers/rehearsal-disk/home" && problems+=(disk-left-mounted)
+  rm -f "$listed"
+  echo "REHEARSAL_EVERYTHING_BACKED_UP problems=${problems[*]:-none}"
+  [[ "${#problems[@]}" -eq 0 ]]
+}
+
 backup_contents() {
-  find "$backup_store" -type f -size +0 -exec sha256sum {} + 2>/dev/null | sort || true
+  find "$backup_store" "$cloudflare_store/himawari-backup-follow" -type f -size +0 -exec sha256sum {} + 2>/dev/null | sort || true
 }
 
 install_embedding_artifact() {
@@ -220,8 +297,13 @@ install_embedding_artifact() {
 }
 
 prepare_computers_meanwhile() {
-  local started=$SECONDS
-  if bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh prepare > "$base/computers-prepare.log" 2>&1; then
+  local program="$1/scripts/operations/computers/install-computers.sh" started
+  for _ in $(seq 1 600); do
+    [[ -x /opt/himawari/node/bin/node ]] && getent group himawari-prod > /dev/null && break
+    sleep 0.5
+  done
+  started=$SECONDS
+  if bash "$program" prepare "${computer_images[@]}" > "$base/computers-prepare.log" 2>&1; then
     echo "REHEARSAL_COMPUTERS_PREPARED $((SECONDS - started))s"
   else
     echo "REHEARSAL_COMPUTERS_PREPARE_FAILED: the computers step below builds the images again and stops here if that fails too"
@@ -265,18 +347,35 @@ leave_check_computer_on_deleted_release() {
 
 case "$mode" in
   host)
-    [[ "$#" -eq 2 ]] || usage
+    [[ "$#" -eq 2 || "$#" -eq 3 ]] || usage
     old="$1"
     checkout="$(cd "$2" && pwd)"
+    old_package="${3:-}"
+    [[ -z "$old_package" ]] || old_package="$(realpath -e "$old_package")" || refuse PACKAGE_MISSING "$3"
     old="$(git -C "$checkout" rev-parse --verify "$old^{commit}")" || refuse COMMIT_UNKNOWN "$1"
+    computer_images=()
+    if [[ -n "$old_package" ]] && tar -tf "$old_package" computer-images.json > /dev/null 2>&1; then
+      mkdir -p "$base"
+      tar -xf "$old_package" -C "$base" computer-images.json || refuse IMAGE_LIST_UNREADABLE "$old_package"
+      computer_images=(--images "$base/computer-images.json")
+    fi
     git config --system --replace-all safe.directory '*'
     step publish
-    publish "$checkout" "$old"
-    step scripts
     scripts="$base/old-scripts"
-    rm -rf "$scripts"
-    mkdir -p "$scripts"
-    git -C "$checkout" archive "$old" scripts packages | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
+    if [[ -n "$old_package" ]]; then
+      publish "$checkout" "$old" root-only
+      step scripts
+      rm -rf "$scripts"
+      git clone --quiet --shared --no-checkout "$origin" "$scripts" && git -C "$scripts" checkout --quiet --detach "$old" || refuse OLD_CHECKOUT_FAILED "$old"
+      installed_from="$scripts"
+    else
+      publish "$checkout" "$old"
+      step scripts
+      rm -rf "$scripts"
+      mkdir -p "$scripts"
+      git -C "$checkout" archive "$old" scripts packages | tar -x -C "$scripts" || refuse ARCHIVE_FAILED "$old"
+      installed_from=/home/himawari-build/src
+    fi
     step seed
     seed="$base/seed"
     rm -rf "$seed"
@@ -291,7 +390,14 @@ case "$mode" in
     chmod 755 /opt
     stat -c 'REHEARSAL_PATH %n %U:%G %a' / /opt /opt/himawari 2>/dev/null
     install_log="$base/first-install.log"
-    HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "$old" "$seed" 2>&1 | tee "$install_log"
+    if [[ -n "$old_package" ]]; then
+      prepare_computers_meanwhile "$installed_from" &
+      preparing=$!
+      install=(--package "$old_package" "$seed")
+    else
+      install=("$old" "$seed")
+    fi
+    HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "${install[@]}" 2>&1 | tee "$install_log"
     if [[ "${PIPESTATUS[0]}" -ne 0 ]]; then
       find /opt/himawari/node -maxdepth 2 \( ! -user root -o ! -group root -o -perm /022 \) ! -type l -printf 'REHEARSAL_NOT_ROOT_ONLY %u:%g %m %p\n' 2>/dev/null | head -n 20
       if grep -q '^FIRST_INSTALL_HEALTH_FAILED' "$install_log" && grep -q '"code":"IDENTITY_LOGIN_REJECTED"' "$install_log"; then
@@ -301,10 +407,12 @@ case "$mode" in
       fi
     fi
     grant_existing_workspace "$checkout"
-    prepare_computers_meanwhile &
-    preparing=$!
-    step host-tools
-    bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
+    if [[ -z "$old_package" ]]; then
+      prepare_computers_meanwhile "$installed_from" &
+      preparing=$!
+      step host-tools
+      bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
+    fi
     step backup
     install_backup "$scripts"
     step embedding
@@ -317,19 +425,30 @@ case "$mode" in
     chown -R root:root "$entry_library"
     chmod -R u=rwX,go=rX "$entry_library"
     step last-checkout
-    leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source
+    if [[ -z "$old_package" ]]; then
+      leave_checkouts_of_the_last_deploy "$installed_from" /home/himawari-build/packet-builder/source
+    else
+      rm -rf "$deploy_base/checkout"
+      install -d -m 0755 "$deploy_base"
+      git clone --quiet --shared --no-checkout "$origin" "$deploy_base/checkout" || refuse CHECKOUT_FAILED "$origin"
+    fi
     step computers
     wait "$preparing"
     release="$(running_release)" || refuse RELEASE_UNREADABLE "$unit_path"
-    bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh ensure --release "$release" || refuse COMPUTERS_FAILED "$release"
+    bash "$installed_from/scripts/operations/computers/install-computers.sh" ensure --release "$release" "${computer_images[@]}" || refuse COMPUTERS_FAILED "$release"
     step old-state
-    leave_check_computer_on_deleted_release /home/himawari-build/src/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs "$release"
+    leave_check_computer_on_deleted_release "$installed_from/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs" "$release"
     echo "REHEARSAL_HOST_READY commit=$old release=$release"
     ;;
   deploy)
-    [[ "$#" -eq 2 ]] || usage
+    [[ "$#" -eq 2 || "$#" -eq 3 ]] || usage
     checkout="$(cd "$2" && pwd)"
     commit="$(git -C "$checkout" rev-parse --verify "$1^{commit}")" || refuse COMMIT_UNKNOWN "$1"
+    package=/dev/null
+    if [[ "$#" -eq 3 ]]; then
+      package="$(realpath -e "$3")" || refuse PACKAGE_MISSING "$3"
+      commit="$(same_content_as "$checkout" "$commit")" || refuse RELEASE_COMMIT_FAILED "$1"
+    fi
     step "deploy $commit"
     publish "$checkout" "$commit"
     before="$(running_release)"
@@ -337,11 +456,12 @@ case "$mode" in
     marks="$(mktemp -d)"
     began="$(date +%s)"
     : > "$marks/window"
-    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
+    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 < "$package" | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
     code="${PIPESTATUS[0]}"
     backups_during DEPLOY - "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
     after="$(running_release)"
+    [[ "$code" -ne 0 ]] || follow_catches_up deploy || code=87
     for container in $(docker ps --all --quiet 2>/dev/null); do
       docker inspect --format 'REHEARSAL_COMPUTER {{.Name}} {{.State.Status}} {{range .Mounts}}{{.Source}} {{end}}' "$container" 2>/dev/null
     done
@@ -372,8 +492,38 @@ case "$mode" in
       fi
       sleep 5
     done
+    [[ "$code" -ne 0 ]] || follow_catches_up rollback || code=87
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
+    ;;
+  restore)
+    [[ "$#" -eq 1 ]] || usage
+    checkout="$(cd "$1" && pwd)"
+    state_root="$(config_value stateRoot)"
+    step restore-prepare
+    bash "$checkout/scripts/operations/backup/install-backup.sh" refresh || refuse BACKUP_REFRESH_FAILED "$checkout"
+    speaker="$base/speaker"
+    rm -rf "$speaker"
+    cp -R /usr/local/lib/himawari-restore "$speaker"
+    install -D -m 0644 "$here/leave-something-to-read.mjs" "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs"
+    chmod -R a+rX "$speaker"
+    said="$(runuser -u himawari-prod -- env -i HOME="$state_root" PATH="/opt/himawari/node/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+      node "$speaker/scripts/delivery-mode/rehearsal/leave-something-to-read.mjs" "$(running_release)" /etc/himawari/config.json)" || refuse NOTHING_SAID "$checkout"
+    leave_an_unmounted_computer /var/lib/himawari-computers/computers/rehearsal-restore rehearsal-restore
+    flock /var/lib/himawari-backup/backup.lock rm -rf "$cloudflare_store/himawari-backup-locked"
+    /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason hourly --wait-seconds 600 || refuse BACKUP_FAILED "the backup before restoring"
+    follow_catches_up before-restore || refuse FOLLOW_BEHIND "the copy that follows the database"
+    step restore
+    began="$(date +%s)"
+    systemctl start himawari-restore-drill.service
+    code=$?
+    journalctl --sync
+    journalctl --no-pager -o cat -u himawari-restore-drill.service --since "@$began"
+    journalctl --no-pager -o cat -u himawari-restore-drill.service --since "@$began" | python3 -I "$here/restored.py" "$said" || code=88
+    [[ "$(ready_status)" == 200 ]] || code=89
+    rm -rf /var/lib/himawari-computers/computers/rehearsal-restore
+    echo "REHEARSAL_RESTORE_RESULT exit=$code"
+    [[ "$code" -eq 0 ]]
     ;;
   erase-account)
     [[ "$#" -eq 1 ]] || usage
@@ -391,7 +541,9 @@ case "$mode" in
       printf '%s\n' "$word" > "$place/$word.txt"
     done
     chown -R himawari-prod:himawari-prod "$state_root/data/device-uploads" "$state_root/added-later" "$data_root/workspace/files" "$data_root/rehearsal-evidence"
+    leave_an_unmounted_computer "$computers_root/computers/rehearsal-disk" "$word"
     /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || refuse BACKUP_FAILED "the backup before erasing"
+    everything_is_backed_up "$word" "$data_root" "$state_root" "$computers_root" || refuse BACKUP_LEFT_SOMETHING_OUT "see REHEARSAL_EVERYTHING_BACKED_UP"
     before_files="$(mktemp)"
     backup_contents > "$before_files"
     [[ -s "$before_files" ]] || refuse BACKUP_EMPTY "$backup_store"
@@ -418,7 +570,7 @@ case "$mode" in
     journalctl --no-pager -o cat -u himawari-account-erase.service --since "@$began"
     problems=()
     [[ "$finished" == yes ]] || problems+=(not-finished)
-    grep -rlF "$word" "$data_root" "$computers_root" "$erase_root" /var/lib/himawari-backup 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-files)
+    grep -rlF "$word" "$data_root" "$computers_root" "$erase_root" /var/lib/himawari-backup /var/lib/himawari-follow 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-files)
     find "$data_root" "$computers_root" -name "*$word*" 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-names)
     after_files="$(mktemp)"
     backup_contents > "$after_files"
@@ -429,6 +581,7 @@ case "$mode" in
     python3 -I -c 'import json,sys; record=json.load(open(sys.argv[1])); sys.exit(0 if record["closing"] is None and record["erasedAt"] else 1)' "$state_root/account-deletion.json" || problems+=(not-recorded)
     wait_ready || problems+=(service-not-ready)
     /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || problems+=(new-backup-failed)
+    follow_catches_up erase-account || problems+=(follow-behind)
     rm -f "$before_files" "$after_files"
     echo "REHEARSAL_ERASE_RESULT finished=$finished problems=${problems[*]:-none}"
     [[ "${#problems[@]}" -eq 0 ]]

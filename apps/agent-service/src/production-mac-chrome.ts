@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 
 export const MAC_CHROME_VERSION_CHARACTERS = 64;
 
@@ -26,8 +27,8 @@ export interface MacChromeStatus {
 }
 
 export class MacChromeError extends Error {
-  readonly code: string;
-  constructor(code: string) {
+  readonly code: ToolFailureCode;
+  constructor(code: ToolFailureCode) {
     super(code);
     this.code = code;
   }

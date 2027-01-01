@@ -197,7 +197,11 @@ class Projection implements RuntimeProjectionPort {
 
 class Tools implements RuntimeToolPort {
   async preflight() {
-    return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
+    return {
+      allowed: true as const,
+      permissionDecisionRef: "permission",
+      reasonCode: "grant_allows",
+    };
   }
 
   async execute() {
@@ -718,6 +722,56 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
       expect(JSON.stringify(result.messages[0])).toContain(summary);
     },
   );
+
+  const endingOnATool = (history: readonly unknown[], results: readonly string[]) => {
+    const { content: _content, ...answer } = history.at(-1) as Record<string, unknown>;
+    const at = Number(answer["timestamp"]);
+    return [
+      ...history.slice(0, -1),
+      {
+        ...answer,
+        content: [{ type: "toolCall", id: "skip-1", name: "reply_skip", arguments: {} }],
+        stopReason: "toolUse",
+      },
+      ...results.map((toolCallId) => ({
+        role: "toolResult",
+        toolCallId,
+        toolName: "reply_skip",
+        content: [{ type: "text", text: "这一轮到此为止" }],
+        isError: false,
+        timestamp: at + 1,
+      })),
+    ];
+  };
+
+  it("[I-261231-poem] compacts after a round that a tool ended, such as one with nothing to say", async () => {
+    const f = await away();
+    const result = await f.adapter.compactWhileIdle({
+      ...f.idle,
+      history: endingOnATool(f.idle.history, ["skip-1"]),
+    });
+    if (result.outcome !== "compacted") throw new Error(JSON.stringify(result));
+    expect(JSON.stringify(f.seen[1]?.body["messages"])).toContain("这一轮到此为止");
+    expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
+    expect(result.messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "skip-1" });
+    f.projection.saved = JSON.parse(JSON.stringify(result.messages));
+    await f.turn("那后天呢");
+    expect(JSON.stringify(f.seen[2]?.body["messages"])).toContain("那后天呢");
+  });
+
+  it.each([
+    ["has no result yet", []],
+    ["got someone else's result", ["other-1"]],
+  ])("[I-261231-poem] REVERSE: leaves a round alone whose tool call %s", async (_why, results) => {
+    const f = await away();
+    expect(
+      await f.adapter.compactWhileIdle({
+        ...f.idle,
+        history: endingOnATool(f.idle.history, results),
+      }),
+    ).toEqual({ outcome: "not_needed" });
+    expect(f.seen).toHaveLength(1);
+  });
 
   it("REVERSE: leaves a conversation below the idle line alone", async () => {
     const f = await away([{ read: 0, write5m: 0, write1h: 90_000 }]);

@@ -65,8 +65,33 @@ public protocol LivePicture: Sendable {
     var scale: Double { get }
     var up: PictureSide { get }
     var glimpse: PictureGlimpse { get }
+    var source: SightSource { get }
     func readWords() async throws -> [PictureLine]
     func jpeg(covering areas: [PictureArea]) throws -> Data
+}
+
+extension LivePicture {
+    public var source: SightSource { .camera }
+}
+
+public struct ScreenPicture: LivePicture {
+    public let takenAt: Date
+    public let source = SightSource.screen
+    private let drawn: any LivePicture
+
+    public init(_ drawn: any LivePicture, seenAt: Date) {
+        self.drawn = drawn
+        takenAt = seenAt
+    }
+
+    public var width: Int { drawn.width }
+    public var height: Int { drawn.height }
+    public var scale: Double { drawn.scale }
+    public var up: PictureSide { drawn.up }
+    public var glimpse: PictureGlimpse { drawn.glimpse }
+
+    public func readWords() async throws -> [PictureLine] { try await drawn.readWords() }
+    public func jpeg(covering areas: [PictureArea]) throws -> Data { try drawn.jpeg(covering: areas) }
 }
 
 public struct LivePictureLabel: Sendable, Equatable {
@@ -76,6 +101,7 @@ public struct LivePictureLabel: Sendable, Equatable {
     public let height: Int
     public let scale: Double
     public let up: PictureSide
+    public let source: SightSource
     public let covered: [PictureArea]
 
     public init(callId: String, picture: LivePicture, covered: [PictureArea]) {
@@ -85,10 +111,13 @@ public struct LivePictureLabel: Sendable, Equatable {
         height = picture.height
         scale = picture.scale
         up = picture.up
+        source = picture.source
         self.covered = covered
     }
 
     private static let scaleParts = 1_000_000
+
+    static func milliseconds(_ moment: Date) -> Int { Int((moment.timeIntervalSince1970 * 1000).rounded()) }
 
     var query: [URLQueryItem] {
         let parts = min(Self.scaleParts, max(1, Int((scale * Double(Self.scaleParts)).rounded())))
@@ -96,18 +125,18 @@ public struct LivePictureLabel: Sendable, Equatable {
         let shrunk = "0." + String(repeating: "0", count: max(0, 6 - digits.count)) + digits
         return [
             URLQueryItem(name: "call", value: callId),
-            URLQueryItem(name: "at", value: String(Int((takenAt.timeIntervalSince1970 * 1000).rounded()))),
+            URLQueryItem(name: "at", value: String(Self.milliseconds(takenAt))),
             URLQueryItem(name: "width", value: String(width)),
             URLQueryItem(name: "height", value: String(height)),
             URLQueryItem(name: "scale", value: parts == Self.scaleParts ? "1" : shrunk),
             URLQueryItem(name: "up", value: up.rawValue),
             URLQueryItem(name: "covered", value: covered.map { "\($0.x),\($0.y),\($0.width),\($0.height)" }.joined(separator: ";")),
-        ]
+        ] + (source == .screen ? [URLQueryItem(name: "shows", value: "screen")] : [])
     }
 }
 
 public protocol LivePictureServer: Sendable {
-    func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea]
+    func secrets(in lines: [PictureLine], of picture: LivePicture, callId: String) async throws -> [PictureArea]
     func show(_ jpeg: Data, label: LivePictureLabel) async throws
 }
 
@@ -218,7 +247,7 @@ public actor LivePictureSender {
         do {
             let lines = try await picture.readWords()
             guard !stopped else { return }
-            let covered = lines.isEmpty ? [] : try await server.secrets(in: lines, width: picture.width, height: picture.height)
+            let covered = lines.isEmpty ? [] : try await server.secrets(in: lines, of: picture, callId: callId)
             guard !stopped else { return }
             let jpeg = try picture.jpeg(covering: covered)
             try await server.show(jpeg, label: LivePictureLabel(callId: callId, picture: picture, covered: covered))
@@ -240,10 +269,16 @@ public actor LivePictureSender {
 }
 
 extension DeviceAPI: LivePictureServer {
+    private struct ShownIn: Encodable {
+        let call: String
+        let at: Int
+    }
+
     private struct Words: Encodable {
         let width: Int
         let height: Int
         let lines: [PictureLine]
+        var shownIn: ShownIn?
     }
 
     private struct Covered: Decodable {
@@ -264,7 +299,16 @@ extension DeviceAPI: LivePictureServer {
     }
 
     public func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea] {
-        let body = try JSONEncoder().encode(Words(width: width, height: height, lines: Self.plain(lines)))
+        try await covered(Words(width: width, height: height, lines: Self.plain(lines)))
+    }
+
+    public func secrets(in lines: [PictureLine], of picture: LivePicture, callId: String) async throws -> [PictureArea] {
+        let shownIn = ShownIn(call: callId, at: LivePictureLabel.milliseconds(picture.takenAt))
+        return try await covered(Words(width: picture.width, height: picture.height, lines: Self.plain(lines), shownIn: shownIn))
+    }
+
+    private func covered(_ words: Words) async throws -> [PictureArea] {
+        let body = try JSONEncoder().encode(words)
         let data = try await http.send(DeviceRequest(method: "POST", path: "voice/pictures/words", body: body, idleTimeout: Self.pictureSeconds))
         do {
             return try JSONDecoder().decode(Covered.self, from: data).covered

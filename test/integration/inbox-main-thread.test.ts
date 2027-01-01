@@ -33,6 +33,7 @@ import {
   INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_OWNER_ACTION_PREFACE,
   INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
@@ -92,6 +93,7 @@ import {
 import { ProductionOwedControl } from "../../apps/agent-service/src/production-owed-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
+import { ProductionPasswordAsks } from "../../apps/agent-service/src/production-password-asks.ts";
 import {
   phoneCallPlaceDescriptor,
   phoneCallStopDescriptor,
@@ -475,6 +477,7 @@ describe("outside events in the main conversation", () => {
     const callModel = async (
       runId: ReturnType<typeof createRunId>,
       answer: { readonly refused: number } | { readonly costMicros: number },
+      times = 1,
     ) => {
       const revision = query<{ revision: number }>(
         "SELECT revision FROM runs WHERE id = ?",
@@ -491,41 +494,44 @@ describe("outside events in the main conversation", () => {
           expiresAt: "2026-11-26T00:00:00.000Z",
         });
       const executionLease = claimFromRunExecutionLease(claimed);
-      const begun = await identities.begin({
-        runId,
-        modelRef: "primary",
-        provider: "magpie",
-        model: "group/main",
-        modelVersion: "v1",
-        dataClassification: "private",
-        logicalSlot: "turn-1:1",
-        source: "agent-stream",
-        ordinal: 1,
-        estimatedCostMicros: 100,
-        pricing: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
-        executionLease,
-        authority,
-        authorityLease: { leaseId: LEASE_ID, fencingToken: 1 },
-        reservedAt: now(),
-      });
-      if (begun.disposition !== "fresh") throw new Error("model call was not admitted");
-      const transition = {
-        runId,
-        invocationId: begun.identity.invocationId,
-        budgetOperationKey: begun.identity.budgetOperationKey,
-        executionLease,
-        at: now(),
-      };
-      await identities.markStarted(transition);
-      if ("refused" in answer)
-        await identities.settleRejected({ ...transition, httpStatus: answer.refused });
-      else
-        await identities.settle({
-          ...transition,
-          actualCostMicros: answer.costMicros,
-          pricing: begun.identity.pricing,
+      for (let ordinal = 1; ordinal <= times; ordinal += 1) {
+        if (ordinal > 1) clock.value = new Date(Date.parse(clock.value) + 1000).toISOString();
+        const begun = await identities.begin({
+          runId,
+          modelRef: "primary",
+          provider: "magpie",
+          model: "group/main",
+          modelVersion: "v1",
+          dataClassification: "private",
+          logicalSlot: `turn-1:${ordinal}`,
+          source: "agent-stream",
+          ordinal,
+          estimatedCostMicros: 100,
+          pricing: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+          executionLease,
+          authority,
+          authorityLease: { leaseId: LEASE_ID, fencingToken: 1 },
+          reservedAt: now(),
         });
-      await monitor.refresh();
+        if (begun.disposition !== "fresh") throw new Error("model call was not admitted");
+        const transition = {
+          runId,
+          invocationId: begun.identity.invocationId,
+          budgetOperationKey: begun.identity.budgetOperationKey,
+          executionLease,
+          at: now(),
+        };
+        await identities.markStarted(transition);
+        if ("refused" in answer)
+          await identities.settleRejected({ ...transition, httpStatus: answer.refused });
+        else
+          await identities.settle({
+            ...transition,
+            actualCostMicros: answer.costMicros,
+            pricing: begun.identity.pricing,
+          });
+        await monitor.refresh();
+      }
     };
     const setRunStatus = (runId: ReturnType<typeof createRunId>, status: string) => {
       database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
@@ -1752,6 +1758,58 @@ describe("outside events in the main conversation", () => {
     ).toEqual([{ outcome: "answered" }]);
   });
 
+  it.each([
+    [
+      "password_ask",
+      () =>
+        new ProductionPasswordAsks({
+          ownerId: OWNER_ID,
+          store: { getApproval: async () => undefined },
+          grant: async () => null,
+          locale: async () => "zh-CN",
+          now: () => 0,
+        }),
+    ],
+    ["action_try_undo", () => new ProductionActionTryUndo()],
+  ])(
+    "[I-261229-zavg] after the owner answers with %s, the round is told its last words are shown, and may end without saying them again",
+    async (sourceKind, source) => {
+      const f = await fixture();
+      source().registerSource(f.inbox.sources);
+      await f.inbox.submit({
+        sourceKind,
+        sourceRef: "approval:locked",
+        sourceVersion: "approved",
+        summary: "test-locked.pdf 已经打开",
+        externalContent: false,
+      });
+      const claim = await f.worker.claim();
+      if (!claim) throw new Error("no claim");
+      const handled = f.worker.handle(claim);
+      const runId = await f.admitted();
+      const eventText = (await f.eventText(runId)) ?? "";
+      expect(eventText).toContain(INBOX_OWNER_ACTION_PREFACE.text);
+      expect(eventText).not.toContain(INBOX_EVENTS_PREFACE.text);
+      expect(eventText).not.toContain(INBOX_EVENTS_ASK_ONE.text);
+      expect(f.registry.mayStaySilent(runId)).toBe(false);
+      await f.tellOwner.run({
+        runId,
+        toolCallId: "call-told",
+        capabilityRef: "owner.tell",
+        arguments: {
+          text: "打开了，周五下午 3 点开会。",
+          push: false,
+          urgency: "normal",
+          reason: "用户在等这个答案",
+        },
+      } as never);
+      expect(f.registry.mayStaySilent(runId)).toBe(true);
+      await f.finish(runId, "");
+      expect(await handled).toMatchObject({ status: "done", result: "handled" });
+      expect(f.registry.mayStaySilent(runId)).toBe(false);
+    },
+  );
+
   it("[ADR-0356] what Himawari did in a round woken by an event is shown with that event's own name and time", async () => {
     const f = await fixture();
     new ProductionApprovalAnswers({
@@ -2196,6 +2254,25 @@ describe("outside events in the main conversation", () => {
     expect(await handled).toMatchObject({ status: "done", result: "handled" });
     expect(row()).toMatchObject({ status: "done", failures: 0 });
     expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:inbox:%'")).toHaveLength(6);
+  });
+
+  it("[I-261231-3tpp] 一轮里自己重试了 9 次都被拒（一共断了 8 秒）：一分钟多就再取活，不停一小时", async () => {
+    const f = await fixture({ modelOutage: true });
+    await f.mail("gmail:burst", "发件人 school@example.com：今天截止的请假表");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const later = (seconds: number) => {
+      f.clock.value = new Date(Date.parse(f.clock.value) + seconds * 1000).toISOString();
+    };
+    await f.callModel(runId, { refused: 429 }, 9);
+    f.failRun(runId);
+    expect(await handled).toMatchObject({ status: "done", result: "retry" });
+    later(67);
+    expect(await f.worker.claim()).toBeUndefined();
+    later(1);
+    expect(await f.worker.claim()).toBeDefined();
   });
 
   it("REVERSE: counts a failure the model was paid for, waits longer each time, and keeps the event and its reason when the tries run out", async () => {

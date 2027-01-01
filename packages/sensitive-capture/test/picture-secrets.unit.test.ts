@@ -4,6 +4,7 @@ import {
   type PictureArea,
   type PictureWords,
   secretsInPicture,
+  wordsLeftToRead,
 } from "../src/index.js";
 
 const PICTURE = { width: 1000, height: 1400 };
@@ -170,5 +171,20 @@ describe("[ADR-0401] finding what to black out before a picture leaves the phone
       height: 15,
     }));
     expect(secretsInPicture(many, PICTURE)).toEqual([{ x: 0, y: 0, ...PICTURE }]);
+  });
+
+  it("[ADR-0401-D8] hands on what is left to read, row by row, without anything that was blacked out", () => {
+    const lines = laidOut([
+      ["咖啡馆 WiFi 名称 cafe-guest"],
+      ["密码：tiger2024", 400],
+      ["营业到 22:00"],
+    ]);
+    const left = wordsLeftToRead(lines, secretsInPicture(lines, PICTURE));
+    expect(left).toContain("cafe-guest");
+    expect(left).not.toContain("tiger2024");
+    expect(wordsLeftToRead(lines, [])).toBe(
+      "咖啡馆 WiFi 名称 cafe-guest\n密码：tiger2024\n营业到 22:00",
+    );
+    expect(wordsLeftToRead(lines, [{ x: 0, y: 0, ...PICTURE }])).toBe("");
   });
 });

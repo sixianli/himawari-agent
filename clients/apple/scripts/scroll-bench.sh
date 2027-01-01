@@ -59,11 +59,12 @@ sleep 20
 
 result="$(xcrun simctl get_app_container "$udid" "$bundle" data)/tmp/himawari-scroll-bench.json"
 started="$(dirname "$result")/himawari-scroll-bench.started"
+sampled="$(dirname "$result")/himawari-scroll-bench.sampled"
 
 bench() {
   local load="$1" label="$2" trace="$3"
-  rm -f "$result" "$started"
-  local launched pid recorder="" seconds=0
+  rm -f "$result" "$started" "$sampled"
+  local launched pid seconds=0
   [ -z "$trace" ] || seconds=40
   launched="$(xcrun simctl launch --terminate-running-process "$udid" "$bundle" -HimawariScrollBench "$load" -HimawariScrollSeconds "$seconds" -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN)"
   pid="${launched##*: }"
@@ -71,8 +72,8 @@ bench() {
     rm -f "$trace"
     local until=$((SECONDS + 180))
     while [ ! -f "$started" ] && [ ! -f "$result" ] && [ "$SECONDS" -lt "$until" ]; do sleep 0.2; done
-    /usr/bin/sample "$pid" 20 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 &
-    recorder=$!
+    /usr/bin/sample "$pid" 20 1 -mayDie -file "$trace" >"$out/sample.log" 2>&1 || true
+    touch "$sampled"
   fi
   local waited=0
   until [ -f "$result" ]; do
@@ -80,7 +81,6 @@ bench() {
     sleep 1
     waited=$((waited + 1))
   done
-  [ -z "$recorder" ] || wait "$recorder" || true
   cp "$result" "$out/$label.json"
   echo "SCROLL_BENCH_RESULT $label $(cat "$result")"
 }
@@ -95,14 +95,15 @@ for run in $(seq 1 "$runs"); do
   done
 done
 
-if [ -n "$profile" ]; then
-  bench "$profile" "$profile-profiled" "$out/$profile-sample.txt"
-  if [ -s "$out/$profile-sample.txt" ]; then
-    python3 -I "$root/scripts/sample-summary.py" "$out/$profile-sample.txt" | tee "$out/$profile-profile-summary.txt" || true
+IFS=',' read -r -a profiles <<< "$profile"
+for load in ${profiles[@]+"${profiles[@]}"}; do
+  bench "$load" "$load-profiled" "$out/$load-sample.txt"
+  if [ -s "$out/$load-sample.txt" ]; then
+    python3 -I "$root/scripts/sample-summary.py" "$out/$load-sample.txt" | tee "$out/$load-profile-summary.txt" || true
   else
     echo "SCROLL_BENCH_PROFILE_MISSING sample did not write a call graph" >&2
     tail -20 "$out/sample.log" >&2 || true
   fi
-fi
+done
 
 python3 -I "$root/scripts/scroll-gate.py" "$out" "$max_ratio" "$max_worst_ms" "$baseline" "$max_over_baseline" "$max_main_cpu" "$max_count" "${chosen[@]}"

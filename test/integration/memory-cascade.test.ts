@@ -26,6 +26,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
+import { writeMemoryCorrections } from "@himawari-agent/platform-node";
 import {
   MEMORY_CASCADE,
   MEMORY_CASCADE_IMPORTED,
@@ -57,6 +58,7 @@ import {
 } from "../../apps/agent-service/src/production-memory-cascade.ts";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
+import { applyMemoryCorrections } from "../../apps/agent-service/src/production-memory-corrections.ts";
 import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-memory-dream.ts";
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
@@ -65,6 +67,7 @@ import {
   auxiliaryModelResponse as answered,
   auxiliaryModelComposition,
 } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
+import { sealedStateFileWaits } from "../../packages/platform-node/src/sealed-state-file.ts";
 import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -420,6 +423,24 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
           book: repository.memoryBook(),
           changeBatches: { store, undo },
         } as never),
+      relabel: async (memoryId: ProductMemoryRecord["id"]) => {
+        const current = await state.read(memoryId);
+        await memory.revise({
+          memoryId,
+          expectedRevision: current?.revision ?? 0,
+          attributes: { importancePermille: 900 },
+          generationId: await repository.memoryBook().directGeneration(scope),
+        });
+      },
+      correctionsFile: { scope, protector, stateRoot },
+      corrections: () => ({
+        store,
+        state,
+        memory,
+        book: repository.memoryBook(),
+        payloads,
+        clock,
+      }),
       undo: (batchId: string) =>
         undoMemoryChangeBatch(
           { store, state, memory, book: repository.memoryBook(), clock },
@@ -521,6 +542,19 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(0);
   });
 
+  it("[ADR-0440] writes nothing when the rewrite says the same words again", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const { route } = world.memories;
+    const before = await world.textOf(route.number);
+    world.setAnswer({
+      changes: [{ action: "update", number: route.number, text: ` ${before.text}。` }],
+    });
+    const [result] = await world.cascade.runPending(world.request);
+    expect(result).toMatchObject({ updated: 0, skipped: { MEMORY_CASCADE_SAME_WORDS: 1 } });
+    expect((await world.textOf(route.number)).record?.revision).toBe(before.record?.revision);
+  });
+
   it("undoes the whole cascade batch, and the undo does not start another cascade", async () => {
     const world = await fixture();
     const { route, errands } = world.memories;
@@ -547,6 +581,84 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(await world.cascade.runPending(world.request)).toEqual([]);
     expect(world.prompts).toHaveLength(1);
     expect(world.pendingCount()).toBe(0);
+  });
+
+  it("[ADR-0440] undoes a rewrite whose label changed afterwards, REVERSE not one whose words changed", async () => {
+    const world = await fixture();
+    const { route, errands } = world.memories;
+    world.setAnswer({
+      changes: [
+        { number: route.number, action: "update", text: "适合主人的周末跑步路线要在东京重新找" },
+        { number: errands.number, action: "update", text: "主人的周末安排要避开东京的跑步时间" },
+      ],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    await world.cascade.runPending(world.request);
+    await world.relabel(route.memoryId);
+    await world.writer.update({
+      runId: "run-seed",
+      threadId: THREAD_ID,
+      ownerWords: [{ text: NEW_WORDS, saidAt: NOW, ref: "message-seed", before: null }],
+      key: "owner-errands",
+      number: errands.number,
+      text: "主人的周末都留给搬家",
+      quote: NEW_WORDS,
+    });
+    expect(await world.undo(result?.batchId ?? "")).toEqual({
+      undone: 1,
+      skipped: [errands.memoryId],
+    });
+    expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线在大阪城公园一带");
+    expect((await world.textOf(errands.number)).text).toBe("主人的周末都留给搬家");
+  });
+
+  it("[ADR-0440] works through a sealed list of corrections once: undoes the batches it names, rewords what is unchanged, and leaves what changed since", async () => {
+    const world = await fixture();
+    const { route, school, park } = world.memories;
+    world.setSearch([school.memoryId]);
+    world.setAnswer({
+      changes: [
+        { number: route.number, action: "update", text: "适合主人的周末跑步路线要在东京重新找" },
+        { number: school.number, action: "unsure" },
+      ],
+    });
+    await world.moveToTokyo();
+    const [result] = await world.cascade.runPending(world.request);
+    const batchId = result?.batchId ?? "";
+    expect(await applyMemoryCorrections(world.correctionsFile, world.corrections)).toBeUndefined();
+    const schoolRecord = (await world.textOf(school.number)).record;
+    await writeMemoryCorrections(
+      { ...world.correctionsFile, now: NOW },
+      {
+        id: "first",
+        undo: [batchId],
+        reword: [
+          {
+            memoryId: school.memoryId,
+            revision: schoolRecord?.revision ?? 0,
+            text: "主人的女儿在大阪上小学（みどり小学校）",
+          },
+          { memoryId: park.memoryId, revision: 99, text: "不该写进去" },
+        ],
+      },
+    );
+    expect(await applyMemoryCorrections(world.correctionsFile, world.corrections)).toEqual({
+      undone: 1,
+      skipped: 0,
+      reworded: 1,
+      changedSince: 1,
+    });
+    expect((await world.textOf(route.number)).text).toBe("适合主人的周末跑步路线在大阪城公园一带");
+    expect((await world.store.read(batchId))?.undoneAt).toBe(NOW);
+    const reworded = await world.textOf(school.number);
+    expect(reworded.text).toBe("主人的女儿在大阪上小学（みどり小学校）");
+    expect(reworded.record?.attributes?.origin).toBe(schoolRecord?.attributes?.origin);
+    expect((await world.textOf(park.number)).text).not.toBe("不该写进去");
+    expect(
+      await sealedStateFileWaits(world.correctionsFile.stateRoot, "memory-corrections.sealed.json"),
+    ).toBe(false);
+    expect(await applyMemoryCorrections(world.correctionsFile, world.corrections)).toBeUndefined();
   });
 
   it("[I-261216-5cu7] merges every cascade of one reply into one line and counts a memory flagged by two of them once", async () => {

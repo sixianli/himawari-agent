@@ -7,6 +7,16 @@
       "arm64": "e2e2efc7ed143026352d60216ef0d46d3fa4fe9d647eff1bd929e6fea498e6f1"
     }
   },
+  "litestream": {
+    "version": "0.5.21-himawari.1",
+    "upstream": "0.5.21",
+    "toolchain": "go1.26.12",
+    "url": "https://github.com/sixianli/himawari-agent/releases/download/litestream-{version}/litestream-{version}-linux-{arch}",
+    "sha256": {
+      "amd64": "fc7ec09b410a7e296ab4464aeac1e2c90a1d444c61cdbfaabe8b0579e3b13092",
+      "arm64": "51ea8ca84de6f36644deadc486cae3a1a4ceaebf188033b23df06b082a345871"
+    }
+  },
   "restic": {
     "aptPackage": "restic",
     "minimumVersion": "0.16.0"
@@ -40,6 +50,7 @@
     "backup": "*-*-* *:20:00 Asia/Tokyo",
     "maintain": "*-*-* 04:40:00 Asia/Tokyo",
     "drill": "Sun *-*-* 04:30:00 Asia/Tokyo",
+    "restoreDrill": "Wed *-*-* 05:20:00 Asia/Tokyo",
     "check": "*-*-* 00/3:50:00 Asia/Tokyo",
     "checkMaxAgeHours": 3
   }

@@ -157,6 +157,7 @@ export interface HttpGatewayServerOptions {
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly voice?: DeviceVoiceCallOptions & {
       readonly show?: NonNullable<DeviceApiRouteOptions["showInVoiceCall"]>;
+      readonly read?: NonNullable<DeviceApiRouteOptions["readInVoiceCall"]>;
     };
     readonly voiceFronts?: DeviceBrowserLiveOptions["voiceFronts"];
     readonly browser?: DeviceApiRouteOptions["browser"];
@@ -775,6 +776,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.speech ? { speech: options.devices.speech } : {}),
       ...(voice ? { voiceCalls: true } : {}),
       ...(voice?.show ? { showInVoiceCall: voice.show } : {}),
+      ...(voice?.read ? { readInVoiceCall: voice.read } : {}),
       ...(options.devices.exportArchive ? { exportArchive: options.devices.exportArchive } : {}),
       ...(options.devices.readExecutionImage
         ? { readExecutionImage: options.devices.readExecutionImage }

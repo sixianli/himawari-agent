@@ -246,6 +246,7 @@ import { messageProjectsReader } from "./production-message-projects.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import { movedWordsReader } from "./production-moved-words.js";
+import type { ProductionOvertakenWords } from "./production-overtaken-words.js";
 import type { ProductionOwed } from "./production-owed.js";
 import {
   PRODUCTION_OWED_OPERATIONS,
@@ -435,6 +436,7 @@ export interface ProductionHttpCompositionOptions {
   readonly judge?: JudgmentPort | undefined;
   readonly liveCalls?: ProductionVoiceOptions["calls"];
   readonly askAhead?: ProductionVoiceOptions["ahead"];
+  readonly overtakenWords?: Pick<ProductionOvertakenWords, "urged">;
   readonly onWordsNotJudged?: (error: unknown) => void;
   readonly voiceFrontLines?: VoiceFrontLines;
   readonly onVoiceFailure?: ProductionVoiceOptions["onFailure"];
@@ -464,7 +466,7 @@ export interface ProductionHttpCompositionOptions {
   readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly passwordAsks?: Pick<
     ProductionPasswordAsks,
-    "registerSource" | "attach" | "answered" | "open"
+    "registerSource" | "attach" | "answered" | "open" | "askSaved" | "openSaved"
   >;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
@@ -1070,8 +1072,10 @@ export async function createProductionHttpComposition(
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
     ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
-  const speech = createProductionSpeech(configuration, (ref, version) =>
-    secretSources.provider.resolve(ref, version),
+  const speech = createProductionSpeech(
+    configuration,
+    (ref, version) => secretSources.provider.resolve(ref, version),
+    { store: repository.speechAllowance(), clock: { now: clock } },
   );
   const payloadKey = soleSecret(configuration, "payload-encryption");
   const payloadProtector = new EnvelopePayloadProtector({
@@ -1400,6 +1404,7 @@ export async function createProductionHttpComposition(
                 onFailure: (error) => options.onWordsNotJudged?.(error),
               }),
             }),
+        overtaken: options.overtakenWords,
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1832,6 +1837,7 @@ export async function createProductionHttpComposition(
     configuration,
     calls: options.liveCalls,
     ahead: options.askAhead,
+    judge: options.judge,
     store: repository.voiceCalls(),
     threads,
     runs: approvalRuns,
@@ -2480,6 +2486,10 @@ export async function createProductionHttpComposition(
     ...passwordSaid,
     open: async ({ approvalRequestId, password }) =>
       (await passwordAsks?.open(approvalRequestId, password)) ?? "gone",
+    askSaved: async (approvalRequestId) =>
+      (await passwordAsks?.askSaved(approvalRequestId)) ?? null,
+    openSaved: async ({ approvalRequestId, requestId }) =>
+      (await passwordAsks?.openSaved(approvalRequestId, requestId)) ?? "gone",
   };
   const app = buildHttpGatewayServer({
     ...routeOptions(
@@ -2657,6 +2667,7 @@ export async function createProductionHttpComposition(
             voice: {
               open: (request) => voice.calls.open(request),
               show: (from, picture) => voice.calls.show(from, picture),
+              read: (from, takenAtMs, words) => voice.calls.read(from, takenAtMs, words),
               close: () => voice.calls.close(),
             },
           }

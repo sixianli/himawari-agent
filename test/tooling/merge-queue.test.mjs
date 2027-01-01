@@ -166,6 +166,8 @@ class FakeGithub {
       others.apple,
       others.evaluation,
       others.rehearsal ?? "success",
+      others.words ?? "success",
+      others.realPhone ?? "success",
     ];
     return requiredContexts.map((entry, index) => ({
       name: entry.name,
@@ -185,15 +187,16 @@ class FakeGithub {
     this.calls.push(["dispatch", branch, workflow, inputs]);
     const sha = git(this.origin, ["rev-parse", `refs/heads/${branch}`]);
     this.nextRun += 1;
+    const madeAlready = workflow === "release-package.yml";
     this.runs.push({
       id: this.nextRun,
       attempt: 1,
       branch,
       workflow,
       sha,
-      status: "queued",
-      conclusion: null,
-      required: null,
+      status: madeAlready ? "completed" : "queued",
+      conclusion: madeAlready ? "success" : null,
+      required: madeAlready ? "success" : null,
       url: `run-${this.nextRun}`,
     });
   }
@@ -205,7 +208,12 @@ class FakeGithub {
   }
   async jobConclusion(run, name) {
     const { workflow, required } = this.runs.find((r) => r.id === run.id);
-    expect(name).toBe(workflow === "ci.yml" ? "ci/required" : "deploy-rehearsal/old-to-new");
+    const judges = {
+      "ci.yml": "ci/required",
+      "deploy-rehearsal.yml": "deploy-rehearsal/old-to-new",
+      "release-package.yml": "release-package",
+    };
+    expect(name).toBe(judges[workflow]);
     return required;
   }
   async failedJobs(run) {
@@ -292,8 +300,11 @@ class FakeGithub {
   async comment(number, body) {
     this.calls.push(["comment", number, body]);
   }
+  lastRun(workflow = "ci.yml") {
+    return this.runs.filter((r) => r.workflow === workflow).at(-1);
+  }
   finish(conclusion, required = conclusion, workflow = "ci.yml") {
-    const run = this.runs.filter((r) => r.workflow === workflow).at(-1);
+    const run = this.lastRun(workflow);
     run.status = "completed";
     run.conclusion = conclusion;
     run.required = required;
@@ -406,7 +417,7 @@ describe("合并队列 [ADR-0268]", () => {
       ])
         env.fake.addPr(number, { [file]: `${number}\n` });
       const first = (await step(env)).candidate;
-      const run = env.fake.runs.at(-1);
+      const run = env.fake.lastRun();
       run.status = "in_progress";
       run.failedJobs = failedShard;
       const state = await step(env);
@@ -427,7 +438,7 @@ describe("合并队列 [ADR-0268]", () => {
       env.fake.addPr(1, { "c.txt": "c\n" });
       env.fake.addPr(2, { "d.txt": "d\n" });
       const first = (await step(env)).candidate;
-      env.fake.runs.at(-1).status = "in_progress";
+      env.fake.lastRun().status = "in_progress";
       const state = await step(env);
       expect(state.candidate.branch).toBe(first.branch);
       expect(state.groups).toEqual([]);
@@ -438,7 +449,7 @@ describe("合并队列 [ADR-0268]", () => {
       const env = setup();
       env.fake.addPr(1, { "c.txt": "c\n" });
       const first = (await step(env)).candidate;
-      const run = env.fake.runs.at(-1);
+      const run = env.fake.lastRun();
       run.status = "in_progress";
       run.failedJobs = failedShard;
       expect((await step(env)).candidate.branch).toBe(first.branch);
@@ -460,7 +471,7 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.addPr(1, { "c.txt": "c\n" });
     await step(env);
     env.fake.finish("failure");
-    env.fake.runs.at(-1).failedJobs = [
+    env.fake.lastRun().failedJobs = [
       { name: "tests / integration-2", url: "https://github.com/x/actions/runs/9/job/2" },
     ];
     await step(env);
@@ -478,7 +489,7 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.addPr(1, { "c.txt": "c\n" });
     await step(env);
     env.fake.finish("failure");
-    env.fake.runs.at(-1).failedJobs = [{ name: "static", url: "https://github.com/x/job/1" }];
+    env.fake.lastRun().failedJobs = [{ name: "static", url: "https://github.com/x/job/1" }];
     await step(env);
     const [comment] = commentsFor(env.fake, 1);
     expect(comment).toContain("没过的作业：`static`（https://github.com/x/job/1）");
@@ -607,7 +618,7 @@ describe("合并队列 [ADR-0268]", () => {
       `2026-12-22T00:00:00Z ${generatedFilesMarker}${gzipSync(JSON.stringify(files)).toString("base64")}\n`;
     const failed = (env, ...logs) => {
       env.fake.finish("failure");
-      env.fake.runs.at(-1).failedLogs = logs;
+      env.fake.lastRun().failedLogs = logs;
     };
     const onePullRequest = () => {
       const env = setup();
@@ -1068,7 +1079,8 @@ describe("合并队列 [ADR-0268]", () => {
       return asked;
     };
     const comments = (env) => env.fake.calls.filter((call) => call[0] === "comment");
-    const dispatches = (env) => env.fake.calls.filter((call) => call[0] === "dispatch");
+    const dispatches = (env) =>
+      env.fake.calls.filter((call) => call[0] === "dispatch" && call[2] === "ci.yml");
     const appleReady = [
       157165921048,
       "apple/iphone",
@@ -1516,7 +1528,7 @@ describe("合并队列 [ADR-0268]", () => {
       env.fake.addPr(2, { "d.txt": "d\n" });
       env.fake.addPr(3, { "e.txt": "e\n" });
       const first = (await step(env)).candidate;
-      const run = env.fake.runs.at(-1);
+      const run = env.fake.lastRun();
       run.status = "in_progress";
       change(env);
       const state = await step(env);
@@ -1558,7 +1570,7 @@ describe("合并队列 [ADR-0268]", () => {
     env.fake.addPr(3, { "e.txt": "e\n" });
     const after = await step(env);
     expect(after.candidate).toBeNull();
-    expect(env.fake.calls.filter((c) => c[0] === "dispatch")).toHaveLength(1);
+    expect(env.fake.runs.filter((run) => run.workflow === "ci.yml")).toHaveLength(1);
     const resumed = await step(env, { resume: true });
     expect(resumed.stopped).toBeNull();
     expect(resumed.candidate.prs.map((pr) => pr.number)).toContain(3);
@@ -1616,7 +1628,7 @@ describe("合并队列 [ADR-0268]", () => {
     const dispatched = (env) =>
       env.fake.calls.filter((c) => c[0] === "dispatch").map((c) => c.slice(2));
     const cancelled = (env) => env.fake.calls.filter((c) => c[0] === "cancel").map((c) => c[1]);
-    const runOf = (env, workflow) => env.fake.runs.filter((r) => r.workflow === workflow).at(-1);
+    const runOf = (env, workflow) => env.fake.lastRun(workflow);
     const queued = async (...numbers) => {
       const env = setup();
       for (const number of numbers)
@@ -1642,7 +1654,38 @@ describe("合并队列 [ADR-0268]", () => {
       const other = setup();
       other.fake.addPr(1, { "c.txt": "c\n" });
       expect((await step(other)).candidate.rehearse).toBe(false);
-      expect(dispatched(other).map(([workflow]) => workflow)).toEqual(["ci.yml"]);
+      expect(dispatched(other).map(([workflow]) => workflow)).not.toContain(rehearsal);
+    });
+
+    it("[ADR-0436] 不演练的候选也只做一份安装包，做成了才合；要演练的候选由演练自己做，不做两份", async () => {
+      const packaging = "release-package.yml";
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      await step(env);
+      expect(dispatched(env)[1]).toEqual([packaging, {}]);
+      Object.assign(runOf(env, packaging), { status: "in_progress", conclusion: null });
+      env.fake.finish("success");
+      await step(env);
+      expect(env.fake.calls.some((c) => c[0] === "merge")).toBe(false);
+      env.fake.finish("success", "success", packaging);
+      expect((await step(env)).candidate).toBeNull();
+      expect(env.fake.prs.get(1).state).toBe("closed");
+
+      const rehearsed = await queued(1);
+      expect(dispatched(rehearsed.env).map(([workflow]) => workflow)).not.toContain(packaging);
+    });
+
+    it("[ADR-0436][reverse] 安装包做不出来就不合，移出队列并给出那次运行的链接", async () => {
+      const env = setup();
+      env.fake.addPr(1, { "c.txt": "c\n" });
+      await step(env);
+      const failed = runOf(env, "release-package.yml");
+      failed.failedJobs = [{ name: "release-package", url: "job-7" }];
+      env.fake.finish("failure", "failure", "release-package.yml");
+      await step(env);
+      expect(env.fake.calls.some((c) => c[0] === "merge")).toBe(false);
+      expect(commentsFor(env.fake, 1)[0]).toContain(failed.url);
+      expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([failedLabel]);
     });
 
     it("演练没过：单个 PR 移出队列并给出演练的链接，一批就拆开，还在跑的那一边停掉", async () => {
@@ -1717,7 +1760,7 @@ describe("合并队列 [ADR-0268]", () => {
     expect(state.stopped.reason).toContain("连续 3 次");
     expect(state.candidate).toBeNull();
     expect(remoteBranches(env.origin).filter((b) => b.startsWith("refs/heads/mq/"))).toEqual([]);
-    expect(env.fake.calls.filter((c) => c[0] === "dispatch")).toHaveLength(3);
+    expect(env.fake.runs.filter((run) => run.workflow === "ci.yml")).toHaveLength(3);
     const resumed = await step(env, { resume: true });
     expect(resumed).toMatchObject({ stopped: null, undecided: 0 });
     expect(resumed.candidate.prs.map((pr) => pr.number)).toEqual([1]);
@@ -2090,6 +2133,8 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "apple/iphone": "success",
       "eval-integrity": "success",
       "deploy-rehearsal/old-to-new": "success",
+      "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     expect(
       await states({
@@ -2106,6 +2151,8 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "apple/iphone": "pending",
       "eval-integrity": "pending",
       "deploy-rehearsal/old-to-new": "success",
+      "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     expect(
       await states({
@@ -2120,6 +2167,8 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "apple/iphone": "failure",
       "eval-integrity": "failure",
       "deploy-rehearsal/old-to-new": "success",
+      "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     expect(
       await states({
@@ -2158,6 +2207,8 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "apple/iphone": "missing",
       "eval-integrity": "missing",
       "deploy-rehearsal/old-to-new": "success",
+      "picture-words/read": "success",
+      "real-iphone/build": "success",
     });
     const rehearsal = async (runs) =>
       (await states({ runs, statuses: [] }))["deploy-rehearsal/old-to-new"];
@@ -2182,16 +2233,38 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         run(4, "deploy-rehearsal/old-to-new", "completed", "failure"),
       ]),
     ).toBe("failure");
+    const pictureWords = async (state, conclusion) =>
+      (await states({ runs: [run(5, "picture-words/read", state, conclusion)], statuses: [] }))[
+        "picture-words/read"
+      ];
+    expect(await pictureWords("queued", null)).toBe("pending");
+    expect(await pictureWords("completed", "failure")).toBe("failure");
+    expect(await pictureWords("completed", "cancelled")).toBe("failure");
+    expect(await pictureWords("completed", "success")).toBe("success");
+    const realPhone = async (state, conclusion) =>
+      (await states({ runs: [run(6, "real-iphone/build", state, conclusion)], statuses: [] }))[
+        "real-iphone/build"
+      ];
+    expect(await realPhone("queued", null)).toBe("pending");
+    expect(await realPhone("completed", "failure")).toBe("failure");
+    expect(await realPhone("completed", "success")).toBe("success");
   });
 
-  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单", () => {
+  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单；改到那几处代码才跑的两项由队列单独等", () => {
     const script = readFileSync(
       path.join(repositoryRoot, "scripts/delivery-mode/github-ruleset.sh"),
       "utf8",
     );
     const fast = script.slice(script.indexOf("fast)"), script.indexOf("full)"));
     const names = [...fast.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
-    expect(requiredContexts.map((entry) => entry.name)).toEqual(names);
+    const queueOnly = requiredContexts.filter((entry) => entry.queueOnly);
+    expect(queueOnly.map((entry) => entry.name)).toEqual([
+      "picture-words/read",
+      "real-iphone/build",
+    ]);
+    expect(requiredContexts.filter((entry) => !entry.queueOnly).map((entry) => entry.name)).toEqual(
+      names,
+    );
   });
 
   it("GitHub 接口：读取遇 502 Server Error 或断网时退避重试，4xx 不重试（main 运行 47240555767 等三次）", async () => {
@@ -2355,11 +2428,14 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
   it("队列跟着 CI、演练结束和每 10 分钟自动推进，用 App 令牌调用接口，好让它合并后 main 上的工作流照常触发", () => {
     const workflow = parse(readFileSync(".github/workflows/merge-queue.yml", "utf8"));
     expect(workflow.on.workflow_run).toEqual({
-      workflows: ["CI", "Apple", "PR paperwork", "Deploy rehearsal"],
+      workflows: ["CI", "Apple", "PR paperwork", "Deploy rehearsal", "Release package"],
       types: ["completed"],
     });
     const rehearsal = parse(readFileSync(".github/workflows/deploy-rehearsal.yml", "utf8"));
     expect(rehearsal.name).toBe("Deploy rehearsal");
+    const packaging = parse(readFileSync(".github/workflows/release-package.yml", "utf8"));
+    expect(packaging.name).toBe("Release package");
+    expect(Object.values(packaging.jobs).map(({ name }) => name)).toEqual(["release-package"]);
     expect(Object.keys(rehearsal.on.workflow_dispatch.inputs)).toContain("old");
     expect(workflow.on.push).toEqual({ branches: ["main"] });
     expect(workflow.on.schedule).toEqual([{ cron: "*/10 * * * *" }]);

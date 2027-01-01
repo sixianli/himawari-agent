@@ -1,7 +1,7 @@
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import type { RunStep } from "../services/run-account.js";
 import type { RuntimeRequest } from "./intelligence.js";
-import type { JudgmentAnswer } from "./judgment.js";
+import type { JudgmentAnswer, JudgmentSpread } from "./judgment.js";
 
 export interface RunEndingReview {
   readonly request: RuntimeRequest;
@@ -39,7 +39,7 @@ export const RUN_CLAIM_CHOICES = Object.freeze(["only_said", "fine"] as const);
 export type RunClaimChoice = (typeof RUN_CLAIM_CHOICES)[number];
 
 export interface RunEndingAnswer {
-  readonly ending: JudgmentAnswer<RunEndingChoice>;
+  readonly ending: JudgmentSpread<RunEndingChoice>;
   readonly proof: JudgmentAnswer<RunProofChoice>;
   readonly claim: JudgmentAnswer<RunClaimChoice>;
 }

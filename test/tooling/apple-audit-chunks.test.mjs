@@ -49,6 +49,46 @@ describe("无障碍审计分批跑，一批超时或失败不丢别的批的结�
     expect(script).toContain('exit "$failed"');
   });
 
+  it("[I-261209-l9v2] 时间不够再审一批就停手，剩下的批记成留给下一轮；一份里没有页面就报错", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "audit-left-"));
+    const products = path.join(folder, "Build/Products");
+    const bin = path.join(folder, "bin");
+    for (const directory of [products, bin]) mkdirSync(directory, { recursive: true });
+    writeFileSync(path.join(products, "Himawari_test.xctestrun"), "");
+    writeFileSync(path.join(folder, "chunks"), "a,b\nc,d\n");
+    writeFileSync(path.join(bin, "xcodebuild"), "#!/bin/bash\nsleep 1.1\n", { mode: 0o755 });
+    const run = (minutes) =>
+      spawnSync(
+        "bash",
+        [
+          path.join(repositoryRoot, "clients/apple/scripts/audit-scenes.sh"),
+          ...[folder, "udid", path.join(folder, "chunks")],
+        ],
+        {
+          cwd: folder,
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AUDIT_MINUTES: minutes },
+        },
+      );
+    expect(run("0").stdout).toContain("A11Y_AUDIT_LEFT c,d");
+    expect(run("0").status).toBe(0);
+    expect(readFileSync(path.join(folder, "accessibility-audit.log"), "utf8")).toContain(
+      "A11Y_AUDIT_LEFT c,d",
+    );
+    expect(run("45").stdout).not.toContain("A11Y_AUDIT_LEFT");
+    rmSync(folder, { recursive: true, force: true });
+    const none = spawnSync("node", ["scripts/ci/apple-audit-chunks.mjs", ""], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+    });
+    expect(none.status).not.toBe(0);
+    expect(none.stderr).toContain("A11Y_AUDIT_NO_SCENES");
+    const [, nightly] = workflows.find(([name]) => name === "main-iphone.yml");
+    const step = nightly.steps.find((each) => each.run?.includes("audit-scenes.sh"));
+    expect(step.env.AUDIT_MINUTES).toBe(NIGHTLY_SHARD_AUDIT_MINUTES);
+    expect(step.run).toContain('apple-audit-chunks.mjs "$SCENES"');
+  });
+
   it("[I-121] 画面都审过、只是量法自己的检查没过：点名那条检查，不当成模拟器卡住去重跑", () => {
     const folder = mkdtempSync(path.join(tmpdir(), "audit-scenes-"));
     const run = (lines) => {
@@ -201,15 +241,46 @@ describe("[I-261218-y8qj] 每晚每份审计跑满时限或某个场景特别慢
     };
     const done = ["A11Y_AUDIT_TIME a total=40", "A11Y_AUDIT_TIME b total=40", "A11Y_AUDIT_DONE x"];
     expect(results(done.join("\n"))).toEqual([
-      { unit: "audit:4/7", state: "passed", scenes: [], unfinished: [] },
+      {
+        unit: "audit:4/7",
+        state: "passed",
+        scenes: [],
+        unfinished: [],
+        left: [],
+        seconds: { a: 40, b: 40 },
+      },
     ]);
     const issue =
       "A.swift:578: error: -[T t] : failed - a|light|contrast: 1 accessibility issues, App/UITests/accessibility-baseline.json allows 0; fix the new ones";
     expect(results([...done, issue].join("\n"))).toEqual([
-      { unit: "audit:4/7", state: "failed", scenes: ["a"], unfinished: [] },
+      {
+        unit: "audit:4/7",
+        state: "failed",
+        scenes: ["a"],
+        unfinished: [],
+        left: [],
+        seconds: { a: 40, b: 40 },
+      },
     ]);
     expect(results("A11Y_AUDIT_TIME a total=40\nA11Y_AUDIT_DONE x")).toEqual([
-      { unit: "audit:4/7", state: "failed", scenes: [], unfinished: ["b"] },
+      {
+        unit: "audit:4/7",
+        state: "failed",
+        scenes: [],
+        unfinished: ["b"],
+        left: [],
+        seconds: { a: 40 },
+      },
+    ]);
+    expect(results("A11Y_AUDIT_TIME a total=40\nA11Y_AUDIT_DONE x\nA11Y_AUDIT_LEFT b")).toEqual([
+      {
+        unit: "audit:4/7",
+        state: "passed",
+        scenes: [],
+        unfinished: [],
+        left: ["b"],
+        seconds: { a: 40 },
+      },
     ]);
   });
 });

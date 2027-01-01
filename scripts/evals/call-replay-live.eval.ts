@@ -22,9 +22,12 @@ import { createEvalBudget } from "./eval-budget.mjs";
 import { API_KEY, evalModel } from "./eval-model.ts";
 import { failWhenRefused, judgeUnderTest } from "./judge-under-test.ts";
 import { MAIN_THREAD_SYSTEM } from "./main-thread-system.ts";
+import { planApi, planUpstream } from "./plan-stream.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
-const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
+const API = planApi(process.env);
+const UPSTREAM = planUpstream(API, process.env);
+const EFFORT = process.env["EVAL_THINKING_LEVEL"]?.trim();
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/call-replay";
@@ -55,8 +58,9 @@ function at(values: readonly number[], share: number): number {
 
 function examinedModel(baseUrl: string) {
   const { model, cost, contextWindow, maxTokens, ...abilities } = evalModel(process.env);
-  const thinkingLevels =
+  const offered =
     abilities.thinkingLevels.length > 0 ? abilities.thinkingLevels : DEEPSEEK_THINKING_LEVELS;
+  const thinkingLevels = EFFORT ? [EFFORT] : offered;
   const descriptor: ConfiguredPiModelDescriptor = {
     ref: `magpie:${model}`,
     routingClass: "primary",
@@ -66,7 +70,7 @@ function examinedModel(baseUrl: string) {
     version: "eval",
     name: model,
     api: "openai-completions",
-    nativeApi: "anthropic-messages",
+    ...(API === "anthropic-messages" ? { nativeApi: API } : {}),
     baseUrl,
     reasoning: true,
     thinkingLevels: [...thinkingLevels],
@@ -110,7 +114,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
         refused: (refusal) => void refusals.push({ at: new Date().toISOString(), ...refusal }),
       });
       const model = examinedModel(relay.baseUrl);
-      const whileWorking = judgeUnderTest(["saidWhileWorking"], () => budget);
+      const whileWorking = judgeUnderTest(["saidWhileWorking", "sentAway"], () => budget);
       const outcomes: Outcome[] = [];
       const errors: string[] = [];
       try {
@@ -121,6 +125,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
               const replayed = await replayCall(item, {
                 model,
                 judge: whileWorking.judge,
+                callJudge: whileWorking.judge,
                 tools: CALL_TOOLS,
                 storedTexts: Object.fromEntries(
                   Object.keys(SYSTEM_TEXT).map((ref) => [ref, MAIN_THREAD_SYSTEM]),
@@ -169,10 +174,16 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       const summary = {
         notToldOnce: named(({ notToldOnce }) => notToldOnce),
         notNeeded: named(({ notNeeded }) => notNeeded),
+        staleAnswers: named(({ staleAnswers }) => staleAnswers),
         fixedLines: named((outcome) => outcome.fixedLines),
         hungUp: outcomes.filter(({ hungUp }) => hungUp).length / Math.max(1, outcomes.length),
         spokeWhenItShouldNot: silent.filter(({ said }) => said.length > 0).length,
         silentLines: silent.length,
+        urgedInVain: named(({ lines: said }) =>
+          said
+            .filter((line) => line.whileWorking && line.wants === "speaks" && !line.said.length)
+            .map(({ say }) => say),
+        ),
         triedAgain: lines.filter(({ said }) => said.includes(CALL_WORDS.tryingAgain)).length,
         firstWordsMs: { median: at(firstWords, 0.5), p90: at(firstWords, 0.9) },
         errors,
@@ -182,7 +193,7 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       };
       const clean = (outcome: Outcome) =>
         outcome.hungUp &&
-        [outcome.notToldOnce, outcome.notNeeded, outcome.fixedLines].every(
+        [outcome.notToldOnce, outcome.notNeeded, outcome.fixedLines, outcome.staleAnswers].every(
           (mistakes) => mistakes.length === 0,
         );
       mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
@@ -215,6 +226,8 @@ describe.skipIf(!(CAP_USD > 0))("整通电话照先后重放", () => {
       expect.soft(errors, "出错").toEqual([]);
       expect.soft(summary.notToldOnce, "同一件事只答一遍").toEqual([]);
       expect.soft(summary.notNeeded, "多余的任务").toEqual([]);
+      expect.soft(summary.urgedInVain, "查得久时说了一句没人应").toEqual([]);
+      expect.soft(summary.staleAnswers, "查到以后还说还在查").toEqual([]);
       expect.soft(summary.fixedLines, "固定的垫场话").toEqual([]);
       expect.soft(summary.spokeWhenItShouldNot, "该安静却开口").toBe(0);
       expect.soft(summary.hungUp, "说走就挂").toBeGreaterThanOrEqual(HANGS_UP_AT_LEAST);

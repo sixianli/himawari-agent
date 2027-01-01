@@ -70,6 +70,24 @@ export const requiredContexts = [
     workflow: "deploy-rehearsal.yml",
     entryJob: "deploy-rehearsal/scope",
   },
+  {
+    name: "picture-words/read",
+    kind: "check",
+    passOnSkipped: false,
+    optional: true,
+    queueOnly: true,
+    workflow: "picture-words.yml",
+    entryJob: "picture-words/read",
+  },
+  {
+    name: "real-iphone/build",
+    kind: "check",
+    passOnSkipped: false,
+    optional: true,
+    queueOnly: true,
+    workflow: "real-iphone-build.yml",
+    entryJob: "real-iphone/build",
+  },
 ];
 export const undecidedLimit = 3;
 export const regenerationLimit = 3;
@@ -110,11 +128,17 @@ const candidateRounds = [
     workflow: "deploy-rehearsal.yml",
     judge: "deploy-rehearsal/old-to-new",
     inputs: (base) => ({ old: base }),
-    onlyWhenDeployChanges: true,
+    whenDeployChanges: true,
+  },
+  {
+    workflow: "release-package.yml",
+    judge: "release-package",
+    inputs: () => ({}),
+    whenDeployChanges: false,
   },
 ];
 const roundsOf = ({ rehearse = false }) =>
-  candidateRounds.filter(({ onlyWhenDeployChanges }) => rehearse || !onlyWhenDeployChanges);
+  candidateRounds.filter(({ whenDeployChanges = rehearse }) => whenDeployChanges === rehearse);
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
   GIT_AUTHOR_NAME: "himawari-merge-queue",
