@@ -21,7 +21,7 @@ public struct PhotoPermission: DevicePermission {
     public func status() async -> DevicePermissionStatus {
         let library = PhotoLibrary.authorization()
         if isOn() == false, library != .denied { return .switchedOff }
-        switch library {
+        return switch library {
         case .allowed, .limited: .authorized
         case .notAsked: .notDetermined
         case .restricted, .unavailable: .unavailable
