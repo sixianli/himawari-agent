@@ -3,7 +3,19 @@
   "audit": null,
   "audited": {},
   "version": 1,
-  "rounds": [],
+  "rounds": [
+    {
+      "sha": "8a52d9ccdf621bc0bea64636ba5e8716f859f19f",
+      "base": null,
+      "state": "undecided",
+      "at": "2027-01-01T02:58:28.229Z",
+      "startedAt": "2027-01-01T01:32:49.492Z",
+      "units": 2,
+      "red": [],
+      "flaky": [],
+      "unrun": 2
+    }
+  ],
   "seconds": {},
   "broken": [],
   "flaky": [],
@@ -17,23 +29,17 @@
   ],
   "current": {
     "base": null,
-    "head": "8a52d9ccdf621bc0bea64636ba5e8716f859f19f",
+    "head": "829cc8a71049930651b82714c0ad07042f1499d0",
     "units": [
-      "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo",
-      "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
+      "e2e:HimawariUITests/EndToEndTests/testProbe275TapHimawariOverAFullChat"
     ],
     "known": [],
-    "id": "53069692232",
+    "id": "53079058698",
     "nightly": true,
-    "at": "2027-01-01T01:32:49.492Z",
+    "at": "2027-01-01T02:58:28.229Z",
     "macs": 1,
     "claim": "",
-    "runs": [
-      "53069692232",
-      "53072216835",
-      "53073573434",
-      "53075331383"
-    ],
+    "runs": [],
     "tasks": [
       {
         "id": "build-1",
@@ -41,56 +47,16 @@
         "units": [
           "build"
         ],
-        "state": "done",
-        "run": "53072216835",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
+        "results": null
       },
       {
         "id": "part-1",
         "kind": "tests",
         "units": [
-          "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo"
-        ],
-        "state": "done",
-        "run": "53073573434",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo",
-            "state": "failed",
-            "seconds": 24.529
-          }
-        ]
-      },
-      {
-        "id": "part-2",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
-        ],
-        "state": "done",
-        "run": "53075331383",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari",
-            "state": "failed",
-            "why": "没有轮到跑"
-          }
-        ]
-      },
-      {
-        "id": "rerun-1",
-        "kind": "tests",
-        "units": [
-          "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo",
-          "e2e:HimawariUITests/EndToEndTests/testProbe274TapHimawari"
+          "e2e:HimawariUITests/EndToEndTests/testProbe275TapHimawariOverAFullChat"
         ],
         "state": "waiting",
         "run": null,
