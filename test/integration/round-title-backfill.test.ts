@@ -5,11 +5,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fixedTimeZone, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -26,13 +24,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-memory-background.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 
 const ownerId = createOwnerId("owner-round-titles");
 const agentId = createAgentId("agent-round-titles");
 const deploymentId = createDeploymentId("deployment-round-titles");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-round-titles"), fencingToken: 1 };
+const lease = { leaseId: "lease-round-titles", fencingToken: 1 };
 const EARLIER_ROUNDS = 30;
 
 describe("round titles of the main conversation", () => {
@@ -98,7 +96,6 @@ describe("round titles of the main conversation", () => {
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
     });
     const main = await new ProductionMainThread({
       ownerId,
@@ -123,6 +120,7 @@ describe("round titles of the main conversation", () => {
       >,
     ) => {
       const composed = createProductionRunComposition({
+        runningService: new RunningService({ deploymentId, authorityEpoch: 1, fencingToken: 1 }),
         timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         configuration: {
@@ -132,12 +130,6 @@ describe("round titles of the main conversation", () => {
           deadlines: { runMs: 300_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
         },
         repository,
-        authority: {
-          authorityFence: () => authority,
-          authorityLease: () => lease,
-          assertActive: async () => undefined,
-          isAccepting: () => true,
-        },
         models: model.models,
         modelRegistry: [model.descriptor],
         protector,
@@ -197,7 +189,7 @@ describe("round titles of the main conversation", () => {
       });
       return admitted.message.runId as RunId;
     };
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     const rounds = async (runIds: readonly string[]) =>
       Promise.all(
         (await repository.subthreads().roundSummaries({ ownerId, agentId, runIds })).map(
@@ -214,7 +206,7 @@ describe("round titles of the main conversation", () => {
           },
         ),
       );
-    const budget = repository.modelBudgetPort(ownerId, agentId, authority, lease);
+    const budget = repository.modelBudgetPort(ownerId, agentId);
     return { model, compose, ownerSays, runs, rounds, budget, main, repository };
   }
 

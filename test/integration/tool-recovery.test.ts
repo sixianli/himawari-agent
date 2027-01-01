@@ -84,7 +84,6 @@ async function open(input: {
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: service.authority,
     });
     const mainThread = new ProductionMainThread({
       ...scope,
@@ -251,7 +250,7 @@ async function open(input: {
       mainThread: ready.mainThread,
       threads: repository.threadRepository(),
       commands: ready.commands,
-      runs: repository.runLifecycle(ownerId, agentId, ready.service.authority()),
+      runs: repository.runLifecycle(ownerId, agentId),
       ledger: repository.decisionLedger(),
       externalContent: ready.service.externalContent,
       registry: new InboxRunRegistry(),
@@ -262,7 +261,7 @@ async function open(input: {
       subthreads: ready.subthreads,
       searchTexts: new Map(),
       wakeRuns: () => undefined,
-      checkpoints: repository.runCheckpointStore(ownerId, agentId, ready.service.authority()),
+      checkpoints: repository.runCheckpointStore(ownerId, agentId),
     }),
   });
   const deliver = async () => {

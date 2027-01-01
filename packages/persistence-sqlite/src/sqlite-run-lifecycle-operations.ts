@@ -18,8 +18,6 @@ import {
   type AgentId,
   classificationRank,
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createIdempotencyKey,
   createMessageId,
   createOwnerId,
@@ -32,7 +30,6 @@ import {
   DomainError,
   isDataClassification,
   type OwnerId,
-  type ProductAuthorityFence,
   RUN_STATUSES,
   type RunId,
   storedClassification,
@@ -42,6 +39,7 @@ import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-recovery.ts";
 import { setRunAside } from "./sqlite-run-set-aside.ts";
+import { latestServiceStart, type ServiceStartRow } from "./sqlite-service-start.ts";
 import {
   appendThreadGatewayEventInTransaction,
   type SqliteThreadOperations,
@@ -56,9 +54,6 @@ type ExecutionLeaseGuard = Pick<
 type ExecutionLeaseGuardFactory = (input: {
   readonly ownerId: string;
   readonly agentId: string;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLeaseId: string;
-  readonly authorityFencingToken: number;
   readonly consumerId: string;
 }) => ExecutionLeaseGuard;
 function classification(value: unknown): DataClassification {
@@ -78,7 +73,6 @@ interface RunScope {
 }
 
 interface RunCommand<Input> extends RunScope {
-  readonly authority: ProductAuthorityFence;
   readonly input: Input;
   readonly now: string;
 }
@@ -106,11 +100,6 @@ function optionalExecutionLease(value: unknown): RunExecutionLeaseClaim | undefi
   return {
     executionLeaseId: createRunExecutionLeaseId(string(input["executionLeaseId"])),
     expectedLeaseRevision: integer(input["expectedLeaseRevision"]),
-    authorityLeaseId: createAuthorityLeaseId(string(input["authorityLeaseId"])),
-    authorityFencingToken: integer(input["authorityFencingToken"]),
-    deploymentId: createDeploymentId(string(input["deploymentId"])),
-    authorityEpoch: integer(input["authorityEpoch"]),
-    fencingToken: integer(input["fencingToken"]),
     consumerId: string(input["consumerId"]),
   };
 }
@@ -123,7 +112,6 @@ function status(value: unknown): StoredRun["run"]["status"] {
 
 function command(value: unknown): TransitionRunStateInput {
   const input = record(value);
-  const fence = record(input["authority"]);
   const executionLease = optionalExecutionLease(input["executionLease"]);
   return {
     ownerId: createOwnerId(string(input["ownerId"])),
@@ -134,10 +122,6 @@ function command(value: unknown): TransitionRunStateInput {
     idempotencyKey: createIdempotencyKey(string(input["idempotencyKey"])),
     commandFingerprint: string(input["commandFingerprint"]),
     payloadRef: string(input["payloadRef"]),
-    authority: {
-      leaseId: createAuthorityLeaseId(string(fence["leaseId"])),
-      fencingToken: integer(fence["fencingToken"]),
-    },
     ...(executionLease ? { executionLease } : {}),
     ...(input["stoppedAnswerRef"] === undefined
       ? {}
@@ -218,7 +202,6 @@ const BACKGROUND_OUTCOMES = ["completed", "failed", "stopped", "timed_out", "int
 
 function finishInput(value: unknown): FinishBackgroundRunInput {
   const input = record(value);
-  const fence = record(input["authority"]);
   const executionLease = optionalExecutionLease(input["executionLease"]);
   const outcomes = input["outcomes"];
   if (!Array.isArray(outcomes) || outcomes.length < 1 || outcomes.length > 16)
@@ -229,10 +212,6 @@ function finishInput(value: unknown): FinishBackgroundRunInput {
     agentId: createAgentId(string(input["agentId"])),
     runId: createRunId(string(input["runId"])),
     idempotencyKey: createIdempotencyKey(string(input["idempotencyKey"])),
-    authority: {
-      leaseId: createAuthorityLeaseId(string(fence["leaseId"])),
-      fencingToken: integer(fence["fencingToken"]),
-    },
     ...(executionLease ? { executionLease } : {}),
     outcomes: outcomes.map((entry) => {
       const item = record(entry);
@@ -279,7 +258,7 @@ function fingerprint(input: RunMutationInput): string {
 export function writeRunReceiptInTransaction(
   database: Database.Database,
   input: RunMutationInput,
-  authority: ProductAuthorityFence,
+  start: ServiceStartRow,
   now: string,
   revision: number,
 ): RunTransitionReceipt {
@@ -299,9 +278,9 @@ export function writeRunReceiptInTransaction(
       input["idempotencyKey"],
       commandType(input),
       fingerprint(input),
-      authority.deploymentId,
-      authority.authorityEpoch,
-      authority.fencingToken,
+      start.deploymentId,
+      start.epoch,
+      start.startNumber,
       stateKey,
       stateKey,
       revision,
@@ -340,7 +319,7 @@ export function writeRunReceiptInTransaction(
         commandType: `run.${input.nextStatus}`,
         resultRef: null,
         committedAt: now,
-        authority,
+        start,
       });
     }
   }
@@ -417,18 +396,12 @@ export class SqliteRunLifecycleOperations {
   private commanded<Input extends { readonly ownerId: OwnerId; readonly agentId: AgentId }>(
     payload: RunCommand<Input>,
     parse: (value: unknown) => Input,
-  ): [Input, ProductAuthorityFence, string] {
+  ): [Input, string] {
     const [ownerId, agentId] = boundTo(payload);
-    const fence = record(payload.authority);
-    const authority: ProductAuthorityFence = {
-      deploymentId: createDeploymentId(string(fence["deploymentId"])),
-      authorityEpoch: integer(fence["authorityEpoch"]),
-      fencingToken: integer(fence["fencingToken"]),
-    };
     const input = parse(payload.input);
     if (input.ownerId !== ownerId || input.agentId !== agentId)
       return this.fail("PORT_NOT_AUTHORITATIVE", "Run command is outside the bound scope");
-    return [input, authority, instantText(payload.now)];
+    return [input, instantText(payload.now)];
   }
 
   private read(ownerId: OwnerId, agentId: AgentId, runId: RunId): StoredRun | undefined {
@@ -491,17 +464,12 @@ export class SqliteRunLifecycleOperations {
     };
   }
 
-  private transition(
-    input: TransitionRunStateInput,
-    authority: ProductAuthorityFence,
-    now: string,
-  ): RunTransitionReceipt {
+  private transition(input: TransitionRunStateInput, now: string): RunTransitionReceipt {
     this.assertDiskHeadroom();
     return this.database
       .transaction(() => {
         const replay = this.replay(input);
         if (replay) return replay;
-        this.assertAuthority(input, authority);
         const stored = this.read(input["ownerId"], input["agentId"], input["runId"]);
         if (!stored)
           return this.fail("PORT_NOT_FOUND", "Run is missing from the bound relational scope");
@@ -522,7 +490,7 @@ export class SqliteRunLifecycleOperations {
         }
         this.assertTransition(stored, input.nextStatus);
         this.assertPayload(input);
-        this.assertExecutionLease(input, authority);
+        this.assertExecutionLease(input);
         const revision = stored.revision + 1;
         this.database
           .prepare(`UPDATE runs SET status = ?, revision = ?, updated_at = ?
@@ -544,33 +512,13 @@ export class SqliteRunLifecycleOperations {
             contentRef: input.stoppedAnswerRef,
             committedAt: now,
           });
-        return writeRunReceiptInTransaction(this.database, input, authority, now, revision);
+        return writeRunReceiptInTransaction(this.database, input, this.start(input), now, revision);
       })
       .immediate();
   }
 
-  private assertAuthority(
-    input: Pick<RunAuthorityInput, "ownerId" | "agentId" | "authority">,
-    authority: ProductAuthorityFence,
-  ): void {
-    const lease = this.database
-      .prepare(`SELECT 1 FROM authority_leases l
-        JOIN deployments d ON d.id = l.deployment_id
-          AND d.owner_id = l.owner_id AND d.agent_id = l.agent_id
-        WHERE l.id = ? AND l.owner_id = ? AND l.agent_id = ? AND l.released_at IS NULL
-          AND l.fencing_token = ? AND d.fencing_token = l.fencing_token
-          AND d.authority_epoch = l.authority_epoch AND d.status = 'active'
-          AND d.id = ? AND d.authority_epoch = ? AND d.fencing_token = ?`)
-      .get(
-        input["authority"].leaseId,
-        input["ownerId"],
-        input["agentId"],
-        input["authority"].fencingToken,
-        authority.deploymentId,
-        authority.authorityEpoch,
-        authority.fencingToken,
-      );
-    if (!lease) this.fail("PORT_NOT_AUTHORITATIVE", "Run transition authority is not current");
+  private start(scope: RunScope): ServiceStartRow {
+    return latestServiceStart(this.database, scope, this.fail);
   }
 
   private assertTransition(
@@ -595,8 +543,7 @@ export class SqliteRunLifecycleOperations {
   }
 
   private assertExecutionLease(
-    input: Pick<RunMutationInput, "ownerId" | "agentId" | "runId" | "authority" | "executionLease">,
-    authority: ProductAuthorityFence,
+    input: Pick<RunMutationInput, "ownerId" | "agentId" | "runId" | "executionLease">,
   ): void {
     const claim = input.executionLease;
     if (!claim) {
@@ -606,25 +553,9 @@ export class SqliteRunLifecycleOperations {
         { runId: input.runId },
       );
     }
-    if (
-      claim.authorityLeaseId !== input.authority.leaseId ||
-      claim.authorityFencingToken !== input.authority.fencingToken ||
-      claim.deploymentId !== authority.deploymentId ||
-      claim.authorityEpoch !== authority.authorityEpoch ||
-      claim.fencingToken !== authority.fencingToken
-    ) {
-      this.fail(
-        "PORT_NOT_AUTHORITATIVE",
-        "Execution lease claim does not match the command authority",
-        { runId: input.runId },
-      );
-    }
     const guard = this.executionLease({
       ownerId: input.ownerId,
       agentId: input.agentId,
-      authority,
-      authorityLeaseId: claim.authorityLeaseId,
-      authorityFencingToken: claim.authorityFencingToken,
       consumerId: claim.consumerId,
     });
     guard.assertHeldInTransaction({
@@ -634,16 +565,11 @@ export class SqliteRunLifecycleOperations {
     });
   }
 
-  private cancel(
-    input: RunCancellationInput,
-    authority: ProductAuthorityFence,
-    now: string,
-  ): RunTransitionReceipt {
+  private cancel(input: RunCancellationInput, now: string): RunTransitionReceipt {
     this.assertDiskHeadroom();
     const mutation = cancelledMutation(input);
     return this.database
       .transaction(() => {
-        this.assertAuthority(input, authority);
         const stored = this.read(input.ownerId, input.agentId, input.runId);
         if (!stored)
           return this.fail("PORT_NOT_FOUND", "Run is missing from the bound relational scope");
@@ -658,9 +584,6 @@ export class SqliteRunLifecycleOperations {
         const guard = this.executionLease({
           ownerId: input.ownerId,
           agentId: input.agentId,
-          authority,
-          authorityLeaseId: input.authority.leaseId,
-          authorityFencingToken: input.authority.fencingToken,
           consumerId: "owner-cancellation",
         });
         guard.invalidateForOwnerCancellationInTransaction({
@@ -685,7 +608,13 @@ export class SqliteRunLifecycleOperations {
             contentRef: input.stoppedAnswerRef,
             committedAt: now,
           });
-        return writeRunReceiptInTransaction(this.database, mutation, authority, now, revision);
+        return writeRunReceiptInTransaction(
+          this.database,
+          mutation,
+          this.start(input),
+          now,
+          revision,
+        );
       })
       .immediate();
   }
@@ -722,17 +651,12 @@ export class SqliteRunLifecycleOperations {
       );
   }
 
-  private complete(
-    input: RunCompletionInput,
-    authority: ProductAuthorityFence,
-    now: string,
-  ): RunTransitionReceipt {
+  private complete(input: RunCompletionInput, now: string): RunTransitionReceipt {
     this.assertDiskHeadroom();
     return this.database
       .transaction(() => {
         const replay = this.replay(input);
         if (replay) return replay;
-        this.assertAuthority(input, authority);
         const stored = this.read(input.ownerId, input.agentId, input.runId);
         if (!stored)
           return this.fail("PORT_NOT_FOUND", "Run is missing from the bound relational scope");
@@ -863,7 +787,6 @@ export class SqliteRunLifecycleOperations {
               resultRef: input.payloadRef,
               expectedThreadRevision: integer(record(threadValue)["revision"]),
               committedAt: now,
-              authority,
             },
             {
               keepRunOpen: input.background !== undefined,
@@ -903,11 +826,11 @@ export class SqliteRunLifecycleOperations {
             )
             .run(now, input.runId);
         }
-        this.assertExecutionLease(input, authority);
+        this.assertExecutionLease(input);
         return writeRunReceiptInTransaction(
           this.database,
           input,
-          authority,
+          this.start(input),
           now,
           stored.revision + 1,
         );
@@ -995,7 +918,6 @@ export class SqliteRunLifecycleOperations {
 
   private finishBackground(
     input: FinishBackgroundRunInput,
-    authority: ProductAuthorityFence,
     now: string,
   ): FinishBackgroundRunResult {
     this.assertDiskHeadroom();
@@ -1026,7 +948,6 @@ export class SqliteRunLifecycleOperations {
         const reported = input.outcomes.map((entry) => entry.taskRef).sort();
         if (reported.length !== open.length || reported.some((ref, index) => ref !== open[index]))
           return this.fail("PORT_CONFLICT", "Background outcomes do not match the open commands");
-        this.assertAuthority(input, authority);
         const stored = this.read(input.ownerId, input.agentId, input.runId);
         if (!stored || !stored.run.threadId)
           return this.fail("PORT_NOT_FOUND", "Background Run is missing from the bound scope");
@@ -1048,7 +969,7 @@ export class SqliteRunLifecycleOperations {
             );
           return { finished: false, noticeRunId: null };
         }
-        if (input.executionLease) this.assertExecutionLease(input, authority);
+        if (input.executionLease) this.assertExecutionLease(input);
         else if (
           this.database
             .prepare(
@@ -1102,7 +1023,6 @@ export class SqliteRunLifecycleOperations {
           contentRef: input.notice.contentRef,
           dataClassification: input.notice.dataClassification,
           occurredAt: now,
-          authority,
         });
         return { finished: true, noticeRunId: input.notice.runId };
       })

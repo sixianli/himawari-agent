@@ -1,5 +1,4 @@
 import {
-  type AuthorityFence,
   type ClockPort,
   type DeviceActionService,
   type JsonObject,
@@ -81,7 +80,6 @@ export interface ProductionPhoneErrandsOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId" | "modelDescriptors">;
   readonly usable: (modelRef: string) => boolean;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
   readonly onFailure: (error: unknown) => void;
 }
@@ -158,7 +156,7 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
   }
 
   async #keep(actionId: string, numbers: PhoneErrandNumbers): Promise<void> {
-    const { state, authority, clock, configuration } = this.#options;
+    const { state, clock, configuration } = this.#options;
     const { ownerId, agentId } = configuration;
     const key = PHONE_ERRAND_NUMBERS_KEY;
     const record = await state.readScopedState(ownerId, agentId, key);
@@ -182,7 +180,6 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
         commandType: "phone_errand.numbers.keep",
         idempotencyKey: `${key}:${actionId}` as Command["idempotencyKey"],
         commandFingerprint,
-        authority: authority(),
       },
       state: { key, expectedRevision: record?.revision ?? null, value },
       events: [],

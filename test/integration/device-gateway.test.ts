@@ -30,7 +30,6 @@ import { ProductionToolRecovery } from "../../apps/agent-service/src/production-
 import {
   agentId,
   authority,
-  authorityLease,
   createThread,
   type Harness,
   harness,
@@ -753,7 +752,6 @@ describe("[ADR-0322] 手机“做过的事”经设备通道", () => {
           hold: ownerActionHold({
             state: repository,
             configuration: scope,
-            authority: () => authorityLease,
             clock,
           }),
           threadTitle: async (threadId) => (threadId === "thread-held-mail" ? "约周四的会" : null),
@@ -830,7 +828,6 @@ describe("[ADR-0322] 手机“做过的事”经设备通道", () => {
           records: scopedSettingsChangeRecords({
             ...scope,
             state: repository,
-            authority: () => authorityLease,
             now: () => clock.now(),
           }),
         });
@@ -847,7 +844,6 @@ describe("[ADR-0322] 手机“做过的事”经设备通道", () => {
           hold: ownerActionHold({
             state: repository,
             configuration: scope,
-            authority: () => authorityLease,
             clock,
           }),
           threadTitle: async () => null,
@@ -1005,7 +1001,6 @@ describe("[ADR-0377] 手机“欠着的事”经设备通道", () => {
           messageOptions: new ProductionMessageOptions({
             ...shared,
             state: repository,
-            authority: () => authorityLease,
             registry: productionToolActionRegistry(),
             threads: repository.threadRepository(),
             commands,

@@ -12,11 +12,9 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
   type ThreadId,
 } from "@himawari-agent/domain";
@@ -37,8 +35,7 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const ownerId = createOwnerId("owner-side-by-side");
 const agentId = createAgentId("agent-side-by-side");
 const deploymentId = createDeploymentId("deployment-side-by-side");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-side-by-side"), fencingToken: 1 };
+const lease = { leaseId: "lease-side-by-side", fencingToken: 1 };
 const scope = { ownerId, agentId };
 const OWNER_WAIT_MS = 3_000;
 const EVENT_WAIT_MS = 60_000;
@@ -121,12 +118,9 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       activeKey: { keyRef: "side-key", kekVersion: "v1", dekVersion: "v1" },
     });
     const payloads = repository.payloadStore(ownerId, agentId);
-    const artifacts = repository.runPayloadArtifactPort(ownerId, agentId, {
-      product: authority,
-      lease,
-    });
+    const artifacts = repository.runPayloadArtifactPort(ownerId, agentId);
     const threads = repository.threadRepository();
-    const dispatch = repository.runDispatch(ownerId, agentId, authority, lease, "side-by-side");
+    const dispatch = repository.runDispatch(ownerId, agentId, "side-by-side");
     let nextId = 0;
     const ids = {
       next: (kind?: string) => `${label}:${kind ?? "id"}:${++nextId}`,
@@ -149,7 +143,6 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
     });
     const created = await commands.create({
       ...scope,

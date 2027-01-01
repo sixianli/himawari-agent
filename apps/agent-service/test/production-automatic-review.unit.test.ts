@@ -30,9 +30,7 @@ const AGENT_ID = "agent-review-wiring" as GovernedActionIntent["agentId"];
 const RUN_ID = "run-review-wiring" as GovernedActionIntent["runId"];
 const THREAD_ID = "thread-review-wiring";
 const DEPLOYMENT_ID = "deployment-review-wiring" as ProductConfiguration["deploymentId"];
-const LEASE_ID = "lease-review-wiring" as Parameters<
-  typeof claimFromRunExecutionLease
->[0]["authorityLeaseId"];
+const LEASE_ID = "lease-review-wiring";
 const EXECUTION_LEASE_ID = "execution-lease-review-wiring" as Parameters<
   typeof claimFromRunExecutionLease
 >[0]["executionLeaseId"];
@@ -43,13 +41,6 @@ const NOW = new Date(WALL_NOW + 30_000).toISOString();
 const EXPIRES_AT = new Date(WALL_NOW + 300_000).toISOString();
 const MAXIMUM_WAIT_MS = 10_000;
 const REVIEW_MODEL = "review-model";
-const AUTHORITY = Object.freeze({
-  product: Object.freeze({ deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 }),
-  lease: Object.freeze({ leaseId: LEASE_ID, fencingToken: 1 }),
-  agentServiceInstanceId: "agent-service-instance-review-wiring",
-  agentServiceBootId: "agent-service-boot-review-wiring",
-  workerBootId: "worker-boot-review-wiring",
-});
 const REVIEW_KEK = new Uint8Array(32).fill(7);
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -242,7 +233,6 @@ async function fixture() {
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock: { now: () => NOW },
-    authority: () => AUTHORITY.product,
   });
   const thread = await commands.create({
     ownerId: OWNER_ID,
@@ -297,7 +287,7 @@ async function fixture() {
   const reopened = repository;
   const executionLease = async (): Promise<RunExecutionLeaseClaim> => {
     const lease = await reopened
-      .runDispatch(OWNER_ID, AGENT_ID, AUTHORITY.product, AUTHORITY.lease, "review-consumer")
+      .runDispatch(OWNER_ID, AGENT_ID, "review-consumer")
       .currentExecutionLease?.({ runId: RUN_ID });
     if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
     return claimFromRunExecutionLease(lease);
@@ -338,7 +328,6 @@ async function seedDelegation(
       >[0]["command"]["idempotencyKey"],
       commandType: "fixture.seedReviewDelegation",
       commandFingerprint: "seed-review-delegation",
-      authority: { leaseId: LEASE_ID, fencingToken: 1 },
     },
     state: {
       key: DELEGATION_KEY,

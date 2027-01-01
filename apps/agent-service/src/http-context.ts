@@ -1,6 +1,6 @@
 import type {
   ProductConfiguration,
-  ThreadCreateInput,
+  ServiceStart,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -17,7 +17,7 @@ export interface HttpContext {
   readonly clock: () => string;
   readonly now: () => Date;
   readonly payloadProtector: EnvelopePayloadProtector;
-  readonly authority: ThreadCreateInput["authority"];
+  readonly authority: ServiceStart;
   readonly threads: ThreadRepositoryPort;
 }
 

@@ -12,7 +12,6 @@ import { ProductionPerceptionTools } from "../../apps/agent-service/src/producti
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../../apps/agent-service/src/production-tool-actions.ts";
 import {
   agentId,
-  authorityLease,
   type Harness,
   harness,
   ownerId,
@@ -85,7 +84,6 @@ async function setup(h: Harness) {
     store: h.repository.authorizationStore(),
     audit: h.repository.auditLedger(),
     state: h.repository,
-    authority: () => authorityLease as never,
     source: h.repository.runExecutionSource(ownerId, agentId),
     registry,
     clock: { now: () => h.clock.now() },

@@ -1,5 +1,4 @@
 import {
-  type AuthorityFence,
   type DeviceActionService,
   type DurableMemoryService,
   type ExecutionLiveFeed,
@@ -10,7 +9,6 @@ import {
   type OpeningLine,
   type OwnerScreenBook,
   ownerMessagesPrompt,
-  type ProductAuthorityFence,
   type RunPayloadArtifactPort,
   type VaultService,
 } from "@himawari-agent/application";
@@ -118,10 +116,6 @@ export interface HttpNeeds {
       Pick<ProductionPerceptionToolsOptions, "handOver">;
   };
   readonly computer: ProductionComputerTools | undefined;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
   readonly ownerScreens: OwnerScreenBook;
   readonly judge: JudgmentPort | undefined;
   readonly liveCalls: LiveCalls;
@@ -244,15 +238,8 @@ export async function startHttp(tenant: TenantContext, needs: HttpNeeds) {
     modelRoute,
     modelOutage,
   } = needs;
-  const {
-    repository,
-    configuration,
-    ownerTimeZone,
-    parts,
-    authorityLifecycle,
-    sources,
-    lifecycle,
-  } = tenant;
+  const { repository, configuration, ownerTimeZone, parts, runningService, sources, lifecycle } =
+    tenant;
   const { actionControl, actionTryUndo } = createActionControl(tenant, needs);
   const speech = new LocalSpeech({ stateRoot: configuration.stateRoot });
   const httpReports = httpReportOptions(tenant, needs);
@@ -345,8 +332,7 @@ export async function startHttp(tenant: TenantContext, needs: HttpNeeds) {
       stateRoot: configuration.stateRoot,
       ...(input.onAccountClosed ? { onClosed: input.onAccountClosed } : {}),
     }),
-    authority: () => authorityLifecycle.authorityFence(),
-    executionAuthority: () => authorityLifecycle.authorityLease(),
+    authority: () => runningService.start,
     secretSources: sources,
     health,
     ...(modelRoute ? { modelRoute } : {}),

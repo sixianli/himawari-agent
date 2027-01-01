@@ -1,7 +1,6 @@
 import {
   ActionPolicyService,
   type AutomaticActionReviewPort,
-  type CapabilityInvocationAuthority,
   type ClockPort,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
@@ -82,7 +81,6 @@ export function createProductionFileReadServices(options: {
     | "threadArtifacts"
     | "actionLedger"
   >;
-  readonly authority: () => CapabilityInvocationAuthority;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly automaticReview?: AutomaticActionReviewPort;
@@ -121,7 +119,6 @@ export function createProductionFileReadServices(options: {
     repository,
     clock,
     ids,
-    authority: () => options.authority().lease,
   });
   const webMemory =
     configuration.runPolicy?.publicSearch || configuration.runPolicy?.publicFetch
@@ -189,24 +186,9 @@ export function createProductionFileReadServices(options: {
             : undefined;
       const context = call.context;
       if (!route || !context?.threadId) return undefined;
-      const authority = options.authority();
       const claim = context.executionLease;
-      if (
-        claim.deploymentId !== authority.product.deploymentId ||
-        claim.authorityEpoch !== authority.product.authorityEpoch ||
-        claim.fencingToken !== authority.product.fencingToken ||
-        claim.authorityLeaseId !== authority.lease.leaseId ||
-        claim.authorityFencingToken !== authority.lease.fencingToken
-      )
-        return undefined;
       await repository
-        .runDispatch(
-          configuration.ownerId,
-          configuration.agentId,
-          authority.product,
-          authority.lease,
-          claim.consumerId,
-        )
+        .runDispatch(configuration.ownerId, configuration.agentId, claim.consumerId)
         .assertHeld({
           runId: call.runId,
           executionLeaseId: claim.executionLeaseId,

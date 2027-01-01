@@ -45,7 +45,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
@@ -155,7 +154,6 @@ async function setup() {
     configuration: scope,
     state: repository,
     source,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   let sequence = 0;
@@ -165,7 +163,6 @@ async function setup() {
     store: repository.authorizationStore(),
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     source,
     registry,
     ledger: repository.actionLedger(),
@@ -269,7 +266,6 @@ async function setup() {
     hold: ownerActionHold({
       state: repository,
       configuration: scope,
-      authority: () => SERVICE_AUTHORITY.lease,
       clock,
     }),
     threadTitle: async (threadId) => (threadId === THREAD_ID ? "搬家的事" : null),

@@ -13,12 +13,11 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunId,
   createSessionId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import { THREAD_GATEWAY_SCHEMA_VERSION } from "@himawari-agent/gateway-contracts";
 import {
@@ -46,9 +45,9 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-options");
 const AGENT_ID = createAgentId("agent-options");
 const DEPLOYMENT_ID = createDeploymentId("deployment-options");
-const LEASE_ID = createAuthorityLeaseId("lease-options");
+const LEASE_ID = "lease-options";
 const START = "2026-11-25T00:00:00.000Z";
-const authority: ProductAuthorityFence = {
+const authority: ServiceStart = {
   deploymentId: DEPLOYMENT_ID,
   authorityEpoch: 1,
   fencingToken: 1,
@@ -128,7 +127,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
   const commands = new ThreadCommandService({
     repository: threads,
     clock: { now },
-    authority: () => authority,
   });
   const mainThread = new ProductionMainThread({
     ownerId: OWNER_ID,
@@ -139,7 +137,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     protector,
     clock: { now },
   });
-  const lease = () => ({ leaseId: LEASE_ID, fencingToken: 1 });
   const registry = productionToolActionRegistry([CHANGE, ...extraRows]);
   let mainId: string | undefined;
   const chats = new ProductionChatDays({
@@ -179,7 +176,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     state: repository,
-    authority: lease,
     registry,
     threads,
     commands,
@@ -198,7 +194,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
     state: repository,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-    authority: lease,
     clock: { now },
   });
   const ownerScope = new OwnerScopeAuthorization({
@@ -208,7 +203,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     store: repository.authorizationStore(),
     audit: repository.auditLedger(),
     state: repository,
-    authority: lease,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     registry,
     clock: { now },

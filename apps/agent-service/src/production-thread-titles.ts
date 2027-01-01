@@ -5,7 +5,6 @@ import {
   type RuntimeRequest,
   ThreadCommandService,
   type ThreadRepositoryPort,
-  type ThreadUpdateInput,
 } from "@himawari-agent/application";
 import {
   type RecordedClassification,
@@ -55,7 +54,6 @@ export class ProductionThreadTitles {
     payloads: PayloadStorePort;
     protector: PayloadProtectorPort;
     clock: ClockPort;
-    authority: () => ThreadUpdateInput["authority"];
     assertActive: () => Promise<void>;
     externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
     generate: (request: RuntimeRequest, prompt: string, onAdmitted: () => void) => Promise<string>;
@@ -164,7 +162,6 @@ export class ProductionThreadTitles {
     const commands = new ThreadCommandService({
       repository: this.options.threads,
       clock: this.options.clock,
-      authority: this.options.authority,
     });
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const latest = await this.options.threads.read(ownerId, agentId, threadId);

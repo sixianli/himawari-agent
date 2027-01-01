@@ -1,13 +1,5 @@
-import type {
-  AuthorityLeasePort,
-  AuthorityLeaseRecord,
-  ClockPort,
-  ScheduledJob,
-  ScheduledJobWrite,
-  SchedulerPort,
-} from "@himawari-agent/application";
+import type { ScheduledJob, ScheduledJobWrite, SchedulerPort } from "@himawari-agent/application";
 import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
-import type { AgentAuthorityLease, AgentId, AuthorityLeaseId } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
 
@@ -82,95 +74,5 @@ export class InMemoryScheduler implements SchedulerPort {
     });
     this.jobs.set(jobId, cancelled);
     return frozenCopy(cancelled);
-  }
-}
-
-export class InMemoryAuthorityLeasePort implements AuthorityLeasePort {
-  private readonly records = new Map<AgentId, AuthorityLeaseRecord>();
-  private readonly fencingTokens = new Map<AgentId, number>();
-  private readonly clock: ClockPort;
-  private readonly failures: FailureScheduler;
-
-  constructor(clock: ClockPort, failures: FailureScheduler = NO_FAILURES) {
-    this.clock = clock;
-    this.failures = failures;
-  }
-
-  async claim(lease: AgentAuthorityLease, durationMs: number): Promise<AuthorityLeaseRecord> {
-    this.failures.checkpoint("authority.claim");
-    this.assertDuration(durationMs);
-    const current = await this.current(lease.agentId);
-    if (current) {
-      if (current.lease.id === lease.id && current.lease.holderId === lease.holderId) {
-        return frozenCopy(current);
-      }
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.CONFLICT,
-        `Agent ${lease.agentId} already has a live authority lease`,
-        { agentId: lease.agentId, currentLeaseId: current.lease.id },
-      );
-    }
-
-    const fencingToken = (this.fencingTokens.get(lease.agentId) ?? 0) + 1;
-    this.fencingTokens.set(lease.agentId, fencingToken);
-    const acquiredAt = this.clock.now();
-    const record = frozenCopy({
-      lease,
-      fencingToken,
-      acquiredAt,
-      expiresAt: this.expiresAt(durationMs),
-    });
-    this.records.set(lease.agentId, record);
-    return frozenCopy(record);
-  }
-
-  async current(agentId: AgentId): Promise<AuthorityLeaseRecord | undefined> {
-    const current = this.records.get(agentId);
-    if (!current || current.expiresAt <= this.clock.now()) return undefined;
-    return frozenCopy(current);
-  }
-
-  async renew(leaseId: AuthorityLeaseId, durationMs: number): Promise<AuthorityLeaseRecord> {
-    this.failures.checkpoint("authority.renew");
-    this.assertDuration(durationMs);
-    const entry = [...this.records.entries()].find(([, record]) => record.lease.id === leaseId);
-    if (!entry) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_FOUND,
-        `Authority lease ${leaseId} not found`,
-        { leaseId },
-      );
-    }
-    const [agentId, current] = entry;
-    const renewed = frozenCopy({ ...current, expiresAt: this.expiresAt(durationMs) });
-    this.records.set(agentId, renewed);
-    return frozenCopy(renewed);
-  }
-
-  async release(leaseId: AuthorityLeaseId): Promise<void> {
-    this.failures.checkpoint("authority.release");
-    const entry = [...this.records.entries()].find(([, record]) => record.lease.id === leaseId);
-    if (!entry) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_FOUND,
-        `Authority lease ${leaseId} not found`,
-        { leaseId },
-      );
-    }
-    this.records.delete(entry[0]);
-  }
-
-  private assertDuration(durationMs: number): void {
-    if (!Number.isSafeInteger(durationMs) || durationMs <= 0) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "Authority lease duration must be a positive integer",
-        { durationMs: String(durationMs) },
-      );
-    }
-  }
-
-  private expiresAt(durationMs: number): string {
-    return new Date(new Date(this.clock.now()).valueOf() + durationMs).toISOString();
   }
 }

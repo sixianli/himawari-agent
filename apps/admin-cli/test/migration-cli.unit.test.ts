@@ -19,6 +19,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { expect, it } from "vitest";
 import { runAdminCli } from "../src/index.js";
 
@@ -177,9 +178,7 @@ it("[ADR-0448] marks a machine Himawari moved away from, and nothing there write
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-moved-away-cli-")));
   try {
     const { input, stateRoot, databasePath } = await deployment(root);
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
-    database.close();
+    (await openMigratedDatabase(databasePath)).close();
     const leave = ["state", "moved-away", "--config", input];
 
     expect(await cli(...leave)).toMatchObject({ code: 1, error: "ADMIN_CONFIRMATION_REQUIRED" });

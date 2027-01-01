@@ -6,11 +6,9 @@ import path from "node:path";
 import { fixedTimeZone, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -30,14 +28,14 @@ import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/test
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundRoomNotice } from "../../apps/agent-service/src/production-background-room.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const ownerId = createOwnerId("owner-at-once");
 const agentId = createAgentId("agent-at-once");
 const deploymentId = createDeploymentId("deployment-at-once");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-at-once"), fencingToken: 1 };
+const lease = { leaseId: "lease-at-once", fencingToken: 1 };
 const CONFIGURED_RUNS = 3;
 const FREE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
@@ -184,7 +182,6 @@ async function service(
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock,
-    authority: () => authority,
   });
   const adapters = createReferenceAdapterSet({ clock });
   const model = provider ?? (await createFauxModelFixture("好的。"));
@@ -193,6 +190,7 @@ async function service(
   const notices: BackgroundRoomNotice[] = [];
   const failure = vi.fn();
   const composed = createProductionRunComposition({
+    runningService: new RunningService({ deploymentId, authorityEpoch: 1, fencingToken: 1 }),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -202,12 +200,6 @@ async function service(
       deadlines: { runMs: 300_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
     },
     repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => lease,
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
     models: model.models,
     modelRegistry: [
       {
@@ -297,7 +289,7 @@ async function service(
     await composed.loop.stop(10_000).catch(() => undefined);
     clearInterval(finishing);
   });
-  const runs = repository.runLifecycle(ownerId, agentId, authority);
+  const runs = repository.runLifecycle(ownerId, agentId);
   const status = async (runId: RunId) => (await runs.readRun(runId))?.run.status;
   const waitedFor = async (runIds: readonly RunId[]) => {
     const facts = await repository.threadRepository().readRoundFacts({ ownerId, agentId, runIds });

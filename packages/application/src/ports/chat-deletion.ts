@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type {
   ComputerFileRemoval,
   FileDeletionPlan,
@@ -121,7 +121,6 @@ export interface CollectedRounds {
 
 export interface TrashRoundsInput extends CollectRoundsInput {
   readonly deletionId: string;
-  readonly authority: ProductAuthorityFence;
   readonly forgetMemories: boolean;
   readonly deleteFiles: boolean;
   readonly memoryCount: number;
@@ -164,7 +163,6 @@ export interface ChatDeletionStorePort {
   restore(
     input: ChatDeletionScope & {
       readonly deletionId: string;
-      readonly authority: ProductAuthorityFence;
       readonly bundle: string;
       readonly skillEvidence: readonly RewrittenQuotes[];
       readonly settledAt: string;

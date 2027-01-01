@@ -1546,11 +1546,6 @@ it("accepts the production embedding descriptor in the real invocation registry"
         executionLease: {
           executionLeaseId: "execution" as never,
           expectedLeaseRevision: 1,
-          authorityLeaseId: "authority" as never,
-          authorityFencingToken: 1,
-          deploymentId: configuration.deploymentId,
-          authorityEpoch: 1,
-          fencingToken: 1,
           consumerId: "consumer",
         },
         dispatch: {} as never,

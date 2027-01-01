@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RunningService } from "../src/running-service.js";
 import {
   runAgentService,
   startTenantRuntime,
@@ -26,7 +27,7 @@ const boundary = vi.hoisted(() => ({
   open: vi.fn(),
   boot: vi.fn(),
   writeBoot: vi.fn(),
-  authority: vi.fn(),
+  mirror: vi.fn(),
   connect: vi.fn(),
   fileRead: vi.fn(),
   key: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock("@himawari-agent/platform-node", async (original) => ({
   },
   initializeStateRoot: boundary.initialize,
   readAuthorityFile: boundary.authorityFile,
+  writeAuthorityFile: boundary.mirror,
   readAccountDeletion: boundary.accountDeletion,
 }));
 vi.mock("@himawari-agent/persistence-sqlite", async (original) => ({
@@ -119,9 +121,6 @@ vi.mock("../src/production-memory-worker.js", () => ({
     drain = vi.fn();
   },
 }));
-vi.mock("../src/production-authority-lifecycle.js", () => ({
-  createProductionAuthorityLifecycle: boundary.authority,
-}));
 vi.mock("../src/production-file-read-services.js", () => ({
   createProductionFileReadServices: boundary.fileRead,
 }));
@@ -141,17 +140,10 @@ let repository: {
   close: ReturnType<typeof vi.fn>;
   promote: ReturnType<typeof vi.fn>;
   startupRecovery: ReturnType<typeof vi.fn>;
+  startService: ReturnType<typeof vi.fn>;
   [key: string]: unknown;
 };
-let lease: {
-  start: ReturnType<typeof vi.fn>;
-  stop: ReturnType<typeof vi.fn>;
-  startAutomaticRenewal: ReturnType<typeof vi.fn>;
-  assertActive: ReturnType<typeof vi.fn>;
-  isAccepting: ReturnType<typeof vi.fn>;
-  authorityFence: ReturnType<typeof vi.fn>;
-  authorityLease: ReturnType<typeof vi.fn>;
-};
+const readDeployment = vi.fn(async (): Promise<unknown> => ({ ...authority, fencingToken: 7 }));
 let output: PassThrough, errors: PassThrough, stdout: string, stderr: string;
 let signal: (() => void) | undefined;
 let exit: Promise<number> | undefined;
@@ -251,6 +243,11 @@ beforeEach(() => {
   boundary.database.mockReturnValue({ close: vi.fn() });
   boundary.status.mockReturnValue({ quickCheck: "ok", sqliteVersion: "fixture" });
   repository = {
+    deploymentAuthorityPort: vi.fn(() => ({ read: readDeployment })),
+    startService: vi.fn(async () => {
+      boundary.events.push("service.start");
+      return { deploymentId: authority.id, authorityEpoch: 1, fencingToken: 7 };
+    }),
     promote: vi.fn(async () => {
       boundary.events.push("repository.promote");
     }),
@@ -266,8 +263,6 @@ beforeEach(() => {
     })),
   };
   for (const key of [
-    "deploymentAuthorityPort",
-    "authorityLeasePort",
     "memoryIndex",
     "memoryEpisodes",
     "conversationTurns",
@@ -323,24 +318,6 @@ beforeEach(() => {
     report: vi.fn(async () => ({ change: null, previous: null })),
   }));
   boundary.open.mockResolvedValue(repository);
-  lease = {
-    start: vi.fn(async () => {
-      boundary.events.push("authority.start");
-    }),
-    stop: vi.fn(async () => {
-      boundary.events.push("authority.stop");
-    }),
-    startAutomaticRenewal: vi.fn(),
-    assertActive: vi.fn(),
-    isAccepting: vi.fn(() => true),
-    authorityFence: vi.fn(() => ({
-      deploymentId: authority.id,
-      authorityEpoch: 1,
-      fencingToken: 1,
-    })),
-    authorityLease: vi.fn(() => ({ leaseId: "lease-entry", fencingToken: 1 })),
-  };
-  boundary.authority.mockReturnValue(lease);
   boundary.key.mockResolvedValue(new Uint8Array(32).fill(3));
   boundary.fileRead.mockReturnValue({});
 });
@@ -472,20 +449,18 @@ describe("agent service startup ownership", () => {
       lines.indexOf(steps.at(-1) as Record<string, unknown>),
     );
   });
-  it("[ADR 0351] stands by while the running release holds the state root, then takes over and claims authority once it lets go", async () => {
+  it("[ADR 0351] stands by while the running release holds the state root, then takes over once it lets go", async () => {
     vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
     const runtime = await mkdtemp(path.join(tmpdir(), "himawari-standby-"));
     try {
       boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
       const locked = Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
       repository.promote.mockRejectedValueOnce(locked).mockRejectedValueOnce(locked);
-      const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
-      lease.start.mockRejectedValueOnce(leaseHeld);
       start();
       await until(() => stdout.includes('"service.ready"'));
       expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
       expect(repository.promote).toHaveBeenCalledTimes(3);
-      expect(lease.start).toHaveBeenCalledTimes(2);
+      expect(repository.startService).toHaveBeenCalledOnce();
       const steps = stdout
         .split("\n")
         .filter((line) => line.includes('"startup.step"'))
@@ -621,12 +596,12 @@ describe("agent service startup ownership", () => {
   it("[ADR 0351] does not wait on a state root it cannot open for another reason", async () => {
     vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
     repository.promote.mockRejectedValueOnce(
-      Object.assign(new Error("corrupt"), { code: "SQLITE_STATE_ROOT_LOCK_CORRUPT" }),
+      Object.assign(new Error("moved"), { code: "SQLITE_STATE_ROOT_MOVED_AWAY" }),
     );
     start();
     await settle();
     expect(repository.promote).toHaveBeenCalledOnce();
-    expect(lease.start).not.toHaveBeenCalled();
+    expect(repository.startService).not.toHaveBeenCalled();
     expect(stdout).not.toContain('"standby"');
   });
 
@@ -672,17 +647,18 @@ describe("agent service startup ownership", () => {
     }
   });
 
-  it("claims authority first, then drains in dependency order", async () => {
+  it("records its start first, then drains in dependency order", async () => {
     start();
     await settle();
     expect(stdout).toContain('"event":"service.ready"');
     expect(stderr).toBe("");
-    expect(boundary.events[0]).toBe("authority.start");
+    expect(boundary.events[0]).toBe("service.start");
+    expect(boundary.mirror.mock.calls[0]?.[1]).toMatchObject({ fencingToken: 7 });
     signal?.();
     await settle();
     expect(await exit).toBe(0);
     expect(stdout).toContain('"event":"service.stopped"');
-    expect(boundary.events.slice(-2)).toEqual(["authority.stop", "repository.close"]);
+    expect(boundary.events.at(-1)).toBe("repository.close");
     expect(repository.close).toHaveBeenCalledOnce();
   });
   it.each([
@@ -692,8 +668,8 @@ describe("agent service startup ownership", () => {
     "wrong-owner",
     "persisted-mismatch",
     "open",
-    "claim",
-    "claimed-fence",
+    "start",
+    "gone-after-start",
     "missing-embedding",
   ])("fails closed and releases owned resources for %s", async (kind) => {
     if (kind === "public-incomplete") configuration.publicMode = true;
@@ -705,11 +681,9 @@ describe("agent service startup ownership", () => {
     if (kind === "persisted-mismatch")
       boundary.persistedAuthority.mockReturnValue({ ...authority, ownerId: "other" });
     if (kind === "open") boundary.open.mockRejectedValue(new Error("SQLITE_STATE_ROOT_LOCKED"));
-    if (kind === "claim") lease.start.mockRejectedValue(new Error("AGENT_AUTHORITY_INACTIVE"));
-    if (kind === "claimed-fence")
-      boundary.authorityFile
-        .mockResolvedValueOnce(authority)
-        .mockResolvedValue({ ...authority, fencingToken: 2 });
+    if (kind === "start")
+      repository.startService.mockRejectedValue(new Error("PORT_NOT_AUTHORITATIVE"));
+    if (kind === "gone-after-start") readDeployment.mockResolvedValueOnce(undefined);
     if (kind === "missing-embedding")
       configuration.modelDescriptors = configuration.modelDescriptors.filter(
         (item) => item.role !== "embedding",
@@ -719,28 +693,29 @@ describe("agent service startup ownership", () => {
     expect(await exit).toBe(1);
     expect(stdout).not.toContain('"event":"service.ready"');
     expect(stderr).toContain('"event":"service.failed"');
-    if (["claim", "claimed-fence", "missing-embedding"].includes(kind))
+    if (["start", "gone-after-start", "missing-embedding"].includes(kind))
       expect(repository.close).toHaveBeenCalledOnce();
-  });
-  it("stops the service when its authority is revoked", async () => {
-    start();
-    await settle();
-    expect(stdout).toContain('"event":"service.ready"');
-    boundary.authority.mock.calls[0]?.[0].onLost(new Error("AGENT_AUTHORITY_LOST"), {
-      msSinceLastRenewal: 12_000,
-    });
-    await settle();
-    expect(await exit).toBe(1);
-    expect(stdout).toContain('"signal":"AUTHORITY_LOST"');
-    expect(stdout).toMatch(/"event":"service.draining"[^\n]*"code":"AGENT_AUTHORITY_LOST"/);
-    expect(stderr).toContain('"event":"authority.lost"');
-    expect(stderr).toContain('"code":"AGENT_AUTHORITY_LOST"');
-    expect(stderr).toContain('"msSinceLastRenewal":12000');
   });
 });
 
 describe("signal exit diagnostics", () => {
-  it("does not report an authority loss or an error code when stopped by a signal", async () => {
+  it.each([
+    { lastKnown: 6, says: false },
+    { lastKnown: 7, says: true },
+    { lastKnown: 39, says: true },
+  ])(
+    "[ADR 0448] starts on a database older than the last start it knows of, and says so ($lastKnown)",
+    async ({ lastKnown, says }) => {
+      boundary.authorityFile.mockResolvedValue({ ...authority, fencingToken: lastKnown });
+      start();
+      await settle();
+      expect(stdout).toContain('"event":"service.ready"');
+      expect(stderr.includes('"event":"startup.older_database"')).toBe(says);
+      expect(boundary.mirror.mock.calls[0]?.[1]).toMatchObject({ fencingToken: 7 });
+    },
+  );
+
+  it("does not report a failure or an error code when stopped by a signal", async () => {
     start();
     await settle();
     expect(stdout).toContain('"event":"service.ready"');
@@ -749,22 +724,14 @@ describe("signal exit diagnostics", () => {
     expect(await exit).toBe(0);
     expect(stdout).toMatch(/"event":"service.draining"[^\n]*"signal":"SIGTERM"/);
     expect(stdout).not.toMatch(/"event":"service.draining"[^\n]*"code"/);
-    expect(stderr).not.toContain('"event":"authority.lost"');
-  });
-
-  it("names an unknown loss cause instead of calling it a startup failure", async () => {
-    start();
-    await settle();
-    boundary.authority.mock.calls[0]?.[0].onLost(new Error("plain failure"), {
-      msSinceLastRenewal: null,
-    });
-    await settle();
-    expect(await exit).toBe(1);
-    expect(stdout).toMatch(/"event":"service.draining"[^\n]*"code":"AUTHORITY_LOSS_CODE_UNKNOWN"/);
-    expect(stderr).toContain('"code":"AUTHORITY_LOSS_CODE_UNKNOWN"');
-    expect(stderr).not.toContain('"msSinceLastRenewal"');
+    expect(stderr).not.toContain('"event":"runtime.failed"');
   });
 });
+
+const failRunLoop = (error: unknown) =>
+  boundary.runs.mock.calls.at(-1)?.[0].onFailure({ phase: "dispatch", error });
+
+const stopServing = () => vi.spyOn(RunningService.prototype, "isAccepting").mockReturnValue(false);
 
 function web() {
   const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -1080,14 +1047,10 @@ describe("web service composition and readiness", () => {
       begin: vi.fn(),
     };
     f.runs.admission.mockReturnValue(gate);
-    repository["runDispatch"] = vi.fn((_ownerId, _agentId, _fence, _lease, consumerId) => ({
+    repository["runDispatch"] = vi.fn((_ownerId, _agentId, consumerId) => ({
       currentExecutionLease: vi.fn(async () => ({
         executionLeaseId: "execution-fixture",
         revision: 1,
-        authorityLeaseId: "lease-entry",
-        deploymentId: authority.id,
-        authorityEpoch: 1,
-        fencingToken: 1,
         consumerId,
         releasedAt: null,
       })),
@@ -1113,8 +1076,6 @@ describe("web service composition and readiness", () => {
     expect(repository["runDispatch"]).toHaveBeenCalledWith(
       authority.ownerId,
       authority.agentId,
-      expect.anything(),
-      expect.anything(),
       runOptions.instanceId,
     );
     expect(f.runs.admission).toHaveBeenCalledWith(
@@ -1297,7 +1258,6 @@ describe("web service composition and readiness", () => {
       expect(await exit).toBe(1);
       expect(stderr).toContain('"event":"service.failed"');
       expect(repository.close).toHaveBeenCalledOnce();
-      expect(lease.stop).toHaveBeenCalledOnce();
       const failedSteps = stderr
         .split("\n")
         .filter((line) => line.includes('"service.stop_step_failed"'))
@@ -1326,13 +1286,13 @@ describe("web service composition and readiness", () => {
     else boundary.memoryWorker.mock.calls[0]?.[0].onFailure(failure);
     await settle();
     expect(await exit).toBe(1);
-    expect(stdout).toContain('"signal":"AUTHORITY_LOST"');
+    expect(stdout).toContain('"signal":"RUNTIME_FAILED"');
     expect(repository.close).toHaveBeenCalledOnce();
   });
 });
 
 describe("service request readiness and runtime callbacks", () => {
-  it.each(["ready", "dispatcher-stopped", "authority-inactive", "authority-lost"])(
+  it.each(["ready", "dispatcher-stopped", "service-stopping"])(
     "admits product requests only while all dependencies are ready (%s)",
     async (state) => {
       const f = web();
@@ -1341,17 +1301,14 @@ describe("service request readiness and runtime callbacks", () => {
       const hook = f.http.app.addHook.mock.calls.find(([event]) => event === "onRequest")?.[1];
       expect(hook).toBeTypeOf("function");
       if (state === "dispatcher-stopped") f.runs.loop.state = "stopped";
-      if (state === "authority-inactive") lease.isAccepting.mockReturnValue(false);
-      if (state === "authority-lost") lease.assertActive.mockRejectedValue(new Error("lease lost"));
+      if (state === "service-stopping") stopServing();
       const reply = { code: vi.fn(), send: vi.fn() };
       reply.code.mockReturnValue(reply);
       await hook({ url: "/api/device/v1/config" }, reply);
       if (state === "ready") expect(reply.send).not.toHaveBeenCalled();
       else {
         expect(reply.code).toHaveBeenCalledWith(503);
-        expect(reply.send).toHaveBeenCalledWith({
-          error: state === "authority-lost" ? "AUTHORITY_UNAVAILABLE" : "SERVICE_NOT_READY",
-        });
+        expect(reply.send).toHaveBeenCalledWith({ error: "SERVICE_NOT_READY" });
       }
     },
   );
@@ -1393,26 +1350,26 @@ describe("service request readiness and runtime callbacks", () => {
     "/",
     "/assets/index-abc.js",
     "/sw.js",
-  ])("checks database authority before %s", async (url) => {
+  ])("[ADR 0448] does not ask the database for permission before %s", async (url) => {
     const f = web();
     start();
     await settle();
     const hook = f.http.app.addHook.mock.calls.find(([event]) => event === "onRequest")?.[1];
-    lease.assertActive.mockClear();
+    readDeployment.mockClear();
     const reply = { code: vi.fn(), send: vi.fn() };
     reply.code.mockReturnValue(reply);
     await hook({ url }, reply);
-    expect(lease.assertActive).toHaveBeenCalledOnce();
+    expect(reply.send).not.toHaveBeenCalled();
+    expect(readDeployment).not.toHaveBeenCalled();
   });
-  it.each(["healthy", "authority"])(
-    "checks the live authority for readiness probes (%s)",
+  it.each(["healthy", "unreadable"])(
+    "reads the database for readiness probes (%s)",
     async (state) => {
       const f = web();
       start();
       await settle();
       const hook = f.http.app.addHook.mock.calls.find(([event]) => event === "onRequest")?.[1];
-      if (state === "authority")
-        lease.assertActive.mockRejectedValue(new Error("authority revoked"));
+      if (state === "unreadable") readDeployment.mockRejectedValueOnce(new Error("SQLITE_CLOSED"));
       const health = boundary.http.mock.calls[0]?.[0].health;
       const observe = vi.spyOn(health, "observe");
       const reply = { code: vi.fn(), send: vi.fn() };
@@ -1432,7 +1389,7 @@ describe("service request readiness and runtime callbacks", () => {
     const f = web();
     start();
     await settle();
-    lease.isAccepting.mockReturnValue(false);
+    stopServing();
     const hook = f.http.app.addHook.mock.calls.find(([event]) => event === "onRequest")?.[1];
     const reply = { code: vi.fn(), send: vi.fn() };
     await hook({ url: "/health/live" }, reply);
@@ -1485,20 +1442,21 @@ describe("service request readiness and runtime callbacks", () => {
     expect(start).toBeGreaterThan(-1);
     expect(source.slice(start, start + 200)).toContain('event: "conversation-embedding.skipped"');
   });
-  it("rechecks the memory worker authority at execution time", async () => {
+  it("rechecks that the service still runs when the memory worker executes", async () => {
     web();
     start();
     await settle();
     const check = boundary.memoryWorker.mock.calls[0]?.[0].assertActive;
     await expect(check()).resolves.toBeUndefined();
-    lease.assertActive.mockRejectedValue(new Error("revoked before projection"));
-    await expect(check()).rejects.toThrow("revoked before projection");
+    signal?.();
+    await settle();
+    await expect(check()).rejects.toMatchObject({ code: "SERVICE_STOPPING" });
   });
-  it("does not publish readiness after authority becomes unavailable while starting", async () => {
-    boundary.fileRead.mockImplementation(() => {
-      lease.isAccepting.mockReturnValue(false);
-      return {};
-    });
+  it("does not publish readiness when the service fails while starting", async () => {
+    web();
+    boundary.memoryWorker.mockImplementation((options) =>
+      options.onFailure(new Error("SQLITE_CLOSED")),
+    );
     start();
     await settle();
     expect(await exit).toBe(1);
@@ -1542,34 +1500,34 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
     expect(repository.close).toHaveBeenCalledOnce();
     expect(stdout).not.toContain('"event":"service.stopped"');
   });
-  it("reports authority loss to every handler, including one registered after the loss", async () => {
+  it("reports a failure to every handler, including one registered after it", async () => {
+    web();
     const handle = await startTenantRuntime(tenantInput());
     const early = vi.fn();
-    handle.onAuthorityLost(early);
-    const error = new Error("AGENT_AUTHORITY_LOST");
-    boundary.authority.mock.calls[0]?.[0].onLost(error, { msSinceLastRenewal: 12_000 });
+    handle.onFailed(early);
+    const error = new Error("SQLITE_CLOSED");
+    failRunLoop(error);
     await settle();
     expect(early).toHaveBeenCalledWith(error);
     const late = vi.fn();
-    handle.onAuthorityLost(late);
+    handle.onFailed(late);
     await settle();
     expect(late).toHaveBeenCalledWith(error);
     await handle.stop();
     expect(process.exitCode).not.toBe(1);
   });
-  it("logs and survives an authority-lost handler that throws, and still tells the other handlers", async () => {
+  it("logs and survives a failure handler that throws, and still tells the other handlers", async () => {
+    web();
     const handle = await startTenantRuntime(tenantInput());
     const other = vi.fn();
-    handle.onAuthorityLost(() => {
+    handle.onFailed(() => {
       throw new Error("HANDLER_FAILED");
     });
-    handle.onAuthorityLost(other);
-    boundary.authority.mock.calls[0]?.[0].onLost(new Error("AGENT_AUTHORITY_LOST"), {
-      msSinceLastRenewal: 12_000,
-    });
+    handle.onFailed(other);
+    failRunLoop(new Error("SQLITE_CLOSED"));
     await settle();
     expect(other).toHaveBeenCalledOnce();
-    expect(stderr).toContain('"event":"authority.lost_handler_failed"');
+    expect(stderr).toContain('"phase":"failure-handler"');
     await handle.stop();
   });
   it("passes the shared read-thread budget to the repository", async () => {
@@ -1607,7 +1565,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
     await handle.stop();
   });
   it("rejects with the startup error and releases owned resources when startup fails", async () => {
-    lease.start.mockRejectedValue(new Error("AGENT_AUTHORITY_INACTIVE"));
+    repository.startService.mockRejectedValue(new Error("PORT_NOT_AUTHORITATIVE"));
     const pending = startTenantRuntime(tenantInput());
     const outcome = expect(pending).rejects.toBeInstanceOf(Error);
     await vi.advanceTimersByTimeAsync(400);
@@ -1617,7 +1575,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
   });
   it("bounds stop() with the given timeout, and a later stop() waits for the same shutdown without closing twice", async () => {
     let release: () => void = () => undefined;
-    lease.stop.mockImplementation(
+    repository.close.mockImplementation(
       () =>
         new Promise<void>((resolve) => {
           release = resolve;
@@ -1648,7 +1606,6 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
     }
     expect(boundary.open).toHaveBeenCalledTimes(3);
     expect(repository.close).toHaveBeenCalledTimes(3);
-    expect(lease.stop).toHaveBeenCalledTimes(3);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

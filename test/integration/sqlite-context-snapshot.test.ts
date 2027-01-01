@@ -4,13 +4,11 @@ import path from "node:path";
 import { ThreadCommandService, type ThreadContextSnapshotQuery } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createMessageId,
   createOwnerId,
   createSessionId,
   createThreadId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -25,12 +23,7 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-context-snapshot");
 const AGENT_ID = createAgentId("agent-context-snapshot");
 const DEPLOYMENT_ID = createDeploymentId("deployment-context-snapshot");
-const LEASE_ID = createAuthorityLeaseId("lease-context-snapshot");
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
+const LEASE_ID = "lease-context-snapshot";
 const CLOCK = new ManualClock("2026-09-04T00:00:00.000Z");
 const repositories: SqliteProductStateRepository[] = [];
 const roots: string[] = [];
@@ -90,7 +83,6 @@ async function fixture() {
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock: CLOCK,
-    authority: () => AUTHORITY,
   });
   const created = await commands.create({
     ownerId: OWNER_ID,
@@ -230,10 +222,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         keys: new InMemoryDevelopmentSecretSource({ "native-key@v1": new Uint8Array(32).fill(1) }),
         activeKey: { keyRef: "native-key", kekVersion: "v1", dekVersion: "v1" },
       }),
-      artifacts: setup.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
-        product: AUTHORITY,
-        lease: { leaseId: LEASE_ID, fencingToken: 1 },
-      }),
+      artifacts: setup.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
       payloads: setup.repository.payloadStore(OWNER_ID, AGENT_ID),
     });
     const older = await history.save({
@@ -300,10 +289,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           keys: new InMemoryDevelopmentSecretSource({ "idle-key@v1": new Uint8Array(32).fill(2) }),
           activeKey: { keyRef: "idle-key", kekVersion: "v1", dekVersion: "v1" },
         }),
-        artifacts: setup.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
-          product: AUTHORITY,
-          lease: { leaseId: LEASE_ID, fencingToken: 1 },
-        }),
+        artifacts: setup.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
         payloads: setup.repository.payloadStore(OWNER_ID, AGENT_ID),
       });
     const threads = setup.repository.threadRepository();

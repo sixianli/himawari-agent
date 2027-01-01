@@ -113,17 +113,10 @@ export async function startState({
         }),
       ),
     onOperation: (timed) => {
-      const { operation, queueWaitMs, runMs } = timed;
+      const { queueWaitMs, runMs } = timed;
       speed.database(timed);
       recordInCurrentRun("db.queue", queueWaitMs);
       recordInCurrentRun("db.run", runMs);
-      if (operation === "authority.renew")
-        writeServiceDiagnostic(errorOutput, {
-          component: "agent-service",
-          event: "sqlite.authority_renew",
-          queueWaitMs: Math.round(queueWaitMs),
-          runMs: Math.round(runMs),
-        });
     },
     onCheckpoint: (checkpoint) => {
       if (checkpoint.runMs >= SLOW_CHECKPOINT_MILLISECONDS || checkpoint.busy > 0)

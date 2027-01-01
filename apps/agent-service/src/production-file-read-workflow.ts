@@ -5,6 +5,7 @@ import type {
   PermissionDecision,
   RuntimeRequest,
   RuntimeToolInvocation,
+  ServiceStart,
   WebProviderId,
 } from "@himawari-agent/application";
 import { APPROVAL_WAIT_DEFAULT_MS } from "@himawari-agent/application";
@@ -63,23 +64,17 @@ export interface ProductionFileReadServices {
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
 }
 
-export type WorkflowAuthority = {
-  readonly deploymentId: string;
-  readonly authorityEpoch: number;
-  readonly fencingToken: number;
-};
 export interface FileReadExecutionContext {
   readonly signal?: AbortSignal;
   readonly tellFirst?: () => boolean;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;
-  readonly authorityFence: () => number;
-  canResumeAuthority?(previous: WorkflowAuthority): Promise<boolean>;
+  readonly start: () => ServiceStart;
   movedToBackground?(): boolean;
   answerNow?(): boolean;
   assertActive(): Promise<void>;
-  assertAuthority?(): Promise<void>;
+  assertServing?(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;
   saveCopy?(key: string, bytes: Uint8Array, contentType: string): Promise<{ readonly ref: string }>;

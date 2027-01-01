@@ -17,7 +17,7 @@ import type {
 
 export type ProductDataClassification = RecordedClassification;
 
-export interface ProductAuthorityFence {
+export interface ServiceStart {
   readonly deploymentId: DeploymentId;
   readonly authorityEpoch: number;
   readonly fencingToken: number;
@@ -135,7 +135,6 @@ export interface BackgroundOccurrence {
   readonly revision: number;
   readonly stableKey: string;
   readonly status: BackgroundOccurrenceStatus;
-  readonly authority: ProductAuthorityFence;
   readonly category: string;
   readonly dataClassification: ProductDataClassification;
   readonly foreground: boolean;

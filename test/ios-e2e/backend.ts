@@ -85,11 +85,11 @@ import {
   replaceWaitingCard,
   type WaitingCardScope,
 } from "../../apps/agent-service/src/production-waiting-cards.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import {
   agentId,
   authority,
-  authorityLease,
   type Harness,
   harness,
   issueSetupCode,
@@ -1106,7 +1106,6 @@ export async function seedEarlierConversation(
   await new ThreadCommandService({
     repository: h.repository.threadRepository(),
     clock: h.clock,
-    authority: () => authority,
   }).create({
     ownerId,
     agentId,
@@ -1268,7 +1267,6 @@ export async function startE2eBackend(
       ownerId,
       agentId,
       runId: input.runId,
-      authority: authorityLease,
       command: input.command,
       reasonCode: "OWNER_REQUESTED_STOP",
     });
@@ -1282,7 +1280,6 @@ export async function startE2eBackend(
       readScopedState: (...scope) => h.repository.readScopedState(...scope),
       commitStateAndEvents: (commit) => h.repository.commitStateAndEvents(commit),
     },
-    authority: () => authorityLease as never,
     clock,
   });
   let owedThings: ProductionOwed | undefined;
@@ -1334,7 +1331,6 @@ export async function startE2eBackend(
           configuration: { ownerId, agentId },
           state: repository,
           source: runSources,
-          authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
@@ -1385,7 +1381,6 @@ export async function startE2eBackend(
         hold: ownerActionHold({
           state: repository,
           configuration: scope,
-          authority: () => authorityLease,
           clock,
         }),
         threadTitle: async () => null,
@@ -1541,6 +1536,7 @@ export async function startE2eBackend(
     onFailure: (_runId, error) => failures.push(error),
   });
   const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
+    runningService: new RunningService(authority),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -1554,12 +1550,6 @@ export async function startE2eBackend(
       },
     },
     repository: h.repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => authorityLease,
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
     models: real?.models ?? model.models,
     modelRegistry: [real?.descriptor ?? model.descriptor],
     ...(real ? { recallPick: real.recallPick, conversationRecall: real.conversationRecall } : {}),
@@ -1665,7 +1655,6 @@ export async function startE2eBackend(
     commands: new ThreadCommandService({
       repository: h.repository.threadRepository(),
       clock: h.clock,
-      authority: () => authority,
     }),
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
@@ -1978,7 +1967,6 @@ function backgroundRuns(
   const commands = new ThreadCommandService({
     repository: threads,
     clock,
-    authority: () => authority,
   });
   const mainThread = new ProductionMainThread({
     ownerId,
@@ -1996,7 +1984,7 @@ function backgroundRuns(
     mainThread,
     threads,
     commands,
-    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    runs: h.repository.runLifecycle(ownerId, agentId),
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
     handedBack: handedBackTo(h.repository.authorizationStore(), browser),
@@ -2006,7 +1994,7 @@ function backgroundRuns(
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
     clock,
-    checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+    checkpoints: h.repository.runCheckpointStore(ownerId, agentId),
     wakeRuns,
   });
   type Entry = {

@@ -1,10 +1,4 @@
-import type {
-  AgentAuthorityLease,
-  AgentId,
-  AuthorityLeaseId,
-  OwnerId,
-  ThreadId,
-} from "@himawari-agent/domain";
+import type { AgentId, OwnerId, ThreadId } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 
 export interface ScheduledJob {
@@ -39,18 +33,4 @@ export interface SchedulerPort {
   upsert(job: ScheduledJobWrite, expectedRevision: number | null): Promise<ScheduledJob>;
   listDue(at: string, limit: number): Promise<readonly ScheduledJob[]>;
   cancel(jobId: string, expectedRevision: number): Promise<ScheduledJob>;
-}
-
-export interface AuthorityLeaseRecord {
-  readonly lease: AgentAuthorityLease;
-  readonly fencingToken: number;
-  readonly acquiredAt: string;
-  readonly expiresAt: string;
-}
-
-export interface AuthorityLeasePort {
-  claim(lease: AgentAuthorityLease, durationMs: number): Promise<AuthorityLeaseRecord>;
-  current(agentId: AgentId): Promise<AuthorityLeaseRecord | undefined>;
-  renew(leaseId: AuthorityLeaseId, durationMs: number): Promise<AuthorityLeaseRecord>;
-  release(leaseId: AuthorityLeaseId): Promise<void>;
 }

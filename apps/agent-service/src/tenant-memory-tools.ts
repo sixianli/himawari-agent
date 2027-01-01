@@ -1,10 +1,8 @@
 import {
-  type AuthorityFence,
   type DurableMemoryService,
   type JudgmentPort,
   memoryEvidenceConfirmer,
   type PayloadRef,
-  type ProductAuthorityFence,
   type RuntimeToolInvocation,
   standingRequestConfirmer,
   storedClassification,
@@ -43,10 +41,6 @@ export interface MemoryToolsNeeds {
   readonly durableMemory: DurableMemoryService;
   readonly judge: JudgmentPort | undefined;
   readonly computer: ProductionComputerTools | undefined;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
 }
 
 export function startMemoryTools(
@@ -59,7 +53,6 @@ export function startMemoryTools(
     durableMemory,
     judge,
     computer,
-    invocationAuthority,
   }: MemoryToolsNeeds,
 ) {
   const {
@@ -223,7 +216,6 @@ export function startMemoryTools(
     configuration,
     state: repository,
     source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
-    authority: () => invocationAuthority().lease,
     clock,
   });
   const toolActions = productionToolActionRegistry();

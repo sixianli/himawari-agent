@@ -64,13 +64,10 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
         "findCommandResult",
         "findCommandCommit",
         "commit",
-        "authority.claim",
-        "authority.current",
-        "authority.renew",
-        "authority.release",
+        "service.start",
+        "recovery.run",
         "deployment.read",
         "deployment.save",
-        "deployment.assertCurrent",
         "status",
         "checkpoint",
       ]);
@@ -101,13 +98,6 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
               return answer;
             }
             while (inWorker.size > 0) await Promise.all(inWorker);
-            if (operation === "recovery.run") {
-              const input = payload as {
-                scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];
-                now: string;
-              };
-              return operations.recoverStartupWithAuthority(input.scope, input.now);
-            }
             return operations.execute(operation, payload);
           },
           async close() {

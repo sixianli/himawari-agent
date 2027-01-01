@@ -20,7 +20,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunId,
@@ -104,6 +103,7 @@ import {
 } from "../../apps/agent-service/src/production-project-work.ts";
 import { ProductionProjects } from "../../apps/agent-service/src/production-projects.ts";
 import { ProductionProjectsControl } from "../../apps/agent-service/src/production-projects-control.ts";
+import { PushPresence } from "../../apps/agent-service/src/production-push-outbox.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -112,7 +112,7 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
-import { PushPresence } from "../../apps/agent-service/src/production-push-outbox.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
@@ -139,7 +139,7 @@ import {
 const ownerId = createOwnerId("owner-projects");
 const agentId = createAgentId("agent-projects");
 const deploymentId = createDeploymentId("deployment-projects");
-const leaseId = createAuthorityLeaseId("lease-projects");
+const leaseId = "lease-projects";
 const scope = { ownerId, agentId };
 const fence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const lease = { leaseId, fencingToken: 1 };
@@ -559,7 +559,6 @@ export async function projectLineBench(
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => fence,
       ownerInbox: { queued: () => wakeInbox() },
     });
     const common = { ...scope, threads, commands, payloads, protector, clock };
@@ -569,7 +568,6 @@ export async function projectLineBench(
       configuration: scope,
       state: repository,
       source: runSources,
-      authority: () => lease,
       clock,
     });
     const store = repository.subthreads();
@@ -650,7 +648,6 @@ export async function projectLineBench(
       ...common,
       timeZone: fixedTimeZone("Asia/Tokyo"),
       state: repository,
-      authority: () => lease,
       registry: productionToolActionRegistry(),
       mainThread: { read: () => mainThread.ensure() },
     });
@@ -733,14 +730,12 @@ export async function projectLineBench(
           configuration: scope,
           state: repository,
           store: authorizationStore,
-          authority: () => lease,
           clock,
         }),
         configuration: scope,
         store: authorizationStore,
         audit: repository.auditLedger(),
         state: repository,
-        authority: () => lease,
         source: runSources,
         registry: toolActions,
         clock,
@@ -779,6 +774,7 @@ export async function projectLineBench(
       runArrivesWithinMs: 5_000,
     });
     const runs = createProductionRunComposition({
+      runningService: new RunningService(fence),
       projects: lines,
       ...(options.pace ? { projectPace: options.pace } : {}),
       runObservations: {
@@ -794,12 +790,6 @@ export async function projectLineBench(
         deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
       },
       repository,
-      authority: {
-        authorityFence: () => fence,
-        authorityLease: () => lease,
-        assertActive: async () => undefined,
-        isAccepting: () => true,
-      },
       models,
       modelRegistry: [chat.descriptor, projectDescriptor],
       protector,
@@ -856,7 +846,6 @@ export async function projectLineBench(
           runs.coordinator.cancel({
             ...scope,
             runId,
-            authority: lease,
             command,
             reasonCode: "OWNER_REQUESTED_STOP",
           }),
@@ -874,7 +863,7 @@ export async function projectLineBench(
         changes: repository.storedChanges(),
         ...common,
         mainThread,
-        runs: repository.runLifecycle(ownerId, agentId, fence),
+        runs: repository.runLifecycle(ownerId, agentId),
         ledger: repository.decisionLedger(),
         externalContent,
         registry: new InboxRunRegistry(),
@@ -897,7 +886,7 @@ export async function projectLineBench(
           if (joined) joinedMidAnswer.push({ runId, text });
           return joined;
         },
-        checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
+        checkpoints: repository.runCheckpointStore(ownerId, agentId),
       }),
     });
     const loop = new InboxLoop({
@@ -969,7 +958,6 @@ export async function projectLineBench(
           },
         },
         clock,
-        executionAuthority: () => lease,
         authority: () => fence,
         projectsControl: new ProductionProjectsControl({
           configuration: scope,

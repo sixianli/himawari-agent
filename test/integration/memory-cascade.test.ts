@@ -12,13 +12,11 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
   createThreadId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
@@ -80,14 +78,8 @@ const NOW = "2026-12-04T03:00:00.000Z";
 const NEW_WORDS = "我下个月就要搬到东京去住了";
 
 const DEPLOYMENT_ID = createDeploymentId("deployment-memory-cascade");
-const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-memory-cascade");
+const AUTHORITY_LEASE_ID = "lease-memory-cascade";
 const RUN_ID = createRunId("run-cascade");
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
-const AUTHORITY_LEASE = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
 const MORE_REFUSALS_THAN_PAID_TRIES = 40;
 const PRICING = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
@@ -823,13 +815,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
   });
 
   async function claimedRun(world: Awaited<ReturnType<typeof fixture>>) {
-    const dispatch = world.repository.runDispatch(
-      OWNER_ID,
-      AGENT_ID,
-      AUTHORITY,
-      AUTHORITY_LEASE,
-      "memory-cascade-consumer",
-    );
+    const dispatch = world.repository.runDispatch(OWNER_ID, AGENT_ID, "memory-cascade-consumer");
     const claimed = await dispatch.claim({
       runId: RUN_ID,
       expectedRunRevision: 1,
@@ -857,7 +843,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     claimedBy: () => string = () => AUTHORITY_LEASE_ID,
     modelRef: string = (world.request as { modelRef: string }).modelRef,
   ) {
-    const budget = world.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE);
+    const budget = world.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
     const models = auxiliaryModelComposition({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -942,26 +928,22 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(3);
     endRun(world);
     await expect(
-      world.repository
-        .modelInvocationIdentityPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE)
-        .begin({
-          runId: RUN_ID,
-          modelRef: "fixture-model",
-          provider: "fixture-provider",
-          model: "fixture-model",
-          modelVersion: "v1",
-          dataClassification: "private",
-          logicalSlot: `memory-consolidation:${RUN_ID}`,
-          source: "model-port",
-          budgetAccount: "thread-title",
-          ordinal: 2,
-          estimatedCostMicros: 100,
-          pricing: PRICING,
-          executionLease: claim,
-          authority: AUTHORITY,
-          authorityLease: AUTHORITY_LEASE,
-          reservedAt: NOW,
-        }),
+      world.repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID).begin({
+        runId: RUN_ID,
+        modelRef: "fixture-model",
+        provider: "fixture-provider",
+        model: "fixture-model",
+        modelVersion: "v1",
+        dataClassification: "private",
+        logicalSlot: `memory-consolidation:${RUN_ID}`,
+        source: "model-port",
+        budgetAccount: "thread-title",
+        ordinal: 2,
+        estimatedCostMicros: 100,
+        pricing: PRICING,
+        executionLease: claim,
+        reservedAt: NOW,
+      }),
     ).rejects.toMatchObject({
       code: "PORT_CONFLICT",
       message: expect.stringContaining("Run is not execution-eligible"),
@@ -1007,18 +989,16 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     await expect(call(batchId, AUTHORITY_LEASE_ID)).rejects.toMatchObject({
       message: expect.stringContaining("Memory batch is not claimed by this service"),
     });
-    await expect(call(batchId, "lease-stopped-service")).rejects.toMatchObject({
-      message: expect.stringContaining("Memory batch is not claimed by this service"),
-    });
 
     await world.cascade.runPending(world.request);
 
     expect(world.cascadeRows()).toEqual([
       { outcome: "cascaded", status: "completed", attempts: 2, chargedAttempts: 0 },
     ]);
-    await expect(call(batchId, AUTHORITY_LEASE_ID)).rejects.toMatchObject({
-      message: expect.stringContaining("Memory batch is not claimed by this service"),
-    });
+    for (const holder of [AUTHORITY_LEASE_ID, "lease-stopped-service"])
+      await expect(call(batchId, holder)).rejects.toMatchObject({
+        message: expect.stringContaining("Memory batch is not claimed by this service"),
+      });
   });
 
   it("[I-261217-6bjw] follows a cascade after more refused model calls than one call slot may be paid for, since a refused call costs nothing", async () => {

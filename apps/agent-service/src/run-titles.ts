@@ -1,5 +1,4 @@
 import type {
-  AuthorityLeaseId,
   ModelBudgetPort,
   ModelInvocationAdmissionResolver,
 } from "@himawari-agent/application";
@@ -18,7 +17,7 @@ import type { RunContext } from "./run-context.js";
 
 export interface TitlesNeeds {
   readonly memoryBudget: ModelBudgetPort;
-  readonly claimant: () => AuthorityLeaseId;
+  readonly claimant: () => string;
   readonly memoryBackgroundContext: (
     latest: MemoryWorkRequest | undefined,
   ) => Promise<MemoryWorkRequest | undefined>;
@@ -29,7 +28,8 @@ export function createTitles(
   running: RunContext,
   { memoryBudget, claimant, memoryBackgroundContext, admission }: TitlesNeeds,
 ) {
-  const { options, repository, payloads, protector, clock, authority, ownerId, agentId } = running;
+  const { options, repository, payloads, protector, clock, runningService, ownerId, agentId } =
+    running;
   const generateTitle = options.generateTitle;
   const generateFileLabels = options.generateFileLabels;
   const roundTitleBackground = generateTitle
@@ -41,7 +41,7 @@ export function createTitles(
             payloads,
             protector,
             clock,
-            assertActive: () => authority.assertActive(),
+            assertActive: () => runningService.assertActive(),
             externalTag: () => options.egress.externalTag(),
             generate: (request, prompt, call) =>
               generateTitle(
@@ -55,7 +55,7 @@ export function createTitles(
                     ownerId,
                     agentId,
                     budget: memoryBudget,
-                    assertActive: () => authority.assertActive(),
+                    assertActive: () => runningService.assertActive(),
                     now: () => clock.now(),
                   },
                   { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
@@ -71,7 +71,7 @@ export function createTitles(
                   payloads,
                   protector,
                   clock,
-                  assertActive: () => authority.assertActive(),
+                  assertActive: () => runningService.assertActive(),
                   externalTag: () => options.egress.externalTag(),
                   generate: (request, prompt, call) =>
                     generateFileLabels(
@@ -86,7 +86,7 @@ export function createTitles(
                           ownerId,
                           agentId,
                           budget: memoryBudget,
-                          assertActive: () => authority.assertActive(),
+                          assertActive: () => runningService.assertActive(),
                           now: () => clock.now(),
                         },
                         { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
@@ -125,7 +125,7 @@ export function createTitles(
               ownerId,
               agentId,
               budget: memoryBudget,
-              assertActive: () => authority.assertActive(),
+              assertActive: () => runningService.assertActive(),
               now: () => clock.now(),
             },
             { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
@@ -142,8 +142,7 @@ export function createTitles(
         payloads,
         protector,
         clock,
-        authority: () => authority.authorityFence(),
-        assertActive: () => authority.assertActive(),
+        assertActive: () => runningService.assertActive(),
         externalTag: () => options.egress.externalTag(),
         generate: async (request, prompt, onAdmitted) => {
           const gate = await admission(request);

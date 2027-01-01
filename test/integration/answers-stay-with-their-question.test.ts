@@ -4,7 +4,6 @@ import path from "node:path";
 import { ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
@@ -30,8 +29,7 @@ const ownerId = createOwnerId("owner-places");
 const agentId = createAgentId("agent-places");
 const scope = { ownerId, agentId };
 const deploymentId = createDeploymentId("deployment-places");
-const authority = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-places"), fencingToken: 1 };
+const lease = { leaseId: "lease-places", fencingToken: 1 };
 const START = "2026-12-29T23:21:00.000Z";
 const NEVER = "2027-12-30T00:00:00.000Z";
 const ORDERS = 150;
@@ -111,7 +109,6 @@ describe("[ADR-0430] an answer stays under its own question unless a later one w
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
     });
     const { thread } = await commands.create({
       ...scope,

@@ -24,7 +24,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
@@ -56,7 +56,6 @@ async function phone() {
   const clock = { now: () => T1 };
   const store = repository.authorizationStore();
   const registry = productionToolActionRegistry();
-  const authority = () => SERVICE_AUTHORITY.lease;
   const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
   let sequence = 0;
   const ownerScope = new OwnerScopeAuthorization({
@@ -64,21 +63,18 @@ async function phone() {
       configuration: scope,
       state: repository,
       source,
-      authority,
       clock,
     }),
     allowances: new OwnerAllowances({
       configuration: scope,
       state: repository,
       store,
-      authority,
       clock,
     }),
     configuration: scope,
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority,
     source,
     registry,
     ledger: repository.actionLedger(),
@@ -90,8 +86,7 @@ async function phone() {
   const gateway = createProductionApprovalGateway({
     configuration: scope,
     repository,
-    authority: () => SERVICE_AUTHORITY.product,
-    executionAuthority: authority,
+    authority: () => SERVICE_START,
     clock,
     access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
     recentAuthentication: {
@@ -130,7 +125,7 @@ async function phone() {
         dataClassification: "private",
         risk: "high",
         authorizationRef: "authorization-outlive",
-        authority: SERVICE_AUTHORITY.product,
+        authority: SERVICE_START,
         actor: { actorType: "owner", actorId: OWNER_ID },
         scope,
         idempotencyKey: `key-${card.id}`,

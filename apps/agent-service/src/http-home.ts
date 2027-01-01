@@ -21,17 +21,8 @@ export function createHome(
   http: HttpContext,
   { agentNames, memoryControl, memoryPayloads }: HomeNeeds,
 ) {
-  const {
-    repository,
-    ownerId,
-    agentId,
-    configuration,
-    options,
-    clock,
-    authority,
-    threads,
-    payloadProtector,
-  } = http;
+  const { repository, ownerId, agentId, configuration, options, clock, threads, payloadProtector } =
+    http;
   const listApprovals = () =>
     repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
   const waiting = new ProductionWaitingControl({
@@ -57,10 +48,10 @@ export function createHome(
     runThread: async (runId) =>
       (
         await repository
-          .runLifecycle(ownerId, agentId, authority)
+          .runLifecycle(ownerId, agentId)
           .readRun(runId as Parameters<RunLifecyclePort["readRun"]>[0])
       )?.run.threadId ?? null,
-    runs: repository.runLifecycle(ownerId, agentId, authority),
+    runs: repository.runLifecycle(ownerId, agentId),
     threadTitle: async (threadId) => {
       const thread = await threads.read(
         ownerId,

@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import {
   RUN_ARTIFACT_KINDS,
   RUN_LOG_RETENTION_DAYS,
@@ -52,7 +52,6 @@ export class RunLogRetentionService {
   readonly #clock: ClockPort;
   readonly #ownerId: OwnerId;
   readonly #agentId: AgentId;
-  readonly #authority: () => ProductAuthorityFence;
   readonly #pause: () => Promise<void>;
   #running: Promise<RunLogSweepTotals> | undefined;
 
@@ -61,14 +60,12 @@ export class RunLogRetentionService {
     readonly clock: ClockPort;
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
-    readonly authority: () => ProductAuthorityFence;
     readonly pause?: () => Promise<void>;
   }) {
     this.#port = options.port;
     this.#clock = options.clock;
     this.#ownerId = options.ownerId;
     this.#agentId = options.agentId;
-    this.#authority = options.authority;
     this.#pause = options.pause ?? (() => new Promise((resolve) => setImmediate(resolve)));
   }
 
@@ -87,7 +84,6 @@ export class RunLogRetentionService {
       const result: PurgeLegacyRunArtifactsResult = await this.#port.purgeLegacy({
         ownerId: this.#ownerId,
         agentId: this.#agentId,
-        authority: this.#authority(),
         rules,
         afterRunId,
         runLimit: RUNS_PER_TRANSACTION,
@@ -118,7 +114,6 @@ export class RunLogRetentionService {
       const result = await this.#port.expire({
         ownerId: this.#ownerId,
         agentId: this.#agentId,
-        authority: this.#authority(),
         normalEndedBefore: new Date(now - RUN_LOG_RETENTION_DAYS.normal * DAY_MS).toISOString(),
         problemEndedBefore: new Date(now - RUN_LOG_RETENTION_DAYS.problem * DAY_MS).toISOString(),
         rules,
@@ -143,7 +138,6 @@ export class RunLogRetentionService {
       const result = await this.#port.expireThreadEvents({
         ownerId: this.#ownerId,
         agentId: this.#agentId,
-        authority: this.#authority(),
         occurredBefore: new Date(now - THREAD_EVENT_RETENTION_DAYS * DAY_MS).toISOString(),
         eventLimit: THREAD_EVENTS_PER_TRANSACTION,
       });

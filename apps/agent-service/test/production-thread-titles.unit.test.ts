@@ -17,7 +17,7 @@ const testTag = (kind: string, value: string) =>
 
 async function fixture(empty = false, firstMessage = "查询今天的日本头条") {
   const adapters = createReferenceAdapterSet();
-  const { ownerId, agentId, threadId, authority } = createV02Fixture().scope;
+  const { ownerId, agentId, threadId } = createV02Fixture().scope;
   let thread: ThreadUpdateInput["thread"] = {
     id: threadId,
     ownerId,
@@ -75,7 +75,6 @@ async function fixture(empty = false, firstMessage = "查询今天的日本头�
     payloads: adapters.payload,
     protector: adapters.payloadProtector,
     clock: adapters.clock,
-    authority: () => authority,
     assertActive: async () => {},
     externalTag: async () => testTag,
     generate,

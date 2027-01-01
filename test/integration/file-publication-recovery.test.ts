@@ -17,7 +17,6 @@ import {
   AGENT_ID,
   OWNER_ID,
   openRepository,
-  SERVICE_AUTHORITY,
   T0,
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
@@ -45,7 +44,6 @@ function service(repository: SqliteProductStateRepository, platform: Constrained
             idempotencyKey: createIdempotencyKey(`publication:${fingerprint}`),
             commandType: "file.publication",
             commandFingerprint: fingerprint,
-            authority: SERVICE_AUTHORITY.lease,
           },
           state: input,
           events: [],

@@ -21,7 +21,7 @@ import { codingAuthorizationScope } from "../fixtures/coding-authorization-scope
 import {
   AGENT_ID,
   OWNER_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
@@ -76,12 +76,11 @@ async function fixture(
     network: OFFLINE_CODING_NETWORK,
     use: "trial_draft",
   });
-  if (options.inTrial) await trialDrafts.sync(SERVICE_AUTHORITY.lease);
+  if (options.inTrial) await trialDrafts.sync();
   const services = createProductionFileReadServices({
     configuration,
     ...(options.inTrial ? { trialDrafts, inTrial: options.inTrial } : {}),
     repository: f.repository,
-    authority: () => SERVICE_AUTHORITY,
     clock,
     ids,
     computer: {
@@ -256,7 +255,7 @@ const writeRunner =
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       now: () => T1,
-      authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
+      start: () => SERVICE_START,
       assertActive: async () => {},
       load: async (key) => values.get(key),
       save: async (key, value) => {
@@ -368,7 +367,7 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     now: () => now,
-    authorityFence: () => SERVICE_AUTHORITY.product.fencingToken,
+    start: () => SERVICE_START,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {

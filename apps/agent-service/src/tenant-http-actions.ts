@@ -1,7 +1,5 @@
 import type {
-  AuthorityFence,
   DeviceActionService,
-  ProductAuthorityFence,
   RunPayloadArtifactPort,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -47,10 +45,6 @@ export interface ActionControlNeeds {
       Pick<ProductionPerceptionToolsOptions, "handOver">;
   };
   readonly computer: ProductionComputerTools | undefined;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
 }
 
 export function createActionControl(
@@ -67,7 +61,6 @@ export function createActionControl(
     owed,
     deviceActions,
     computer,
-    invocationAuthority,
   }: ActionControlNeeds,
 ) {
   const { repository, configuration, payloads, protector, ids, clock } = tenant;
@@ -133,7 +126,6 @@ export function createActionControl(
     hold: ownerActionHold({
       state: repository,
       configuration,
-      authority: () => invocationAuthority().lease,
       clock,
     }),
     tryUndo: actionTryUndo,

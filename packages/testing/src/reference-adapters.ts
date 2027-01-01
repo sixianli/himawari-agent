@@ -1,7 +1,6 @@
 import type {
   AgentRuntimePort,
   AuditLedgerPort,
-  AuthorityLeasePort,
   AuthorizationStorePort,
   ClockPort,
   IdGeneratorPort,
@@ -35,7 +34,6 @@ import {
   DeterministicPayloadProtector,
   IdempotentRuntimeToolPort,
   InMemoryAuditLedger,
-  InMemoryAuthorityLeasePort,
   InMemoryAuthorizationStore,
   InMemoryMemoryPort,
   InMemoryPayloadStore,
@@ -84,7 +82,6 @@ export interface ReferenceAdapterSet {
   readonly runtimeTools: RuntimeToolPort;
   readonly secret: SecretPort;
   readonly scheduler: SchedulerPort;
-  readonly authority: AuthorityLeasePort;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
 }
@@ -95,8 +92,7 @@ export function createReferenceAdapterSet(
   const clock = options.clock ?? new ManualClock();
   const ids = options.ids ?? new DeterministicIdGenerator();
   const failures = options.failures ?? NO_FAILURES;
-  const authority = new InMemoryAuthorityLeasePort(clock, failures);
-  const productState = new InMemoryProductStateRepository(authority, failures);
+  const productState = new InMemoryProductStateRepository(failures);
   const payloadProtector = new DeterministicPayloadProtector();
   const payload = new InMemoryPayloadStore(failures);
   const runPayloadArtifacts = new InMemoryRunPayloadArtifactStore(
@@ -130,7 +126,6 @@ export function createReferenceAdapterSet(
     }),
     secret: new InMemorySecretPort(ids, failures),
     scheduler: new InMemoryScheduler(failures),
-    authority,
     clock,
     ids,
   });

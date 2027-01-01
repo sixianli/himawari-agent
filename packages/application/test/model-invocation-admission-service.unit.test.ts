@@ -17,8 +17,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
@@ -28,8 +26,6 @@ import { describe, expect, it } from "vitest";
 const OWNER_ID = createOwnerId("owner-model-admission");
 const AGENT_ID = createAgentId("agent-model-admission");
 const RUN_ID = createRunId("run-model-admission");
-const AUTHORITY_LEASE_ID = createAuthorityLeaseId("authority-model-admission");
-const DEPLOYMENT_ID = createDeploymentId("deployment-model-admission");
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-model-admission");
 const NOW = "2026-09-05T00:00:00.000Z";
 const LATER = "2026-09-05T00:00:01.000Z";
@@ -59,11 +55,6 @@ const DESCRIPTOR: ModelInvocationAdmissionDescriptor = {
 const CLAIM: RunExecutionLeaseClaim = {
   executionLeaseId: EXECUTION_LEASE_ID,
   expectedLeaseRevision: 1,
-  authorityLeaseId: AUTHORITY_LEASE_ID,
-  authorityFencingToken: 7,
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 3,
-  fencingToken: 7,
   consumerId: "consumer-model-admission",
 };
 
@@ -71,10 +62,6 @@ const LEASE: RunExecutionLease = {
   ownerId: OWNER_ID,
   agentId: AGENT_ID,
   runId: RUN_ID,
-  authorityLeaseId: AUTHORITY_LEASE_ID,
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: CLAIM.authorityEpoch,
-  fencingToken: CLAIM.fencingToken,
   consumerId: CLAIM.consumerId,
   executionLeaseId: EXECUTION_LEASE_ID,
   revision: CLAIM.expectedLeaseRevision,
@@ -113,15 +100,6 @@ const IDENTITY: ModelInvocationIdentity = Object.freeze({
   estimatedCostMicros: DESCRIPTOR.estimatedCostMicros,
   budgetAccountId: "run-account-model-admission",
   budgetOperationKey: "model-invocation:model-admission",
-  authority: Object.freeze({
-    deploymentId: DEPLOYMENT_ID,
-    authorityEpoch: CLAIM.authorityEpoch,
-    fencingToken: CLAIM.fencingToken,
-  }),
-  authorityLease: Object.freeze({
-    leaseId: AUTHORITY_LEASE_ID,
-    fencingToken: CLAIM.authorityFencingToken,
-  }),
   executionLease: CLAIM,
   status: "reserved",
   reservedAt: NOW,

@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SqliteProductStateRepository } from "../src/product-state-repository.js";
 import { SqliteExecutionContext } from "../src/sqlite-execution-context.js";
 import { acquireStateRootLock, SQLITE_PERSISTENCE_ERROR_CODES } from "../src/state-root-lock.js";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const SOURCE = fileURLToPath(new URL("../src/state-root-lock.ts", import.meta.url));
 const HOLDER = `
@@ -55,12 +56,18 @@ async function kill(child: ChildProcess): Promise<void> {
   await gone;
 }
 
-async function markOwner(change: Record<string, unknown>): Promise<void> {
+async function leftByAVersionFromBefore(): Promise<void> {
   const directory = path.join(stateRoot, ".himawari-state-root.lock");
-  await mkdir(directory, { recursive: true });
-  const file = path.join(directory, "owner.json");
-  const before = await readFile(file, "utf8").catch(() => "{}");
-  await writeFile(file, JSON.stringify({ ...JSON.parse(before), ...change }));
+  await mkdir(directory);
+  await writeFile(
+    path.join(directory, "owner.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      host: "the-name-before",
+      pid: process.pid,
+      token: "before",
+    }),
+  );
 }
 
 describe("[ADR-0448] the operating system holds the lock on the state root", () => {
@@ -86,22 +93,14 @@ describe("[ADR-0448] the operating system holds the lock on the state root", () 
     await (await acquireStateRootLock(stateRoot)).release();
   });
 
-  it("starts after a kill even when another program now has the same process number", async () => {
-    await kill((await anotherProcess()).child);
-    await markOwner({ pid: process.pid });
-    await (await acquireStateRootLock(stateRoot)).release();
-  });
-
-  it("starts after a kill even when the machine was renamed", async () => {
-    await kill((await anotherProcess()).child);
-    await markOwner({ host: "the-name-before" });
+  it("starts although a version from before left word of a running process on a machine by another name", async () => {
+    await leftByAVersionFromBefore();
     await (await acquireStateRootLock(stateRoot)).release();
   });
 
   it("keeps everyone out while the holder is paused", async () => {
     const { child } = await anotherProcess();
     child.kill("SIGSTOP");
-    await markOwner({ pid: 2 ** 22 + 1 });
     await expect(acquireStateRootLock(stateRoot)).rejects.toMatchObject(LOCKED);
   });
 
@@ -122,25 +121,8 @@ describe("[ADR-0448] the operating system holds the lock on the state root", () 
     await holder.release();
   });
 
-  it("waits for a release from before this lock that is still running, and is seen by it", async () => {
-    const before = {
-      schemaVersion: 1,
-      host: hostname(),
-      pid: process.pid,
-      token: "before",
-      acquiredAt: "2027-01-01T00:00:00.000Z",
-    };
-    await markOwner(before);
-    await expect(acquireStateRootLock(stateRoot)).rejects.toMatchObject(LOCKED);
-    await rm(path.join(stateRoot, ".himawari-state-root.lock"), { recursive: true });
-    const holder = await acquireStateRootLock(stateRoot);
-    const seen = JSON.parse(await readFile(path.join(holder.lockPath, "owner.json"), "utf8"));
-    expect(seen).toMatchObject({ schemaVersion: 1, host: hostname(), pid: process.pid });
-    await holder.release();
-    expect(await readdir(stateRoot)).toEqual([".himawari-writer.lock"]);
-  });
-
   it("lets go of the state root only after every connection to the database is closed, even when one refuses to close", async () => {
+    await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     const repository = await SqliteProductStateRepository.open({ stateRoot });
     expect(nobodyElseHasTheDatabaseOpen()).toBe(false);
     const request = SqliteExecutionContext.prototype.request;
@@ -158,19 +140,6 @@ describe("[ADR-0448] the operating system holds the lock on the state root", () 
       asked.mockRestore();
     }
     expect(nobodyElseHasTheDatabaseOpen()).toBe(true);
-    await (await acquireStateRootLock(stateRoot)).release();
-  });
-
-  it("takes over from a release from before this lock that no longer runs", async () => {
-    const gone = spawn(process.execPath, ["-e", ""]);
-    await once(gone, "exit");
-    await markOwner({
-      schemaVersion: 1,
-      host: hostname(),
-      pid: gone.pid,
-      token: "before",
-      acquiredAt: "2027-01-01T00:00:00.000Z",
-    });
     await (await acquireStateRootLock(stateRoot)).release();
   });
 });

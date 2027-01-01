@@ -3,7 +3,6 @@ import type {
   IdempotencyKey,
   MessageId,
   OwnerId,
-  ProductAuthorityFence,
   ProductThread,
   ProductThreadMessage,
   RunId,
@@ -38,7 +37,6 @@ export interface ThreadCreateInput {
   readonly idempotencyKey: IdempotencyKey;
   readonly semanticFingerprint: string;
   readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface ThreadUpdateInput {
@@ -50,7 +48,6 @@ export interface ThreadUpdateInput {
   readonly idempotencyKey: IdempotencyKey;
   readonly semanticFingerprint: string;
   readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface FoldOwnerRunsInput {
@@ -249,7 +246,6 @@ export interface AdmitOwnerMessageInput {
   readonly dataClassification: DataClassification;
   readonly occurredAt: string;
   readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
   readonly internal?: true;
   readonly visibleAnswer?: true;
   readonly inboxEntryId?: string;
@@ -272,7 +268,6 @@ export interface CommitAssistantMessageInput {
   readonly dataClassification: DataClassification;
   readonly committedAt: string;
   readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface ThreadListQuery {
@@ -379,7 +374,6 @@ export interface ThreadGatewayEventRecord {
   readonly eventId: string;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
   readonly threadId: ThreadId;
   readonly revision: number;
   readonly causationCommandId: string;
@@ -405,7 +399,6 @@ export interface ResolveThreadTaskInput {
   readonly semanticFingerprint: string;
   readonly resultRef: PayloadRef;
   readonly resolvedAt: string;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface RequestThreadDeletionInput {
@@ -421,7 +414,6 @@ export interface RequestThreadDeletionInput {
   readonly semanticFingerprint: string;
   readonly resultRef: PayloadRef;
   readonly requestedAt: string;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface ThreadDetailSnapshotQuery {
@@ -459,7 +451,6 @@ export interface PostAgentMessageInput {
   readonly dataClassification: DataClassification;
   readonly committedAt: string;
   readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
   readonly afterRunEnded?: true;
   readonly role?: "system";
 }
@@ -478,7 +469,6 @@ export interface StopCallReadingInput {
   readonly stoppedAt: string;
   readonly idempotencyKey: IdempotencyKey;
   readonly semanticFingerprint: string;
-  readonly authority: ProductAuthorityFence;
 }
 
 export interface CallSpeechRecord extends CallSpeechRef {

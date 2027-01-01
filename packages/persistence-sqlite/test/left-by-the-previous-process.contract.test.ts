@@ -1,12 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
-  createOwnerId,
-} from "@himawari-agent/domain";
+import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase } from "../src/migration-engine.js";
 import { SqliteProductStateRepository } from "../src/product-state-repository.js";
@@ -44,15 +39,8 @@ async function startAgain() {
     minimumFreeBytes: 0,
     now: () => STARTED_AT,
   });
-  const authority = { deploymentId: DEPLOYMENT, authorityEpoch: 1, fencingToken: 2 };
-  const authorityLease = { leaseId: createAuthorityLeaseId("start-2"), fencingToken: 2 };
-  const recovery = await repository.startupRecovery({
-    ownerId: OWNER,
-    agentId: AGENT,
-    authority,
-    authorityLease,
-  });
-  return { repository, authority, authorityLease, recovery };
+  const recovery = await repository.startupRecovery();
+  return { repository, recovery };
 }
 
 describe("[ADR-0448] a new start takes over at once what a killed process had in hand", () => {
@@ -140,10 +128,10 @@ describe("[ADR-0448] a new start takes over at once what a killed process had in
         HOURS_LATER,
       ],
     ]);
-    const { repository, authority, authorityLease } = await startAgain();
+    const { repository } = await startAgain();
     try {
       const offered = await repository
-        .runDispatch(OWNER, AGENT, authority, authorityLease, "new-process")
+        .runDispatch(OWNER, AGENT, "new-process")
         .listClaimable({ now: STARTED_AT, limit: 10 });
       expect(offered.map(({ runId }) => runId)).toEqual(["run"]);
     } finally {
@@ -229,5 +217,48 @@ describe("[ADR-0448] a new start takes over at once what a killed process had in
         "SELECT status, claimed_by AS claimedBy, next_retry_at AS at FROM memory_projection_jobs",
       ),
     ).toEqual({ status: "retry_wait", claimedBy: null, at: STARTED_AT });
+  });
+
+  it("starts at once although the killed version's hold runs for hours, and counts on from it", async () => {
+    const { repository } = await startAgain();
+    try {
+      const input = { ownerId: OWNER, agentId: AGENT, deploymentId: DEPLOYMENT };
+      await expect(repository.startService(input)).resolves.toEqual({
+        deploymentId: DEPLOYMENT,
+        authorityEpoch: 1,
+        fencingToken: 3,
+      });
+      await expect(repository.startService(input)).resolves.toMatchObject({ fencingToken: 4 });
+    } finally {
+      await repository.close();
+    }
+    expect(read("SELECT fencing_token AS start FROM deployments")).toEqual({ start: 4 });
+  });
+
+  it("leaves no hold that a version from before would have to wait for", async () => {
+    const { repository } = await startAgain();
+    await repository.startService({ ownerId: OWNER, agentId: AGENT, deploymentId: DEPLOYMENT });
+    await repository.close();
+    expect(
+      read(
+        "SELECT released_at AS releasedAt, expires_at AS expiresAt FROM authority_leases WHERE fencing_token = 3",
+      ),
+    ).toEqual({ releasedAt: STARTED_AT, expiresAt: STARTED_AT });
+  });
+
+  it("refuses to start on a database that belongs to another deployment", async () => {
+    const { repository } = await startAgain();
+    try {
+      await expect(
+        repository.startService({
+          ownerId: OWNER,
+          agentId: AGENT,
+          deploymentId: createDeploymentId("deployment-elsewhere"),
+        }),
+      ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
+    } finally {
+      await repository.close();
+    }
+    expect(read("SELECT fencing_token AS start FROM deployments")).toEqual({ start: 2 });
   });
 });

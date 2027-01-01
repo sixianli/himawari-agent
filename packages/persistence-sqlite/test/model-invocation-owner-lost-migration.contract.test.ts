@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunId,
@@ -271,7 +270,7 @@ describe("model invocation owner_lost migration", () => {
         authorityEpoch: 1,
         fencingToken,
       },
-      authorityLease: { leaseId: createAuthorityLeaseId(leaseId), fencingToken },
+      authorityLease: { leaseId: leaseId, fencingToken },
     });
     const started = () =>
       database

@@ -657,7 +657,6 @@ describe("Himawari's own mailbox", () => {
         configuration: scope,
         repository: built.repository,
         authority: () => authority as never,
-        executionAuthority: () => authority as never,
         clock: { now: () => built.clock.value },
         access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
         recentAuthentication: { assertRecentAuthentication: async () => ({}) as never },

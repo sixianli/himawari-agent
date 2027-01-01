@@ -6,7 +6,6 @@ export * from "./authority-identities.js";
 export * from "./authorization.js";
 export * from "./automatic-action-review.js";
 export * from "./cache-keepalive.js";
-export * from "./capability-invocations.js";
 export * from "./chat-app-adapter.js";
 export * from "./chat-apps.js";
 export * from "./chat-deletion.js";

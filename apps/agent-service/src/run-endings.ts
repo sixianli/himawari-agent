@@ -1,7 +1,5 @@
 import {
   type ContextProjectionService,
-  isEarlierAuthority,
-  latestRunStop,
   type PayloadRef,
   RunAccountReader,
   type RunCheckpointStore,
@@ -13,7 +11,6 @@ import {
   type SessionTraceRecorder,
   ThreadPromptBundleService,
 } from "@himawari-agent/application";
-import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import type { RunContext } from "./run-context.js";
 
 export interface RunEndingsNeeds {
@@ -26,7 +23,7 @@ export interface RunEndingsNeeds {
 
 export function createRunEndings(
   running: RunContext,
-  { contentProjection, artifacts, checkpoints, dispatch, trace }: RunEndingsNeeds,
+  { contentProjection, artifacts, dispatch, trace }: RunEndingsNeeds,
 ) {
   const {
     ownerId,
@@ -37,8 +34,7 @@ export function createRunEndings(
     options,
     clock,
     ids,
-    authority,
-    fence,
+    runningService,
     configuration,
     timings,
   } = running;
@@ -82,29 +78,17 @@ export function createRunEndings(
     protector,
     clock,
     ids,
-    authorizeAuthorityChange: async (request, ref, previousAuthority) => {
-      const saved = await checkpoints.read(request.runId);
-      const stop = latestRunStop(saved?.checkpoint);
-      return (
-        stop !== undefined &&
-        stop.continuationRef === ref &&
-        (stop.authority === null
-          ? previousAuthority.deploymentId === request.executionLease.deploymentId &&
-            isEarlierAuthority(previousAuthority, request.executionLease)
-          : canonicalAuthorizationSnapshot(previousAuthority) ===
-            canonicalAuthorizationSnapshot(stop.authority))
-      );
-    },
+    start: () => runningService.start,
     assertActive: async (request) => {
       if (request.ownerId !== ownerId || request.agentId !== agentId)
         throw new Error("RUNTIME_SCOPE_INVALID");
-      await authority.assertActive();
+      await runningService.assertActive();
       await dispatch.assertHeld({
         runId: request.runId,
         executionLeaseId: request.executionLease.executionLeaseId,
         expectedLeaseRevision: request.executionLease.expectedLeaseRevision,
       });
-      const current = await repository.runLifecycle(ownerId, agentId, fence).readRun(request.runId);
+      const current = await repository.runLifecycle(ownerId, agentId).readRun(request.runId);
       if (!current || current.run.status !== "running") throw new Error("RUNTIME_RUN_NOT_ACTIVE");
     },
   });

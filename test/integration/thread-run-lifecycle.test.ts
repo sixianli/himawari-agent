@@ -41,7 +41,6 @@ import {
 import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createMemoryId,
@@ -49,8 +48,8 @@ import {
   createRunExecutionLeaseId,
   createRunId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
+  type ServiceStart,
   type ThreadId,
 } from "@himawari-agent/domain";
 import {
@@ -82,6 +81,7 @@ import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { type AskedJudgment, startJudgmentService } from "../fixtures/judgment-service.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -102,8 +102,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
   const ownerId = createOwnerId("owner-run-lifecycle");
   const agentId = createAgentId("agent-run-lifecycle");
   const deploymentId = createDeploymentId("deployment-run-lifecycle");
-  const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-  const lease = { leaseId: createAuthorityLeaseId("lease-run-lifecycle"), fencingToken: 1 };
+  const authority: ServiceStart = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
+  const lease = { leaseId: "lease-run-lifecycle", fencingToken: 1 };
   const roots: string[] = [];
   const repositories: SqliteProductStateRepository[] = [];
   const clock = new ManualClock("2026-09-04T00:00:00.000Z");
@@ -157,7 +157,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const commands = new ThreadCommandService({
       repository: repository.threadRepository(),
       clock,
-      authority: () => authority,
     });
     const created = await commands.create({
       ownerId,
@@ -180,7 +179,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const runId = admitted.message.runId;
     if (!runId) throw new Error("Thread admission did not create a Run");
-    await repository.runDispatch(ownerId, agentId, authority, lease, "thread-run-lifecycle").claim({
+    await repository.runDispatch(ownerId, agentId, "thread-run-lifecycle").claim({
       runId,
       expectedRunRevision: 1,
       expectedLeaseRevision: 0,
@@ -227,28 +226,21 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     );
     const trace = new SessionTraceRecorder({
       trace: setup.repository.traceStore(),
-      artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-        product: authority,
-        lease,
-      }),
+      artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId),
       protector,
       audit: setup.repository.auditLedger(),
       clock,
       ids: adapters.ids,
     });
-    const runs = setup.repository.runLifecycle(ownerId, agentId, authority);
-    const checkpoints = setup.repository.runCheckpointStore(ownerId, agentId, authority);
-    const artifacts = setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-      product: authority,
-      lease,
-    });
+    const runs = setup.repository.runLifecycle(ownerId, agentId);
+    const checkpoints = setup.repository.runCheckpointStore(ownerId, agentId);
+    const artifacts = setup.repository.runPayloadArtifactPort(ownerId, agentId);
     const stored = await runs.readRun(setup.runId);
     if (!stored) throw new Error("Missing admitted Run");
     const input: ExecuteCoordinatedRunInput = {
       ownerId,
       agentId,
       runId: setup.runId,
-      authority: lease,
       executionLease: executionLease(setup.runId),
       context: {
         ownerId,
@@ -348,13 +340,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       executionLeaseExpiresAt: "2026-09-04T00:00:01.000Z",
     });
     try {
-      const dispatch = setup.repository.runDispatch(
-        ownerId,
-        agentId,
-        authority,
-        lease,
-        "thread-run-lifecycle",
-      );
+      const dispatch = setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle");
       const claim = executionLease(setup.runId);
       const renewed = await dispatch.renew({
         runId: setup.runId,
@@ -400,13 +386,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       const initialTime = clock.now();
       const setup = await executionFixture();
       try {
-        const dispatch = setup.repository.runDispatch(
-          ownerId,
-          agentId,
-          authority,
-          lease,
-          "thread-run-lifecycle",
-        );
+        const dispatch = setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle");
         const originalLease = await dispatch.assertHeld({
           runId: setup.runId,
           expectedLeaseRevision: 1,
@@ -423,10 +403,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         const inputService = new RunExecutionInputService({
           roundMs: 1000,
           source: setup.repository.runExecutionSource(ownerId, agentId),
-          artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-            product: authority,
-            lease,
-          }),
+          artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId),
           payloads: setup.repository.payloadStore(ownerId, agentId),
           protector: setup.protector,
           clock,
@@ -468,7 +445,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
                   ownerId,
                   agentId,
                   runId: setup.runId,
-                  authority: lease,
                   expectedRevision: latest.revision,
                 });
               }
@@ -533,12 +509,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           expect.objectContaining({ runId: setup.runId, action: "deliver_completed" }),
         ]);
         const dispatcher = new ProductionRunDispatcher({
-          authority: {
-            assertActive: async () => {
-              await setup.repository.deploymentAuthorityPort().assertCurrent(authority);
-            },
-            isAccepting: () => true,
-          },
+          runningService: new RunningService(authority),
           dispatch,
           coordinator,
           input: (value) => {
@@ -549,13 +520,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             ownerId,
             agentId,
             runs: setup.runs,
-            recovery: setup.repository.runReconciliation(
-              ownerId,
-              agentId,
-              authority,
-              lease,
-              "thread-run-lifecycle",
-            ),
+            recovery: setup.repository.runReconciliation(ownerId, agentId, "thread-run-lifecycle"),
             clock,
           }),
           clock,
@@ -617,13 +582,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("executes only once when two real SQLite dispatch pumps claim concurrently", async () => {
     const setup = await executionFixture();
-    const initialDispatch = setup.repository.runDispatch(
-      ownerId,
-      agentId,
-      authority,
-      lease,
-      "thread-run-lifecycle",
-    );
+    const initialDispatch = setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle");
     const initialClaim = executionLease(setup.runId);
     await initialDispatch.release({
       runId: setup.runId,
@@ -665,10 +624,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       ownerId: claimed.ownerId,
       agentId: claimed.agentId,
       runId: candidate.runId,
-      authority: {
-        leaseId: claimed.authorityLeaseId,
-        fencingToken: claimed.fencingToken,
-      },
       executionLease: claimFromRunExecutionLease(claimed),
     });
     const coordinator = {
@@ -677,18 +632,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       interruptExecution: (value: Parameters<typeof setup.coordinator.interruptExecution>[0]) =>
         setup.coordinator.interruptExecution(value),
     };
-    const authorityPort = {
-      assertActive: async () => {
-        await setup.repository.deploymentAuthorityPort().assertCurrent(authority);
-      },
-      isAccepting: () => true,
-    };
     const createDispatcher = (consumerId: string, instanceId: string) =>
       new ProductionRunDispatcher({
-        authority: authorityPort,
-        dispatch: wrapDispatch(
-          setup.repository.runDispatch(ownerId, agentId, authority, lease, consumerId),
-        ),
+        runningService: new RunningService(authority),
+        dispatch: wrapDispatch(setup.repository.runDispatch(ownerId, agentId, consumerId)),
         coordinator,
         input,
         reconcile: async () => undefined,
@@ -1061,7 +1008,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       ownerId,
       agentId,
       runId: setup.runId,
-      authority: lease,
       executionLease: executionLease(setup.runId),
       expectedRevision: 3,
       dataClassification: "private",
@@ -1216,8 +1162,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       repositories.push(reopened);
       const resumed = new RunCoordinator({
         clock,
-        runs: reopened.runLifecycle(ownerId, agentId, authority),
-        checkpoints: reopened.runCheckpointStore(ownerId, agentId, authority),
+        runs: reopened.runLifecycle(ownerId, agentId),
+        checkpoints: reopened.runCheckpointStore(ownerId, agentId),
         context: setup.context,
         runtime: setup.runtime,
         trace: setup.trace,
@@ -1488,7 +1434,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           ownerId,
           agentId,
           runId: setup.runId,
-          authority: lease,
           command: setup.input.commands.cancelled,
           reasonCode: "LATE_CANCEL",
         })
@@ -1551,14 +1496,11 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     },
   );
 
-  it("rejects completion scope, stale fences, stale CAS, and insufficient final Payload classification", async () => {
+  it("rejects completion scope, stale CAS, and insufficient final Payload classification", async () => {
     const setup = await runningFixture();
     const input = completionInput(setup);
     await expect(
       setup.runs.completeRun({ ...input, ownerId: createOwnerId("other-owner") }),
-    ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-    await expect(
-      setup.runs.completeRun({ ...input, authority: { ...lease, fencingToken: 2 } }),
     ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
     await expect(setup.runs.completeRun({ ...input, expectedRevision: 2 })).rejects.toMatchObject({
       code: "PORT_CONFLICT",
@@ -1572,14 +1514,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         output: { kind: "assistant-answer", contentRef: "missing-answer" },
       }),
     ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
-    await setup.repository.authorityLeasePort(clock).release(lease.leaseId);
-    await expect(setup.runs.completeRun(input)).rejects.toMatchObject({
-      code: "PORT_NOT_AUTHORITATIVE",
-    });
     expect((await setup.runs.readRun(setup.runId))?.run.status).toBe("running");
   });
 
-  it("enforces typed checkpoint CAS, active Payload scope, Trace scope, and deployment fencing", async () => {
+  it("enforces typed checkpoint CAS, active Payload scope and Trace scope, and goes on after the service started again", async () => {
     const setup = await runningFixture();
     const checkpoint = {
       phase: "runtime_running" as const,
@@ -1606,9 +1544,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       }),
     ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
     await expect(
-      setup.repository
-        .runCheckpointStore(createOwnerId("owner-other"), agentId, authority)
-        .read(setup.runId),
+      setup.repository.runCheckpointStore(createOwnerId("owner-other"), agentId).read(setup.runId),
     ).resolves.toBeUndefined();
     await expect(
       setup.checkpoints.compareAndSet({
@@ -1635,10 +1571,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     restoredDatabase
       .prepare("UPDATE payloads SET lifecycle_state = 'active' WHERE ref = ?")
       .run("payload-run-lifecycle");
-    restoredDatabase
-      .prepare("UPDATE deployments SET fencing_token = 2 WHERE id = ?")
-      .run(deploymentId);
     restoredDatabase.close();
+    await setup.repository.startService({ ownerId, agentId, deploymentId });
     await expect(
       setup.checkpoints.compareAndSet({
         runId: setup.runId,
@@ -1646,14 +1580,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         executionLease: executionLease(setup.runId),
         checkpoint: { ...checkpoint, runtimeEventCount: 1 },
       }),
-    ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
+    ).resolves.toMatchObject({ revision: 2 });
   });
 
-  it("preserves completion and its receipt for an authorized replay after lease release", async () => {
+  it("preserves completion and its receipt for a replay after the service started again", async () => {
     const setup = await runningFixture();
     const input = completionInput(setup);
     const receipt = await setup.runs.completeRun(input);
-    await setup.repository.authorityLeasePort(clock).release(lease.leaseId);
+    await setup.repository.startService({ ownerId, agentId, deploymentId });
     await expect(setup.runs.completeRun(input)).resolves.toEqual({ ...receipt, replayed: true });
   });
 
@@ -1665,20 +1599,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         ownerId: createOwnerId("other-owner"),
         agentId,
         runId: setup.runId,
-        authority: lease,
         command: setup.input.commands.cancelled,
         reasonCode: "WRONG_SCOPE",
-      }),
-    ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-    expect(cancel).not.toHaveBeenCalled();
-    await expect(
-      setup.coordinator.cancel({
-        ownerId,
-        agentId,
-        runId: setup.runId,
-        authority: { ...lease, fencingToken: 2 },
-        command: setup.input.commands.cancelled,
-        reasonCode: "STALE_AUTHORITY",
       }),
     ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
     expect(cancel).not.toHaveBeenCalled();
@@ -1744,7 +1666,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       ownerId,
       agentId,
       runId: setup.runId,
-      authority: lease,
       command: setup.input.commands.cancelled,
       reasonCode: "OWNER_CANCELLED",
     });
@@ -1808,16 +1729,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         VALUES (?, ?, ?, 1, 'accepted', 0, ?)`)
         .run(runId, ownerId, agentId, clock.now());
       database.close();
-      await setup.repository
-        .runDispatch(ownerId, agentId, authority, lease, "thread-run-lifecycle")
-        .claim({
-          runId,
-          expectedRunRevision: 3,
-          expectedLeaseRevision: 0,
-          executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
-          claimedAt: clock.now(),
-          expiresAt: "2026-09-05T00:00:00.000Z",
-        });
+      await setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle").claim({
+        runId,
+        expectedRunRevision: 3,
+        expectedLeaseRevision: 0,
+        executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
+        claimedAt: clock.now(),
+        expiresAt: "2026-09-05T00:00:00.000Z",
+      });
       await expect(
         setup.runs.completeRun({
           ...completionInput(setup),
@@ -1842,7 +1761,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("makes an admitted Thread Run visible to the production Run lifecycle", async () => {
     const { repository, runId } = await fixture();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     await expect(runs.readRun(runId)).resolves.toMatchObject({
       revision: 1,
       run: { id: runId, ownerId, agentId, status: "accepted" },
@@ -1863,7 +1782,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       expectedRevision,
       idempotencyKey: createIdempotencyKey(`transition-${key}`),
       commandFingerprint: `transition:${key}`,
-      authority: lease,
       payloadRef: "payload-run-lifecycle",
       executionLease: executionLease(runId),
     };
@@ -1871,7 +1789,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("transitions the relational Run with durable receipts/events and idempotent replay after reopen", async () => {
     const { repository, runId, databasePath, stateRoot } = await fixture();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     const input = transition(runId, "building_context", 1);
     const result = await runs.transitionRun(input);
     expect(result).toMatchObject({ replayed: false, commandResult: { stateRevision: 2 } });
@@ -1885,7 +1803,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       now: () => clock.now(),
     });
     repositories.push(reopened);
-    const recovered = reopened.runLifecycle(ownerId, agentId, authority);
+    const recovered = reopened.runLifecycle(ownerId, agentId);
     await expect(recovered.readRun(runId)).resolves.toMatchObject({
       revision: 3,
       run: { status: "running" },
@@ -1899,7 +1817,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("rejects stale CAS, illegal transitions and mutated replay semantics without additional events", async () => {
     const { repository, runId } = await fixture();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     const input = transition(runId, "building_context", 1);
     await expect(runs.transitionRun(transition(runId, "running", 1))).rejects.toMatchObject({
       code: "PORT_INVALID_OPERATION",
@@ -1919,50 +1837,38 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     ).toHaveLength(1);
   });
 
-  it("fails closed on cross-scope reads, commands and deployment or lease fences", async () => {
+  it("fails closed on cross-scope reads and commands", async () => {
     const { repository, runId } = await fixture();
     const otherOwner = createOwnerId("owner-other");
     await expect(
-      repository.runLifecycle(otherOwner, agentId, authority).readRun(runId),
+      repository.runLifecycle(otherOwner, agentId).readRun(runId),
     ).resolves.toBeUndefined();
     await expect(
-      repository.runLifecycle(ownerId, createAgentId("agent-other"), authority).readRun(runId),
+      repository.runLifecycle(ownerId, createAgentId("agent-other")).readRun(runId),
     ).resolves.toBeUndefined();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     const input = transition(runId, "building_context", 1);
     await expect(runs.transitionRun({ ...input, ownerId: otherOwner })).rejects.toMatchObject({
-      code: "PORT_NOT_AUTHORITATIVE",
-    });
-    await expect(
-      runs.transitionRun({ ...input, authority: { ...lease, fencingToken: 2 } }),
-    ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-    await expect(
-      repository
-        .runLifecycle(ownerId, agentId, { ...authority, authorityEpoch: 2 })
-        .transitionRun(input),
-    ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-    await repository.authorityLeasePort(clock).release(lease.leaseId);
-    await expect(runs.transitionRun(input)).rejects.toMatchObject({
       code: "PORT_NOT_AUTHORITATIVE",
     });
     await expect(runs.readRun(runId)).resolves.toMatchObject({ revision: 1 });
   });
 
-  it("replays a committed receipt after authority release without allowing a new transition", async () => {
+  it("[ADR 0448] replays a committed receipt and goes on with the Run after the service started again", async () => {
     const { repository, runId } = await fixture();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     const input = transition(runId, "building_context", 1);
     const result = await runs.transitionRun(input);
-    await repository.authorityLeasePort(clock).release(lease.leaseId);
+    await repository.startService({ ownerId, agentId, deploymentId });
     await expect(runs.transitionRun(input)).resolves.toEqual({ ...result, replayed: true });
-    await expect(runs.transitionRun(transition(runId, "running", 2))).rejects.toMatchObject({
-      code: "PORT_NOT_AUTHORITATIVE",
+    await expect(runs.transitionRun(transition(runId, "running", 2))).resolves.toMatchObject({
+      replayed: false,
     });
   });
 
   it("reserves Thread completion for atomic assistant/Turn/Run commit", async () => {
     const { repository, runId, commands, admitted } = await fixture();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     await runs.transitionRun(transition(runId, "building_context", 1));
     await runs.transitionRun(transition(runId, "running", 2));
     await expect(runs.transitionRun(transition(runId, "completed", 3))).rejects.toThrow(
@@ -2009,7 +1915,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     "persists %s without fabricating an assistant",
     async (nextStatus) => {
       const { repository, runId, admitted } = await fixture();
-      const runs = repository.runLifecycle(ownerId, agentId, authority);
+      const runs = repository.runLifecycle(ownerId, agentId);
       await runs.transitionRun(transition(runId, nextStatus, 1));
       await expect(runs.readRun(runId)).resolves.toMatchObject({
         revision: 2,
@@ -2035,7 +1941,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     VALUES (?, ?, ?, 'conflicting-event', 'fixture', 'payload-run-lifecycle', 'pending', ?)`)
       .run(`run-event:${identity}`, ownerId, agentId, clock.now());
     database.close();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     await expect(runs.transitionRun(input)).rejects.toThrow();
     await expect(runs.readRun(runId)).resolves.toMatchObject({
       revision: 1,
@@ -2063,7 +1969,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       }
       database.close();
       await expect(
-        repository.runLifecycle(ownerId, agentId, authority).readRun(runId),
+        repository.runLifecycle(ownerId, agentId).readRun(runId),
       ).resolves.toBeUndefined();
     },
   );
@@ -2079,14 +1985,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     database.prepare("DELETE FROM thread_messages WHERE run_id = ?").run(runId);
     database.prepare("DELETE FROM turns WHERE run_id = ?").run(runId);
     database.close();
-    await expect(
-      repository.runLifecycle(ownerId, agentId, authority).readRun(runId),
-    ).resolves.toMatchObject({ revision: 1 });
+    await expect(repository.runLifecycle(ownerId, agentId).readRun(runId)).resolves.toMatchObject({
+      revision: 1,
+    });
   });
 
   it("replays durable transition receipts independently of outbox retention", async () => {
     const { repository, runId, databasePath } = await fixture();
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
     const input = transition(runId, "building_context", 1);
     const result = await runs.transitionRun(input);
     const database = openQualifiedDatabase(databasePath);
@@ -2106,8 +2012,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       clock,
       ids: adapters.ids,
     });
-    const runs = repository.runLifecycle(ownerId, agentId, authority);
-    const checkpoints = repository.runCheckpointStore(ownerId, agentId, authority);
+    const runs = repository.runLifecycle(ownerId, agentId);
+    const checkpoints = repository.runCheckpointStore(ownerId, agentId);
     const coordinator = new RunCoordinator({
       clock,
       runs,
@@ -2130,7 +2036,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         ownerId,
         agentId,
         runId,
-        authority: lease,
         command,
         reasonCode: "OWNER_CANCELLED",
       }),
@@ -2143,7 +2048,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("cancels the relational Run atomically with checkpoint, lease and receipt", async () => {
     const setup = await fixture();
-    const runs = setup.repository.runLifecycle(ownerId, agentId, authority);
+    const runs = setup.repository.runLifecycle(ownerId, agentId);
     const command = transition(setup.runId, "cancelled", 1);
     const cancellation = {
       ownerId,
@@ -2212,7 +2117,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       payloadRef: command.payloadRef,
     };
     await expect(
-      setup.repository.runLifecycle(ownerId, agentId, authority).cancelRun(cancellation),
+      setup.repository.runLifecycle(ownerId, agentId).cancelRun(cancellation),
     ).rejects.toThrow();
     const reopened = openQualifiedDatabase(setup.databasePath);
     expect(
@@ -2275,13 +2180,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const setup = await executionFixture();
     const source = await setup.repository.runExecutionSource(ownerId, agentId).read(setup.runId);
     if (!source) throw new Error("Missing execution source");
-    const dispatch = setup.repository.runDispatch(
-      ownerId,
-      agentId,
-      authority,
-      lease,
-      "thread-run-lifecycle",
-    );
+    const dispatch = setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle");
     const held = await dispatch.assertHeld({
       runId: setup.runId,
       expectedLeaseRevision: 1,
@@ -2307,10 +2206,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const options = {
       roundMs: 60_000,
       source: setup.repository.runExecutionSource(ownerId, agentId),
-      artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-        product: authority,
-        lease,
-      }),
+      artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId),
       payloads: setup.repository.payloadStore(ownerId, agentId),
       protector: setup.protector,
       clock,
@@ -2526,6 +2422,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         },
       );
       const compositionOptions: Parameters<typeof createProductionRunComposition>[0] = {
+        runningService: new RunningService(authority),
         timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         configuration: {
@@ -2535,12 +2432,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
         },
         repository: setup.repository,
-        authority: {
-          authorityFence: () => authority,
-          authorityLease: () => lease,
-          assertActive: async () => undefined,
-          isAccepting: () => true,
-        },
         models: model.models,
         modelRegistry: [model.descriptor],
         protector: setup.protector,
@@ -2638,7 +2529,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       ).toMatchObject({ titleSource: "automatic" });
       const runId = admitted.message.runId;
       if (!runId) throw new Error("Missing title budget identity");
-      const budgets = setup.repository.modelBudgetPort(ownerId, agentId, authority, lease);
+      const budgets = setup.repository.modelBudgetPort(ownerId, agentId);
       const titleBudget = await budgets.read({
         parent: { kind: "thread-title", runId },
         limit: 10,
@@ -3101,13 +2992,11 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       commands: new ThreadCommandService({
         repository: threads,
         clock,
-        authority: () => authority,
       }),
       queries: new ThreadQueryService(threads),
       deletion: new ThreadDeletionCoordinationService({
         repository: threads,
         clock,
-        authority: () => authority,
       }),
       clock,
       execution: projection,
@@ -3239,10 +3128,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         ],
       },
       trace: setup.trace,
-      artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-        product: authority,
-        lease,
-      }),
+      artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId),
       payloads,
       protector: setup.protector,
       clock,
@@ -3363,10 +3249,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("[UI-9] projects encrypted execution history with owner isolation and no raw reasoning or credentials", async () => {
     const setup = await executionFixture();
-    const artifactPort = setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-      product: authority,
-      lease,
-    });
+    const artifactPort = setup.repository.runPayloadArtifactPort(ownerId, agentId);
     const scope = {
       ownerId,
       agentId,
@@ -3834,10 +3717,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
 
   it("[ICON-2] puts the model's activity and icon on the tool step and keeps them out of its input", async () => {
     const setup = await executionFixture();
-    const artifactPort = setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-      product: authority,
-      lease,
-    });
+    const artifactPort = setup.repository.runPayloadArtifactPort(ownerId, agentId);
     const scope = {
       ownerId,
       agentId,
@@ -3989,7 +3869,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const runId = admitted.message.runId;
     if (!runId) throw new Error("Expected admitted Run");
-    const before = await setup.repository.runLifecycle(ownerId, agentId, authority).readRun(runId);
+    const before = await setup.repository.runLifecycle(ownerId, agentId).readRun(runId);
     const failures: unknown[] = [];
     const generate = vi.fn(async () => "执行记录展示");
     const titles = new ProductionThreadTitles({
@@ -3997,7 +3877,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       payloads,
       protector: setup.protector,
       clock,
-      authority: () => authority,
       assertActive: async () => {},
       externalTag: async () => (kind, value) => `${kind}${value.length}`,
       generate,
@@ -4030,9 +3909,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       .threadRepository()
       .listGatewayEvents(ownerId, agentId, null, 100);
     expect(events.filter((event) => event.eventType === "thread.rename")).toHaveLength(1);
-    expect(await setup.repository.runLifecycle(ownerId, agentId, authority).readRun(runId)).toEqual(
-      before,
-    );
+    expect(await setup.repository.runLifecycle(ownerId, agentId).readRun(runId)).toEqual(before);
   });
 
   async function unknownToolFixture() {
@@ -4068,6 +3945,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const abandoned: string[] = [];
     const failure = vi.fn();
     const options: Parameters<typeof createProductionRunComposition>[0] = {
+      runningService: new RunningService(authority),
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
@@ -4077,14 +3955,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
       },
       repository: setup.repository,
-      authority: {
-        authorityFence: () => authority,
-        authorityLease: () => lease,
-        assertActive: async () => {
-          await setup.repository.deploymentAuthorityPort().assertCurrent(authority);
-        },
-        isAccepting: () => true,
-      },
       models: model.models,
       modelRegistry: [model.descriptor],
       protector: setup.protector,
@@ -4143,10 +4013,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       compositions.push(composed);
       return composed;
     };
-    const artifacts = setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-      product: authority,
-      lease,
-    });
+    const artifacts = setup.repository.runPayloadArtifactPort(ownerId, agentId);
     const projection = new ThreadExecutionProjection({
       threads: setup.repository.threadRepository(),
       checkpoints: setup.checkpoints,
@@ -4431,7 +4298,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           protector: f.protector,
           clock,
           ids: createReferenceAdapterSet({ clock }).ids,
-          scope: [ownerId, agentId, authority, lease, "d3-expiry"],
+          scope: [ownerId, agentId, "d3-expiry"],
           executionLeaseDurationMs: 30_000,
         });
       clock.set(target.deadlineAt);
@@ -4471,7 +4338,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         protector: f.protector,
         clock,
         ids: createReferenceAdapterSet({ clock }).ids,
-        scope: [ownerId, agentId, authority, lease, "round-expiry"],
+        scope: [ownerId, agentId, "round-expiry"],
         executionLeaseDurationMs: 30_000,
       });
       const candidate = {
@@ -4751,13 +4618,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         dataClassification: "private",
         resultRef: "payload-run-lifecycle",
       });
-      const dispatch = setup.repository.runDispatch(
-        ownerId,
-        agentId,
-        authority,
-        lease,
-        "thread-run-lifecycle",
-      );
+      const dispatch = setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle");
       const afterLeaseExpiry = "2026-09-04T00:00:02.000Z";
       const claimable = await dispatch.listClaimable({ now: afterLeaseExpiry, limit: 10 });
       expect(claimable.map((candidate) => candidate.runId)).toEqual([next.message.runId]);
@@ -4820,13 +4681,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       } finally {
         database.close();
       }
-      const dispatch = setup.repository.runDispatch(
-        ownerId,
-        agentId,
-        authority,
-        lease,
-        "thread-run-lifecycle",
-      );
+      const dispatch = setup.repository.runDispatch(ownerId, agentId, "thread-run-lifecycle");
       expect(
         (await dispatch.listClaimable({ now: clock.now(), limit: 10 })).map(
           (candidate) => candidate.runId,
@@ -4851,7 +4706,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         expectedRevision: 3,
         idempotencyKey: createIdempotencyKey("notice-complete"),
         commandFingerprint: "notice-complete",
-        authority: lease,
         payloadRef: "payload-run-lifecycle",
         executionLease: executionLease(noticeRunId),
         dataClassification: "private",
@@ -4885,7 +4739,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         expectedRevision: stored.revision,
         idempotencyKey: createIdempotencyKey("owner-cancel-background"),
         commandFingerprint: "owner-cancel-background",
-        authority: lease,
         payloadRef: "payload-run-lifecycle",
       });
       expect(await setup.runs.finishBackgroundRun?.(finishInput(setup))).toEqual({
@@ -5000,11 +4853,11 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       configuration: { ownerId, agentId },
       state: setup.repository,
       source: setup.repository.runExecutionSource(ownerId, agentId),
-      authority: () => lease,
       clock,
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      runningService: new RunningService(authority),
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       externalContent,
@@ -5015,12 +4868,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
       },
       repository: setup.repository,
-      authority: {
-        authorityFence: () => authority,
-        authorityLease: () => lease,
-        assertActive: async () => undefined,
-        isAccepting: () => true,
-      },
       models: model.models,
       modelRegistry: [model.descriptor],
       protector: setup.protector,
@@ -5144,6 +4991,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      runningService: new RunningService(authority),
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
@@ -5160,12 +5008,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
       },
       repository: setup.repository,
-      authority: {
-        authorityFence: () => authority,
-        authorityLease: () => lease,
-        assertActive: async () => undefined,
-        isAccepting: () => true,
-      },
       models: model.models,
       modelRegistry: [model.descriptor],
       protector: setup.protector,
@@ -5343,6 +5185,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       resume?: (runId: string, taskRefs: readonly string[]) => Promise<void>,
     ) => {
       return createProductionRunComposition({
+        runningService: new RunningService(authority),
         timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         configuration: {
@@ -5352,12 +5195,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
         },
         repository: setup.repository,
-        authority: {
-          authorityFence: () => authority,
-          authorityLease: () => lease,
-          assertActive: async () => undefined,
-          isAccepting: () => true,
-        },
         models: model.models,
         modelRegistry: [model.descriptor],
         protector: setup.protector,

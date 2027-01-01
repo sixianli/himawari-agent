@@ -21,7 +21,6 @@ import {
   AGENT_ID,
   OWNER_ID,
   openRepository,
-  SERVICE_AUTHORITY,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 const THREAD_ID = "thread-capability-invocation";
@@ -70,7 +69,6 @@ async function setup() {
       commands: new ThreadCommandService({
         repository: threads,
         clock,
-        authority: () => SERVICE_AUTHORITY.product,
       }),
       payloads,
       protector,

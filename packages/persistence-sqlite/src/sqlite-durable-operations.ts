@@ -5,7 +5,6 @@ import type {
   ApprovalRequest,
   ApprovedOnCreation,
   AuditRecord,
-  AuthorityFence,
   AutomaticReviewFinish,
   AutomaticReviewRecord,
   AutomaticReviewStart,
@@ -40,17 +39,15 @@ import {
 } from "@himawari-agent/application/action-intent-snapshot";
 import { DEVICE_ABILITY_KEY_PREFIX } from "@himawari-agent/application/device-actions";
 import type {
-  AgentId,
   BackgroundJobState,
   BackgroundOccurrence,
   DeviceId,
   JobId,
   OccurrenceId,
   OwnerId,
-  ProductAuthorityFence,
   SessionId,
 } from "@himawari-agent/domain";
-import { createDeploymentId, sameClassification } from "@himawari-agent/domain";
+import { sameClassification } from "@himawari-agent/domain";
 import type {} from "@himawari-agent/gateway-contracts";
 import type Database from "better-sqlite3";
 import { SqliteAcceptanceOperations } from "./sqlite-acceptance-operations.ts";
@@ -122,6 +119,7 @@ import { SqliteRunLogRetentionOperations } from "./sqlite-run-log-retention-oper
 import { SqliteRunObservationOperations } from "./sqlite-run-observation-operations.ts";
 import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifact-operations.ts";
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
+import { latestServiceStart } from "./sqlite-service-start.ts";
 import { SqliteSkillTrialOperations } from "./sqlite-skill-trial-operations.ts";
 import { SqliteSoulOperations } from "./sqlite-soul-operations.ts";
 import { SqliteSpeechAllowanceOperations } from "./sqlite-speech-allowance-operations.ts";
@@ -160,13 +158,6 @@ export interface SqliteStartupRecovery {
   readonly unknownExternalResultOccurrenceIds: readonly string[];
 }
 
-export interface SqliteRecoveryAuthorityScope {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
-}
-
 interface JsonRow {
   readonly recordJson: string;
 }
@@ -201,9 +192,6 @@ interface BackgroundOccurrenceRow {
   readonly revision: number;
   readonly stableKey: string;
   readonly status: BackgroundOccurrence["status"];
-  readonly deploymentId: string;
-  readonly authorityEpoch: number;
-  readonly fencingToken: number;
   readonly category: string;
   readonly dataClassification: BackgroundOccurrence["dataClassification"];
   readonly foreground: number;
@@ -573,11 +561,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
-    this.runLogRetention = new SqliteRunLogRetentionOperations(
-      database,
-      fail,
-      (ownerId, agentId, authority) => this.assertBackgroundFence(ownerId, agentId, authority),
-    );
+    this.runLogRetention = new SqliteRunLogRetentionOperations(database, fail);
     this.legacyRunStorage = new SqliteLegacyRunStorageOperations(database, fail);
     this.realEval = new SqliteRealEvalOperations(database, fail, assertDiskHeadroom);
     this.pushOutbox = new SqlitePushOutboxOperations(database, fail, assertDiskHeadroom);
@@ -603,9 +587,6 @@ export class SqliteDurableOperations {
     const executionLease = (input: {
       readonly ownerId: string;
       readonly agentId: string;
-      readonly authority: ProductAuthorityFence;
-      readonly authorityLeaseId: string;
-      readonly authorityFencingToken: number;
       readonly consumerId: string;
     }): Pick<
       RunExecutionLeaseTransactionGuard,
@@ -616,11 +597,6 @@ export class SqliteDurableOperations {
         {
           ownerId: input.ownerId,
           agentId: input.agentId,
-          authority: input.authority,
-          authorityLease: {
-            leaseId: input.authorityLeaseId,
-            fencingToken: input.authorityFencingToken,
-          },
           consumerId: input.consumerId,
         },
         fail,
@@ -636,7 +612,6 @@ export class SqliteDurableOperations {
       database,
       fail,
       assertDiskHeadroom,
-      (ownerId, agentId, authority) => this.assertBackgroundFence(ownerId, agentId, authority),
       executionLease,
     );
     this.operations = this.allOperations();
@@ -965,78 +940,13 @@ export class SqliteDurableOperations {
     );
   }
 
-  recoverStartupWithAuthority(
-    scope: SqliteRecoveryAuthorityScope,
-    now: string,
-  ): SqliteStartupRecovery {
-    const transaction = this.database.transaction(() => {
-      this.assertCurrentRecoveryAuthority(scope);
-      this.assertDiskHeadroom();
-      return this.recoverStartupInTransaction(now);
-    });
-    return transaction.immediate();
-  }
-
-  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope): void {
-    if (scope.authority.fencingToken !== scope.authorityLease.fencingToken) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority fences do not match", {
-        deploymentId: scope.authority.deploymentId,
-        authorityFencingToken: String(scope.authority.fencingToken),
-        leaseFencingToken: String(scope.authorityLease.fencingToken),
-      });
-    }
-    const current = this.database
-      .prepare(
-        `SELECT deployments.owner_id AS ownerId, deployments.agent_id AS agentId,
-          deployments.status AS deploymentStatus,
-          deployments.authority_epoch AS deploymentAuthorityEpoch,
-          deployments.fencing_token AS deploymentFencingToken,
-          authority_leases.owner_id AS leaseOwnerId,
-          authority_leases.agent_id AS leaseAgentId,
-          authority_leases.deployment_id AS leaseDeploymentId,
-          authority_leases.authority_epoch AS leaseAuthorityEpoch,
-          authority_leases.fencing_token AS leaseFencingToken,
-          authority_leases.released_at AS leaseReleasedAt
-        FROM deployments
-        JOIN authority_leases ON authority_leases.deployment_id = deployments.id
-        WHERE deployments.id = ? AND authority_leases.id = ?`,
-      )
-      .get(scope.authority.deploymentId, scope.authorityLease.leaseId) as
-      | {
-          readonly ownerId: string;
-          readonly agentId: string;
-          readonly deploymentStatus: string;
-          readonly deploymentAuthorityEpoch: number;
-          readonly deploymentFencingToken: number;
-          readonly leaseOwnerId: string;
-          readonly leaseAgentId: string;
-          readonly leaseDeploymentId: string;
-          readonly leaseAuthorityEpoch: number;
-          readonly leaseFencingToken: number;
-          readonly leaseReleasedAt: string | null;
-        }
-      | undefined;
-    if (
-      !current ||
-      current.ownerId !== scope.ownerId ||
-      current.agentId !== scope.agentId ||
-      current.leaseOwnerId !== scope.ownerId ||
-      current.leaseAgentId !== scope.agentId ||
-      current.deploymentStatus !== "active" ||
-      current.deploymentAuthorityEpoch !== scope.authority.authorityEpoch ||
-      current.deploymentFencingToken !== scope.authority.fencingToken ||
-      current.leaseDeploymentId !== scope.authority.deploymentId ||
-      current.leaseAuthorityEpoch !== scope.authority.authorityEpoch ||
-      current.leaseFencingToken !== scope.authorityLease.fencingToken ||
-      current.leaseReleasedAt !== null
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority is not current", {
-        deploymentId: scope.authority.deploymentId,
-        leaseId: scope.authorityLease.leaseId,
-        ownerId: scope.ownerId,
-        agentId: scope.agentId,
-      });
-    }
+  recoverStartup(now: string): SqliteStartupRecovery {
+    return this.database
+      .transaction(() => {
+        this.assertDiskHeadroom();
+        return this.recoverStartupInTransaction(now);
+      })
+      .immediate();
   }
 
   private endWhatTheLastProcessHeld(now: string): void {
@@ -1580,30 +1490,24 @@ export class SqliteDurableOperations {
             event.eventType,
           ))
       ) {
-        const scope = this.database
-          .prepare(`SELECT t.revision AS revision, d.id AS deploymentId,
-          d.authority_epoch AS authorityEpoch, d.fencing_token AS fencingToken
-          FROM threads t JOIN deployments d ON d.owner_id = t.owner_id AND d.agent_id = t.agent_id
-          WHERE t.id = ? AND t.owner_id = ? AND t.agent_id = ? AND t.revision >= 1 AND d.status = 'active' AND d.authority_epoch >= 1 AND d.fencing_token >= 1`)
-          .get(event.threadId, event.ownerId, event.agentId) as
-          | { revision: number; deploymentId: string; authorityEpoch: number; fencingToken: number }
-          | undefined;
-        if (scope)
+        const threadRevision = this.database
+          .prepare(
+            "SELECT revision FROM threads WHERE id = ? AND owner_id = ? AND agent_id = ? AND revision >= 1",
+          )
+          .pluck()
+          .get(event.threadId, event.ownerId, event.agentId) as number | undefined;
+        if (threadRevision !== undefined)
           this.thread.appendGatewayEventInTransaction({
             ownerId: event.ownerId,
             agentId: event.agentId,
             threadId: event.threadId,
-            threadRevision: scope.revision,
+            threadRevision,
             eventId: event.id,
             commandId: event.id,
             commandType: "thread.execution.updated",
             resultRef: null,
             committedAt: event.recordedAt,
-            authority: {
-              deploymentId: createDeploymentId(scope.deploymentId),
-              authorityEpoch: scope.authorityEpoch,
-              fencingToken: scope.fencingToken,
-            },
+            start: latestServiceStart(this.database, event, this.fail),
           });
       }
     });
@@ -2589,8 +2493,7 @@ export class SqliteDurableOperations {
 
   private occurrenceSelect(): string {
     return `SELECT id, job_id AS jobId, owner_id AS ownerId, agent_id AS agentId,
-      revision, stable_key AS stableKey, status, deployment_id AS deploymentId,
-      authority_epoch AS authorityEpoch, fencing_token AS fencingToken, category,
+      revision, stable_key AS stableKey, status, category,
       data_classification AS dataClassification, foreground, parallel_safe AS parallelSafe,
       estimated_cost_micros AS estimatedCostMicros,
       reserved_cost_micros AS reservedCostMicros, spent_cost_micros AS spentCostMicros,
@@ -2617,11 +2520,6 @@ export class SqliteDurableOperations {
       revision: row.revision,
       stableKey: row.stableKey,
       status: row.status,
-      authority: {
-        deploymentId: row.deploymentId as ProductAuthorityFence["deploymentId"],
-        authorityEpoch: row.authorityEpoch,
-        fencingToken: row.fencingToken,
-      },
       category: row.category,
       dataClassification: row.dataClassification,
       foreground: row.foreground === 1,
@@ -2662,31 +2560,6 @@ export class SqliteDurableOperations {
     return row ? this.occurrenceFromRow(row) : undefined;
   }
 
-  private assertBackgroundFence(
-    ownerId: string,
-    agentId: string,
-    fence: ProductAuthorityFence,
-  ): void {
-    const current = this.database
-      .prepare(
-        `SELECT status, authority_epoch AS authorityEpoch, fencing_token AS fencingToken
-        FROM deployments WHERE id = ? AND owner_id = ? AND agent_id = ?`,
-      )
-      .get(fence.deploymentId, ownerId, agentId) as
-      | { readonly status: string; readonly authorityEpoch: number; readonly fencingToken: number }
-      | undefined;
-    if (
-      !current ||
-      current.status !== "active" ||
-      current.authorityEpoch !== fence.authorityEpoch ||
-      current.fencingToken !== fence.fencingToken
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Background work carries a stale authority fence", {
-        deploymentId: fence.deploymentId,
-      });
-    }
-  }
-
   private assertOccurrenceShape(occurrence: BackgroundOccurrence): void {
     const nonNegative = [
       occurrence.revision,
@@ -2713,7 +2586,6 @@ export class SqliteDurableOperations {
   private createOccurrence(occurrence: BackgroundOccurrence): BackgroundOccurrence {
     this.assertDiskHeadroom();
     this.assertOccurrenceShape(occurrence);
-    this.assertBackgroundFence(occurrence.ownerId, occurrence.agentId, occurrence.authority);
     const duplicate = this.readOccurrenceByStableKey(occurrence.jobId, occurrence.stableKey);
     if (duplicate) {
       if (
@@ -2749,6 +2621,7 @@ export class SqliteDurableOperations {
     ) {
       this.fail("PORT_INVALID_OPERATION", "A new background occurrence must start queued");
     }
+    const start = latestServiceStart(this.database, occurrence, this.fail);
     this.database
       .prepare(
         `INSERT INTO job_occurrences (
@@ -2768,9 +2641,9 @@ export class SqliteDurableOperations {
         occurrence.revision,
         occurrence.stableKey,
         occurrence.status,
-        occurrence.authority.deploymentId,
-        occurrence.authority.authorityEpoch,
-        occurrence.authority.fencingToken,
+        start.deploymentId,
+        start.epoch,
+        start.startNumber,
         occurrence.category,
         occurrence.dataClassification,
         occurrence.foreground ? 1 : 0,
@@ -2793,6 +2666,7 @@ export class SqliteDurableOperations {
   }
 
   private writeOccurrence(occurrence: BackgroundOccurrence): void {
+    const start = latestServiceStart(this.database, occurrence, this.fail);
     this.database
       .prepare(
         `UPDATE job_occurrences SET revision = ?, status = ?, deployment_id = ?,
@@ -2806,9 +2680,9 @@ export class SqliteDurableOperations {
       .run(
         occurrence.revision,
         occurrence.status,
-        occurrence.authority.deploymentId,
-        occurrence.authority.authorityEpoch,
-        occurrence.authority.fencingToken,
+        start.deploymentId,
+        start.epoch,
+        start.startNumber,
         occurrence.category,
         occurrence.dataClassification,
         occurrence.foreground ? 1 : 0,
@@ -2837,7 +2711,6 @@ export class SqliteDurableOperations {
     const transaction = this.database.transaction(() => {
       const current = this.readOccurrence(input.occurrenceId);
       if (!current) this.fail("PORT_NOT_FOUND", `Occurrence ${input.occurrenceId} not found`);
-      this.assertBackgroundFence(current.ownerId, current.agentId, input.authority);
       const runScope = this.database
         .prepare("SELECT owner_id AS ownerId, agent_id AS agentId FROM runs WHERE id = ?")
         .get(input.runId) as { readonly ownerId: string; readonly agentId: string } | undefined;
@@ -2925,7 +2798,6 @@ export class SqliteDurableOperations {
           ...current,
           revision: current.revision + 1,
           status: "failed_terminal",
-          authority: input.authority,
           runId: input.runId,
           reservedCostMicros: 0,
           nextRetryAt: null,
@@ -3020,7 +2892,6 @@ export class SqliteDurableOperations {
         ...current,
         revision: current.revision + 1,
         status: reasonCode ? "capacity_blocked" : "admitted",
-        authority: input.authority,
         runId: input.runId,
         reservedCostMicros: budget.reservedCostMicros,
         spentCostMicros: budget.spentCostMicros,
@@ -3043,7 +2914,6 @@ export class SqliteDurableOperations {
     const transaction = this.database.transaction(() => {
       const current = this.readOccurrence(input.occurrenceId);
       if (!current) this.fail("PORT_NOT_FOUND", `Occurrence ${input.occurrenceId} not found`);
-      this.assertBackgroundFence(current.ownerId, current.agentId, input.authority);
       if (current.revision !== input.expectedRevision) {
         this.fail("PORT_CONFLICT", `Occurrence ${input.occurrenceId} revision conflict`);
       }
@@ -3083,7 +2953,6 @@ export class SqliteDurableOperations {
         ...current,
         revision: current.revision + 1,
         status: "running",
-        authority: input.authority,
         attemptCount: current.attemptCount + 1,
         workLease: {
           id: input.leaseId,
@@ -3104,7 +2973,6 @@ export class SqliteDurableOperations {
     const transaction = this.database.transaction(() => {
       const current = this.readOccurrence(input.occurrenceId);
       if (!current) this.fail("PORT_NOT_FOUND", `Occurrence ${input.occurrenceId} not found`);
-      this.assertBackgroundFence(current.ownerId, current.agentId, input.authority);
       if (
         current.revision !== input.expectedRevision ||
         current.status !== "running" ||
@@ -3175,7 +3043,6 @@ export class SqliteDurableOperations {
         ...current,
         revision: current.revision + 1,
         status,
-        authority: input.authority,
         reservedCostMicros: budget.reservedCostMicros,
         spentCostMicros: budget.spentCostMicros,
         nextRetryAt,

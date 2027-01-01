@@ -4,7 +4,6 @@ import {
   type OwnerId,
   type ProactiveSealPort,
   type ProactiveStorePort,
-  type ProductAuthorityFence,
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
@@ -39,7 +38,6 @@ export interface PushNeeds {
   readonly proactiveStore: ProactiveStorePort | undefined;
   readonly proactiveSeal: ProactiveSealPort | undefined;
   readonly proactiveScope: { ownerId: OwnerId; agentId: AgentId };
-  readonly authority: ProductAuthorityFence;
   readonly ownMailSending: ProductionOwnMailSending | undefined;
   readonly realEval: ProductionRealEval | RealEvalSampleExpiry;
   readonly perceptionExtraction: ProductionPerceptionExtraction | undefined;
@@ -57,7 +55,6 @@ export async function startPush(
     proactiveStore,
     proactiveSeal,
     proactiveScope,
-    authority,
     ownMailSending,
     realEval,
     perceptionExtraction,
@@ -73,7 +70,6 @@ export async function startPush(
     parts,
     lifecycle,
     ownerTimeZone,
-    authorityLifecycle,
   } = tenant;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let applePush: ProductionApplePush | undefined;
@@ -86,7 +82,6 @@ export async function startPush(
     commands: new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => clock.now() },
-      authority: () => authorityLifecycle.authorityFence(),
     }),
     payloads,
     protector,
@@ -219,7 +214,6 @@ export async function startPush(
       proactiveStore,
       proactiveSeal,
       proactiveScope,
-      authority,
       threadTitle,
       applePush,
     });

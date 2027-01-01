@@ -36,17 +36,8 @@ export function startInbox(
   http: HttpContext,
   { memoryPayloads, execution, wakes, mainThread, threadCommands, cancelWithCards }: InboxNeeds,
 ) {
-  const {
-    options,
-    ownerId,
-    agentId,
-    threads,
-    configuration,
-    clock,
-    payloadProtector,
-    repository,
-    authority,
-  } = http;
+  const { options, ownerId, agentId, threads, configuration, clock, payloadProtector, repository } =
+    http;
   const mainThreadInbox = options.inbox?.mainThread;
   const subthreads = mainThreadInbox?.subthreads;
   const ownerMessages = mainThreadInbox
@@ -100,7 +91,7 @@ export function startInbox(
         threads,
         changes: repository.storedChanges(),
         commands: threadCommands,
-        runs: repository.runLifecycle(ownerId, agentId, authority),
+        runs: repository.runLifecycle(ownerId, agentId),
         ledger: repository.decisionLedger(),
         externalContent: mainThreadInbox.externalContent,
         registry: mainThreadInbox.registry,
@@ -126,7 +117,7 @@ export function startInbox(
                 }) ?? false,
             }
           : {}),
-        checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
+        checkpoints: repository.runCheckpointStore(ownerId, agentId),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
         ...(options.ownMailbox

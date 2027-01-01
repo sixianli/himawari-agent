@@ -24,12 +24,7 @@ import {
   stepFinding,
 } from "../fixtures/browser-tool-harness.ts";
 import { type JudgmentService, startJudgmentService } from "../fixtures/judgment-service.js";
-import {
-  AGENT_ID,
-  OWNER_ID,
-  RUN_ID,
-  SERVICE_AUTHORITY,
-} from "../fixtures/sqlite-capability-invocation-fixture.js";
+import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 installBrowserToolHarness();
 
@@ -187,7 +182,7 @@ const run = (invocation: RuntimeToolInvocation, webHistory = EMPTY_HISTORY) =>
   tools.execute(
     {
       ...invocation,
-      context: { ...invocation.context, executionLease: { ...SERVICE_AUTHORITY.lease } } as never,
+      context: { ...invocation.context, executionLease: {} } as never,
     },
     { webHistory },
   );

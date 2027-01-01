@@ -9,8 +9,6 @@ import {
   workerData,
 } from "node:worker_threads";
 import type {
-  AuthorityFence,
-  AuthorityLeaseRecord,
   CommandResultLookup,
   CommandResultRecord,
   CommitStateAndEventsInput,
@@ -19,24 +17,21 @@ import type {
   ReliableEventRecord,
   StateRecord,
 } from "@himawari-agent/application";
-import type {
-  AgentAuthorityLease,
-  AgentId,
-  AuthorityLeaseId,
-  DeploymentAuthorityState,
-  DeploymentId,
-  ProductAuthorityFence,
-} from "@himawari-agent/domain";
+import type { DeploymentAuthorityState, DeploymentId } from "@himawari-agent/domain";
 import BetterSqlite3 from "better-sqlite3";
 import {
   isProcessRecordWrite,
   SqliteDurableOperations,
   type SqliteDurableOperationTable,
-  type SqliteRecoveryAuthorityScope,
 } from "./sqlite-durable-operations.ts";
 import type { SqliteWorkerConfiguration } from "./sqlite-execution-context.js";
 import { keepStatements } from "./sqlite-kept-statements.ts";
 import { performSqliteOperation } from "./sqlite-operation-table.ts";
+import {
+  latestServiceStart,
+  type ServiceStartInput,
+  startService,
+} from "./sqlite-service-start.ts";
 import { loadVectorExtension } from "./sqlite-vector-extension.ts";
 
 interface WorkerRequest {
@@ -74,15 +69,6 @@ interface CommandResultRow {
   readonly committedAt: string;
 }
 
-interface AuthorityRow {
-  readonly deploymentId: string;
-  readonly authorityEpoch: number;
-  readonly leaseFencingToken: number;
-  readonly deploymentFencingToken: number;
-  readonly status: string;
-  readonly releasedAt: string | null;
-}
-
 interface DeploymentRow {
   readonly id: string;
   readonly ownerId: string;
@@ -92,30 +78,6 @@ interface DeploymentRow {
   readonly authorityEpoch: number;
   readonly fencingToken: number;
   readonly transferId: string | null;
-}
-
-interface LeaseRow {
-  readonly id: string;
-  readonly ownerId: string;
-  readonly agentId: string;
-  readonly holderId: string;
-  readonly fencingToken: number;
-  readonly acquiredAt: string;
-  readonly expiresAt: string;
-  readonly releasedAt: string | null;
-}
-
-interface RecoveryObject {
-  readonly authority?: unknown;
-  readonly authorityEpoch?: unknown;
-  readonly authorityLease?: unknown;
-  readonly agentId?: unknown;
-  readonly deploymentId?: unknown;
-  readonly fencingToken?: unknown;
-  readonly leaseId?: unknown;
-  readonly now?: unknown;
-  readonly ownerId?: unknown;
-  readonly scope?: unknown;
 }
 
 const configuration = workerData as SqliteWorkerConfiguration;
@@ -217,20 +179,6 @@ function deploymentFromRow(row: DeploymentRow): DeploymentAuthorityState {
     authorityEpoch: row.authorityEpoch,
     fencingToken: row.fencingToken,
     transferId: row.transferId as DeploymentAuthorityState["transferId"],
-  };
-}
-
-function leaseFromRow(row: LeaseRow): AuthorityLeaseRecord {
-  return {
-    lease: {
-      id: row.id as AgentAuthorityLease["id"],
-      ownerId: row.ownerId as AgentAuthorityLease["ownerId"],
-      agentId: row.agentId as AgentAuthorityLease["agentId"],
-      holderId: row.holderId as AgentAuthorityLease["holderId"],
-    },
-    fencingToken: row.fencingToken,
-    acquiredAt: row.acquiredAt,
-    expiresAt: row.expiresAt,
   };
 }
 
@@ -341,231 +289,6 @@ function saveDeployment(
     return deployment;
   });
   return transaction.immediate();
-}
-
-function assertCurrentDeployment(fence: ProductAuthorityFence): DeploymentAuthorityState {
-  const deployment = readDeployment(fence.deploymentId);
-  if (
-    !deployment ||
-    deployment.status !== "active" ||
-    deployment.authorityEpoch !== fence.authorityEpoch ||
-    deployment.fencingToken !== fence.fencingToken
-  ) {
-    applicationFailure("PORT_NOT_AUTHORITATIVE", "Deployment authority fence is stale", {
-      deploymentId: fence.deploymentId,
-      authorityEpoch: String(fence.authorityEpoch),
-      fencingToken: String(fence.fencingToken),
-    });
-  }
-  return deployment;
-}
-
-function recoveryScopeFailure(
-  message: string,
-  details: Readonly<Record<string, string>> = {},
-): never {
-  applicationFailure("PORT_NOT_AUTHORITATIVE", message, details);
-}
-
-function recoveryRecord(value: unknown, field: string): RecoveryObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    recoveryScopeFailure(`Startup recovery authority scope is missing ${field}`);
-  }
-  return value as RecoveryObject;
-}
-
-function recoveryText(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    recoveryScopeFailure(`Startup recovery authority scope has an invalid ${field}`);
-  }
-  return value;
-}
-
-function recoveryFenceNumber(value: unknown, field: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    recoveryScopeFailure(`Startup recovery authority scope has an invalid ${field}`);
-  }
-  return value;
-}
-
-function parseRecoveryScope(value: unknown): SqliteRecoveryAuthorityScope {
-  const input = recoveryRecord(value, "scope");
-  const authority = recoveryRecord(input.authority, "authority");
-  const authorityLease = recoveryRecord(input.authorityLease, "authorityLease");
-  const authorityFencingToken = recoveryFenceNumber(
-    authority.fencingToken,
-    "authority.fencingToken",
-  );
-  const leaseFencingToken = recoveryFenceNumber(
-    authorityLease.fencingToken,
-    "authorityLease.fencingToken",
-  );
-  if (authorityFencingToken !== leaseFencingToken) {
-    recoveryScopeFailure("Startup recovery authority fences do not match", {
-      authorityFencingToken: String(authorityFencingToken),
-      leaseFencingToken: String(leaseFencingToken),
-    });
-  }
-  return {
-    ownerId: recoveryText(input.ownerId, "ownerId") as SqliteRecoveryAuthorityScope["ownerId"],
-    agentId: recoveryText(input.agentId, "agentId") as SqliteRecoveryAuthorityScope["agentId"],
-    authority: {
-      deploymentId: recoveryText(
-        authority.deploymentId,
-        "authority.deploymentId",
-      ) as ProductAuthorityFence["deploymentId"],
-      authorityEpoch: recoveryFenceNumber(authority.authorityEpoch, "authority.authorityEpoch"),
-      fencingToken: authorityFencingToken,
-    },
-    authorityLease: {
-      leaseId: recoveryText(
-        authorityLease.leaseId,
-        "authorityLease.leaseId",
-      ) as AuthorityFence["leaseId"],
-      fencingToken: leaseFencingToken,
-    },
-  };
-}
-
-function parseRecoveryNow(value: unknown): string {
-  const now = recoveryText(value, "now");
-  const timestamp = Date.parse(now);
-  if (!Number.isFinite(timestamp)) {
-    recoveryScopeFailure("Startup recovery now must be a valid timestamp");
-  }
-  return new Date(timestamp).toISOString();
-}
-
-const leaseSelect = `SELECT id, owner_id AS ownerId, agent_id AS agentId,
-  holder_id AS holderId, fencing_token AS fencingToken, acquired_at AS acquiredAt,
-  expires_at AS expiresAt, released_at AS releasedAt FROM authority_leases`;
-
-function currentLease(agentId: AgentId, now: string): AuthorityLeaseRecord | undefined {
-  const row = database
-    .prepare(
-      `${leaseSelect} WHERE agent_id = ? AND released_at IS NULL AND expires_at > ?
-      ORDER BY fencing_token DESC LIMIT 1`,
-    )
-    .get(agentId, now) as LeaseRow | undefined;
-  return row ? leaseFromRow(row) : undefined;
-}
-
-function assertLeaseDuration(durationMs: number): void {
-  if (!Number.isSafeInteger(durationMs) || durationMs <= 0) {
-    applicationFailure("PORT_INVALID_OPERATION", "Authority lease duration must be positive", {
-      durationMs: String(durationMs),
-    });
-  }
-}
-
-function expiresAt(now: string, durationMs: number): string {
-  return new Date(new Date(now).valueOf() + durationMs).toISOString();
-}
-
-function claimLease(
-  lease: AgentAuthorityLease,
-  durationMs: number,
-  now: string,
-): AuthorityLeaseRecord {
-  assertLeaseDuration(durationMs);
-  assertDiskHeadroom();
-  const transaction = database.transaction(() => {
-    const current = currentLease(lease.agentId, now);
-    if (current) {
-      if (
-        current.lease.id === lease.id &&
-        current.lease.holderId === lease.holderId &&
-        current.lease.ownerId === lease.ownerId
-      )
-        return current;
-      applicationFailure("PORT_CONFLICT", `Agent ${lease.agentId} already has a live lease`, {
-        agentId: lease.agentId,
-        currentLeaseId: current.lease.id,
-      });
-    }
-    const deployment = database
-      .prepare(`${deploymentSelect} WHERE owner_id = ? AND agent_id = ? AND status = 'active'`)
-      .get(lease.ownerId, lease.agentId) as DeploymentRow | undefined;
-    if (!deployment) {
-      applicationFailure("PORT_NOT_AUTHORITATIVE", "No active deployment can claim authority", {
-        agentId: lease.agentId,
-      });
-    }
-    const previousToken = Number(
-      database
-        .prepare("SELECT COALESCE(MAX(fencing_token), 0) FROM authority_leases WHERE agent_id = ?")
-        .pluck()
-        .get(lease.agentId),
-    );
-    const fencingToken = previousToken + 1;
-    database
-      .prepare(
-        `UPDATE deployments SET fencing_token = ?,
-          revision = revision + CASE WHEN fencing_token = ? THEN 0 ELSE 1 END
-        WHERE id = ?`,
-      )
-      .run(fencingToken, fencingToken, deployment.id);
-    const acquiredAt = now;
-    const leaseExpiresAt = expiresAt(now, durationMs);
-    database
-      .prepare(
-        `INSERT INTO authority_leases (
-          id, owner_id, agent_id, deployment_id, holder_id, authority_epoch,
-          fencing_token, acquired_at, expires_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        lease.id,
-        lease.ownerId,
-        lease.agentId,
-        deployment.id,
-        lease.holderId,
-        deployment.authorityEpoch,
-        fencingToken,
-        acquiredAt,
-        leaseExpiresAt,
-      );
-    return { lease, fencingToken, acquiredAt, expiresAt: leaseExpiresAt };
-  });
-  return transaction.immediate();
-}
-
-function claimedSince(row: LeaseRow): boolean {
-  return (
-    database
-      .prepare("SELECT 1 FROM authority_leases WHERE agent_id = ? AND fencing_token > ? LIMIT 1")
-      .get(row.agentId, row.fencingToken) !== undefined
-  );
-}
-
-function renewLease(
-  leaseId: AuthorityLeaseId,
-  durationMs: number,
-  now: string,
-): AuthorityLeaseRecord {
-  assertLeaseDuration(durationMs);
-  const renew = database.transaction(() => {
-    const row = database.prepare(`${leaseSelect} WHERE id = ?`).get(leaseId) as
-      | LeaseRow
-      | undefined;
-    if (!row || row.releasedAt !== null || claimedSince(row)) {
-      applicationFailure("PORT_NOT_FOUND", `Authority lease ${leaseId} is not held`, { leaseId });
-    }
-    const leaseExpiresAt = expiresAt(now, durationMs);
-    database
-      .prepare("UPDATE authority_leases SET expires_at = ? WHERE id = ?")
-      .run(leaseExpiresAt, leaseId);
-    return leaseFromRow({ ...row, expiresAt: leaseExpiresAt });
-  });
-  return renew.immediate();
-}
-
-function releaseLease(leaseId: AuthorityLeaseId, now: string): void {
-  const row = database.prepare(`${leaseSelect} WHERE id = ?`).get(leaseId) as LeaseRow | undefined;
-  if (!row || row.releasedAt !== null) {
-    applicationFailure("PORT_NOT_FOUND", `Authority lease ${leaseId} not found`, { leaseId });
-  }
-  database.prepare("UPDATE authority_leases SET released_at = ? WHERE id = ?").run(now, leaseId);
 }
 
 function readState(key: string): StateRecord | undefined {
@@ -683,56 +406,6 @@ const durableOperations = new SqliteDurableOperations(
   configuration.proactiveSources,
 );
 
-function currentAuthority(input: CommitStateAndEventsInput): AuthorityRow {
-  const row = database
-    .prepare(
-      `SELECT authority_leases.deployment_id AS deploymentId,
-        authority_leases.authority_epoch AS authorityEpoch,
-        authority_leases.fencing_token AS leaseFencingToken,
-        deployments.fencing_token AS deploymentFencingToken,
-        deployments.status,
-        authority_leases.released_at AS releasedAt
-      FROM authority_leases
-      JOIN deployments ON deployments.id = authority_leases.deployment_id
-      WHERE authority_leases.id = ?
-        AND authority_leases.owner_id = ?
-        AND authority_leases.agent_id = ?
-        AND deployments.owner_id = authority_leases.owner_id
-        AND deployments.agent_id = authority_leases.agent_id`,
-    )
-    .get(input.command.authority.leaseId, input.command.ownerId, input.command.agentId) as
-    | AuthorityRow
-    | undefined;
-  if (
-    !row ||
-    row.status !== "active" ||
-    row.releasedAt !== null ||
-    row.leaseFencingToken !== input.command.authority.fencingToken ||
-    row.deploymentFencingToken !== input.command.authority.fencingToken
-  ) {
-    applicationFailure(
-      "PORT_NOT_AUTHORITATIVE",
-      `Command does not hold the current authority fence for Agent ${input.command.agentId}`,
-      {
-        agentId: input.command.agentId,
-        leaseId: input.command.authority.leaseId,
-        fencingToken: String(input.command.authority.fencingToken),
-      },
-    );
-  }
-  const deploymentEpoch = database
-    .prepare("SELECT authority_epoch FROM deployments WHERE id = ?")
-    .pluck()
-    .get(row.deploymentId) as number;
-  if (deploymentEpoch !== row.authorityEpoch) {
-    applicationFailure("PORT_NOT_AUTHORITATIVE", "Authority epoch does not match deployment", {
-      agentId: input.command.agentId,
-      leaseId: input.command.authority.leaseId,
-    });
-  }
-  return row;
-}
-
 function holdBeforeRead(): void {
   const duration = configuration.qualification?.holdBeforeReadMs ?? 0;
   if (duration <= 0) return;
@@ -760,7 +433,7 @@ function commitStateAndEvents(input: CommitStateAndEventsInput): CommitStateAndE
   const transaction = database.transaction(() => {
     const concurrentReplay = replayExisting(input);
     if (concurrentReplay) return concurrentReplay;
-    const authority = currentAuthority(input);
+    const start = latestServiceStart(database, input.command, applicationFailure);
     const currentRow = database
       .prepare(
         "SELECT key, owner_id AS ownerId, agent_id AS agentId, revision, value_json AS valueJson FROM product_state_records WHERE key = ?",
@@ -842,9 +515,9 @@ function commitStateAndEvents(input: CommitStateAndEventsInput): CommitStateAndE
         input.command.idempotencyKey,
         input.command.commandType,
         input.command.commandFingerprint,
-        authority.deploymentId,
-        authority.authorityEpoch,
-        authority.leaseFencingToken,
+        start.deploymentId,
+        start.epoch,
+        start.startNumber,
         input.resultRef,
         input.state.key,
         nextRevision,
@@ -1043,38 +716,18 @@ const connectionOperations = {
   findCommandCommit: (payload: CommandResultLookup) => findCommandCommit(payload),
   commit: (payload: { readonly input: CommitStateAndEventsInput }) =>
     commitStateAndEvents(payload.input),
-  "authority.claim": (payload: {
-    readonly lease: AgentAuthorityLease;
-    readonly durationMs: number;
-    readonly now: string;
-  }) => claimLease(payload.lease, payload.durationMs, payload.now),
-  "authority.current": (payload: { readonly agentId: AgentId; readonly now: string }) =>
-    currentLease(payload.agentId, payload.now),
-  "authority.renew": (payload: {
-    readonly leaseId: AuthorityLeaseId;
-    readonly durationMs: number;
-    readonly now: string;
-  }) => renewLease(payload.leaseId, payload.durationMs, payload.now),
-  "authority.release": (payload: { readonly leaseId: AuthorityLeaseId; readonly now: string }) =>
-    releaseLease(payload.leaseId, payload.now),
+  "service.start": (payload: { readonly input: ServiceStartInput; readonly now: string }) => {
+    assertDiskHeadroom();
+    return startService(database, payload.input, payload.now, applicationFailure);
+  },
   "deployment.read": (payload: { readonly deploymentId: DeploymentId }) =>
     readDeployment(payload.deploymentId),
   "deployment.save": (payload: {
     readonly deployment: DeploymentAuthorityState;
     readonly expectedRevision: number;
   }) => saveDeployment(payload.deployment, payload.expectedRevision),
-  "deployment.assertCurrent": (payload: { readonly fence: ProductAuthorityFence }) =>
-    assertCurrentDeployment(payload.fence),
-  "recovery.run": (payload: {
-    readonly scope: SqliteRecoveryAuthorityScope;
-    readonly now: string;
-  }) => {
-    const asked = recoveryRecord(payload, "payload");
-    return durableOperations.recoverStartupWithAuthority(
-      parseRecoveryScope(asked.scope),
-      parseRecoveryNow(asked.now),
-    );
-  },
+  "recovery.run": (payload: { readonly now: string }) =>
+    durableOperations.recoverStartup(new Date(payload.now).toISOString()),
   status: () => operationalStatus(),
   checkpoint: () => checkpoint(),
   reclaimFreePages: (payload: { readonly pages: number }) => reclaimFreePages(payload.pages),
@@ -1125,6 +778,7 @@ const STORED_ALONE: ReadonlySet<string> = new Set([
   "checkpoint",
   "reclaimFreePages",
   "recovery.run",
+  "service.start",
   "transaction.begin",
   "transaction.commit",
   "transaction.rollback",

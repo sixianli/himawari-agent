@@ -917,7 +917,6 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
         configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
         repository: f.repository,
         authority: () => fence as never,
-        executionAuthority: () => fence as never,
         clock: { now: () => DECIDED_AT },
         access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
         recentAuthentication: { assertRecentAuthentication: async () => ({}) as never },

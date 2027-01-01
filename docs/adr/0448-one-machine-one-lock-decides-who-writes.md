@@ -10,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0296-foundational-architecture-principles.md, docs/adr/0333-background-memory-work-runs-on-its-own-lease-not-on-a-chat-turn.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2027-01-01"
-covers: "apps/agent-service/src/production-authority-lifecycle.ts, packages/persistence-sqlite/src/state-root-lock.ts, packages/application/src/services/carried-run-authority.ts, apps/admin-cli/src/index.ts"
+covers: "apps/agent-service/src/running-service.ts, packages/persistence-sqlite/src/state-root-lock.ts, packages/persistence-sqlite/src/sqlite-service-start.ts, apps/admin-cli/src/index.ts"
 implementation: in_progress
 verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 ---
@@ -97,10 +97,10 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 | --- | --- | --- | --- |
 | 1 | 已做 | `packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts`「lets the next process in as soon as the one before it was killed」；`packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts`「keeps everyone out while the holder is paused」 | — |
 | 2 | 已做 | `packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts`「lets go of the state root only after every connection to the database is closed, even when one refuses to close」 | — |
-| 3 | 没做 | 第二步 | 2027-01-15 |
-| 4 | 没做 | 第二步 | 2027-01-15 |
-| 5 | 没做 | 第二步 | 2027-01-15 |
-| 6 | 没做 | 第二步删代码和命令，写进取回手册并演练一次 | 2027-01-15 |
+| 3 | 已做 | `packages/persistence-sqlite/test/left-by-the-previous-process.contract.test.ts`「starts at once although the killed version's hold runs for hours, and counts on from it」 | — |
+| 4 | 已做 | `packages/persistence-sqlite/test/left-by-the-previous-process.contract.test.ts`「offers the run it was working on, hours before the old hold would have run out」；`packages/persistence-sqlite/test/left-by-the-previous-process.contract.test.ts`「publishes again the event it was sending」；`packages/persistence-sqlite/test/left-by-the-previous-process.contract.test.ts`「picks up the timed job it was doing」；`packages/persistence-sqlite/test/left-by-the-previous-process.contract.test.ts`「puts back the memory it was filing」 | — |
+| 5 | 已做 | `apps/agent-service/test/production-coding-workflow.unit.test.ts`「[ADR 0448] carries a frozen call over any number of restarts and still rejects changed outer tool arguments」；`test/integration/thread-run-lifecycle.test.ts`「[ADR 0448] replays a committed receipt and goes on with the Run after the service started again」。为上一版留的旧写法（恢复点里的编号、旧的比对值）第三步删 | — |
+| 6 | 没做 | 代码和命令已删，步骤已写进手册；还差演练一次 | 2027-01-15 |
 | 7 | 没做 | 第三步，分两次上线 | 2027-01-15 |
 
 <a id="delivery"></a>

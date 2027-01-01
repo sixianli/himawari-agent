@@ -62,7 +62,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
 } from "../../fixtures/sqlite-capability-invocation-fixture.js";
 import type { CaseMemory } from "../answer-eval/cases.ts";
 import {
@@ -423,7 +422,6 @@ export async function openToolUseWorld(input: {
     configuration: scope,
     state: repository,
     source,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const ownerScope = new OwnerScopeAuthorization({
@@ -432,7 +430,6 @@ export async function openToolUseWorld(input: {
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     source,
     registry,
     clock,

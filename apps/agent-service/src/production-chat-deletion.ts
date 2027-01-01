@@ -29,8 +29,8 @@ import {
   type QuoteHolder,
   type RemovedQuotes,
   type RewrittenQuotes,
+  type ServiceStart,
   type SkillTrialSelection,
-  type ThreadCreateInput,
   textHoldsQuote,
   withoutQuotesOf,
   withQuotesBack,
@@ -70,7 +70,7 @@ export interface ProductionChatDeletionOptions {
   readonly book: Pick<MemoryBookStorePort, "directGeneration">;
   readonly uploads: Pick<ProductionChatFiles, "stored" | "forget">;
   readonly computer?: () => ProductionComputerTrash;
-  readonly authority: () => ThreadCreateInput["authority"];
+  readonly authority: () => ServiceStart;
   readonly stops?: ChatDeletionStops;
   readonly skillTrials?: Pick<ProductionSkillTrials, "holding" | "letGo">;
   readonly list?: ChatDeletionList;
@@ -345,7 +345,6 @@ export class ProductionChatDeletion {
     await this.#options.store.trash({
       ...selection,
       deletionId,
-      authority: this.#options.authority(),
       forgetMemories,
       deleteFiles,
       memoryCount: forgetMemories ? shownMemories(evidence, plan).length : 0,
@@ -477,7 +476,6 @@ export class ProductionChatDeletion {
     const restored = await this.#options.store.restore({
       ...scope,
       deletionId,
-      authority: this.#options.authority(),
       bundle,
       skillEvidence: await this.#withQuotes(bundle, settledAt),
       settledAt,

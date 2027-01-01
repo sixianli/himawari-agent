@@ -15,14 +15,12 @@ import {
 import {
   chatAppProof,
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createMessageId,
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -72,8 +70,7 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const ownerId = createOwnerId("owner-messages-inbox");
 const agentId = createAgentId("agent-messages-inbox");
 const deploymentId = createDeploymentId("deployment-messages-inbox");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-messages-inbox"), fencingToken: 1 };
+const lease = { leaseId: "lease-messages-inbox", fencingToken: 1 };
 const scope = { ownerId, agentId };
 
 interface Judged {
@@ -168,7 +165,6 @@ describe("the owner's messages go through the inbox", () => {
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
       ownerInbox: {
         queued: () => {
           queued += 1;
@@ -251,7 +247,7 @@ describe("the owner's messages go through the inbox", () => {
       ownerId,
       agentId,
       threads,
-      runs: repository.runLifecycle(ownerId, agentId, authority),
+      runs: repository.runLifecycle(ownerId, agentId),
       calls: undefined,
       cancelRun: async ({ runId, leavesNoWords }) => {
         takenBack.push({ runId, leavesNoWords: leavesNoWords === true });
@@ -360,13 +356,13 @@ describe("the owner's messages go through the inbox", () => {
         db.close();
       }
     };
-    const dispatch = repository.runDispatch(ownerId, agentId, authority, lease, "owner-inbox");
+    const dispatch = repository.runDispatch(ownerId, agentId, "owner-inbox");
     const { ids } = createReferenceAdapterSet({ clock });
     const claimable = async () =>
       (await dispatch.listClaimable({ now: clock.now(), limit: 50 })).map(({ runId }) => runId);
     const status = async (runId: RunId | null | undefined) =>
       runId
-        ? (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run.status
+        ? (await repository.runLifecycle(ownerId, agentId).readRun(runId))?.run.status
         : undefined;
     const searchTexts = new Map<string, string>();
     const inputFor = async (runId: RunId) => {
@@ -388,10 +384,7 @@ describe("the owner's messages go through the inbox", () => {
       const service = new RunExecutionInputService({
         roundMs: 60_000,
         source: repository.runExecutionSource(ownerId, agentId),
-        artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
-          product: authority,
-          lease,
-        }),
+        artifacts: repository.runPayloadArtifactPort(ownerId, agentId),
         payloads,
         protector,
         clock,
@@ -507,7 +500,6 @@ describe("the owner's messages go through the inbox", () => {
     const repeated = await new ThreadCommandService({
       repository: f.repository.threadRepository(),
       clock: f.clock,
-      authority: () => authority,
       ownerInbox: { queued: () => undefined },
     }).admitOwnerMessage({
       ownerId,

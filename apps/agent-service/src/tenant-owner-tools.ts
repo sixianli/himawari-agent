@@ -14,9 +14,7 @@ import { startTrials } from "./tenant-trials.js";
 
 type OwnerToolsNeeds = Pick<
   OwnerServicesNeeds,
-  | "authority"
   | "liveCalls"
-  | "authorityLease"
   | "modelComposition"
   | "memoryComposition"
   | "workspace"
@@ -35,9 +33,7 @@ export type OwnerTools = Awaited<ReturnType<typeof startOwnerTools>>;
 export async function startOwnerTools(
   tenant: TenantContext,
   {
-    authority,
     liveCalls,
-    authorityLease,
     modelComposition,
     memoryComposition,
     workspace,
@@ -52,9 +48,7 @@ export async function startOwnerTools(
   }: OwnerToolsNeeds,
 ) {
   const judging = startJudging(tenant, {
-    authority,
     liveCalls,
-    authorityLease,
     modelComposition,
   });
   const { projection } = memoryComposition;
@@ -74,7 +68,6 @@ export async function startOwnerTools(
     ...memoryTools,
     threadSignals,
     judge: judging.judge,
-    invocationAuthority: workspace.invocationAuthority,
   });
   const deviceWork = startDeviceWork(tenant, {
     ...memoryTools,
@@ -120,7 +113,6 @@ export async function startOwnerTools(
     ...workspace,
     ...deviceWork,
     ...projectLines,
-    authority,
     ownerScreens,
     egressReviewing,
     liveCalls,
@@ -140,7 +132,6 @@ export async function startOwnerTools(
     ...ownerChoices,
     liveCalls,
     ownerAddresses,
-    authority,
     conversationTools: conversationSearch.conversationTools,
     vault: deviceWork.vault,
   });

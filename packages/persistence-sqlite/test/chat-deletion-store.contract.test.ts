@@ -18,7 +18,6 @@ import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
 const LATER = "2026-12-22T01:00:00.000Z";
-const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as never;
 const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
@@ -261,7 +260,6 @@ function trash(
     skillEvidence: [],
     requestedAt: AT,
     purgeAt: PURGE,
-    authority: AUTHORITY,
     forgetMemories: true,
     deleteFiles: true,
     memoryCount: 0,
@@ -378,6 +376,15 @@ beforeEach(async () => {
   database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
   insert("owners", { id: "o", revision: 0 });
   insert("agents", { id: "a", owner_id: "o", revision: 0 });
+  insert("deployments", {
+    id: "d",
+    owner_id: "o",
+    agent_id: "a",
+    revision: 1,
+    status: "active",
+    authority_epoch: 1,
+    fencing_token: 1,
+  });
   thread("t", "owner");
   round("before", "t", 1, "kept-before");
   round("gone", "t", 3, WORD);
@@ -515,7 +522,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: record.id,
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: AT,
     });
     expect(left("SELECT id FROM thread_messages ORDER BY id")).toEqual(before);
@@ -553,7 +559,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: record.id,
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: AT,
     });
     expect(database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all()).toEqual(
@@ -574,7 +579,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: record.id,
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: AT,
     });
     expect(database.prepare("SELECT title_ref FROM threads WHERE id = 'other'").pluck().get()).toBe(
@@ -667,7 +671,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: "deletion-1",
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: LATER,
     });
     expect(record).toMatchObject({ state: "restored", bundleRef: null });
@@ -690,7 +693,6 @@ describe("[ADR-0375] deleting a round", () => {
         deletionId: "deletion-1",
         bundle,
         skillEvidence: [],
-        authority: AUTHORITY,
         settledAt: LATER,
       }),
     ).toThrow("CHAT_DELETION_NOT_IN_TRASH");
@@ -701,7 +703,6 @@ describe("[ADR-0375] deleting a round", () => {
     store.restore({
       ...SCOPE,
       deletionId: "deletion-1",
-      authority: AUTHORITY,
       bundle,
       skillEvidence: [],
       settledAt: LATER,
@@ -756,7 +757,6 @@ describe("[ADR-0375] deleting a round", () => {
         deletionId: "deletion-1",
         bundle,
         skillEvidence: [],
-        authority: AUTHORITY,
         settledAt: PURGE,
       }),
     ).toThrow("CHAT_DELETION_NOT_IN_TRASH");
@@ -836,7 +836,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: "deletion-2",
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: PURGE,
     });
     expect(placesHolding("umbrella")).not.toEqual([]);
@@ -867,7 +866,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: "deletion-1",
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: LATER,
     });
     expect(left()).toEqual({ messages: ["external-1"], text: "active" });
@@ -910,7 +908,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: "deletion-1",
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: LATER,
     });
     expect(left()).toEqual(whole);
@@ -959,7 +956,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: "deletion-1",
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: LATER,
     });
     expect(owed()).toEqual(before);
@@ -1037,7 +1033,6 @@ describe("[ADR-0375] deleting a round", () => {
         skillEvidence: [],
         requestedAt: AT,
         purgeAt: PURGE,
-        authority: AUTHORITY,
         forgetMemories: true,
         deleteFiles: true,
         memoryCount: 0,
@@ -1129,7 +1124,6 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: record.id,
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: AT,
     });
     expect(labels()).toEqual(["p-file-title"]);
@@ -1178,7 +1172,6 @@ function restore({ record, bundle }: ReturnType<typeof trash>) {
     deletionId: record.id,
     bundle,
     skillEvidence: [],
-    authority: AUTHORITY,
     settledAt: LATER,
   });
 }

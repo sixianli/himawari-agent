@@ -37,9 +37,7 @@ export function createRunDispatcher(
     ids,
     ownerId,
     agentId,
-    fence,
-    lease,
-    authority,
+    runningService,
     timings,
     configuration,
   } = running;
@@ -87,15 +85,15 @@ export function createRunDispatcher(
     protector,
     clock,
     ids,
-    scope: [ownerId, agentId, fence, lease, options.instanceId],
+    scope: [ownerId, agentId, options.instanceId],
     executionLeaseDurationMs: 30000,
     failedAnswer,
   });
   const reconcile = createProductionRunReconciler({
     ownerId,
     agentId,
-    runs: repository.runLifecycle(ownerId, agentId, fence),
-    recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
+    runs: repository.runLifecycle(ownerId, agentId),
+    recovery: repository.runReconciliation(ownerId, agentId, options.instanceId),
     settleExpired: async (candidate) => {
       const settled = await settleExpired(candidate);
       if (settled) options.onRunFailed?.(candidate.runId);
@@ -105,7 +103,7 @@ export function createRunDispatcher(
     ...(options.onRunAbandoned ? { onAbandoned: options.onRunAbandoned } : {}),
   });
   const dispatcher = new ProductionRunDispatcher({
-    authority,
+    runningService,
     dispatch,
     coordinator: {
       execute: (input) =>

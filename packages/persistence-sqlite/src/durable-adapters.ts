@@ -4,7 +4,6 @@ import type {
   AppConnectionStorePort,
   ApplePushStorePort,
   AuditLedgerPort,
-  AuthorityFence,
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
@@ -66,7 +65,6 @@ import type {
   RunDispatchPort,
   RunLifecyclePort,
   RunLogRetentionPort,
-  RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
   RunReconciliationPort,
   SchedulerPort,
@@ -89,17 +87,13 @@ import type {
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { StepResultStorePort } from "@himawari-agent/application/step-results";
-import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type {} from "@himawari-agent/gateway-contracts";
 import { batchedReads } from "./batched-reads.js";
-import type {
-  ReliableEventClaim,
-  SqliteRecoveryAuthorityScope,
-  SqliteStartupRecovery,
-} from "./sqlite-durable-operations.js";
+import type { ReliableEventClaim, SqliteStartupRecovery } from "./sqlite-durable-operations.js";
 import type { SqliteRequest } from "./sqlite-execution-context.js";
 
-export type { ReliableEventClaim, SqliteRecoveryAuthorityScope, SqliteStartupRecovery };
+export type { ReliableEventClaim, SqliteStartupRecovery };
 
 export interface SqliteDurableAdapterContext {
   readonly read: SqliteRequest;
@@ -140,19 +134,13 @@ export class SqliteDurableAdapters {
     this.context = context;
   }
 
-  runLifecycle(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    now: () => string,
-  ): RunLifecyclePort {
+  runLifecycle(ownerId: OwnerId, agentId: AgentId, now: () => string): RunLifecyclePort {
     return Object.freeze<RunLifecyclePort>({
       readRun: (runId) => this.context.read("runLifecycle.read", { ownerId, agentId, runId }),
       transitionRun: (input) =>
         this.context.write("runLifecycle.transition", {
           ownerId,
           agentId,
-          authority,
           input,
           now: now(),
         }),
@@ -160,7 +148,6 @@ export class SqliteDurableAdapters {
         this.context.write("runLifecycle.cancel", {
           ownerId,
           agentId,
-          authority,
           input,
           now: now(),
         }),
@@ -168,7 +155,6 @@ export class SqliteDurableAdapters {
         this.context.write("runLifecycle.complete", {
           ownerId,
           agentId,
-          authority,
           input,
           now: now(),
         }),
@@ -176,7 +162,6 @@ export class SqliteDurableAdapters {
         this.context.write("runLifecycle.finishBackground", {
           ownerId,
           agentId,
-          authority,
           input,
           now: now(),
         }),
@@ -206,33 +191,21 @@ export class SqliteDurableAdapters {
     });
   }
 
-  runCheckpointStore(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    now: () => string,
-  ): RunCheckpointStore {
+  runCheckpointStore(ownerId: OwnerId, agentId: AgentId, now: () => string): RunCheckpointStore {
     return Object.freeze<RunCheckpointStore>({
       read: (runId) => this.context.read("runCheckpoint.read", { ownerId, agentId, runId }),
       compareAndSet: (input) =>
         this.context.write("runCheckpoint.compareAndSet", {
           ownerId,
           agentId,
-          authority,
           ...input,
           updatedAt: now(),
         }),
     });
   }
 
-  runReconciliation(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: AuthorityFence,
-    consumerId: string,
-  ): RunReconciliationPort {
-    const scope = { ownerId, agentId, authority, authorityLease, consumerId };
+  runReconciliation(ownerId: OwnerId, agentId: AgentId, consumerId: string): RunReconciliationPort {
+    const scope = { ownerId, agentId, consumerId };
     return Object.freeze<RunReconciliationPort>({
       settleExpired: (input) =>
         this.context.write("runDispatch.settleExpired", { ...scope, input }),
@@ -242,14 +215,8 @@ export class SqliteDurableAdapters {
     });
   }
 
-  runDispatch(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: AuthorityFence,
-    consumerId: string,
-  ): RunDispatchPort {
-    const scope = { ownerId, agentId, authority, authorityLease, consumerId };
+  runDispatch(ownerId: OwnerId, agentId: AgentId, consumerId: string): RunDispatchPort {
+    const scope = { ownerId, agentId, consumerId };
     return Object.freeze<RunDispatchPort>({
       listClaimable: (input) =>
         this.context.read("runDispatch.listClaimable", {
@@ -340,7 +307,6 @@ export class SqliteDurableAdapters {
   runPayloadArtifactPort(
     ownerId: OwnerId,
     agentId: AgentId,
-    authority: RunPayloadArtifactAuthority,
     now: () => string,
   ): RunPayloadArtifactPort {
     return Object.freeze<RunPayloadArtifactPort>({
@@ -349,11 +315,6 @@ export class SqliteDurableAdapters {
           ownerId,
           agentId,
           ...input,
-          authority: {
-            product: authority.product,
-            leaseId: authority.lease.leaseId,
-            leaseFencingToken: authority.lease.fencingToken,
-          },
           now: now(),
         }),
       commit: (input) =>
@@ -361,11 +322,6 @@ export class SqliteDurableAdapters {
           ownerId,
           agentId,
           ...input,
-          authority: {
-            product: authority.product,
-            leaseId: authority.lease.leaseId,
-            leaseFencingToken: authority.lease.fencingToken,
-          },
           now: now(),
         }),
       appendConversation: (input) =>
@@ -375,11 +331,6 @@ export class SqliteDurableAdapters {
           purpose: "runtime_history",
           operationKey: "conversation",
           ...input,
-          authority: {
-            product: authority.product,
-            leaseId: authority.lease.leaseId,
-            leaseFencingToken: authority.lease.fencingToken,
-          },
           now: now(),
         }),
       readConversation: (head) =>
@@ -390,11 +341,6 @@ export class SqliteDurableAdapters {
           purpose: "runtime_history",
           operationKey: "conversation",
           head,
-          authority: {
-            product: authority.product,
-            leaseId: authority.lease.leaseId,
-            leaseFencingToken: authority.lease.fencingToken,
-          },
           now: now(),
         }),
       conversationHead: (runId) =>
@@ -404,11 +350,6 @@ export class SqliteDurableAdapters {
           runId,
           purpose: "runtime_history",
           operationKey: "conversation",
-          authority: {
-            product: authority.product,
-            leaseId: authority.lease.leaseId,
-            leaseFencingToken: authority.lease.fencingToken,
-          },
           now: now(),
         }),
     });
@@ -481,13 +422,8 @@ export class SqliteDurableAdapters {
     });
   }
 
-  modelBudgetPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: AuthorityFence,
-  ): ModelBudgetPort {
-    const scope = { ownerId, agentId, authority, authorityLease };
+  modelBudgetPort(ownerId: OwnerId, agentId: AgentId): ModelBudgetPort {
+    const scope = { ownerId, agentId };
     return Object.freeze<ModelBudgetPort>({
       read: (input) => this.context.read("modelBudget.read", { scope, input }),
       reserve: (input) => this.context.write("modelBudget.reserve", { scope, input }),
@@ -500,13 +436,8 @@ export class SqliteDurableAdapters {
     });
   }
 
-  modelInvocationIdentityPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: AuthorityFence,
-  ): ModelInvocationIdentityPort {
-    const scope = { ownerId, agentId, authority, authorityLease };
+  modelInvocationIdentityPort(ownerId: OwnerId, agentId: AgentId): ModelInvocationIdentityPort {
+    const scope = { ownerId, agentId };
     return Object.freeze<ModelInvocationIdentityPort>({
       begin: (input) => this.context.write("modelInvocation.begin", { scope, input }),
       markStarted: (input) => this.context.write("modelInvocation.markStarted", { scope, input }),
@@ -1693,10 +1624,7 @@ export class SqliteDurableAdapters {
     return this.context.read("recovery.inspect", {});
   }
 
-  startupRecovery(
-    scope: SqliteRecoveryAuthorityScope,
-    now: string,
-  ): Promise<SqliteStartupRecovery> {
-    return this.context.write("recovery.run", { scope, now });
+  startupRecovery(now: string): Promise<SqliteStartupRecovery> {
+    return this.context.write("recovery.run", { now });
   }
 }

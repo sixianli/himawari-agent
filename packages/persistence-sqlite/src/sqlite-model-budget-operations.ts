@@ -20,14 +20,11 @@ import {
   type BackgroundOccurrence,
   classificationRank,
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createOccurrenceId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
   isDataClassification,
-  type ProductAuthorityFence,
   type ProductDataClassification,
   sameClassification,
   storedClassification,
@@ -42,11 +39,6 @@ type Failure = (code: string, message: string, details?: Readonly<Record<string,
 export interface SqliteModelBudgetScope {
   readonly ownerId: ReturnType<typeof createOwnerId>;
   readonly agentId: ReturnType<typeof createAgentId>;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: {
-    readonly leaseId: ReturnType<typeof createAuthorityLeaseId>;
-    readonly fencingToken: number;
-  };
 }
 
 type Scope = SqliteModelBudgetScope;
@@ -376,22 +368,9 @@ export class SqliteModelBudgetOperations {
   private parseEnvelope(payload: unknown): ParsedEnvelope {
     const value = record(payload, "model budget request");
     const scopeValue = record(value["scope"], "scope");
-    const authorityValue = record(scopeValue["authority"], "authority");
-    const leaseValue = record(scopeValue["authorityLease"], "authorityLease");
     const scope: Scope = {
       ownerId: createOwnerId(machineText(scopeValue["ownerId"], "ownerId")),
       agentId: createAgentId(machineText(scopeValue["agentId"], "agentId")),
-      authority: {
-        deploymentId: createDeploymentId(
-          machineText(authorityValue["deploymentId"], "deploymentId"),
-        ),
-        authorityEpoch: safeInteger(authorityValue["authorityEpoch"], "authorityEpoch", 1),
-        fencingToken: safeInteger(authorityValue["fencingToken"], "fencingToken", 1),
-      },
-      authorityLease: {
-        leaseId: createAuthorityLeaseId(machineText(leaseValue["leaseId"], "leaseId")),
-        fencingToken: safeInteger(leaseValue["fencingToken"], "lease.fencingToken", 1),
-      },
     };
     return { scope, input: record(value["input"], "model budget input") };
   }
@@ -451,7 +430,6 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetReserveInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget reservation");
-    this.assertCurrentAuthority(scope);
     if (
       input.parent.kind === "memory-projection" ||
       input.parent.kind === "memory-batch" ||
@@ -579,7 +557,6 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetMarkStartedInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget start");
-    this.assertCurrentAuthority(scope);
     const parent = input.parent;
     if (
       parent.kind === "memory-projection" ||
@@ -621,7 +598,6 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetSettlementInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget settlement");
-    this.assertCurrentAuthority(scope);
     const id = accountId(input.parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
     const allocation = this.readAllocation(scope.ownerId, scope.agentId, id, input.operationKey);
@@ -689,7 +665,6 @@ export class SqliteModelBudgetOperations {
     },
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget unknown observation");
-    this.assertCurrentAuthority(scope);
     const id = accountId(input.parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
     const allocation = this.readAllocation(scope.ownerId, scope.agentId, id, input.operationKey);
@@ -745,7 +720,6 @@ export class SqliteModelBudgetOperations {
     input: ModelBudgetReleaseReservedInput,
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget reservation release");
-    this.assertCurrentAuthority(scope);
     const id = accountId(input.parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
     const allocation = this.readAllocation(scope.ownerId, scope.agentId, id, input.operationKey);
@@ -786,7 +760,6 @@ export class SqliteModelBudgetOperations {
     const input = this.parseFinalize(envelope.input);
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
-      this.assertCurrentAuthority(envelope.scope);
       this.assertAccountParentScope(envelope.scope, input.parent);
       const run = this.database
         .prepare("SELECT status FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?")
@@ -895,17 +868,6 @@ export class SqliteModelBudgetOperations {
             claim["expectedLeaseRevision"],
             "expectedLeaseRevision",
           ),
-          authorityLeaseId: createAuthorityLeaseId(
-            machineText(claim["authorityLeaseId"], "authorityLeaseId"),
-          ),
-          authorityFencingToken: safeInteger(
-            claim["authorityFencingToken"],
-            "authorityFencingToken",
-            1,
-          ),
-          deploymentId: createDeploymentId(machineText(claim["deploymentId"], "deploymentId")),
-          authorityEpoch: safeInteger(claim["authorityEpoch"], "authorityEpoch", 1),
-          fencingToken: safeInteger(claim["fencingToken"], "fencingToken", 1),
           consumerId: machineText(claim["consumerId"], "consumerId"),
         },
       };
@@ -1020,15 +982,6 @@ export class SqliteModelBudgetOperations {
     requireActive: boolean,
   ): void {
     if (parent.kind === "run" || parent.kind === "thread-title") {
-      if (
-        parent.executionLease.authorityLeaseId !== scope.authorityLease.leaseId ||
-        parent.executionLease.authorityFencingToken !== scope.authority.fencingToken ||
-        parent.executionLease.deploymentId !== scope.authority.deploymentId ||
-        parent.executionLease.authorityEpoch !== scope.authority.authorityEpoch ||
-        parent.executionLease.fencingToken !== scope.authority.fencingToken
-      ) {
-        this.fail("PORT_NOT_AUTHORITATIVE", "Run execution claim is outside the current authority");
-      }
       const run = this.database
         .prepare("SELECT status FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?")
         .get(parent.runId, scope.ownerId, scope.agentId) as { readonly status: string } | undefined;
@@ -1039,8 +992,6 @@ export class SqliteModelBudgetOperations {
           {
             ownerId: scope.ownerId,
             agentId: scope.agentId,
-            authority: scope.authority,
-            authorityLease: scope.authorityLease,
             consumerId: parent.executionLease.consumerId,
           },
           this.fail,
@@ -1073,19 +1024,12 @@ export class SqliteModelBudgetOperations {
     }
     if (parent.kind === "memory-batch") {
       const batch = this.memoryBatch(scope, parent.batchId);
-      if (
-        requireActive &&
-        (batch.status !== "running" ||
-          batch.claimedBy !== parent.claimedBy ||
-          parent.claimedBy !== scope.authorityLease.leaseId)
-      )
+      if (requireActive && (batch.status !== "running" || batch.claimedBy !== parent.claimedBy))
         this.fail("PORT_CONFLICT", "Memory batch is not claimed by this service");
       return;
     }
     if (parent.kind === "round-titles") {
       this.roundTitlesThread(scope, parent.threadId);
-      if (requireActive && parent.claimedBy !== scope.authorityLease.leaseId)
-        this.fail("PORT_CONFLICT", "Round titles are not claimed by this service");
       return;
     }
     const occurrence = this.database
@@ -1188,43 +1132,6 @@ export class SqliteModelBudgetOperations {
       .prepare("SELECT 1 FROM job_occurrences WHERE id = ? AND owner_id = ? AND agent_id = ?")
       .get(parent.occurrenceId, scope.ownerId, scope.agentId);
     if (!row) this.fail("PORT_NOT_AUTHORITATIVE", "Occurrence is outside the budget scope");
-  }
-
-  private assertCurrentAuthority(scope: Scope): void {
-    const row = this.database
-      .prepare(
-        `SELECT l.deployment_id AS deploymentId, l.authority_epoch AS authorityEpoch,
-          l.fencing_token AS fencingToken, l.released_at AS releasedAt,
-          d.status, d.authority_epoch AS deploymentEpoch, d.fencing_token AS deploymentToken
-         FROM authority_leases l
-         JOIN deployments d ON d.id = l.deployment_id
-           AND d.owner_id = l.owner_id AND d.agent_id = l.agent_id
-         WHERE l.id = ? AND l.owner_id = ? AND l.agent_id = ?`,
-      )
-      .get(scope.authorityLease.leaseId, scope.ownerId, scope.agentId) as
-      | {
-          readonly deploymentId: string;
-          readonly authorityEpoch: number;
-          readonly fencingToken: number;
-          readonly releasedAt: string | null;
-          readonly status: string;
-          readonly deploymentEpoch: number;
-          readonly deploymentToken: number;
-        }
-      | undefined;
-    if (
-      !row ||
-      row.status !== "active" ||
-      row.releasedAt !== null ||
-      row.deploymentId !== scope.authority.deploymentId ||
-      row.authorityEpoch !== scope.authority.authorityEpoch ||
-      row.authorityEpoch !== row.deploymentEpoch ||
-      row.fencingToken !== scope.authority.fencingToken ||
-      row.fencingToken !== scope.authorityLease.fencingToken ||
-      row.deploymentToken !== scope.authority.fencingToken
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Current product authority is stale");
-    }
   }
 
   private ensureAccount(
