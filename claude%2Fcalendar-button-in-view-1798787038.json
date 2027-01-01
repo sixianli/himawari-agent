@@ -15,10 +15,23 @@
       "red": [],
       "flaky": [],
       "unrun": 0
+    },
+    {
+      "sha": "215a56d5b19e66d1aad8a7a42321ee5deff6be58",
+      "base": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
+      "state": "green",
+      "at": "2027-01-01T08:14:38.404Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/53109509058",
+      "startedAt": "2027-01-01T07:45:12.996Z",
+      "units": 1,
+      "red": [],
+      "flaky": [],
+      "unrun": 0
     }
   ],
   "seconds": {
-    "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn": 43.248
+    "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn": 43.248,
+    "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize": 122.719
   },
   "broken": [],
   "flaky": [],
@@ -30,66 +43,5 @@
     "53108639306",
     "53109509058"
   ],
-  "current": {
-    "base": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
-    "head": "215a56d5b19e66d1aad8a7a42321ee5deff6be58",
-    "units": [
-      "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize"
-    ],
-    "known": [],
-    "id": "53108639306",
-    "nightly": true,
-    "at": "2027-01-01T07:45:12.996Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "53108639306",
-      "53109509058"
-    ],
-    "tasks": [
-      {
-        "id": "build-1",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "53108639306",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize"
-        ],
-        "state": "done",
-        "run": "53109509058",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize",
-            "state": "passed",
-            "seconds": 122.719
-          }
-        ]
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "53109509058",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  }
+  "current": null
 }
