@@ -30,6 +30,7 @@ export function loopbackMcpApp(
       theme?: "light" | "dark";
     }[];
     readonly readOnly?: boolean;
+    readonly websiteUrl?: string;
     readonly confirms?: "choice" | "form" | "always";
     readonly legacy?: boolean;
   } = {},
@@ -59,6 +60,7 @@ export function loopbackMcpApp(
       version: "1.0.0",
       ...(options.title === undefined ? {} : { title: options.title }),
       ...(options.icons === undefined ? {} : { icons: [...options.icons] }),
+      ...(options.websiteUrl === undefined ? {} : { websiteUrl: options.websiteUrl }),
     });
     server.registerTool(
       "get_me",

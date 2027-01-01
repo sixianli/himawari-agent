@@ -35,6 +35,13 @@ const METADATA_URL = `${ORIGIN}${APP_CONNECTIONS_CLIENT_METADATA_PATH}`;
 const SCHEME = "win.example.himawari";
 const NOW = "2026-11-27T02:00:00.000Z";
 
+function logo(side: number): string {
+  const head = Buffer.from("89504e470d0a1a0a0000000d4948445200000000000000000806000000", "hex");
+  head.writeUInt32BE(side, 16);
+  head.writeUInt32BE(side, 20);
+  return `data:image/png;base64,${head.toString("base64")}`;
+}
+
 describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
@@ -51,6 +58,8 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       readonly title?: string;
       readonly icons?: readonly { src: string; theme?: "light" | "dark" }[];
       readonly readOnly?: boolean;
+      readonly websiteUrl?: string;
+      readonly website?: Readonly<Record<string, string | Buffer>>;
     } = {},
     ready?: Omit<AppConnectionDefinition, "serverUrl">,
   ) {
@@ -79,7 +88,9 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
       store,
       now: () => clock.now(),
       fetchIcon: async (url) => {
-        throw new Error(`unexpected icon request ${url.href}`);
+        const file = app.website?.[url.href];
+        if (file === undefined) throw new Error(`unexpected icon request ${url.href}`);
+        return new Response(typeof file === "string" ? file : new Uint8Array(file));
       },
     });
     const connections = new ProductionAppConnections({
@@ -119,8 +130,8 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
   }
 
   it("shows the app's own logo and whether it can change anything, read from the app itself, and forgets both with the app", async () => {
-    const png = `data:image/png;base64,${Buffer.from("89504e470d0a1a0a01", "hex").toString("base64")}`;
-    const night = `data:image/png;base64,${Buffer.from("89504e470d0a1a0a02", "hex").toString("base64")}`;
+    const png = logo(128);
+    const night = logo(129);
     const h = await setup({
       signIn: false,
       icons: [
@@ -143,6 +154,22 @@ describe("[CONN-ADD-2] the owner adds any remote MCP app by its address", () => 
     await plain.connections.add({ serverUrl: `${plain.server.origin}/mcp` });
     await plain.profiles.settled();
     expect((await plain.connections.list())[0]).toMatchObject({ mark: null, access: ["read"] });
+  });
+
+  it("[I-270101-fza6] replaces a tiny logo with the sharp one from the app's own website", async () => {
+    const sharp = logo(192);
+    const h = await setup({
+      signIn: false,
+      icons: [{ src: logo(24), theme: "light" }],
+      websiteUrl: "https://app.example/",
+      website: {
+        "https://app.example/": '<head><link rel="icon" href="/logo.png"></head>',
+        "https://app.example/logo.png": Buffer.from(sharp.split(",")[1] ?? "", "base64"),
+      },
+    });
+    await h.connections.add({ serverUrl: `${h.server.origin}/mcp` });
+    await h.profiles.settled();
+    expect((await h.connections.list())[0]?.mark).toEqual({ light: sharp, dark: null });
   });
 
   it("registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in", async () => {
