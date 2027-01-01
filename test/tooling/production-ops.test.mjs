@@ -5255,6 +5255,51 @@ esac
     return { child, key, calls };
   };
 
+  it("[ADR-0441] shows what the backup proof measured, also when it fails, and how slow the database was each hour", () => {
+    const prove = (lost) => {
+      const directory = temporary();
+      const { settings, tool, calls } = backupTool(
+        directory,
+        'print("BACKUP_SOURCES_PROVED " + json.dumps({"newFolderIn": True}))',
+      );
+      const follow = path.join(directory, "himawari-follow");
+      writeFileSync(
+        follow,
+        `import sys\nprint('BACKUP_FOLLOW_PROOF {"lostSeconds": ${lost}}')\nif ${lost} > 15: sys.exit("BACKUP_FOLLOW_FAILED BACKUP_FOLLOW_LOSES_TOO_MUCH ${lost}")\n`,
+      );
+      const journalctl = path.join(directory, "journalctl-slow");
+      writeFileSync(
+        journalctl,
+        `#!/bin/bash\ncat <<'TEXT'\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:01:00.000Z","operation":"secret name","runMs":700}\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:09:00.000Z","runMs":1200}\n{"event":"sqlite.write_stuck","timestamp":"2026-12-31T08:09:00.000Z","waitedMs":600}\nTEXT\n`,
+      );
+      chmodSync(journalctl, 0o755);
+      const { child } = run("backup-prove", directory, {
+        HIMAWARI_OPS_BACKUP: tool,
+        HIMAWARI_OPS_FOLLOW: follow,
+        HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+        HIMAWARI_OPS_PYTHON: "python3",
+        HIMAWARI_OPS_JOURNALCTL: journalctl,
+      });
+      return { child, calls };
+    };
+    const good = prove(4);
+    expect(good.child.status, good.child.stderr).toBe(0);
+    expect(good.child.stdout).toContain(
+      "OPS_BACKUP_SLOW_DATABASE hour=2026-12-31T07 over500ms=2 over1000ms=1 stuckWrites=0 longestMs=1200",
+    );
+    expect(good.child.stdout).toContain(
+      "OPS_BACKUP_SLOW_DATABASE hour=2026-12-31T08 over500ms=1 over1000ms=0 stuckWrites=1 longestMs=600",
+    );
+    expect(good.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 4}');
+    expect(good.child.stdout).toContain('OPS_BACKUP_SOURCES_PROVED {"newFolderIn": true}');
+    expect(good.child.stdout).not.toContain("secret name");
+    const bad = prove(40);
+    expect(bad.child.status).toBe(70);
+    expect(bad.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 40}');
+    expect(`${bad.child.stdout}${bad.child.stderr}`).toContain("code=BACKUP_FOLLOW_LOSES_TOO_MUCH");
+    expect(existsSync(bad.calls)).toBe(false);
+  });
+
   it("[ADR-0441] installs the Cloudflare key and says so only after deleting and overwriting were refused", () => {
     const directory = temporary();
     const { child, key, calls } = installCloudflare(
