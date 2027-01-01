@@ -561,34 +561,24 @@ final class EndToEndTests: XCTestCase {
         return opened
     }
 
-    func testProbe277TapRightAfterEveryLaunch() async throws {
+    func testProbe279TapOverWhateverLiesUnderIt() async throws {
+        _ = try await backend.seedMainThread(messages: 60)
+        app.terminate()
+        app.launch()
+        _ = app.composer.waitForExistence(timeout: 60)
+        try await Task.sleep(for: .seconds(4))
         var missed = 0
-        for round in 0..<24 {
-            app.terminate()
-            app.launch()
-            _ = app.composer.waitForExistence(timeout: 60)
-            try await Task.sleep(for: .milliseconds(round % 4 * 700))
-            if !probeTap("launch-\(round)") { missed += 1 }
-        }
-        print("UI_PROBE launch missed=\(missed)")
-        XCTFail("probe")
-    }
-
-    func testProbe278TapAfterEveryAnswer() async throws {
-        var missed = 0
-        for round in 0..<14 {
-            let plain = "plain \(UUID().uuidString.prefix(6))"
-            sendWithKeyboardAway(plain)
-            _ = app.waitFor(60) { self.answerFinished(to: plain) }
-            try await Task.sleep(for: .milliseconds(round % 7 * 900))
-            if probeTap("answer-\(round)") {
+        for round in 0..<22 {
+            if probeTap("place-\(round)") {
                 app.navigationBars.buttons.firstMatch.tap()
                 _ = app.waitFor(8) { !self.app.himawariPageList.exists }
             } else {
                 missed += 1
             }
+            let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 67)), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
-        print("UI_PROBE answer missed=\(missed)")
+        print("UI_PROBE place missed=\(missed)")
         XCTFail("probe")
     }
 
