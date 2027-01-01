@@ -174,7 +174,7 @@ async function diagnosedState() {
     await commit(operationKey, "trace", value);
   await commit("runtime-tool-diagnostic:rotated-key", "trace", { stage: "lost" }, "v2");
   await commit("runtime-tool-output:call-1", "trace", { text: "PRIVATE-TOOL-OUTPUT" });
-  await commit("model-input:turn-1", "context", { text: "PRIVATE-MODEL-INPUT" });
+  await commit("context:turn-1", "context", { text: "PRIVATE-MODEL-INPUT" });
   database.pragma("wal_checkpoint(TRUNCATE)");
 
   const root = await mkdtemp(path.join(tmpdir(), "himawari-admin-diagnose-"));
