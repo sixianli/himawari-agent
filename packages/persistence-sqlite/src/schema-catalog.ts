@@ -168,13 +168,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with permanent Thread deletion",
   ),
   entry(
-    "thread_fork_lineage",
-    "ThreadRepositoryPort",
-    "immutable Fork snapshot and non-content lineage marker",
-    "metadata_only",
-    "retain marker while removing source content resolution",
-  ),
-  entry(
     "thread_command_receipts",
     "ThreadRepositoryPort",
     "immutable idempotent command receipt",
@@ -2163,38 +2156,10 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "purge with recovery point",
   ),
   entry(
-    "gateway_thread_snapshots",
-    "none since the first gateway left the code",
-    "replaceable bounded Thread projection",
-    "payload_reference",
-    "cascade with projected Thread deletion",
-  ),
-  entry(
-    "gateway_run_snapshots",
-    "none since the first gateway left the code",
-    "replaceable bounded Run projection",
-    "payload_reference",
-    "cascade with projected Run deletion",
-  ),
-  entry(
-    "gateway_stream_events",
-    "none since the first gateway left the code",
-    "cursor-ordered retained event projection",
-    "payload_reference",
-    "purge below retention watermark",
-  ),
-  entry(
     "reliable_event_consumptions",
     "ReliableEventConsumerDeduplicator",
     "append-only consumer receipt",
     "none",
     "cascade with Reliable Event retention",
-  ),
-  entry(
-    "gateway_read_model_metadata",
-    "none since the first gateway left the code",
-    "projection and retention watermarks",
-    "none",
-    "replace only through projection transaction",
   ),
 ]);
