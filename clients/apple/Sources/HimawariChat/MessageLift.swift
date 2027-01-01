@@ -360,7 +360,7 @@ private struct MessageLiftMenu: View {
                             .truncationMode(.tail)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(entry.destructive ? Color.hmDanger : Color.hmText)
+                    .foregroundStyle(entry.destructive ? Color.hmDangerOnGlass : Color.hmText)
                 }
                 .buttonStyle(MessageLiftRowStyle(row: row))
                 .accessibilityLabel(Text(entry.title))

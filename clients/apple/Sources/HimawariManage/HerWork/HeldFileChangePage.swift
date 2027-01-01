@@ -29,7 +29,7 @@ struct HeldFileChangeLink: View {
                     .foregroundStyle(Color.hmText)
                 Spacer(minLength: 0)
                 if let change {
-                    HeldFileChangeCounts(change: change)
+                    HeldFileChangeCounts(change: change, removedInk: Color.hmDangerOnGlass)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
@@ -58,16 +58,17 @@ struct HeldFileChangeLink: View {
 
 struct HeldFileChangeCounts: View {
     let change: HeldFileChange
+    var removedInk = DiffPalette.removedText
 
     var body: some View {
         if change.kind == .lines {
             if change.change == .deleted {
                 Text(M.heldWholeFile(change.removed))
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(DiffPalette.removedText)
+                    .foregroundStyle(removedInk)
                     .accessibilityLabel(M.heldWholeFileSpoken(change.removed))
             } else {
-                DiffCounts(added: change.added, removed: change.removed)
+                DiffCounts(added: change.added, removed: change.removed, removedInk: removedInk)
             }
         }
     }

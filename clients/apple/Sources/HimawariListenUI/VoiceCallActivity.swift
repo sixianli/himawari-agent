@@ -70,7 +70,7 @@ public struct VoiceCallCard<Mute: View, End: View>: View {
                 .accessibilityLabel(Text(L.text("live.call.end")))
                 .accessibilityIdentifier("voice.card.end")
         }
-        .padding(DesignTokens.Size.cardPaddingX)
+        .liveActivityCard()
     }
 
     private static func round(_ look: DotButtonStyle.Look) -> DotButtonStyle {
@@ -121,7 +121,7 @@ public struct VoiceScreenCard<Stop: View, End: View>: View {
             .tint(Color.hmText)
             .controlSize(.large)
         }
-        .padding(DesignTokens.Size.cardPaddingX)
+        .liveActivityCard()
     }
 }
 
