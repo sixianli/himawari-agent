@@ -2321,14 +2321,15 @@ final class SettingsPagesTests: XCTestCase {
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "改一改", original)).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the edit page does not start with the memory's own text")
         XCTAssertEqual(field.value as? String, original, "the edit page adds something nobody typed")
+        let added = "zq9"
         field.tap()
-        field.typeText("2026")
+        field.typeText(added)
         let typed = field.value as? String ?? ""
-        XCTAssertTrue(typed.contains("2026"), "typing did not reach the text field")
+        XCTAssertTrue(typed.contains(added), "typing did not reach the text field")
         app.navigationBars.buttons.firstMatch.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", original)).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "going back did not show the memory with its own text")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2026")).firstMatch.exists, "the memory itself changed although nothing was saved")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", added)).firstMatch.exists, "the memory itself changed although nothing was saved")
         row.tap()
         let edit = app.buttons["改一改"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(edit, in: app), "the memory has no edit button")
