@@ -715,7 +715,6 @@ describe("SQLite product-state transaction boundary", () => {
       outboxPending: 0,
       backgroundJobsPending: 0,
       memoryProjectionPending: 0,
-      sseEventRows: 0,
       deletionPending: 0,
     });
     expect((await repository.operationalStatus()).databaseBytes).toBeGreaterThan(0);
