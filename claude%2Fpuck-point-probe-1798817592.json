@@ -26,7 +26,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53159508163"
+      "53159508163",
+      "53160618253"
     ],
     "tasks": [
       {
@@ -52,8 +53,8 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeNew",
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53160618253",
         "failures": 0,
         "results": null
       }
