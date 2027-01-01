@@ -228,6 +228,20 @@ struct EndToEndBackend: Sendable {
         let _: Said = try await call("POST", "call/say", query: [URLQueryItem(name: "question", value: question)])
     }
 
+    func wearHeadset(_ worn: Bool) async throws {
+        struct Worn: Decodable { let headset: Bool }
+        let _: Worn = try await call("POST", "call/wear", query: [URLQueryItem(name: "headset", value: String(worn))])
+    }
+
+    func standbyFacts() async throws -> [String] {
+        struct Told: Decodable {
+            struct Fact: Decodable { let what: String }
+            let standby: [Fact]
+        }
+        let told: Told = try await call("GET", "call")
+        return told.standby.map(\.what)
+    }
+
     func connectMac() async throws {
         struct State: Decodable { let connected: Bool }
         let _: State = try await call("POST", "mac-chrome/connect", timeout: 60)

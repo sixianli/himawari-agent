@@ -22,6 +22,7 @@ public final class VoiceOwnerEar: @unchecked Sendable {
     private let likeness: Likeness
     private let tell: @Sendable (VoiceCaptured) -> Void
     private let countOthers: @Sendable (Int) -> Void
+    private let decided: @Sendable (VoiceOwnerGate.Speaker) -> Void
     private let lock = NSLock()
     private var gate = VoiceOwnerGate()
     private var waiting: [VoiceHeard] = []
@@ -33,11 +34,13 @@ public final class VoiceOwnerEar: @unchecked Sendable {
     public init(
         likeness: @escaping Likeness,
         tell: @escaping @Sendable (VoiceCaptured) -> Void,
-        countOthers: @escaping @Sendable (Int) -> Void = { _ in }
+        countOthers: @escaping @Sendable (Int) -> Void = { _ in },
+        decided: @escaping @Sendable (VoiceOwnerGate.Speaker) -> Void = { _ in }
     ) {
         self.likeness = likeness
         self.tell = tell
         self.countOthers = countOthers
+        self.decided = decided
     }
 
     public func hear(_ sound: Data) {
@@ -69,6 +72,7 @@ public final class VoiceOwnerEar: @unchecked Sendable {
                     self?.answer(question.id, score)
                 }
             case let .decided(speaker, _):
+                decided(speaker)
                 if speaker == .other { goOn() } else { holding = false }
                 sortOut()
             case .ended:

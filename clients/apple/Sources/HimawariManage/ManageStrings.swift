@@ -482,6 +482,23 @@ enum M {
     }
     static var pauseMemory: String { text("暂停记忆", ja: "記憶を一時停止", en: "Pause memory") }
     static var resumeMemory: String { text("恢复记忆", ja: "記憶を再開", en: "Resume memory") }
+    static var standby: String { text("待命", ja: "待機", en: "Standby") }
+    static var standbyNote: String { text("喊“Himawari”就能说话。喊到之前，声音只留在手机里。", ja: "「Himawari」と呼べば話せます。呼ばれるまで、音は iPhone の中だけです。", en: "Say “Himawari” to talk. Until then, sound stays on this iPhone.") }
+    static var standbyMeasured: String { text("App 自己量。没过线就写“还不灵”。", ja: "App が自分で測ります。基準に届かないと「まだ不安定」と出ます。", en: "Measured by the app. Below the bar, it says “not reliable yet”.") }
+    static func standbyScene(_ scene: StandbyScene) -> String {
+        switch scene {
+        case .ears: text("戴耳机", ja: "イヤホン", en: "Headphones on")
+        case .pocket: text("放兜里", ja: "ポケットの中", en: "In your pocket")
+        case .table: text("放桌上", ja: "机の上", en: "On the table")
+        }
+    }
+    static func standbyReading(_ reading: StandbyRecord.Reading) -> String {
+        switch reading {
+        case .notYet: text("真机还没量", ja: "まだ測っていません", en: "Not measured yet")
+        case .notReliable: text("还不灵", ja: "まだ不安定", en: "Not reliable yet")
+        case let .works(share): text("喊 100 次醒 \(Int((share * 100).rounded())) 次", ja: "100 回呼んで \(Int((share * 100).rounded())) 回起きます", en: "Wakes \(Int((share * 100).rounded())) of 100 times")
+        }
+    }
     static var listenAlways: String { text("一直听着", ja: "ずっと聞く", en: "Keep listening") }
     static var voiceprint: String { text("我的声纹", ja: "自分の声紋", en: "My voiceprint") }
     static var voiceprintKept: String { text("已录", ja: "登録済み", en: "Recorded") }

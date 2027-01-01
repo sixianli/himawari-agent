@@ -18,6 +18,8 @@ public struct StagedSenses: Sendable {
     public var camera: URL { folder.appendingPathComponent("camera", isDirectory: true) }
     public var screen: URL { folder.appendingPathComponent("screen", isDirectory: true) }
 
+    public var wearsHeadset: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("headset").path) }
+
     public static func frames(in folder: URL) -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return files.sorted { $0.lastPathComponent < $1.lastPathComponent }

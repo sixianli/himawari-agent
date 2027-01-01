@@ -519,7 +519,12 @@ public final class AppModel {
             self.timeZones = timeZones
             self.chat = chat
             #if os(iOS)
-            voiceCalls = VoiceCallHost(api: api, chat: chat)
+            voiceCalls = VoiceCallHost(
+                api: api,
+                chat: chat,
+                mainThread: { MainThreadLookup.remembered(in: store) },
+                allowed: { [weak self] in self?.configuration?.voiceCalls != false }
+            )
             #endif
             let service = LiveSensesService(
                 api: api,

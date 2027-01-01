@@ -13,7 +13,30 @@ protocol VoiceCallHearing: VoiceCallSpeaker {
     func ring(_ sound: Data) async
 }
 
-final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
+protocol StandbyHearing: VoiceCallHearing {
+    var route: StandbyRoute { get }
+    func talk()
+    func rest()
+}
+
+struct StandbyRoute: Sendable, Equatable {
+    var microphone: StandbyMicrophone = .phone
+    var ears = false
+    var source: AudioInputRoute = .deviceMicrophone
+}
+
+enum StandbySoundNews: Sendable, Equatable {
+    case interrupted
+    case back
+    case route
+}
+
+final class VoiceCallSound: StandbyHearing, @unchecked Sendable {
+    enum Role: Sendable, Equatable {
+        case call
+        case standby
+    }
+
     private struct Rig {
         let engine: AVAudioEngine
         let player: AVAudioPlayerNode
@@ -36,6 +59,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     private static let longestTickMs = 200
     private static let longestRingDelayMs = 400
     private static let tapFrames: AVAudioFrameCount = 1024
+    private static let restingReadMs = 80
+    private static let looksAgainEveryMs = 4_000
 
     private let session = AVAudioSession.sharedInstance()
     private let queue = DispatchQueue(label: "himawari.voice-call.sound", qos: .userInteractive)
@@ -43,6 +68,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     private let onMicrophone: @Sendable (_ samples: [Float], _ rate: Double) -> Void
     private let tell: @Sendable (VoiceGearNews) -> Void
     private let condition: @Sendable (String) -> Void
+    private let role: Role
+    private let happened: @Sendable (StandbySoundNews) -> Void
 
     private let lock = NSLock()
     private var playback = VoicePlayback(framesPerSecond: VoicePCM.speakerRate)
@@ -56,12 +83,27 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     private var interrupted = false
     private var open = false
     private var paused = false
-    private var course = MicrophoneCourse(way: VoiceCallSound.firstWay)
+    private var course: MicrophoneCourse
+    private var talking = false
+    private var ducks = false
+    private var microphone = StandbyMicrophone.phone
+    private var headsets: [String: StandbyMicrophone.Headset] = [:]
+    private var sinceLookMs = 0
+    private var routed = StandbyRoute()
     private var ticked = DispatchTime.now()
     private var waiting: CheckedContinuation<Void, Error>?
     private var cancelled = false
 
-    init(onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void, tell: @escaping @Sendable (VoiceGearNews) -> Void, condition: @escaping @Sendable (String) -> Void) {
+    init(
+        role: Role = .call,
+        onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void,
+        tell: @escaping @Sendable (VoiceGearNews) -> Void,
+        condition: @escaping @Sendable (String) -> Void,
+        happened: @escaping @Sendable (StandbySoundNews) -> Void = { _ in }
+    ) {
+        self.role = role
+        self.happened = happened
+        course = MicrophoneCourse(way: role == .standby ? .direct : Self.firstWay)
         self.onMicrophone = onMicrophone
         self.tell = tell
         self.condition = condition
@@ -78,6 +120,7 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
                     waiting = done
                     open = true
                     observe()
+                    if role == .standby { microphone = chooseMicrophone() }
                     follow(.build(course.way))
                     ticked = .now()
                     read()
@@ -89,6 +132,37 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
                 answer(.failure(CancellationError()))
             }
         }
+    }
+
+    var route: StandbyRoute { lock.withLock { routed } }
+
+    func talk() {
+        queue.async { [self] in
+            guard open, !talking else { return }
+            talking = true
+            try? session.setPreferredIOBufferDuration(Double(Self.readEveryMs) / 1000)
+            read()
+        }
+    }
+
+    func rest() {
+        queue.async { [self] in
+            guard open, talking else { return }
+            talking = false
+            quieten()
+            rig?.player.stop()
+            ownerMuted = false
+            try? AVAudioApplication.shared.setInputMuted(false)
+            try? session.setPreferredIOBufferDuration(Double(Self.restingReadMs) / 1000)
+            duck(false)
+            read()
+        }
+    }
+
+    private func duck(_ ducks: Bool) {
+        guard role == .standby, ducks != self.ducks else { return }
+        self.ducks = ducks
+        try? session.setCategory(.playAndRecord, mode: .default, options: options)
     }
 
     private func answer(_ outcome: Result<Void, Error>) {
@@ -143,7 +217,10 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     }
 
     func begin(reply: Int) {
-        queue.async { [self] in lock.withLock { playback.begin(reply: reply) } }
+        queue.async { [self] in
+            lock.withLock { playback.begin(reply: reply) }
+            duck(true)
+        }
     }
 
     func play(_ sound: Data) {
@@ -206,9 +283,9 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
 
     private func build(_ way: MicrophoneCourse.Way) throws {
         takeDown()
-        try session.setCategory(.playAndRecord, mode: way == .processed ? .videoChat : .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: way == .processed ? .videoChat : .default, options: options)
         if way == .direct, session.isEchoCancelledInputAvailable { try? session.setPrefersEchoCancelledInput(true) }
-        try? session.setPreferredIOBufferDuration(Double(Self.readEveryMs) / 1000)
+        try? session.setPreferredIOBufferDuration(Double(readsEveryMs) / 1000)
         try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
         try session.setActive(true, options: [])
         let engine = AVAudioEngine()
@@ -219,6 +296,54 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         engine.attach(bell)
         rig = Rig(engine: engine, player: player, bell: bell, way: way)
         try connect()
+    }
+
+    private var readsEveryMs: Int { role == .standby && !talking ? Self.restingReadMs : Self.readEveryMs }
+
+    private var options: AVAudioSession.CategoryOptions {
+        guard role == .standby else { return [.allowBluetoothHFP, .defaultToSpeaker] }
+        let headset: AVAudioSession.CategoryOptions = microphone == .headset ? [.allowBluetoothHFP, .bluetoothHighQualityRecording] : [.allowBluetoothA2DP]
+        return headset.union([.defaultToSpeaker, .mixWithOthers]).union(ducks ? [.duckOthers] : [])
+    }
+
+    private func chooseMicrophone() -> StandbyMicrophone {
+        let worn = session.currentRoute.outputs.first { [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType) }
+        let headset = worn.map { headsets[$0.portName] ?? StandbyMicrophone.Headset(keepsMusicGood: false) }
+        return StandbyMicrophone.choose(headset: headset, playsMusic: session.isOtherAudioPlaying)
+    }
+
+    private func learnHeadsets() {
+        for port in session.availableInputs ?? [] where [.bluetoothHFP, .bluetoothLE].contains(port.portType) {
+            let keepsMusicGood = port.bluetoothMicrophoneExtension?.highQualityRecording.isSupported ?? false
+            headsets[port.portName] = StandbyMicrophone.Headset(keepsMusicGood: keepsMusicGood)
+        }
+    }
+
+    private func lookAgain(afterMs passedMs: Int) {
+        sinceLookMs += passedMs
+        guard role == .standby, !talking, sinceLookMs >= Self.looksAgainEveryMs else { return }
+        sinceLookMs = 0
+        let better = chooseMicrophone()
+        guard better != microphone else { return }
+        microphone = better
+        startOver()
+    }
+
+    private func noteRoute() {
+        guard role == .standby else { return }
+        let current = session.currentRoute
+        let inEars: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .headphones]
+        let source = AudioCapture.route(of: current)
+        let now = StandbyRoute(
+            microphone: source == .deviceMicrophone ? .phone : .headset,
+            ears: current.outputs.contains { inEars.contains($0.portType) },
+            source: source
+        )
+        let changed = lock.withLock {
+            defer { routed = now }
+            return routed != now
+        }
+        if changed { happened(.route) }
     }
 
     private func connect() throws {
@@ -294,6 +419,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
             Self.workingWay.withLock { $0 = course.way }
             tellCondition()
             tell(.deaf(false))
+            learnHeadsets()
+            noteRoute()
             answer(.success(()))
         case .deaf:
             tellCondition()
@@ -346,8 +473,9 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     }
 
     private func read() {
+        reading?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(Self.readEveryMs), leeway: .milliseconds(2))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(readsEveryMs), leeway: .milliseconds(talking || role == .call ? 2 : 20))
         timer.setEventHandler { [weak self] in self?.readMicrophone() }
         timer.activate()
         reading = timer
@@ -365,6 +493,7 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
             onMicrophone(silenced ? [Float](repeating: 0, count: heard.count) : heard, intake.rate)
         }
         guard !interrupted else { return }
+        lookAgain(afterMs: passedMs)
         if ownerMuted { answer(.success(())) }
         follow(course.tick(heard, passedMs: passedMs, muted: ownerMuted, running: rig?.engine.isRunning == true))
     }
@@ -384,6 +513,9 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
                 guard let muted = note.userInfo?[AVAudioApplication.muteStateKey] as? Bool else { return }
                 self?.later { $0.mutedElsewhere(muted) }
             },
+            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: nil) { [weak self] _ in
+                self?.later { $0.routeChanged() }
+            },
         ]
     }
 
@@ -398,11 +530,18 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         if began {
             interrupted = true
             tell(.muted(true))
-        } else if resumes, interrupted {
+            happened(.interrupted)
+        } else if resumes || role == .standby, interrupted {
             interrupted = false
             startOver()
             tell(.muted(ownerMuted))
+            happened(.back)
         }
+    }
+
+    private func routeChanged() {
+        noteRoute()
+        sinceLookMs = Self.looksAgainEveryMs
     }
 
     private func startOver() {

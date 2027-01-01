@@ -2,7 +2,7 @@
 import Foundation
 import HimawariCore
 
-final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
+final class StagedCallSound: StandbyHearing, @unchecked Sendable {
     private static let everyMs = 20
     private static let playingCheck = Duration.milliseconds(40)
 
@@ -49,6 +49,18 @@ final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
     }
 
     func mute(_ muted: Bool) { lock.withLock { self.muted = muted } }
+
+    var route: StandbyRoute { senses.wearsHeadset ? StandbyRoute(microphone: .headset, ears: true, source: .airpods) : StandbyRoute() }
+
+    func talk() {}
+
+    func rest() {
+        lock.withLock {
+            muted = false
+            heardLevels = []
+            _ = speaker.stop()
+        }
+    }
 
     func levels() -> [Double] { lock.withLock { heardLevels } }
 

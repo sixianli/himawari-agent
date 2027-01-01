@@ -327,6 +327,40 @@ private struct Rig {
         try await until { second.frames.contains(.condition(condition)) }
     }
 
+    @Test func aCallStartedByTheNameSaysWhoWasHeardAndSaysItAgainAfterALostConnection() async throws {
+        let rig = Rig()
+        let first = try await rig.exchange.channel(0)
+        await rig.line.take(.called(.ears))
+        await rig.line.take(.called(.ears))
+        try await until { first.frames.contains(.called(.ears)) }
+        #expect(first.frames.filter { $0 == .called(.ears) }.count == 1)
+        #expect(try VoiceCallFrame.called(.maybeOwner).encoded() == #"{"heard":"maybe_owner","type":"called"}"#)
+        first.drop()
+        let second = try await rig.exchange.channel(1)
+        try await until { second.frames.contains(.called(.ears)) }
+    }
+
+    @Test func aCallStartedByHandSaysNothingAboutAName() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        await rig.line.take(.sound(second))
+        try await until { channel.sent.contains(.sound(32_000)) }
+        #expect(channel.frames.allSatisfy { if case .called = $0 { false } else { true } })
+    }
+
+    @Test func takingTheHeadphonesOffStopsWhatIsBeingReadSoTheRoomDoesNotHearIt() async throws {
+        let rig = Rig(voice: WrittenVoice(holds: true))
+        let channel = try await rig.exchange.channel(0)
+        await rig.line.take(.called(.ears))
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
+        channel.tell(#"{"type":"saying","reply":1,"text":"体检报告里血压偏高。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
+        await rig.line.take(.called(.owner))
+        try await until { channel.frames.contains(.played(reply: 1, playedMs: 100)) }
+        #expect(rig.speaker.stopped == 1)
+        #expect(channel.frames.contains(.called(.owner)))
+    }
+
     @Test func theServersOneStateIsReadWithWhatIsBeingDone() {
         let read = { (json: String) in VoiceCallNews.decode(Data(json.utf8)) }
         #expect(read(#"{"type":"state","state":"live","now":"thinking"}"#) == .state(live: true, now: .thinking))

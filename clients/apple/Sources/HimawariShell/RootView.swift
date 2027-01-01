@@ -121,7 +121,7 @@ struct MainShell: View {
     @State private var herVoiceprintOpen = false
     @State private var passwordAsk: PasswordAsk?
     #if os(iOS)
-    @State private var dictation = ChatDictation()
+    @State private var dictation: ChatDictation
     #endif
 
     init(model: AppModel, chat: ChatStore, actions: DeviceActionsModel? = nil, threadId: String? = nil, herOpen: Bool = false) {
@@ -130,6 +130,12 @@ struct MainShell: View {
         actionsOverride = actions
         fixedThreadId = threadId
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
+        #if os(iOS)
+        _dictation = State(initialValue: ChatDictation(
+            makeRoom: { await model.voiceCalls?.listening.stepAsideForCall() },
+            giveRoomBack: { await model.voiceCalls?.listening.comeBackAfterCall() }
+        ))
+        #endif
         _herSheet = State(initialValue: herOpen ? HerSheet(opening: nil) : nil)
     }
 
@@ -155,11 +161,6 @@ struct MainShell: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { lookupAttempt += 1 }
         }
-        .overlay(alignment: .bottom) {
-            if let listening {
-                ListenOverlay(controller: listening)
-            }
-        }
         .sheet(item: $herSheet) { sheet in
             StableContent(key: herSheetKey(sheet.opening)) {
                 herPage(sheet.opening)
@@ -173,11 +174,11 @@ struct MainShell: View {
         }
         #endif
         .onAppear {
-            if listening == nil, model.phase == .active {
-                listening = ListeningController(api: model.api, chat: chat)
-            }
+            guard listening == nil, model.phase == .active else { return }
             #if os(iOS)
-            model.voiceCalls?.listening = listening
+            listening = model.voiceCalls?.listening
+            #else
+            listening = ListeningController(api: model.api)
             #endif
         }
         #if os(iOS)
@@ -529,4 +530,18 @@ struct MainThreadConnecting: View {
     }
 }
 
-extension ListeningController: HerListening {}
+extension ListeningController: HerListening {
+    public var standby: (any HerStandby)? {
+        #if os(iOS)
+        StandbyController.isReady ? microphone : nil
+        #else
+        nil
+        #endif
+    }
+}
+
+#if os(iOS)
+extension StandbyController: HerStandby {
+    public var isOn: Bool { switchedOn }
+}
+#endif

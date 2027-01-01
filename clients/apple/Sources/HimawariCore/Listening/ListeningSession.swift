@@ -128,21 +128,3 @@ public struct ListeningSession: Sendable, Equatable {
         return ListeningTransition(state: state, notice: notice, haptic: haptic, microphoneOn: isCapturing)
     }
 }
-
-public enum CommandTriggerContext: Sendable, Equatable {
-    case ownerTouched
-    case heardName(route: AudioInputRoute, inEar: Bool?, loudnessScore: Int?)
-}
-
-public enum SpokenTrigger {
-    public static func evidence(for context: CommandTriggerContext, speakerScore: Int?, heardName: String? = nil) -> VoiceEvidence {
-        switch context {
-        case .ownerTouched:
-            VoiceEvidence(trigger: .handsOn, speakerScore: speakerScore)
-        case let .heardName(.airpods, inEar, loudness):
-            VoiceEvidence(trigger: .airpodsName, speakerScore: speakerScore, inputRoute: .airpods, inEar: inEar, loudnessScore: loudness, heardName: heardName)
-        case let .heardName(route, _, loudness):
-            VoiceEvidence(trigger: .ambientName, speakerScore: speakerScore, inputRoute: route, loudnessScore: loudness, heardName: heardName)
-        }
-    }
-}

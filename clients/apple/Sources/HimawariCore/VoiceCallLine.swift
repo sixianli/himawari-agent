@@ -18,6 +18,7 @@ public enum VoiceCaptured: Sendable, Equatable {
     case heard(VoiceHeard)
     case settled(throughMs: Int)
     case condition(VoiceGearCondition)
+    case called(VoiceHeardBy)
     case holdOn
     case goOn
     case ignored(VoiceIgnored)
@@ -110,6 +111,7 @@ public actor VoiceCallLine {
     private var unkept: [Heard] = []
     private var heardByServer: [VoiceHeard] = []
     private var condition: VoiceGearCondition?
+    private var heardBy: VoiceHeardBy?
     private var reading: Reading?
     private var held: Task<Void, Never>?
     private var claims = 0
@@ -189,6 +191,8 @@ public actor VoiceCallLine {
         case let .condition(condition):
             self.condition = condition
             send(.condition(told(condition)))
+        case let .called(heard):
+            called(heard)
         case .holdOn:
             guard reading != nil, held == nil else { return }
             speaker.pause()
@@ -198,6 +202,17 @@ public actor VoiceCallLine {
         case let .ignored(words):
             publish.yield(.ignored(words))
         }
+    }
+
+    private func called(_ heard: VoiceHeardBy) {
+        guard heard != heardBy else { return }
+        let tookEarsOff = heardBy == .ears
+        heardBy = heard
+        send(.called(heard))
+        guard tookEarsOff, let reply = reading?.reply else { return }
+        stopReading()
+        letGo()
+        send(.played(reply: reply, playedMs: speaker.stop()))
     }
 
     public func showing(_ state: PictureViewState) {
@@ -410,7 +425,7 @@ public actor VoiceCallLine {
     }
 
     private func startOutbox() {
-        outbox = [.frame(.mic(atMs: micMs))] + (condition.map { [.frame(.condition(told($0)))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
+        outbox = [.frame(.mic(atMs: micMs))] + (heardBy.map { [.frame(.called($0))] } ?? []) + (condition.map { [.frame(.condition(told($0)))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
         queuedSoundBytes = 0
         pump()
     }

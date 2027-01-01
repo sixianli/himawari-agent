@@ -18,6 +18,7 @@ package final class VoiceCallTranscript: @unchecked Sendable {
 
     private let teller = Mutex<@Sendable (VoiceCaptured) -> Void>({ _ in })
     private let condition: @Sendable (String) -> Void
+    private let wordsFrom: TimeInterval
     private let lock = NSLock()
     private var words = VoiceCallWords()
     private var pipeline: SpeechPipeline?
@@ -31,7 +32,8 @@ package final class VoiceCallTranscript: @unchecked Sendable {
         set { teller.withLock { $0 = newValue } }
     }
 
-    package init(condition: @escaping @Sendable (String) -> Void = { _ in }) {
+    package init(wordsFrom: TimeInterval = 0, condition: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.wordsFrom = wordsFrom
         self.condition = condition
     }
 
@@ -113,7 +115,10 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     }
 
     private func heard(_ piece: TranscriptPiece) {
-        let heard = lock.withLock { words.heard(piece.text, isFinal: piece.isFinal, from: piece.start, to: piece.end) }
+        let heard = lock.withLock {
+            let from = wordsFrom - Double(words.startsAtMs) / 1000
+            return words.heard(from > 0 ? piece.words.said(after: from) : piece.text, isFinal: piece.isFinal, from: max(piece.start, min(from, piece.end)), to: piece.end)
+        }
         if let heard { tell(.heard(heard)) }
     }
 

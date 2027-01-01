@@ -22,16 +22,7 @@ public enum ListenText {
         return L.format("elapsed.hours", minutes / 60, minutes % 60)
     }
 
-    public static func askExplanation(heard: String, reason: SpokenCommandRefusal) -> String {
-        L.format("ask.heard", heard, L.text("ask.reason.\(reason.rawValue)"))
-    }
     public static var nowLabel: String { L.text("notice.now") }
-    public static var demoRequest: String { L.text("demo.request") }
-    public static var demoRequestTail: String { L.text("demo.requestTail") }
-    public static var demoAskHeard: String { L.text("demo.askHeard") }
-    public static var askQuestion: String { L.text("speech.ask") }
-    public static var callingReply: String { L.text("speech.calling") }
-
     public static func enrollmentPrompts() -> [String] {
         (1...3).map { L.text("enroll.prompt.\($0)") }
     }
@@ -82,8 +73,4 @@ public struct ListenNoticeText: Sendable, Equatable {
     }
 
     public static var continueAction: String { L.text("notice.continue") }
-    public static var notMeAction: String { L.text("live.notMe") }
-    public static var itsMeAction: String { L.text("live.itsMe") }
-    public static var askTitle: String { L.text("live.ask") }
-    public static var askOnAirPods: String { L.text("notice.ask.body.airpods") }
 }

@@ -1,0 +1,6 @@
+{
+  "himawari-meeting": "合成的声音，不是真人：Kokoro-82M-v1.1-zh（Apache-2.0）第 19 号，“Himawari，明天几点开会”，训练认名字的小模型时没用过这个声音，https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh",
+  "himawari-rain": "合成的声音，不是真人：Kokoro-82M-v1.1-zh（Apache-2.0）第 71 号，“Himawari，下午会下雨吗”，训练认名字的小模型时没用过这个声音，https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh",
+  "snow-mountain": "合成的声音，不是真人：Kokoro-82M-v1.1-zh（Apache-2.0）第 47 号，“喜马拉雅山上的雪化了吗”，训练认名字的小模型时没用过这个声音，https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh",
+  "others-chatting": "合成的声音，不是真人：Kokoro-82M-v1.1-zh（Apache-2.0）第 63 号，“你妈妈说晚上包饺子，下了班早点回家”，训练认名字的小模型时没用过这个声音，https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh"
+}

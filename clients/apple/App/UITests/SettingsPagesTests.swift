@@ -1518,6 +1518,26 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(text(examined, "换聊天用的模型重做一次").exists, "没写不合格时怎么办")
     }
 
+    func testStandbyIsOffUntilItIsTurnedOnAndEachPlaceSaysHowWellItWorks() throws {
+        let app = DemoApp.launch("next-3-her-voice")
+        let standby = app.switches["voice.standby"]
+        XCTAssertTrue(standby.waitForExistence(timeout: 10), "声音页没有待命开关")
+        XCTAssertEqual(standby.value as? String, "0", "没人打开，待命自己开着")
+        standby.switches.firstMatch.exists ? standby.switches.firstMatch.tap() : standby.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { standby.value as? String == "1" }, "点了待命没有打开")
+        let pocket = app.descendants(matching: .any)["voice.standby.pocket"].firstMatch
+        XCTAssertTrue(pocket.label.contains("还不灵"), "没过线的“放兜里”没写还不灵：\(pocket.label)")
+        let ears = app.descendants(matching: .any)["voice.standby.ears"].firstMatch
+        XCTAssertTrue(ears.label.contains("真机还没量"), "没量过的“戴耳机”写了别的：\(ears.label)")
+    }
+
+    func testTheStandbyCardOffersToStartAgainOnlyOnceItHasStopped() throws {
+        let app = DemoApp.launch("23-listen-7-standby")
+        XCTAssertTrue(app.staticTexts["待命"].waitForExistence(timeout: 10), "锁屏上没有待命卡")
+        XCTAssertTrue(app.staticTexts["待命停了"].exists, "停掉的待命没有写停了")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "重新待命")).count, 1, "还在待命的卡上也有重新待命")
+    }
+
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {
         let app = DemoApp.launch("next-3-her-voice")
         let page = app.collectionViews.firstMatch

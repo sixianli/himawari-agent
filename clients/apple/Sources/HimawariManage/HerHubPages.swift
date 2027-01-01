@@ -135,6 +135,25 @@ struct VoicePage: View {
 
     var body: some View {
         GroupedPage(M.voiceTitle) {
+            if let standby = listening.standby {
+                Section {
+                    ServerSwitch(isOn: standby.isOn) { standby.turn(on: $0) } label: {
+                        Text(M.standby).foregroundStyle(Color.hmText)
+                    }
+                    .accessibilityIdentifier("voice.standby")
+                } footer: {
+                    Text(M.standbyNote).foregroundStyle(Color.hmMuted)
+                }
+                Section {
+                    ForEach(StandbyScene.allCases, id: \.self) { scene in
+                        HerLinkLabel(title: M.standbyScene(scene), value: M.standbyReading(standby.reading(scene)))
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("voice.standby.\(scene.rawValue)")
+                    }
+                } footer: {
+                    Text(M.standbyMeasured).foregroundStyle(Color.hmMuted)
+                }
+            }
             Section {
                 ServerSwitch(isOn: listening.isListening) { on in
                     if on { openListening() } else { listening.stop() }
