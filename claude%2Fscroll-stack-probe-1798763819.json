@@ -24,6 +24,20 @@
         "units": [
           "scroll"
         ],
+        "state": "done",
+        "run": "53066215946",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "scroll",
+            "state": "failed"
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "53066215946",
         "failures": 0,
@@ -55,7 +69,8 @@
   "reverts": [],
   "settledRuns": [
     "53063391248",
-    "53064100679"
+    "53064100679",
+    "53066215946"
   ],
   "current": null
 }
