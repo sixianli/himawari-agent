@@ -37,6 +37,6 @@ public enum AnswerLinks {
 
 public enum MessageCopy {
     public static func text(_ raw: String, fromAgent: Bool) -> String {
-        fromAgent ? raw : MessageAttachments.shown(raw).text
+        fromAgent ? AnswerMarkdown.namingPictures(raw) : MessageAttachments.shown(raw).text
     }
 }

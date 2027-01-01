@@ -37,7 +37,7 @@ public final class DeviceActionsModel {
     public let waiting: WaitingStore
     public let abilityStore: AbilitiesStore
 
-    typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?) async throws -> ApprovalResponse
+    typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?, _ keptFiles: [String]) async throws -> ApprovalResponse
 
     @ObservationIgnored public let phoneCards: PhoneCards?
     @ObservationIgnored private let api: DeviceAPI?
@@ -61,8 +61,8 @@ public final class DeviceActionsModel {
         self.executor = executor
         self.confirm = confirm
         self.store = store
-        send = { approval, answer, allowFor, days in
-            try await api.respond(to: approval, answer: answer, allowFor: allowFor, days: days, confirm: confirm, reason: approval.title)
+        send = { approval, answer, allowFor, days, keptFiles in
+            try await api.respond(to: approval, answer: answer, allowFor: allowFor, days: days, keptFiles: keptFiles, confirm: confirm, reason: approval.title)
         }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm))
         waiting = WaitingStore(gateway: gateway)
@@ -234,8 +234,8 @@ public final class DeviceActionsModel {
     }
 
     @discardableResult
-    public func respond(_ approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once) async -> Bool {
-        await respond(approval, answer: approved ? .approved : .denied, allowFor: allowFor)
+    public func respond(_ approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once, keeping keptFiles: [String] = []) async -> Bool {
+        await respond(approval, answer: approved ? .approved : .denied, allowFor: allowFor, keeping: keptFiles)
     }
 
     @discardableResult
@@ -243,7 +243,7 @@ public final class DeviceActionsModel {
         await respond(approval, answer: .ownerOpens, allowFor: .once)
     }
 
-    private func respond(_ approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor) async -> Bool {
+    private func respond(_ approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor, keeping keptFiles: [String] = []) async -> Bool {
         let approved = answer == .approved
         guard let send, !busy.contains(approval.id) else { return false }
         busy.insert(approval.id)
@@ -251,7 +251,7 @@ public final class DeviceActionsModel {
         notices = notices.filter { id, _ in id != approval.id && pending.contains { $0.id == id } }
         let notice: String?
         do {
-            let reply = try await send(approval, answer, allowFor, allowanceDays)
+            let reply = try await send(approval, answer, allowFor, allowanceDays, keptFiles)
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDSucceeded) }
             switch reply {
             case .recorded: notice = nil

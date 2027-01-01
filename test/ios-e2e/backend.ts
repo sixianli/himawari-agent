@@ -124,6 +124,9 @@ import {
   CART_HOST,
   CART_PAGE_URL,
   CART_REQUEST,
+  DRAW_REQUEST,
+  DRAWN_CAPTION,
+  drawingNameFor,
   ERRAND_BROKEN,
   ERRAND_DONE,
   ERRAND_FOUND,
@@ -492,6 +495,15 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
       name: FILE_TOOL,
       input: {
         name: fileNameFor(owner),
+        activity: WRITE_FILE_ACTIVITY,
+        activityIcon: "file-pencil",
+      },
+    };
+  if (owner.startsWith(DRAW_REQUEST))
+    return {
+      name: FILE_TOOL,
+      input: {
+        name: drawingNameFor(owner),
         activity: WRITE_FILE_ACTIVITY,
         activityIcon: "file-pencil",
       },
@@ -885,6 +897,8 @@ function finalAnswer(context: unknown): string {
   const event = handOverEvent(owner);
   if (event) return handOverEventAnswer(event, contentText(results[0]?.content));
   const tool = toolOutcomeSinceOwner(context);
+  if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
+    return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
   return handOverCalls(owner, results).length > 0
     ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
     : e2eAnswer(owner, tool);
@@ -1713,6 +1727,8 @@ export async function startE2eBackend(
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
           fileBody: FILE_BODY,
+          drawRequest: DRAW_REQUEST,
+          drawnCaption: DRAWN_CAPTION,
           browseRequest: BROWSE_REQUEST,
           browseActivity: BROWSE_ACTIVITY,
           handOverRequest: HAND_OVER_REQUEST,

@@ -351,19 +351,21 @@ public struct MessageFile: Codable, Sendable, Equatable, Identifiable {
     public let mediaType: String
     public let sizeBytes: Int
     public let version: Int
+    public let path: String?
     public var id: String { fileId }
 
-    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int, version: Int = 1) {
+    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int, version: Int = 1, path: String? = nil) {
         self.fileId = fileId
         self.name = name
         self.kind = kind
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
         self.version = version
+        self.path = path
     }
 
     private enum CodingKeys: String, CodingKey {
-        case fileId, name, kind, mediaType, sizeBytes, version
+        case fileId, name, kind, mediaType, sizeBytes, version, path
     }
 
     public init(from decoder: any Decoder) throws {
@@ -374,6 +376,7 @@ public struct MessageFile: Codable, Sendable, Equatable, Identifiable {
         mediaType = try container.decode(String.self, forKey: .mediaType)
         sizeBytes = try container.decode(Int.self, forKey: .sizeBytes)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        path = try container.decodeIfPresent(String.self, forKey: .path)
     }
 
     public var hasEarlierVersions: Bool { version > 1 }

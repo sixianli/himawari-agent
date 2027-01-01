@@ -631,6 +631,11 @@ public enum DesignTokens {
         public static let copiedToastPaddingVertical: CGFloat = 7
         #endif
         public static let copiedToastSeconds: CGFloat = 1.2
+        public static let drawingFade: CGFloat = 44
+        public static let drawingRadius: CGFloat = 16
+        public static let drawingStart: CGFloat = 0.7
+        public static let drawingTallest: CGFloat = 2
+        public static let drawingZoomGlyph: CGFloat = 16
         public static let edgeHaloRing: CGFloat = 16
         public static let edgeJump: CGFloat = 44
         public static let edgeJumpGap: CGFloat = 8
