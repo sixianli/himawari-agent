@@ -65,7 +65,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...all(
     `run_payload_artifacts trace_events run_coordination_checkpoints
     approval_requests automatic_action_reviews
-    gateway_run_snapshots gateway_stream_events round_titles missed_records
+    round_titles missed_records
     held_file_changes run_background_holds conversation_heads conversation_segments
     vault_release_requests device_actions run_set_asides answers_under_way file_labels step_results soul_proposals`,
     taken(run()),
@@ -83,7 +83,6 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ),
   ...all(
     `subthreads thread_tasks memory_generations
-    gateway_thread_snapshots thread_fork_lineage
     condition_tasks project_lines project_coordinators trials`,
     follows("threads"),
   ),
@@ -197,7 +196,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     app_connection_profiles voice_calls limit_usage project_final_reserves own_mail_months speech_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
     reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
-    schema_migration_ledger gateway_read_model_metadata main_threads
+    schema_migration_ledger main_threads
     memory_import_batches
    
    `,

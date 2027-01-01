@@ -1913,7 +1913,7 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       /OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+ auto_vacuum=none disk_free=\d+\.\dMB/,
     );
     expect(child.stdout).toContain(
-      "OPS_DB_CONVERSION snapshots=1 snapshot_runs_without_record=absent recorded_runs=absent old_copies=2 old_fork_pins=absent",
+      "OPS_DB_CONVERSION snapshots=1 snapshot_runs_without_record=absent recorded_runs=absent old_copies=2",
     );
     expect(child.stdout).toContain(
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
