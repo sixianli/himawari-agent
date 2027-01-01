@@ -185,16 +185,17 @@ private final class Asked {
                     ForEach(1...count, id: \.self) { row in ListedRow(row) { ListedTitle("第 \(row) 行") } }
                 } footer: {
                     ListFooter { ListedRow(0) { ListedTitle("回收站") } }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feet[count] = $0 }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { feet[count] = $0 }
                 } detail: { Text("\($0)") } nothing: { EmptyView() }
                     .frame(width: DesignTokens.Mac.listAndDetailMinWidth, height: height)
+                    .coordinateSpace(.named("page"))
             )
             defer { screen.close() }
             for _ in 0..<50 where feet[count] == nil { try await Task.sleep(for: .milliseconds(20)) }
         }
         let foot = try #require(feet[3])
         #expect(feet[56] == foot && feet[200] == foot, "the row at the foot moved with the rows above it: \(feet)")
-        #expect(foot.height > 0 && foot.maxY <= height + 1, "the row at the foot is outside the window: \(foot)")
+        #expect(foot.height > 0 && abs(foot.maxY - height) <= 1, "the row at the foot is not at the bottom of the page: \(foot)")
     }
 }
 #endif
