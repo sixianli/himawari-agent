@@ -55,6 +55,10 @@ public struct CalendarPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
+        SystemAnswers.thisLaunch.status(of: id, system: system())
+    }
+
+    private func system() -> DevicePermissionStatus {
         switch EKEventStore.authorizationStatus(for: entity) {
         case .fullAccess: .authorized
         case .notDetermined: .notDetermined
@@ -64,10 +68,11 @@ public struct CalendarPermission: DevicePermission {
     }
 
     public func request() async -> DevicePermissionStatus {
-        if await status() != .notDetermined { return await status() }
-        let asking = EKEventStore()
-        _ = try? await (entity == .event ? asking.requestFullAccessToEvents() : asking.requestFullAccessToReminders())
-        return await status()
+        await SystemAnswers.thisLaunch.ask(id, system: { system() }) {
+            let asking = EKEventStore()
+            if entity == .event { return try await asking.requestFullAccessToEvents() }
+            return try await asking.requestFullAccessToReminders()
+        }
     }
 }
 #endif
@@ -94,6 +99,10 @@ public struct ContactsPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
+        SystemAnswers.thisLaunch.status(of: id, system: Self.system())
+    }
+
+    private static func system() -> DevicePermissionStatus {
         switch CNContactStore.authorizationStatus(for: .contacts) {
         case .authorized, .limited: .authorized
         case .notDetermined: .notDetermined
@@ -103,9 +112,9 @@ public struct ContactsPermission: DevicePermission {
     }
 
     public func request() async -> DevicePermissionStatus {
-        if await status() != .notDetermined { return await status() }
-        _ = try? await CNContactStore().requestAccess(for: .contacts)
-        return await status()
+        await SystemAnswers.thisLaunch.ask(id, system: { Self.system() }) {
+            try await CNContactStore().requestAccess(for: .contacts)
+        }
     }
 }
 #endif

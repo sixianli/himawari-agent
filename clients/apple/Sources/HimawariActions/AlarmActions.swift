@@ -19,6 +19,10 @@ public struct AlarmPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
+        SystemAnswers.thisLaunch.status(of: id, system: Self.system())
+    }
+
+    private static func system() -> DevicePermissionStatus {
         switch AlarmManager.shared.authorizationState {
         case .authorized: .authorized
         case .notDetermined: .notDetermined
@@ -27,9 +31,9 @@ public struct AlarmPermission: DevicePermission {
     }
 
     public func request() async -> DevicePermissionStatus {
-        if await status() != .notDetermined { return await status() }
-        _ = try? await AlarmManager.shared.requestAuthorization()
-        return await status()
+        await SystemAnswers.thisLaunch.ask(id, system: { Self.system() }) {
+            try await AlarmManager.shared.requestAuthorization() == .authorized
+        }
     }
 }
 
