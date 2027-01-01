@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 const appleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = path.resolve(appleRoot, "../..");
 
-export const NAMES = /VirtualPasskeys|HIMAWARI_VIRTUAL_PASSKEY_ORIGIN/u;
+export const NAMES =
+  /VirtualPasskeys|HIMAWARI_VIRTUAL_PASSKEY_ORIGIN|StagedSenses|StagedFilm|StagedScreen|StagedCallSound|HIMAWARI_STAGED_SENSES/u;
 export const TEST_ONLY = [/^clients\/apple\/Tests\//u, /^clients\/apple\/App\/UITests\//u];
 export const RELEASE_SCRIPTS = [
   "clients/apple/scripts/testflight.sh",
@@ -64,7 +65,7 @@ export function checkSources(files) {
     if (TEST_ONLY.some((pattern) => pattern.test(file))) continue;
     for (const line of outsideDebug(source))
       errors.push(
-        `VIRTUAL_PASSKEYS_OUTSIDE_DEBUG ${file}:${line} the test-only virtual passkey authenticator must stay inside #if DEBUG so Release builds cannot contain it`,
+        `VIRTUAL_PASSKEYS_OUTSIDE_DEBUG ${file}:${line} the test-only virtual passkey authenticator and staged camera and microphone must stay inside #if DEBUG so Release builds cannot contain it`,
       );
   }
   return errors;

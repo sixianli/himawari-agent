@@ -8,7 +8,7 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public let captured: AsyncStream<VoiceCaptured>
     public let news: AsyncStream<VoiceGearNews>
     public let speech: VoiceSpeech = PhoneVoice()
-    private let sound: VoiceCallSound
+    private let sound: any VoiceCallHearing
     private let transcript: VoiceCallTranscript
     private let path: VoiceCapturePath
     private let locale: Locale
@@ -36,7 +36,7 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         self.path = path
         let packer = VoiceMicrophonePacker()
         self.transcript = transcript
-        sound = VoiceCallSound(
+        sound = Self.sound(
             onMicrophone: { samples, rate in
                 let packed = packer.pack(samples, rate: rate)
                 if !packed.isEmpty { path.hear(packed) }
@@ -47,9 +47,27 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         )
     }
 
+    private static func sound(
+        onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void,
+        tell: @escaping @Sendable (VoiceGearNews) -> Void,
+        condition: @escaping @Sendable (String) -> Void
+    ) -> any VoiceCallHearing {
+        #if DEBUG
+        if let senses = StagedSenses.launched() {
+            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, condition: condition)
+        }
+        #endif
+        return VoiceCallSound(onMicrophone: onMicrophone, tell: tell, condition: condition)
+    }
+
     public var speaker: VoiceCallSpeaker { sound }
 
-    public func mayListen() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+    public func mayListen() async -> Bool {
+        #if DEBUG
+        if StagedSenses.launched() != nil { return true }
+        #endif
+        return await AVAudioApplication.requestRecordPermission()
+    }
 
     public func open() async throws {
         await makeRoom()

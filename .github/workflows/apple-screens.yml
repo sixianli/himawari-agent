@@ -29,6 +29,10 @@ on:
         type: boolean
         required: false
         default: false
+      seeing_model:
+        description: 可选，和 real_models 一起用，OpenCode Go 套餐里能看图的型号（填生产通话现在用的那个）；配合 tests 填 e2e:HimawariUITests/RealModelRounds/testAVoiceCallIsAnsweredFromTheCameraAndThePhoneScreenByTheModelInUse，不到 0.05 美元；留空用平时考试的型号
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -138,6 +142,7 @@ jobs:
         if: ${{ inputs.tests != '' }}
         env:
           HIMAWARI_E2E_REAL_MODELS: ${{ inputs.real_models && format('{0}/embedding-state', runner.temp) || '' }}
+          HIMAWARI_E2E_SEEING_MODEL: ${{ inputs.seeing_model }}
           EVAL_API_KEY: ${{ inputs.real_models && secrets.EVAL_OPENCODE_API_KEY || '' }}
           EVAL_JUDGE_API_KEY: ${{ inputs.real_models && secrets.EVAL_OPENCODE_API_KEY || '' }}
           EVAL_JUDGE_MODEL_COST: ${{ inputs.real_models && '{"input":0.021,"output":0,"cacheRead":0.021,"cacheWrite":0.021}' || '' }}

@@ -62,6 +62,13 @@ import {
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.ts";
+import {
+  type ProductionViewLook,
+  VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_LOOK_CAPABILITY_REF,
+  viewCloseDescriptor,
+  viewLookDescriptor,
+} from "../../apps/agent-service/src/production-view-look.ts";
 import type { ReplacedCard } from "../../apps/agent-service/src/production-waiting-cards.ts";
 import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
 import {
@@ -370,6 +377,7 @@ export function e2eTools(input: {
   readonly browser: E2eBrowser;
   readonly subthreads?: ProductionSubthreads | undefined;
   readonly owed: Pick<ProductionOwed, "run">;
+  readonly viewLook: Pick<ProductionViewLook, "look" | "close">;
   readonly markToolPlace: (mark: ToolPlaceMark) => Promise<void>;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
@@ -472,6 +480,8 @@ export function e2eTools(input: {
   const descriptors: readonly RuntimeToolDescriptor[] = [
     ...browserToolDescriptors(),
     ownerTellDescriptor(),
+    viewLookDescriptor(),
+    viewCloseDescriptor(),
     ...owedToolDescriptors(),
     ...(input.subthreads
       ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
@@ -756,6 +766,15 @@ export function e2eTools(input: {
           return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
         if (OWED_CAPABILITIES.has(invocation.capabilityRef))
           return succeeded(JSON.stringify((await input.owed.run(invocation)).value));
+        if (invocation.capabilityRef === VIEW_CLOSE_CAPABILITY_REF)
+          return succeeded(JSON.stringify((await input.viewLook.close(invocation)).value));
+        if (invocation.capabilityRef === VIEW_LOOK_CAPABILITY_REF) {
+          const { value, passingImage } = await input.viewLook.look(invocation);
+          return {
+            ...succeeded(JSON.stringify(value)),
+            ...(passingImage ? { modelImages: [passingImage] } : {}),
+          };
+        }
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal, extras);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);

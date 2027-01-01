@@ -26,6 +26,10 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var level: NSKeyValueObservation?
     private var watching: [NSObjectProtocol] = []
+    #if DEBUG
+    private let stage = StagedSenses.launched()
+    private let film = StagedFilm()
+    #endif
 
     override init() {
         (pictures, lens) = AsyncStream.makeStream(of: LivePicture.self, bufferingPolicy: .bufferingNewest(1))
@@ -35,7 +39,12 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
 
     var hasLight: Bool { device?.hasTorch ?? false }
 
-    func mayLook() async -> Bool { await AVCaptureDevice.requestAccess(for: .video) }
+    func mayLook() async -> Bool {
+        #if DEBUG
+        if stage != nil { return true }
+        #endif
+        return await AVCaptureDevice.requestAccess(for: .video)
+    }
 
     func open() async throws {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
@@ -53,6 +62,9 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
 
     func close() {
         lens.finish()
+        #if DEBUG
+        film.stop()
+        #endif
         queue.async { [self] in
             watching.forEach { NotificationCenter.default.removeObserver($0) }
             watching = []
@@ -67,6 +79,12 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
     }
 
     private func start() throws {
+        #if DEBUG
+        if let stage {
+            film.play(stage.camera) { [weak self] in self?.see($0) }
+            return
+        }
+        #endif
         guard let device else { throw AVError(.deviceNotConnected) }
         let input = try AVCaptureDeviceInput(device: device)
         let output = AVCaptureVideoDataOutput()
@@ -114,6 +132,18 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
         } + [NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [lens] _ in lens.finish() }]
     }
 
+    private func see(_ frame: CVPixelBuffer) {
+        let now = Date()
+        guard let shown = due(now) else { return }
+        var drawn: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(frame, options: nil, imageOut: &drawn)
+        guard let drawn,
+              let seen = CapturedPicture.asSeen(drawn, aspect: shown.aspect, levelAt: shown.level),
+              let picture = CapturedPicture(seen, takenAt: now)
+        else { return }
+        lens.yield(picture)
+    }
+
     private func due(_ now: Date) -> Shown? {
         lock.withLock {
             guard shown.aspect > 0, now >= shown.due else { return nil }
@@ -125,15 +155,7 @@ final class SightCamera: NSObject, CallCamera, @unchecked Sendable {
 
 extension SightCamera: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        let now = Date()
-        guard let frame = CMSampleBufferGetImageBuffer(sampleBuffer), let shown = due(now) else { return }
-        var drawn: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(frame, options: nil, imageOut: &drawn)
-        guard let drawn,
-              let seen = CapturedPicture.asSeen(drawn, aspect: shown.aspect, levelAt: shown.level),
-              let picture = CapturedPicture(seen, takenAt: now)
-        else { return }
-        lens.yield(picture)
+        if let frame = CMSampleBufferGetImageBuffer(sampleBuffer) { see(frame) }
     }
 }
 
