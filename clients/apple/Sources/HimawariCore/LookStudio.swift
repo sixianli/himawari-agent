@@ -21,7 +21,7 @@ public final class LookStudio {
     @ObservationIgnored private let finder: any LookFinding
     @ObservationIgnored private var fromAlbum = false
     @ObservationIgnored private var again: (LookPhoto, [LookThing], LookThing)?
-    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private(set) var work: Task<Void, Never>?
 
     public init(looks: Looks, finder: any LookFinding) {
         self.looks = looks

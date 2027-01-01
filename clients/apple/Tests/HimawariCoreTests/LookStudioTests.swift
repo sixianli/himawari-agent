@@ -22,6 +22,7 @@ private final class Finder: LookFinding, @unchecked Sendable {
 }
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct LookStudioTests {
     private let server = LooksServer()
     private let finder = Finder()
@@ -34,30 +35,44 @@ struct LookStudioTests {
         return LookStudio(looks: looks, finder: finder)
     }
 
-    private func wait(_ what: Comment, until done: () -> Bool) async {
-        for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(done(), what)
+    private func settle(_ studio: LookStudio) async {
+        while let work = studio.work {
+            await work.value
+            if work == studio.work { return }
+        }
     }
 
     private func isAlive(_ studio: LookStudio) -> Bool {
         if case .alive = studio.stage { true } else { false }
     }
 
+    private func problem(_ studio: LookStudio) -> LookProblem? {
+        if case let .stopped(_, problem) = studio.stage { problem } else { nil }
+    }
+
+    private func things(_ studio: LookStudio) -> [LookThing] {
+        if case let .picked(_, things, _) = studio.stage { things } else { [] }
+    }
+
     @Test func nothingIsSentBeforeTheFirstYesAndItIsAskedOnce() async {
         let studio = await studio()
         studio.shot(Data("photo".utf8))
-        await wait("the first photo does not ask") { studio.asks }
+        await settle(studio)
+        #expect(studio.asks, "the first photo does not ask")
         #expect(server.sent.isEmpty, "the photo left the phone before the yes")
         studio.decline()
         #expect(studio.stage == .aiming && !studio.asks && !looks.agreedToSend)
         studio.shot(Data("photo".utf8))
-        await wait("the question does not come back after a no") { studio.asks }
+        await settle(studio)
+        #expect(studio.asks, "the question does not come back after a no")
         studio.agree()
-        await wait("the thing did not come to life") { isAlive(studio) }
+        await settle(studio)
+        #expect(isAlive(studio), "the thing did not come to life")
         #expect(server.sent == [Data("only 1".utf8)], "more than the thing in the middle was sent")
         studio.startOver()
         studio.shot(Data("photo".utf8))
-        await wait("the second photo did not go straight on") { isAlive(studio) }
+        await settle(studio)
+        #expect(isAlive(studio), "the second photo did not go straight on")
         #expect(!studio.asks)
     }
 
@@ -80,7 +95,8 @@ struct LookStudioTests {
         looks.agreeToSend()
         finder.problem = .face
         studio.shot(Data("photo".utf8))
-        await wait("the face was not reported") { if case .stopped(_, .face) = studio.stage { true } else { false } }
+        await settle(studio)
+        #expect(problem(studio) == .face)
         #expect(server.sent.isEmpty)
         studio.tryAgain()
         #expect(server.sent.isEmpty, "trying again sends the photo with a face")
@@ -90,14 +106,16 @@ struct LookStudioTests {
         let studio = await studio()
         looks.agreeToSend()
         studio.shot(Data("photo".utf8))
-        await wait("the thing did not come to life") { isAlive(studio) }
+        await settle(studio)
+        #expect(isAlive(studio), "the thing did not come to life")
         guard case let .alive(_, living, place) = studio.stage else { return }
         #expect(abs(place.left - 0.2) < 1e-9 && abs(place.top - 0.15) < 1e-9 && abs(place.side - 0.6) < 1e-9)
         #expect(looks.shown == .sunflower && server.chosen.isEmpty)
         await looks.refresh()
         #expect(living.shown.file(.idle).map { FileManager.default.fileExists(atPath: $0.path) } == true, "a refresh throws the picture away while it is looked at")
         studio.leave()
-        await wait("the look nobody kept stays on the server") { server.deleted == ["mug"] }
+        await looks.leaving?.value
+        #expect(server.deleted == ["mug"], "the look nobody kept stays on the server")
         #expect(looks.shown == .sunflower && looks.current == "sunflower")
     }
 
@@ -105,7 +123,8 @@ struct LookStudioTests {
         let studio = await studio()
         looks.agreeToSend()
         studio.shot(Data("photo".utf8))
-        await wait("the thing did not come to life") { isAlive(studio) }
+        await settle(studio)
+        #expect(isAlive(studio), "the thing did not come to life")
         server.refuses = true
         await studio.keep()
         #expect(!studio.kept && looks.couldNotChange && isAlive(studio))
@@ -113,30 +132,32 @@ struct LookStudioTests {
         await studio.keep()
         #expect(studio.kept && looks.shown.id == "mug" && looks.listed?.looks.last?.id == "mug")
         studio.leave()
-        try? await Task.sleep(for: .milliseconds(30))
-        #expect(server.deleted.isEmpty)
+        #expect(looks.leaving == nil && server.deleted.isEmpty)
     }
 
     @Test func aPhotoFromTheAlbumWaitsForTheRightThing() async {
         let studio = await studio()
         looks.agreeToSend()
         studio.picked(Data("photo".utf8))
-        await wait("the photo is not shown") { if case .picked = studio.stage { true } else { false } }
+        await settle(studio)
+        #expect(things(studio) == [Finder.plant, Finder.mug])
         #expect(server.sent.isEmpty)
         studio.aim(at: Finder.plant)
         studio.bringToLife()
-        await wait("the plant did not come to life") { isAlive(studio) }
+        await settle(studio)
+        #expect(isAlive(studio), "the plant did not come to life")
         #expect(server.sent == [Data("only 2".utf8)])
     }
 
     @Test func leavingWhileItIsDrawnLeavesNothingBehind() async {
         let studio = await studio()
         looks.agreeToSend()
-        server.drawingTakes = .milliseconds(80)
+        server.drawingTakes = .seconds(3600)
         studio.shot(Data("photo".utf8))
-        await wait("drawing did not start") { !server.sent.isEmpty }
+        for await _ in server.drawing.stream { break }
+        let drawing = studio.work
         studio.leave()
-        try? await Task.sleep(for: .milliseconds(150))
+        await drawing?.value
         #expect(!isAlive(studio) && looks.shown == .sunflower && server.chosen.isEmpty)
     }
 
@@ -154,12 +175,14 @@ struct LookStudioTests {
         for (error, problem, again) in reasons {
             server.drawingFails = error
             studio.shot(Data("photo".utf8))
-            await wait("\(problem) is not shown") { if case .stopped(_, problem) = studio.stage { true } else { false } }
+            await settle(studio)
+            #expect(self.problem(studio) == problem)
             #expect(problem.maySucceedAgain == again)
         }
         server.drawingFails = nil
         studio.tryAgain()
-        await wait("trying again did not use the photo that is still here") { isAlive(studio) }
+        await settle(studio)
+        #expect(isAlive(studio), "trying again did not use the photo that is still here")
     }
 
     @Test func theReasonOfARefusalIsReadFromTheAnswer() {

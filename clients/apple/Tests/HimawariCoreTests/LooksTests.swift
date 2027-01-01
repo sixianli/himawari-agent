@@ -13,6 +13,7 @@ final class LooksServer: LookSource, @unchecked Sendable {
     var making: LookMaking?
     var drawingFails: DeviceAPIError?
     var drawingTakes = Duration.zero
+    let drawing = AsyncStream.makeStream(of: Void.self)
     private(set) var sent: [Data] = []
     private(set) var deleted: [String] = []
     private var made: [HimawariLook] = []
@@ -36,6 +37,7 @@ final class LooksServer: LookSource, @unchecked Sendable {
             sent.append(thing)
             return (drawingTakes, drawingFails)
         }
+        drawing.continuation.yield()
         try await Task.sleep(for: wait)
         if let fails { throw fails }
         return FreshLook(look: Self.mug, frame: LookFrame(left: -0.1, top: -0.2, side: 1.2))

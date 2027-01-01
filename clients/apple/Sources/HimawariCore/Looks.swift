@@ -188,6 +188,7 @@ public final class Looks {
     @ObservationIgnored private var source: (any LookSource)?
     @ObservationIgnored private var confirmed: ShownLook
     @ObservationIgnored private var turn = 0
+    @ObservationIgnored private(set) var leaving: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<LooksAnswer, any Error>?
 
     public init(shelf: LookShelf) {
@@ -300,7 +301,7 @@ public final class Looks {
         if fresh?.id == unkept.id { fresh = nil }
         pictures[unkept.id] = nil
         guard let source else { return }
-        Task { _ = try? await source.delete(look: unkept.id) }
+        leaving = Task { _ = try? await source.delete(look: unkept.id) }
     }
 
     @discardableResult

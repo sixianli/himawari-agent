@@ -58,6 +58,7 @@ exit "$code"
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
         MODAL_TOKEN_ID: "unused",
+        META_MODEL_API_KEY: "unused",
         MODAL_TOKEN_SECRET: "unused",
         HIMAWARI_PROJECTS_APP_KEY: "unused",
         EVAL_OPENCODE_API_KEY: "exam-key",
