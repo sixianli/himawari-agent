@@ -28,7 +28,8 @@
     "claim": "",
     "runs": [
       "53069692232",
-      "53072216835"
+      "53072216835",
+      "53073573434"
     ],
     "tasks": [
       {
@@ -53,8 +54,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testProbe274TapHimawariInTheDemo"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53073573434",
         "failures": 0,
         "results": null
       },
