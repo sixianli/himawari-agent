@@ -19,7 +19,7 @@
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["judgment.own-record", "judgment.opening-words"],
+  "prompts": ["judgment.own-record", "judgment.opening-words", "judgment.opening-words-covered"],
   "judges": ["scripts/evals/quiet-words-live.eval.ts"],
   "weekly": false,
   "run": {
