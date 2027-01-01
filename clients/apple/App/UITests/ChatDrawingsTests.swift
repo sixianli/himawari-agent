@@ -95,11 +95,25 @@ final class ChatDrawingsTests: XCTestCase {
             app.buttons[name].tap()
             let close = app.buttons["chat.drawing.close"]
             XCTAssertTrue(close.waitForExistence(timeout: 10), "\(name) opened nothing")
-            XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15), "\(name) is empty in full screen")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 30) { !app.descendants(matching: .any)["chat.drawing.opening"].exists && Self.showsAPicture() }, "\(name) is empty in full screen")
             shoot("full-screen-" + name.replacingOccurrences(of: ".", with: "-"))
             close.tap()
             XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { !close.exists }, "the full screen did not close")
         }
+    }
+
+    private static func showsAPicture() -> Bool {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage,
+              let middle = screen.cropping(to: CGRect(x: screen.width / 4, y: screen.height / 6, width: screen.width / 2, height: screen.height / 6))
+        else { return false }
+        let side = 24
+        var shades = [UInt8](repeating: 0, count: side * side)
+        let drawn = shades.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(middle, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn && Int(shades.max() ?? 0) - Int(shades.min() ?? 0) > 20
     }
 
     private static func livePages(_ meter: XCUIElement) -> Int {

@@ -96,7 +96,7 @@ struct DrawingBlock: View {
                 .opacity(drawn.phase == .live ? 1 : 0)
             switch drawn.phase {
             case .still:
-                Button { DrawingStage.shared.wake(file) } label: { still(file, fills: true) }
+                Button { DrawingStage.shared.wake(file) } label: { DrawingStill(file: file, fills: true) }
                     .buttonStyle(.pressable)
                     .accessibilityLabel(Text(L.text("chat.drawing.wake")))
             case .waiting:
@@ -117,7 +117,7 @@ struct DrawingBlock: View {
     @ViewBuilder
     private func picture(_ file: MessageFile, _ drawn: DrawnFile) -> some View {
         if drawn.phase == .still, DrawingStage.shared.still(file) != nil {
-            Button { open(file) } label: { still(file, fills: false) }
+            Button { open(file) } label: { DrawingStill(file: file, fills: false) }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(Text(caption.isEmpty ? file.name : caption))
         } else {
@@ -125,19 +125,6 @@ struct DrawingBlock: View {
                 .task(id: width) {
                     if width > 0 { await DrawingStage.shared.picture(of: file, copy: copy, width: width) }
                 }
-        }
-    }
-
-    @ViewBuilder
-    private func still(_ file: MessageFile, fills: Bool) -> some View {
-        if let picture = DrawingStage.shared.still(file) {
-            #if os(iOS)
-            Image(uiImage: picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            #else
-            Image(nsImage: picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            #endif
-        } else {
-            waiting
         }
     }
 
@@ -152,6 +139,24 @@ struct DrawingBlock: View {
         .contentShape(Rectangle())
         .accessibilityLabel(Text(L.text("chat.drawing.zoom")))
         .accessibilityIdentifier("chat.drawing.zoom.\(file.fileId)")
+    }
+}
+
+private struct DrawingStill: View {
+    let file: MessageFile
+    let fills: Bool
+
+    var body: some View {
+        if let picture = DrawingStage.shared.still(file) {
+            #if os(iOS)
+            Image(uiImage: picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            #else
+            Image(nsImage: picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            #endif
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
@@ -191,21 +196,34 @@ struct DrawingFullScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let phase = DrawingStage.shared.drawn(file).phase
         NavigationStack {
-            DrawingPageView(file: file, copy: copy, fillsScreen: true)
-                .ignoresSafeArea(edges: .bottom)
-                .background(Color.hmBackground)
-                .navigationTitle(caption.isEmpty ? file.name : caption)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L.text("chat.drawing.close")) { dismiss() }
-                            .accessibilityIdentifier("chat.drawing.close")
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        ShareLink(item: LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType))
-                    }
+            ZStack {
+                DrawingPageView(file: file, copy: copy, fillsScreen: true)
+                    .opacity(phase == .live ? 1 : 0)
+                if phase != .live {
+                    DrawingStill(file: file, fills: false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(caption.isEmpty ? file.name : caption))
+                        .accessibilityIdentifier("chat.drawing.opening")
                 }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .background(Color.hmBackground)
+            .onChange(of: phase) { _, now in
+                if now == .failed || now == .unreachable { dismiss() }
+            }
+            .navigationTitle(caption.isEmpty ? file.name : caption)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L.text("chat.drawing.close")) { dismiss() }
+                        .accessibilityIdentifier("chat.drawing.close")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType))
+                }
+            }
         }
     }
 }
