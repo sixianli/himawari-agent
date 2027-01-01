@@ -6,12 +6,11 @@ approved_version: "363c4ee6d8db"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr9edQyWZCVzBNwo5DSEHUsF"
 approved_at: "2027-01-01T09:24:53Z"
 approved_choice: "同意,三处都改"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md"
 date: "2027-01-01"
-covers: "apps/agent-service/src/production-file-changes.ts, apps/agent-service/src/production-file-change-approvals.ts, clients/apple/Sources/HimawariManage/HerWork/HeldFileChangePage.swift, clients/apple/Sources/HimawariChat/MessageFilesView.swift, packages/prompt-catalog/src/chat.ts"
+covers: "apps/agent-service/src/production-file-changes.ts, apps/agent-service/src/production-file-change-approvals.ts, clients/apple/Sources/HimawariManage/HerWork/HeldFileChangePage.swift, clients/apple/Sources/HimawariManage/DeviceActions/HeldDeletionCard.swift, clients/apple/Sources/HimawariChat/DrawingBlock.swift, clients/apple/Sources/HimawariChat/MessageFilesView.swift, packages/prompt-catalog/src/chat.ts"
 verified_at: c63df05ceb599528c951c8d3791f982aa18856d1
 ---
 
@@ -60,10 +59,10 @@ verified_at: c63df05ceb599528c951c8d3791f982aa18856d1
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/held-file-change-approval.test.ts`「[I-270101-zb76] 这一轮自己建的文件自己删：不扣、不发卡、不进做过的事，真文件删掉、副本和“已删”留着」；`test/integration/held-file-change-approval.test.ts`「[I-270101-zb76] 派出去的子任务建的，主对话收到结果后删，也算同一件事；别的一轮来删同一个文件就先问」；`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 反向：云电脑里早就有、但没登记过的文件，这一轮改过再删，也先问」；真实云电脑里的整条路在 `test/qualification/own-files-qualification.ts` | |
 | 2 | 已做 | `test/integration/held-file-change-approval.test.ts`「[ADR-0446] 反向：外来的事改你已有的文件，照旧先问」；`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 反向：一封邮件和子任务结果一起送到的那一轮，不能借“同一件事”删你让它做的文件；自己这轮建的可以」 | |
-| 3 | 没做 | 聊天里画图、放大、画不出来退回文件卡片；等 PR 2233、2238 合入后做；由编码线程做 | 2027-01-15 |
-| 4 | 没做 | 改提示词，和决定 3 一起上；由编码线程做 | 2027-01-15 |
-| 5 | 没做 | 服务器部分已做：后来要删的并进还没答的那张卡，回答里能写明留下哪几个，旧样子的卡点了不算（`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 同一件事先后要删两个你的文件：并进同一张卡，写明能找回；旧样子的卡点不动，留下的那个不删」；真实云电脑里在 `test/qualification/own-files-qualification.ts`）。还差 App 卡片：缩略图、每个单独留下、红色按钮；由编码线程做 | 2027-01-15 |
-| 6 | 没做 | 服务器部分已做：按实际有没有副本写那句话，放在卡片正文最前面、不截断（`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 没存副本的那个点名写“删了找不回”，写在最前面、不截断」「[ADR-0446] 卡上写了能找回就真能找回：文件是在别的对话里存的，删掉后点撤回，内容和原来一样」）。还差 App 完整显示；由编码线程做 | 2027-01-15 |
+| 3 | 已做 | 真 App 连真服务器：`clients/apple/App/UITests/EndToEndTests.swift`「testAPictureHimawariDrewPlaysInsideItsAnswerAndOnlyAFileItHandedOverIsACard」；拖、放大不丢状态、画不出来退回卡片、几张图同时活着还滑得动：`clients/apple/App/UITests/ChatDrawingsTests.swift` | |
+| 4 | 已做 | `npm run check:prompt-catalog`；`packages/prompt-catalog/src/chat.ts` 的 `chat.capabilities.workspace-file-cards`；发给模型的原文在 `docs/prompts/apps__agent-service__src__production-run-policy.txt` | |
+| 5 | 已做 | 服务器并进同一张卡、按留下的删：`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 同一件事先后要删两个你的文件：并进同一张卡，写明能找回；旧样子的卡点不动，留下的那个不删」；真实云电脑里在 `test/qualification/own-files-qualification.ts`；App 的卡、逐个留下、点图看文件：`clients/apple/App/UITests/FileDeletionCardTests.swift` | |
+| 6 | 已做 | `test/integration/held-file-change-approval.test.ts`「[ADR-0446] 没存副本的那个点名写“删了找不回”，写在最前面、不截断」「[ADR-0446] 卡上写了能找回就真能找回：文件是在别的对话里存的，删掉后点撤回，内容和原来一样」；App 上整句显示、跟着留下哪个变：`clients/apple/App/UITests/FileDeletionCardTests.swift`「testAFileWithNoCopyIsNamedAsGoneForGoodUntilItIsKept」 | |
 
 <a id="options"></a>
 

@@ -78,6 +78,13 @@
     "lasting": true
   },
   {
+    "file": "Sources/HimawariManage/DeviceActions/HeldDeletionCard.swift",
+    "code": "pressable-button",
+    "count": 3,
+    "why": "卡头、文件缩略图和选不选的整行当按钮，系统按钮样式会给它们加底、改字色；同一行有两个按钮，默认样式在列表里会一点全触发（ADR 0446 决定 5）",
+    "lasting": true
+  },
+  {
     "file": "Sources/HimawariManage/HerPortrait.swift",
     "code": "pressable-button",
     "count": 1,
@@ -296,6 +303,13 @@
     "code": "drill-in-button",
     "count": 2,
     "why": "一处是待同意卡片的标题区（卡片里还有同意/拒绝按钮，在聊天里打开的是弹层，不是下一页）；一处是“来自哪段对话”，点了切回聊天，不是往下一页走",
+    "lasting": true
+  },
+  {
+    "file": "Sources/HimawariManage/DeviceActions/HeldDeletionCard.swift",
+    "code": "drill-in-button",
+    "count": 1,
+    "why": "待同意卡片的标题区：卡片里还有回答按钮，在聊天里打开的是弹层，不是下一页（和 DeviceActionViews.swift 里那张卡一样）",
     "lasting": true
   },
   {

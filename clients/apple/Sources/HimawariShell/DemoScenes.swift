@@ -85,6 +85,8 @@ enum DemoScene: String, CaseIterable {
     case chatMixedQuotes = "next-31-chat-mixed-quotes"
     case chatDrawings = "next-32-chat-drawings"
     case chatManyDrawings = "next-32-chat-many-drawings"
+    case chatDeleteFiles = "next-32-chat-delete-files"
+    case chatDeleteFilesForGood = "next-32-chat-delete-files-for-good"
     case chatFileChanges = "next-18-chat-file-changes"
     case chatAttachmentsTwo = "next-18-chat-attachments-2"
     case chatAttachmentsFour = "next-18-chat-attachments-4"
@@ -652,6 +654,10 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.attachments(photos: 2))
         case .chatAttachmentsTen:
             chat(DemoChatFixtures.attachments(photos: 8))
+        case .chatDeleteFiles:
+            DemoHeldFileChat(deleting: true)
+        case .chatDeleteFilesForGood:
+            DemoHeldFileChat(deleting: true, losing: true)
         case .chatHeldFile:
             DemoHeldFileChat()
         case .chatFromLine:
@@ -1178,9 +1184,15 @@ struct DemoChatPage: View {
 }
 
 struct DemoHeldFileChat: View {
-    @State private var store = ChatStore.demo(DemoChatFixtures.heldFile())
-    @State private var actions = DeviceActionsModel.demoHeldFile()
-    @State private var files = FileChangesDemo.heldStore()
+    @State private var store: ChatStore
+    @State private var actions: DeviceActionsModel
+    @State private var files: OwnerFilesStore
+
+    init(deleting: Bool = false, losing: Bool = false) {
+        _store = State(initialValue: .demo(deleting ? DemoChatFixtures.deletingFiles() : DemoChatFixtures.heldFile()))
+        _actions = State(initialValue: deleting ? .demoHeldDeletion() : .demoHeldFile())
+        _files = State(initialValue: deleting ? FileChangesDemo.heldDeletionStore(losing: losing) : FileChangesDemo.heldStore())
+    }
 
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)

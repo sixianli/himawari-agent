@@ -1060,6 +1060,33 @@ final class EndToEndTests: XCTestCase {
         XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
     }
 
+    func testAPictureHimawariDrewPlaysInsideItsAnswerAndOnlyAFileItHandedOverIsACard() async throws {
+        let tag = String(UUID().uuidString.prefix(6))
+        let text = "\(answers.drawRequest) \(tag)"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        dismissKeyboard()
+        let bar = app.sliders["端到端滑块"].firstMatch
+        XCTAssertTrue(app.waitFor(40) { bar.exists }, "the page Himawari wrote is not drawn inside its answer")
+        XCTAssertTrue(app.staticTexts["还没拖"].exists, "the picture does not show its first state")
+        XCTAssertTrue(app.descendants(matching: .any)[answers.drawnCaption].firstMatch.exists, "the picture has no name for VoiceOver")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "chat.file.", "e2e-\(tag).html"))
+        XCTAssertEqual(cards.count, 0, "the drawn page is shown a second time as a card")
+        attachScreenshot("picture drawn in the answer", app: app)
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(app.staticTexts["拖动了"].waitForExistence(timeout: 5), "dragging inside the picture changed nothing")
+        XCTAssertFalse(app.staticTexts["连上网了"].exists, "the picture reached the server")
+        attachScreenshot("picture after dragging", app: app)
+
+        let handed = String(UUID().uuidString.prefix(6))
+        let plain = "\(answers.fileRequest) \(handed)"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        dismissKeyboard()
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "chat.file.", "e2e-\(handed).txt")).firstMatch
+        XCTAssertTrue(app.waitFor(30) { reveal(card) }, "a file that was only handed over has no card")
+    }
+
     func testABigFileIsSentWholeAndTheServerKeepsEveryByte() async throws {
         let bytes = 2_537_652
         let limit = try await backend.fileLimit()

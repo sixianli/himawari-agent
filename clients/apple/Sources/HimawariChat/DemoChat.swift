@@ -648,6 +648,19 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func deletingFiles() -> DemoChatState {
+        let start = todayAt(18, 2)
+        let runId = "run:own:demo-covers"
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: runId, at: start),
+                message("m2", 2, role: "agent", runId: runId, at: start.addingTimeInterval(20)),
+            ],
+            runs: [.done(runId, for: "m1")],
+            texts: ["text:m1": "旧封面不要了，清一下", "text:m2": "找到两张旧封面，你看一眼再删。"]
+        )
+    }
+
     static let lineRunId = "run:line:demo-mail"
 
     public static func fromLine() -> DemoChatState {
