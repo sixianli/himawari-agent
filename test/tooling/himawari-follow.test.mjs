@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { backupDirectory, put, reported, rows } from "../support/backup-server.mjs";
 import {
   prepareCloudflare,
@@ -20,7 +20,7 @@ const program = path.join(backupDirectory, "himawari-follow.py");
 const followers = [];
 
 beforeAll(prepareCloudflare, 240_000);
-afterEach(async () => {
+afterAll(async () => {
   for (const follower of followers.splice(0)) await follower.kill();
   await removeCloudflare();
 });
@@ -94,7 +94,7 @@ async function restored(host, name = "restored", as = []) {
   return target;
 }
 
-describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind", () => {
+describe.concurrent("[ADR-0441] a copy of the database at Cloudflare a few seconds behind", () => {
   it("has every message that was written, the list of deleted chats, and nothing readable", async () => {
     const host = await serverWithCloudflare();
     put(path.join(host.data, "state/data/chat-deletions.json"), '{"deleted":["dinner"]}');
