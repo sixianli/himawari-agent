@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
+import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import {
   buildDeviceTestRequest,
   type DeviceTestKeyPair,
@@ -950,6 +951,44 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
       );
       expect(renamed).toEqual({ status: 200, body: { name } });
       expect(await readName()).toBe(name);
+    }
+  });
+
+  it("the memory page reads, counts, deletes and pauses on the real memory service", async () => {
+    type Memory = { memoryId: string; revision: number; status: string; category: string };
+    const overview = () =>
+      device.read<{ memories: Memory[]; capturePaused: boolean }>("v2", "memory.overview.read");
+    const topics = async () =>
+      new Set(
+        (await overview()).memories
+          .filter(({ status }) => status === "active")
+          .map(({ category }) => category),
+      );
+    const upTo = (count: number) =>
+      control<{ memories: number }>("POST", `/memories?upTo=${count}`);
+    expect((await overview()).memories).toEqual([]);
+    expect(await upTo(5)).toEqual({ status: 200, body: { memories: 5 } });
+    expect((await topics()).size).toBe(5);
+    const health = (await overview()).memories.find(({ category }) => category === "health");
+    await device.command(
+      "memory.mutate",
+      {
+        action: "delete",
+        memoryId: health?.memoryId,
+        expectedRevision: health?.revision,
+        contentRef: null,
+        historyId: null,
+      },
+      "low",
+    );
+    const kept = (await overview()).memories.find(({ memoryId }) => memoryId === health?.memoryId);
+    expect(kept?.status).toBe("trashed");
+    expect(await topics()).not.toContain("health");
+    expect((await upTo(200)).body).toEqual({ memories: 200 });
+    expect(await topics()).toEqual(new Set(MEMORY_CATEGORY_NAMES));
+    for (const capturePaused of [true, false]) {
+      await device.command("memory.settings.set", { capturePaused }, "low");
+      expect((await overview()).capturePaused).toBe(capturePaused);
     }
   });
 

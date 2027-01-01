@@ -222,6 +222,7 @@ import {
   WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { E2eMemories } from "./memories.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
 import { answerFromPicture, needsToLook, StagedCalls } from "./staged-calls.ts";
@@ -1397,6 +1398,7 @@ export async function startE2eBackend(
     },
   );
   let subthreads: ProductionSubthreads | undefined;
+  let memories: E2eMemories | undefined;
   const staged = new StagedCalls(root, note);
   const h = await harness({
     voice: (parts) => staged.voice(parts, origin, live, () => stoppable?.loop.wakeup()),
@@ -1464,6 +1466,10 @@ export async function startE2eBackend(
     browserOnMac: (session) => browser.tools.onMac(session),
     browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
+    memoryControl: (parts) => {
+      memories = new E2eMemories(parts);
+      return memories.control;
+    },
     actionControl: ({ repository }) => {
       const scope = { ownerId, agentId };
       const ledger = repository.actionLedger();
@@ -1941,6 +1947,8 @@ export async function startE2eBackend(
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
+      if (memories && request.method === "POST" && url.pathname === "/memories")
+        return reply(200, { memories: await memories.upTo(Number(url.searchParams.get("upTo"))) });
       if (request.method === "POST" && url.pathname === "/owner-name") {
         const {
           revision,

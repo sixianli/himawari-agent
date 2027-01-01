@@ -631,17 +631,22 @@
       ]
     },
     {
-      "feature": "记忆：列表、详情、编辑、历史版本、回收站",
+      "feature": "记忆：分类、一类里的记忆、详情、编辑、历史版本、回收站",
       "scenes": [
         "05-memory",
         "05-memory-without-rules",
+        "next-22-memory-topic",
+        "next-22-memory-paused",
         "06-memory-detail",
         "18-memory-more-1-edit",
         "next-4-memory-versions",
         "next-4-memory-trash"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行；改一条记忆时没存就退出去，记忆本身不变，再点改一改，刚打的字还在（删除等操作还没测）",
+      "checks": "开关在最上面，下面只列有记忆的分类和条数，再下面是回收站；空的分类、空的回收站不出现，关着和没有记忆时也看得出来；点一类才看到它的记忆，新的在前；连真服务器时 56 条和 200 条的第一层一样长，删掉一类最后一条后那一类消失、回收站出现，开关关掉后服务器记住；每一页都在最大字号下能滑到最后一行；改一条记忆时没存就退出去，记忆本身不变，再点改一改，刚打的字还在（恢复旧版本、从回收站恢复还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheMemoryPageListsOnlyTopicsThatHoldSomethingUnderTheSwitchAndEachOpensItsMemoriesNewestFirst",
+        "HimawariUITests/SettingsPagesTests/testSearchingTheMemoryPageLooksThroughEveryTopicAndOpensTheMemoryItself",
+        "HimawariUITests/EndToEndTests/testTheMemoryPageStaysAsLongWithTwoHundredMemoriesAndEveryRowStillLeadsSomewhere",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3",

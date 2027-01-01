@@ -169,6 +169,12 @@ struct EndToEndBackend: Sendable {
         return try JSONDecoder().decode(Indexed.self, from: data).indexed
     }
 
+    func remember(upTo count: Int) async throws -> Int {
+        struct Kept: Decodable { let memories: Int }
+        let kept: Kept = try await call("POST", "memories", query: [URLQueryItem(name: "upTo", value: String(count))], timeout: 120)
+        return kept.memories
+    }
+
     func attachedEarlierConversations() async throws -> [String] {
         struct Attached: Decodable { let texts: [String] }
         let attached: Attached = try await call("GET", "attached")
