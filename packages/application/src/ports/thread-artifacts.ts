@@ -55,7 +55,7 @@ export interface ThreadArtifact {
 export type ThreadArtifactRegistration = Omit<
   ThreadArtifact,
   "version" | "turn" | "deletedAt" | "deletedRunId" | "deletedToolCallId"
->;
+> & { readonly beganFile?: boolean };
 
 export interface ThreadArtifactListQuery extends ThreadArtifactScope {
   readonly threadId: string | null;
@@ -104,6 +104,11 @@ export interface ThreadArtifactPage {
   readonly nextCursor: string | null;
 }
 
+export interface MatterFile {
+  readonly path: string;
+  readonly writes: readonly { readonly runId: string; readonly toolCallId: string }[];
+}
+
 export interface HandedBackArtifact {
   readonly toRunId: string;
   readonly artifact: ThreadArtifact;
@@ -124,9 +129,11 @@ export interface ThreadArtifactStorePort {
   handedBack(
     input: ThreadArtifactScope & { readonly runIds: readonly string[] },
   ): Promise<readonly HandedBackArtifact[]>;
+  madeInSameMatter(
+    input: ThreadArtifactScope & { readonly runId: string },
+  ): Promise<readonly MatterFile[]>;
   markDeleted(
     input: ThreadArtifactScope & {
-      readonly threadId: string;
       readonly paths: readonly string[];
       readonly deletedAt: string;
       readonly runId: string;

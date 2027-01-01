@@ -260,6 +260,7 @@ function listActions(database: Database, scope: ExportScope): readonly ActionRow
         created_at AS createdAt, settled_at AS settledAt, undo_of AS undoOf
       FROM action_ledger
       WHERE owner_id = @ownerId AND agent_id = @agentId AND state <> 'asked'
+        AND id NOT IN (SELECT entry_id FROM action_ledger_put_away)
       ORDER BY created_at, id`,
     )
     .all({ ownerId: scope.ownerId, agentId: scope.agentId }) as ActionRow[];

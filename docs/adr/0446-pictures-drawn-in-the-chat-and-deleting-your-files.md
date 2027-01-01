@@ -6,7 +6,7 @@ approved_version: "363c4ee6d8db"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr9edQyWZCVzBNwo5DSEHUsF"
 approved_at: "2027-01-01T09:24:53Z"
 approved_choice: "同意,三处都改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md"
@@ -58,8 +58,8 @@ verified_at: c63df05ceb599528c951c8d3791f982aa18856d1
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 扣下前先查这个文件的第一版是不是这件事里写的；服务器部分先做；由编码线程做 | 2027-01-15 |
-| 2 | 没做 | 规则不变，编码时补一条反向测试，证明外来的事改已有文件仍先问；由编码线程做 | 2027-01-15 |
+| 1 | 已做 | `test/integration/held-file-change-approval.test.ts`「[I-270101-zb76] 这一轮自己建的文件自己删：不扣、不发卡、不进做过的事，真文件删掉、副本和“已删”留着」；`test/integration/held-file-change-approval.test.ts`「[I-270101-zb76] 派出去的子任务建的，主对话收到结果后删，也算同一件事；别的一轮来删同一个文件就先问」；`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 反向：云电脑里早就有、但没登记过的文件，这一轮改过再删，也先问」；真实云电脑里的整条路在 `test/qualification/own-files-qualification.ts` | |
+| 2 | 已做 | `test/integration/held-file-change-approval.test.ts`「[ADR-0446] 反向：外来的事改你已有的文件，照旧先问」；`test/integration/held-file-change-approval.test.ts`「[ADR-0446] 反向：一封邮件和子任务结果一起送到的那一轮，不能借“同一件事”删你让它做的文件；自己这轮建的可以」 | |
 | 3 | 没做 | 聊天里画图、放大、画不出来退回文件卡片；等 PR 2233、2238 合入后做；由编码线程做 | 2027-01-15 |
 | 4 | 没做 | 改提示词，和决定 3 一起上；由编码线程做 | 2027-01-15 |
 | 5 | 没做 | 服务器先把同一件事的删除并进一张卡，App 的卡片后做；由编码线程做 | 2027-01-15 |
