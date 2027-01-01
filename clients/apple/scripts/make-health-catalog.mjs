@@ -156,6 +156,16 @@ ${maps.map(([name, rows]) => `    public static let ${name}: [Int: String] = ${t
 `;
 }
 
+export function linesOnlyIn(text, other) {
+  const known = new Set(other.split("\n"));
+  const lines = text.split("\n");
+  return lines.flatMap((line, index) => {
+    if (known.has(line)) return [];
+    const before = lines[index - 1];
+    return index > 0 && known.has(before) ? [`（接在 ${before.trim()} 后面）`, line] : [line];
+  });
+}
+
 function headerDirectory(argument) {
   if (argument) return argument;
   const sdk = execFileSync("xcrun", ["--sdk", "iphoneos", "--show-sdk-path"], {
@@ -179,8 +189,8 @@ function main() {
   if (check) {
     const kept = existsSync(target) ? readFileSync(target, "utf8") : "";
     if (kept === made) return console.log("健康种类清单和这台机器的苹果开发包一致");
-    const missing = made.split("\n").filter((line) => !kept.split("\n").includes(line));
-    const extra = kept.split("\n").filter((line) => !made.split("\n").includes(line));
+    const missing = linesOnlyIn(made, kept);
+    const extra = linesOnlyIn(kept, made);
     console.error(
       `健康种类清单和苹果开发包不一致，在装着这版 Xcode 的机器上运行 node clients/apple/scripts/make-health-catalog.mjs 重新生成，再给新种类补名字。\n开发包里多的：\n${missing.join("\n")}\n清单里多的：\n${extra.join("\n")}`,
     );
