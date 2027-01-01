@@ -367,10 +367,66 @@
         "units": [
           "audit:0/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53206521243",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:0/12",
+            "state": "failed",
+            "scenes": [
+              "looks-2-first",
+              "looks-5-lock-screen",
+              "looks-9-first-from-photo",
+              "next-32-chat-delete-files",
+              "next-32-chat-delete-files-for-good"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-3-her-approvals",
+              "next-15-her-waiting",
+              "next-20-her-approval-from-push",
+              "next-20-her-approvals-offline",
+              "next-20-her-approvals-refused",
+              "next-20-her-approvals-unread",
+              "next-15-her-agent",
+              "next-15-her-agent-memories",
+              "next-15-her-calendar"
+            ],
+            "seconds": {
+              "next-32-chat-drawings": 106,
+              "next-32-chat-many-drawings": 143,
+              "next-32-chat-delete-files": 70,
+              "next-32-chat-delete-files-for-good": 63,
+              "looks-1-her": 58,
+              "looks-2-first": 107,
+              "looks-3-empty-chat": 44,
+              "looks-4-working": 58,
+              "looks-5-lock-screen": 79,
+              "looks-6-from-photo": 50,
+              "04-chat": 72,
+              "next-2-main": 66,
+              "05-memory": 34,
+              "05-memory-without-rules": 31,
+              "06-memory-detail": 62,
+              "18-memory-more-1-edit": 62,
+              "looks-7-from-face": 51,
+              "looks-8-refused": 51,
+              "looks-9-first-from-photo": 85,
+              "looks-10-mine": 50,
+              "19-settings-more-1-abilities": 68,
+              "next-3-her": 53,
+              "next-3-her-settings": 33,
+              "next-3-her-personalization": 34,
+              "next-3-her-voice": 31,
+              "next-3-her-data": 61,
+              "next-3-her-connect-agent": 49,
+              "next-3-her-gmail": 31,
+              "next-3-her-app": 31,
+              "next-3-her-your-data": 32
+            }
+          }
+        ],
         "scenes": [
           "next-32-chat-drawings",
           "next-32-chat-many-drawings",
@@ -5981,7 +6037,8 @@
     "53202299052",
     "53196741115",
     "53204765249",
-    "53208597966"
+    "53208597966",
+    "53206521243"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
