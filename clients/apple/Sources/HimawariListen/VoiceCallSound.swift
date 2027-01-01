@@ -82,10 +82,6 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     }
 
     func start() async throws {
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let ear = try? EarWhileSpeaking()
-            self?.later { $0.ear = ear }
-        }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
                 queue.async { [self] in
@@ -95,6 +91,7 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
                     }
                     waiting = done
                     open = true
+                    loadEar()
                     observe()
                     follow(.build(course.way))
                     ticked = .now()
@@ -167,7 +164,7 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     func play(_ sound: Data) {
         queue.async { [self] in
             guard let rig, rig.engine.isRunning, let speakerFormat, let buffer = Self.buffer(pcm16: sound, format: speakerFormat) else { return }
-            listenRaw(true)
+            if !paused { listenRaw(true) }
             let ticket = lock.withLock { playback.queue(frames: Int(buffer.frameLength)) }
             if ticket.silence > 0, let silence = AVAudioPCMBuffer.holding([Float](repeating: 0, count: ticket.silence), format: speakerFormat) {
                 rig.player.scheduleBuffer(silence, completionHandler: nil)
@@ -407,6 +404,13 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         guard !interrupted else { return }
         if ownerMuted { answer(.success(())) }
         follow(course.tick(heard, passedMs: passedMs, muted: ownerMuted, running: rig?.engine.isRunning == true))
+    }
+
+    private func loadEar() {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let ear = try? EarWhileSpeaking()
+            self?.later { $0.ear = ear }
+        }
     }
 
     private var earWorks: Bool {
