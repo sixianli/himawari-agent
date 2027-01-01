@@ -53,6 +53,16 @@
         "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial",
         "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked"
       ]
+    },
+    {
+      "why": "I-270101-37gt：连续几个版本点开推送都找不到它说的那件事。落点要在真模拟器上点系统横幅才看得出来，改到这几个文件就在合并前跑",
+      "changed": [
+        "clients/apple/Sources/HimawariCore/Notifications/PushLanding.swift",
+        "clients/apple/Sources/HimawariShell/NotificationRouter.swift"
+      ],
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
+      ]
     }
   ],
   "features": [
@@ -643,12 +653,23 @@
         "looks-2-first",
         "looks-3-empty-chat",
         "looks-4-working",
-        "looks-5-lock-screen"
+        "looks-5-lock-screen",
+        "looks-6-from-photo",
+        "looks-7-from-face",
+        "looks-8-refused",
+        "looks-9-first-from-photo",
+        "looks-10-mine"
       ],
-      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；没接通的“拍一样东西”“说一句，换个新的”不出现；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
+      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；服务器不能画图时“拍一样东西”不出现，没接通的“说一句，换个新的”不出现；能画图时拍一样东西，第一次先问，再在原来的位置活过来，点“就它”才换，取消不换；照片里有人脸不发、别人的角色不画，都说清原因；自己做的样子能删，现成的不能；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
       "tests": [
         "HimawariUITests/LooksTests/testThePencilOpensTheLooksAndOneTapChangesIt",
         "HimawariUITests/LooksTests/testAServerWithoutLooksShowsNoPencil",
+        "HimawariUITests/LooksTests/testAMugComesAliveAndOnlyKeepingItChangesTheLook",
+        "HimawariUITests/LooksTests/testAPhotoWithAFaceIsNotSentAndSaysWhy",
+        "HimawariUITests/LooksTests/testSomeoneElsesCharacterIsRefusedWithAnotherIdea",
+        "HimawariUITests/LooksTests/testSomeoneNewCanStartWithAPhoto",
+        "HimawariUITests/LooksTests/testALookYouMadeCanBeDeletedAndAReadyOneCannot",
+        "HimawariUITests/LooksTests/testTheCameraPageFitsAtTheLargestTextSize",
         "HimawariUITests/LooksTests/testTheFirstLookPageStartsWithTheSunflowerAndOneTapOpensTheChat",
         "HimawariUITests/LooksTests/testTheFirstLookPageFitsAtTheLargestTextSize",
         "HimawariUITests/EndToEndTests/testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain"
@@ -686,6 +707,14 @@
       "checks": "带着那件事的编号打开 Himawari 页，直接到那件事的详情；返回后停在“等你同意”列表，不会自己又弹开",
       "tests": [
         "HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"
+      ]
+    },
+    {
+      "feature": "点系统提醒的通知，回到主会话里说同一件事的那一行",
+      "scenes": [],
+      "checks": "那一行在屏幕外、上面还盖着任务页时，点系统横幅：任务页关掉，聊天滚到那一行",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame"
       ]
     },
     {

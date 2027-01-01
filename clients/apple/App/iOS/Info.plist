@@ -79,7 +79,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>要在别的 App 里替你看或查东西时，叫醒那块小板子，由它点这台 iPhone；平时不连</string>
 	<key>NSCameraUsageDescription</key>
-	<string>扫电脑上 Himawari 设置里的配对码；你点“+”里的拍照时，拍一张给 Himawari 看；通话时你点“画面”，把镜头对着的东西给 Himawari 看</string>
+	<string>扫电脑上 Himawari 设置里的配对码；你点“+”里的拍照时，拍一张给 Himawari 看；通话时你点“画面”，把镜头对着的东西给 Himawari 看；换样子时，拍一样东西让它活过来</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>改动 Himawari 里的设置和记忆前确认是你本人</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

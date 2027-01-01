@@ -12,6 +12,7 @@ export * from "./eval.js";
 export * from "./files.js";
 export * from "./inbox.js";
 export * from "./judgment.js";
+export * from "./looks.js";
 export * from "./memory.js";
 export * from "./message-effort.js";
 export * from "./online.js";

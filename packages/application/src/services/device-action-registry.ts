@@ -914,10 +914,9 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
       detail((locale) => {
         const words = (args["words"] as readonly string[] | undefined) ?? [];
         const sought = words.join(locale === "en" ? ", " : "、");
-        if (locale === "en")
-          return joined(["Look in the folders you chose on this device", sought], ": ");
-        if (locale === "ja") return joined(["この端末で選んだフォルダの中を探す", sought], "：");
-        return joined(["在你给这台设备选过的文件夹里找", sought], "：");
+        if (locale === "en") return joined(["Look in the folders you choose", sought], ": ");
+        if (locale === "ja") return joined(["選んだフォルダの中を探す", sought], "：");
+        return joined(["在你选的文件夹里找", sought], "：");
       }),
   },
   {

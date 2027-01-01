@@ -22,6 +22,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "ownRecord",
   "openingWords",
   "viewWatch",
+  "lookAllowed",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 

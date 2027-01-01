@@ -49,6 +49,14 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual(len(self.build()['secretReferences']), len(references))
         self.assertEqual(references, {'magpie-key': 'v1', 'search': 'v1', 'github-app-client': 'v1', 'projects-github': 'v1', 'apple-push': 'v1', 'phone-line': 'v1', 'voice-front-host': 'v1'})
 
+    def test_a_picture_maker_is_written_with_only_the_name_of_its_key(self):
+        picture_maker = {'company': 'Meta', 'baseUrl': 'https://api.meta.ai/v1', 'secret': {'ref': 'picture-maker', 'version': 'v1'}, 'model': 'muse-image-2.0', 'size': '1024x1024', 'timeoutMs': 120000, 'usdMicrosPerPicture': 10000, 'mostUsdCentsAMonth': 200}
+        looked_at = {**TARGETS['judgments'], 'lookAllowed': {'modelRef': 'magpie:jev/jev-1.16', 'minConfidence': 800, 'timeoutMs': 15000}}
+        built = self.build(pictureMaker=picture_maker, judgments=looked_at)
+        self.assertEqual(built['pictureMaker'], {**{key: value for key, value in picture_maker.items() if key != 'secret'}, 'secretRef': 'picture-maker'})
+        self.assertIn({'ref': 'picture-maker', 'version': 'v1', 'purpose': 'picture-maker', 'scope': 'agent'}, built['secretReferences'])
+        self.assertNotIn('pictureMaker', self.build(pictureMaker=None))
+
     def test_keys_a_release_no_longer_knows_are_dropped(self):
         original = serving()
         for section, names in config_targets.RETIRED_CONFIGURATION.items():
@@ -63,7 +71,7 @@ class ConfigurationTest(unittest.TestCase):
         self.assertEqual(self.build(copy.deepcopy(once)), once)
 
     def test_an_instance_file_that_names_no_such_model_or_an_unknown_setting_is_refused(self):
-        for changes in ({'modelRef': 'somebody-else'}, {'embedding': {**TARGETS['embedding'], 'surprise': 1}}, {'phone': {'practice': True}}):
+        for changes in ({'modelRef': 'somebody-else'}, {'notWrittenAnywhere': 1}, {'embedding': {**TARGETS['embedding'], 'surprise': 1}}, {'phone': {'practice': True}}):
             with self.subTest(changes=list(changes)):
                 with self.assertRaises(config_targets.ConfigurationRefused):
                     self.build(**changes)

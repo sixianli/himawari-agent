@@ -20,6 +20,14 @@ export interface PairedDeviceScope {
   readonly agentId: AgentId;
 }
 
+export const DEVICE_ACCESS_STATES = ["not_asked", "denied", "off", "allowed", "unknown"] as const;
+
+export interface DeviceAccessState {
+  readonly id: string;
+  readonly name: Readonly<Record<string, string>>;
+  readonly state: (typeof DEVICE_ACCESS_STATES)[number];
+}
+
 export interface PairedDevice extends PairedDeviceScope {
   readonly id: string;
   readonly revision: number;
@@ -30,6 +38,7 @@ export interface PairedDevice extends PairedDeviceScope {
   readonly confirmPublicKey: string;
   readonly status: PairedDeviceStatus;
   readonly supportedActions: readonly string[];
+  readonly access?: readonly DeviceAccessState[] | null;
   readonly webDeviceId: string | null;
   readonly webSessionId: string | null;
   readonly pairedAt: string;

@@ -3,6 +3,11 @@ import json
 
 import config_targets
 
+TARGETS_WRITTEN = {
+    'modelRef', 'contextWindow', 'maxTokens', 'publicFetchMaximumBytes', 'embedding', 'speech', 'voiceCall', 'pictureMaker',
+    'computers', 'appConnections', 'applePush', 'operator', 'mailbox', 'judgments', 'projectsGithub', 'runEndings', 'projectPace', 'phone',
+}
+
 
 def without_retired(configuration):
     for section, names in config_targets.RETIRED_CONFIGURATION.items():
@@ -46,6 +51,8 @@ def with_embedding(configuration, target):
 
 def build(serving, instance, runtime_directory):
     targets = instance['configTargets']
+    if set(targets) - TARGETS_WRITTEN:
+        config_targets.refuse('CONFIGURATION_TARGET_NOT_WRITTEN', sorted(set(targets) - TARGETS_WRITTEN))
     configuration = copy.deepcopy(serving)
     without_retired(configuration)
     only(configuration['modelDescriptors'], lambda entry: entry.get('ref') == targets['modelRef'], targets['modelRef']).update(contextWindow=targets['contextWindow'], maxTokens=targets['maxTokens'])
@@ -55,6 +62,9 @@ def build(serving, instance, runtime_directory):
         wanted = json.loads(target(targets.get(key)))
         if wanted is not None:
             configuration[key] = wanted
+    picture_maker = config_targets.picture_maker_target(targets.get('pictureMaker'), targets.get('judgments'))[0]
+    if picture_maker is not None:
+        configuration['pictureMaker'] = picture_maker
     configuration['runPolicy'].update(json.loads(config_targets.run_policy_target(
         targets.get('computers'),
         app_connections=targets.get('appConnections'),
@@ -69,7 +79,7 @@ def build(serving, instance, runtime_directory):
     )))
     configuration['http'] = {**{key: value for key, value in configuration['http'].items() if key not in ('listenHost', 'listenPort')}, 'listenSocketPath': instance['door']['socket']}
     configuration['runtimeDirectory'] = str(runtime_directory)
-    for secret in json.loads(config_targets.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone'))):
+    for secret in json.loads(config_targets.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub'), targets.get('phone'), targets.get('pictureMaker'), targets.get('judgments'))):
         configuration['secretReferences'] = [*(entry for entry in configuration.get('secretReferences', []) if entry.get('ref') != secret['ref']), secret]
     without_unused_model_secrets(configuration)
     return configuration

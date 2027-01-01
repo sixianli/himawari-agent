@@ -1569,6 +1569,31 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(static_root_configuration(packet)(calling)['voiceCall'], self.VOICE_CALL_SEEING_TARGET)
         self.assert_maintenance_fixtures_pass(packet)
 
+    PICTURE_MAKER_TARGET = {'company': 'Meta', 'baseUrl': 'https://api.meta.ai/v1', 'secret': {'ref': 'picture-maker', 'version': 'v1'}, 'model': 'muse-image-2.0', 'size': '1024x1024', 'timeoutMs': 120000, 'usdMicrosPerPicture': 10000, 'mostUsdCentsAMonth': 200}
+    LOOKED_AT = {'lookAllowed': {'modelRef': 'magpie:jev/jev-1.16', 'minConfidence': 800, 'timeoutMs': 15000}}
+
+    def test_a_picture_maker_target_adds_the_company_and_only_the_name_of_its_key(self):
+        picture_maker, secrets = packet_maker.picture_maker_target(self.PICTURE_MAKER_TARGET, self.LOOKED_AT)
+        expected = {**{key: value for key, value in self.PICTURE_MAKER_TARGET.items() if key != 'secret'}, 'secretRef': 'picture-maker'}
+        self.assertEqual(picture_maker, expected)
+        self.assertEqual(secrets, [{'ref': 'picture-maker', 'version': 'v1', 'purpose': 'picture-maker', 'scope': 'agent'}])
+        self.assertEqual(json.loads(packet_maker.secret_references_target(None, picture_maker=self.PICTURE_MAKER_TARGET, judgments=self.LOOKED_AT)), secrets)
+        packet = self.render(TARGET_PICTURE_MAKER_JSON=json.dumps(picture_maker), TARGET_SECRET_REFERENCES_JSON=json.dumps(secrets))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        configuration = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(configuration['pictureMaker'], expected)
+        self.assertIn(secrets[0], configuration['secretReferences'])
+        self.assert_maintenance_fixtures_pass(packet)
+        self.assertNotIn('pictureMaker', static_root_configuration(self.render())(copy.deepcopy(original)))
+
+    def test_a_picture_maker_target_that_is_wrong_or_not_looked_at_is_refused(self):
+        self.assertEqual(packet_maker.picture_maker_target(None), (None, []))
+        for change in ({'company': ''}, {'baseUrl': 'http://api.meta.ai/v1'}, {'size': '1024x768'}, {'timeoutMs': 999}, {'usdMicrosPerPicture': -1}, {'mostUsdCentsAMonth': True}, {'secret': {'ref': 'picture-maker'}}, {'key': 'sk'}):
+            with self.subTest(change=change), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PICTURE_MAKER_TARGET_INVALID'):
+                packet_maker.picture_maker_target({**self.PICTURE_MAKER_TARGET, **change}, self.LOOKED_AT)
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PICTURE_MAKER_NOT_LOOKED_AT'):
+            packet_maker.picture_maker_target(self.PICTURE_MAKER_TARGET, {})
+
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), 'null')
         valid = self.VOICE_CALL_FAST_TARGET

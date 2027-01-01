@@ -1,5 +1,6 @@
 import type {
   AddPasskeyResult,
+  DeviceAccessState,
   DeviceRequestNonce,
   DeviceRequestRecord,
   DeviceSources,
@@ -20,12 +21,16 @@ type Input<TName extends keyof PairedDeviceStorePort> = Parameters<PairedDeviceS
 const deviceColumns = `id, owner_id AS ownerId, agent_id AS agentId, revision, kind, name,
   release_channel AS releaseChannel, device_public_key AS devicePublicKey,
   confirm_public_key AS confirmPublicKey, status, supported_actions AS supportedActions,
+  access_states AS access,
   web_device_id AS webDeviceId, web_session_id AS webSessionId, paired_at AS pairedAt, confirmed_at AS confirmedAt,
   revoked_at AS revokedAt, last_seen_at AS lastSeenAt`;
 
 export const INTERNAL_SESSION_NEVER_RECENTLY_AUTHENTICATED = "1970-01-01T00:00:00.000Z";
 
-type DeviceRow = Omit<PairedDevice, "supportedActions"> & { readonly supportedActions: string };
+type DeviceRow = Omit<PairedDevice, "supportedActions" | "access"> & {
+  readonly supportedActions: string;
+  readonly access: string | null;
+};
 
 const passkeyColumns = `credential_id AS credentialId, owner_id AS ownerId, agent_id AS agentId,
   public_key AS publicKey, sign_count AS signCount, transports, backed_up AS backedUp,
@@ -50,6 +55,8 @@ function toDevice(row: DeviceRow): PairedDevice {
   return Object.freeze({
     ...row,
     supportedActions: Object.freeze(JSON.parse(row.supportedActions) as string[]),
+    access:
+      row.access === null ? null : Object.freeze(JSON.parse(row.access) as DeviceAccessState[]),
   });
 }
 

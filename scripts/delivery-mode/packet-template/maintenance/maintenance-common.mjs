@@ -89,6 +89,7 @@ export const approvedPublicFetchBytes = __PKT_TARGET_PUBLIC_FETCH_BYTES__;
 export const approvedEmbeddingDescriptor = Object.freeze(__PKT_TARGET_EMBEDDING_JSON__);
 export const approvedSpeech = Object.freeze(__PKT_TARGET_SPEECH_JSON__);
 export const approvedVoiceCall = Object.freeze(__PKT_TARGET_VOICE_CALL_JSON__);
+export const approvedPictureMaker = Object.freeze(__PKT_TARGET_PICTURE_MAKER_JSON__);
 export const approvedRunPolicyAdditions = Object.freeze(__PKT_TARGET_RUN_POLICY_JSON__);
 export const approvedSecretReferences = Object.freeze(__PKT_TARGET_SECRET_REFERENCES_JSON__);
 export const approvedHttpSocket = __PKT_TARGET_HTTP_SOCKET_JSON__;
@@ -159,6 +160,7 @@ export function staticRootConfiguration(original) {
   applyApprovedEmbedding(configuration);
   if (approvedSpeech !== null) configuration.speech = structuredClone(approvedSpeech);
   if (approvedVoiceCall !== null) configuration.voiceCall = structuredClone(approvedVoiceCall);
+  if (approvedPictureMaker !== null) configuration.pictureMaker = structuredClone(approvedPictureMaker);
   for (const [key, value] of Object.entries(approvedRunPolicyAdditions)) configuration.runPolicy[key] = structuredClone(value);
   if (approvedHttpSocket !== null) {
     delete configuration.http.listenHost;
