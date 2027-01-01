@@ -61,6 +61,7 @@ final class DrawingStage {
 
     private static let blankChecks: [Duration] = [.milliseconds(300), .milliseconds(1_200), .milliseconds(2_500)]
     private static let crashesAllowed = 1
+    private static let longestWait: Duration = .seconds(15)
 
     private var files: [String: DrawnFile] = [:]
     private var lives: [String: LiveDrawing] = [:]
@@ -135,9 +136,12 @@ final class DrawingStage {
         hosts[id] = staying(id, without: host) + [Seat(host: host)]
         if let live = lives[id] {
             host.hold(live.web)
-            if let leaves = seats.sit(id, onScreen: onScreen.union([id])) { retire(leaves) }
-            if !live.checked, live.loaded { check(live, id: id) }
-        } else if drawn(host.file).phase != .still || still(host.file) == nil || onScreen.subtracting([id]).count < seats.limit {
+            _ = sit(id)
+            if !live.checked {
+                watch(live, id: id)
+                if live.loaded { check(live, id: id) }
+            }
+        } else if host.fillsScreen || drawn(host.file).phase != .still || still(host.file) == nil || onScreen.subtracting([id]).count < seats.limit {
             open(host)
         }
     }
@@ -160,9 +164,8 @@ final class DrawingStage {
 
     func rested() {
         let seen = onScreen
-        guard seen.count <= seats.limit else { return }
         for id in seen where lives[id] == nil {
-            guard let phase = files[id]?.phase, phase == .still || phase == .waiting else { continue }
+            guard let phase = files[id]?.phase, phase == .waiting || (phase == .still && seen.count <= seats.limit) else { continue }
             if let host = hosts[id]?.last(where: { $0.host?.isSeen == true })?.host { open(host) }
         }
     }
@@ -210,13 +213,33 @@ final class DrawingStage {
         #if os(iOS)
         while AnswerPainter.moving { try? await Task.sleep(for: .milliseconds(80)) }
         #endif
+        while lives[id] == nil, hosts[id]?.last?.host != nil, !sit(id) { try? await Task.sleep(for: .milliseconds(80)) }
         guard lives[id] == nil, let host = hosts[id]?.last?.host else { return }
-        if let leaves = seats.sit(id, onScreen: onScreen.union([id])) { retire(leaves) }
         let live = LiveDrawing(id: id, page: page, rules: rules)
         live.told = { [weak self, weak live] in self?.hear($0, from: live, drawn: drawn) }
         lives[id] = live
         host.hold(live.web)
         live.load()
+        watch(live, id: id)
+    }
+
+    private func sit(_ id: String) -> Bool {
+        switch seats.sit(id, onScreen: onScreen.union([id]), pictured: Set(lives.filter(\.value.checked).keys)) {
+        case .free: return true
+        case .wait: return false
+        case let .takes(from):
+            retire(from)
+            return true
+        }
+    }
+
+    private func watch(_ live: LiveDrawing, id: String) {
+        live.watching?.cancel()
+        live.watching = Task { [weak self, weak live] in
+            try? await Task.sleep(for: Self.longestWait)
+            guard !Task.isCancelled, let self, let live, self.lives[id] === live, !live.checked, live.web.window != nil else { return }
+            self.fail(id)
+        }
     }
 
     private func hear(_ news: LiveDrawing.News, from live: LiveDrawing?, drawn: DrawnFile) {
@@ -347,6 +370,7 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
     var told: (News) -> Void = { _ in }
     var checked = false
     var checking: Task<Void, Never>?
+    var watching: Task<Void, Never>?
     private(set) var loaded = false
     private let page: DrawingPage
     private let address: URL?
@@ -390,6 +414,7 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
 
     func close() {
         checking?.cancel()
+        watching?.cancel()
         told = { _ in }
         web.stopLoading()
         web.navigationDelegate = nil

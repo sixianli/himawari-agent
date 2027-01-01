@@ -127,24 +127,36 @@ import Testing
 @Suite struct DrawingSeatsTests {
     @Test func theOneAwayLongestGivesUpItsSeatFirst() {
         var seats = DrawingSeats(limit: 2)
-        let change11 = seats.sit("a", onScreen: ["a"])
-        #expect(change11 == nil)
-        let change12 = seats.sit("b", onScreen: ["a", "b"])
-        #expect(change12 == nil)
-        let change13 = seats.sit("c", onScreen: ["a", "c"])
-        #expect(change13 == "b")
+        let first = seats.sit("a", onScreen: ["a"], pictured: [])
+        #expect(first == .free)
+        let second = seats.sit("b", onScreen: ["a", "b"], pictured: ["a"])
+        #expect(second == .free)
+        let third = seats.sit("c", onScreen: ["a", "c"], pictured: ["a", "b"])
+        #expect(third == .takes(from: "b"))
         #expect(seats.taken == ["a", "c"])
         #expect(seats.away(from: ["c"]) == ["a"])
     }
 
-    @Test func whenAllAreOnScreenTheOldestGivesItUpAndTheNewestNever() {
+    @Test func whenAllAreOnScreenTheOldestWithAPictureGivesItUpAndTheNewestNever() {
         var seats = DrawingSeats(limit: 1)
-        let change14 = seats.sit("a", onScreen: ["a"])
-        #expect(change14 == nil)
-        let change15 = seats.sit("b", onScreen: ["a", "b"])
-        #expect(change15 == "a")
-        let change16 = seats.sit("b", onScreen: ["a", "b"])
-        #expect(change16 == nil)
+        let first = seats.sit("a", onScreen: ["a"], pictured: [])
+        #expect(first == .free)
+        let second = seats.sit("b", onScreen: ["a", "b"], pictured: ["a"])
+        #expect(second == .takes(from: "a"))
+        let again = seats.sit("b", onScreen: ["a", "b"], pictured: ["a"])
+        #expect(again == .free)
+    }
+
+    @Test func oneOnScreenThatHasNoPictureYetKeepsItsSeatAndTheNextWaits() {
+        var seats = DrawingSeats(limit: 1)
+        let first = seats.sit("a", onScreen: ["a", "b"], pictured: [])
+        #expect(first == .free)
+        let early = seats.sit("b", onScreen: ["a", "b"], pictured: [])
+        #expect(early == .wait)
+        #expect(seats.taken == ["a"])
+        let later = seats.sit("b", onScreen: ["a", "b"], pictured: ["a"])
+        #expect(later == .takes(from: "a"))
+        #expect(seats.taken == ["b"])
     }
 }
 

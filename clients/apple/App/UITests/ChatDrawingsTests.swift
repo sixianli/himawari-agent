@@ -55,7 +55,7 @@ final class ChatDrawingsTests: XCTestCase {
 
     func testManyMovingPicturesKeepTheChatScrolling() {
         var readings: [String] = []
-        for alive in [1, 3, 6] {
+        for alive in [1, 2, 3, 3, 2, 1] {
             let app = DemoApp.launch("next-32-chat-many-drawings", arguments: ["-HimawariDrawingsAlive", "\(alive)"])
             let meter = app.staticTexts["drawing.meter"]
             XCTAssertTrue(meter.waitForExistence(timeout: 20))
@@ -70,9 +70,11 @@ final class ChatDrawingsTests: XCTestCase {
             shoot("drawings-alive-\(alive)-up")
             for _ in 0..<4 { chat.swipeUp(velocity: .fast) }
             _ = DemoApp.waitUntil(timeout: 3) { false }
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { app.activityIndicators.count == 0 }, "a picture on screen never got past its spinner")
             readings.append("alive=\(alive) down: \(meter.label)")
             XCTAssertLessThanOrEqual(Self.livePages(meter), alive, "more pages stay alive than allowed: \(meter.label)")
             shoot("drawings-alive-\(alive)-down")
+            if alive == 1 { opensEveryPictureOnScreen(app) }
             app.terminate()
         }
         let told = XCTAttachment(string: readings.joined(separator: "\n"))
@@ -80,6 +82,21 @@ final class ChatDrawingsTests: XCTestCase {
         told.lifetime = .keepAlways
         add(told)
         print("DRAWING_METER\n" + readings.joined(separator: "\n"))
+    }
+
+    private func opensEveryPictureOnScreen(_ app: XCUIApplication) {
+        let zooms = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.drawing.zoom."))
+        let names = zooms.allElementsBoundByIndex.filter(\.isHittable).map(\.identifier)
+        XCTAssertFalse(names.isEmpty, "no picture on screen can be enlarged")
+        for name in names {
+            app.buttons[name].tap()
+            let close = app.buttons["chat.drawing.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10), "\(name) opened nothing")
+            XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15), "\(name) is empty in full screen")
+            shoot("full-screen-\(name)")
+            close.tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { !close.exists }, "the full screen did not close")
+        }
     }
 
     private static func livePages(_ meter: XCUIElement) -> Int {

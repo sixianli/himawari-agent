@@ -188,14 +188,21 @@ public struct DrawingSeats: Equatable, Sendable {
         self.limit = max(1, limit)
     }
 
-    public mutating func sit(_ id: String, onScreen: Set<String>) -> String? {
-        taken.removeAll { $0 == id }
-        taken.append(id)
-        guard taken.count > limit else { return nil }
-        let others = taken.dropLast()
-        let leaves = others.first { !onScreen.contains($0) } ?? others[others.startIndex]
-        taken.removeAll { $0 == leaves }
-        return leaves
+    public enum Turn: Equatable, Sendable {
+        case free
+        case takes(from: String)
+        case wait
+    }
+
+    public mutating func sit(_ id: String, onScreen: Set<String>, pictured: Set<String>) -> Turn {
+        let others = taken.filter { $0 != id }
+        guard others.count >= limit else {
+            taken = others + [id]
+            return .free
+        }
+        guard let leaves = others.first(where: { !onScreen.contains($0) }) ?? others.first(where: pictured.contains) else { return .wait }
+        taken = others.filter { $0 != leaves } + [id]
+        return .takes(from: leaves)
     }
 
     public mutating func leave(_ id: String) {
