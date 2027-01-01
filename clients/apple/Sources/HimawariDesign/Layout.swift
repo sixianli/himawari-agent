@@ -63,7 +63,7 @@ public enum LookLayout {
     public static let pickRing: CGFloat = 3
     public static let pickLine: CGFloat = 1
     public static let pickPixels = 228
-    public static let sheetHeight: CGFloat = 230
+    public static let sheetHeight: CGFloat = 190
     public static let firstSide: CGFloat = 270
     public static let firstGap: CGFloat = 24
 }
