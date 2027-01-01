@@ -26,6 +26,7 @@ export function inboxSummaryRef(entryId: string): string | null {
     ? `${INBOX_SUMMARY_PREFIX}${entryId.slice(INBOX_ENTRY_PREFIX.length)}`
     : null;
 }
+
 const SWEEP_BATCH = 50;
 
 export interface InboxSource {

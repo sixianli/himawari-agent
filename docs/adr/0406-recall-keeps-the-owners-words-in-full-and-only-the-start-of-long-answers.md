@@ -58,7 +58,7 @@ verified_at: e49cc525943caed7cc20e50b7da9ab97f1160f45
 ## 前提
 
 1. 找回按相关度从高到低，整段往里装，装满为止。`packages/memory-engine/src/conversation-turns.ts` 的 `recall`：“if (used >= input.maximumCharacters) break;”。
-2. 上限按字数、跟着窗口走。`apps/agent-service/src/production-conversation-tools.ts`：“DEFAULT_TOOL_RESULT_SHARE = 0.02”，窗口 100 万就是 2 万字；`apps/agent-service/src/service-main.ts` 把同一个 `toolPageCharacters` 传给了找回。这个 2% 本来是给“工具一次返回多少”定的（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 决定 6：“工具一次返回不超过 2%”），不是为找回量出来的。
+2. 上限按字数、跟着窗口走。`apps/agent-service/src/production-conversation-tools.ts`：“DEFAULT_TOOL_RESULT_SHARE = 0.02”，窗口 100 万就是 2 万字；`apps/agent-service/src/tenant-conversation-search.ts` 把同一个 `toolPageCharacters` 传给了找回。这个 2% 本来是给“工具一次返回多少”定的（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 决定 6：“工具一次返回不超过 2%”），不是为找回量出来的。
 3. Andy 2026-11-25 说过相关记忆“不要设这个上限……那不应该是去优化记忆召回的逻辑和准确度吗？”（同一条决定）。那句说的是记忆，不是旧对话原话；本方案照同样的意思，先让找回的内容更有用，再收总量。
 4. 自动找回不能停：[ADR 0361](0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md) 前提 5 记着，打开后 LoCoMo 从 78.8 升到 91.2，LongMemEval 从 70.0 升到 86.7，“模型自己很少主动搜”。
 5. 找回的对话可以按编号打开看全文：`packages/prompt-catalog/src/tools.ts` 的 `tools.conversation-open`，“打开以前的一段对话，读某个位置前后的原话”。

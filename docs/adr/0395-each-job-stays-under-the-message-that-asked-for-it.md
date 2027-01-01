@@ -235,7 +235,7 @@ flowchart LR
 | 开发者页 `run-spans.ts` 的“准备” | 从收到算到第一次问模型 | 从真正开始算；前面单独一行“排队” |
 | `sqlite-run-dispatch-operations.ts` 两处、`sqlite-thread-operations.ts` 的 `foldOwnerRuns` | 等同意、只剩后台命令、中间隔着一轮，三处各写一遍的例外 | 一个“已让到后台”的标记 |
 | `production-inbox-delivery.ts` 第 267 行和 `#ownerWaiting` | 有一轮没结束就退回去等 | 不算“已让到后台”的那轮 |
-| `sqlite-thread-operations.ts` 的 `readNewestHead` | 按谁的消息最新选历史 | 只跟着主对话那条线；歇下来时的整理（`production-run-composition.ts` 的 `readLatestRuntimeHistory`）也跟着它 |
+| `sqlite-thread-operations.ts` 的 `readNewestHead` | 按谁的消息最新选历史 | 只跟着主对话那条线；歇下来时的整理（`run-cache-keepalive.ts` 的 `readLatestRuntimeHistory`）也跟着它 |
 
 <a id="other-threads"></a>
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TAG = "BACKGROUND_MEMORY_BUDGET";
-export const COMPOSITION = "apps/agent-service/src/production-run-composition.ts";
+export const COMPOSITION = "apps/agent-service/src/run-memory-background.ts";
 export const TITLED_RUNTIME = "apps/agent-service/src/production-titled-runtime.ts";
 export const PRODUCERS = {
   ProductionMemoryEpisodes: "apps/agent-service/src/production-memory-episodes.ts",

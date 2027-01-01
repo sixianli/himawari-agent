@@ -209,7 +209,6 @@ export interface SqliteOperationalStatus {
   readonly outboxPending: number;
   readonly backgroundJobsPending: number;
   readonly memoryProjectionPending: number;
-  readonly sseEventRows: number;
   readonly deletionPending: number;
 }
 

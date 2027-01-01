@@ -169,6 +169,6 @@ describe("[P0-5] model prompt and answer payloads left by auxiliary text calls",
       .filter((file) => file.endsWith(".ts") && file !== "production-model-composition.ts")
       .filter((file) => /\bgenerateText\b/u.test(readFileSync(path.join(directory, file), "utf8")))
       .sort();
-    expect(callers).toEqual(["service-main.ts"]);
+    expect(callers).toEqual(["tenant-run-memory.ts"]);
   });
 });

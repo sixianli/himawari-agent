@@ -219,7 +219,7 @@ export const CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT = fixedPrompt({
     "告诉模型工作目录、可用命令、联网能力在最后一条消息的运行环境说明里、同样有约束力，变了只附变了的小节（ADR 0387 决定 5）；冻结的系统提示里有这一条，程序才按小节附",
   usedBy: [
     "apps/agent-service/src/production-run-policy.ts",
-    "packages/runtime-pi/src/pi-runtime-adapter.ts",
+    "packages/runtime-pi/src/request-head.ts",
   ],
   layer: "system",
   output: "free-text",
@@ -476,9 +476,10 @@ export const CHAT_LIVE_PICTURE = fixedPrompt({
   id: "chat.live-picture",
   purpose: "跟在用户带着画面的那句话后面；画面从历史里拿掉以后，这句还一字不差地留着",
   usedBy: [
-    "packages/runtime-pi/src/pi-runtime-adapter.ts",
-    "packages/runtime-pi/src/live-picture.ts",
     "packages/runtime-pi/src/call-rules.ts",
+    "packages/runtime-pi/src/live-picture.ts",
+    "packages/runtime-pi/src/request-head.ts",
+    "packages/runtime-pi/src/round-messages.ts",
   ],
   layer: "last-user-message",
   output: "free-text",

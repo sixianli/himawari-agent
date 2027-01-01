@@ -434,6 +434,7 @@ function memoryWriteFailure(error: unknown): ToolRejection {
     note: MEMORY_WRITE_NOTES[errorCode] ?? TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
   };
 }
+
 interface LedgerOutcome {
   readonly state: ActionLedgerSettledState;
   readonly errorCode: string | null;
@@ -506,6 +507,7 @@ class OwnerScopeStop extends Error {
     this.result = result;
   }
 }
+
 interface OutboundCheckRecord {
   readonly toolCallId: string;
   readonly verdict: OutboundVerdict;
@@ -571,6 +573,7 @@ function digest(value: unknown): string {
     )
     .digest("hex");
 }
+
 function executionIdentity(
   invocation: RuntimeToolInvocation,
   originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },

@@ -6,7 +6,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelDescriptor } from "@himawari-agent/application/runtime-port";
-import type { PiModelBinding, PiModelBindingPort } from "../src/pi-runtime-adapter.js";
+import type { PiModelBinding, PiModelBindingPort } from "../src/model-binding.js";
 
 interface FauxTool {
   readonly name: string;

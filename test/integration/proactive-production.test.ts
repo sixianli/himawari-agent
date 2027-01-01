@@ -33,7 +33,7 @@ import {
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerProactiveRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
+import { registerProactiveRoutes } from "../../apps/agent-service/src/http-app.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxLoop,

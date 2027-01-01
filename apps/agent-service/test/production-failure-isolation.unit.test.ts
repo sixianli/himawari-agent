@@ -2,7 +2,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { logUnhandledRejections } from "../src/process-failure-logging.js";
 import { FailureIsolation } from "../src/production-failure-isolation.js";
-import { isolatedFailureBudget } from "../src/service-main.js";
+import { isolatedFailureBudget } from "../src/tenant-failure-isolation.js";
 
 describe("failure isolation", () => {
   it("isolates while the shared resources are healthy, reports the count, and forgets failures after the window", async () => {

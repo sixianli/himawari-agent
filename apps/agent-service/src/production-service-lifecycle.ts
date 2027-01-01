@@ -23,6 +23,7 @@ export interface FailedStopStep {
 }
 
 export interface ProductionServiceLifecycleOptions {
+  readonly order?: readonly string[];
   readonly stopLimitMs?: number;
   readonly onStuck?: (step: StuckStopStep) => void;
   readonly onFailed?: (step: FailedStopStep) => void;
@@ -52,6 +53,8 @@ export class ProductionServiceLifecycle {
     if (this.#state !== "starting") throw new Error("SERVICE_LIFECYCLE_REGISTRATION_CLOSED");
     if (this.#resources.some(({ name }) => name === resource.name))
       throw new Error("SERVICE_LIFECYCLE_DUPLICATE_RESOURCE");
+    if (this.#options.order && !this.#options.order.includes(resource.name))
+      throw new Error(`SERVICE_LIFECYCLE_RESOURCE_NOT_ORDERED:${resource.name}`);
     this.#resources.push(resource);
   }
 
@@ -69,7 +72,10 @@ export class ProductionServiceLifecycle {
 
   async #stop(): Promise<void> {
     const failures: unknown[] = [];
-    const resources = [...this.#resources].reverse();
+    const order = this.#options.order ?? this.#resources.map(({ name }) => name);
+    const resources = this.#resources.toSorted(
+      (one, other) => order.indexOf(other.name) - order.indexOf(one.name),
+    );
     let deadline = Number.POSITIVE_INFINITY;
     for (const phase of STOP_PHASES) {
       if (phase === "stopAccepting") {

@@ -7,14 +7,14 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 
 export const REQUIRED_REDACTION_CALLS = Object.freeze([
   {
-    file: "packages/runtime-pi/src/pi-runtime-adapter.ts",
+    file: "packages/runtime-pi/src/admitted-model-stream.ts",
     required: "observeRequestShape(options?.fetch ?? globalThis.fetch)",
   },
   {
-    file: "packages/runtime-pi/src/pi-runtime-adapter.ts",
+    file: "packages/runtime-pi/src/admitted-model-stream.ts",
     required: "exchange.wrapFetch(requestShape.fetch)",
   },
-  { file: "packages/runtime-pi/src/pi-runtime-adapter.ts", required: "restoreModelStream(" },
+  { file: "packages/runtime-pi/src/admitted-model-stream.ts", required: "restoreModelStream(" },
   { file: "packages/runtime-pi/src/pi-model-transport.ts", required: "exchange.wrapFetch(" },
   {
     file: "apps/agent-service/src/production-model-egress.ts",

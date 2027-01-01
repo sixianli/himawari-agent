@@ -1,0 +1,68 @@
+调用点：packages/runtime-pi/src/tool-outcome.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.policy-blocked.end-call-not-in-call ==
+用途：不在语音通话里却调用 end_call 时的结果：没有可挂断的，照常回答
+位置：tool-result　输出：free-text
+----
+没有挂断：用户这一轮不是在语音通话里说的，和这次调用写在一起的话也没有显示给用户。现在照常把给用户的回答写出来。
+
+== tools.policy-blocked.file-authorization ==
+用途：没有可用的目录授权时（FILE_READ_AUTHORIZATION_UNAVAILABLE）返回给模型的说明
+位置：tool-result　输出：free-text
+----
+工具未执行：本轮没有可用的目录授权，不能读写文件或运行命令。不要重试；告诉用户目录授权不可用。
+
+== tools.policy-blocked.file-request ==
+用途：产品策略拦下不在本轮范围内的文件或命令请求时（FILE_READ_REQUEST_INVALID）返回给模型的说明
+位置：tool-result　输出：free-text
+----
+工具未执行：这个文件或命令请求不在本轮允许的范围内。不要用同样的参数重试；告诉用户这一步做不了。
+
+== tools.policy-blocked.handle ==
+用途：授权句柄已失效或撤销时（GOVERNED_HANDLE_INVALID）返回给模型的说明
+位置：tool-result　输出：free-text
+----
+工具未执行：这项操作的授权已失效或已撤销。不要重试；告诉用户需要重新授权后才能做。
+
+== tools.policy-blocked.memory-recall ==
+用途：产品策略拦下查记忆工具时（MEMORY_RECALL_OWNER_SCOPE）返回给模型的说明
+位置：tool-result　输出：free-text
+----
+工具未执行：本轮不能查长期记忆。不要重试这个工具；需要以前的信息时，告诉用户现在查不到，不要编造。
+
+== tools.policy-blocked.other ==
+用途：产品策略拦下工具调用、原因没有专门说明时返回给模型的通用说明
+位置：tool-result　输出：free-text
+----
+工具未执行：产品策略不允许本轮执行这项操作。不要重试，也不要换个工具做同一件事；告诉用户这一步没有做成。
+
+== tools.policy-blocked.owner-tell-quiet-run ==
+用途：在用户看不到最后回答的那种轮次里调用 user_tell 时的结果：改用 user_notify
+位置：tool-result　输出：free-text
+----
+这些话没有显示给用户：这一轮是系统送来的事叫醒的，要对用户说话，用 user_notify。
+
+== tools.policy-blocked.reminder ==
+用途：产品策略拦下提醒工具时（REMINDER_OWNER_SCOPE）返回给模型的说明
+位置：tool-result　输出：free-text
+----
+工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里，请用户到提醒页新建。
+
+== tools.policy-blocked.reply-skip-owner-waits ==
+用途：用户问的事还没答就调用 reply_skip 时的结果：先把回答写出来
+位置：tool-result　输出：free-text
+----
+没有跳过：用户还在等这件事的回答，和这次调用写在一起的话也没有显示给用户。现在把给用户的回答写出来。
+
+== tools.policy-blocked.talk-only-run ==
+用途：在只补说结果、不重做任何一步的那种轮次里调用工具时的结果
+位置：tool-result　输出：free-text
+----
+没有执行：这一轮只把已经有的结果告诉用户，不重做任何一步，也不接着往下做。直接写回答，要不要接着做由用户决定。
+
+== tools.policy-blocked.task-management ==
+用途：产品策略拦下后台任务管理工具时（TASK_RESOURCE_AUTHORITY_REQUIRED）返回给模型的说明
+位置：tool-result　输出：free-text
+----
+工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉用户这一步现在做不了。

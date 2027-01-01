@@ -71,7 +71,7 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 2. 现在的线：`packages/runtime-pi/src/compaction-prefix.ts` 写着 `COMPACTION_TRIGGER_CAP_TOKENS = 150_000`，清理线是它的三分之二。
 3. 续缓存的时间点已经定了。[ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md) 决定 3：“到保留时间的九成……把那次请求原样补发一遍”，只对保留时间已知的模型做。它的实现是 PR 1458，写这份时还没合并，12-22 15:14 JST 已合并。
 4. 到压缩线先清工具结果，“这一轮自己刚拿到的结果排在最后清，清完还超才压缩”（同一份，决定 4）。
-5. Pi 判断要不要压缩时，量的是会话里存的原文：`agent-session.js` 的 `_exceedsCompactionThreshold` 用 `estimateProjectedContextTokens(projection, …)`；Himawari 给单个工具结果设的上限在 `packages/runtime-pi/src/pi-runtime-adapter.ts` 的 `capToolResults` 里，发请求前才生效，Pi 看不到。
+5. Pi 判断要不要压缩时，量的是会话里存的原文：`agent-session.js` 的 `_exceedsCompactionThreshold` 用 `estimateProjectedContextTokens(projection, …)`；Himawari 给单个工具结果设的上限在 `packages/runtime-pi/src/tool-result-segments.ts` 的 `capToolResults` 里，发请求前才生效，Pi 看不到。
 6. Pi 的会话对象有 `compact()`，不在一轮里也能调用（`agent-session.js`，锁定版本 1.5.0）。
 
 7. 改之前，保留时间只从回执认：`packages/runtime-pi/src/cache-keepalive.ts` 的 `cacheRetentionFromReceipt` 第一行是 `if (typeof usage.cacheWrite1h !== "number") return undefined;`。认不出时 `packages/runtime-pi/src/pi-runtime-adapter.ts` 不记下这次请求，歇时整理和续缓存都没有起点；`packages/runtime-pi/src/tool-result-clearing.ts` 的 `cacheExpired` 也永远不成立，过期后本该顺手清掉的旧工具结果同样不清。
