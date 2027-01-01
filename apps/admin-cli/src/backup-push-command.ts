@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
-import type { ApplePushEnvironment, PushLocale } from "@himawari-agent/application";
+import type {
+  ApplePushEnvironment,
+  OwnerNoticeWords,
+  PushLocale,
+} from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const BACKUP_ALERT_PUSH_KIND = "backup_alert";
@@ -158,7 +162,7 @@ function longAgo(event: { lastSuccessAt: string | null; at: string }, unitMs: nu
     : Math.max(1, Math.floor((Date.parse(event.at) - Date.parse(event.lastSuccessAt)) / unitMs));
 }
 
-export function backupAlertPayload(event: BackupAlertEvent, locale: PushLocale): string {
+function backupAlertWords(event: BackupAlertEvent, locale: PushLocale): OwnerNoticeWords {
   const text = BACKUP_ALERT_TEXT[locale];
   const followBehind = event.state === "stale" && event.copy === "follow";
   const written =
@@ -173,27 +177,15 @@ export function backupAlertPayload(event: BackupAlertEvent, locale: PushLocale):
           : event.job === "drill"
             ? { title: text.drillTitle, body: text.drillBody(event.code) }
             : { title: text.checkTitle, body: text.checkBody(event.code) };
-  const alert =
-    "copy" in event && event.copy !== undefined && !followBehind
-      ? { ...written, body: text.inCopy(text.copies[event.copy], written.body) }
-      : written;
-  return JSON.stringify({
-    aps: {
-      alert,
-      sound: "default",
-      "thread-id": BACKUP_ALERT_PUSH_KIND,
-      "interruption-level": "active",
-      category: "himawari.plain",
-    },
-    himawari: {
-      v: 1,
-      tag: COLLAPSE_ID,
-      kind: BACKUP_ALERT_PUSH_KIND,
-      state: event.state,
-      navigate: "/",
-      actions: [],
-    },
-  });
+  return "copy" in event && event.copy !== undefined && !followBehind
+    ? { ...written, body: text.inCopy(text.copies[event.copy], written.body) }
+    : written;
+}
+
+function occurrenceOf(event: BackupAlertEvent): string {
+  return event.state === "stale"
+    ? `stale:${event.copy ?? ""}:${event.lastSuccessAt}`
+    : JSON.stringify(event);
 }
 
 export async function runBackupPush(
@@ -212,7 +204,11 @@ export async function runBackupPush(
     secretDirectory,
     collapseId: COLLAPSE_ID,
     expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
-    payload: (locale) => backupAlertPayload(event, locale),
+    kind: BACKUP_ALERT_PUSH_KIND,
+    occurrence: occurrenceOf(event),
+    at: event.at,
+    state: event.state,
+    words: (locale) => backupAlertWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });
   const header = { outputSchemaVersion: 1, command: "push.backup", state: event.state };

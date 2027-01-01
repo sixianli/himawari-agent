@@ -362,6 +362,39 @@ public final class ChatStore {
         pendingReveal = request
     }
 
+    private static let readsForPushedWords = 5
+
+    public func bringUp(
+        _ words: PushLanding.Words,
+        in threadId: String,
+        wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    ) async {
+        var reads = 0
+        await ReadRetry.keepTrying(wait: wait) {
+            if show(words, in: threadId) { return true }
+            guard await load(threadId) else { return false }
+            reads += 1
+            return show(words, in: threadId) || reads >= Self.readsForPushedWords
+        }
+    }
+
+    private func show(_ words: PushLanding.Words, in threadId: String) -> Bool {
+        guard let messageId = messageId(of: words, in: threadId) else { return false }
+        reveal(messageId: messageId, in: threadId)
+        return true
+    }
+
+    private func messageId(of words: PushLanding.Words, in threadId: String) -> String? {
+        switch words {
+        case let .message(messageId):
+            return canReveal(messageId: messageId, in: threadId) ? messageId : nil
+        case let .run(runId):
+            let answer = messages(in: threadId).last { $0.runId == runId && $0.role == .agent }?.messageId
+            let question = run(runId, in: threadId)?.progress?.forMessageId
+            return answer ?? question.flatMap { canReveal(messageId: $0, in: threadId) ? $0 : nil }
+        }
+    }
+
     public func showBrowser(_ opening: BrowserLiveOpening) {
         askedBrowser = opening
     }

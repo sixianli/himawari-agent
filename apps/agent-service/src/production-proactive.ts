@@ -142,7 +142,6 @@ export function createProactivePushSource(options: {
       const text = pick(content.summary) || pick(content.subject) || pick(content.from);
       if (!text) return undefined;
       return {
-        insightId: first.id,
         result: first.result,
         text,
         dueAt: first.dueAt,
