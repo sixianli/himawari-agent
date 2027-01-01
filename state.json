@@ -3302,7 +3302,8 @@
     "53049930898",
     "53054626169",
     "53055644267",
-    "53056576808"
+    "53056576808",
+    "53060578057"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -3735,7 +3736,7 @@
     "nightly": true,
     "at": "2026-12-31T15:30:42.304Z",
     "macs": 2,
-    "claim": "",
+    "claim": "e0d2d850d（I-270101-q5u2）",
     "runs": [
       "52993455016",
       "52994579559",
@@ -6378,6 +6379,76 @@
           "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
           "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart"
         ],
+        "state": "done",
+        "run": "53060578057",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "passed",
+            "seconds": 171.017
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+            "state": "passed",
+            "seconds": 246.079
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+            "state": "passed",
+            "seconds": 117.669
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
+            "state": "passed",
+            "seconds": 115.896
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+            "state": "passed",
+            "seconds": 90.95
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 112.964
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
+            "state": "passed",
+            "seconds": 67.547
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testDecliningOnTheApprovalCardInTheChatLeavesTheStepUndone",
+            "state": "passed",
+            "seconds": 54.942
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+            "state": "passed",
+            "seconds": 72.374
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp",
+            "state": "passed",
+            "seconds": 88.635
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testEveryRowOnTheHimawariPageOpensAndSwipesBack",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+            "state": "passed",
+            "seconds": 38.727
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "53060578057",
         "failures": 0,
