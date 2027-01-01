@@ -35,6 +35,25 @@ import Testing
 
     var ok: HTTPExchangeResponse { HTTPExchangeResponse(status: 200, body: Data(#"{"payload":{}}"#.utf8)) }
 
+    @Test func aLinkOnTheCardSaysOnlyTheSiteAndStillOpensThePage() {
+        let page = "https://notes.example/77aa11bb22cc4d339e4455ff66aa77bb"
+        let row = PendingApproval.Card.Row(label: "在 Notes 里打开", value: page)
+        #expect(row.shown == "notes.example")
+        #expect(row.link?.absoluteString == page)
+        #expect(PendingApproval.Card.Row(label: "标题", value: "周末采购").shown == "周末采购")
+    }
+
+    @Test func aCardWithoutATitleNeverShowsTheProgramsName() throws {
+        let json = """
+        {"approvalRequestId":"apr_1","revision":1,"status":"pending","semanticSnapshotHash":"h","finalRisk":"high",
+         "recentAuthenticationRequired":false,"requestedAt":"2026-11-13T06:38:00.000Z","expiresAt":"2026-11-13T06:48:00.000Z","decidedAt":null,
+         "display":null,"intent":{"capabilityRef":"mail","operation":"mail.send","threadId":"thr_1","runId":"run_1"}}
+        """
+        let card = try JSONDecoder().decode(PendingApproval.self, from: Data(json.utf8))
+        #expect(card.title == PendingApproval.untitled.localized())
+        #expect(!card.title.contains("mail.send"))
+    }
+
     @Test func aFullCardKeepsItsRowsWarningsAndFields() throws {
         let json = """
         {"displayTitle":"提交这个预约？","askedBecause":{"kind":"no_rule_allows"},

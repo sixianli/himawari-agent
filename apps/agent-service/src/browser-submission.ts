@@ -167,6 +167,7 @@ export function submissionDisplay(
       ].join("\n"),
       MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
     ),
+    bodyQuotes: true,
     origin: null,
     card: {
       rows,

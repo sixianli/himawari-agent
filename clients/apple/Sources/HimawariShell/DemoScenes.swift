@@ -103,6 +103,8 @@ enum DemoScene: String, CaseIterable {
     case herAppUnheard = "next-28-her-app-unheard"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
+    case chatAppCard = "next-33-chat-app-card"
+    case chatAppCardNamed = "next-33-chat-app-card-named"
     case chatLetter = "next-20-chat-letter"
     case chatPaymentCard = "next-23-chat-payment-card"
     case chatPaymentChanged = "next-23-chat-payment-changed"
@@ -672,6 +674,10 @@ struct DemoSceneView: View {
             DemoBookingChat()
         case .chatSignUpCard:
             DemoBookingChat(actions: .demoSignUp(), asked: DemoChatFixtures.signUp())
+        case .chatAppCard:
+            DemoBookingChat(actions: .demoAppPage(named: false), asked: DemoChatFixtures.appPage())
+        case .chatAppCardNamed:
+            DemoBookingChat(actions: .demoAppPage(named: true), asked: DemoChatFixtures.appPage())
         case .chatLetter:
             chat(DemoChatFixtures.forwardedLetter()).modifier(OpensLetters(mailbox: MailboxDemo.store()))
         case .chatPaymentCard:

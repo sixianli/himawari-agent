@@ -3090,6 +3090,7 @@ export class ProductionBrowserTools {
           ? macChromeTitle(locale, sites.map(macSiteOf).join("、"))
           : TITLES[locale](sites.join("、")),
         bodyPreview: about ? `${body}${locale === "en" ? ": " : "："}${about}` : body,
+        bodyQuotes: true,
         origin: null,
       };
     };

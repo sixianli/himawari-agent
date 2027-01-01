@@ -62,6 +62,7 @@ on:
           db-size 只读量产品库：文件大小和空闲页、每张表的行数、感知记录每一类的条数、占空间最多的 25 张表和索引、加密内容按用途和最近 21 天按天的条数和字节数、最近 21 天每天的运行数，不含任何对话内容；
           model-wait 只读量等模型的时间：从生产机向 Claude 接口发几次不带密钥的空请求看网络往返（不调模型、不花钱），逐条列出转发服务自己记的每次请求的等待毫秒数和大小，以及最近 10 天每个工具每天的耗时，不含任何对话内容；
           chat-apps 只读列出接上的聊天软件、每天收到几条消息、送出去成没成，不含任何对话内容；
+          app-tools 只读列出接上的应用里每个工具自己标的是只看还是会改、Himawari 读说明后判成什么，不含任何参数和对话内容；
           push-history 只读列出发到手机的每条推送：什么时候发的、哪一种、送没送到、它说的那条消息在不在主对话里看得见，再列最近 14 天没进队列直接发的系统提醒，不含任何推送文字和对话内容；
           voice-calls 只读列出最近 7 天每通语音通话的时间线：什么时候接通、显卡什么时候接上、为什么结束，服务器收到几秒声音、多响、听见几段话、几秒后开口，手机自己报的麦克风和听写状态，不含任何对话内容；
           recall-use 只读按周（周一起，JST）汇总每轮附上的以前的对话有几段在回答里用上了、几段没判出来，再列最近 40 轮的运行编号和逐段结果，不含任何对话内容；
@@ -137,6 +138,7 @@ on:
           - db-size
           - model-wait
           - chat-apps
+          - app-tools
           - push-history
           - voice-calls
           - recall-use
@@ -271,7 +273,7 @@ jobs:
             attempt=$((attempt + 1))
           done
           set -e
-          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|MAGPIE|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|PICTURE_MAKER|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DAY_REVIEW|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|MAGPIE|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|VOICE_FRONT|PICTURE_MAKER|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DAY_REVIEW|DRAFT|DEPLOY|BACKUP|PUSH|PHONE_LINE|CHAT_APPS|APP_TOOLS|SPEECH|CONNECTION|CACHE_PROBE|JUDGE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" = 64 ] && grep -qE '^OPS_REFUSED [A-Z_]+_(AT|SINCE|INPUT)_INVALID:' ops.log; then
             echo "::warning::派的时候输入写错了，生产机上什么都没有执行，也没有结果，照 OPS_REFUSED 那一行改好重派。它不是生产故障，所以不记成失败去拦别的 PR（事故 I-261225-c2ru）"
             exit 0

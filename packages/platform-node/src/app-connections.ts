@@ -130,6 +130,12 @@ export interface AppTool {
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly readOnly: boolean;
+  readonly labels?: AppToolLabels;
+}
+
+export interface AppToolLabels {
+  readonly readOnly: boolean | null;
+  readonly destructive: boolean | null;
 }
 
 export function appToolTitle(tool: {
@@ -194,7 +200,6 @@ export interface AppConnectionDefinition {
   readonly serverUrl: string;
   readonly clientId?: string;
   readonly clientSecret?: string;
-  readonly trustsReadOnlyLabels: boolean;
   readonly titles?: DeviceConnectionTitles;
   readonly websiteUrl?: string;
   readonly signIn?: AppConnectionSignIn;
@@ -210,7 +215,6 @@ export interface AppConnectionApp {
   readonly name: string;
   readonly title: string;
   readonly serverUrl: string;
-  readonly trustsReadOnlyLabels: boolean;
   readonly added: boolean;
 }
 
@@ -270,6 +274,7 @@ export interface ProductionAppConnectionsOptions {
   readonly fetch?: FetchLike;
   readonly serverUrlAllowed?: (url: URL) => boolean;
   readonly onFailure?: (failure: { readonly app: string | null; readonly reason: string }) => void;
+  readonly onToolsListed?: (app: AppConnectionApp, tools: readonly AppTool[]) => void;
 }
 
 export class ProductionAppConnections {
@@ -337,7 +342,6 @@ export class ProductionAppConnections {
       name: definition.name,
       title: definition.title,
       serverUrl: definition.serverUrl,
-      trustsReadOnlyLabels: definition.trustsReadOnlyLabels,
       added,
     };
   }
@@ -774,6 +778,10 @@ export class ProductionAppConnections {
           description: tool.description ?? "",
           inputSchema: tool.inputSchema as Readonly<Record<string, unknown>>,
           readOnly: tool.annotations?.readOnlyHint === true,
+          labels: {
+            readOnly: tool.annotations?.readOnlyHint ?? null,
+            destructive: tool.annotations?.destructiveHint ?? null,
+          },
         });
       }
       cursor = listed.nextCursor;
@@ -789,7 +797,10 @@ export class ProductionAppConnections {
     const client = await this.open(name);
     if (!client) return undefined;
     try {
-      return await this.#listTools(name, client);
+      const tools = await this.#listTools(name, client);
+      const app = await this.definition(name);
+      if (app) this.#options.onToolsListed?.(app, tools);
+      return tools;
     } finally {
       await client.close();
     }
@@ -866,7 +877,6 @@ export class ProductionAppConnections {
       name: app.name,
       title: app.title,
       serverUrl: app.serverUrl,
-      trustsReadOnlyLabels: false,
     };
   }
 
