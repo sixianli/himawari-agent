@@ -82,7 +82,7 @@ verified_at: b204f88de1a1c08f90087cdd1f8c23c0d361d864
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | 入口是个性化页的“聊天文字”一行（`clients/apple/Sources/HimawariManage/Settings/AppearancePages.swift` 的 `ChatTextPage`）；`clients/apple/App/UITests/SettingsPagesTests.swift`「testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize」；`clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextDefaultsToTheSystemFontAtTheSystemSize」 | |
+| 1 | 已做 | 入口是个性化页的“聊天文字”一行（`clients/apple/Sources/HimawariManage/Settings/AppearancePages.swift` 的 `ChatTextPage`）；`clients/apple/App/UITests/SettingsPagesTests.swift`「testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5」；`clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextDefaultsToTheSystemFontAtTheSystemSize」 | |
 | 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「theDefaultIsTheSystemFontInEveryLanguage」；`clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「serifUsesNewYorkAndTheBundledSerifForEachLanguage」；`clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「anInstalledFamilyDrawsLatinAndTheSystemFillsInChineseAndJapanese」 | |
 | 3 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「theSystemFontDrawsJapaneseKanjiWithAJapaneseFontAndChineseWithAChineseFont」 | |
 | 4 | 已做 | `clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextChoicesPersistAndStepsStayInRange」；`clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextDefaultsToTheSystemFontAtTheSystemSize」；`clients/apple/App/UITests/ChatComposerTests.swift`「testEveryLineOfTheChatGrowsWithTheTextSize」 | |

@@ -39,14 +39,6 @@ if [[ -d "$entry_source" && -d "$entry_library" ]] && ! diff -r -q "$entry_sourc
   fi
 fi
 
-if [[ "${HIMAWARI_DEPLOY_PROGRAM:-}" == folder ]]; then
-  exec /usr/bin/python3 -I "$repo/scripts/deploy/deploy.py" deploy <&3 3<&-
-fi
-
-remote() {
-  "$ssh_bin" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "root@$host" "$@"
-}
-
 instance_value() {
   /usr/bin/python3 -I - "$repo/scripts/delivery-mode/instances/$instance_name.json" "$1" <<'PY'
 import json, sys
@@ -57,9 +49,23 @@ print(value)
 PY
 }
 
+program="${HIMAWARI_DEPLOY_PROGRAM:-$(instance_value deployProgram)}" || refuse INSTANCE_UNREADABLE "$instance_name has no deployProgram"
+case "$program" in
+  folder) exec /usr/bin/python3 -I "$repo/scripts/deploy/deploy.py" deploy <&3 3<&- ;;
+  packet) ;;
+  *) refuse PROGRAM_UNKNOWN "deployProgram must be folder or packet, not $program" ;;
+esac
+
+remote() {
+  "$ssh_bin" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "root@$host" "$@"
+}
+
 unit_path="$(instance_value fixedByTemplate.unitPath)" || refuse INSTANCE_UNREADABLE "$instance_name"
 releases_root="$(instance_value fixedByTemplate.releasesRoot)" || refuse INSTANCE_UNREADABLE "$instance_name"
 unit_name="$(instance_value fixedByTemplate.unit)" || refuse INSTANCE_UNREADABLE "$instance_name"
+leave_folders() {
+  remote "! test -L '${releases_root%/*}/current' || /usr/bin/python3 -I '$repo/scripts/deploy/deploy.py' leave-folders" || refuse FOLDERS_NOT_LEFT "the release that runs is named by ${releases_root%/*}/current, and the unit and configuration could not be written back for this way of deploying" 3
+}
 
 release_pattern="$releases_root/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
 release_commits="$output_root/release-commits"
@@ -162,6 +168,7 @@ receive_package() {
 since_read_from_host=0
 if [[ -z "$since" ]]; then
   since_read_from_host=1
+  leave_folders
   running_dir="$(remote "grep -o -m1 -E '$release_pattern' '$unit_path'")" || refuse RUNNING_UNREADABLE "cannot read the running release from $unit_path on $host"
   since="$(running_commit "$running_dir")" || refuse RUNNING_COMMIT_UNKNOWN "running release $running_dir is neither named after a commit in this checkout nor recorded under $release_commits; pass HIMAWARI_DEPLOY_SINCE"
 fi
@@ -190,6 +197,7 @@ if [[ "${HIMAWARI_DEPLOY_FORCE:-0}" != 1 ]]; then
   fi
 fi
 
+leave_folders
 previous_packet="$(find "$output_root" -mindepth 1 -maxdepth 1 -type d -name '*-change-packet-*' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)"
 echo "CI_DEPLOY_LAST_FAILURE_REPORT ${previous_packet:-none}"
 

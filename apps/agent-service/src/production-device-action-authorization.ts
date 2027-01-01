@@ -38,6 +38,7 @@ function approvalDisplay(
       intent.detail[locale] ?? "",
       APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
     ),
+    bodyQuotes: true,
     origin: null,
   });
 }

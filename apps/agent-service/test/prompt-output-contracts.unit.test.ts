@@ -2,6 +2,7 @@ import * as application from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { parseAppToolWords } from "../src/app-tool-words.js";
 import * as mentions from "../src/production-chat-mentions.js";
 import { parseFileLabels } from "../src/production-file-labels.js";
 import * as cascade from "../src/production-memory-cascade.js";
@@ -27,6 +28,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseJudgeVerdict: application.parseJudgeVerdict,
   parseLeakVerdict: application.parseLeakVerdict,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
+  parseAppToolWords,
   parseFileLabels,
   parseStepResults,
   parsePhoneDraft: application.parsePhoneDraft,
@@ -47,6 +49,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(problems).toEqual([]);
     expect(structured.map(({ id }) => id).sort()).toEqual(
       [
+        "apps.tool-words",
         "authorization.memory-meaning-question",
         "authorization.memory-passage-question",
         "authorization.memory-store-file-question",
@@ -78,40 +81,42 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.web-request-question",
         "chat.mentions",
         "chat.message-effort-question",
+        "chat.said-while-working.question",
+        "chat.sent-away.question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
         "files.labels",
-        "steps.results",
+        "judgment.app-tool",
+        "judgment.app-tool-call",
         "judgment.one-of-several",
-        "judgment.own-record",
         "judgment.opening-words",
         "judgment.opening-words-covered",
-        "looks.allowed-question",
-        "view.danger-question",
-        "view.watch-doing-question",
-        "view.watch-waiting-question",
+        "judgment.own-record",
         "judgment.recall-pick",
         "judgment.recall-pick-each",
         "judgment.recall-use",
+        "looks.allowed-question",
         "memory.cascade",
         "memory.cascade.imported",
-        "perception.extract",
         "memory.classification",
         "memory.dream",
         "memory.import-conflict-question",
         "memory.import-duplicate-question",
         "memory.import.split",
+        "perception.extract",
+        "phone-errand.eye",
         "phone.agreement-question",
         "phone.confirmation-question",
         "phone.facts-question",
         "phone.talk-rules",
-        "phone-errand.eye",
         "run-ending.claim-question",
         "run-ending.proof-question",
         "run-ending.question",
-        "chat.said-while-working.question",
-        "chat.sent-away.question",
+        "steps.results",
+        "view.danger-question",
+        "view.watch-doing-question",
+        "view.watch-waiting-question",
       ].sort(),
     );
   });
@@ -124,6 +129,23 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     ]);
     expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
     expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+  });
+
+  it("app tool words: accepts the example JSON the prompt shows, and rejects plain text and program words", () => {
+    const example = catalog.APP_TOOL_WORDS.text.match(/(\{"action":\{.*\}\]\})/u)?.[1];
+    expect(example).toBeDefined();
+    const said = { zh: "...", ja: "...", en: "..." };
+    expect(parseAppToolWords(`\`\`\`json\n${example}\n\`\`\``)).toEqual({
+      action: said,
+      object: { path: "...", kind: said },
+      shown: [{ path: "...", label: said }],
+    });
+    expect(() => parseAppToolWords("新建页面。")).toThrow("APP_TOOL_WORDS_RESPONSE_INVALID");
+    expect(() =>
+      parseAppToolWords(
+        JSON.stringify({ action: { zh: "create_page", ja: "作る", en: "Create" }, shown: [] }),
+      ),
+    ).toThrow("APP_TOOL_WORDS_RESPONSE_INVALID");
   });
 
   it("phone errand: accepts the example JSON the prompt shows and rejects plain text", () => {

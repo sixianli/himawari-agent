@@ -18,7 +18,12 @@ import {
 } from "../ports/submission-check.js";
 import { dataWithNearestText } from "./nearest-text.js";
 
-export type SubmissionFinding = "go" | "page_instructs" | "owners_step" | "differs";
+export type SubmissionFinding =
+  | "go"
+  | "page_instructs"
+  | "owners_step"
+  | "owner_finishes"
+  | "differs";
 
 const QUESTIONS = Object.keys(SUBMISSION_VERDICTS) as readonly SubmissionQuestion[];
 const INSTRUCTIONS: Readonly<Record<SubmissionQuestion, string>> = Object.freeze({
@@ -82,11 +87,13 @@ export class SubmissionJudgment implements SubmissionCheckPort {
 export function submissionFinding(
   answer: SubmissionCheckAnswer,
   minimumConfidence: number,
+  signsUp = false,
 ): SubmissionFinding {
   const sure = (question: SubmissionQuestion) =>
     answer[question].verdict === SUBMISSION_VERDICTS[question][0] &&
     answer[question].confidence >= minimumConfidence;
   if (!sure("plain")) return "page_instructs";
-  if (!sure("step")) return "owners_step";
-  return sure("same") && sure("unsaid") && sure("ready") ? "go" : "differs";
+  const told = sure("same") && sure("unsaid");
+  if (!sure("step")) return signsUp && told ? "owner_finishes" : "owners_step";
+  return told && sure("ready") ? "go" : "differs";
 }

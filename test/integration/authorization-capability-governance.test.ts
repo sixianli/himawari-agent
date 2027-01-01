@@ -15,6 +15,7 @@ import {
   GrantService,
   type PermissionPolicy,
   PORT_ERROR_CODES,
+  UNNAMED_CARD,
   validateGovernedActionIntent,
 } from "@himawari-agent/application";
 import {
@@ -426,7 +427,7 @@ describe("authorization continuity", () => {
     if (ask.decision !== "ASK") throw new Error("expected ASK");
     expect(builds).toBe(1);
     expect((ask.approvalRequest as GovernedApprovalRequest).display).toEqual({
-      displayTitle: null,
+      displayTitle: UNNAMED_CARD.zh,
       bodyPreview: "ls -la",
       origin: { threadId: "thread-1", threadTitle: "周五去大阪" },
       askedBecause: { kind: "no_rule_allows" },
@@ -436,7 +437,7 @@ describe("authorization continuity", () => {
       kind: "no_rule_allows",
     });
   });
-  it("writes empty display facts, never an invented rule, when no display is supplied or it fails", async () => {
+  it("writes a plain title, never an invented rule, when no display is supplied or it fails", async () => {
     const f = await continuityFixture([]);
     const failing = await f.service().evaluate(intent({ id: "display-failing" }), {
       uiAvailable: true,
@@ -452,7 +453,7 @@ describe("authorization continuity", () => {
     for (const decision of [failing, bare]) {
       if (decision.decision !== "ASK") throw new Error("expected ASK");
       expect((decision.approvalRequest as GovernedApprovalRequest).display).toEqual({
-        displayTitle: null,
+        displayTitle: UNNAMED_CARD.zh,
         bodyPreview: null,
         origin: null,
         askedBecause: { kind: "no_rule_allows" },

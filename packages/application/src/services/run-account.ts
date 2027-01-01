@@ -41,6 +41,7 @@ const HANDED_BACK_CODES: ReadonlySet<string> = new Set([
   "BROWSER_CARD_DIFFERS",
   "BROWSER_CARD_NOT_CHECKED",
   "BROWSER_CARD_OWNERS_STEP",
+  "BROWSER_SIGN_UP_REFUSED",
   "VAULT_ASK_AGAIN",
 ]);
 const FINISHED_REPLIES: ReadonlySet<unknown> = new Set(["stop", "toolUse"]);
@@ -198,6 +199,11 @@ export class RunAccount {
 
   get mustTellFirst(): boolean {
     return this.#untold && this.#heldInReply === undefined;
+  }
+
+  get heldStepDropped(): boolean {
+    const last = [...this.#calls.values()].at(-1);
+    return last?.outcome === "held";
   }
 
   get untold(): boolean {

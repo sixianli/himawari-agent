@@ -171,6 +171,7 @@ export async function startMailAndApps(
     ids,
     clock,
     ...(appProfiles ? { profiles: appProfiles } : {}),
+    onToolsListed: (app, tools) => parts.appToolsListed?.(app, tools),
     resolveSecret: (ref, version) => hostModelSources(configuration).provider.resolve(ref, version),
     onFailure: (failure) =>
       writeServiceDiagnostic(errorOutput, {

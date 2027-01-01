@@ -142,6 +142,7 @@ export function handOverDisplay(
   return {
     displayTitle: card?.title ?? wording.title,
     bodyPreview: reason,
+    bodyQuotes: true,
     origin: null,
     card: {
       rows: [

@@ -49,6 +49,7 @@ import {
   type PiPhoneTalkOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
+import { APP_TOOL_WORDS_OUTPUT_TOKENS } from "./app-tool-words.js";
 import type { MemoryModelCall } from "./memory-model-call.js";
 import { modelJobLimits, outputCeiling } from "./model-job-calls.js";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
@@ -146,6 +147,11 @@ export interface ProductionModelComposition {
     prompt: string,
     admission: TrustedModelAdmissionGate,
     files: number,
+  ): Promise<string>;
+  generateAppToolWords?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
   ): Promise<string>;
   generateStepResults?(
     request: ModelJobTextRequest,
@@ -369,6 +375,47 @@ function modelTransportFor(
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
     ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
   });
+}
+
+function shortTextJobs(
+  generateText: (
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    gate: TrustedModelAdmissionGate,
+    text: AuxiliaryTextOptions,
+  ) => Promise<string>,
+) {
+  return {
+    generateFileLabels: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      files: number,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: `file-labels:${request.runId}`,
+        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
+        disableThinking: true,
+        reasoningOutputTokens: 1024,
+        requestTimeoutMs: 60000,
+        errorPrefix: "FILE_LABELS",
+      }),
+    generateAppToolWords: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: request.runId,
+        maxOutputTokens: APP_TOOL_WORDS_OUTPUT_TOKENS,
+        disableThinking: true,
+        reasoningOutputTokens: 1024,
+        requestTimeoutMs: 60000,
+        errorPrefix: "APP_TOOL_WORDS",
+      }),
+  };
 }
 
 export function createProductionModelComposition(
@@ -812,21 +859,7 @@ export function createProductionModelComposition(
         thinkingLevel,
         errorPrefix: "THREAD_TITLE",
       }),
-    generateFileLabels: (
-      request: AuxiliaryTextRequest,
-      prompt: string,
-      gate: TrustedModelAdmissionGate,
-      files: number,
-    ) =>
-      generateText(request, prompt, gate, {
-        purpose: "thread-title",
-        invocationId: `file-labels:${request.runId}`,
-        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
-        disableThinking: true,
-        reasoningOutputTokens: 1024,
-        requestTimeoutMs: 60000,
-        errorPrefix: "FILE_LABELS",
-      }),
+    ...shortTextJobs(generateText),
     generateStepResults: (
       { thinkingLevel, ...request }: ModelJobTextRequest,
       prompt: string,

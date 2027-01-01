@@ -140,6 +140,7 @@ export class OutboundContentGate {
         ...decoded.map((reading) => `${wording.decoded}${reading}`),
         `${wording[outgoing.kind]}${outgoing.content}`,
       ].join("\n"),
+      bodyQuotes: true,
       origin: null,
     };
   }

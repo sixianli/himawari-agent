@@ -47,7 +47,7 @@ describe("approval display facts", () => {
     expect(shown.bodyPreview).not.toContain("Qz7m");
     expect([...(shown.bodyPreview ?? "")].length).toBeLessThanOrEqual(61);
     expect(shown.origin).toEqual({ threadId: "thread-1", threadTitle: "周五去大阪" });
-    expect(shown.displayTitle).toBeNull();
+    expect(shown.displayTitle).toBe("运行命令");
   });
 
   it("replaces bidirectional formatting characters that could reorder what the owner reads", async () => {
@@ -81,7 +81,7 @@ describe("approval display facts", () => {
     expect([...(shown.bodyPreview ?? "")].length).toBe(2001);
   });
 
-  it("never invents a title and keeps the preview when the thread title cannot be read", async () => {
+  it("says what kind of action it is and keeps the preview when the thread title cannot be read", async () => {
     const build = createApprovalDisplayBuilder({
       threadTitle: async () => {
         throw new Error("payload unavailable");
@@ -93,7 +93,8 @@ describe("approval display facts", () => {
       arguments: { command: "ls" },
     })();
     expect(shown).toEqual({
-      displayTitle: null,
+      displayTitle: "运行命令",
+      bodyQuotes: true,
       bodyPreview: "ls",
       origin: { threadId: "thread-2", threadTitle: null },
     });

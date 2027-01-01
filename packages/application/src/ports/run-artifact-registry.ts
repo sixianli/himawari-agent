@@ -154,6 +154,13 @@ export const RUN_ARTIFACT_KINDS = {
     reader:
       "同一轮里应用自己要你再确认一次的问题和答没答过（apps/agent-service/src/production-app-tools.ts）",
   },
+  "app-consequence": {
+    purpose: "trace",
+    prefix: "app-consequence:",
+    retention: "run_log",
+    reader:
+      "要先问你的那一步第一次判出的后果，停下等你、重跑时照它办，不再判出别的（ADR 0450 决定 1）（apps/agent-service/src/production-app-tools.ts）",
+  },
   "outbound-content-check": {
     purpose: "trace",
     prefix: "outbound-content-check:",

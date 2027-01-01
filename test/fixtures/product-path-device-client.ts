@@ -63,6 +63,10 @@ export interface PendingApproval {
     readonly displayTitle: string | null;
     readonly bodyPreview: string | null;
     readonly purchase?: Record<string, unknown> | null;
+    readonly card?: {
+      readonly rows: readonly { readonly label: string; readonly value: string }[];
+      readonly newLogin?: { readonly name: string; readonly username: string } | null;
+    } | null;
     readonly handOver: { readonly browser: string; readonly spot?: string | null } | null;
   } | null;
   readonly intent: {
@@ -276,6 +280,13 @@ export class ProductPathDevice {
       risk,
       payload,
     }));
+  }
+
+  async confirmed(path: string, body: unknown): Promise<DeviceResponse> {
+    const challenge = (
+      await this.#expectOk(this.post("approvals/challenge", {}), "approvals/challenge")
+    ).json<{ challenge: string }>().challenge;
+    return this.post(path, body, challenge);
   }
 
   async #confirmed<T = Record<string, unknown>>(
