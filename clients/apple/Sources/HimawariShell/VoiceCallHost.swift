@@ -31,7 +31,7 @@ final class VoiceCallHost {
                     giveRoomBack: { [weak room] in await room?.listening?.comeBackAfterCall() }
                 )
             },
-            sight: CallSight(server: api, camera: { SightCamera() }, screen: Self.screen, takeFirstTime: Self.takeFirstTime)
+            sight: CallSight(server: api, camera: { SightCamera() }, screen: SightScreen.offered, takeFirstTime: Self.takeFirstTime)
         )
         conversation.say = { [weak chat] words, threadId in await chat?.send(words, in: threadId, spoken: true) }
         self.conversation = conversation
@@ -49,15 +49,6 @@ final class VoiceCallHost {
             case .end: conversation.hangUp()
             }
         }
-    }
-
-    private static var screen: (@MainActor () -> CallCamera)? {
-        #if canImport(ScreenCaptureKit)
-        guard #available(iOS 27.0, *) else { return nil }
-        return { SightScreen() }
-        #else
-        return nil
-        #endif
     }
 
     private static let shownBefore = "sight.shownBefore"
