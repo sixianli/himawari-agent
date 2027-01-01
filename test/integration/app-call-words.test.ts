@@ -115,6 +115,12 @@ it("[ADR-0450] the card says what is done, to which thing by its real name, and 
       "点了 10 秒后才做，这段时间能撤回。",
     ].join("\n"),
   );
+  expect((await s.approvals()).at(-1)?.display?.card?.rows).toEqual([
+    { label: "数据库", value: "旅行清单" },
+    { label: "标题", value: "周末采购" },
+    { label: "正文", value: '买 snake_case 贴纸 {"n": 1}' },
+    { label: "点了会怎样", value: "点了 10 秒后才做，这段时间能撤回。" },
+  ]);
   await s.ask({ ...SHAPE, pages: [{ properties: { title: "周日采购" } }] });
   expect(s.asked).toEqual(["make-pages"]);
   expect(s.reworded).toEqual([]);
@@ -131,21 +137,23 @@ it("[ADR-0450] a page the app never named can be opened from the card, and one i
   const s = await notes();
   const page = `https://notes.example/${UNSEEN.replaceAll("-", "")}`;
   const unseen = await s.ask({ ...SHAPE, parent: { data_source_id: page } });
-  const rows = (await s.approvals()).at(-1)?.display?.card?.rows;
+  const shownRows = async () => (await s.approvals()).at(-1)?.display?.card?.rows ?? [];
+  const links = async () => (await shownRows()).filter(({ value }) => value.startsWith("https://"));
+  const rows = await shownRows();
   expect(rows).toEqual(
     expect.arrayContaining([
       { label: "数据库", value: "一个数据库" },
       { label: "在 Notes 里打开", value: page },
-      { label: "点了之后", value: "点了 10 秒后才做，这段时间能撤回。" },
+      { label: "点了会怎样", value: "点了 10 秒后才做，这段时间能撤回。" },
     ]),
   );
   expect(unseen.body).not.toContain(page);
   await s.ask({ ...SHAPE, parent: { data_source_id: UNSEEN } });
-  expect((await s.approvals()).at(-1)?.display?.card).toBeUndefined();
+  expect(await links()).toEqual([]);
   await s.tools.execute(s.use("find-pages", { query: "旅行" }));
   const named = `https://notes.example/${DATABASE.replaceAll("-", "")}`;
   expect((await s.ask({ ...SHAPE, parent: { data_source_id: named } })).body).toContain("旅行清单");
-  expect((await s.approvals()).at(-1)?.display?.card).toBeUndefined();
+  expect(await links()).toEqual([]);
 });
 
 it("[ADR-0450][reverse] with no description written yet the card still says something readable, never the program's own words", async () => {

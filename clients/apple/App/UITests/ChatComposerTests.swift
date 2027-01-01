@@ -674,6 +674,7 @@ final class ChatComposerTests: XCTestCase {
         let named = DemoApp.launch("next-33-chat-app-card-named")
         XCTAssertTrue(named.staticTexts["在 Notion 里新建页面"].waitForExistence(timeout: 10), "a change in a connected app shows no card in the chat")
         XCTAssertTrue(named.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "旅行清单")).firstMatch.exists, "the card does not call the database by its name")
+        XCTAssertTrue(named.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "点了 10 秒后才做，这段时间能撤回。")).firstMatch.exists, "the card cuts off what the tap does")
         XCTAssertFalse(named.descendants(matching: .any)["approval.link"].exists, "a thing already called by its name still offers to be opened")
         attachScreenshot("app card with the real name", app: named)
     }

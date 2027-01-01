@@ -1,5 +1,12 @@
-import type { ApprovalCard, AppToolEffect, JsonObject } from "@himawari-agent/application";
+import type {
+  ApprovalCard,
+  ApprovalCardRow,
+  AppToolEffect,
+  JsonObject,
+} from "@himawari-agent/application";
 import {
+  APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+  approvalBodyPreview,
   CARD_LOCALES,
   type CardLocale,
   type CardWords,
@@ -35,7 +42,7 @@ export interface AppCardText {
   readonly line: string;
   readonly body: string;
   readonly after: string;
-  readonly card?: ApprovalCard;
+  readonly card: ApprovalCard;
   readonly locale: CardLocale;
 }
 
@@ -146,7 +153,8 @@ const SAID = Object.freeze({
     between: "，",
     several: (count: number) => `要做 ${count} 件事`,
     openIn: (app: string) => `在 ${app} 里打开`,
-    onAgree: "点了之后",
+    onAgree: "点了会怎样",
+    content: "内容",
     confirm: "同意",
     decline: "不用",
     own: "点了马上做。",
@@ -164,7 +172,8 @@ const SAID = Object.freeze({
     between: "、",
     several: (count: number) => `${count} 件のことをします`,
     openIn: (app: string) => `${app} で開く`,
-    onAgree: "押したあと",
+    onAgree: "押すとどうなる",
+    content: "内容",
     confirm: "承認",
     decline: "やめる",
     own: "押すとすぐに行います。",
@@ -184,7 +193,8 @@ const SAID = Object.freeze({
     between: ", ",
     several: (count: number) => `${count} things to do`,
     openIn: (app: string) => `Open in ${app}`,
-    onAgree: "After you agree",
+    onAgree: "What happens",
+    content: "Content",
     confirm: "OK",
     decline: "No",
     own: "Done as soon as you agree.",
@@ -261,6 +271,23 @@ function appCallRows(call: AppCallSaid): readonly CardRow[] {
   return rows;
 }
 
+const shownValue = (value: string) =>
+  approvalBodyPreview(value, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS);
+
+function cardOf(locale: CardLocale, rows: readonly ApprovalCardRow[]): ApprovalCard {
+  const { confirm, decline } = SAID[locale];
+  return {
+    rows: rows.flatMap(({ label, value }) => {
+      const shown = shownValue(value);
+      return shown === null ? [] : [{ label: cardLabel(label), value: shown }];
+    }),
+    warnings: [],
+    fields: [],
+    confirm,
+    decline,
+  };
+}
+
 function unnamedPage({ words, arguments: values, nameOf }: AppCallSaid): string | undefined {
   if (!words?.object) return undefined;
   return valuesAt(values, words.object.path).find(
@@ -269,7 +296,8 @@ function unnamedPage({ words, arguments: values, nameOf }: AppCallSaid): string 
       thing.startsWith("https://") &&
       URL.canParse(thing) &&
       thing.length <= APPROVAL_PAGE_URL_MAX_CHARACTERS &&
-      nameOf(thing) === undefined,
+      nameOf(thing) === undefined &&
+      shownValue(thing) === thing,
   );
 }
 
@@ -295,23 +323,11 @@ export function appCallCard(call: AppCallSaid, holdSeconds: number): AppCardText
     body: [...lines, after].join("\n"),
     after,
     locale: call.locale,
-    ...(page === undefined
-      ? {}
-      : {
-          card: {
-            rows: [
-              ...rows.flatMap(({ label, value }) =>
-                label === null ? [] : [{ label: cardLabel(label), value }],
-              ),
-              { label: cardLabel(said.openIn(call.app)), value: page },
-              { label: said.onAgree, value: after },
-            ],
-            warnings: [],
-            fields: [],
-            confirm: said.confirm,
-            decline: said.decline,
-          },
-        }),
+    card: cardOf(call.locale, [
+      ...rows.map(({ label, value }) => ({ label: label ?? said.content, value })),
+      ...(page === undefined ? [] : [{ label: said.openIn(call.app), value: page }]),
+      { label: said.onAgree, value: after },
+    ]),
   };
 }
 
@@ -328,12 +344,19 @@ export function appBatchCard(
     calls.find(({ effect }) => effect === "outside") ??
     calls.find(({ effect }) => effect === "own") ??
     calls[0];
-  const said = SAID[heaviest?.card?.locale ?? "zh"];
+  const locale = heaviest?.card?.locale ?? "zh";
+  const said = SAID[locale];
+  const lines = calls.map(({ title, card }) => card?.line ?? title);
+  const after = heaviest?.card?.after;
   return {
     title: said.several(calls.length),
     body: [
-      ...calls.map(({ title, card }, index) => `${index + 1}. ${card?.line ?? title}`),
-      ...(heaviest?.card ? [heaviest.card.after] : []),
+      ...lines.map((line, index) => `${index + 1}. ${line}`),
+      ...(after === undefined ? [] : [after]),
     ].join("\n"),
+    card: cardOf(locale, [
+      ...lines.map((value, index) => ({ label: String(index + 1), value })),
+      ...(after === undefined ? [] : [{ label: said.onAgree, value: after }]),
+    ]),
   };
 }

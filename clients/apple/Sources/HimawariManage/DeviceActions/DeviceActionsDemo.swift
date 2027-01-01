@@ -244,9 +244,12 @@ enum DeviceActionsDemo {
 
     static func appPage(named: Bool) -> [PendingApproval] {
         let database = named ? "旅行清单" : "一个数据库"
-        let card = named ? "null" : """
+        let open = named ? "" : """
+        {"label":"在 Notion 里打开","value":"https://www.notion.so/77aa11bb22cc4d339e4455ff66aa77bb"},
+        """
+        let card = """
         {"rows":[{"label":"数据库","value":"\(database)"},{"label":"标题","value":"周末采购"},{"label":"正文","value":"牛奶、鸡蛋、给客厅换的灯泡，还有周日野餐要带的水果"},
-                 {"label":"在 Notion 里打开","value":"https://www.notion.so/77aa11bb22cc4d339e4455ff66aa77bb"},{"label":"点了之后","value":"点了 10 秒后才做，这段时间能撤回。"}],
+                 \(open){"label":"点了会怎样","value":"点了 10 秒后才做，这段时间能撤回。"}],
          "warnings":[],"fields":[],"confirm":"同意","decline":"不用"}
         """
         return decode("""
