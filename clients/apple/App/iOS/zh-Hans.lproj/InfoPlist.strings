@@ -1,4 +1,4 @@
-"NSCameraUsageDescription" = "扫电脑上 Himawari 设置里的配对码；你点“+”里的拍照时，拍一张给 Himawari 看；通话时你点“画面”，把镜头对着的东西给 Himawari 看";
+"NSCameraUsageDescription" = "扫电脑上 Himawari 设置里的配对码；你点“+”里的拍照时，拍一张给 Himawari 看；通话时你点“画面”，把镜头对着的东西给 Himawari 看；换样子时，拍一样东西让它活过来";
 "NSFaceIDUsageDescription" = "改动 Himawari 里的设置和记忆前确认是你本人";
 "NSAlarmKitUsageDescription" = "你让 Himawari 定闹钟时，用 Himawari 自己的闹钟按时叫你";
 "NSCalendarsFullAccessUsageDescription" = "你让 Himawari 加、改、删日历里的事时，先读一遍再动手，做完读回来确认；打开“日历”感知后，也把日历里的安排同步到你自己的服务器，日历里删了那边也删";

@@ -19,6 +19,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LegacyRunStoragePort,
+  MadeLookStorePort,
   MailAllowanceStorePort,
   MainThreadReviewStorePort,
   McpConnectionStorePort,
@@ -1265,6 +1266,18 @@ export class SqliteDurableAdapters {
       read: (input) => this.context.read("modelRouteAlerts.read", input),
       alert: (input) => this.context.read("modelRouteAlerts.alert", input),
       recordAlert: (input) => this.context.write("modelRouteAlerts.recordAlert", input),
+    });
+  }
+
+  madeLooks(): MadeLookStorePort {
+    return Object.freeze<MadeLookStorePort>({
+      list: (input) => this.context.read("madeLooks.list", input),
+      propose: (input) => this.context.write("madeLooks.propose", input),
+      keep: (input) => this.context.write("madeLooks.keep", input),
+      addPicture: (input) => this.context.write("madeLooks.addPicture", input),
+      remove: (input) => this.context.write("madeLooks.remove", input),
+      recordDrawing: (input) => this.context.write("madeLooks.recordDrawing", input),
+      drawnSince: (input) => this.context.read("madeLooks.drawnSince", input),
     });
   }
 
