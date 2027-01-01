@@ -130,6 +130,15 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     }
   }, 60_000);
 
+  it("lets the service account reach its own files however strict the administrator's session is", async () => {
+    const host = await serverWithCloudflare();
+    const usual = process.umask(0o077);
+    const follower = followerOf(host);
+    process.umask(usual);
+    await caughtUp(host, follower);
+    expect(statSync(home(host)).mode & 0o777).toBe(0o711);
+  }, 40_000);
+
   it("never leaves half a file behind when it is cut off in the middle of sending one", async () => {
     const host = await serverWithCloudflare();
     const follower = followerOf(host);

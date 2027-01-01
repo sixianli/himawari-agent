@@ -253,7 +253,8 @@ class Follower:
         self.home = Path(self.plan["stateDirectory"])
         self.meta = self.home / "local"
         self.scratch = self.home / "scratch"
-        self.home.mkdir(mode=0o711, parents=True, exist_ok=True)
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.home.chmod(0o711)
         shutil.rmtree(self.scratch, ignore_errors=True)
         for folder in (self.meta, self.scratch):
             folder.mkdir(exist_ok=True)
