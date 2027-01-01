@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "8e14afa6099c"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWcsrxRSS7sGDGxnVHAuMrm"
+approved_at: "2027-01-01T16:15:48Z"
+approved_choice: "先看分类，开关在最上面"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -65,6 +69,19 @@ verified_at: 5a0963d62e4cfaeb709b081edd18f96e8354721a
 4. 搜索留在第一层，一次搜全部分类；结果点开直接到那条记忆。
 5. 从聊天、做过的事等处打开某条记忆或某次整理，仍然直接到那一页，不经过分类。
 6. Mac 不加一层：“最近的整理”收成一行，和“回收站”一起固定在列表底边，不跟着记忆滚；开关留在工具栏。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第一层按大分类列行、写条数，认不出的归“其他”；由编码线程做 | 2027-01-15 |
+| 2 | 没做 | 开关单独一组放最上面，回收站和最近的整理放分类下面；由编码线程做 | 2027-01-15 |
+| 3 | 没做 | 分类里的记忆页，新的在前，有细分类再分组；由编码线程做 | 2027-01-15 |
+| 4 | 没做 | 搜索留第一层，结果直接到那条记忆；由编码线程做 | 2027-01-15 |
+| 5 | 没做 | 从别处打开仍直接到目标页，补测试；由编码线程做 | 2027-01-15 |
+| 6 | 没做 | Mac 把最近的整理和回收站固定在列表底边；由编码线程做 | 2027-01-15 |
 
 <a id="options"></a>
 
