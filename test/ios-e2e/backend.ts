@@ -164,6 +164,7 @@ import {
   NOT_FILLED,
   NOT_PAID,
   NOT_SENT,
+  NOTHING_SHOWN,
   OWNER_EMAIL,
   PAID,
   PAID_ENTRY,
@@ -199,10 +200,12 @@ import {
   type ToolOutcome,
   VAULT_ACTIVITY,
   VAULT_REQUEST,
+  WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
+import { answerFromPicture, needsToLook, StagedCalls } from "./staged-calls.ts";
 import { e2eTools, startE2eBrowser } from "./tools.ts";
 
 class LiveClock extends ManualClock {
@@ -341,7 +344,11 @@ export async function fauxModel(
 }> {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
     InMemoryCredentialStore: new () => unknown;
-    fauxProvider(options: { tokensPerSecond: number; tokenSize: { min: number; max: number } }): {
+    fauxProvider(options: {
+      tokensPerSecond: number;
+      tokenSize: { min: number; max: number };
+      models: readonly { id: string; input: readonly ("text" | "image")[] }[];
+    }): {
       provider: FauxStreams;
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
@@ -390,7 +397,11 @@ export async function fauxModel(
     );
   };
   const speaking = (tokensPerSecond: number) => {
-    const faux = ai.fauxProvider({ tokensPerSecond, tokenSize: { min: 1, max: 2 } });
+    const faux = ai.fauxProvider({
+      tokensPerSecond,
+      tokenSize: { min: 1, max: 2 },
+      models: [{ id: "faux-1", input: ["text", "image"] }],
+    });
     const refill = () => faux.setResponses(Array.from({ length: 500 }, () => respond));
     refill();
     setInterval(refill, 600_000).unref();
@@ -836,6 +847,8 @@ function nextToolCall(context: unknown): ScriptedCall | null {
   const owner = lastOwnerText(context).trim();
   if (owner.startsWith(ERRAND_REQUEST)) return null;
   const results = stepResultsSinceOwner(context);
+  if (WHAT_IS_THIS.test(owner))
+    return results.length === 0 && needsToLook(context) ? { name: "view_look", input: {} } : null;
   const mac = macChromeCalls(owner, results);
   if (mac.length > 0)
     return results.some((result) => result.isError) ? null : (mac[results.length] ?? null);
@@ -860,6 +873,8 @@ function nextToolCall(context: unknown): ScriptedCall | null {
 function finalAnswer(context: unknown): string {
   const owner = lastOwnerText(context).trim();
   const results = stepResultsSinceOwner(context);
+  if (WHAT_IS_THIS.test(owner))
+    return answerFromPicture(context, contentText(results.at(-1)?.content));
   const moved = macChromeEvent(owner);
   if (moved) return macChromeEventAnswer(moved, contentText(results[0]?.content));
   if (owner.startsWith(REFUSING_REQUEST))
@@ -1286,7 +1301,9 @@ export async function startE2eBackend(
     { again: async (approvalId) => owedThings?.again(approvalId) },
   );
   let subthreads: ProductionSubthreads | undefined;
+  const staged = new StagedCalls(root, note);
   const h = await harness({
+    voice: (parts) => staged.voice(parts, origin, live, () => stoppable?.loop.wakeup()),
     backgroundWork: ({ repository, protector, commands }) => {
       const now = () => clock.now();
       const runSources = repository.runExecutionSource(ownerId, agentId);
@@ -1424,6 +1441,7 @@ export async function startE2eBackend(
     },
   });
   screens = h.screens;
+  staged.attach(h);
   const arrivals = new Map<string, { text: string; steps: { at: number; length: number }[] }>();
   live.subscribe((event) => {
     if (event.kind !== "text") return;
@@ -1494,6 +1512,7 @@ export async function startE2eBackend(
   const tools = e2eTools({
     h,
     owed,
+    viewLook: staged.viewLook,
     clock,
     workspace,
     ids,
@@ -1547,6 +1566,7 @@ export async function startE2eBackend(
     memory: adapters.memory,
     tools: tools.port,
     live,
+    calls: staged.calls,
     openingLine: new OpeningLine(live),
     policy: async () => ({
       modelRef: real?.descriptor.ref ?? E2E_MODEL_REF,
@@ -1719,7 +1739,22 @@ export async function startE2eBackend(
           macBack: MAC_BACK_SAID,
           macNotUsed: MAC_NOT_USED_SAID,
           seatsFound: SEATS_FOUND,
+          nothingShown: NOTHING_SHOWN,
         });
+      if (route === "POST /call/prepare") return reply(200, await staged.prepare());
+      if (route === "GET /call") return reply(200, staged.told());
+      if (request.method === "POST" && url.pathname === "/call/show")
+        return reply(
+          200,
+          await staged.show(
+            url.searchParams.get("where") ?? "",
+            url.searchParams.get("picture") ?? "",
+          ),
+        );
+      if (request.method === "POST" && url.pathname === "/call/say") {
+        await staged.say(url.searchParams.get("question") ?? "");
+        return reply(200, { said: true });
+      }
       if (route === "POST /mac-chrome/connect") {
         await ownersMac.connect();
         return reply(200, { connected: true });
@@ -1833,6 +1868,7 @@ export async function startE2eBackend(
       await front.stop();
       await new Promise<void>((resolve) => control.close(() => resolve()));
       await h.app.close();
+      await staged.close();
       await browser.close();
       await real?.close();
     },

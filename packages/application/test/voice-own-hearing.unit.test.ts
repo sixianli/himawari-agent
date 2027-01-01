@@ -67,6 +67,7 @@ function room(writes: (seconds: number, count: number) => string | Error) {
       },
     },
     onPiece: (piece) => pieces.push(piece),
+    onWritten: () => undefined,
     onSpeaking: () => {
       speaking += 1;
     },
