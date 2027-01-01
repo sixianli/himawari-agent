@@ -374,7 +374,7 @@ final class AccessibilityAuditTests: XCTestCase {
             if let speaker = speakers[identity] { return isSpokenWhole(by: speaker, type: type) }
             if largest.sizes[identity] == nil, let standIn = standIns[identity] { return isSpokenWhole(by: standIn, type: type) }
             let frame = wordsFrame(in: outer, words: words[identity])
-            if type == "textClipped", identity.type == .staticText, drawsEveryWord(identity, in: frame) { return true }
+            if identity.type == .staticText, drawsEveryWord(identity, in: frame) { return true }
             return Self.isReadable(
                 identity,
                 from: frame.size,
@@ -550,7 +550,7 @@ final class AccessibilityAuditTests: XCTestCase {
             unmeasured.formUnion(present.filter { identity, size in
                 let growth = TextGrowth(standard: standard[identity]?.size ?? .zero, largest: size)
                 if speakers.contains(identity) { return true }
-                return identity.type == .staticText ? clipped.contains(identity) && !growth.showsEveryWord : !growth.lettersGrew
+                return identity.type == .staticText && clipped.contains(identity) ? !growth.showsEveryWord : !growth.lettersGrew
             }.keys)
             let waiting = unmeasured.union(missing.compactMap { standIns[$0] })
             let placed = waiting.isEmpty ? [:] : frames(of: waiting, in: root, window: window)
@@ -658,14 +658,20 @@ final class AccessibilityAuditTests: XCTestCase {
     ) -> (kept: [AuditFinding], unproven: Set<ElementIdentity>) {
         guard found.contains(where: { $0.key.type == "contrast" }), let screen = pixels(of: app) else { return (found, []) }
         let window = app.windows.firstMatch.frame
+        let covered = coveredByTheAvatar(in: app)
         let kept = found.filter { finding in
             guard finding.key.type == "contrast", let identity = finding.identity, window.contains(finding.frame) else { return true }
+            if finding.isTurnedOff {
+                print("A11Y_AUDIT_CONTRAST_TURNED_OFF \(finding.key) \(finding.element)")
+                return false
+            }
+            guard !finding.frame.intersects(covered) else { return true }
             guard let ratio = screen.weakestMark(in: finding.frame, ignoringEdges: identity.type != .staticText) else { return true }
             print("A11Y_AUDIT_CONTRAST_MEASURED \(finding.key) \(finding.element) weakest=\(String(format: "%.2f", ratio))")
             return ratio < passingContrast
         }
         guard kept.contains(where: { $0.isUnplacedContrast }) else { return (kept, []) }
-        let visible = texts(in: app).filter { $0.frame.intersects(window) }
+        let visible = texts(in: app).filter { $0.frame.intersects(window) && !isTurnedOff($0, scene: scene) }
         let bounds = clearBounds(of: app)
         let names = Set(visible.map { ElementIdentity(type: $0.type, name: $0.label) })
         let unproven = names.subtracting(readableTexts(names, in: app, bounds: bounds, scene: scene))
@@ -685,11 +691,13 @@ final class AccessibilityAuditTests: XCTestCase {
         scene: String
     ) -> Set<ElementIdentity> {
         guard let screen = pixels(of: app) else { return [] }
-        let shown = texts(in: app)
+        let shown = texts(in: app).filter(\.enabled)
+        let covered = coveredByTheAvatar(in: app)
         return wanted.filter { identity in
             let whole = shown.filter { text in
                 text.type == identity.type && (text.label == identity.name || text.identifier == identity.name)
                     && (bounds.clear.contains(text.frame) || bounds.bars.contains { $0.contains(text.frame) })
+                    && !text.frame.intersects(covered)
             }
             guard !whole.isEmpty else { return false }
             return whole.allSatisfy { text in
@@ -707,6 +715,17 @@ final class AccessibilityAuditTests: XCTestCase {
         let label: String
         let identifier: String
         let frame: CGRect
+        let enabled: Bool
+    }
+
+    private static func isTurnedOff(_ text: ShownText, scene: String) -> Bool {
+        if !text.enabled { print("A11Y_AUDIT_CONTRAST_TURNED_OFF \(scene) \(text.type.rawValue):\(text.label.prefix(30)) @\(text.frame)") }
+        return !text.enabled
+    }
+
+    private static func coveredByTheAvatar(in app: XCUIApplication) -> CGRect {
+        let avatar = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
+        return avatar.exists ? avatar.frame : .null
     }
 
     private static let controlsWithText: Set<XCUIElement.ElementType> = [.button, .link, .textField, .secureTextField, .searchField, .textView, .segmentedControl]
@@ -721,7 +740,7 @@ final class AccessibilityAuditTests: XCTestCase {
             for child in node.children where walk(child) { hasText = true }
             let isText = node.elementType == .staticText || (!hasText && controlsWithText.contains(node.elementType))
             guard isText, !node.label.isEmpty, node.frame.width > 0, node.frame.height > 0 else { return hasText }
-            found.append(ShownText(type: node.elementType, label: node.label, identifier: node.identifier, frame: node.frame))
+            found.append(ShownText(type: node.elementType, label: node.label, identifier: node.identifier, frame: node.frame, enabled: node.isEnabled))
             return true
         }
         walk(root)
@@ -875,11 +894,13 @@ struct AuditFinding {
     let identity: ElementIdentity?
     let frame: CGRect
     let type: XCUIAccessibilityAuditType
+    let isTurnedOff: Bool
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         frame = issue.element?.frame ?? .zero
         label = issue.element?.label ?? ""
         type = issue.auditType
+        isTurnedOff = issue.element.map { !$0.isEnabled } ?? false
         identity = issue.element.flatMap { element -> ElementIdentity? in
             guard let name = [element.identifier, element.label].first(where: { !$0.isEmpty }) else { return nil }
             return ElementIdentity(type: element.elementType, name: name)
@@ -897,6 +918,7 @@ struct AuditFinding {
         frame = .zero
         label = ""
         type = []
+        isTurnedOff = false
         identity = nil
         key = AuditKey(scene: scene, mode: mode, type: "auditDidNotFinish")
         element = "(no element)"

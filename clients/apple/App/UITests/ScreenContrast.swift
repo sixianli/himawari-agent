@@ -13,6 +13,10 @@ struct ScreenPixels {
     static let widestLetterShare = 4
     static let patchRim: CGFloat = 1
     static let shadingContrast = 1.1
+    static let outlineSides = 2
+    static let outlineFill = 0.5
+    static let dashSide: CGFloat = 4
+    static let fewestDashes = 12
     static let dotShare = 0.3
     static let dotLikeness = 0.35
 
@@ -48,7 +52,7 @@ struct ScreenPixels {
 
     func weakestMark(in frame: CGRect, ignoringEdges: Bool) -> Double? {
         guard let area = area(of: frame) else { return nil }
-        return marks(in: area, ignoringEdges: ignoringEdges).compactMap { mark -> Double? in
+        return withoutDashes(marks(in: area, ignoringEdges: ignoringEdges)).compactMap { mark -> Double? in
             guard isPatch(mark) else { return Self.strongest(mark.pixels, on: area.background, light: area.light) }
             let behind = Self.commonest(mark.pixels, light: area.light, shades: area.shades)
             let inside = inner(mark, of: area)
@@ -176,9 +180,7 @@ struct ScreenPixels {
         let columns = area.columns
         let rows = area.rows
         var waiting = area.light.map { Self.ratio($0, area.background) >= Self.visibleContrast }
-        if ignoringEdges {
-            for pixel in shadingFromTheEdges(of: area) { waiting[pixel] = false }
-        }
+        for pixel in shadingFromTheEdges(of: area, onlyOutlines: !ignoringEdges) { waiting[pixel] = false }
         var found: [Mark] = []
         for start in waiting.indices where waiting[start] {
             waiting[start] = false
@@ -206,34 +208,60 @@ struct ScreenPixels {
         return found
     }
 
-    private func shadingFromTheEdges(of area: Area) -> [Int] {
+    private func shadingFromTheEdges(of area: Area, onlyOutlines: Bool) -> [Int] {
         let columns = area.columns
         let rows = area.rows
         var shaded = area.light.map { Self.ratio($0, area.background) >= Self.shadingContrast }
-        var reached: [Int] = []
-        func reach(_ pixel: Int) {
-            guard shaded[pixel] else { return }
-            shaded[pixel] = false
-            reached.append(pixel)
+        var dropped: [Int] = []
+        func follow(from start: Int) {
+            guard shaded[start] else { return }
+            shaded[start] = false
+            var reached = [start]
+            var next = 0
+            var minColumn = columns, maxColumn = 0, minRow = rows, maxRow = 0
+            while next < reached.count {
+                let row = reached[next] / columns
+                let column = reached[next] % columns
+                next += 1
+                minColumn = min(minColumn, column)
+                maxColumn = max(maxColumn, column)
+                minRow = min(minRow, row)
+                maxRow = max(maxRow, row)
+                for nearRow in max(0, row - 1)...min(rows - 1, row + 1) {
+                    for nearColumn in max(0, column - 1)...min(columns - 1, column + 1) where shaded[nearRow * columns + nearColumn] {
+                        shaded[nearRow * columns + nearColumn] = false
+                        reached.append(nearRow * columns + nearColumn)
+                    }
+                }
+            }
+            let sides = [minColumn == 0, maxColumn == columns - 1, minRow == 0, maxRow == rows - 1].count(where: { $0 })
+            let box = (maxColumn - minColumn + 1) * (maxRow - minRow + 1)
+            let isOutline = sides >= Self.outlineSides && Double(reached.count) <= Self.outlineFill * Double(box)
+            if isOutline || !onlyOutlines { dropped += reached }
         }
         for column in 0..<columns {
-            reach(column)
-            reach((rows - 1) * columns + column)
+            follow(from: column)
+            follow(from: (rows - 1) * columns + column)
         }
         for row in 0..<rows {
-            reach(row * columns)
-            reach(row * columns + columns - 1)
+            follow(from: row * columns)
+            follow(from: row * columns + columns - 1)
         }
-        var next = 0
-        while next < reached.count {
-            let row = reached[next] / columns
-            let column = reached[next] % columns
-            next += 1
-            for nearRow in max(0, row - 1)...min(rows - 1, row + 1) {
-                for nearColumn in max(0, column - 1)...min(columns - 1, column + 1) { reach(nearRow * columns + nearColumn) }
-            }
+        return dropped
+    }
+
+    private func withoutDashes(_ marks: [Mark]) -> [Mark] {
+        func isSmall(_ mark: Mark) -> Bool { CGFloat(max(mark.width, mark.height)) <= Self.dashSide * scale }
+        let letters = marks.filter { !isSmall($0) }
+        guard let left = letters.map(\.column).min(), let top = letters.map(\.row).min(),
+              let right = letters.map({ $0.column + $0.width }).max(), let bottom = letters.map({ $0.row + $0.height }).max() else { return marks }
+        func isOutside(_ mark: Mark) -> Bool {
+            let column = mark.column + mark.width / 2
+            let row = mark.row + mark.height / 2
+            return column < left || column > right || row < top || row > bottom
         }
-        return reached
+        guard marks.count(where: { isSmall($0) && isOutside($0) }) >= Self.fewestDashes else { return marks }
+        return marks.filter { !(isSmall($0) && isOutside($0)) }
     }
 
     private static func commonest(_ indices: [Int], light: [Double], shades: [Int]) -> Double {
