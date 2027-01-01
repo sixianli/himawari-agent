@@ -473,6 +473,33 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
     expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(expect.arrayContaining([...texts]));
   });
 
+  it("[ADR-0443] 看图和打开网址时说的每一句都登记在目录里，固定文字算可信；看不清就直说的规矩在聊天里", () => {
+    const fixed = [
+      catalog.PICTURE_SHOWN,
+      catalog.PICTURE_MODEL_CANNOT_SEE,
+      catalog.PICTURE_TOO_MANY_PIXELS,
+      catalog.PICTURE_OUT_OF_MEMORY,
+      catalog.PICTURE_BROKEN,
+      catalog.PICTURE_NOT_A_PICTURE,
+      catalog.PICTURE_MISSING,
+      catalog.PICTURE_PART_INVALID,
+      catalog.PICTURE_COMPUTER_UNAVAILABLE,
+      catalog.WEB_PICTURE_TOO_LARGE,
+      catalog.WEB_PICTURE_INTERRUPTED,
+      catalog.WEB_PICTURE_SIGN_IN,
+      catalog.WEB_ADDRESS_REFUSED,
+      catalog.ATTACHED_FILE_PICTURE,
+      catalog.TOOL_BUILTIN_READ_PICTURE,
+    ];
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining(fixed.map(({ id }) => id)),
+    );
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(
+      expect.arrayContaining([...catalog.trustedPromptTexts(fixed)]),
+    );
+    expect(catalog.CHAT_IDENTITY.text).toContain("# 看图");
+  });
+
   it("[ADR-0428-D13] lists the rules of a call and the way to hang up in the catalog and trusts their fixed text", () => {
     const fixed = [
       catalog.CHAT_CALL_RULES,

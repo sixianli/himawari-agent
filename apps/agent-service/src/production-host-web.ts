@@ -7,7 +7,9 @@ import {
   ANY_PUBLIC_HTTPS_SITE,
   createPublicWebDispatcher,
   OembedSitePostReader,
+  PublicWebPictureReader,
   type SitePostReader,
+  type WebPictureReader,
   type WebProviderDispatcher,
   type WebProviderSecrets,
 } from "@himawari-agent/platform-node";
@@ -26,6 +28,7 @@ export interface ProductionHostWebInput {
   readonly providers: readonly WebProviderId[];
   readonly secrets: readonly WebProviderSecretBinding[];
   readonly maximumBytes: number;
+  readonly pictureBytes?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -61,6 +64,7 @@ export function createProductionHostWeb(options: {
   readonly secrets: WebProviderSecretReader;
   readonly dispatcher: WebProviderDispatcher;
   readonly sitePosts?: SitePostReader;
+  readonly pictures?: WebPictureReader;
   readonly onReadFailed?: (failure: WebReadFailure) => void;
 }): ProductionHostWeb {
   const run = async (input: ProductionHostWebInput): Promise<WebToolOutcome> => {
@@ -82,6 +86,9 @@ export function createProductionHostWeb(options: {
           offset: (input.arguments["offset"] as number | undefined) ?? 0,
           maximumBytes: input.maximumBytes,
           ...(options.sitePosts ? { sitePosts: options.sitePosts } : {}),
+          ...(options.pictures && input.pictureBytes !== undefined
+            ? { pictures: { reader: options.pictures, maximumBytes: input.pictureBytes } }
+            : {}),
         });
   };
   return {
@@ -118,17 +125,19 @@ export function createConfiguredHostWeb(input: {
     (route) => route !== undefined,
   );
   if (!routes.length) return undefined;
+  const anySite = input.runPolicy?.publicFetch
+    ? createPublicWebDispatcher({
+        allowedTargets: ANY_PUBLIC_HTTPS_SITE,
+        isPublicAddress: isPublicEgressAddress,
+      })
+    : undefined;
   return createProductionHostWeb({
     secrets: input.secrets,
     ...(input.onReadFailed ? { onReadFailed: input.onReadFailed } : {}),
-    ...(input.runPolicy?.publicFetch
+    ...(anySite
       ? {
-          sitePosts: new OembedSitePostReader({
-            dispatcher: createPublicWebDispatcher({
-              allowedTargets: ANY_PUBLIC_HTTPS_SITE,
-              isPublicAddress: isPublicEgressAddress,
-            }),
-          }),
+          sitePosts: new OembedSitePostReader({ dispatcher: anySite }),
+          pictures: new PublicWebPictureReader({ dispatcher: anySite }),
         }
       : {}),
     dispatcher: createPublicWebDispatcher({

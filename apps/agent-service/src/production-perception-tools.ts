@@ -1,4 +1,4 @@
-import type { OwnerTimeZoneReader } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RuntimeProjectionImage } from "@himawari-agent/application";
 import {
   type DataClassification,
   type HealthFallbackDay,
@@ -248,13 +248,17 @@ export interface PerceptionToolHooks {
     readonly name: string;
     readonly bytes: Uint8Array;
   }) => Promise<string>;
+  readonly keepPicture: (file: {
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }) => Promise<{ readonly card: string; readonly image?: RuntimeProjectionImage }>;
   readonly readFile: (path: string) => Promise<Uint8Array>;
 }
 
 export interface PerceptionToolResult {
   readonly value: unknown;
   readonly contentClassification?: DataClassification;
-  readonly images?: readonly DeviceActionPicture[];
+  readonly images?: readonly RuntimeProjectionImage[];
   readonly displayImages?: readonly DeviceActionPicture[];
 }
 
@@ -875,9 +879,12 @@ export class ProductionPerceptionTools {
     if (done?.["originalMissing"] === true) notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
     if (pictures.length > 0 && !seen) notes.push(TOOL_RESULT_PHOTOS_NOT_SEEN.text);
     const files: string[] = [];
+    const closer: RuntimeProjectionImage[] = [];
     for (const original of originals)
       try {
-        files.push(await hooks.saveFile(original));
+        const kept = await hooks.keepPicture(original);
+        files.push(kept.card);
+        if (kept.image) closer.push(kept.image);
       } catch {
         notes.push(TOOL_RESULT_PHOTOS_FILE_NOT_KEPT.text);
       }
@@ -892,7 +899,7 @@ export class ProductionPerceptionTools {
         ...(files.length === 0 ? {} : { file: files.join("\n") }),
         note: notes.join("\n"),
       },
-      ...(seen ? { images: pictures } : {}),
+      ...(seen ? { images: closer.length === pictures.length ? closer : pictures } : {}),
       ...(pictures.length > 0 ? { displayImages: pictures } : {}),
     };
   }

@@ -100,10 +100,10 @@ it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows 
     });
 
   const first = await save("call-1", "../账单 2026.csv", "日期,金额\n12-01,1200\n");
-  expect(first).toContain("/srv/work/downloads/_账单 2026.csv");
-  expect(first).toContain("12-01,1200");
+  expect(first.card).toContain("/srv/work/downloads/_账单 2026.csv");
+  expect(first.card).toContain("12-01,1200");
   const second = await save("call-2", "../账单 2026.csv", "日期,金额\n12-02,80\n");
-  expect(second).toContain("/srv/work/downloads/_账单 2026 (2).csv");
+  expect(second.card).toContain("/srv/work/downloads/_账单 2026 (2).csv");
 
   expect(machine.placedIn).toEqual([RUN_ID, RUN_ID, RUN_ID, RUN_ID]);
   expect(new Set(machine.settles).size).toBe(2);
@@ -124,6 +124,54 @@ it("[I-261220-qou7] keeps a file a page gave in Himawari's own workspace, shows 
     "downloads/_账单 2026.csv",
   ]);
   expect(listed.items.every((item) => item.copyRef !== null)).toBe(true);
+});
+
+it("[ADR-0443] 从网上取来看的原图留在工作目录，标明是看过的；同一张再看一次不存第二份", async () => {
+  const { files, machine, repository, protector } = await filesOnThisMachine();
+  const original = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(900)]);
+  const look = (toolCallId: string) =>
+    files.bring({
+      runId: RUN_ID,
+      threadId: THREAD_ID,
+      toolCallId,
+      deadlineAt: new Date(Date.parse(T1) + 60_000).toISOString(),
+      dataClassification: "private",
+      name: "menu.png",
+      version: "https://shop.example.org/menu.png",
+      source: original,
+      inlineTokens: 0,
+      lookedAtOnly: true,
+      saveCopy: async (key, bytes, mediaType) => {
+        const ref = `copy:${toolCallId}:${key}`;
+        await repository.payloadStore(OWNER_ID, AGENT_ID).put(
+          await protector.protect({
+            ...scope,
+            ref,
+            dataClassification: "private",
+            contentType: mediaType,
+            plaintext: bytes,
+            createdAt: T1,
+          }),
+        );
+        return { ref };
+      },
+    });
+  const first = await look("look-1");
+  const again = await look("look-2");
+  expect(again.placed.path).toBe(first.placed.path);
+  expect(await readFile(path.join(machine.workspace, first.placed.path))).toEqual(original);
+  const listed = await repository.threadArtifacts().list({
+    ...scope,
+    threadId: THREAD_ID,
+    kind: null,
+    latestOnly: true,
+    search: null,
+    before: null,
+    limit: 50,
+  });
+  expect(listed.items.map((item) => [item.path, item.source])).toEqual([
+    [first.placed.path, "web"],
+  ]);
 });
 
 it("[I-261220-qou7] reads a file this run just made, by the place Himawari knows it under, to give to a web page", async () => {

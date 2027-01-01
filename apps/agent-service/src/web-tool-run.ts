@@ -10,6 +10,9 @@ import {
   type SitePostAnswer,
   type SitePostReader,
   searchWithProviders,
+  type WebPicture,
+  type WebPictureAnswer,
+  type WebPictureReader,
   type WebProvider,
   type WebProviderAttempt,
   WebProviderChainError,
@@ -25,6 +28,10 @@ import {
   SITE_POST_REFUSED,
   SITE_POST_TEXT_CUT,
   SITE_POST_UNREACHABLE,
+  WEB_ADDRESS_REFUSED,
+  WEB_PICTURE_INTERRUPTED,
+  WEB_PICTURE_SIGN_IN,
+  WEB_PICTURE_TOO_LARGE,
 } from "@himawari-agent/prompt-catalog";
 
 export interface WebToolOutcome {
@@ -32,6 +39,8 @@ export interface WebToolOutcome {
   readonly code: ToolFailureCode | null;
   readonly output: string;
   readonly fellBackFrom?: readonly WebProviderAttempt[];
+  readonly picture?: WebPicture;
+  readonly withoutProvider?: true;
 }
 
 export const providerSource: Readonly<Record<WebProviderId, string>> = {
@@ -122,6 +131,85 @@ const siteAnswerNotice = {
   unreachable: SITE_POST_UNREACHABLE,
 } as const;
 
+const webFailure = (error: ToolFailureCode, message: string): WebToolOutcome => ({
+  ok: false,
+  code: error,
+  output: JSON.stringify({ error, message }),
+  withoutProvider: true,
+});
+
+const signInOutput = (error: ToolFailureCode) =>
+  JSON.stringify({ error, message: WEB_PICTURE_SIGN_IN.text });
+
+const PAGE_ARRIVED_FIRST_MS = 2000;
+
+async function lookForPicture(
+  input: {
+    readonly url: string;
+    readonly offset: number;
+    readonly pictures?: { readonly reader: WebPictureReader; readonly maximumBytes: number };
+    readonly signal?: AbortSignal;
+  },
+  signal: AbortSignal,
+  reading: Promise<readonly [PromiseSettledResult<unknown>, unknown]>,
+  stop: AbortController,
+): Promise<WebPictureAnswer> {
+  if (!input.pictures || input.offset !== 0) return { status: "not_picture" };
+  let recognised = false;
+  let waiting: NodeJS.Timeout | undefined;
+  void reading.then(([page]) => {
+    if (page.status === "fulfilled" && !recognised)
+      waiting = setTimeout(() => stop.abort(), PAGE_ARRIVED_FIRST_MS);
+  });
+  try {
+    return await input.pictures.reader.read(input.url, {
+      maximumBytes: input.pictures.maximumBytes,
+      signal,
+      onPicture: () => {
+        recognised = true;
+        clearTimeout(waiting);
+      },
+    });
+  } catch {
+    input.signal?.throwIfAborted();
+    return { status: "not_picture" };
+  } finally {
+    recognised = true;
+    clearTimeout(waiting);
+  }
+}
+
+function openedPicture(url: string, answer: WebPictureAnswer): WebToolOutcome | undefined {
+  switch (answer.status) {
+    case "picture":
+      return {
+        ok: true,
+        code: null,
+        output: JSON.stringify({
+          retrievedAt: new Date().toISOString(),
+          source: new URL(answer.picture.url).hostname,
+          contentKind: "untrusted_picture",
+          url,
+        }),
+        picture: answer.picture,
+        withoutProvider: true,
+      };
+    case "address_denied":
+      return webFailure("WEB_ADDRESS_REFUSED", WEB_ADDRESS_REFUSED.text);
+    case "interrupted":
+      return webFailure("WEB_PICTURE_INTERRUPTED", WEB_PICTURE_INTERRUPTED.text);
+    case "too_large":
+      return webFailure(
+        "WEB_PICTURE_TOO_LARGE",
+        renderPrompt(WEB_PICTURE_TOO_LARGE, {
+          limit: `${Math.floor(answer.maximumBytes / (1024 * 1024))} MB`,
+        }),
+      );
+    default:
+      return undefined;
+  }
+}
+
 export async function runWebFetch(input: {
   readonly url: string;
   readonly offset: number;
@@ -129,15 +217,28 @@ export async function runWebFetch(input: {
   readonly providers: readonly WebProviderId[];
   readonly create: (id: WebProviderId) => WebProvider;
   readonly sitePosts?: SitePostReader;
+  readonly pictures?: { readonly reader: WebPictureReader; readonly maximumBytes: number };
   readonly signal?: AbortSignal;
 }): Promise<WebToolOutcome> {
   const unsupported: SitePostAnswer = { status: "unsupported" };
-  const [page, site] = await Promise.allSettled([
-    fetchWithProviders(input),
+  const pageStop = new AbortController();
+  const pictureStop = new AbortController();
+  const stoppedBy = (stop: AbortController) =>
+    input.signal ? AbortSignal.any([input.signal, stop.signal]) : stop.signal;
+  const pageSignal = stoppedBy(pageStop);
+  const reading = Promise.allSettled([
+    fetchWithProviders({ ...input, signal: pageSignal }),
     input.sitePosts && input.offset === 0
-      ? input.sitePosts.read(input.url, input.signal)
+      ? input.sitePosts.read(input.url, pageSignal)
       : unsupported,
   ]);
+  const opened = await lookForPicture(input, stoppedBy(pictureStop), reading, pictureStop);
+  const pictureOutcome = openedPicture(input.url, opened);
+  if (pictureOutcome) {
+    pageStop.abort();
+    return pictureOutcome;
+  }
+  const [page, site] = await reading;
   input.signal?.throwIfAborted();
   const answer = site.status === "fulfilled" ? site.value : unsupported;
   const post = answer.status === "read" ? { post: sitePostReport(answer.post) } : {};
@@ -182,7 +283,10 @@ export async function runWebFetch(input: {
         ...post,
       }),
     };
-  if (answer.status === "unsupported") return { ok: false, ...failure };
+  if (answer.status === "unsupported")
+    return opened.status === "sign_in_needed"
+      ? { ...failure, ok: false, output: signInOutput(failure.code) }
+      : { ok: false, ...failure };
   return {
     ok: false,
     code: failure.code,

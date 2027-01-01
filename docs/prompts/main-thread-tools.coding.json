@@ -3,7 +3,7 @@
     "type": "function",
     "function": {
       "name": "read",
-      "description": "读工作目录里的文本文件。read 只能读文本文件，读不了图片。用户在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。",
+      "description": "读工作目录里的文本文件，或者看里面的图片。文本太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。图片会直接给你看；字小、横着或倒着时，填 picture 裁出那一块、转正、放大，每次都从原图裁，可以看几次。用户在对话里发的图片会直接附在消息里给你，不用 read 去读。目录之外的路径会被拒绝。",
       "parameters": {
         "type": "object",
         "required": [
@@ -21,6 +21,34 @@
           "limit": {
             "type": "number",
             "description": "Maximum number of lines to read"
+          },
+          "picture": {
+            "type": "object",
+            "description": "可选，只在文件是图片时填：从原图里裁出一块，转正、放大后给你看；不填就看整张。left、top、right、bottom 是这一块的四条边占整张图宽高的比例（0 到 1），按整张图没转之前算；turn 是裁出后逆时针转多少度，不用转填 0。",
+            "properties": {
+              "left": {
+                "type": "number"
+              },
+              "top": {
+                "type": "number"
+              },
+              "right": {
+                "type": "number"
+              },
+              "bottom": {
+                "type": "number"
+              },
+              "turn": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "left",
+              "top",
+              "right",
+              "bottom",
+              "turn"
+            ]
           },
           "activity": {
             "type": "string",
