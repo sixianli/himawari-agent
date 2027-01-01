@@ -35,6 +35,7 @@ import {
 } from "./production-inbox.js";
 import type { ProductionSubthreads } from "./production-subthreads.js";
 import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
+import { WakeableSweep } from "./repeating-work.js";
 import {
   decodeSkillFiles,
   encodeSkillFiles,
@@ -192,13 +193,15 @@ export class ProductionTrials {
   readonly #listeners = new Map<string, Set<Listener>>();
   readonly #prepareFailures = new Map<string, number>();
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #sweeping: Promise<void> | undefined;
-  #again = false;
-  #stopped = false;
+  readonly #sweeps: WakeableSweep;
 
   constructor(options: ProductionTrialsOptions) {
     this.#options = options;
+    this.#sweeps = new WakeableSweep({
+      sweep: () => this.#sweep(),
+      onFailure: (error) => options.onFailure?.("sweep", error),
+      afterFailureMs: SWEEP_AFTER_FAILURE_MS,
+    });
   }
 
   get #scope() {
@@ -499,40 +502,15 @@ export class ProductionTrials {
   }
 
   wake(): void {
-    if (this.#stopped) return;
-    if (this.#sweeping) {
-      this.#again = true;
-      return;
-    }
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    this.#sweeping = this.#sweep()
-      .catch((error: unknown) => {
-        this.#options.onFailure?.("sweep", error);
-        return SWEEP_AFTER_FAILURE_MS;
-      })
-      .then((next) => {
-        this.#sweeping = undefined;
-        if (this.#stopped) return;
-        if (this.#again) {
-          this.#again = false;
-          this.wake();
-        } else if (next !== undefined) {
-          this.#timer = setTimeout(() => this.wake(), next);
-          this.#timer.unref?.();
-        }
-      });
+    this.#sweeps.wake();
   }
 
   stopAccepting(): void {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
+    this.#sweeps.stopAccepting();
   }
 
-  async close(): Promise<void> {
-    this.stopAccepting();
-    await this.#sweeping;
+  close(): Promise<void> {
+    return this.#sweeps.close();
   }
 
   async #sweep(): Promise<number | undefined> {

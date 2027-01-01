@@ -14,6 +14,7 @@ import { herWordsPushKey } from "@himawari-agent/application";
 import { REMINDER_DUE_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import { decisionDurationMs, spokenDecisionId } from "./production-inbox-delivery.js";
+import { RepeatingWork } from "./repeating-work.js";
 
 type Post = Parameters<ThreadCommandService["postAgentMessage"]>[0];
 
@@ -67,12 +68,15 @@ export interface ProductionReminderInboxOptions {
 export class ProductionReminderInbox {
   readonly #options: ProductionReminderInboxOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #running: Promise<unknown> | undefined;
-  #stopped = true;
+  readonly #loop: RepeatingWork;
 
   constructor(options: ProductionReminderInboxOptions) {
     this.#options = options;
+    this.#loop = new RepeatingWork({
+      run: () => this.tick(),
+      intervalMs: options.intervalMs ?? DEFAULT_INTERVAL_MS,
+      onFailure: options.onFailure,
+    });
   }
 
   registerSource(registry: InboxSourceRegistry): void {
@@ -92,36 +96,11 @@ export class ProductionReminderInbox {
   }
 
   start(): void {
-    if (!this.#stopped) return;
-    this.#stopped = false;
-    this.#schedule(0);
+    this.#loop.start();
   }
 
-  async stop(): Promise<void> {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    await this.#running?.catch(() => undefined);
-  }
-
-  #schedule(delay: number): void {
-    if (this.#stopped) return;
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#running = this.tick()
-        .catch((error: unknown) => this.#fail(error))
-        .finally(() => {
-          this.#running = undefined;
-          this.#schedule(this.#options.intervalMs ?? DEFAULT_INTERVAL_MS);
-        });
-    }, delay);
-    this.#timer.unref?.();
-  }
-
-  #fail(error: unknown): void {
-    try {
-      this.#options.onFailure?.(error);
-    } catch {}
+  stop(): Promise<void> {
+    return this.#loop.stop();
   }
 
   async tick(): Promise<number> {

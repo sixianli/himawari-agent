@@ -42,6 +42,7 @@ import {
   type TrialReport,
   trialThreadsOf,
 } from "./production-trials.js";
+import { WakeableSweep } from "./repeating-work.js";
 import {
   decodeSkillFiles,
   encodeSkillFiles,
@@ -254,14 +255,16 @@ const isWhole = ({ kind, saved }: TrialReport["files"][number]) => kind === "del
 
 export class ProductionSkillTrials {
   readonly #options: ProductionSkillTrialsOptions;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #sweeping: Promise<void> | undefined;
-  #again = false;
-  #stopped = false;
+  readonly #sweeps: WakeableSweep;
   readonly #leaving = new Set<string>();
 
   constructor(options: ProductionSkillTrialsOptions) {
     this.#options = options;
+    this.#sweeps = new WakeableSweep({
+      sweep: () => this.#sweep(),
+      onFailure: options.onFailure,
+      afterFailureMs: SWEEP_AFTER_FAILURE_MS,
+    });
   }
 
   get #scope() {
@@ -464,7 +467,7 @@ export class ProductionSkillTrials {
   async letGo(ids: readonly string[]): Promise<void> {
     for (const id of ids) this.#leaving.add(id);
     try {
-      await this.#sweeping;
+      await this.#sweeps.sweepEnded();
       for (const id of ids) {
         const trial = await this.#options.store.read({ ...this.#scope, id });
         if (trial?.state === "running") await this.#stop(trial);
@@ -489,40 +492,15 @@ export class ProductionSkillTrials {
   }
 
   wake(): void {
-    if (this.#stopped) return;
-    if (this.#sweeping) {
-      this.#again = true;
-      return;
-    }
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    this.#sweeping = this.#sweep()
-      .catch((error: unknown) => {
-        this.#options.onFailure(error);
-        return SWEEP_AFTER_FAILURE_MS;
-      })
-      .then((next) => {
-        this.#sweeping = undefined;
-        if (this.#stopped) return;
-        if (this.#again) {
-          this.#again = false;
-          this.wake();
-        } else if (next !== undefined) {
-          this.#timer = setTimeout(() => this.wake(), next);
-          this.#timer.unref?.();
-        }
-      });
+    this.#sweeps.wake();
   }
 
   stopAccepting(): void {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
+    this.#sweeps.stopAccepting();
   }
 
-  async close(): Promise<void> {
-    this.stopAccepting();
-    await this.#sweeping;
+  close(): Promise<void> {
+    return this.#sweeps.close();
   }
 
   async #sweep(): Promise<number | undefined> {
@@ -533,7 +511,7 @@ export class ProductionSkillTrials {
     });
     let next: number | undefined;
     for (const trial of running) {
-      if (this.#stopped) return undefined;
+      if (this.#sweeps.stopped) return undefined;
       if (this.#leaving.has(trial.id)) continue;
       try {
         await this.#advance(trial);
@@ -595,7 +573,7 @@ export class ProductionSkillTrials {
         if (report && (await this.#grade(trial, dossier, task, step.arm, report))) graded = true;
       }
     }
-    if (graded) this.#again = true;
+    if (graded) this.wake();
   }
 
   async #plan(trial: SkillTrial, opened: SkillTrialDossier): Promise<void> {
@@ -632,7 +610,7 @@ export class ProductionSkillTrials {
         }
       : { untried: step.planned.untried, dossier: null };
     await this.#payStage(trial, PLANNING_TASK, made, step.spentMicros);
-    this.#again = true;
+    this.wake();
   }
 
   async #attempt(

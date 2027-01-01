@@ -7,6 +7,7 @@ import type {
 } from "@himawari-agent/application";
 import { MEMORY_SAVED_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
+import { RepeatingWork } from "./repeating-work.js";
 
 export const MEMORY_SAVED_EVENT_KIND = "memory_saved";
 const MEMORY_SAVED_PRIORITY = 5;
@@ -30,12 +31,15 @@ export class ProductionMemoryInbox {
   readonly #options: ProductionMemoryInboxOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
   #cursor = 0;
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #running: Promise<unknown> | undefined;
-  #stopped = true;
+  readonly #loop: RepeatingWork;
 
   constructor(options: ProductionMemoryInboxOptions) {
     this.#options = options;
+    this.#loop = new RepeatingWork({
+      run: () => this.tick(),
+      intervalMs: options.intervalMs ?? DEFAULT_INTERVAL_MS,
+      onFailure: options.onFailure,
+    });
   }
 
   registerSource(registry: InboxSourceRegistry): void {
@@ -54,30 +58,11 @@ export class ProductionMemoryInbox {
   }
 
   start(): void {
-    if (!this.#stopped) return;
-    this.#stopped = false;
-    this.#schedule(0);
+    this.#loop.start();
   }
 
-  async stop(): Promise<void> {
-    this.#stopped = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = undefined;
-    await this.#running?.catch(() => undefined);
-  }
-
-  #schedule(delay: number): void {
-    if (this.#stopped) return;
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#running = this.tick()
-        .catch((error: unknown) => this.#fail(error))
-        .finally(() => {
-          this.#running = undefined;
-          this.#schedule(this.#options.intervalMs ?? DEFAULT_INTERVAL_MS);
-        });
-    }, delay);
-    this.#timer.unref?.();
+  stop(): Promise<void> {
+    return this.#loop.stop();
   }
 
   #fail(error: unknown): void {
