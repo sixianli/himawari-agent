@@ -275,6 +275,7 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
             backup.note_restore_drill(settings, {"state": "running", "at": backup.iso_now(clock)})
             done = drill(settings, clock, output)
             backup.note_restore_drill(settings, {"state": "passed", "at": backup.iso_now(clock), "oldCopyToo": done["oldest"] is not None})
+            backup.restored_again(settings, {"copy": backup.LOCKED_TAG}, clock, errors)
         return 0
     except (BackupError, OSError, ValueError, KeyError, sqlite3.Error) as error:
         print("RESTORE_FAILED " + str(error), file=errors)

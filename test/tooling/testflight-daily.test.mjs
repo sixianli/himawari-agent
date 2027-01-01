@@ -113,7 +113,7 @@ describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次
 });
 
 describe("install-testflight-daily.sh", () => {
-  it("令牌只放在 root 才能读的文件里，装四个准点定时器：05:30 触发、07:50 自查、00:30 整套 iPhone 测试和 Mac 安装包、02:45 审计和滚动测速（JST）", () => {
+  it("令牌只放在 root 才能读的文件里，装五个准点定时器：05:30 触发、07:50 自查、没好的每 10 分钟再看一次、00:30 整套 iPhone 测试和 Mac 安装包、02:45 审计和滚动测速（JST）", () => {
     const { prefix, result } = install(`${token}\n`);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
@@ -128,6 +128,12 @@ describe("install-testflight-daily.sh", () => {
     );
     expect(read("himawari-testflight-daily-verify.timer")).toContain(
       "OnCalendar=*-*-* 07:50:00 Asia/Tokyo",
+    );
+    expect(read("himawari-testflight-daily-follow-up.timer")).toContain(
+      "OnCalendar=*-*-* 08..23:00/10:00 Asia/Tokyo",
+    );
+    expect(read("himawari-testflight-daily-follow-up.service")).toContain(
+      "himawari-testflight-daily follow-up --token-file /etc/himawari-testflight-daily/github-token --state-dir /var/lib/himawari-testflight-daily",
     );
     expect(read("himawari-testflight-daily-nightly.timer")).toContain(
       "OnCalendar=*-*-* 00:30:00 Asia/Tokyo",

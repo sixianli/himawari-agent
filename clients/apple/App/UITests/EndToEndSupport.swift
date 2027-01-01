@@ -208,6 +208,16 @@ struct EndToEndBackend: Sendable {
         try await call("POST", "notice")
     }
 
+    struct Outage: Decodable {
+        let downTitle: String
+        let upTitle: String
+        let changes: String
+    }
+
+    func serverOutage() async throws -> Outage {
+        try await call("POST", "outage")
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")

@@ -718,6 +718,14 @@
       ]
     },
     {
+      "feature": "事情好了，通知里原来那条就地变，不多出一条（ADR 0452）",
+      "scenes": [],
+      "checks": "“Himawari 现在用不了”出现在通知列表里，服务器恢复后同一条变成“Himawari 已恢复”，旧的那句没了，条数不变",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother"
+      ]
+    },
+    {
       "feature": "点通知：点横幅打开 App 不闪退",
       "scenes": [],
       "checks": "App 自己发一条本地通知，在系统横幅上点一下，App 仍在前台、有窗口、没有退出",
