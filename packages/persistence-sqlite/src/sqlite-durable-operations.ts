@@ -1039,25 +1039,31 @@ export class SqliteDurableOperations {
     }
   }
 
+  private endWhatTheLastProcessHeld(now: string): void {
+    for (const statement of [
+      `UPDATE run_execution_leases SET revision = revision + 1, released_at = max(claimed_at, @now)
+        WHERE released_at IS NULL`,
+      `UPDATE reliable_events SET publication_state = 'pending', claim_id = NULL,
+        claim_expires_at = NULL WHERE publication_state = 'claimed'`,
+      `UPDATE job_occurrences SET work_lease_expires_at = @now
+        WHERE status = 'running' AND work_lease_expires_at > @now`,
+      `UPDATE memory_projection_jobs SET status = 'retry_wait', next_retry_at = @now,
+        error_code = 'MEMORY_PROJECTION_LEASE_EXPIRED', claimed_by = NULL, claimed_at = NULL,
+        claim_expires_at = NULL WHERE status = 'claimed'`,
+    ])
+      this.database.prepare(statement).run({ now });
+  }
+
   private recoverStartupInTransaction(now: string): SqliteStartupRecovery {
-    const expiredClaims = this.database
-      .prepare(
-        `SELECT id FROM reliable_events
-          WHERE publication_state = 'claimed' AND claim_expires_at <= ? ORDER BY id`,
-      )
-      .all(now) as Array<{ readonly id: string }>;
-    this.database
-      .prepare(
-        `UPDATE reliable_events SET publication_state = 'pending', claim_id = NULL,
-            claim_expires_at = NULL
-          WHERE publication_state = 'claimed' AND claim_expires_at <= ?`,
-      )
-      .run(now);
+    const leftClaims = this.idList(
+      "SELECT id FROM reliable_events WHERE publication_state = 'claimed' ORDER BY id",
+    );
+    this.endWhatTheLastProcessHeld(now);
     return {
       pendingEventIds: this.idList(
         "SELECT id FROM reliable_events WHERE published_at IS NULL ORDER BY occurred_at, id",
       ),
-      recoveredExpiredClaimIds: expiredClaims.map(({ id }) => id),
+      recoveredExpiredClaimIds: leftClaims,
       unfinishedRunKeys: this.unfinishedRunKeys(),
       pendingApprovalRequestIds: this.idList(
         "SELECT id FROM approval_requests WHERE status = 'pending' ORDER BY requested_at, id",
