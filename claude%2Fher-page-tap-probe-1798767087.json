@@ -47,6 +47,25 @@
       "red": [],
       "flaky": [],
       "unrun": 1
+    },
+    {
+      "sha": "9110fa885a672bbfb1548a677795853bf4422873",
+      "base": null,
+      "state": "red",
+      "at": "2027-01-01T08:18:25.324Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/53109972972",
+      "startedAt": "2027-01-01T06:12:55.946Z",
+      "units": 1,
+      "red": [
+        {
+          "unit": "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat",
+          "pull": null,
+          "culprit": null,
+          "revert": null
+        }
+      ],
+      "flaky": [],
+      "unrun": 0
     }
   ],
   "seconds": {},
@@ -74,136 +93,5 @@
     "53106885244",
     "53109972972"
   ],
-  "current": {
-    "base": null,
-    "head": "9110fa885a672bbfb1548a677795853bf4422873",
-    "units": [
-      "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
-    ],
-    "known": [],
-    "id": "53098981852",
-    "nightly": true,
-    "at": "2027-01-01T06:12:55.946Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "53098981852",
-      "53099777603",
-      "53103082389",
-      "53104509881",
-      "53106885244",
-      "53109972972"
-    ],
-    "tasks": [
-      {
-        "id": "build-1",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "53098981852",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
-        ],
-        "state": "done",
-        "run": "53099777603",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat",
-            "state": "failed",
-            "why": "没有轮到跑"
-          }
-        ]
-      },
-      {
-        "id": "rerun-1",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
-        ],
-        "state": "done",
-        "run": "53104509881",
-        "failures": 1,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat",
-            "state": "failed",
-            "why": "没有轮到跑"
-          }
-        ]
-      },
-      {
-        "id": "rerun-2",
-        "kind": "tests",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
-        ],
-        "state": "done",
-        "run": "53106885244",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat",
-            "state": "failed",
-            "why": "没有轮到跑"
-          }
-        ]
-      },
-      {
-        "id": "locate-1",
-        "kind": "locate",
-        "units": [
-          "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
-        ],
-        "state": "done",
-        "run": "53109972972",
-        "failures": 0,
-        "results": {
-          "answers": {},
-          "found": [
-            {
-              "unit": "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat",
-              "culprit": null,
-              "why": "no-green-base",
-              "between": [
-                {
-                  "sha": "9110fa885a672bbfb1548a677795853bf4422873",
-                  "pull": null,
-                  "files": [
-                    "clients/apple/App/UITests/EndToEndTests.swift",
-                    "clients/apple/scripts/e2e.sh"
-                  ]
-                }
-              ]
-            }
-          ],
-          "finished": true,
-          "spentMinutes": 0
-        }
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "53109972972",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  }
+  "current": null
 }
