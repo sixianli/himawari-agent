@@ -627,10 +627,57 @@
         "units": [
           "audit:4/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53056576808",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:4/15",
+            "state": "failed",
+            "scenes": [
+              "next-23-chat-phone-card",
+              "next-23-chat-phone-card-later",
+              "next-23-phone-live",
+              "next-23-phone-live-question",
+              "next-23-phone-live-speaking",
+              "next-23-phone-lock-screen"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-20-mailbox-letter-sent": 75,
+              "next-20-mailbox-signature": 34,
+              "next-20-mailbox-receive-only": 50,
+              "next-20-mailbox-accounts": 30,
+              "next-20-mailbox-accounts-empty": 32,
+              "next-20-mailbox-account": 32,
+              "next-20-her-no-mailbox": 50,
+              "next-23-phone": 48,
+              "next-23-phone-off": 56,
+              "next-23-phone-calls": 30,
+              "next-23-phone-calls-empty": 34,
+              "next-23-phone-call": 56,
+              "next-23-phone-message": 57,
+              "next-23-phone-shops": 29,
+              "next-23-phone-shops-empty": 28,
+              "next-23-phone-limit": 55,
+              "next-23-her-no-phone": 48,
+              "next-23-chat-phone-card": 139,
+              "next-23-chat-phone-card-later": 141,
+              "next-23-phone-live": 83,
+              "next-23-phone-live-question": 157,
+              "next-23-phone-live-speaking": 90,
+              "next-23-phone-lock-screen": 65,
+              "next-10-her-name": 66,
+              "next-10-her-model": 37,
+              "next-10-her-model-refused": 60,
+              "next-22-her-model-automatic": 57,
+              "next-22-her-model-refused-list": 51,
+              "next-22-her-model-jobs": 37,
+              "next-22-her-model-jobs-unexamined": 35
+            }
+          }
+        ],
         "scenes": [
           "next-20-mailbox-letter-sent",
           "next-20-mailbox-signature",
@@ -3253,7 +3300,8 @@
     "53051066601",
     "53049930898",
     "53054626169",
-    "53055644267"
+    "53055644267",
+    "53056576808"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
