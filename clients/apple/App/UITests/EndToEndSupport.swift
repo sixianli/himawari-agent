@@ -193,6 +193,12 @@ struct EndToEndBackend: Sendable {
         guard saved.name == name else { throw URLError(.cannotParseResponse) }
     }
 
+    func chosenLook() async throws -> String? {
+        struct Chosen: Decodable { let look: String? }
+        let chosen: Chosen = try await call("GET", "look")
+        return chosen.look
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")
@@ -501,5 +507,9 @@ extension XCUIApplication {
         XCTAssertTrue(waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
         next.tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 60), "signing in with the setup code and a passkey did not reach the chat")
+        let first = buttons["look.first.done"].firstMatch
+        guard first.waitForExistence(timeout: 10) else { return }
+        first.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 20), "keeping the sunflower did not close the first look page")
     }
 }

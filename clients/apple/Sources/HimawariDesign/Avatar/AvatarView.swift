@@ -1,4 +1,5 @@
 #if os(iOS) || os(macOS)
+import HimawariCore
 import SceneKit
 import SwiftUI
 import Synchronization
@@ -7,19 +8,24 @@ public struct AvatarView: View {
     private let mood: AvatarMood
     private let step: AvatarStep?
     private let side: CGFloat
+    private let look: ShownLook?
+    private let still: Bool
+    @Environment(\.looks) private var looks
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
     @Environment(\.scrolling) private var scrolling
     @Environment(\.displayScale) private var displayScale
 
-    public init(mood: AvatarMood, step: AvatarStep? = nil, side: CGFloat) {
+    public init(mood: AvatarMood, step: AvatarStep? = nil, side: CGFloat, look: ShownLook? = nil, still: Bool = false) {
+        self.look = look
+        self.still = still
         self.mood = mood
         self.step = step
         self.side = side
     }
 
     public var body: some View {
-        AvatarCanvas(mood: mood, step: step ?? .unlisted, still: reduceMotion || stillFrames, paused: scrolling, pixels: Int((side * displayScale).rounded()))
+        AvatarCanvas(look: look ?? looks?.shown ?? Looks.worn, mood: mood, step: step ?? .unlisted, still: still || reduceMotion || stillFrames, paused: scrolling, pixels: Int((side * displayScale).rounded()))
             .frame(width: side, height: side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -28,6 +34,7 @@ public struct AvatarView: View {
 
 final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
     private struct Request {
+        var look: ShownLook
         var mood: AvatarMood
         var step: AvatarStep
         var still = false
@@ -42,13 +49,14 @@ final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
         var haltsSeen = 0
 
         mutating func advance(to request: Request, at time: TimeInterval) {
+            scene.wear(request.look)
             motion.take(request.step)
             motion.set(request.mood)
             let halted = request.halts != haltsSeen
             haltsSeen = request.halts
             if halted { last = nil }
             if request.still {
-                if halted { scene.apply(motion.settled()) }
+                if halted { scene.apply(motion.settled(), settled: true) }
                 return
             }
             let elapsed = last.map { time - $0 } ?? 0
@@ -63,20 +71,21 @@ final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
     private let stageOfTheRenderingThread: Mutex<Stage>
     @MainActor weak var view: SCNView?
 
-    init(mood: AvatarMood, step: AvatarStep = .unlisted, pixels: Int) {
-        let built = AvatarScene(pixels: pixels)
+    init(look: ShownLook = .sunflower, mood: AvatarMood, step: AvatarStep = .unlisted, pixels: Int) {
+        let built = AvatarScene(pixels: pixels, look: look)
         let motion = AvatarMotion(mood: mood)
         motion.take(step)
-        built.apply(motion.settled())
+        built.apply(motion.settled(), settled: true)
         scene = built.scene
         camera = built.camera
-        request = Mutex(Request(mood: mood, step: step))
+        request = Mutex(Request(look: look, mood: mood, step: step))
         stageOfTheRenderingThread = Mutex(Stage(scene: built, motion: motion))
         super.init()
     }
 
-    func want(_ mood: AvatarMood, doing step: AvatarStep = .unlisted) {
+    func want(_ mood: AvatarMood, doing step: AvatarStep = .unlisted, as look: ShownLook = .sunflower) {
         request.withLock {
+            $0.look = look
             $0.mood = mood
             $0.step = step
         }
@@ -193,6 +202,7 @@ final class AvatarSurface: SCNView {
 }
 
 struct AvatarCanvas: UIViewRepresentable {
+    let look: ShownLook
     let mood: AvatarMood
     let step: AvatarStep
     let still: Bool
@@ -200,7 +210,7 @@ struct AvatarCanvas: UIViewRepresentable {
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
-        AvatarDriver(mood: mood, step: step, pixels: pixels)
+        AvatarDriver(look: look, mood: mood, step: step, pixels: pixels)
     }
 
     func makeUIView(context: Context) -> AvatarSurface {
@@ -217,7 +227,7 @@ struct AvatarCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: AvatarSurface, context: Context) {
-        context.coordinator.want(mood, doing: step)
+        context.coordinator.want(mood, doing: step, as: look)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
             AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown && !paused)
@@ -244,6 +254,7 @@ final class AvatarSurface: SCNView {
 }
 
 struct AvatarCanvas: NSViewRepresentable {
+    let look: ShownLook
     let mood: AvatarMood
     let step: AvatarStep
     let still: Bool
@@ -251,7 +262,7 @@ struct AvatarCanvas: NSViewRepresentable {
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
-        AvatarDriver(mood: mood, step: step, pixels: pixels)
+        AvatarDriver(look: look, mood: mood, step: step, pixels: pixels)
     }
 
     func makeNSView(context: Context) -> AvatarSurface {
@@ -266,7 +277,7 @@ struct AvatarCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AvatarSurface, context: Context) {
-        context.coordinator.want(mood, doing: step)
+        context.coordinator.want(mood, doing: step, as: look)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
             AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown && !paused)

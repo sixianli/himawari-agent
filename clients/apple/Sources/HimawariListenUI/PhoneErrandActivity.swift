@@ -38,7 +38,7 @@ public struct PhoneErrandCard<Stop: View>: View {
 
     public var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {

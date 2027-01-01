@@ -637,6 +637,24 @@
       ]
     },
     {
+      "feature": "换 Himawari 的样子：形象上的铅笔、半屏、第一次打开那一屏，聊天和锁屏跟着变（ADR 0445）",
+      "scenes": [
+        "looks-1-her",
+        "looks-2-first",
+        "looks-3-empty-chat",
+        "looks-4-working",
+        "looks-5-lock-screen"
+      ],
+      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；没接通的“拍一样东西”“说一句，换个新的”不出现；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
+      "tests": [
+        "HimawariUITests/LooksTests/testThePencilOpensTheLooksAndOneTapChangesIt",
+        "HimawariUITests/LooksTests/testAServerWithoutLooksShowsNoPencil",
+        "HimawariUITests/LooksTests/testTheFirstLookPageStartsWithTheSunflowerAndOneTapOpensTheChat",
+        "HimawariUITests/LooksTests/testTheFirstLookPageFitsAtTheLargestTextSize",
+        "HimawariUITests/EndToEndTests/testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain"
+      ]
+    },
+    {
       "feature": "设备页：看和管理登录的设备",
       "scenes": ["next-3-her-devices"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",

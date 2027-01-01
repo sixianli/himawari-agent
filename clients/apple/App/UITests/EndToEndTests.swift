@@ -508,6 +508,49 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
+    func testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain() async throws {
+        let himawariPage = AppStrings.text("chat.herPage")
+        app.buttons[himawariPage].firstMatch.tap()
+        let portrait = app.buttons["her.look"].firstMatch
+        XCTAssertTrue(portrait.waitForExistence(timeout: 20), "the portrait on the Himawari page has no way to change the look")
+        attachScreenshot("the Himawari page before changing the look", app: app)
+        portrait.tap()
+        let cat = app.buttons["look.cat"].firstMatch
+        let sunflower = app.buttons["look.sunflower"].firstMatch
+        XCTAssertTrue(app.waitFor(10) { sunflower.exists && cat.exists && cat.isHittable }, "the sheet does not list the looks the server has")
+        XCTAssertTrue(sunflower.isSelected, "the look in use is not marked")
+        XCTAssertFalse(cat.isSelected, "a look nobody chose is marked")
+        attachScreenshot("the looks to choose from", app: app)
+        cat.tap()
+        XCTAssertTrue(app.waitFor(10) { cat.isSelected && !sunflower.isSelected }, "tapping the cat did not choose it")
+        var saved: String?
+        for _ in 0..<20 where saved != "cat" {
+            saved = try await backend.chosenLook()
+            if saved != "cat" { try await Task.sleep(for: .milliseconds(500)) }
+        }
+        XCTAssertEqual(saved, "cat", "the server did not keep the look that was tapped")
+        attachScreenshot("the looks after choosing the cat", app: app)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open after starting again")
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertFalse(app.buttons["look.first.done"].exists, "the first look page came back after a look was chosen")
+        attachScreenshot("the chat with the cat after starting again", app: app)
+        app.buttons[himawariPage].firstMatch.tap()
+        XCTAssertTrue(portrait.waitForExistence(timeout: 20), "the portrait is gone after starting again")
+        try await Task.sleep(for: .seconds(1))
+        attachScreenshot("the Himawari page with the cat", app: app)
+        portrait.tap()
+        XCTAssertTrue(app.waitFor(10) { cat.exists && cat.isSelected }, "the look was forgotten when the app started again")
+        sunflower.tap()
+        XCTAssertTrue(app.waitFor(10) { sunflower.isSelected }, "tapping the sunflower did not bring it back")
+        for _ in 0..<20 where saved != "sunflower" {
+            saved = try await backend.chosenLook()
+            if saved != "sunflower" { try await Task.sleep(for: .milliseconds(500)) }
+        }
+        XCTAssertEqual(saved, "sunflower", "the server did not go back to the sunflower")
+    }
+
     func testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
         let first = "A\(UUID().uuidString.prefix(6))"
         let second = "B\(UUID().uuidString.prefix(6))"

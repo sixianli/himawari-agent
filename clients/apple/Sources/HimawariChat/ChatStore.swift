@@ -83,6 +83,7 @@ public final class ChatStore {
     @ObservationIgnored private let events: DeviceEventStream
     @ObservationIgnored private let onSessionInvalid: @MainActor () -> Void
     @ObservationIgnored private let onDeviceActions: @MainActor () -> Void
+    @ObservationIgnored private let onLooks: @MainActor () -> Void
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var flushing = false
     @ObservationIgnored private var flushAgain = false
@@ -135,6 +136,7 @@ public final class ChatStore {
         answerLocale: AnswerLocale = .matching(preferredLanguages: Locale.preferredLanguages),
         onSessionInvalid: @escaping @MainActor () -> Void,
         onDeviceActions: @escaping @MainActor () -> Void = {},
+        onLooks: @escaping @MainActor () -> Void = {},
         images: ImageFitting? = nil,
         files: ChatFileShelf? = try? .applicationSupport()
     ) {
@@ -151,6 +153,7 @@ public final class ChatStore {
         events = DeviceEventStream(http: api.http, cursors: StoredCursor(store: store), heartbeat: heartbeatSeconds)
         self.onSessionInvalid = onSessionInvalid
         self.onDeviceActions = onDeviceActions
+        self.onLooks = onLooks
         let snapshot = cache.load()
         threads = snapshot.threads
         texts.replace(with: snapshot.texts)
@@ -1262,6 +1265,7 @@ public final class ChatStore {
             connection = .online
             resumePreparing()
             onDeviceActions()
+            onLooks()
             Task { [weak self] in
                 guard let self else { return }
                 if let shown = viewers.shown { await refreshHeld(shown) }
@@ -1270,6 +1274,8 @@ public final class ChatStore {
             Task { [weak self] in await self?.flush() }
         case .deviceActions:
             onDeviceActions()
+        case .looksChanged:
+            onLooks()
         case let .actionsHeld(threadId):
             await refreshHeld(threadId)
         case let .noticesChanged(threadId):

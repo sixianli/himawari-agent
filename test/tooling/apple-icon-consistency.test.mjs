@@ -115,6 +115,7 @@ const glyphSizes = [
   "DesignTokens.Senses.introIcon",
   "TasksLayout.kindIconShare",
   "TasksLayout.doneIconShare",
+  "LookLayout.pencilIcon",
 ];
 const systemLabelContexts =
   /Menu\s*[{(]|\.contextMenu|\.swipeActions|ToolbarItem|ContentUnavailableView/u;

@@ -39,6 +39,11 @@ enum M {
     static var chooseOption: String { text("选这一项", ja: "これを選ぶ", en: "Choose this") }
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
+    static var lookTitle: String { text("样子", ja: "見た目", en: "Look") }
+    static var changeLook: String { text("换样子", ja: "見た目を変える", en: "Change look") }
+    static var lookNotChanged: String { text("没换成，看一下网络再点一次", ja: "変えられませんでした。通信を確かめて、もう一度", en: "Couldn't change it. Check your connection and tap again") }
+    static var firstLookTitle: String { text("Himawari 长什么样？", ja: "Himawari の見た目は？", en: "What does Himawari look like?") }
+    static var firstLookDone: String { text("就这个", ja: "これにする", en: "This One") }
     static var appearanceTitle: String { text("外观", ja: "外観", en: "Appearance") }
     static func appearanceName(_ choice: AppearanceChoice) -> String {
         switch choice {
