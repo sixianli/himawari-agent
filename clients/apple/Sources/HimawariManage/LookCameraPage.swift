@@ -179,13 +179,13 @@ struct LookCameraPage: View {
             Task { studio.picked(try? await item.loadTransferable(type: Data.self)) }
         }
         .onChange(of: studio.stage) { _, stage in announce(stage) }
+        .onChange(of: studio.asks) { _, asks in
+            if asks { AccessibilityNotification.Announcement(said).post() }
+        }
         .onChange(of: studio.kept) { _, kept in
             if kept { close(true) }
         }
         .onDisappear { leave() }
-        .sheet(isPresented: Binding(get: { studio.asks }, set: { if !$0 { studio.decline() } })) {
-            LookAskSheet(company: looks.making?.company ?? "", agree: studio.agree, decline: studio.decline)
-        }
     }
 
     private var isOpen: Bool {
@@ -212,7 +212,8 @@ struct LookCameraPage: View {
     }
 
     private var said: String {
-        switch studio.stage {
+        if studio.asks, let company = looks.making?.company { return M.lookAsk(company) }
+        return switch studio.stage {
         case .aiming: aiming
         case .reading: M.lookReading
         case let .picked(_, things, _): things.count > 1 ? M.lookWhichOne : M.lookThisOne
@@ -237,7 +238,7 @@ struct LookCameraPage: View {
 
     private var words: some View {
         Text(said)
-            .font(.title3.weight(.semibold))
+            .font(studio.asks ? .body : .title3.weight(.semibold))
             .foregroundStyle(Color.hmText)
             .multilineTextAlignment(.center)
             .padding(.horizontal)
@@ -246,6 +247,18 @@ struct LookCameraPage: View {
 
     @ViewBuilder
     private var buttons: some View {
+        if studio.asks {
+            VStack(spacing: ButtonPairLayout.gap) {
+                main(M.lookAgree, id: "look.ask.agree") { studio.agree() }
+                other(M.lookDecline, id: "look.ask.decline") { studio.decline() }
+            }
+        } else {
+            stageButtons
+        }
+    }
+
+    @ViewBuilder
+    private var stageButtons: some View {
         switch studio.stage {
         case .aiming, .reading, .picked:
             #if os(iOS)
@@ -372,38 +385,6 @@ struct LookCameraPage: View {
         case .drawing, .alive, .stopped: AccessibilityNotification.Announcement(said).post()
         case .aiming, .reading, .picked: break
         }
-    }
-}
-
-private struct LookAskSheet: View {
-    let company: String
-    let agree: () -> Void
-    let decline: () -> Void
-    @ScaledMetric(relativeTo: .body) private var height = LookLayout.askHeight
-
-    var body: some View {
-        ReadingPage(color: .hmPage) {
-            Text(M.lookAsk(company))
-                .font(.body)
-                .foregroundStyle(Color.hmText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .padding(.top)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: ButtonPairLayout.gap) {
-                Button(action: agree) { Text(M.lookAgree).frame(maxWidth: .infinity) }
-                    .prominentButton()
-                    .accessibilityIdentifier("look.ask.agree")
-                Button(action: decline) { Text(M.lookDecline).frame(maxWidth: .infinity) }
-                    .prominentButton(.secondary)
-                    .accessibilityIdentifier("look.ask.decline")
-            }
-            .controlSize(.large)
-            .padding()
-        }
-        .sheetHeights([.height(height)])
     }
 }
 #endif

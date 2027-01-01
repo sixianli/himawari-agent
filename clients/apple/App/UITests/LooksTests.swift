@@ -79,9 +79,9 @@ final class LooksTests: XCTestCase {
         attachScreenshot("aiming at the mug", app: app)
         shoot(app)
         let agree = app.buttons["look.ask.agree"].firstMatch
-        XCTAssertTrue(agree.waitForExistence(timeout: 10), "the first photo is sent without asking")
-        Thread.sleep(forTimeInterval: 1)
+        let asked = agree.waitForExistence(timeout: 10)
         attachScreenshot("asking before the first photo is sent", app: app)
+        XCTAssertTrue(asked, "the first photo is sent without asking")
         agree.tap()
         let keep = app.buttons["look.camera.keep"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 20), "the mug did not come alive")

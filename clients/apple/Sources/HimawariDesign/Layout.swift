@@ -67,7 +67,6 @@ public enum LookLayout {
     public static let firstSide: CGFloat = 270
     public static let firstGap: CGFloat = 24
     public static let makeHeight: CGFloat = 74
-    public static let askHeight: CGFloat = 250
     public static let shutter: CGFloat = 74
     public static let shutterRim: CGFloat = 3
     public static let shutterGap: CGFloat = 4
