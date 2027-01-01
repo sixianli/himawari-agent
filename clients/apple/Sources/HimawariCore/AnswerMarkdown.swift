@@ -8,6 +8,7 @@ public enum AnswerBlock: Equatable, Sendable {
     case code(language: String?, text: String)
     case table(header: [String], rows: [[String]])
     case rule
+    case drawing(AnswerDrawing)
 }
 
 public struct AnswerListItem: Equatable, Sendable {
@@ -40,7 +41,7 @@ public enum AnswerMarkdown {
     private static let parsed = TextMemo<[AnswerBlock]>(limit: 400)
 
     public static func blocks(_ text: String, streaming: Bool = false) -> [AnswerBlock] {
-        if streaming { return parse(settled(text), streaming: true) }
+        if streaming { return parse(settled(withoutUnfinishedDrawing(text)), streaming: true) }
         return parsed.value(for: text) { parse($0, streaming: false) }
     }
 
@@ -211,7 +212,15 @@ public enum AnswerMarkdown {
                     flush()
                     quoteBlock()
                 } else {
-                    paragraph.append(trimmed)
+                    for piece in AnswerMarkdown.pieces(of: trimmed) {
+                        switch piece {
+                        case let .words(words):
+                            paragraph.append(words)
+                        case let .drawing(drawing):
+                            flush()
+                            blocks.append(.drawing(drawing))
+                        }
+                    }
                     index += 1
                 }
             }
@@ -295,6 +304,7 @@ public enum AnswerMarkdown {
 
         private func startsItsOwnBlock(at line: Int) -> Bool {
             let trimmed = lines[line].trimmingCharacters(in: .whitespaces)
+            if case .drawing = AnswerMarkdown.pieces(of: trimmed).first { return true }
             return trimmed.hasPrefix("```") || AnswerMarkdown.isRule(trimmed)
                 || (trimmed.contains("|") && line + 1 < lines.count && AnswerMarkdown.isDelimiterRow(lines[line + 1]))
         }

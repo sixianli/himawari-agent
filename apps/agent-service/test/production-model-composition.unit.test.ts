@@ -992,6 +992,15 @@ describe("Run capability notice", () => {
     expect(environment).toContain("抓取网页：本轮没有。");
   });
 
+  it("[ADR-0446] tells it to put a picture in the answer itself, offline and in one file, and never to send the user off to open it", () => {
+    const notice = runCapabilityNotice({ coding: true });
+    expect(notice).toContain("![一句话说明](文件名)");
+    expect(notice).toContain("图里连不上网");
+    expect(notice).toContain("不要说“打开文件看”");
+    expect(notice).toContain("就照旧只写文件名，交文件卡片");
+    expect(runCapabilityNotice({ coding: false })).not.toContain("![一句话说明]");
+  });
+
   it("[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail", () => {
     const notice = runCapabilityNotice({ coding: true, online: true });
     expect(notice).toContain("online_computer");

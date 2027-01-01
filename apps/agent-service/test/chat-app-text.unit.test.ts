@@ -18,6 +18,15 @@ describe("[ADR-0388] what is sent to a chat app that shows plain text only", () 
     );
   });
 
+  it.each(["moon.html", "my moon (1).html", "<my moon.html>", 'moon.html "标题"'])(
+    "[ADR-0446] a picture drawn in the chat becomes its caption: %s",
+    (source) => {
+      expect(plainChatText(`先看：\n\n![月相](${source})\n\n再拖。`)).toBe(
+        "先看：\n\n月相\n\n再拖。",
+      );
+    },
+  );
+
   it("REVERSE: leaves multiplication, snake case and plain addresses alone", () => {
     const text = "2 * 3 * 4，file_name_here，https://a.example/x_y_z";
     expect(plainChatText(text)).toBe(text);
