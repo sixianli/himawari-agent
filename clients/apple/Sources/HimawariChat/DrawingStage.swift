@@ -59,9 +59,8 @@ final class DrawingStage {
         weak var host: DrawingHost?
     }
 
-    private static let blankChecks: [Duration] = [.milliseconds(300), .milliseconds(1_200), .milliseconds(2_500)]
     private static let crashesAllowed = 1
-    private static let longestWait: Duration = .seconds(15)
+    private static let longestWait: Duration = .seconds(30)
 
     private var files: [String: DrawnFile] = [:]
     private var lives: [String: LiveDrawing] = [:]
@@ -139,7 +138,7 @@ final class DrawingStage {
             _ = sit(id)
             if !live.checked {
                 watch(live, id: id)
-                if live.loaded { check(live, id: id) }
+                if live.loaded { live.countFrames() }
             }
         } else if host.fillsScreen || drawn(host.file).phase != .still || still(host.file) == nil || onScreen.subtracting([id]).count < seats.limit {
             open(host)
@@ -206,8 +205,12 @@ final class DrawingStage {
             drawn.phase = .unreachable
             return
         }
-        guard let page = await DrawingPage.read(url, isVector: file.isVectorPicture), let rules = await DrawingRules.shared.blockingEveryLoad() else {
+        guard let page = await DrawingPage.read(url, isVector: file.isVectorPicture) else {
             drawn.phase = .failed
+            return
+        }
+        guard let rules = await DrawingRules.shared.blockingEveryLoad() else {
+            drawn.phase = .unreachable
             return
         }
         #if os(iOS)
@@ -238,7 +241,8 @@ final class DrawingStage {
         live.watching = Task { [weak self, weak live] in
             try? await Task.sleep(for: Self.longestWait)
             guard !Task.isCancelled, let self, let live, self.lives[id] === live, !live.checked, live.web.window != nil else { return }
-            self.fail(id)
+            self.drop(id)
+            self.files[id]?.phase = .unreachable
         }
     }
 
@@ -247,7 +251,9 @@ final class DrawingStage {
         switch news {
         case .loaded:
             drawn.phase = .live
-            check(live, id: live.id)
+            live.countFrames()
+        case let .shown(frames):
+            check(live, after: frames)
         case let .measured(content, width):
             guard let host = live.web.superview as? DrawingHost, !host.fillsScreen, width > 0 else { return }
             let scale = live.web.bounds.width / width
@@ -263,19 +269,18 @@ final class DrawingStage {
         }
     }
 
-    private func check(_ live: LiveDrawing, id: String) {
-        live.checking?.cancel()
-        live.checking = Task { [weak self, weak live] in
-            for wait in Self.blankChecks {
-                try? await Task.sleep(for: wait)
-                guard !Task.isCancelled, let self, let live, self.lives[id] === live, live.web.window != nil else { return }
-                guard let picture = await live.picture(), !Self.isBlank(picture) else { continue }
+    private func check(_ live: LiveDrawing, after frames: Int) {
+        guard !live.checked else { return }
+        let id = live.id
+        Task { [weak self, weak live] in
+            guard let live, let picture = await live.picture() else { return }
+            guard let self, self.lives[id] === live, !live.checked, live.web.window != nil else { return }
+            if !Self.isBlank(picture) {
                 live.checked = true
                 self.keep(picture, cost: Self.bytes(of: picture), for: id)
-                return
+            } else if frames >= DrawingPage.framesBeforeBlank {
+                self.fail(id)
             }
-            guard !Task.isCancelled, let self, let live, self.lives[id] === live, live.web.window != nil else { return }
-            self.fail(id)
         }
     }
 
@@ -348,10 +353,16 @@ extension DrawingPicture {
 private final class DrawingRules {
     static let shared = DrawingRules()
     private var compiled: WKContentRuleList?
+    private var compiling: Task<WKContentRuleList?, Never>?
 
     func blockingEveryLoad() async -> WKContentRuleList? {
         if let compiled { return compiled }
-        compiled = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "himawari.drawing", encodedContentRuleList: DrawingPage.blockedLoads)
+        let work = compiling ?? Task {
+            try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "himawari.drawing", encodedContentRuleList: DrawingPage.blockedLoads)
+        }
+        compiling = work
+        compiled = await work.value
+        compiling = nil
         return compiled
     }
 }
@@ -361,6 +372,7 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
     enum News {
         case loaded
         case measured(content: CGFloat, width: CGFloat)
+        case shown(frames: Int)
         case failed
         case crashed
     }
@@ -369,7 +381,6 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
     let web: WKWebView
     var told: (News) -> Void = { _ in }
     var checked = false
-    var checking: Task<Void, Never>?
     var watching: Task<Void, Never>?
     private(set) var loaded = false
     private let page: DrawingPage
@@ -394,6 +405,7 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
         scripts.addUserScript(WKUserScript(source: PageScripts.ensureViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         scripts.addUserScript(WKUserScript(source: DrawingPage.fitVectors, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         scripts.addUserScript(WKUserScript(source: DrawingPage.tellHeight, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        scripts.addUserScript(WKUserScript(source: DrawingPage.tellFrames, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         let door = DrawingDoor()
         configuration.setURLSchemeHandler(door, forURLScheme: DrawingPage.scheme)
         web = DrawingWebView(frame: .zero, configuration: configuration)
@@ -413,7 +425,6 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
     }
 
     func close() {
-        checking?.cancel()
         watching?.cancel()
         told = { _ in }
         web.stopLoading()
@@ -421,6 +432,10 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
         web.configuration.userContentController.removeAllScriptMessageHandlers()
         web.configuration.userContentController.removeAllUserScripts()
         web.removeFromSuperview()
+    }
+
+    func countFrames() {
+        web.evaluateJavaScript(DrawingPage.countFrames, in: nil, in: .defaultClient)
     }
 
     func picture() async -> DrawingPicture? {
@@ -437,6 +452,7 @@ final class LiveDrawing: NSObject, WKNavigationDelegate {
     }
 
     fileprivate func hear(_ body: Any) {
+        if let frames = (body as? [String: Any])?["frames"] as? Int { return told(.shown(frames: frames)) }
         guard let size = body as? [String: Any], let content = size["content"] as? Double, let width = size["width"] as? Double else { return }
         told(.measured(content: CGFloat(content), width: CGFloat(width)))
     }

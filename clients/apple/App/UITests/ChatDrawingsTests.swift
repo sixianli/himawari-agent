@@ -9,7 +9,9 @@ final class ChatDrawingsTests: XCTestCase {
     func testAPictureIsDrawnInTheAnswerMovesUnderTheFingerAndKeepsItsStateWhenEnlarged() {
         let app = DemoApp.launch("next-32-chat-drawings")
         let moon = app.descendants(matching: .any)["chat.drawing.drawn-moon"]
-        XCTAssertTrue(Self.scrollUp(app, to: moon), "the picture is not drawn in the answer that refers to it")
+        let drawn = Self.scrollUp(app, to: moon)
+        if !drawn { shoot("drawing-not-found") }
+        XCTAssertTrue(drawn, "the picture is not drawn in the answer that refers to it")
         let slider = app.sliders["拖动月亮"]
         XCTAssertTrue(slider.waitForExistence(timeout: 15), "the page inside the answer did not open")
         XCTAssertTrue(app.staticTexts["蛾眉月"].waitForExistence(timeout: 5), "the picture does not show its first state")

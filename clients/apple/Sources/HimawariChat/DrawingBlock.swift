@@ -148,15 +148,21 @@ private struct DrawingStill: View {
 
     var body: some View {
         if let picture = DrawingStage.shared.still(file) {
-            #if os(iOS)
-            Image(uiImage: picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            #else
-            Image(nsImage: picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            #endif
+            Color.clear
+                .overlay(alignment: .top) { image(picture).resizable().aspectRatio(contentMode: fills ? .fill : .fit) }
+                .clipped()
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func image(_ picture: DrawingPicture) -> Image {
+        #if os(iOS)
+        Image(uiImage: picture)
+        #else
+        Image(nsImage: picture)
+        #endif
     }
 }
 

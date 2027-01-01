@@ -61,6 +61,24 @@ public struct DrawingPage: Equatable, Sendable {
     })();
     """
 
+    public static let framesBeforeBlank = 240
+    public static let countFrames = "countShownFrames()"
+
+    public static let tellFrames = """
+    let counting = 0;
+    function countShownFrames() {
+      const turn = ++counting;
+      let shown = 0;
+      const next = () => {
+        if (turn !== counting) return;
+        shown += 1;
+        if ([18, 90, \(framesBeforeBlank)].includes(shown)) window.webkit.messageHandlers.\(messages).postMessage({ frames: shown });
+        if (shown < \(framesBeforeBlank)) requestAnimationFrame(next);
+      };
+      requestAnimationFrame(next);
+    }
+    """
+
     public static let fitVectors = """
     for (const picture of document.querySelectorAll('body > svg')) {
       const width = parseFloat(picture.getAttribute('width'));
