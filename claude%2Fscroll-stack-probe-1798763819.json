@@ -14,7 +14,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53064100679"
+      "53064100679",
+      "53066215946"
     ],
     "tasks": [
       {
@@ -23,8 +24,8 @@
         "units": [
           "scroll"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53066215946",
         "failures": 0,
         "results": null
       }
