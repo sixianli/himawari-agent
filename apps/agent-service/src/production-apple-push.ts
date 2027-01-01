@@ -38,6 +38,7 @@ import {
   isBackgroundWorkLive,
 } from "./background-work-activity.js";
 import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
+import { PLACED_ON_MAC } from "./mac-placement.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
 import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
@@ -978,6 +979,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     const due = await store.listDue({ ...this.#scope(), now, limit: input.batch });
     for (const entry of due) {
       const { item } = entry;
+      const placedBefore = entry.attempt?.lastCode === PLACED_ON_MAC;
+      if (placedBefore) input.placedBefore(item);
       if (Date.parse(now) >= Date.parse(item.expiresAt)) {
         await this.#record(entry, now, "expired", null);
         continue;
@@ -998,7 +1001,10 @@ export class ProductionApplePush implements PushCompanionChannel {
         await this.#record(entry, now, "expired", null);
         continue;
       }
-      if (await input.deferred(item)) continue;
+      const route = await input.route(item);
+      if (route === "mac" && !placedBefore)
+        await this.#record(entry, now, "pending", PLACED_ON_MAC);
+      if (route !== "phone") continue;
       if (input.visible) {
         await this.#record(entry, now, "suppressed", null);
         continue;

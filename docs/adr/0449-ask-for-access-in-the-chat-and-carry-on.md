@@ -6,7 +6,7 @@ approved_version: "e21211ec28ca"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6ojJyLf3pf44UVwEcZCVUN"
 approved_at: "2027-01-01T14:28:53Z"
 approved_choice: "同意，照方案做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -74,10 +74,10 @@ verified_at: 8935d6bce7bfa13a2e39bb091c909f092ea9cdeb
 | 4 | 没做 | 卡片和按钮（第 2 步）；由编码线程做 | 2027-01-15 |
 | 5 | 没做 | 系统窗口、读真实状态、自动接着做、收成一行（第 2 步）；由编码线程做 | 2027-01-15 |
 | 6 | 没做 | 同一样并成一张；同意和权限合成一张（第 1、2 步）；由编码线程做 | 2027-01-15 |
-| 7 | 没做 | 自己想到的事不出卡（第 1 步）；由编码线程做 | 2027-01-15 |
+| 7 | 已做 | 自己想到的事不出卡、不通知，那件事不做：`test/integration/device-access-asks.test.ts`「[reverse] something Himawari thought of itself never brings up a card」 | |
 | 8 | 没做 | 在别的设备上问时，卡写去哪台点，并提醒那台（第 2 步）；由编码线程做 | 2027-01-15 |
 | 9 | 没做 | 应用连接并进来，删掉 `connect_gmail`（第 3 步）；由编码线程做 | 2027-01-15 |
-| 10 | 没做 | 没报过会画授权卡的设备照旧（第 1 步）；由编码线程做 | 2027-01-15 |
+| 10 | 已做 | 没报过每样权限状态的设备不发卡，照旧用它自己的话：`test/integration/device-access-asks.test.ts`「[reverse] an app that never said it can show the card keeps its own words and gets no card」 | |
 
 <a id="options"></a>
 

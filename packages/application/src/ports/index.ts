@@ -30,6 +30,7 @@ export * from "./inbox.js";
 export * from "./intelligence.js";
 export * from "./judgment.js";
 export * from "./legacy-run-storage.js";
+export * from "./made-looks.js";
 export * from "./mail-allowance.js";
 export * from "./main-thread-reviews.js";
 export * from "./mcp-connections.js";

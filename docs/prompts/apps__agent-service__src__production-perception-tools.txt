@@ -77,7 +77,7 @@ summary 每条只给开头一小段，适合先看有什么；full 给全文，�
 用途：device_action describe 结果里的说明
 位置：tool-result　输出：free-text
 ----
-devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要用户确认。只能用这里列出的动作名和设备编号。这份清单会随用户在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。
+devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要用户确认。只能用这里列出的动作名和设备编号。这份清单会随用户在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。设备下面的 access 是它现在报的每样系统权限：allowed 已允许，not_asked 还没问过用户，denied 用户在系统里拒绝过，off 用户在 App 里关掉了，unknown 系统不告诉有没有允许。没允许的不妨碍你用：照常发起动作，缺权限时授权卡会自动出现在对话里，用户点完系统会接着做；不要先问用户能不能开，也不要叫用户自己去设置里开。
 
 == tools.result.device-action.expired ==
 用途：device_action 过期没送到设备时的说明
@@ -144,6 +144,13 @@ devices 是现在可用的设备，每台列出它支持的动作；actions 是�
 位置：tool-result　输出：free-text
 ----
 这台设备不支持这个动作，什么都没有做。用 describe 重新看哪台设备支持（清单会随用户的授权变化），或者不填 device 让系统挑。
+
+== tools.result.device-action.waiting-access ==
+用途：device_action 缺一样系统权限、授权卡已经放进对话时的说明
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+要先有“⟦name⟧”权限才能做，还没做。授权卡已经放在对话里，用户点一下就行；允许以后系统会自动把这件事做完，再把结果送给你。回答里用一句话说你在等什么，不要叫用户去设置里找，也不要再发起同一个动作。不需要这样权限的部分，现在就接着做。
 
 == tools.result.device-action.waiting-owner ==
 用途：device_action 要主人确认后才做时的说明

@@ -1,4 +1,7 @@
+import CoreGraphics
+import Foundation
 import HimawariCore
+import ImageIO
 import SwiftUI
 
 public struct LookMark: View {
@@ -24,6 +27,51 @@ public struct LookMark: View {
         } else {
             SunflowerMark(motion: motion)
         }
+    }
+}
+
+public struct LookFigure: View {
+    private let look: ShownLook
+
+    public init(_ look: ShownLook) {
+        self.look = look
+    }
+
+    public var body: some View {
+        if let file = look.file(.idle), let image = LookImages.read(file, side: LookLayout.figurePixels) {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .scaledToFit()
+        }
+    }
+}
+
+public struct LookPixels: View {
+    private let data: Data
+    private let fills: Bool
+    @State private var picture: CGImage?
+
+    public init(_ data: Data, fills: Bool = false) {
+        self.data = data
+        self.fills = fills
+    }
+
+    public var body: some View {
+        ZStack {
+            if let picture {
+                Image(decorative: picture, scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: fills ? .fill : .fit)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: data) { picture = await Self.read(data) }
+    }
+
+    @concurrent
+    private static func read(_ data: Data) async -> CGImage? {
+        let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, options) }
     }
 }
 

@@ -451,6 +451,11 @@ enum DemoScene: String, CaseIterable {
     case lookEmptyChat = "looks-3-empty-chat"
     case lookWorking = "looks-4-working"
     case lookLockScreen = "looks-5-lock-screen"
+    case lookFromPhoto = "looks-6-from-photo"
+    case lookFromFace = "looks-7-from-face"
+    case lookRefused = "looks-8-refused"
+    case lookFirstFromPhoto = "looks-9-first-from-photo"
+    case lookMine = "looks-10-mine"
     case motionSheet = "motion-sheet"
     case motionBeeWeb = "motion-bee-web"
     case motionBeeMail = "motion-bee-mail"
@@ -719,6 +724,16 @@ struct DemoSceneView: View {
             DemoWearing("cat") { chat(DemoChatFixtures.working(.readsMail)) }
         case .lookLockScreen:
             DemoWearing("fox") { DemoVoiceLockScreen(clock: DemoChatFixtures.now) }
+        case .lookFromPhoto:
+            DemoWearing("cat", drawing: .mug) { ManageDemoView(.her, senses: nil) }
+        case .lookFromFace:
+            DemoWearing("cat", drawing: .mug, photoProblem: .face) { ManageDemoView(.her, senses: nil) }
+        case .lookRefused:
+            DemoWearing("cat", drawing: .refused) { ManageDemoView(.her, senses: nil) }
+        case .lookFirstFromPhoto:
+            DemoWearing("sunflower", firstMeeting: true, drawing: .mug) { DemoMainPage() }
+        case .lookMine:
+            DemoWearing("mug", drawing: .mug) { ManageDemoView(.her, senses: nil) }
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverTakeOver:
@@ -1133,15 +1148,25 @@ struct DemoFileNoteChat: View {
 
 struct DemoWearing<Page: View>: View {
     @State private var looks: Looks
+    private let staging: LookStaging
     private let page: Page
 
-    init(_ look: String, firstMeeting: Bool = false, @ViewBuilder page: () -> Page) {
-        _looks = State(initialValue: .demo(wearing: look, firstMeeting: firstMeeting))
+    init(
+        _ look: String,
+        firstMeeting: Bool = false,
+        drawing: DemoDrawing? = nil,
+        photoProblem: LookProblem? = nil,
+        @ViewBuilder page: () -> Page
+    ) {
+        _looks = State(initialValue: .demo(wearing: look, firstMeeting: firstMeeting, drawing: drawing))
+        staging = LookStaging(finder: StagedLookFinder(problem: photoProblem), lens: StagedLookFinder.photo)
         self.page = page()
     }
 
     var body: some View {
-        page.environment(\.looks, looks)
+        page
+            .environment(\.looks, looks)
+            .environment(\.lookStaging, staging)
     }
 }
 

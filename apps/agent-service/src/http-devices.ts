@@ -70,8 +70,13 @@ export function openDevices(
     ...(options.onDeviceWarning ? { onWarning: options.onDeviceWarning } : {}),
     prepareRevoke: async (deviceId) => {
       const report = (error: unknown) => options.onDevicePushFailed?.(error);
-      const wipe = await options.pushOutbox?.applePush?.prepareWipe(deviceId).catch(report);
-      return wipe ? () => wipe().catch(report) : undefined;
+      const last = await Promise.all([
+        options.pushOutbox?.applePush?.prepareWipe(deviceId).catch(report),
+        options.deviceActions?.service.leaving(deviceId).catch(report),
+      ]);
+      return async () => {
+        for (const step of last) await step?.().catch(report);
+      };
     },
   });
   const voice = createProductionVoice({

@@ -4,16 +4,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   ClockPort,
+  MadeLook,
   OwnerLookStorePort,
   ProductConfiguration,
 } from "@himawari-agent/application";
 import {
+  type DeviceFreshLook,
   type DeviceLook,
   type DeviceLooks,
   type DeviceLooksPort,
   LOOK_PICTURES,
+  LOOK_PROBLEMS,
   type LookPicture,
+  LookProblem,
 } from "@himawari-agent/platform-node";
+import type { MadeLooks } from "./made-looks.js";
 
 export const LOOKS_DIRECTORY = fileURLToPath(new URL("./looks/", import.meta.url));
 export const DEFAULT_LOOK = "sunflower";
@@ -70,12 +75,28 @@ export function loadLookShelf(directory = LOOKS_DIRECTORY): LookShelf {
   };
 }
 
+const MADE_NAME = { zh: "我做的", en: "My own", ja: "自分で作ったもの" };
+
+function madeLook({ id, madeAt, pictures }: MadeLook): DeviceLook {
+  const digests = new Map(pictures.map(({ picture, digest }) => [picture, digest]));
+  const calm = digests.get("idle") ?? "";
+  return {
+    id,
+    name: MADE_NAME,
+    madeAt,
+    pictures: Object.fromEntries(
+      LOOK_PICTURES.map((picture) => [picture, digests.get(picture) ?? calm]),
+    ) as Record<LookPicture, string>,
+  };
+}
+
 export interface ProductionLooksOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly store: OwnerLookStorePort;
   readonly clock: ClockPort;
   readonly onChanged: () => void;
   readonly shelf?: LookShelf;
+  readonly made?: MadeLooks;
 }
 
 export class ProductionLooks implements DeviceLooksPort {
@@ -88,23 +109,38 @@ export class ProductionLooks implements DeviceLooksPort {
   }
 
   async list(): Promise<DeviceLooks> {
-    return this.#shown(await this.#options.store.read(this.#scope()));
+    return this.#shown(await this.#options.store.read(this.#scope()), await this.#made());
   }
 
   async choose(lookId: string): Promise<DeviceLooks | undefined> {
-    if (!this.#has(lookId)) return undefined;
+    if (!this.#has(lookId) && !(await this.#options.made?.keep(lookId))) return undefined;
     const chosen = await this.#options.store.choose({
       ...this.#scope(),
       lookId,
       now: this.#options.clock.now(),
     });
     this.#options.onChanged();
-    return this.#shown(chosen);
+    return this.#shown(chosen, await this.#made());
+  }
+
+  async make(photo: Uint8Array, signal: AbortSignal): Promise<DeviceFreshLook> {
+    const { made } = this.#options;
+    if (!made) throw new LookProblem(LOOK_PROBLEMS.UNAVAILABLE);
+    const { look, frame } = await made.make(photo, signal);
+    return { look: madeLook(look), frame };
+  }
+
+  async remove(lookId: string): Promise<DeviceLooks | undefined> {
+    if (!(await this.#options.made?.remove(lookId))) return undefined;
+    const { lookId: worn } = await this.#options.store.read(this.#scope());
+    if (worn === lookId) return this.choose(DEFAULT_LOOK);
+    this.#options.onChanged();
+    return this.list();
   }
 
   async picture(digest: string): Promise<Uint8Array | undefined> {
     const file = this.#shelf.pictures.get(digest);
-    return file === undefined ? undefined : readFileSync(file);
+    return file === undefined ? this.#options.made?.picture(digest) : readFileSync(file);
   }
 
   #scope() {
@@ -112,15 +148,24 @@ export class ProductionLooks implements DeviceLooksPort {
     return { ownerId, agentId };
   }
 
+  async #made(): Promise<readonly DeviceLook[]> {
+    return ((await this.#options.made?.kept()) ?? []).map(madeLook);
+  }
+
   #has(lookId: string): boolean {
     return this.#shelf.looks.some(({ id }) => id === lookId);
   }
 
-  #shown({ lookId, ownerHasSpoken }: Awaited<ReturnType<OwnerLookStorePort["read"]>>): DeviceLooks {
+  #shown(
+    { lookId, ownerHasSpoken }: Awaited<ReturnType<OwnerLookStorePort["read"]>>,
+    made: readonly DeviceLook[],
+  ): DeviceLooks {
+    const looks = [...this.#shelf.looks, ...made];
     return {
-      current: lookId !== null && this.#has(lookId) ? lookId : DEFAULT_LOOK,
+      current: looks.find(({ id }) => id === lookId)?.id ?? DEFAULT_LOOK,
       firstMeeting: lookId === null && !ownerHasSpoken,
-      looks: this.#shelf.looks,
+      looks,
+      making: this.#options.made ? { company: this.#options.made.company } : null,
     };
   }
 }
