@@ -7,7 +7,10 @@ import {
   type ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi, openAICompletionsApi } from "@earendil-works/pi-ai/compat";
-import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
+import {
+  getBuiltinClassifierModels,
+  getBuiltinProviders,
+} from "@earendil-works/pi-ai/providers/all";
 import { withOpenCodeSessionHeader } from "@earendil-works/pi-ai/providers/opencode-headers";
 import type { CreateModelRuntimeOptions, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type {
@@ -248,6 +251,20 @@ function hostSecretAuth(): ApiKeyAuth {
   };
 }
 
+type ClassifierPictures = Pick<PiClassifierBinding["model"], "input" | "compat">;
+
+function picturesPublishedFor(gateway: ModelGateway, model: string): ClassifierPictures {
+  const named = gateway.publishedName(model);
+  const published = getBuiltinProviders().flatMap((provider) =>
+    getBuiltinClassifierModels(provider)
+      .filter(({ id, api }) => id === (named?.id ?? model) && api === "typesafe-system-one")
+      .map(({ input, compat }) => ({ provider, input, compat })),
+  );
+  const listed = published.find(({ provider }) => provider === named?.provider) ?? published[0];
+  if (listed === undefined) return { input: ["text"] };
+  return { input: listed.input, ...(listed.compat ? { compat: listed.compat } : {}) };
+}
+
 type PublishedModel = (descriptor: ConfiguredPiModelDescriptor) => Model<Api> | undefined;
 
 function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
@@ -480,6 +497,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
     );
     if (connection === undefined) throw new Error("PI_MODEL_REF_NOT_CONFIGURED");
     const id = modelRef.slice(connection.provider.length + 1);
+    const gateway = gatewayOf(connection);
     return {
       model: {
         type: "classifier",
@@ -487,8 +505,8 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
         name: id,
         api: "typesafe-system-one",
         provider: connection.provider,
-        baseUrl: gatewayOf(connection).addresses(connection.baseUrl).judgments,
-        input: ["text"],
+        baseUrl: gateway.addresses(connection.baseUrl).judgments,
+        ...picturesPublishedFor(gateway, id),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: connection.contextWindow,
       },
