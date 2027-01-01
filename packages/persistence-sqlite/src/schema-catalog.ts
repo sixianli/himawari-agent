@@ -1591,7 +1591,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "paired_devices",
     "PairedDeviceStorePort",
-    "one row per paired iPhone, Apple Watch or Mac: kind, name, release channel, the two public keys, active or revoked, and which session device row its embedded web sessions use",
+    "one row per paired iPhone, Apple Watch or Mac: kind, name, release channel, the two public keys, active or revoked, what it can do and the system permissions it last reported, and which session device row its embedded web sessions use",
     "metadata_only",
     "cascade with Owner or Agent deletion; a revoked device stays as revoked until the owner is deleted",
   ),
@@ -1773,7 +1773,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "device_actions",
     "DeviceActionStorePort",
-    "one row per action Himawari asked a paired device to do: which device, the action name, references to its arguments and to what the device read back, its risk, whether the owner must be present, its state from queued to succeeded, failed or result unknown, and the run and tool call that asked",
+    "one row per action Himawari asked a paired device to do: which device, the action name, references to its arguments and to what the device read back, its risk, whether the owner must be present, which system permission it is waiting for, its state from queued to succeeded, failed or result unknown, and the run and tool call that asked",
     "metadata_only",
     "cascade with the device, Owner or Agent deletion; a revoked device's queued rows become rejected and its delivered rows become result unknown",
   ),

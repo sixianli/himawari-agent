@@ -1366,6 +1366,7 @@ export class SqliteDurableAdapters {
       settleDue: (input) => this.context.write("deviceActions.settleDue", input),
       claim: (input) => this.context.write("deviceActions.claim", input),
       report: (input) => this.context.write("deviceActions.report", input),
+      holdForAccess: (input) => this.context.write("deviceActions.holdForAccess", input),
       forget: (input) => this.context.write("deviceActions.forget", input),
       decide: (input) => this.context.write("deviceActions.decide", input),
       setSupportedActions: (input) =>
