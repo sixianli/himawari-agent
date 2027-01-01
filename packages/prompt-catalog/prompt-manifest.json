@@ -4825,9 +4825,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
-    "changedIn": "ADR 0432",
-    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+    "sha256": "cdf698c3ec379e18d0e2e068e2d2b1a7b22d48cfd8123b7b6575d0ed589cacc3",
+    "changedIn": "I-270102-v8kq",
+    "reason": "板子没连上的原因分开说：没配对好、连上又断开、没交出功能以前都被说成程序旧，用户被叫去换程序；内部英文名不许说给用户听，原因不清楚就说不清楚"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
