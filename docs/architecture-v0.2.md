@@ -83,6 +83,7 @@ admin-cli          → application、persistence-sqlite、platform-node
 | `prompt-catalog` | 发给模型的固定文案和提示清单 |
 | `sensitive-capture` | 密钥识别和遮盖 |
 | `calibration` | 判断门槛和校准 |
+| `testing` | 测试用的参考实现 |
 
 改这几样东西时先看哪些文件（一个函数最多 200 行，`scripts/check-function-length.mjs` 拦新写的长函数，也拦旧的长函数再变长）：
 
@@ -93,7 +94,6 @@ admin-cli          → application、persistence-sqlite、platform-node
 | 一轮运行的组装：准备资料、派工、起标题、后台记忆 | `apps/agent-service/src/production-run-composition.ts` | `run-` 开头的文件 |
 | 手机和 Mac 调的接口 | `packages/platform-node/src/device-api-routes.ts` | `packages/platform-node/src/device-api/`，一类接口一个文件 |
 | 模型的一轮运行 | `packages/runtime-pi/src/pi-runtime-adapter.ts` | 整轮在 `packages/runtime-pi/src/pi-round.ts`，一次提问在 `packages/runtime-pi/src/model-ask.ts` |
-| `testing` | 测试用的参考实现 |
 
 [返回目录](#contents)
 
