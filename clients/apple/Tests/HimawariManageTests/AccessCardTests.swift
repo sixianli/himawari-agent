@@ -60,6 +60,7 @@ private final class Switch: DevicePermission, @unchecked Sendable {
     private var current: DevicePermissionStatus
     private let answer: DevicePermissionStatus
     private var asked = 0
+    private var changedInSettings: DevicePermissionStatus?
 
     init(_ current: DevicePermissionStatus, answer: DevicePermissionStatus = .authorized, id: String = "calendar", outcomeIsHidden: Bool = false, picksFolder: Bool = false) {
         self.current = current
@@ -76,7 +77,14 @@ private final class Switch: DevicePermission, @unchecked Sendable {
     var timesAsked: Int { lock.withLock { asked } }
 
     func set(_ status: DevicePermissionStatus) { lock.withLock { current = status } }
+    func changeUnseen(to status: DevicePermissionStatus) { lock.withLock { changedInSettings = status } }
     func status() async -> DevicePermissionStatus { lock.withLock { current } }
+    func statusAfterSettings() async -> DevicePermissionStatus {
+        lock.withLock {
+            current = changedInSettings ?? current
+            return current
+        }
+    }
     func step(from status: DevicePermissionStatus) -> DeviceAccessStep? { picksFolder ? .chooseFolder : .usual(from: status) }
 
     func request() async -> DevicePermissionStatus {
@@ -156,6 +164,17 @@ final class AccessCardTests: XCTestCase {
         XCTAssertEqual(server.answers, ["approved"])
         XCTAssertEqual(permission.timesAsked, 0)
         XCTAssertEqual(model.access.lines(in: "run_1").map(\.outcome), [.allowed])
+    }
+
+    func testWhatWasTurnedOnInSettingsIsSeenEvenWhenThisLaunchStillReadsTheOldAnswer() async throws {
+        let permission = Switch(.denied)
+        let (model, server, approval) = try await asked(permission)
+        permission.changeUnseen(to: .authorized)
+        await model.refresh()
+        XCTAssertEqual(server.answers, [], "the system was asked again although nobody went to the settings from the card")
+        model.leavesApp(for: approval)
+        await model.refresh()
+        XCTAssertEqual(server.answers, ["approved"])
     }
 
     func testClosingTheFolderPickerKeepsTheCardAndChoosingOneGoesOn() async throws {

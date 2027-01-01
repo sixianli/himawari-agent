@@ -21,6 +21,7 @@ public protocol DevicePermission: Sendable {
     func step(from status: DevicePermissionStatus) -> DeviceAccessStep?
     func status() async -> DevicePermissionStatus
     func request() async -> DevicePermissionStatus
+    func statusAfterSettings() async -> DevicePermissionStatus
 }
 
 public extension DevicePermission {
@@ -29,6 +30,7 @@ public extension DevicePermission {
     var canGiveMore: Bool { false }
     var outcomeIsHidden: Bool { false }
     func step(from status: DevicePermissionStatus) -> DeviceAccessStep? { .usual(from: status) }
+    func statusAfterSettings() async -> DevicePermissionStatus { await status() }
 
     var need: DeviceAccessNeed { DeviceAccessNeed(id: id, name: name, ask: ask) }
 

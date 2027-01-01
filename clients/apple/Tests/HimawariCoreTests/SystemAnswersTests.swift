@@ -30,8 +30,6 @@ private final class SystemState: Sendable {
         let after = await answers.ask("calendar", system: { system.read() }) { system.opened(); return true }
         #expect(after == .authorized)
         #expect(answers.status(of: "calendar", system: system.read()) == .authorized)
-        _ = await answers.ask("calendar", system: { system.read() }) { system.opened(); return true }
-        #expect(system.windows.withLock { $0 } == 1)
         system.become(.denied)
         #expect(answers.status(of: "calendar", system: system.read()) == .denied)
     }
@@ -66,10 +64,13 @@ private final class SystemState: Sendable {
         #expect(system.windows.withLock { $0 } == 1)
     }
 
-    @Test func onceRefusedTheWindowIsNotOpenedAgain() async {
+    @Test func backFromTheSettingsTheSystemIsAskedAgainBecauseThisLaunchStillReadsNotAsked() async {
         let answers = SystemAnswers()
         let system = SystemState(.notDetermined)
-        for _ in 0 ..< 2 { _ = await answers.ask("calendar", system: { system.read() }) { system.opened(); return false } }
-        #expect(system.windows.withLock { $0 } == 1)
+        _ = await answers.ask("calendar", system: { system.read() }) { false }
+        #expect(answers.status(of: "calendar", system: system.read()) == .denied)
+        let after = await answers.ask("calendar", system: { system.read() }) { true }
+        #expect(after == .authorized)
+        #expect(answers.status(of: "calendar", system: system.read()) == .authorized)
     }
 }

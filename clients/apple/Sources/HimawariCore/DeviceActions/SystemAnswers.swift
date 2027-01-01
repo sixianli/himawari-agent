@@ -19,8 +19,7 @@ public final class SystemAnswers: Sendable {
         system: @Sendable () -> DevicePermissionStatus,
         window: @Sendable () async throws -> Bool
     ) async -> DevicePermissionStatus {
-        let before = status(of: permissionId, system: system())
-        guard before == .notDetermined else { return before }
+        guard system() == .notDetermined else { return status(of: permissionId, system: system()) }
         let answer: DevicePermissionStatus = ((try? await window()) ?? false) ? .authorized : .denied
         answers.withLock { $0[permissionId] = answer }
         return status(of: permissionId, system: system())

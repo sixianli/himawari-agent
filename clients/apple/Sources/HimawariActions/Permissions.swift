@@ -67,6 +67,8 @@ public struct CalendarPermission: DevicePermission {
         }
     }
 
+    public func statusAfterSettings() async -> DevicePermissionStatus { await request() }
+
     public func request() async -> DevicePermissionStatus {
         await SystemAnswers.thisLaunch.ask(id, system: { system() }) {
             let asking = EKEventStore()
@@ -110,6 +112,8 @@ public struct ContactsPermission: DevicePermission {
         default: .denied
         }
     }
+
+    public func statusAfterSettings() async -> DevicePermissionStatus { await request() }
 
     public func request() async -> DevicePermissionStatus {
         await SystemAnswers.thisLaunch.ask(id, system: { Self.system() }) {

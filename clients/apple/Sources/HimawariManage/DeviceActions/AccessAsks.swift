@@ -186,7 +186,14 @@ extension DeviceActionsModel {
         access.keep(AccessLine(id: approval.id, runId: approval.intent.runId, name: name, outcome: outcome))
     }
 
+    private func readAgainWhatWasChangedInSettings() async {
+        let left = pending.filter { access.leftFor.contains($0.id) }.compactMap { $0.display?.accessAsk?.access }
+        for permission in Set(left).compactMap({ access.sources[$0] }) { _ = await permission.statusAfterSettings() }
+        if !left.isEmpty { await refreshPermissions() }
+    }
+
     func settleGiven() async {
+        await readAgainWhatWasChangedInSettings()
         for approval in pending {
             guard let ask = approval.display?.accessAsk, let deviceId = ask.deviceId, deviceId == access.deviceId(),
                   access.now[ask.access]?.authorized == true, let permission = access.sources[ask.access],

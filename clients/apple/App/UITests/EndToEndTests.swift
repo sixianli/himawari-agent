@@ -876,8 +876,13 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(full.waitForExistence(timeout: 20), "the calendar page offers no full access: \(outline(of: settings))")
         full.tap()
         attachScreenshot("full access chosen in the settings", app: settings)
+        XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(app.waitFor(90) { app.texts(containing: answers.accessRead).firstMatch.exists }, "back from the settings the waiting read was not done by itself: \(outline(of: app))")
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not come back from the settings: app=\(app.state.rawValue) settings=\(settings.state.rawValue)")
+        attachScreenshot("right after coming back from the settings", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        let goesOn = app.waitFor(90) { app.texts(containing: answers.accessRead).firstMatch.exists }
+        attachScreenshot("the chat after the settings", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        XCTAssertTrue(goesOn, "back from the settings the waiting read was not done by itself: app=\(app.state.rawValue) settings=\(settings.state.rawValue) \(outline(of: app))")
         XCTAssertTrue(app.waitFor(10) { accessButtons.count == others }, "the card stayed after the permission was turned on")
         attachScreenshot("back from the settings", app: app)
     }

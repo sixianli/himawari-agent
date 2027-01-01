@@ -30,6 +30,8 @@ public struct AlarmPermission: DevicePermission {
         }
     }
 
+    public func statusAfterSettings() async -> DevicePermissionStatus { await request() }
+
     public func request() async -> DevicePermissionStatus {
         await SystemAnswers.thisLaunch.ask(id, system: { Self.system() }) {
             try await AlarmManager.shared.requestAuthorization() == .authorized
