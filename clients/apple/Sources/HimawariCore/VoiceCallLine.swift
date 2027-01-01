@@ -65,6 +65,7 @@ public actor VoiceCallLine {
     public static let micBytesPerMs = 32
     private static let troubleWaitSeconds: TimeInterval = 0.5
     private static let troubleWaits = 10
+    private static let keepsUnconnectedMs = 30_000
     public typealias Connect = @Sendable (_ callId: String) async throws -> VoiceCallChannel
 
     public nonisolated let updates: AsyncStream<VoiceCallUpdate>
@@ -72,6 +73,7 @@ public actor VoiceCallLine {
     private enum Outgoing {
         case frame(VoiceCallFrame)
         case sound(Data)
+        case earlierSound(Data)
     }
 
     private struct Heard {
@@ -106,6 +108,7 @@ public actor VoiceCallLine {
     private var channel: VoiceCallChannel?
     private var outbox: [Outgoing] = []
     private var queuedSoundBytes = 0
+    private var unconnected: [Data] = []
     private var pumping = false
     private var micMs = 0
     private var unkept: [Heard] = []
@@ -425,7 +428,9 @@ public actor VoiceCallLine {
     }
 
     private func startOutbox() {
-        outbox = [.frame(.mic(atMs: micMs))] + (heardBy.map { [.frame(.called($0))] } ?? []) + (condition.map { [.frame(.condition(told($0)))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
+        let earlier = unconnected
+        unconnected = []
+        outbox = [.frame(.mic(atMs: micMs - Self.milliseconds(earlier)))] + (heardBy.map { [.frame(.called($0))] } ?? []) + (condition.map { [.frame(.condition(told($0)))] } ?? []) + earlier.map { .earlierSound($0) } + unkept.map { .frame(.heard($0.piece)) }
         queuedSoundBytes = 0
         pump()
     }
@@ -443,7 +448,11 @@ public actor VoiceCallLine {
     private func sendSound(_ sound: Data) {
         let startsAt = micMs
         micMs += sound.count / Self.micBytesPerMs
-        guard channel != nil else { return }
+        guard channel != nil else {
+            unconnected.append(sound)
+            while unconnected.count > 1, Self.milliseconds(unconnected) > Self.keepsUnconnectedMs { unconnected.removeFirst() }
+            return
+        }
         if waitingSoundMs > patience.backlogMs {
             outbox.removeAll { if case .sound = $0 { true } else { false } }
             queuedSoundBytes = 0
@@ -452,6 +461,10 @@ public actor VoiceCallLine {
         outbox.append(.sound(sound))
         queuedSoundBytes += sound.count
         pump()
+    }
+
+    private static func milliseconds(_ sounds: [Data]) -> Int {
+        sounds.reduce(0) { $0 + $1.count / micBytesPerMs }
     }
 
     private func pump() {
@@ -476,6 +489,8 @@ public actor VoiceCallLine {
                     }
                 case let .sound(sound):
                     queuedSoundBytes = max(0, queuedSoundBytes - sound.count)
+                    try await channel.send(sound: sound)
+                case let .earlierSound(sound):
                     try await channel.send(sound: sound)
                 }
             } catch {

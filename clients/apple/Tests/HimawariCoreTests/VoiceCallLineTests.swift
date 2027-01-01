@@ -176,6 +176,22 @@ private final class MinuteHand: @unchecked Sendable {
     }
 }
 
+private actor Door {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for guest in waiting { guest.resume() }
+        waiting = []
+    }
+}
+
 private struct Rig {
     let exchange: Exchange
     let speaker = CountingSpeaker()
@@ -215,6 +231,31 @@ private struct Rig {
         await rig.line.take(.settled(throughMs: 1000))
         try await until { channel.sent.count == 4 }
         #expect(channel.sent == [.frame(.mic(atMs: 0)), .sound(32_000), .frame(.heard(words)), .frame(.settled(throughMs: 1000))])
+    }
+
+    @Test func whatWasSaidBeforeTheCallConnectedReachesTheServerFirst() async throws {
+        let connects = Door()
+        let rig = Rig([.failure(URLError(.notConnectedToInternet))], pause: { _ in await connects.wait() })
+        try await until { await rig.updates.all.contains(.reconnecting) }
+        await rig.line.take(.called(.ears))
+        await rig.line.take(.sound(second))
+        await rig.line.take(.sound(Data(count: 16_000)))
+        await connects.open()
+        let channel = try await rig.exchange.channel(0)
+        await rig.line.take(.sound(Data(count: 3_200)))
+        try await until { channel.sent.count == 5 }
+        #expect(channel.sent == [.frame(.mic(atMs: 0)), .frame(.called(.ears)), .sound(32_000), .sound(16_000), .sound(3_200)])
+    }
+
+    @Test func aLongWaitForTheCallKeepsTheLatestHalfMinute() async throws {
+        let connects = Door()
+        let rig = Rig([.failure(URLError(.notConnectedToInternet))], pause: { _ in await connects.wait() })
+        try await until { await rig.updates.all.contains(.reconnecting) }
+        for _ in 0 ..< 40 { await rig.line.take(.sound(second)) }
+        await connects.open()
+        let channel = try await rig.exchange.channel(0)
+        try await until { channel.sent.count == 31 }
+        #expect(channel.sent.first == .frame(.mic(atMs: 10_000)))
     }
 
     @Test func aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard() async throws {
