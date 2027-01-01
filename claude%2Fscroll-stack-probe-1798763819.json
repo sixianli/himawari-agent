@@ -23,8 +23,8 @@
         "units": [
           "scroll"
         ],
-        "state": "running",
-        "run": "53064100679",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
@@ -53,7 +53,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53063391248"
+    "53063391248",
+    "53064100679"
   ],
   "current": null
 }
