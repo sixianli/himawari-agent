@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Vision
 import XCTest
 
 @MainActor
@@ -234,10 +235,38 @@ final class AccessibilityAuditTests: XCTestCase {
             found.append(AuditFinding(scene: scene, mode: mode, issue: issue))
             return true
         }
+        if found.contains(where: { $0.key.type == "elementDetection" && $0.identity == nil }) {
+            print("A11Y_AUDIT_UNREAD_TEXT \(scene)|\(mode) \(wordsNobodyReadsAloud(in: app).joined(separator: " | "))")
+        }
         return found.filter { finding in
             guard finding.saysItsNameIsCode, saysAWord(finding.label) else { return true }
             print("A11Y_AUDIT_SAYS_A_WORD \(finding.key) \(finding.label)")
             return false
+        }
+    }
+
+    private static func wordsNobodyReadsAloud(in app: XCUIApplication) -> [String] {
+        let window = app.windows.firstMatch.frame
+        guard let root = try? app.snapshot(), let image = app.windows.firstMatch.screenshot().image.cgImage else { return ["(no screen)"] }
+        var named: [CGRect] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.children.isEmpty || node.elementType == .button, !node.label.isEmpty { named.append(node.frame) }
+            for child in node.children { walk(child) }
+        }
+        walk(root)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["zh-Hans", "ja-JP", "en-US"]
+        do {
+            try VNImageRequestHandler(cgImage: image).perform([request])
+        } catch {
+            return ["(\(error.localizedDescription))"]
+        }
+        return (request.results ?? []).compactMap { seen in
+            let box = seen.boundingBox
+            let frame = CGRect(x: box.minX * window.width, y: (1 - box.maxY) * window.height, width: box.width * window.width, height: box.height * window.height)
+            guard !named.contains(where: { $0.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return nil }
+            return "\(seen.topCandidates(1).first?.string ?? "?") @(\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height)))"
         }
     }
 
@@ -251,7 +280,7 @@ final class AccessibilityAuditTests: XCTestCase {
         var kept = initial
         var unproven = startUnproven
         guard isWaiting(kept, unproven: unproven) else { return kept }
-        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        var previous = placement(in: app)
         var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
         var turnedBack = false
         let isChat = app.collectionViews["chat.transcript"].firstMatch.exists
@@ -270,7 +299,7 @@ final class AccessibilityAuditTests: XCTestCase {
                     DemoApp.dragAlmostAScreen(app, within: clear, contentUp: contentUp, fromSide: fromSide, share: recheckStride)
                 }
                 Thread.sleep(forTimeInterval: 0.6)
-                previous = app.windows.firstMatch.screenshot().pngRepresentation
+                previous = placement(in: app)
                 passes += 1
             }
             if previous == before {
@@ -323,9 +352,10 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static func startsUnderTheTopBar(_ wanted: Set<ElementIdentity>, in app: XCUIApplication) -> Bool {
-        let top = clearBounds(of: app).clear.minY
+        let bounds = clearBounds(of: app)
+        let covers = Self.covers(in: app)
         return texts(in: app).contains { text in
-            text.frame.minY < top && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
+            (text.frame.minY < bounds.clear.minY || (text.frame.midY < bounds.window.midY && covers?.hide(text.frame) == true)) && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
         }
     }
 
@@ -603,6 +633,10 @@ final class AccessibilityAuditTests: XCTestCase {
         return (found, letters, words)
     }
 
+    private static func placement(in app: XCUIApplication) -> [String] {
+        (try? app.snapshot()).map { placement(of: $0) } ?? []
+    }
+
     private static func placement(of root: XCUIElementSnapshot) -> [String] {
         var result: [String] = []
         func walk(_ node: XCUIElementSnapshot) {
@@ -647,18 +681,19 @@ final class AccessibilityAuditTests: XCTestCase {
             bottom = min(bottom, bar.frame.minY)
             bars.append(bar.frame)
         }
+        for keyboard in app.keyboards.allElementsBoundByIndex where keyboard.exists && keyboard.frame.intersects(window) {
+            bottom = min(bottom, keyboard.frame.minY)
+            bars.append(keyboard.frame)
+        }
+        let middle = (top + bottom) / 2
         let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "pinned."))
         for bar in pinned.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.width >= window.width / 2 {
-            if bar.frame.minY < window.midY {
+            if bar.frame.minY < middle {
                 top = max(top, bar.frame.maxY)
             } else {
                 bottom = min(bottom, bar.frame.minY)
             }
             bars.append(bar.frame)
-        }
-        for keyboard in app.keyboards.allElementsBoundByIndex where keyboard.exists && keyboard.frame.intersects(window) {
-            bottom = min(bottom, keyboard.frame.minY)
-            bars.append(keyboard.frame)
         }
         return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), bars)
     }
