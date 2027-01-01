@@ -1509,10 +1509,31 @@
         "units": [
           "audit:14/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53125106430",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:14/15",
+            "state": "passed",
+            "scenes": [],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "19-senses-6b-share-too-many": 62,
+              "19-senses-6d-share-entry-off": 33,
+              "19-senses-6e-share-removed": 34,
+              "19-senses-6f-share-unpaired": 35,
+              "19-senses-6g-share-app-language": 46,
+              "19-senses-6h-share-said-before": 47,
+              "19-senses-6i-share-first-time-on-a-site": 47,
+              "19-senses-6j-share-exported-chat": 48,
+              "22-gaps-1-safari-guide": 44,
+              "22-gaps-1b-safari-on": 42,
+              "19-senses-share-entry": 36
+            }
+          }
+        ],
         "scenes": [
           "19-senses-6b-share-too-many",
           "19-senses-6d-share-entry-off",
@@ -3851,7 +3872,8 @@
     "53116129359",
     "53116388640",
     "53122087159",
-    "53122088864"
+    "53122088864",
+    "53125106430"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
