@@ -30,7 +30,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 - [放弃的做法](#options)
 - [后果](#consequences)
 
-本文的“你的文件”指 Himawari 交给你、或你传给它、出现在 App“照片和文件”里的文件（数据库表 `thread_artifacts` 里没标删除的行）。“外来事件轮”指收件箱为一件外来的事（新邮件、通知等，`inbox_events.external_content` 为真）在主对话里另起的一次运行，编号以 `run:inbox:` 开头；子任务交回结果引起的运行接的是你交代的那一轮（[ADR 0337](0337-one-rounds-page-lists-everything-the-task-did.md)），不算外来事件轮。“你发起的轮”指你发一条消息或点一个选项引起的运行。
+本文的“你的文件”指 Himawari 交给你、或你传给它、出现在 App“照片和文件”里的文件（数据库表 `thread_artifacts` 里没标删除的行）。“外来事件轮”指收件箱为一件外来的事（新邮件、通知等，`inbox_events.external_content` 为真）在主对话里另起的一次运行，编号以 `run:inbox:` 开头；子任务交回结果引起的运行接的是你交代的那一轮（[ADR 0337](0337-one-rounds-page-lists-everything-the-task-did.md)），不算外来事件轮。“你发起的轮”指你发一条消息或点一个选项引起的运行。决定 2 里“任何一轮删你已有的文件”都先问，2027-01-01 起有一个例外：同一件事里 Himawari 自己新建的文件自己删，不问（[ADR 0446](0446-pictures-drawn-in-the-chat-and-deleting-your-files.md) 决定 1）。
 
 <a id="what-happened"></a>
 

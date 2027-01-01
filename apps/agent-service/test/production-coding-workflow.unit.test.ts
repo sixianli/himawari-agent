@@ -1861,10 +1861,11 @@ function memoryArtifactStore() {
       rows.filter((row) => row.threadId === threadId && row.path === path),
     list: async () => ({ items: rows, nextCursor: null }),
     handedBack: async () => [],
-    markDeleted: async ({ threadId, paths, deletedAt, runId, toolCallId }) => {
+    madeInSameMatter: async () => [],
+    markDeleted: async ({ paths, deletedAt, runId, toolCallId }) => {
       let changed = 0;
       rows.forEach((row, index) => {
-        if (row.threadId === threadId && paths.includes(row.path) && row.deletedAt === null) {
+        if (paths.includes(row.path) && row.deletedAt === null) {
           rows[index] = { ...row, deletedAt, deletedRunId: runId, deletedToolCallId: toolCallId };
           changed++;
         }

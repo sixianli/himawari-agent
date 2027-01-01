@@ -2086,6 +2086,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward and, once a payment is matched against the shop's order, what was confirmed",
   ),
   entry(
+    "action_ledger_put_away",
+    "ActionLedgerStorePort",
+    "one row per ledger entry about a file Himawari made and removed again within the same matter: the entry stays in the ledger and is left out of the list the owner sees",
+    "none",
+    "removed with its ledger entry",
+  ),
+  entry(
     "decision_ledger",
     "ProactiveStorePort, DecisionLedgerPort",
     "one row per model gate decision (proactive check, memory candidate, consolidation change, context truncation, retrieval degrade, external read, hard rule review, failed memory capture): inputs as ids, cost and the owner's rating; text only as protected payload references",
