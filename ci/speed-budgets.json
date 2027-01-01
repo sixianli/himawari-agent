@@ -114,6 +114,16 @@
         "samples": 20
       },
       {
+        "id": "pull-slowest-job-p90",
+        "label": "PR 上最慢的那个普通作业，最近 20 轮的九成在多久以内",
+        "series": "slowestPullJob",
+        "measure": "p90",
+        "atMost": 10,
+        "unit": "分钟",
+        "samples": 20,
+        "everyDay": true
+      },
+      {
         "id": "ordinary-jobs-crowd-macs",
         "label": "有作业在等 Mac 时，普通作业太多、把 Mac 挤掉的时间",
         "series": "ordinaryCrowded",
