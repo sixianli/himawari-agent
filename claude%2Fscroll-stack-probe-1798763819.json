@@ -1,6 +1,34 @@
 {
   "audits": [],
-  "audit": null,
+  "audit": {
+    "id": "53063391248",
+    "base": null,
+    "head": "cb812cf22d0c12700dff803d4c81d65d51a03b58",
+    "units": [
+      "scroll"
+    ],
+    "known": [],
+    "nightly": true,
+    "onlyReports": true,
+    "at": "2027-01-01T00:41:49.699Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "scroll",
+        "kind": "scroll",
+        "units": [
+          "scroll"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  },
   "audited": {},
   "version": 1,
   "rounds": [],
