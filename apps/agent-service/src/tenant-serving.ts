@@ -8,6 +8,7 @@ import {
 import type { ProductionHttpComposition } from "./production-http-composition.js";
 import { applyMemoryCorrections } from "./production-memory-corrections.js";
 import type { ProductionMemoryWorker } from "./production-memory-worker.js";
+import type { ProductionOwnerNotices } from "./production-owner-notices.js";
 import type { ProductionPushOutbox } from "./production-push-outbox.js";
 import type { createProductionRunComposition } from "./production-run-composition.js";
 import type { TenantContext } from "./tenant-runtime-parts.js";
@@ -15,6 +16,7 @@ import { siteField } from "./tenant-runtime-support.js";
 
 export interface ServingNeeds {
   readonly pushOutbox: ProductionPushOutbox | undefined;
+  readonly ownerNotices: ProductionOwnerNotices;
   readonly memoryWorker: ProductionMemoryWorker | undefined;
   readonly runs: ReturnType<typeof createProductionRunComposition>;
   readonly durableMemory: DurableMemoryService;
@@ -24,11 +26,12 @@ export interface ServingNeeds {
 
 export async function startServing(
   tenant: TenantContext,
-  { pushOutbox, memoryWorker, runs, durableMemory, http, health }: ServingNeeds,
+  { pushOutbox, ownerNotices, memoryWorker, runs, durableMemory, http, health }: ServingNeeds,
 ) {
   const { protector, configuration, ids, clock, repository, errorOutput, parts, lifecycle } =
     tenant;
   pushOutbox?.start();
+  ownerNotices.start();
   const probe = await protector.protect({
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,

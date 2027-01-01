@@ -529,6 +529,33 @@ def systemctl(settings, *arguments):
     return run([settings.get("systemctlPath", "/usr/bin/systemctl"), *arguments], {"PATH": "/usr/bin:/bin"}, check=False)
 
 
+def tell_once(settings, note, event, errors, again=False):
+    known = read_json(note) if Path(note).is_file() else None
+    fresh = known is None or known.get("state", event["state"]) != event["state"]
+    told_now = (fresh or (again and not known.get("toldSinceItWasFine", True))) and alert(settings, event, errors)
+    if fresh and not told_now:
+        return
+    write_json(note, {
+        "state": event["state"],
+        "since": event["at"] if fresh else known.get("since", event["at"]),
+        "last": event["at"],
+        "toldSinceItWasFine": told_now or known.get("toldSinceItWasFine", True),
+    })
+
+
+def fine_again(settings, note, steady_for, named, clock, errors):
+    if not Path(note).is_file():
+        return
+    now = iso_now(clock)
+    known = {"since": now, "last": now, **read_json(note), "toldSinceItWasFine": False}
+    steady = clock() - parsed_time(known["last"])
+    hours = {"steadyHours": int(steady.total_seconds() // 3600)} if steady_for else {}
+    if steady < steady_for or not alert(settings, {"state": "recovered", "since": known["since"], "at": now, **hours, **named}, errors):
+        write_json(note, known)
+    else:
+        Path(note).unlink()
+
+
 def follow_running_seconds(settings, clock):
     answer = systemctl(settings, "show", FOLLOW_UNIT, "--property=ActiveState", "--property=ActiveEnterTimestamp", "--timestamp=unix")
     said = dict(line.split("=", 1) for line in answer.stdout.splitlines() if "=" in line)
@@ -547,12 +574,12 @@ def check_follow(settings, clock, output, errors):
     told = Path(plan["stateDirectory"]) / FOLLOW_TOLD
     behind = report["behindSeconds"]
     if behind is None or behind <= allowed:
-        told.unlink(missing_ok=True)
+        fine_again(settings, told, datetime.timedelta(hours=plan["fullCopyEveryHours"]), {"copy": FOLLOW_TAG}, clock, errors)
         print("BACKUP_FOLLOW_OK " + json.dumps(report, sort_keys=True), file=output)
         return 0
     print("BACKUP_FOLLOW_BEHIND " + json.dumps(report, sort_keys=True), file=output)
-    if not told.is_file() and alert(settings, {"state": "stale", "copy": FOLLOW_TAG, "lastSuccessAt": report["followedAt"], "at": iso_now(clock)}, errors):
-        write_json(told, report)
+    event = {"state": "stale", "copy": FOLLOW_TAG, "lastSuccessAt": report["followedAt"], "at": iso_now(clock)}
+    tell_once(settings, told, event, errors, again=behind > plan["pausedAtMostSeconds"])
     return 1
 
 
@@ -877,20 +904,22 @@ def newest_scheduled_copy(settings):
 
 def check_copy(settings, copy, newest, max_age_hours, clock, output, errors):
     named = {} if copy is None else {"copy": copy}
+    told = Path(settings["workRoot"]) / ("told-" + (copy or "scheduled") + ".json")
     try:
         latest = newest()
     except (BackupError, ValueError, KeyError, TypeError, AttributeError) as error:
         print("BACKUP_CHECK_FAILED " + (copy + " " if copy else "") + error_code(error), file=errors)
-        alert(settings, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock), **named}, errors)
+        tell_once(settings, told, {"state": "failed", "job": "check", "code": error_code(error), "at": iso_now(clock), **named}, errors)
         return 1
     now = clock().astimezone(datetime.timezone.utc)
     last = iso_time(latest.isoformat()) if latest is not None else None
     report = json.dumps({"lastSuccess": last, "maxAgeHours": max_age_hours, **named}, sort_keys=True)
     if latest is not None and now - latest <= datetime.timedelta(hours=max_age_hours):
+        fine_again(settings, told, datetime.timedelta(), named, clock, errors)
         print("BACKUP_CHECK_OK " + report, file=output)
         return 0
     print("BACKUP_CHECK_STALE " + report, file=output)
-    alert(settings, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named}, errors)
+    tell_once(settings, told, {"state": "stale", "lastSuccessAt": last, "at": iso_now(clock), **named}, errors)
     return 1
 
 
