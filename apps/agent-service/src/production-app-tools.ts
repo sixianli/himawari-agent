@@ -38,6 +38,7 @@ import {
   TOOL_RESULT_APP_CODE_UNAVAILABLE,
 } from "@himawari-agent/prompt-catalog";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { type AppCallWording, plainAppCallWording } from "./app-call-wording.js";
 import {
   APP_CODE_PLANNED_TEXT,
   APP_CODE_RUNNER_ARGV,
@@ -47,6 +48,7 @@ import {
   parseRunnerAnswer,
 } from "./app-code-runner.js";
 import { type AppCallConsequence, AppToolEffects, type AppToolOf } from "./app-tool-effects.js";
+import type { AppCardText } from "./app-tool-words.js";
 
 export const APP_ACTION_CAPABILITY_REF = "app.action";
 export const APP_ACTION_EXTERNAL_ORIGIN = "app_action";
@@ -65,9 +67,9 @@ export interface AppCallAccess {
   readonly app: string;
   readonly title: string;
   readonly tool: string;
-  readonly toolTitle: string;
   readonly arguments: JsonObject;
   readonly effect: AppToolEffect;
+  readonly card: AppCardText | null;
 }
 
 export interface AppCodeBatchRow {
@@ -76,7 +78,7 @@ export interface AppCodeBatchRow {
 }
 
 export interface AppActionHooks {
-  readonly refuseSecrets?: (access: AppCallAccess) => Promise<void>;
+  readonly refuseSecrets?: (title: string, values: JsonObject) => Promise<void>;
   readonly authorize: (access: AppCallAccess, step?: string, batch?: string) => Promise<void>;
   readonly coveredByAllowance?: (access: AppCallAccess, step: string) => Promise<boolean>;
   readonly authorizeBatch?: (batch: string, rows: readonly AppCodeBatchRow[]) => Promise<void>;
@@ -234,6 +236,8 @@ interface AppDefinition {
   readonly title: string;
 }
 
+type AppCallDecided = AppCallConsequence & { readonly card?: AppCardText | null };
+
 const subjectOf = (definition: AppDefinition, tool: AppTool): AppToolOf => ({
   app: definition.name,
   title: definition.title,
@@ -244,15 +248,18 @@ export class ProductionAppTools {
   readonly #connections: AppConnectionsForTools;
   readonly #code: { readonly computer: AppCodeComputer; readonly ownerId: string } | undefined;
   readonly #effects: AppToolEffects;
+  readonly #wording: Pick<AppCallWording, "card" | "learn">;
 
   constructor(options: {
     readonly connections: AppConnectionsForTools;
     readonly code?: { readonly computer: AppCodeComputer; readonly ownerId: string };
     readonly effects?: AppToolEffects;
+    readonly wording?: Pick<AppCallWording, "card" | "learn">;
   }) {
     this.#connections = options.connections;
     this.#code = options.code;
     this.#effects = options.effects ?? new AppToolEffects();
+    this.#wording = options.wording ?? plainAppCallWording();
   }
 
   async run(call: RuntimeToolInvocation, hooks: AppActionHooks): Promise<unknown> {
@@ -395,19 +402,23 @@ export class ProductionAppTools {
     hooks: AppActionHooks,
     callId: string,
   ): Promise<{ readonly access: AppCallAccess; readonly consequence: AppCallConsequence }> {
-    const access = {
-      app: definition.name,
-      title: definition.title,
-      tool: tool.name,
-      toolTitle: tool.title,
-      arguments: values,
-    };
-    await hooks.refuseSecrets?.({ ...access, effect: "outside" });
+    await hooks.refuseSecrets?.(definition.title, values);
+    const subject = subjectOf(definition, tool);
     const decidedKey = `app-consequence:${callId}`;
-    const decided = (await hooks.recall?.(decidedKey)) as AppCallConsequence | undefined;
-    const consequence = decided ?? (await this.#effects.of(subjectOf(definition, tool), values));
-    if (!decided && consequence.asks) await hooks.record?.(decidedKey, consequence);
-    return { access: { ...access, effect: consequence.effect }, consequence };
+    const decided = (await hooks.recall?.(decidedKey)) as AppCallDecided | undefined;
+    const { card = null, ...consequence } = decided ?? (await this.#decide(subject, values));
+    if (!decided && consequence.asks) await hooks.record?.(decidedKey, { ...consequence, card });
+    const access = { app: subject.app, title: subject.title, tool: tool.name, arguments: values };
+    return { access: { ...access, effect: consequence.effect, card }, consequence };
+  }
+
+  async #decide(subject: AppToolOf, values: JsonObject): Promise<AppCallDecided> {
+    const consequence = await this.#effects.of(subject, values);
+    const { asks, effect } = consequence;
+    return {
+      ...consequence,
+      card: asks ? await this.#wording.card(subject, values, effect) : null,
+    };
   }
 
   async #invoke(
@@ -474,6 +485,7 @@ export class ProductionAppTools {
       await settle("not_done", "APP_NOT_CONNECTED");
       throw notConnected();
     }
+    if (!result.isError) await this.#wording.learn(definition.name, result.content);
     await settle(
       result.isError ? "not_done" : "done",
       result.isError ? "APP_REPORTED_ERROR" : null,

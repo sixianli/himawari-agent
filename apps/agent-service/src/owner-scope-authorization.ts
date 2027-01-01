@@ -26,7 +26,10 @@ import {
   type AuthorizationStorePort,
   actionGateFacts,
   BUILT_IN_ACTION_RULES,
+  type CardInWords,
+  type CardReworded,
   type ClockPort,
+  cardLocaleOf,
   computeActionRisk,
   decideActionRules,
   type GovernedActionIntent,
@@ -34,6 +37,7 @@ import {
   type IdempotentAgentCommand,
   type IdGeneratorPort,
   mayActDirectly,
+  type OwnerPreferenceLocale,
   type PermissionDecision,
   POLICY_FACT_CODES,
   PORT_ERROR_CODES,
@@ -67,6 +71,7 @@ import { coveredCallTargets, type OwnerAllowances } from "./owner-allowances.js"
 import type { OwnerIntentGate } from "./owner-intent-gate.js";
 import { appendAuditRecord, applyOwnerPolicyAuthorization } from "./owner-policy-authorization.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
+import { plainActionTitle } from "./production-approval-display.js";
 import type { ProductionMessageOptions } from "./production-message-options.js";
 import { BUILT_IN_CAPABILITY_VERSION, builtInCapabilityFacts } from "./production-tool-actions.js";
 
@@ -84,6 +89,7 @@ export interface OwnerScopeDecisionContext {
   readonly answerGoesTo?: ApprovalAnswerGoesTo;
   readonly tellFirst?: () => boolean;
   readonly ownerChoice?: OwnerScopeAbilityChoice;
+  readonly inWords?: () => Promise<CardInWords>;
 }
 
 export interface OwnerScopeAbilityChoice {
@@ -180,6 +186,8 @@ export interface OwnerScopeAuthorizationOptions {
   readonly allowances?: Pick<OwnerAllowances, "match">;
   readonly optionGrants?: Pick<ProductionMessageOptions, "claimGrant">;
   readonly ledger?: Pick<ActionLedgerStorePort, "record" | "start" | "get">;
+  readonly readLocale?: () => Promise<OwnerPreferenceLocale | null>;
+  readonly onCardReworded?: (card: CardReworded) => void;
   readonly hold?: {
     readonly seconds: () => Promise<number>;
     readonly sleep?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
@@ -350,6 +358,7 @@ export class OwnerScopeAuthorization {
       policy: { version: OWNER_SCOPE_POLICY_VERSION, rules: [] },
       clock: options.clock,
       ids: options.ids,
+      ...(options.onCardReworded ? { onCardReworded: options.onCardReworded } : {}),
     });
   }
 
@@ -433,6 +442,10 @@ export class OwnerScopeAuthorization {
       tool: row.tool,
       parameterFingerprint: parameterFingerprint(invocation.arguments),
       externalSources,
+      inWords: async () => {
+        const locale = cardLocaleOf(await this.#options.readLocale?.().catch(() => null));
+        return { title: plainActionTitle(row, invocation.arguments, locale), locale };
+      },
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
       ...(alwaysAsk ? { alwaysAsk } : {}),
@@ -987,6 +1000,7 @@ export class OwnerScopeAuthorization {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context?.display ? { display: context.display } : {}),
+      ...(context?.inWords ? { inWords: context.inWords } : {}),
       ...(rule.outcome === "ask_owner" && rule.hit
         ? { askedBecause: askedBecause(rule.hit, context?.externalSources ?? []) }
         : ownerChoice?.choice === "ask"
@@ -1020,6 +1034,7 @@ export class OwnerScopeAuthorization {
       approvalExpiresAt: intent.expiresAt,
       ...(context.answerGoesTo ? { answerGoesTo: context.answerGoesTo } : {}),
       ...(context.display ? { display: context.display } : {}),
+      ...(context.inWords ? { inWords: context.inWords } : {}),
       ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });

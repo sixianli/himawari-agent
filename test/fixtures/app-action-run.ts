@@ -3,11 +3,13 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
   ApprovalService,
+  type CardReworded,
   createProactiveSeal,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
   type JudgmentPort,
+  type OwnerPreferenceLocale,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -17,6 +19,11 @@ import {
 } from "@himawari-agent/platform-node";
 import { DeterministicIdGenerator, DeterministicPayloadProtector } from "@himawari-agent/testing";
 import { afterEach, expect } from "vitest";
+import { AppCallWording } from "../../apps/agent-service/src/app-call-wording.js";
+import {
+  AppThingNames,
+  sealedAppThingNames,
+} from "../../apps/agent-service/src/app-thing-names.js";
 import {
   appToolNotes,
   configuredAppToolEffects,
@@ -88,6 +95,8 @@ export async function appActionRun(
     readonly judge?: JudgmentPort;
     readonly readAhead?: boolean;
     readonly computer?: boolean;
+    readonly writeWords?: (prompt: string) => Promise<string>;
+    readonly locale?: OwnerPreferenceLocale;
     readonly app?: Parameters<typeof loopbackMcpApp>[1];
     readonly hold?: {
       readonly seconds: number;
@@ -191,6 +200,7 @@ export async function appActionRun(
     authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
+  const reworded: CardReworded[] = [];
   const ownerScope = new OwnerScopeAuthorization({
     allowances,
     externalContent,
@@ -217,6 +227,8 @@ export async function appActionRun(
     clock,
     ids,
     intentLifetimeMs: 600_000,
+    readLocale: async () => options.locale ?? null,
+    onCardReworded: (card) => reworded.push(card),
   });
   const notes = appToolNotes({
     configuration: scope,
@@ -225,6 +237,26 @@ export async function appActionRun(
     clock,
   });
   const effects = configuredAppToolEffects({ judge: options.judge, notes });
+  const nameStore = () =>
+    sealedAppThingNames({
+      configuration: scope,
+      notes,
+      seal: createProactiveSeal({
+        payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
+        protector: new DeterministicPayloadProtector(),
+        ids: { next: (prefix: string) => `${prefix}:app-names:${++sequence}` },
+      }),
+      clock,
+    });
+  const { writeWords } = options;
+  const wording = () =>
+    new AppCallWording({
+      ...(writeWords ? { write: writeWords } : {}),
+      notes,
+      names: new AppThingNames(nameStore()),
+      readLocale: async () => options.locale ?? null,
+      holdSeconds: async () => options.hold?.seconds ?? 0,
+    });
   if (options.readAhead) listed = (app, found) => void effects.readAhead(app, found);
   const f = runtimeToolFixture();
   const tools = new ProductionRuntimeTools({
@@ -238,6 +270,7 @@ export async function appActionRun(
         ? {}
         : { code: { computer: localComputer, ownerId: OWNER_ID } }),
       effects,
+      wording: wording(),
     }),
     ownerScope,
     ledger: repository.actionLedger(),
@@ -352,5 +385,11 @@ export async function appActionRun(
     allowances,
     allow,
     allowDirectly,
+    wording,
+    ownerScope,
+    registry,
+    store,
+    clock,
+    reworded,
   };
 }

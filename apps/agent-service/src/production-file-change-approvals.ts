@@ -51,6 +51,7 @@ export function fileChangeApprovalDisplay(card: FileChangeCard): ApprovalDisplay
       ].join("\n"),
       APPROVAL_DISPLAY_BODY_MAX_CHARACTERS - 1,
     ),
+    bodyQuotes: true,
     origin: null,
   };
 }

@@ -24,6 +24,11 @@
     "changedIn": "ADR 0299",
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
+  "apps.tool-words": {
+    "sha256": "a1e79da81d133b5ee670212aa69530972376ee7a258966775d472099eec831b5",
+    "changedIn": "ADR 0450",
+    "reason": "接上应用时把每个工具说成普通人看得懂的话，写在同意卡、按钮和清单上"
+  },
   "authorization.memory-meaning-question": {
     "sha256": "ef574be9894ca35096692f88fccfba10a6eee21a7b088729ec3dbabe6fb5c4c0",
     "changedIn": "ADR 0378",

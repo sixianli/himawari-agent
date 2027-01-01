@@ -21,6 +21,8 @@ export interface LoopbackAppTool {
   readonly name: string;
   readonly description: string;
   readonly fields?: readonly string[];
+  readonly inputSchema?: Readonly<Record<string, unknown>>;
+  readonly returns?: unknown;
   readonly labels?: { readonly readOnlyHint?: boolean; readonly destructiveHint?: boolean };
 }
 
@@ -83,17 +85,20 @@ export function loopbackMcpApp(
         tool.name,
         {
           description: tool.description,
-          inputSchema: fromJsonSchema<Record<string, unknown>>({
-            type: "object",
-            properties: Object.fromEntries(
-              (tool.fields ?? []).map((field) => [field, { type: "string" }]),
-            ),
-          }),
+          inputSchema: fromJsonSchema<Record<string, unknown>>(
+            tool.inputSchema ?? {
+              type: "object",
+              properties: Object.fromEntries(
+                (tool.fields ?? []).map((field) => [field, { type: "string" }]),
+              ),
+            },
+          ),
           ...(tool.labels === undefined ? {} : { annotations: tool.labels }),
         },
         async (values) => {
           calls.push(`${tool.name}:${Object.values(values).join(",")}`);
-          return { content: [{ type: "text", text: "ok" }] };
+          const text = tool.returns === undefined ? "ok" : JSON.stringify(tool.returns);
+          return { content: [{ type: "text", text }] };
         },
       );
     if (options.readOnly) return server;

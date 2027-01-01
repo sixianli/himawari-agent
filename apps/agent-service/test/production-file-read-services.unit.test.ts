@@ -236,7 +236,7 @@ describe("asking the owner before a coding tool runs", () => {
       (await f.approvals()).map((approval) => (approval as GovernedApprovalRequest).display),
     ).toEqual([
       {
-        displayTitle: null,
+        displayTitle: "读文件",
         bodyPreview: "note.txt",
         askedBecause: { kind: "no_rule_allows" },
         origin: { threadId: f.call.context.threadId, threadTitle: "周五去大阪" },

@@ -12,6 +12,7 @@ import {
   approvalBodyPreview,
   type CapabilityInvocationAuthority,
   type ClockPort,
+  cardWordsProblem,
   type DataClassification,
   highestClassification,
   type IdGeneratorPort,
@@ -110,6 +111,7 @@ import {
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
 import { takeActionReason, withActionReason } from "./action-reason.js";
+import { appBatchCard } from "./app-tool-words.js";
 import {
   BROWSER_EXTERNAL_ORIGIN,
   type ContextExternalContent,
@@ -603,14 +605,17 @@ function appCallTargets(access: AppCallAccess) {
 
 const changesOwnThingsOnly = ({ effect }: AppCallAccess) => effect !== "outside";
 
+const appCardTitle = (access: AppCallAccess) => access.card?.title ?? access.title;
+
 function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtras {
   return {
     ownThingsOnly: changesOwnThingsOnly(access),
     ...(step === undefined ? {} : { step }),
     targets: appCallTargets(access),
     display: async () => ({
-      displayTitle: `${access.title} · ${access.toolTitle}`,
+      displayTitle: appCardTitle(access),
       bodyPreview: appCallPreview(access),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -627,21 +632,20 @@ function appConfirmationApproval(
     targets: appCallTargets(access),
     alwaysAsk: true,
     display: async () => ({
-      displayTitle: question || `${access.title} · ${access.toolTitle}`,
+      displayTitle: question || appCardTitle(access),
       bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      bodyQuotes: true,
       origin: null,
     }),
   };
 }
 
 function appCallPreview(access: AppCallAccess): string | null {
-  return approvalBodyPreview(
-    JSON.stringify(access.arguments),
-    APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
-  );
+  return approvalBodyPreview(access.card?.body ?? "", APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS);
 }
 
 function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): OwnerScopeIntentExtras {
+  const card = appBatchCard(rows.map(({ access }) => access));
   return {
     step: batch,
     targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
@@ -649,20 +653,13 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
       step,
       targets: appCallTargets(access),
       ownThingsOnly: changesOwnThingsOnly(access),
-      title: `${access.title} · ${access.toolTitle}`,
+      title: appCardTitle(access),
       preview: appCallPreview(access),
     })),
     display: async () => ({
-      displayTitle: `要做 ${rows.length} 件事`,
-      bodyPreview: approvalBodyPreview(
-        rows
-          .map(
-            ({ access }, index) =>
-              `${index + 1}. ${access.title} · ${access.toolTitle} · ${JSON.stringify(access.arguments)}`,
-          )
-          .join("\n"),
-        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
-      ),
+      displayTitle: card.title,
+      bodyPreview: approvalBodyPreview(card.body, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -682,6 +679,7 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
         mailPreviewText(mail, access.account),
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -697,6 +695,7 @@ function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
         access.preview,
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
+      bodyQuotes: true,
       origin: null,
       card: access.card,
       phoneCallId: access.callId,
@@ -720,6 +719,7 @@ function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
                 ? APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS
                 : MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
             ),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -735,6 +735,7 @@ function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScop
         approval.body,
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -790,6 +791,7 @@ function onlineApproval({ objective, files, submission }: OnlineConsent): OwnerS
     display: async () => ({
       displayTitle: title,
       bodyPreview: rows.map(({ label, value }) => `${label}：${value}`).join("\n"),
+      bodyQuotes: true,
       origin: null,
       card: {
         rows,
@@ -831,6 +833,27 @@ export function settingsTierRow(
   };
 }
 
+const settingValue = (value: unknown): string | undefined => {
+  if (typeof value === "boolean") return value ? "打开" : "关掉";
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const text = String(value);
+  return text === "" || cardWordsProblem(text) ? undefined : text;
+};
+
+function settingChanges(
+  changed: Readonly<Record<string, unknown>>,
+  before: Readonly<Record<string, unknown>>,
+): string {
+  return Object.entries(changed)
+    .flatMap(([key, value]) => {
+      const to = settingValue(value);
+      const from = settingValue(before[key]);
+      if (to === undefined) return [];
+      return [from === undefined ? `改成“${to}”` : `现在是“${from}”，要改成“${to}”`];
+    })
+    .join("\n");
+}
+
 function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
   const { ability } = access;
   const changed = Object.fromEntries(
@@ -849,7 +872,7 @@ function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
       bodyPreview: approvalBodyPreview(
         ability
           ? `现在是“${ability.before.zh}”，要改成“${ability.after.zh}”`
-          : JSON.stringify(changed),
+          : settingChanges(changed, access.before),
         APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
       ),
       origin: null,
@@ -1577,8 +1600,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       apps
         ? async (call) => {
             const value = await apps.run(call, {
-              refuseSecrets: async (access) => {
-                if (this.#appValuesCarrySecret(access.title, access.arguments))
+              refuseSecrets: async (title, values) => {
+                if (this.#appValuesCarrySecret(title, values))
                   throw new OwnerScopeStop(outboundRefusal("secret", "typed_text"));
               },
               authorize: async (access, step, batch) => {

@@ -14,6 +14,7 @@ import type {
   RuntimeHealthModel,
 } from "@himawari-agent/platform-node";
 import type { getPiModelPresentation } from "@himawari-agent/runtime-pi";
+import type { AppCallWording } from "./app-call-wording.js";
 import type { BrowserWarmth } from "./browser-warmth.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
@@ -128,6 +129,7 @@ export interface TenantParts {
   applePush?: ProductionApplePush | undefined;
   proactive?: ProductionProactive | undefined;
   appConnections?: ProductionAppConnections | undefined;
+  appWording?: AppCallWording;
   appToolsListed?: ProductionAppConnectionsOptions["onToolsListed"];
   ownMailbox?: ProductionOwnMailbox | undefined;
   ownMailSending?: ProductionOwnMailSending | undefined;

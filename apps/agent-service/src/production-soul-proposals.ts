@@ -381,6 +381,7 @@ export class ProductionSoulProposals {
             soulProposalCard(content),
             MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
           ),
+          bodyQuotes: true,
           origin: null,
         }),
       },

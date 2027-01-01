@@ -243,7 +243,7 @@ describe("a round that stopped to wait for the owner survives a new version taki
                     app: "tracker",
                     title: "Tracker",
                     tool: step,
-                    toolTitle: step,
+                    card: null,
                     arguments: {},
                     effect: "outside",
                   },

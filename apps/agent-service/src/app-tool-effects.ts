@@ -39,9 +39,10 @@ export interface AppToolNotes {
   write(key: string, value: JsonObject): Promise<void>;
 }
 
-const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export const digest = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-function definitionDigest({ app, tool }: AppToolOf): string {
+export function appDefinitionDigest({ app, tool }: AppToolOf): string {
   return digest([app, tool.name, tool.description, tool.inputSchema, labelsOf(tool)]).slice(0, 48);
 }
 
@@ -101,7 +102,7 @@ export class AppToolEffects {
   }
 
   async agree(subject: AppToolOf): Promise<void> {
-    await this.#notes?.write(`${APP_TOOL_AGREED_PREFIX}${definitionDigest(subject)}`, {
+    await this.#notes?.write(`${APP_TOOL_AGREED_PREFIX}${appDefinitionDigest(subject)}`, {
       app: subject.app,
       tool: subject.tool.name,
     });
@@ -112,7 +113,7 @@ export class AppToolEffects {
     tools: readonly AppTool[],
   ): Promise<void> {
     const subjects = tools.map((tool) => ({ app: app.name, title: app.title, tool }));
-    const listed = digest(subjects.map(definitionDigest));
+    const listed = digest(subjects.map(appDefinitionDigest));
     if (this.#readAhead.get(app.name) === listed) return;
     this.#readAhead.set(app.name, listed);
     await this.#notes
@@ -130,7 +131,7 @@ export class AppToolEffects {
   }
 
   #readingKey(subject: AppToolOf): string {
-    return `${APP_TOOL_READING_PREFIX}${digest([definitionDigest(subject), APP_TOOL_QUESTION_TEXT]).slice(0, 48)}`;
+    return `${APP_TOOL_READING_PREFIX}${digest([appDefinitionDigest(subject), APP_TOOL_QUESTION_TEXT]).slice(0, 48)}`;
   }
 
   async #stored(subject: AppToolOf): Promise<AppToolReading | undefined> {
@@ -139,7 +140,7 @@ export class AppToolEffects {
   }
 
   async #agreed(subject: AppToolOf): Promise<boolean> {
-    const key = `${APP_TOOL_AGREED_PREFIX}${definitionDigest(subject)}`;
+    const key = `${APP_TOOL_AGREED_PREFIX}${appDefinitionDigest(subject)}`;
     return (await this.#notes?.read(key)) !== undefined;
   }
 
@@ -169,7 +170,7 @@ export class AppToolEffects {
   }
 
   async #readCall(subject: AppToolOf, values: JsonObject): Promise<AppToolEffect> {
-    const key = digest([definitionDigest(subject), values]);
+    const key = digest([appDefinitionDigest(subject), values]);
     const running = this.#calls.get(key);
     if (running) return running;
     const reading = this.#readCallNow(subject, values);

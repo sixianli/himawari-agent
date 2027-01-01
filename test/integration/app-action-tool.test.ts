@@ -287,7 +287,7 @@ it("[APP-2] asks the owner before a tool that is not officially read-only, runs 
   const [pending] = await s.approvals();
   expect(pending).toMatchObject({
     status: "pending",
-    display: { displayTitle: "GitHub · Create issue" },
+    display: { displayTitle: "在 GitHub 里做一个改动" },
   });
   expect(pending?.display?.bodyPreview).toContain("Fix login");
   expect((pending?.intentSnapshot as GovernedActionIntent).targets).toEqual(
@@ -315,7 +315,7 @@ it("[APP-3][reverse] a no from the owner sends nothing, and unknown or unconnect
   });
   expect((await s.tools.execute(create)).outcome).toBe("awaiting_approval");
   const [pending] = await s.approvals();
-  expect(pending?.display?.displayTitle).toBe("Notes · Create issue");
+  expect(pending?.display?.displayTitle).toBe("在 Notes 里做一个改动");
   await s.answer(pending, false);
   s.advance(1_000);
   expect((await s.tools.execute(create)).outcome).not.toBe("succeeded");

@@ -71,6 +71,7 @@ export * from "./phone-errand.js";
 export * from "./phone-messages.js";
 export * from "./phone-recordings.js";
 export * from "./phone-voice-credit.js";
+export * from "./plain-card-words.js";
 export * from "./policy-fact-registry.js";
 export * from "./proactive-mail-body.js";
 export * from "./proactive-mail-check-service.js";

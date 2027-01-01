@@ -12,7 +12,6 @@ import type {
   ToolActionRegistry,
   VaultService,
 } from "@himawari-agent/application";
-import { appToolNotes, configuredAppToolEffects } from "./app-tool-effects.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import type { LiveCalls } from "./live-calls.js";
 import { readEveryMailbox } from "./mailboxes.js";
@@ -52,6 +51,7 @@ import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import type { ProductionViewLook } from "./production-view-look.js";
+import { startAppCallWords } from "./tenant-app-wording.js";
 import { outwardToolOptions } from "./tenant-run-outward-tools.js";
 import type { TenantContext } from "./tenant-runtime-parts.js";
 import { requireValue } from "./tenant-runtime-support.js";
@@ -183,16 +183,11 @@ export function startRunTools(
     chatDays,
     messageOptions,
   });
-  const appEffects = configuredAppToolEffects({
+  const { appEffects, appWording } = startAppCallWords(tenant, {
     judge,
-    notes: appToolNotes({
-      configuration,
-      state: repository,
-      authority: () => invocationAuthority().lease,
-      clock,
-    }),
+    readLocale,
+    authority: () => invocationAuthority().lease,
   });
-  parts.appToolsListed = (app, listed) => void appEffects.readAhead(app, listed);
   const tools = new ProductionRuntimeTools({
     timeZone: ownerTimeZone,
     ...(phone ? { phoneCalls: phone.tool } : {}),
@@ -256,6 +251,7 @@ export function startRunTools(
       },
       ...(appCode === undefined ? {} : { code: appCode }),
       effects: appEffects,
+      wording: appWording,
     }),
     skills: skills.tools,
     skillWriter: skills.writer,
