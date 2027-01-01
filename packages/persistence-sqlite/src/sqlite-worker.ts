@@ -976,9 +976,14 @@ function operationalStatus() {
   };
 }
 
-function checkpoint(mode: "passive" | "truncate") {
-  const pragma = mode === "truncate" ? "wal_checkpoint(TRUNCATE)" : "wal_checkpoint(PASSIVE)";
-  return (database.pragma(pragma) as Array<{ busy: number; log: number; checkpointed: number }>)[0];
+function checkpoint() {
+  return (
+    database.pragma("wal_checkpoint(PASSIVE)") as Array<{
+      busy: number;
+      log: number;
+      checkpointed: number;
+    }>
+  )[0];
 }
 
 function reclaimFreePages(pages: unknown) {
@@ -1093,7 +1098,7 @@ function perform(request: WorkerRequest): unknown {
     case "status":
       return operationalStatus();
     case "checkpoint":
-      return checkpoint((request.payload as { mode: "passive" | "truncate" }).mode);
+      return checkpoint();
     case "reclaimFreePages":
       return reclaimFreePages((request.payload as { pages: unknown }).pages);
     case "close":

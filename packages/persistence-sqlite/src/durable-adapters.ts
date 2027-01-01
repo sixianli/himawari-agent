@@ -818,6 +818,7 @@ export class SqliteDurableAdapters {
       resumeLine: (input) => this.context.write("project.resumeLine", input),
       rememberRun: (input) => this.context.write("project.rememberRun", input),
       projectsOfRuns: (input) => this.context.read("project.projectsOfRuns", input),
+      toldMoreSince: (input) => this.context.read("project.toldMoreSince", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
       markReported: (input) => this.context.write("project.markReported", input),
     });

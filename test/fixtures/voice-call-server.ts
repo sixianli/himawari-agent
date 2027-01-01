@@ -227,8 +227,11 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
       resultRef: contentRef as never,
     });
   };
-  const writes = async (text: string, step = 1, run?: string) =>
-    live.assistantText({ threadId, runId: run ?? (await askedRun()), timestamp: step, text });
+  const writes = async (text: string, step = 1, run?: string) => {
+    const message = { threadId, runId: run ?? (await askedRun()), timestamp: step };
+    live.assistantText({ ...message, text });
+    live.assistantTextOver(message);
+  };
   return {
     h,
     client,

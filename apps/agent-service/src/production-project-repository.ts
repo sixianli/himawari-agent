@@ -306,10 +306,6 @@ export class ProjectRepository {
     return this.#git(line, "back", versionTag(number), message);
   }
 
-  async quiet(line: Line): Promise<void> {
-    await this.#run(line, projectPiControl("work", ["kill"]));
-  }
-
   async clearCheck(line: Line, place: string): Promise<void> {
     await this.#run(line, projectPiControl(place, ["kill"]));
     await this.#git(line, "clear", place);

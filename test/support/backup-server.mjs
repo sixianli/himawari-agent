@@ -100,7 +100,7 @@ export function put(file, content = "kept") {
 export function database(file, rows) {
   mkdirSync(path.dirname(file), { recursive: true });
   const opened = new DatabaseSync(file);
-  opened.exec("PRAGMA journal_mode = WAL");
+  opened.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000");
   opened.exec("CREATE TABLE rows (id INTEGER PRIMARY KEY, body BLOB)");
   const insert = opened.prepare("INSERT INTO rows (body) VALUES (randomblob(4000))");
   for (let index = 0; index < rows; index += 1) insert.run();

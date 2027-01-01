@@ -72,6 +72,7 @@ export type VoiceBrainNews =
       readonly runId: string;
       readonly partId: string;
       readonly soFar: string;
+      readonly over: boolean;
     }
   | { readonly type: "doing"; readonly runId: string; readonly what: string }
   | { readonly type: "steps"; readonly runId: string; readonly allOver: boolean }

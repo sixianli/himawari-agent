@@ -35,6 +35,10 @@ CLOUDFLARE_REMOTE = "himawari-cloudflare"
 LOCKED_TAG = "locked"
 RESTIC_LOCKS = "locks"
 PROBE = "probe"
+FOLLOW_TAG = "follow"
+FOLLOW_UNIT = "himawari-follow.service"
+FOLLOW_STATUS = "status.json"
+FOLLOW_TOLD = "told.json"
 LOCKED_REFUSAL = "ObjectLockedByBucketPolicy"
 DAYS_IN_ONE_REPOSITORY = 7
 GIVE_UP_SOON = ("--retries", "1", "--low-level-retries", "2", "--contimeout", "15s", "--timeout", "1m")
@@ -468,6 +472,71 @@ def locked_plan(settings):
     return plan if plan and Path(plan["rcloneConfig"]).is_file() else None
 
 
+def follow_plan(settings):
+    plan = settings.get("follow")
+    return plan if plan and Path(plan["rcloneConfig"]).is_file() else None
+
+
+def write_json(path, value):
+    staged = Path(str(path) + ".new")
+    staged.write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
+    os.replace(staged, path)
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).is_file() else {}
+
+
+def follow_status(settings):
+    return read_json(Path(follow_plan(settings)["stateDirectory"]) / FOLLOW_STATUS)
+
+
+def follow_report(settings, clock):
+    plan = follow_plan(settings)
+    if not plan:
+        return {"state": "not-installed"}
+    known = follow_status(settings)
+    since = known.get("followedAt") or known.get("startedAt")
+    return {"state": "read", "followedAt": seconds_as_time(known.get("followedAt")), "behindSeconds": None if since is None else max(0, round(clock().timestamp() - since))}
+
+
+def seconds_as_time(value):
+    return None if value is None else iso_time(datetime.datetime.fromtimestamp(value, datetime.timezone.utc).isoformat())
+
+
+def systemctl(settings, *arguments):
+    return run([settings.get("systemctlPath", "/usr/bin/systemctl"), *arguments], {"PATH": "/usr/bin:/bin"}, check=False)
+
+
+def check_follow(settings, clock, output, errors):
+    plan = follow_plan(settings)
+    if not plan:
+        return 0
+    report = follow_report(settings, clock)
+    running = systemctl(settings, "is-active", "--quiet", FOLLOW_UNIT).returncode == 0
+    allowed = plan["staleAfterSeconds"] if running else plan["pausedAtMostSeconds"]
+    told = Path(plan["stateDirectory"]) / FOLLOW_TOLD
+    behind = report["behindSeconds"]
+    if behind is None or behind <= allowed:
+        told.unlink(missing_ok=True)
+        print("BACKUP_FOLLOW_OK " + json.dumps(report, sort_keys=True), file=output)
+        return 0
+    print("BACKUP_FOLLOW_BEHIND " + json.dumps(report, sort_keys=True), file=output)
+    if not told.is_file() and alert(settings, {"state": "stale", "copy": FOLLOW_TAG, "lastSuccessAt": report["followedAt"], "at": iso_now(clock)}, errors):
+        write_json(told, report)
+    return 1
+
+
+def erase_follow(settings):
+    plan = follow_plan(settings)
+    if not plan:
+        return 0
+    systemctl(settings, "stop", FOLLOW_UNIT)
+    files = erase_repository(dict(settings, repository="rclone:" + CLOUDFLARE_REMOTE + ":" + plan["bucket"] + "/", rcloneConfig=plan["rcloneConfig"]))
+    shutil.rmtree(plan["stateDirectory"], ignore_errors=True)
+    return files
+
+
 def locked_repositories(settings, clock, every=False):
     plan = locked_plan(settings)
     week = (clock().astimezone(datetime.timezone.utc).date().toordinal() - 1) // DAYS_IN_ONE_REPOSITORY
@@ -853,7 +922,7 @@ def status(settings, clock, output):
     snapshots = json.loads(result.stdout or "[]")
     lists = [item.get("time") for item in snapshots if DELETION_LIST_TAG in (item.get("tags") or [])]
     rows = [{"id": item.get("short_id"), "time": item.get("time"), "tags": item.get("tags", [])} for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or [])]
-    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None), "locked": locked_status(settings, clock)}, sort_keys=True), file=output)
+    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None), "locked": locked_status(settings, clock), "follow": follow_report(settings, clock)}, sort_keys=True), file=output)
     return rows
 
 
@@ -900,7 +969,7 @@ def erase_repository(settings):
 def erase(settings, output):
     work = Path(settings["workRoot"])
     (work / ERASING).touch(mode=0o600)
-    files = erase_repository(settings)
+    files = erase_repository(settings) + erase_follow(settings)
     for child in work.iterdir():
         if child.name in (LOCK, ERASING):
             continue
@@ -914,6 +983,8 @@ def erase(settings, output):
 
 def resume(settings, output):
     (Path(settings["workRoot"]) / ERASING).unlink(missing_ok=True)
+    if follow_plan(settings):
+        systemctl(settings, "start", FOLLOW_UNIT)
     print("BACKUP_RESUMED", file=output)
 
 
@@ -950,6 +1021,7 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     erase_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("resume")
     commands.add_parser("status")
+    commands.add_parser("check-follow")
     deletions_parser = commands.add_parser("deletions")
     deletions_parser.add_argument("--wait-seconds", type=int, default=0)
     expiring_parser = commands.add_parser("expiring")
@@ -962,6 +1034,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     except BackupError as error:
         print(str(error), file=errors)
         return 2
+    if arguments.command == "check-follow":
+        return check_follow(settings, clock, output, errors)
     lock_path = Path(settings["workRoot"]) / LOCK
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(lock_path, "w") as lock:

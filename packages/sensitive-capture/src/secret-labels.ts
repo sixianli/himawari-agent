@@ -1,3 +1,5 @@
+import { jsonDocuments } from "./json-text.js";
+
 export const PASSWORD_ASCII_KEYWORDS = "PIN\\s?码|PIN\\s?碼|password|passwd|pwd";
 export const PASSWORD_NON_ASCII_KEYWORDS =
   "密码|密碼|口令|安全码|安全碼|授权码|授權碼|パスワード|暗証番号|비밀번호|암호|비번";
@@ -165,6 +167,15 @@ function codeIn(answer: string): string | undefined {
   return /^[\p{L}%/-]/u.test(after) ? undefined : run[0];
 }
 
+function printedLines(text: string): readonly string[] {
+  const documents = jsonDocuments(text);
+  const outside = [0, ...documents.map(({ end }) => end)].map((from, index) =>
+    text.slice(from, documents[index]?.start),
+  );
+  const inside = documents.flatMap(({ strings }) => strings.map(({ value }) => value));
+  return [...outside, ...inside].flatMap((part) => part.split("\n"));
+}
+
 export class SecretConversation {
   #heard: Utterance[] = [];
   #lastSpeaker: SecretSpeaker | undefined;
@@ -190,8 +201,7 @@ export class SecretConversation {
 
   #printed(text: string): readonly SplitSecret[] {
     if (!this.#toolNamesPassword || text.length > SHORT_RESULT) return [];
-    return text
-      .split("\n")
+    return printedLines(text)
       .map((line) => line.trim())
       .filter((line) => isSecretShaped(line))
       .map((value) => Object.freeze({ kind: "password" as const, value }));

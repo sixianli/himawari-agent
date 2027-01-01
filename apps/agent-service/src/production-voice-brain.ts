@@ -218,16 +218,22 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     const { live, threadId } = this.#options;
     const texts = new Map<string, { readonly partId: string; readonly soFar: string }>();
     return live.subscribe((event) => {
-      if (event.kind !== "text" || event.threadId !== threadId) return;
-      const { runId, itemId: partId, offset, text } = event;
+      if ((event.kind !== "text" && event.kind !== "textOver") || event.threadId !== threadId)
+        return;
+      const { runId, itemId: partId } = event;
       if (!this.#waitingFor.has(runId) || this.#over.has(runId)) return;
       const before = texts.get(runId);
+      if (event.kind === "textOver") {
+        if (before?.partId === partId) tell({ type: "writing", runId, ...before, over: true });
+        return;
+      }
+      const { offset, text } = event;
       if (text === "" && before && before.partId !== partId) return;
       const read = before?.partId === partId ? before.soFar.slice(0, offset) : "";
       if (read.length < offset) return;
       const soFar = `${read}${text}`;
       texts.set(runId, { partId, soFar });
-      tell({ type: "writing", runId, partId, soFar });
+      tell({ type: "writing", runId, partId, soFar, over: false });
     });
   }
 

@@ -1093,6 +1093,7 @@ export class ProductThreadGatewayAdapter
         text: current.text,
       });
     const unsubscribe = live?.subscribe((event) => {
+      if (event.kind === "textOver") return;
       if (event.kind === "text") {
         if (event.threadId !== threadId) return;
         queueText(event);

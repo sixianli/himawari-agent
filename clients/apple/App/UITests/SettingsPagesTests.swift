@@ -1746,9 +1746,10 @@ final class SettingsPagesTests: XCTestCase {
             let reached = last.frame.height > window.height
                 ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
                 : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)
+            if !reached { attachScreenshot("\(scene) after swiping", app: app) }
             XCTAssertTrue(
                 reached,
-                "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
+                "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view: it is at \(target.frame) in \(window), can be touched: \(target.isHittable)"
             )
             print("UI_SCROLL_REACHED \(scene)")
             app.terminate()
