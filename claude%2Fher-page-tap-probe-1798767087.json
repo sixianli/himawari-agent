@@ -54,7 +54,8 @@
     "53082701944",
     "53087408528",
     "53089267310",
-    "53094199726"
+    "53094199726",
+    "53094899735"
   ],
   "current": {
     "base": null,
@@ -106,8 +107,24 @@
         "units": [
           "build"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53094899735",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "build",
+            "state": "failed"
+          }
+        ]
+      },
+      {
+        "id": "build-3",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
