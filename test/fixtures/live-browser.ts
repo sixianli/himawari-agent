@@ -109,6 +109,18 @@ export class Live {
     return frame;
   }
 
+  forget() {
+    for (const { type } of this.messages.splice(0))
+      if (type === "frame") this.send({ type: "ack" });
+  }
+
+  async frameOf(url: string): Promise<LiveMessage> {
+    for (;;) {
+      const frame = await this.frame();
+      if (frame.url === url) return frame;
+    }
+  }
+
   async picturesUntilStill(stillMs = 1_000): Promise<LiveMessage[]> {
     const pictures: LiveMessage[] = [];
     let lastAt = Date.now();
@@ -147,6 +159,15 @@ export function withLimits(request: Record<string, unknown>): Record<string, unk
     maxTextChars: 2000,
     ...request,
   };
+}
+
+export function descendantsOf(
+  processes: readonly { readonly pid: string; readonly parent: string }[],
+  root: string,
+): string[] {
+  return processes.flatMap(({ pid, parent }) =>
+    parent === root ? [pid, ...descendantsOf(processes, pid)] : [],
+  );
 }
 
 export class LiveBrowser {
@@ -214,7 +235,9 @@ export class LiveBrowser {
   }
 
   #signal(part: "browser" | "renderer", signal: NodeJS.Signals) {
-    for (const pid of this.#processes(part)) process.kill(pid, signal);
+    const found = this.#processes(part);
+    if (found.length === 0) throw new Error(`no ${part} process to send ${signal}`);
+    for (const pid of found) process.kill(pid, signal);
   }
 
   #processes(part: "browser" | "renderer"): number[] {
@@ -222,13 +245,12 @@ export class LiveBrowser {
       .split("\n")
       .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
       .flatMap((found) =>
-        found ? [{ pid: found[1], parent: found[2], args: found[3] ?? "" }] : [],
+        found ? [{ pid: found[1] ?? "", parent: found[2] ?? "", args: found[3] ?? "" }] : [],
       );
     const main = processes.find(
       ({ args }) => args.includes(`--user-data-dir=${this.#home}`) && !args.includes("--type="),
     );
-    const family = new Set([main?.pid]);
-    for (const { pid, parent } of processes) if (family.has(parent)) family.add(pid);
+    const family = new Set(main ? descendantsOf(processes, main.pid) : []);
     return processes
       .filter(({ pid, args }) =>
         part === "browser"
