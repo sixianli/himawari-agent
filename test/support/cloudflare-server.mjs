@@ -7,24 +7,27 @@ import {
   server as backupServer,
   buildSqliteRsync,
   commandMeanwhile,
+  realLitestream,
   realRclone,
   realRestic,
   removeServers,
 } from "./backup-server.mjs";
 import { startFakeR2 } from "./fake-r2.mjs";
 
-export const { locked } = JSON.parse(
+export const { locked, follow } = JSON.parse(
   readFileSync(path.join(backupDirectory, "cloudflare-storage.json"), "utf8"),
 );
 export const DAY = 86_400_000;
 const stores = [];
 let restic;
 let rclone;
+let litestream;
 
 export function prepareCloudflare() {
   buildSqliteRsync();
   restic = realRestic();
   rclone = realRclone();
+  litestream = realLitestream();
 }
 
 export async function removeCloudflare() {
@@ -42,6 +45,7 @@ export async function serverWithCloudflare({ locks = true } = {}) {
       locked.lockedParts.map((part) => ({ prefix: `${name}/${part}`, seconds })),
     ).flat();
   store.expiry = [{ prefix: "", seconds }];
+  const followed = r2.bucket(follow.bucket);
   const host = backupServer({
     restic,
     extra: (root) => ({
@@ -54,8 +58,18 @@ export async function serverWithCloudflare({ locks = true } = {}) {
         staleAfterHours: locked.staleAfterHours,
         rcloneConfig: path.join(root, "rclone-cloudflare.conf"),
       },
+      systemctlPath: path.join(root, "systemctl"),
+      follow: {
+        ...follow,
+        everySeconds: 1,
+        askEverySeconds: 1,
+        rcloneConfig: path.join(root, "rclone-cloudflare.conf"),
+        stateDirectory: path.join(root, "var/lib/himawari-follow"),
+        litestreamPath: litestream,
+      },
     }),
   });
+  systemctlSays(host, 0);
   writeFileSync(
     path.join(host.root, "rclone-cloudflare.conf"),
     `[himawari-cloudflare]\ntype = s3\nprovider = Cloudflare\naccess_key_id = id\nsecret_access_key = secret\nendpoint = ${r2.endpoint}\nregion = auto\nno_check_bucket = true\n`,
@@ -66,7 +80,15 @@ export async function serverWithCloudflare({ locks = true } = {}) {
         [...store.objects.keys()].filter((key) => key.endsWith("/config")).map((key) => key[0]),
       ),
     ].sort();
-  return { ...host, r2, store, repositories };
+  return { ...host, r2, store, followed, repositories };
+}
+
+export const systemctlCalls = (host) =>
+  readFileSync(path.join(host.root, "systemctl-calls"), "utf8");
+
+export function systemctlSays(host, status) {
+  const program = path.join(host.root, "systemctl");
+  writeFileSync(program, `#!/bin/sh\necho "$*" >> "$0-calls"\nexit ${status}\n`, { mode: 0o755 });
 }
 
 export const run = (host, ...arguments_) => commandMeanwhile(host, arguments_);

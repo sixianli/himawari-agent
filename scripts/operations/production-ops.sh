@@ -2596,6 +2596,8 @@ for row in rows[-8:]:
 print("OPS_BACKUP_DELETION_LIST %s" % (safe(report.get("deletionListAt") or "none")))
 locked = report.get("locked") or {}
 print("OPS_BACKUP_LOCKED state=%s count=%d oldest=%s newest=%s" % (safe(locked.get("state", "unknown")), int(locked.get("count", 0)), safe(locked.get("oldest", "none")), safe(locked.get("newest", "none"))))
+follow = report.get("follow") or {}
+print("OPS_BACKUP_FOLLOW state=%s followedAt=%s behindSeconds=%s" % (safe(follow.get("state", "unknown")), safe(follow.get("followedAt") or "none"), safe(follow.get("behindSeconds"))))
 if expiring is None:
     print("OPS_BACKUP_EXPIRING unavailable")
 else:
@@ -2622,7 +2624,6 @@ if [[ "$action" == backup-cloudflare-install ]]; then
   cloudflare_work="$(mktemp -d)"
   trap 'rm -rf "$cloudflare_work"' EXIT
   git -C "$mirror" archive main scripts/operations/backup scripts/operations/computers/settings.json 2> /dev/null | tar -x -C "$cloudflare_work" 2> /dev/null || refuse BACKUP_SCRIPT_MISSING "main in $mirror has no scripts/operations/backup" 70
-  "$python_bin" -I "$backup_bin" prove-locked --help > /dev/null 2>&1 || refuse BACKUP_TOO_OLD "the installed backup program cannot use Cloudflare yet; wait for the deploy that carries it" 70
   bash "$cloudflare_work/scripts/operations/backup/install-backup.sh" cloudflare > "$cloudflare_work/out" 2>&1 || refuse BACKUP_CLOUDFLARE_KEY_REFUSED "$(grep -oE '\bCLOUDFLARE_KEY_INVALID\b|\bNOT_INSTALLED\b' "$cloudflare_work/out" | head -1)" 70
   echo "OPS_BACKUP_CLOUDFLARE key=installed"
   for (( attempt = 1; ; attempt++ )); do

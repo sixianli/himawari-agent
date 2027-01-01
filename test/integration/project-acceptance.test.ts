@@ -1,6 +1,8 @@
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProductionAcceptance } from "../../apps/agent-service/src/production-acceptance.ts";
+import { ProjectRepository } from "../../apps/agent-service/src/production-project-repository.ts";
 import {
   ALWAYS_ASKED,
   COMMIT,
@@ -223,6 +225,52 @@ describe(
       ]);
       expect(versions()).toHaveLength(1);
     });
+
+    it.each([
+      ["程序正在看它交了什么", ProjectRepository.prototype, "state"],
+      ["程序正要派人去验", ProductionAcceptance.prototype, "list"],
+    ] as const)(
+      "[I-270101-zgot] 刚做完、%s的时候又叫它改：不验旧的那一版，也不碰刚开工的这一次，改完再验",
+      async (_when, owner, step) => {
+        bench.answer = (asked) => {
+          if (ranTool(asked)) return { text: "做好了" };
+          return lastSaid(asked)?.includes("能算减法") ? { run: "sleep 2" } : { run: RIGHT };
+        };
+        bench.check = adds;
+        type Step = (this: unknown, ...input: unknown[]) => Promise<unknown>;
+        const steps = owner as unknown as Record<string, Step>;
+        const real = steps[step] as Step;
+        let said = false;
+        let line = "";
+        const looked = vi.spyOn(steps, step).mockImplementation(async function (
+          this: unknown,
+          ...input
+        ) {
+          const [subject, howMany] = input as [{ readonly id?: string }, number | undefined];
+          const deciding = step === "state" || (subject.id === line && howMany !== 1);
+          if (!said && deciding) {
+            said = true;
+            await bench.send("再加一个减法", ["能算减法"]);
+            await bench.until(() => bench.asked.some((asked) => heard(asked).includes("能算减法")));
+          }
+          return real.apply(this, input);
+        });
+        try {
+          line = await start();
+          await returned(line);
+          expect(said).toBe(true);
+          expect(bench.runs(line).map(({ status }) => status)).toEqual(["completed", "completed"]);
+          expect(bench.checks.length).toBeGreaterThan(0);
+          for (const asked of bench.checks) expect(heard(asked)).toContain("能算减法");
+          expect(
+            bench.query("SELECT status FROM acceptance_checks WHERE status = 'finished'"),
+          ).toHaveLength(1);
+          expect(versions()).toHaveLength(1);
+        } finally {
+          looked.mockRestore();
+        }
+      },
+    );
 
     it("以后小改也不弹卡，改完存成下一版；只问一句不重新验；退回上一版是新加一次提交", async () => {
       bench.answer = (asked) => {

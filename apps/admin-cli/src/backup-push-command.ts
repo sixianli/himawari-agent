@@ -15,7 +15,7 @@ function isoTime(value: unknown): value is string {
 }
 
 type BackupReason = "pre-deploy" | "manual";
-const COPIES = ["locked"] as const;
+const COPIES = ["locked", "follow"] as const;
 type BackupCopy = (typeof COPIES)[number];
 
 export type BackupAlertEvent =
@@ -54,7 +54,10 @@ export const BACKUP_ALERT_TEXT = {
     staleTitle: "Himawari 很久没有备份了",
     staleBody: (hours: number | null) =>
       hours === null ? "还没有一次成功的备份" : `已经 ${hours} 小时没有成功的备份`,
-    copies: { locked: "Cloudflare 上锁的那份" },
+    copies: { locked: "Cloudflare 上锁的那份", follow: "Cloudflare 跟写的那份" },
+    behindTitle: "Himawari 的跟写备份落后了",
+    behindBody: (minutes: number | null) =>
+      `Cloudflare 跟写的那份${minutes === null ? "还没有传成功过" : `已经 ${minutes} 分钟没跟上`}。聊天不受影响，连上后会自己补齐，其他备份照常`,
     inCopy: (copy: string, body: string) => `${copy}：${body}`,
     uncoveredTitle: "Himawari 有文件没备份",
     uncoveredBody: (count: number) =>
@@ -74,7 +77,10 @@ export const BACKUP_ALERT_TEXT = {
       hours === null
         ? "There is no successful backup yet."
         : `No successful backup for ${hours} hours.`,
-    copies: { locked: "The locked copy at Cloudflare" },
+    copies: { locked: "The locked copy at Cloudflare", follow: "The live copy at Cloudflare" },
+    behindTitle: "Himawari's live copy fell behind",
+    behindBody: (minutes: number | null) =>
+      `The live copy at Cloudflare ${minutes === null ? "has not gone through yet" : `is ${minutes} minutes behind`}. Chatting is not affected, it catches up by itself, and the other backups go on.`,
     inCopy: (copy: string, body: string) => `${copy}: ${body}`,
     uncoveredTitle: "Himawari left files out of the backup",
     uncoveredBody: (count: number) =>
@@ -94,7 +100,10 @@ export const BACKUP_ALERT_TEXT = {
       hours === null
         ? "成功したバックアップがまだありません"
         : `${hours} 時間、バックアップが成功していません`,
-    copies: { locked: "Cloudflare のロック済みコピー" },
+    copies: { locked: "Cloudflare のロック済みコピー", follow: "Cloudflare の追従コピー" },
+    behindTitle: "Himawari の追従コピーが遅れています",
+    behindBody: (minutes: number | null) =>
+      `Cloudflare の追従コピーは${minutes === null ? "まだ一度も送れていません" : ` ${minutes} 分遅れています`}。チャットに影響はなく、接続が戻れば自動で追いつきます。ほかのバックアップは通常どおりです`,
     inCopy: (copy: string, body: string) => `${copy}：${body}`,
     uncoveredTitle: "Himawari のバックアップに漏れがあります",
     uncoveredBody: (count: number) =>
@@ -143,21 +152,20 @@ export function parseBackupAlertEvent(text: string): BackupAlertEvent {
   return invalid();
 }
 
+function longAgo(event: { lastSuccessAt: string | null; at: string }, unitMs: number) {
+  return event.lastSuccessAt === null
+    ? null
+    : Math.max(1, Math.floor((Date.parse(event.at) - Date.parse(event.lastSuccessAt)) / unitMs));
+}
+
 export function backupAlertPayload(event: BackupAlertEvent, locale: WebPushLocale): string {
   const text = BACKUP_ALERT_TEXT[locale];
+  const followBehind = event.state === "stale" && event.copy === "follow";
   const written =
     event.state === "stale"
-      ? {
-          title: text.staleTitle,
-          body: text.staleBody(
-            event.lastSuccessAt === null
-              ? null
-              : Math.max(
-                  1,
-                  Math.floor((Date.parse(event.at) - Date.parse(event.lastSuccessAt)) / 3_600_000),
-                ),
-          ),
-        }
+      ? followBehind
+        ? { title: text.behindTitle, body: text.behindBody(longAgo(event, 60_000)) }
+        : { title: text.staleTitle, body: text.staleBody(longAgo(event, 3_600_000)) }
       : event.state === "uncovered"
         ? { title: text.uncoveredTitle, body: text.uncoveredBody(event.count) }
         : event.job === "backup"
@@ -166,7 +174,7 @@ export function backupAlertPayload(event: BackupAlertEvent, locale: WebPushLocal
             ? { title: text.drillTitle, body: text.drillBody(event.code) }
             : { title: text.checkTitle, body: text.checkBody(event.code) };
   const alert =
-    "copy" in event && event.copy !== undefined
+    "copy" in event && event.copy !== undefined && !followBehind
       ? { ...written, body: text.inCopy(text.copies[event.copy], written.body) }
       : written;
   return JSON.stringify({

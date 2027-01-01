@@ -58,11 +58,14 @@ export const TEXT_CONTRAST = {
 };
 
 const BUTTON_STYLE_FILE = "Sources/HimawariDesign/ProminentButton.swift";
-export const DISABLED_BUTTON_FILL = {
-  light: "rgba(120, 120, 128, 0.16)",
-  dark: "rgba(120, 120, 128, 0.32)",
+export const DISABLED_BUTTONS = {
+  "iOS 26": {
+    fill: { light: "rgba(120, 120, 128, 0.16)", dark: "rgba(120, 120, 128, 0.32)" },
+    labelOpacity: 0.76,
+  },
+  "iOS 27": { fill: { light: "#b4b4b7", dark: "#6a6a6b" }, labelOpacity: 1 },
 };
-export const DISABLED_LABEL_OPACITY = 0.76;
+const SYSTEM_PRIMARY = { light: "#000000", dark: "#ffffff" };
 
 const WEB_RULES = [
   {
@@ -1087,10 +1090,13 @@ export function findDisabledLabelProblems(source, tokens, rule = TEXT_CONTRAST) 
         code: "label-ignores-disabled",
         text: line.trim(),
       });
-    const disabled = line.match(/\bisEnabled\s*\?[^:]+:\s*Color\.hm([A-Z]\w*)/u)?.[1];
+    const disabled = line.match(/\bisEnabled\s*\?[^:]+:\s*Color\.(?:hm([A-Z]\w*)|primary\b)/u);
     if (!disabled) return;
-    const name = disabled[0].toLowerCase() + disabled.slice(1);
-    for (const [appearance, fill] of Object.entries(DISABLED_BUTTON_FILL)) {
+    const name = disabled[1] ? disabled[1][0].toLowerCase() + disabled[1].slice(1) : "primary";
+    const states = Object.entries(DISABLED_BUTTONS).flatMap(([system, { fill, labelOpacity }]) =>
+      Object.entries(fill).map(([appearance, color]) => [system, labelOpacity, appearance, color]),
+    );
+    for (const [system, labelOpacity, appearance, fill] of states) {
       const palette = tokens.color[appearance];
       const base = parseColor(palette.bg).slice(0, 3);
       const pages = {
@@ -1099,15 +1105,17 @@ export function findDisabledLabelProblems(source, tokens, rule = TEXT_CONTRAST) 
       };
       for (const [page, value] of Object.entries(pages)) {
         const button = over(parseColor(fill), over(parseColor(value), base));
-        const [red, green, blue, alpha = 1] = parseColor(palette[name]);
-        const label = over([red, green, blue, alpha * DISABLED_LABEL_OPACITY], button);
+        const [red, green, blue, alpha = 1] = parseColor(
+          disabled[1] ? palette[name] : SYSTEM_PRIMARY[appearance],
+        );
+        const label = over([red, green, blue, alpha * labelOpacity], button);
         const ratio = contrastRatio(label, button);
         if (ratio < rule.minimum)
           problems.push({
             file: BUTTON_STYLE_FILE,
             line: index + 1,
             code: "disabled-label-contrast",
-            text: `${appearance} ${name} on a disabled button over ${page} ${ratio.toFixed(2)}:1 < ${rule.minimum}:1`,
+            text: `${appearance} ${name} on a disabled ${system} button over ${page} ${ratio.toFixed(2)}:1 < ${rule.minimum}:1`,
           });
       }
     }

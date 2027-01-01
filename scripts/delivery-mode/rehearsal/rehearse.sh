@@ -11,7 +11,7 @@ usage: rehearse.sh host <old commit> <checkout> [<release package of the old com
        rehearse.sh erase-account <checkout>
        rehearse.sh status
 Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
-off-site backup included, with a local directory standing in for the object storage bucket; backup-storm makes
+off-site backup included, with local directories standing in for the object storage at Oracle and at Cloudflare; backup-storm makes
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
 for production, and with a package the machine is given that package and a commit of its own that holds the same content,
 because main gets a merge commit of its own too; without one the commit is from before packages and builds on the machine;
@@ -31,7 +31,10 @@ deploy_base=/var/lib/himawari-deploy
 unit_path=/etc/systemd/system/himawari-prod.service
 release_pattern='/opt/himawari/releases/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}'
 backup_store="$base/object-store"
+cloudflare_store="$base/cloudflare"
+follow_program=/usr/local/sbin/himawari-follow
 backup_storm=/etc/systemd/system/himawari-backup.timer.d/rehearsal-every-few-seconds.conf
+storm_answers_within="${HIMAWARI_REHEARSAL_STORM_SECONDS:-120}"
 backup_units=(-u himawari-backup.service -u himawari-backup-drill.service)
 
 refuse() {
@@ -134,9 +137,36 @@ install_backup() {
   BACKUP_METADATA_URL="file://$metadata" bash "$installer" install --namespace rehearsal --bucket rehearsal || refuse BACKUP_INSTALL_FAILED "$installer"
   install -d -m 0700 "$backup_store"
   printf '[himawari-oci]\ntype = alias\nremote = %s\n' "$backup_store" > /etc/himawari-backup/rclone.conf
-  chmod 0600 /etc/himawari-backup/rclone.conf
+  install -d -m 0700 "$cloudflare_store"
+  printf '[himawari-cloudflare]\ntype = alias\nremote = %s\n' "$cloudflare_store" > /etc/himawari-backup/rclone-cloudflare.conf
+  chmod 0600 /etc/himawari-backup/rclone.conf /etc/himawari-backup/rclone-cloudflare.conf
   /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual || refuse BACKUP_FIRST_RUN_FAILED "the old release's backup did not run on this host"
   echo "REHEARSAL_BACKUP_INSTALLED store=$backup_store"
+}
+
+newest_migration() {
+  python3 -I -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("select count(*), max(sequence) from schema_migration_ledger").fetchone())' "$1"
+}
+
+follow_catches_up() {
+  local when="$1" began state_root back
+  [[ -x "$follow_program" ]] || { echo "REHEARSAL_FOLLOW_NOT_IN_THIS_RELEASE when=$when"; return 0; }
+  began="$(date +%s)"
+  state_root="$(config_value stateRoot)"
+  for _ in $(seq 1 60); do
+    if python3 -I -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])).get("followedAt") or 0) > float(sys.argv[2]) else 1)' /var/lib/himawari-follow/status.json "$began" 2>/dev/null; then
+      back="$(mktemp -d -p "$base")"
+      /usr/bin/python3 -I "$follow_program" restore --target "$back/copy" || { rm -rf "$back"; return 1; }
+      [[ "$(newest_migration "$back/copy/product.sqlite")" == "$(newest_migration "$state_root/data/product.sqlite")" ]] || { rm -rf "$back"; echo "REHEARSAL_FOLLOW_COPY_DIFFERS when=$when"; return 1; }
+      rm -rf "$back"
+      echo "REHEARSAL_FOLLOW_RESTORED when=$when seconds=$(($(date +%s) - began))"
+      return 0
+    fi
+    sleep 2
+  done
+  journalctl --no-pager -o cat -u himawari-follow.service -n 40
+  echo "REHEARSAL_FOLLOW_BEHIND when=$when"
+  return 1
 }
 
 backup_starts() {
@@ -145,10 +175,14 @@ backup_starts() {
 
 require_storm_alive() {
   [[ -f "$backup_storm" ]] || return 0
-  local now
-  sleep 6
-  now="$(date +%s)"
-  [[ -n "$(backup_starts "$((now - 6))" "$now")" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not fire in the last 6 seconds, so this run could not show whether backups stay away from the database"
+  local since now
+  since="$(($(date +%s) + 1))"
+  while :; do
+    sleep 1
+    now="$(date +%s)"
+    [[ -z "$(backup_starts "$since" "$now")" ]] || break
+    [[ "$((now - since))" -lt "$storm_answers_within" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not start a new backup in $storm_answers_within seconds, so this run could not show whether backups stay away from the database"
+  done
   echo "REHEARSAL_BACKUP_STORM_ALIVE"
 }
 
@@ -232,7 +266,7 @@ everything_is_backed_up() {
 }
 
 backup_contents() {
-  find "$backup_store" -type f -size +0 -exec sha256sum {} + 2>/dev/null | sort || true
+  find "$backup_store" "$cloudflare_store/himawari-backup-follow" -type f -size +0 -exec sha256sum {} + 2>/dev/null | sort || true
 }
 
 install_embedding_artifact() {
@@ -425,6 +459,7 @@ case "$mode" in
     backups_during DEPLOY - "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
     after="$(running_release)"
+    [[ "$code" -ne 0 ]] || follow_catches_up deploy || code=87
     for container in $(docker ps --all --quiet 2>/dev/null); do
       docker inspect --format 'REHEARSAL_COMPUTER {{.Name}} {{.State.Status}} {{range .Mounts}}{{.Source}} {{end}}' "$container" 2>/dev/null
     done
@@ -455,6 +490,7 @@ case "$mode" in
       fi
       sleep 5
     done
+    [[ "$code" -ne 0 ]] || follow_catches_up rollback || code=87
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
     ;;
@@ -503,7 +539,7 @@ case "$mode" in
     journalctl --no-pager -o cat -u himawari-account-erase.service --since "@$began"
     problems=()
     [[ "$finished" == yes ]] || problems+=(not-finished)
-    grep -rlF "$word" "$data_root" "$computers_root" "$erase_root" /var/lib/himawari-backup 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-files)
+    grep -rlF "$word" "$data_root" "$computers_root" "$erase_root" /var/lib/himawari-backup /var/lib/himawari-follow 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-files)
     find "$data_root" "$computers_root" -name "*$word*" 2>/dev/null | head -n 20 | grep . && problems+=(word-left-in-names)
     after_files="$(mktemp)"
     backup_contents > "$after_files"
@@ -514,6 +550,7 @@ case "$mode" in
     python3 -I -c 'import json,sys; record=json.load(open(sys.argv[1])); sys.exit(0 if record["closing"] is None and record["erasedAt"] else 1)' "$state_root/account-deletion.json" || problems+=(not-recorded)
     wait_ready || problems+=(service-not-ready)
     /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual --wait-seconds 600 || problems+=(new-backup-failed)
+    follow_catches_up erase-account || problems+=(follow-behind)
     rm -f "$before_files" "$after_files"
     echo "REHEARSAL_ERASE_RESULT finished=$finished problems=${problems[*]:-none}"
     [[ "${#problems[@]}" -eq 0 ]]

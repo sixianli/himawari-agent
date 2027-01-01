@@ -371,7 +371,9 @@ private struct SheetScrollBench: View {
         let covered = PageBuilds.byTitle
         work.deeper = ManageBench.deeperPage
         var report = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
-        report.cpu.coveredPageBuilds = covered.reduce(0) { $0 + PageBuilds.byTitle[$1.key, default: 0] - $1.value }
+        let rebuilt = covered.map { (title: $0.key, times: PageBuilds.byTitle[$0.key, default: 0] - $0.value) }.filter { $0.times > 0 }
+        report.cpu.coveredPageBuilds = rebuilt.reduce(0) { $0 + $1.times }
+        report.cpu.coveredPagesRebuilt = rebuilt.map(\.title).sorted()
         report.reachedTop = PageBuilds.byTitle.count > covered.count
         if !report.reachedTop { report.problem = "no deeper page opened" }
         return report
@@ -457,6 +459,7 @@ struct CPUSpan {
     var mostSizingsOfOneRow = 0
     var pageBuilds = 0
     var coveredPageBuilds: Int?
+    var coveredPagesRebuilt: [String] = []
     var chatViewBuilds = 0
     var chatPartBuilds = 0
     var listUpdates = 0
@@ -554,6 +557,7 @@ struct CPUSpan {
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
         if let coveredPageBuilds { counted["coveredPageBuilds"] = coveredPageBuilds }
+        if !coveredPagesRebuilt.isEmpty { counted["coveredPagesRebuilt"] = coveredPagesRebuilt }
         if let mostRowsBuiltForOlder { counted["mostRowsBuiltForOlder"] = mostRowsBuiltForOlder }
         return counted
     }

@@ -28,6 +28,8 @@ work_root="$prefix/var/lib/himawari-backup"
 unit_directory="$prefix/etc/systemd/system"
 rclone_path="$prefix/usr/local/bin/rclone"
 sqlite_rsync_path="$prefix/usr/local/bin/sqlite3_rsync"
+litestream_path="$prefix/usr/local/bin/litestream"
+follow_script_path="$prefix/usr/local/sbin/himawari-follow"
 pins="$here/pins.json"
 
 refuse() { echo "BACKUP_INSTALL_REFUSED $1: ${2:-}" >&2; exit "${3:-2}"; }
@@ -65,9 +67,27 @@ ensure_sqlite_rsync() {
   echo "BACKUP_SQLITE_RSYNC_INSTALLED $(pin sqliteRsync.version)"
 }
 
+ensure_litestream() {
+  [[ -f "$cloudflare_config" ]] || return 0
+  local version arch url download
+  version="$(pin litestream.version)"
+  if [[ -x "$litestream_path" ]] && [[ "$("$litestream_path" version 2>/dev/null)" == *"$version"* ]]; then
+    return 0
+  fi
+  arch="$(dpkg --print-architecture)"
+  url="$(pin litestream.url | sed "s/{version}/$version/g; s/{arch}/$arch/g")"
+  download="$(mktemp)"
+  curl -fsSL --max-time 300 -o "$download" "$url" || { rm -f "$download"; refuse LITESTREAM_DOWNLOAD_FAILED "$url"; }
+  echo "$(pin "litestream.sha256.$arch")  $download" | sha256sum -c --quiet - || { rm -f "$download"; refuse LITESTREAM_DIGEST_MISMATCH "$url"; }
+  mkdir -p "$(dirname "$litestream_path")"
+  install -m 0755 "$download" "$litestream_path"
+  rm -f "$download"
+  echo "BACKUP_LITESTREAM_INSTALLED $version"
+}
+
 sync_policy() {
   /usr/bin/python3 -I -c 'import json, os, sys
-settings_path, pins, sources, computers, storage, cloudflare_config = sys.argv[1:]
+settings_path, pins, sources, computers, storage, cloudflare_config, litestream = sys.argv[1:]
 with open(settings_path, encoding="utf-8") as handle:
     settings = json.load(handle)
 with open(pins, encoding="utf-8") as handle:
@@ -79,14 +99,16 @@ settings["notBackedUp"] = [{"path": entry["path"], "reason": entry["reason"]} fo
 with open(computers, encoding="utf-8") as handle:
     settings["computersDirectory"] = json.load(handle)["paths"]["stateDirectory"]
 with open(storage, encoding="utf-8") as handle:
-    locked = json.load(handle)["locked"]
+    cloudflare = json.load(handle)
+locked = cloudflare["locked"]
 settings["locked"] = {**{key: locked[key] for key in ("bucket", "repositories", "weeklyRepositories", "everyHours", "staleAfterHours")}, "rcloneConfig": cloudflare_config}
+settings["follow"] = {**cloudflare["follow"], "rcloneConfig": cloudflare_config, "litestreamPath": litestream}
 settings.pop("keepLocal", None)
 staged = settings_path + ".new"
 with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent=2, sort_keys=True)
     handle.write("\n")
-os.replace(staged, settings_path)' "$settings_path" "$pins" "$here/sources.json" "$here/../computers/settings.json" "$here/cloudflare-storage.json" "${cloudflare_config#$prefix}"
+os.replace(staged, settings_path)' "$settings_path" "$pins" "$here/sources.json" "$here/../computers/settings.json" "$here/cloudflare-storage.json" "${cloudflare_config#$prefix}" "${litestream_path#$prefix}"
 }
 
 install_cloudflare_key() {
@@ -113,6 +135,7 @@ os.replace(staged, target)' "$cloudflare_config"
 install_script() {
   mkdir -p "$(dirname "$script_path")"
   install -m 0755 "$here/himawari-backup.py" "$script_path"
+  install -m 0755 "$here/himawari-follow.py" "$follow_script_path"
 }
 
 write_unit() {
@@ -175,6 +198,54 @@ WantedBy=multi-user.target
 UNIT
   chmod 0644 "$unit_directory/himawari-backup-deletions.service" "$unit_directory/himawari-backup-deletions.path"
 }
+write_follow_units() {
+  cat > "$unit_directory/himawari-follow.service" <<UNIT
+[Unit]
+Description=Keep a copy of the database at Cloudflare a few seconds behind
+After=network-online.target himawari-backup.timer
+Wants=network-online.target
+PartOf=himawari-backup.timer
+ConditionPathExists=${cloudflare_config#$prefix}
+ConditionPathExists=!${work_root#$prefix}/account-erasing
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-follow run
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=60
+Nice=5
+SyslogIdentifier=himawari-follow
+
+[Install]
+WantedBy=himawari-backup.timer
+UNIT
+  cat > "$unit_directory/himawari-follow-check.service" <<UNIT
+[Unit]
+Description=Tell the owner's iPhone when the copy at Cloudflare falls behind
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup check-follow
+SuccessExitStatus=1
+SyslogIdentifier=himawari-follow-check
+UNIT
+  cat > "$unit_directory/himawari-follow-check.timer" <<UNIT
+[Unit]
+Description=Watch the copy at Cloudflare
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+UNIT
+  chmod 0644 "$unit_directory/himawari-follow.service" "$unit_directory/himawari-follow-check.service" "$unit_directory/himawari-follow-check.timer"
+}
 install_units() {
   local backup_schedule maintain_schedule drill_schedule check_schedule check_hours
   backup_schedule="$(pin schedule.backup)"
@@ -191,9 +262,10 @@ install_units() {
   write_unit himawari-backup-drill "Himawari weekly restore drill" "drill" "$drill_schedule"
   write_unit himawari-backup-check "Tell the owner's iPhone when no backup has succeeded for $check_hours hours" "check --max-age-hours $check_hours" "$check_schedule"
   write_deletion_list_unit
+  write_follow_units
   umask "$previous_umask"
   "$systemctl_command" daemon-reload
-  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path
+  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path himawari-follow-check.timer himawari-follow.service
 }
 
 case "$mode" in
@@ -205,6 +277,7 @@ case "$mode" in
   refresh)
     [[ -f "$settings_path" ]] || refuse NOT_INSTALLED "run install first"
     ensure_sqlite_rsync
+    ensure_litestream
     sync_policy
     install_script
     install_units
@@ -214,7 +287,11 @@ case "$mode" in
   cloudflare)
     [[ -f "$settings_path" ]] || refuse NOT_INSTALLED "run install first"
     install_cloudflare_key
+    ensure_litestream
     sync_policy
+    install_script
+    install_units
+    "$systemctl_command" restart himawari-follow.service
     echo "BACKUP_CLOUDFLARE_KEY_INSTALLED"
     exit 0
     ;;

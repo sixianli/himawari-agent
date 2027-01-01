@@ -289,6 +289,9 @@ export interface ProjectStorePort {
   projectsOfRuns(
     input: OwnerRuleScope & { readonly runIds: readonly string[] },
   ): Promise<readonly { readonly runId: string; readonly projectId: string }[]>;
+  toldMoreSince(
+    input: OwnerRuleScope & { readonly threadId: string; readonly runId: string },
+  ): Promise<boolean>;
   listEndedRuns(
     input: OwnerRuleScope & { readonly kind: ProjectKind },
   ): Promise<readonly EndedProjectRun[]>;
