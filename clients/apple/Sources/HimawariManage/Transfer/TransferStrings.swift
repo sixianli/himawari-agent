@@ -215,6 +215,7 @@ extension M {
         case "recallUse": text("看旧对话用上没有", ja: "過去の会話が役立ったかの確認", en: "Checking whether past chats helped")
         case "messageEffort": text("认出难的那句", ja: "難しい質問の見分け", en: "Spotting hard questions")
         case "ownRecord": text("认出自己记事的文件", ja: "自分用の記録の見分け", en: "Spotting its own notes")
+        case "appTool": text("看应用的工具会做什么", ja: "アプリの操作が何をするかの確認", en: "Checking what an app's tools do")
         case "openingWords": text("看开头那句过没过时", ja: "前置きが古くなったかの確認", en: "Checking whether the opening line is outdated")
         default: nil
         }

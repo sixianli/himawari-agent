@@ -68,9 +68,8 @@ export async function local({
     process.stdout.write(`${checkId}/${matrixKey}: ${result.status}\n`);
     return result;
   };
-  const testMembers = readJson(path.join(root, "ci/policy.json")).checks.find(
-    ({ id }) => id === "tests",
-  ).members;
+  const { checks } = readJson(path.join(root, "ci/policy.json"));
+  const membersOf = (checkId) => checks.find(({ id }) => id === checkId).members;
   let built = artifact;
   const requiresBuild = !check || check === "build" || (check === "tests" && !built);
   if (!check || check === "static") await execute("static");
@@ -80,8 +79,9 @@ export async function local({
       built = path.join(directory, `build-${platform}`, result.artifacts[0].path);
   }
   if ((!check || check === "tests") && built)
-    for (const member of testMembers) await execute("tests", member.key, built);
-  if (!check || check === "tooling") await execute("tooling");
+    for (const member of membersOf("tests")) await execute("tests", member.key, built);
+  if (!check || check === "tooling")
+    for (const member of membersOf("tooling")) await execute("tooling", member.key);
   if (!check || check === "security") await execute("security");
   const summary = {
     schemaVersion: 1,

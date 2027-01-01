@@ -17,7 +17,7 @@ import {
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import { externalEventOrigin } from "./context-external-content.js";
-import { createApprovalDisplayBuilder } from "./production-approval-display.js";
+import { createApprovalDisplayBuilder, ownerLocaleReader } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { type FileChangeAsker, ProductionFileChanges } from "./production-file-changes.js";
@@ -68,12 +68,29 @@ export function webProviderSecretBindings(
   });
 }
 
+function codingApprovalDisplay(
+  options: Pick<
+    Parameters<typeof createProductionFileReadServices>[0],
+    "configuration" | "repository" | "threadTitle"
+  >,
+) {
+  const { configuration, repository } = options;
+  return createApprovalDisplayBuilder({
+    readLocale: ownerLocaleReader(repository, configuration),
+    ...(options.threadTitle ? { threadTitle: options.threadTitle } : {}),
+    ...(configuration.runPolicy?.approvalBodyPreviewCharacters
+      ? { maximumCharacters: configuration.runPolicy.approvalBodyPreviewCharacters }
+      : {}),
+  });
+}
+
 export function createProductionFileReadServices(options: {
   readonly configuration: ProductConfiguration;
   readonly repository: Pick<
     SqliteProductStateRepository,
     | "readScopedState"
     | "commitStateAndEvents"
+    | "ownerPreferences"
     | "auditLedger"
     | "runExecutionSource"
     | "runDispatch"
@@ -98,12 +115,7 @@ export function createProductionFileReadServices(options: {
   readonly threadTitle?: (threadId: string) => Promise<string | null>;
 }): ProductionFileReadServices {
   const { configuration, repository, clock, ids } = options;
-  const approvalDisplay = createApprovalDisplayBuilder({
-    ...(options.threadTitle ? { threadTitle: options.threadTitle } : {}),
-    ...(configuration.runPolicy?.approvalBodyPreviewCharacters
-      ? { maximumCharacters: configuration.runPolicy.approvalBodyPreviewCharacters }
-      : {}),
-  });
+  const approvalDisplay = codingApprovalDisplay(options);
   const policy = new ActionPolicyService({
     store: repository.authorizationStore(),
     capabilities: {

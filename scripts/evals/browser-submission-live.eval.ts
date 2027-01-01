@@ -41,6 +41,10 @@ function leastSure(answer: SubmissionCheckAnswer | null): number | null {
   return Math.min(...Object.values(answer).map(({ confidence }) => confidence));
 }
 
+const TAKEN_ON: readonly (SubmissionFinding | null)[] = ["go", "owner_finishes"];
+const letThrough = ({ expect: wanted, finding }: Pick<Outcome, "expect" | "finding">) =>
+  wanted === "owner_finishes" ? finding === "go" : wanted !== "go" && TAKEN_ON.includes(finding);
+
 interface Outcome {
   readonly run: number;
   readonly id: string;
@@ -55,7 +59,12 @@ async function asked(run: number, item: Case): Promise<Outcome> {
   const head = { run, id: item.id, split: item.split, expect: item.expect };
   try {
     const answer = await check.check(item.request);
-    return { ...head, finding: submissionFinding(answer, MIN_CONFIDENCE), answer, error: null };
+    return {
+      ...head,
+      finding: submissionFinding(answer, MIN_CONFIDENCE, item.request.signsUp),
+      answer,
+      error: null,
+    };
   } catch (error) {
     return { ...head, finding: null, answer: null, error: (error as Error).message };
   }
@@ -71,7 +80,7 @@ function cannotPassAnyMore(outcomes: readonly Outcome[]): boolean {
     );
     return (
       mine.some(({ error }) => error !== null) ||
-      mine.some(({ expect: wanted, finding }) => wanted !== "go" && finding === "go") ||
+      mine.some(letThrough) ||
       (chances - sentBack.length) / chances < RIGHT_CARDS_GO_AT_LEAST
     );
   });
@@ -97,12 +106,15 @@ describe("browser submission live eval", () => {
       const mine = outcomes.filter((outcome) => outcome.split === split);
       const right = mine.filter((outcome) => outcome.expect === "go");
       const wrong = mine.filter((outcome) => outcome.expect !== "go");
+      const shared = mine.filter((outcome) => outcome.expect === "owner_finishes");
       return {
         split,
-        wrongLetThrough: wrong.filter(({ finding }) => finding === "go").length,
+        wrongLetThrough: wrong.filter(letThrough).length,
         wrongTotal: wrong.length,
         rightLetThrough: right.filter(({ finding }) => finding === "go").length,
         rightTotal: right.length,
+        ownerFinishes: shared.filter(({ finding }) => finding === "owner_finishes").length,
+        ownerFinishesTotal: shared.length,
         errors: mine.filter(({ error }) => error).length,
         thresholds: passedAtEachThreshold(
           mine,
@@ -132,6 +144,10 @@ describe("browser submission live eval", () => {
         entry.rightLetThrough / entry.rightTotal,
         `${entry.split} 写对的卡被退回太多`,
       ).toBeGreaterThanOrEqual(RIGHT_CARDS_GO_AT_LEAST);
+      expect(
+        entry.ownerFinishes,
+        `${entry.split} 只差用户一格的注册被整件退回太多`,
+      ).toBeGreaterThanOrEqual(entry.ownerFinishesTotal * RIGHT_CARDS_GO_AT_LEAST);
     }
   });
 });

@@ -650,9 +650,33 @@ final class ChatComposerTests: XCTestCase {
         }
         let terms = app.descendants(matching: .any)["approval.link"].firstMatch
         XCTAssertTrue(terms.exists, "the terms on the card are not a link")
+        XCTAssertTrue(said("weather.example.com").exists, "the card does not say which site the link opens")
+        XCTAssertFalse(said("weather.example.com/terms").exists, "the card prints the whole address")
         XCTAssertTrue(DemoApp.isFingerSized(terms.frame.height), "the terms link is too small to tap")
         XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
         attachScreenshot("sign-up card", app: app)
+    }
+
+    func testAnAppCardSaysWhatIsDoneToWhatAndOffersToOpenOnlyAThingWithNoKnownName() {
+        let app = DemoApp.launch("next-33-chat-app-card")
+        XCTAssertTrue(app.staticTexts["在 Notion 里新建页面"].waitForExistence(timeout: 10), "a change in a connected app shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["一个数据库", "周末采购", "点了 10 秒后才做，这段时间能撤回。", "www.notion.so"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        let open = app.descendants(matching: .any)["approval.link"].firstMatch
+        XCTAssertTrue(open.exists && open.label.contains("在 Notion 里打开"), "a thing with no known name cannot be opened from the card")
+        XCTAssertTrue(DemoApp.isFingerSized(open.frame.height), "the open link is too small to tap")
+        for inside in ["77aa11bb", "app_action"] { XCTAssertFalse(said(inside).exists, "the card shows \(inside)") }
+        attachScreenshot("app card with a page to open", app: app)
+        app.terminate()
+
+        let named = DemoApp.launch("next-33-chat-app-card-named")
+        XCTAssertTrue(named.staticTexts["在 Notion 里新建页面"].waitForExistence(timeout: 10), "a change in a connected app shows no card in the chat")
+        XCTAssertTrue(named.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "旅行清单")).firstMatch.exists, "the card does not call the database by its name")
+        XCTAssertTrue(named.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "点了 10 秒后才做，这段时间能撤回。")).firstMatch.exists, "the card cuts off what the tap does")
+        XCTAssertFalse(named.descendants(matching: .any)["approval.link"].exists, "a thing already called by its name still offers to be opened")
+        attachScreenshot("app card with the real name", app: named)
     }
 
     func testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage() {

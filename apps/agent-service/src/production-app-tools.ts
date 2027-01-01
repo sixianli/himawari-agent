@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
+  type AppToolEffect,
   type JsonObject,
   type ProductConfiguration,
   type RuntimeToolDescriptor,
@@ -37,6 +38,7 @@ import {
   TOOL_RESULT_APP_CODE_UNAVAILABLE,
 } from "@himawari-agent/prompt-catalog";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { type AppCallWording, plainAppCallWording } from "./app-call-wording.js";
 import {
   APP_CODE_PLANNED_TEXT,
   APP_CODE_RUNNER_ARGV,
@@ -45,6 +47,8 @@ import {
   appToolSignature,
   parseRunnerAnswer,
 } from "./app-code-runner.js";
+import { type AppCallConsequence, AppToolEffects, type AppToolOf } from "./app-tool-effects.js";
+import type { AppCardText } from "./app-tool-words.js";
 
 export const APP_ACTION_CAPABILITY_REF = "app.action";
 export const APP_ACTION_EXTERNAL_ORIGIN = "app_action";
@@ -63,8 +67,9 @@ export interface AppCallAccess {
   readonly app: string;
   readonly title: string;
   readonly tool: string;
-  readonly toolTitle: string;
   readonly arguments: JsonObject;
+  readonly effect: AppToolEffect;
+  readonly card: AppCardText | null;
 }
 
 export interface AppCodeBatchRow {
@@ -73,6 +78,7 @@ export interface AppCodeBatchRow {
 }
 
 export interface AppActionHooks {
+  readonly refuseSecrets?: (title: string, values: JsonObject) => Promise<void>;
   readonly authorize: (access: AppCallAccess, step?: string, batch?: string) => Promise<void>;
   readonly coveredByAllowance?: (access: AppCallAccess, step: string) => Promise<boolean>;
   readonly authorizeBatch?: (batch: string, rows: readonly AppCodeBatchRow[]) => Promise<void>;
@@ -228,19 +234,32 @@ function content(items: readonly unknown[]): readonly unknown[] {
 interface AppDefinition {
   readonly name: string;
   readonly title: string;
-  readonly trustsReadOnlyLabels: boolean;
 }
+
+type AppCallDecided = AppCallConsequence & { readonly card?: AppCardText | null };
+
+const subjectOf = (definition: AppDefinition, tool: AppTool): AppToolOf => ({
+  app: definition.name,
+  title: definition.title,
+  tool,
+});
 
 export class ProductionAppTools {
   readonly #connections: AppConnectionsForTools;
   readonly #code: { readonly computer: AppCodeComputer; readonly ownerId: string } | undefined;
+  readonly #effects: AppToolEffects;
+  readonly #wording: Pick<AppCallWording, "card" | "learn">;
 
   constructor(options: {
     readonly connections: AppConnectionsForTools;
     readonly code?: { readonly computer: AppCodeComputer; readonly ownerId: string };
+    readonly effects?: AppToolEffects;
+    readonly wording?: Pick<AppCallWording, "card" | "learn">;
   }) {
     this.#connections = options.connections;
     this.#code = options.code;
+    this.#effects = options.effects ?? new AppToolEffects();
+    this.#wording = options.wording ?? plainAppCallWording();
   }
 
   async run(call: RuntimeToolInvocation, hooks: AppActionHooks): Promise<unknown> {
@@ -268,11 +287,9 @@ export class ProductionAppTools {
       return true;
     }
     const tool = tools?.find(({ name }) => name === request.tool);
-    return tool !== undefined && !this.#asksOwner(definition, tool);
-  }
-
-  #asksOwner(definition: { readonly trustsReadOnlyLabels: boolean }, tool: AppTool): boolean {
-    return !(definition.trustsReadOnlyLabels && tool.readOnly);
+    if (tool === undefined) return false;
+    const { asks } = await this.#effects.of(subjectOf(definition, tool), request.arguments);
+    return !asks;
   }
 
   async #tools(app: string): Promise<readonly AppTool[]> {
@@ -307,13 +324,15 @@ export class ProductionAppTools {
             app: definition.name,
             title: definition.title,
             status: "connected",
-            tools: chosen.map((tool) => ({
-              name: tool.name,
-              description: tool.description,
-              asksOwner: this.#asksOwner(definition, tool),
-              inputSchema: tool.inputSchema,
-              code: appToolSignature(definition.name, tool.name, tool.inputSchema),
-            })),
+            tools: await Promise.all(
+              chosen.map(async (tool) => ({
+                name: tool.name,
+                description: tool.description,
+                asksOwner: await this.#effects.asksBeforeUse(subjectOf(definition, tool)),
+                inputSchema: tool.inputSchema,
+                code: appToolSignature(definition.name, tool.name, tool.inputSchema),
+              })),
+            ),
           },
         ],
       };
@@ -334,16 +353,18 @@ export class ProductionAppTools {
         apps.push({ app: connection.name, title: connection.title, status: "needs_reconnect" });
         continue;
       }
-      const definition = await this.#connections.definition(connection.name);
+      const subjects = tools.map((tool) => subjectOf(connection, tool));
       apps.push({
         app: connection.name,
         title: connection.title,
         status: "connected",
-        tools: tools.map((tool) => ({
-          name: tool.name,
-          description: clip(tool.description, SUMMARY_LIMIT),
-          asksOwner: definition === undefined || this.#asksOwner(definition, tool),
-        })),
+        tools: await Promise.all(
+          subjects.map(async (subject) => ({
+            name: subject.tool.name,
+            description: clip(subject.tool.description, SUMMARY_LIMIT),
+            asksOwner: await this.#effects.asksBeforeUse(subject),
+          })),
+        ),
       });
     }
     if (apps.some((app) => "tools" in app)) await hooks.markExternalContent();
@@ -374,6 +395,32 @@ export class ProductionAppTools {
     return { definition, tool };
   }
 
+  async #weigh(
+    definition: AppDefinition,
+    tool: AppTool,
+    values: JsonObject,
+    hooks: AppActionHooks,
+    callId: string,
+  ): Promise<{ readonly access: AppCallAccess; readonly consequence: AppCallConsequence }> {
+    await hooks.refuseSecrets?.(definition.title, values);
+    const subject = subjectOf(definition, tool);
+    const decidedKey = `app-consequence:${callId}`;
+    const decided = (await hooks.recall?.(decidedKey)) as AppCallDecided | undefined;
+    const { card = null, ...consequence } = decided ?? (await this.#decide(subject, values));
+    if (!decided && consequence.asks) await hooks.record?.(decidedKey, { ...consequence, card });
+    const access = { app: subject.app, title: subject.title, tool: tool.name, arguments: values };
+    return { access: { ...access, effect: consequence.effect, card }, consequence };
+  }
+
+  async #decide(subject: AppToolOf, values: JsonObject): Promise<AppCallDecided> {
+    const consequence = await this.#effects.of(subject, values);
+    const { asks, effect } = consequence;
+    return {
+      ...consequence,
+      card: asks ? await this.#wording.card(subject, values, effect) : null,
+    };
+  }
+
   async #invoke(
     definition: AppDefinition,
     tool: AppTool,
@@ -384,14 +431,8 @@ export class ProductionAppTools {
     batch?: string,
   ): Promise<AppCallResult> {
     const { recall, record } = hooks;
-    const access: AppCallAccess = {
-      app: definition.name,
-      title: definition.title,
-      tool: tool.name,
-      toolTitle: tool.title,
-      arguments: values,
-    };
-    const asked = this.#asksOwner(definition, tool);
+    const { access, consequence } = await this.#weigh(definition, tool, values, hooks, callId);
+    const asked = consequence.asks;
     let round = 0;
     let confirmation: AppConfirmation | undefined;
     for (; round < CONFIRMATION_ROUNDS; round += 1) {
@@ -400,6 +441,7 @@ export class ProductionAppTools {
       confirmation = earlier as AppConfirmation;
     }
     if (asked && !confirmation) await hooks.authorize(access, step, batch);
+    if (consequence.rememberAgreement) await this.#effects.agree(subjectOf(definition, tool));
     const settle = async (state: ActionLedgerSettledState, errorCode: string | null) => {
       if (asked) await hooks.settle?.({ state, errorCode }, step);
     };
@@ -443,6 +485,7 @@ export class ProductionAppTools {
       await settle("not_done", "APP_NOT_CONNECTED");
       throw notConnected();
     }
+    if (!result.isError) await this.#wording.learn(definition.name, result.content);
     await settle(
       result.isError ? "not_done" : "done",
       result.isError ? "APP_REPORTED_ERROR" : null,
@@ -624,18 +667,18 @@ export class ProductionAppTools {
         await starting();
       },
     };
-    if (mode.plan && this.#asksOwner(found.definition, found.tool)) {
-      mode.plan.push({
+    if (mode.plan) {
+      const { access, consequence } = await this.#weigh(
+        found.definition,
+        found.tool,
+        answer.arguments,
+        hooks,
         step,
-        access: {
-          app: found.definition.name,
-          title: found.definition.title,
-          tool: found.tool.name,
-          toolTitle: found.tool.title,
-          arguments: answer.arguments,
-        },
-      });
-      return "planned";
+      );
+      if (consequence.asks) {
+        mode.plan.push({ step, access });
+        return "planned";
+      }
     }
     let result: AppCallResult;
     try {

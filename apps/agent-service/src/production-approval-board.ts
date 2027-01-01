@@ -5,6 +5,7 @@ import type {
   GovernedApprovalRequest,
   OwnerId,
 } from "@himawari-agent/application";
+import { UNNAMED_CARD } from "@himawari-agent/application";
 import {
   APPROVAL_BOARD_HEADER,
   APPROVAL_BOARD_LINE,
@@ -54,7 +55,7 @@ export class ProductionApprovalBoard {
       APPROVAL_BOARD_HEADER.text,
       ...pending.map((approval) =>
         renderPrompt(APPROVAL_BOARD_LINE, {
-          title: clip(approval.display?.displayTitle ?? approval.intentSnapshot.capabilityRef),
+          title: clip(approval.display?.displayTitle ?? UNNAMED_CARD.zh),
           requestedAt: approval.requestedAt,
           expiresAt: approval.expiresAt,
         }),

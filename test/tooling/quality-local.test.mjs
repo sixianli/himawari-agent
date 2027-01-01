@@ -413,10 +413,11 @@ describe("periodic quality policy and evidence", () => {
 });
 
 describe("local shared-runner boundary", () => {
-  const testMembers = () =>
+  const membersOf = (check) =>
     JSON.parse(readFileSync(path.join(originalRoot, "ci/policy.json"), "utf8"))
-      .checks.find(({ id }) => id === "tests")
+      .checks.find(({ id }) => id === check)
       .members.map(({ key }) => key);
+  const testMembers = () => membersOf("tests");
   it("[ADR-0267] package.json 里调 local.mjs 的每个 --check 都是策略里现有的检查，npm test 跑 tests，test:tooling 跑 tooling", () => {
     const scripts = JSON.parse(
       readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
@@ -457,7 +458,7 @@ describe("local shared-runner boundary", () => {
       "static",
       "build",
       ...testMembers().map(() => "tests"),
-      "tooling",
+      ...membersOf("tooling").map(() => "tooling"),
       "security",
     ]);
     expect(
@@ -515,7 +516,9 @@ describe("local shared-runner boundary", () => {
         "local_passed",
       );
       expect(state.calls.map((entry) => entry.checkId)).toEqual(
-        check === "tests" ? ["build", ...testMembers().map(() => "tests")] : [check],
+        check === "tests"
+          ? ["build", ...testMembers().map(() => "tests")]
+          : membersOf(check).map(() => check),
       );
     }
     state.calls = [];
@@ -535,7 +538,7 @@ describe("local shared-runner boundary", () => {
     expect(state.calls.map((entry) => entry.checkId)).toEqual([
       "static",
       "build",
-      "tooling",
+      ...membersOf("tooling").map(() => "tooling"),
       "security",
     ]);
     state.fail = "security";

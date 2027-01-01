@@ -22,7 +22,10 @@ import {
 import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
-import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-memory-background.ts";
+import {
+  DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+  type MemoryWorkRequest,
+} from "../../apps/agent-service/src/production-memory-background.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
@@ -116,7 +119,11 @@ describe("round titles of the main conversation", () => {
     const compose = (
       titles?: Pick<
         Parameters<typeof createProductionRunComposition>[0],
-        "generateTitle" | "generateFileLabels" | "onTitleFailure"
+        | "generateTitle"
+        | "generateFileLabels"
+        | "generateAppToolWords"
+        | "memoryCapture"
+        | "onTitleFailure"
       >,
     ) => {
       const composed = createProductionRunComposition({
@@ -279,6 +286,55 @@ describe("round titles of the main conversation", () => {
     expect(account?.allocations.every((allocation) => allocation.status === "settled")).toBe(true);
     expect(account?.account).toMatchObject({ status: "active", reservedCostMicros: 0 });
   }, 60_000);
+
+  it("[ADR-0450] saying what an app's tool does is paid from the same background account as titles", async () => {
+    const { model, compose, budget, main } = await setup();
+    const { writeAppToolWords } = compose({
+      memoryCapture: {
+        timeZone: fixedTimeZone("UTC"),
+        generate: async () => "",
+        background: {
+          settings: () => DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+          fallbackModelRef: async () => model.descriptor.ref,
+        },
+      },
+      generateAppToolWords: async (request, prompt, gate) => {
+        const admitted = await gate.begin({
+          modelRef: model.descriptor.ref,
+          provider: model.descriptor.provider,
+          model: model.descriptor.model,
+          modelVersion: model.descriptor.version,
+          dataClassification: request.dataClassification,
+          logicalSlot: request.runId,
+          source: "model-port",
+          ordinal: 1,
+          pricing: model.descriptor.pricing,
+          estimatedCostMicros: model.descriptor.estimatedCostMicros,
+        });
+        if (admitted.disposition !== "fresh") throw new Error("Words admission was denied");
+        await admitted.permit.markStarted();
+        await admitted.permit.settle({
+          inputTokens: 20,
+          outputTokens: 5,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          answeredPricing: null,
+        });
+        return `words for ${prompt}`;
+      },
+    });
+    expect(await writeAppToolWords?.("make-pages", "app-tool-words:one")).toBe(
+      "words for make-pages",
+    );
+    expect(await writeAppToolWords?.("find-pages", "app-tool-words:two")).toBe(
+      "words for find-pages",
+    );
+    const account = await budget.read({
+      parent: { kind: "round-titles", threadId: main },
+      limit: 10,
+    });
+    expect(account?.allocations.map(({ status }) => status)).toEqual(["settled", "settled"]);
+  });
 
   it("[ADR-0385] names the files of finished rounds in the same background work and pays from the same account", async () => {
     const { model, compose, ownerSays, budget, main, repository } = await setup();

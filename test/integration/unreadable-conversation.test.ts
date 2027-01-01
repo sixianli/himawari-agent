@@ -16,9 +16,7 @@ const directory = () => ({
     connections: {
       list: async () => [{ name: "directory", title: "Directory", status: "connected" }],
       definition: async (name: string) =>
-        name === "directory"
-          ? { name: "directory", title: "Directory", trustsReadOnlyLabels: true }
-          : undefined,
+        name === "directory" ? { name: "directory", title: "Directory" } : undefined,
       tools: async () => [
         {
           name: "find_address",

@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
-import { DEVICE_ACTION_REGISTRY, type JsonObject } from "@himawari-agent/application";
+import {
+  CARD_LOCALES,
+  checkedCard,
+  DEVICE_ACTION_REGISTRY,
+  type JsonObject,
+} from "@himawari-agent/application";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it } from "vitest";
+import { plainActionTitle } from "../src/production-approval-display.js";
 import { PRODUCTION_TOOL_ACTION_ROWS, SPOKEN_ARGUMENTS } from "../src/production-tool-actions.js";
 
 type Locale = "zh" | "en" | "ja";
@@ -131,4 +137,37 @@ describe("[I-261229-wbcy] no program name reaches the owner through what an acti
     expect([...shownArguments].filter((key) => !spoken.includes(key))).toEqual([]);
     expect(shownArguments.size).toBeGreaterThan(5);
   });
+});
+
+const ASKING = PRODUCTION_TOOL_ACTION_ROWS.filter(
+  ({ authorization, capabilityRef }) => authorization === "owner_scope" && capabilityRef !== null,
+);
+
+describe("[I-261229-wbcy][ADR-0450] no card from any tool that can ask shows raw arguments or a program name", () => {
+  it("finds the tools that can ask", () => {
+    expect(ASKING.length).toBeGreaterThan(10);
+  });
+
+  it.each(ASKING.map((row) => [row.tool, row] as const))(
+    "%s: a card built from its arguments is put into words in every language",
+    (tool, row) => {
+      const args: JsonObject = {
+        parent: { data_source_id: "2f1c8a30-9b7d-4e55-8c11-0a6f3d2b7e90" },
+        pages: [{ properties: { title: "Groceries" } }],
+      };
+      const names = [tool, row.capabilityRef ?? ""];
+      for (const locale of CARD_LOCALES)
+        for (const old of [
+          { title: "Notion · Create pages", body: JSON.stringify(args, null, 1) },
+          { title: row.capabilityRef, body: null },
+          { title: null, body: JSON.stringify(args) },
+        ]) {
+          const instead = { title: plainActionTitle(row, args, locale), locale };
+          const card = checkedCard(old, names, instead);
+          expect(card.problem).toBeDefined();
+          expect(card.title).toBe(instead.title);
+          expect(checkedCard(card, names, instead).problem).toBeUndefined();
+        }
+    },
+  );
 });

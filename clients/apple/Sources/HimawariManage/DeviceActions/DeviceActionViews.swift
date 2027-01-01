@@ -169,12 +169,6 @@ struct ApprovalRows: View {
     }
 }
 
-extension PendingApproval.Card.Row {
-    var shown: String {
-        link.map { String($0.absoluteString.dropFirst("https://".count)) } ?? value
-    }
-}
-
 extension BrowserLiveOpening {
     public init?(takingOver approval: PendingApproval) {
         guard let handOver = approval.display?.handOver else { return nil }

@@ -128,6 +128,11 @@ export interface ProductionRunCompositionOptions {
     admission: TrustedModelAdmissionGate,
     files: number,
   ) => Promise<string>;
+  readonly generateAppToolWords?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+  ) => Promise<string>;
   readonly generateStepResults?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -466,7 +471,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     claimant,
     memoryBackgroundContext,
   });
-  const { titles, roundTitleBackground, writeStepResults } = createTitles(running, {
+  const titleWork = createTitles(running, {
     memoryBudget,
     claimant,
     memoryBackgroundContext,
@@ -474,7 +479,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
   });
   const { coordinator, input, background } = createRunExecution(running, {
     runtime,
-    titles,
+    titles: titleWork.titles,
     memoryBackground,
     recallCitations,
     dispatch,
@@ -514,9 +519,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatcher,
     room,
     loop,
-    titles,
-    roundTitleBackground,
-    writeStepResults,
+    ...titleWork,
     memoryBackground,
     memoryBackgroundStatus,
     background,

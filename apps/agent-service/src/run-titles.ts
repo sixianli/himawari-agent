@@ -136,6 +136,30 @@ export function createTitles(
         );
       }
     : undefined;
+  const { generateAppToolWords } = options;
+  const writeAppToolWords = generateAppToolWords
+    ? async (prompt: string, key: string): Promise<string> => {
+        const context = await memoryBackgroundContext(undefined);
+        const main = await repository.threadRepository().readMain(ownerId, agentId);
+        if (!context || !main) throw new Error("APP_TOOL_WORDS_MODEL_UNAVAILABLE");
+        return generateAppToolWords(
+          { ...context, runId: key as MemoryWorkRequest["runId"] },
+          prompt,
+          backgroundModelAdmission(
+            {
+              ownerId,
+              agentId,
+              budget: memoryBudget,
+              assertActive: () => runningService.assertActive(),
+              now: () => clock.now(),
+            },
+            { kind: "round-titles", threadId: main, claimedBy: claimant() },
+            `round-titles:${main}`,
+            "APP_TOOL_WORDS_MODEL_CALLS_EXHAUSTED",
+          ),
+        );
+      }
+    : undefined;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),
@@ -175,5 +199,5 @@ export function createTitles(
         mainRounds: { wake: (request) => roundTitleBackground?.wake(request) },
       })
     : undefined;
-  return { titles, roundTitleBackground, writeStepResults };
+  return { titles, roundTitleBackground, writeStepResults, writeAppToolWords };
 }

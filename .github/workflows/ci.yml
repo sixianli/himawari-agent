@@ -291,16 +291,28 @@ jobs:
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "tests/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   tooling:
-    name: tooling
+    name: tooling / ${{ matrix.key }}
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 73
     outputs:
-      default: ${{ steps.report.outputs.default }}
+      tooling-1: ${{ steps.report.outputs.tooling-1 }}
+      tooling-2: ${{ steps.report.outputs.tooling-2 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: tooling-1
+            runner: ubuntu-24.04-arm
+            node: 22.22.3
+          - key: tooling-2
+            runner: ubuntu-24.04-arm
+            node: 22.22.3
     env:
-      CI_NODE: 22.22.3
-      CI_MATRIX: default
+      CI_NODE: ${{ matrix.node }}
+      CI_MATRIX: ${{ matrix.key }}
       CI_BASE: ${{ inputs.base_sha || '' }}
+      CI_TEST_DURATIONS: .ci-output/durations/tooling.json
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -319,7 +331,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: 22.22.3
+          node-version: ${{ matrix.node }}
       - name: 算出本周的缓存周号
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
@@ -361,8 +373,16 @@ jobs:
       - name: 缓存里没有时现做记忆评测用的本机向量模型
         if: ${{ steps.embedding-model.outputs.cache-hit != 'true' }}
         run: bash scripts/memory-retrieval-eval/ensure-model.sh .ci-output/embedding-state
+      - name: 取上次全绿的 PR 检查里工具测试每个文件的用时，用来按用时分片（取不到就按文件名轮流分）
+        env:
+          HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
+        run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs fetch --output "$CI_TEST_DURATIONS" --project tooling
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tooling --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
+      - name: 把这一片工具测试每个文件的用时打进日志，供之后的运行分片
+        if: ${{ success() }}
+        run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs durations --from .ci-output/check --project tooling
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}

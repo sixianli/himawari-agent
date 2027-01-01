@@ -1191,13 +1191,13 @@ it("[ADR-0312] accepts a configured app without a client id, and refuses a clien
     name: "linear",
     title: "Linear",
     serverUrl: "https://mcp.linear.app/mcp",
-    trustsReadOnlyLabels: true,
   };
   const withApps = (appConnections: readonly unknown[]) => {
     raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
     return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
   };
   expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, trustsReadOnlyLabels: true }])).toEqual([app]);
   expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
   expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
     expect.objectContaining({

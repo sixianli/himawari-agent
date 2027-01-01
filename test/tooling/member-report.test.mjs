@@ -15,7 +15,7 @@ import {
 
 const policy = readJson(path.join(repositoryRoot, "ci/policy.json"));
 const LINUX_ARGUMENT_BYTES = 128 * 1024;
-const result = (checkId = "tooling", matrixKey = "default") => ({
+const result = (checkId = "security", matrixKey = "default") => ({
   schemaVersion: 1,
   checkId,
   matrixKey,
@@ -84,8 +84,8 @@ describe("检查结果作为作业输出交给汇总作业 [I-261222-lc80]", () 
     const packed = line.slice("default=".length);
     expect(line.startsWith("default=")).toBe(true);
     expect(
-      reportsFromNeeds({ tooling: { result: "success", outputs: { default: packed } } }, policy),
-    ).toEqual([{ source: "tooling/default", result: value }]);
+      reportsFromNeeds({ security: { result: "success", outputs: { default: packed } } }, policy),
+    ).toEqual([{ source: "security/default", result: value }]);
   });
 
   it("没交上来的成员不冒充有结果，策略里没有的检查和成员一律不收", () => {
@@ -93,9 +93,9 @@ describe("检查结果作为作业输出交给汇总作业 [I-261222-lc80]", () 
     expect(
       reportsFromNeeds(
         {
-          tooling: { result: "failure", outputs: { default: "" } },
+          security: { result: "failure", outputs: { default: "" } },
           static: { result: "skipped", outputs: {} },
-          security: { result: "success", outputs: { other: packed } },
+          tooling: { result: "success", outputs: { other: packed } },
           build: { result: "success", outputs: { archive: "a".repeat(64) } },
           unknown: { result: "success", outputs: { default: packed } },
         },

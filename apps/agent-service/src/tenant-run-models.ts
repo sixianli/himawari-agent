@@ -139,6 +139,9 @@ export function runModelOptions(
     ...(modelComposition.composition.generateFileLabels
       ? { generateFileLabels: modelComposition.composition.generateFileLabels }
       : {}),
+    ...(modelComposition.composition.generateAppToolWords
+      ? { generateAppToolWords: modelComposition.composition.generateAppToolWords }
+      : {}),
     ...(generateStepResults
       ? {
           generateStepResults: (request, prompt, gate, call) =>

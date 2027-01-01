@@ -103,7 +103,18 @@ export async function startBrowserAndComputer(
         .ownerPreferences()
         .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
     ).locale;
-  const submissionCheck = productionSubmissionCheck(judge);
+  const submissionCheck = productionSubmissionCheck(judge, (answer) =>
+    writeServiceDiagnostic(errorOutput, {
+      component: "agent-service",
+      event: "browser.submission_judged",
+      ...Object.fromEntries(
+        Object.entries(answer).map(([question, { verdict, confidence }]) => [
+          question,
+          `${verdict}:${confidence}`,
+        ]),
+      ),
+    }),
+  );
   const purchaseCheck = productionPurchaseCheck(judge);
   const replaceBrowserCard = (replaced: ReplacedCard) =>
     replaceWaitingCard(

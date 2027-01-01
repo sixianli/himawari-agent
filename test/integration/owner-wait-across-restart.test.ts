@@ -12,7 +12,7 @@ afterEach(async () => {
 
 function issueTracker(answered: () => Promise<void> = async () => undefined) {
   const sent: string[] = [];
-  const definition = { name: "tracker", title: "Tracker", trustsReadOnlyLabels: true };
+  const definition = { name: "tracker", title: "Tracker" };
   return {
     sent,
     tools: () => ({
@@ -237,7 +237,14 @@ describe("a round that stopped to wait for the owner survives a new version taki
             run: async (_call, hooks) => {
               for (const step of ["one", "two", "three"])
                 await hooks.authorize(
-                  { app: "tracker", title: "Tracker", tool: step, toolTitle: step, arguments: {} },
+                  {
+                    app: "tracker",
+                    title: "Tracker",
+                    tool: step,
+                    card: null,
+                    arguments: {},
+                    effect: "outside",
+                  },
                   step,
                 );
               sent.push("first");

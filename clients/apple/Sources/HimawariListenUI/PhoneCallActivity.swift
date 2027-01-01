@@ -61,7 +61,7 @@ public struct PhoneCallCard<HangUp: View>: View {
                     .accessibilityIdentifier("phone.card.hangUp")
             }
         }
-        .padding(DesignTokens.Size.cardPaddingX)
+        .liveActivityCard()
     }
 
     @ViewBuilder
