@@ -844,6 +844,49 @@ describe("data admin CLI", () => {
     }
   });
 
+  it("[RUN-TRACE] export-run-trace --real-jobs 只导出那一遍试跑的轮；反向：别的编号什么都不给，和 --since 一起写就拒绝", async () => {
+    const source = await prepare("tracejobs", true, true, true);
+    const database = await openMigratedDatabase(
+      path.join(source.root, "state", "data", "product.sqlite"),
+    );
+    database
+      .prepare(
+        `INSERT INTO trials (thread_id, owner_id, agent_id, kind, subject_ref, subject_version, started_at)
+        VALUES ('thread-trace', ?, ?, 'real_job', 'round-a', 'job-1', '2026-12-15T09:10:00.000Z')`,
+      )
+      .run(OWNER, AGENT);
+    database.close();
+    const ask = async (name: string, ...choice: string[]) => {
+      const out = path.join(source.root, name);
+      const exported = await run([
+        "data",
+        "export-run-trace",
+        "--live",
+        ...choice,
+        "--config",
+        source.configurationPath,
+        "--secret-dir",
+        source.secretDirectory,
+        "--out",
+        out,
+        "--operator",
+        "run-trace",
+      ]);
+      return { exported, out };
+    };
+    const ids = async (out: string) =>
+      JSON.parse(await readFile(path.join(out, "run-trace.json"), "utf8")).runs.map(
+        ({ id }: { id: string }) => id,
+      );
+    const wanted = await ask("wanted", "--real-jobs", "round-a");
+    expect(wanted.exported.code).toBe(0);
+    expect(await ids(wanted.out)).toEqual(["run:inbox:trace", "run:outside-window"]);
+    const other = await ask("other", "--real-jobs", "round-b");
+    expect(await ids(other.out)).toEqual([]);
+    const both = await ask("both", "--real-jobs", "round-a", "--since", "2026-12-15T09:00Z");
+    expect(both.exported.code).not.toBe(0);
+  });
+
   it("[RUN-TRACE][reverse] export-run-trace without --live or --since is refused and writes nothing", async () => {
     const source = await prepare("tracewrong", true, false, true);
     const base = [

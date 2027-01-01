@@ -64,6 +64,7 @@ public final class AppModel {
     @ObservationIgnored public let api: DeviceAPI
     public var confirmKey: DeviceKeySigner { keys.signer(.confirm) }
     public var passkeyCeremony: PasskeyCeremony? { passkeys }
+    @ObservationIgnored public private(set) lazy var serviceLogos = ServiceLogos(api: api)
     @ObservationIgnored public let vault: SharedVault
     @ObservationIgnored private let keys: SecureEnclaveKeyStore
     @ObservationIgnored private let keychain: KeychainValueStore
@@ -436,6 +437,7 @@ public final class AppModel {
     private func emptyStore() -> Bool {
         chat?.stop()
         chat = nil
+        serviceLogos.forget()
         timeZones?.stop()
         timeZones = nil
         senses?.suspend()
@@ -734,6 +736,11 @@ extension AccountState {
     static func demoClosing(erasing: Bool) -> AccountState {
         let days = Date(timeIntervalSinceNow: 7 * 24 * 60 * 60)
         return AccountState(closing: Closing(eraseAt: days.formatted(.iso8601), erasing: erasing), erasedAt: nil)
+    }
+
+    static func demoErased() -> AccountState {
+        let gone = Date(timeIntervalSinceNow: 30 * 24 * 60 * 60)
+        return AccountState(closing: nil, erasedAt: Date().formatted(.iso8601), lockedBackupsGoneAt: gone.formatted(.iso8601))
     }
 }
 #endif

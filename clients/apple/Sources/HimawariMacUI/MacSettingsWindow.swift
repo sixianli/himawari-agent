@@ -61,6 +61,7 @@ struct MacSettingsWindow: View {
             }
         }
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        .environment(\.serviceLogos, main.app.serviceLogos)
     }
 
     private var tabs: [MacSettingsTab] {

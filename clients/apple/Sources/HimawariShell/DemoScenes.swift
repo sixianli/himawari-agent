@@ -483,6 +483,7 @@ struct DemoSceneView: View {
             .environment(\.listClock, DemoChatFixtures.now)
             .environment(\.stillFrames, !scene.rawValue.hasPrefix("motion-"))
             .environment(\.chatVoice, voice)
+            .environment(\.serviceLogos, .demo)
             .preferredColorScheme(DemoScene.requestedColorScheme)
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -1016,7 +1017,7 @@ struct DemoSceneView: View {
         case .accountErasing:
             SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost, account: .demoClosing(erasing: true)), path: [], quietAttempt: false)
         case .accountErased:
-            SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost, accountErased: true), path: [], quietAttempt: false)
+            SignInView(model: .demo(.signedOut(nil), host: DemoScene.demoHost, account: .demoErased(), accountErased: true), path: [], quietAttempt: false)
         case .sensesOverview:
             DemoSensesHost(scene: .overview)
         case .sensesIntro:

@@ -318,8 +318,12 @@ struct HandoverCard: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap - 2) {
-            Icon(icon, size: DesignTokens.IconSize.listRow)
-                .foregroundStyle(Color.hmMuted)
+            if let site {
+                ServiceLogo(site, fallback: icon)
+            } else {
+                Icon(icon, size: DesignTokens.IconSize.listRow)
+                    .foregroundStyle(Color.hmMuted)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .hmType(DesignTokens.TypeScale.body)
@@ -349,6 +353,13 @@ struct HandoverCard: View {
             return name ?? L.text("sheet.image")
         case let .file(_, name):
             return name
+        }
+    }
+
+    private var site: OutsideService? {
+        switch content {
+        case let .page(url, _, _), let .link(url, _): .site(of: url)
+        case .file, .text, .image: nil
         }
     }
 

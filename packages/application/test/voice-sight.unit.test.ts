@@ -118,7 +118,67 @@ describe("the pictures of a call live only in memory", () => {
     expect(view.wentWith(["first"])?.takenAtMs).toBe(1);
     expect(view.wentWith(["first", "second"])?.takenAtMs).toBe(2);
     expect(view.wentWith(["first", "typed"])?.takenAtMs).toBe(1);
+  });
+
+  it("[ADR-0401-D5] words that came without a picture of their own get what is in front of the camera now, REVERSE: nothing once it is off", () => {
+    const view = viewAt({ at: 0 });
     expect(view.wentWith(["typed"])).toBeUndefined();
+    view.show(pictureAt(1));
+    expect(view.wentWith(["typed"])?.takenAtMs).toBe(1);
+    view.close();
+    expect(view.wentWith(["typed"])).toBeUndefined();
+  });
+
+  it("knows an open camera whose picture is not here yet from one that is off", async () => {
+    const clock = { at: 0 };
+    const view = viewAt(clock);
+    expect(view.state()).toBe("off");
+    await view.arrived(60_000);
+
+    view.opened();
+    expect(view.state()).toBe("on_its_way");
+    const first = view.arrived(60_000);
+    view.show(pictureAt(1));
+    await first;
+    expect(view.state()).toBe("shown");
+
+    clock.at = KEEP_MS + 1;
+    expect(view.state()).toBe("on_its_way");
+    await view.arrived(1);
+
+    const closing = view.arrived(60_000);
+    view.close();
+    await closing;
+    expect(view.state()).toBe("off");
+
+    view.read(2, "字");
+    expect(view.state()).toBe("on_its_way");
+    view.turnOff();
+    view.read(3, "字");
+    expect(view.state()).toBe("off");
+  });
+
+  it("[ADR-0401-D11] holds the one picture it last looked at, so keeping it saves that one, REVERSE: not after the view is off", () => {
+    const clock = { at: 0 };
+    const view = viewAt(clock);
+    expect(view.lastLooked()).toBeUndefined();
+    view.show(pictureAt(1));
+    expect(view.lastLooked()?.takenAtMs).toBe(1);
+    view.goesWith("keep this", pictureAt(1));
+    view.wentWith(["keep this"]);
+    for (let second = 1; second <= 20; second += 1) {
+      clock.at = second * 1_000;
+      view.show(pictureAt(1 + second));
+    }
+    expect(view.lastLooked()?.takenAtMs).toBe(1);
+    expect(view.look()?.takenAtMs).toBe(21);
+    expect(view.lastLooked()?.takenAtMs).toBe(21);
+    view.close();
+    expect(view.lastLooked()).toBeUndefined();
+    view.show(pictureAt(30));
+    view.look();
+    view.turnOff();
+    expect(view.lastLooked()).toBeUndefined();
   });
 
   it("[ADR-0401-D11] words that waited too long get what is in front of the camera now, and nothing once it is off", () => {

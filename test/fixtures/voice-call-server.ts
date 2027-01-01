@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import {
+  type CallSightTally,
   ExecutionLiveFeed,
   type ProductConfiguration,
   type ThreadCommandService,
@@ -13,7 +14,7 @@ import { createRunId, createThreadId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
-import { heardInCalls, LiveCalls } from "../../apps/agent-service/src/live-calls.ts";
+import { heardInCalls, LiveCalls, ownerWordsIn } from "../../apps/agent-service/src/live-calls.ts";
 import {
   createProductionVoice,
   type ProductionVoiceOptions,
@@ -102,11 +103,16 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
   const origin = options.port ? `http://127.0.0.1:${options.port}` : "https://himawari.example";
   const live = options.live ?? new ExecutionLiveFeed();
   let started: Harness | undefined;
-  const liveCalls = new LiveCalls(async (runId) =>
-    started ? heardInCalls(started.repository.threadRepository(), { ownerId, agentId }, runId) : [],
-  );
+  const scope = { ownerId, agentId };
+  const liveCalls = new LiveCalls({
+    heardInCalls: async (runId) =>
+      started ? heardInCalls(started.repository.threadRepository(), scope, runId) : [],
+    ownerWordsIn: async (threadId, runId) =>
+      started ? ownerWordsIn(started.repository.threadRepository(), scope, threadId, runId) : [],
+  });
   const failures: string[] = [];
   const reports: VoiceCallReport[] = [];
+  const sights: CallSightTally[] = [];
   const conditions: { readonly microphone: string; readonly words: string }[] = [];
   let commands: ThreadCommandService | undefined;
   let wakes = 0;
@@ -154,6 +160,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
         ear: options.ear,
         onReport: (_callId, report) => reports.push(report),
         onPhoneCondition: (_callId, condition) => conditions.push(condition),
+        onSight: (_callId, tally) => sights.push(tally),
         onFailure: (stage, _callId, error) => failures.push(`${stage}: ${String(error)}`),
       });
       closeCalls = async () => {
@@ -239,6 +246,7 @@ export async function voiceCallServer(options: VoiceCallServerOptions = {}) {
     failures,
     reports,
     conditions,
+    sights,
     threadId,
     port,
     calls,

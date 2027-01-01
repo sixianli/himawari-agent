@@ -583,11 +583,20 @@ export const CHAT_ROUND_TOOL_REFUSED = fixedPrompt({
 
 export const TOOL_BUILTIN_READ = fixedPrompt({
   id: "tools.builtin.read",
-  purpose: "替换 Pi 自带 read 工具的英文描述（Pi 原文说能读图片，和 Himawari 实际相反）",
+  purpose: "替换 Pi 自带 read 工具的英文描述（Pi 原文没说怎么裁图、转图）",
   usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
   layer: "tools",
   output: "free-text",
-  text: "读工作目录里的文本文件。read 只能读文本文件，读不了图片。用户在对话里发的图片会直接附在消息里给你，不用 read 去读；本轮模型不能看图时，图片会被略过。文件太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。目录之外的路径会被拒绝。",
+  text: "读工作目录里的文本文件，或者看里面的图片。文本太长时只返回一段，结果末尾会写明用 offset 从哪一行接着读；需要全文时照着继续读完。图片会直接给你看；字小、横着或倒着时，填 picture 裁出那一块、转正、放大，每次都从原图裁，可以看几次。用户在对话里发的图片会直接附在消息里给你，不用 read 去读。目录之外的路径会被拒绝。",
+});
+
+export const TOOL_BUILTIN_READ_PICTURE = fixedPrompt({
+  id: "tools.builtin.read.picture",
+  purpose: "read 的可选参数 picture 的说明：看图片的哪一块、转多少度",
+  usedBy: ["packages/runtime-pi/src/pi-builtin-tool-text.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "可选，只在文件是图片时填：从原图里裁出一块，转正、放大后给你看；不填就看整张。left、top、right、bottom 是这一块的四条边占整张图宽高的比例（0 到 1），按整张图没转之前算；turn 是裁出后逆时针转多少度，不用转填 0。",
 });
 
 export const TOOL_BUILTIN_READ_GUIDELINE = fixedPrompt({

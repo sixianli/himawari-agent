@@ -16,8 +16,8 @@ struct AccountDeletionPage: View {
             case .unreachable:
                 LoadFailedState(title: M.deleteAccountUnreachable) { await store.reload() }
                     .outsideRowCard()
-            case .ready(let eraseAt):
-                explained(eraseAt)
+            case .ready(let dates):
+                explained(dates)
             }
         }
         .disabled(store.working)
@@ -25,10 +25,11 @@ struct AccountDeletionPage: View {
         .alert(M.actionFailed, isPresented: $store.failed) {}
     }
 
-    @ViewBuilder private func explained(_ eraseAt: Date) -> some View {
+    @ViewBuilder private func explained(_ dates: AccountDeletionStore.Dates) -> some View {
         VStack(alignment: .leading, spacing: SL.rowGap) {
             Text(M.deleteAccountWhat)
-            Text(M.deleteAccountWhen(eraseAt))
+            Text(M.deleteAccountWhen(dates.eraseAt))
+            Text(dates.lockedBackupsGoneAt.map(M.lockedBackupsStay) ?? M.backupsGoToo)
         }
         .hmType(DesignTokens.TypeScale.body)
         .foregroundStyle(Color.hmText)

@@ -173,7 +173,7 @@ struct ProjectLineDetailPage: View {
         Section {
             ProjectCheckRows(items: pull.items)
             Link(destination: pull.url) {
-                HerLinkLabel(title: M.projectPullOnGithub(pull.number), icon: .world)
+                HerLinkLabel(title: M.projectPullOnGithub(pull.number), service: .github, icon: .world)
             }
         } header: {
             Text(M.projectPullChecks).foregroundStyle(Color.hmMuted)

@@ -12,7 +12,7 @@ import {
   type PairedDeviceStorePort,
   type SharingDevice,
 } from "@himawari-agent/application";
-import { normalizeDeviceName } from "@himawari-agent/gateway-contracts";
+import { normalizeDeviceName, type StandbyFact } from "@himawari-agent/gateway-contracts";
 import { DeviceRequestLedger } from "./device-request-ledger.js";
 import {
   DEVICE_SIGNATURE_ERROR_CODES,
@@ -100,7 +100,13 @@ export type PairedDeviceWarning =
     }
   | { readonly event: "device.requests_not_recorded"; readonly code: string }
   | DeviceStreamDiagnostic
-  | DeviceReadProblem;
+  | DeviceReadProblem
+  | DeviceStandbyFact;
+
+export type DeviceStandbyFact = StandbyFact & {
+  readonly event: "device.standby";
+  readonly deviceId: string;
+};
 
 export const DEVICE_READ_PROBLEM_SOURCES = [
   "perception_upload",
@@ -253,6 +259,11 @@ export class PairedDeviceService {
     if (warned !== undefined && now - warned < WARNING_INTERVAL_MILLISECONDS) return;
     this.#warnedAt.set(key, now);
     this.#options.onWarning?.(problem);
+  }
+
+  reportStandby(deviceId: string, facts: readonly StandbyFact[]): void {
+    for (const fact of facts)
+      this.#options.onWarning?.({ ...fact, event: "device.standby", deviceId });
   }
 
   #now(): Date {

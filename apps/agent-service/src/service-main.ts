@@ -107,6 +107,7 @@ import {
   readMigrationRehearsal,
   readRestrictedPrivateKeyPem,
   SERVICE_RUNTIME_ERROR_CODES,
+  ServiceLogos,
   SystemdCredentialSecretSource,
   SystemdProviderSecretSource,
   stableErrorCode,
@@ -121,6 +122,7 @@ import {
   getPiModelPresentation,
   type ModelResponse,
   type PiModelBindingPort,
+  pictureLimitsOf,
 } from "@himawari-agent/runtime-pi";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { isPublicEgressAddress } from "@himawari-agent/runtime-sandbox/public-address";
@@ -143,7 +145,7 @@ import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
-import { heardInCalls, LiveCalls } from "./live-calls.js";
+import { heardInCalls, LiveCalls, ownerWordsIn } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -326,6 +328,7 @@ import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import { createProductionPhone } from "./production-phone.js";
 import { ProductionPhoneErrands } from "./production-phone-errand.js";
 import { toolsThatCount } from "./production-phone-practice.js";
+import { ProductionPictures } from "./production-pictures.js";
 import {
   createProactivePushSource,
   PROACTIVE_MAX_OUTPUT_TOKENS,
@@ -978,13 +981,13 @@ export async function startTenantRuntime(
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
-  const liveCalls = new LiveCalls((runId) =>
-    heardInCalls(
-      requireValue(repository).threadRepository(),
-      { ownerId: configuration.ownerId, agentId: configuration.agentId },
-      runId,
-    ),
-  );
+  const ownerOfCalls = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+  const liveCalls = new LiveCalls({
+    heardInCalls: (runId) =>
+      heardInCalls(requireValue(repository).threadRepository(), ownerOfCalls, runId),
+    ownerWordsIn: (threadId, runId) =>
+      ownerWordsIn(requireValue(repository).threadRepository(), ownerOfCalls, threadId, runId),
+  });
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
@@ -1020,6 +1023,7 @@ export async function startTenantRuntime(
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
   let appProfiles: AppConnectionProfiles | undefined;
+  let serviceLogos: ServiceLogos | undefined;
   const ownerAddresses = async () => (await proactive?.connectedMailAddresses()) ?? [];
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
@@ -1832,8 +1836,10 @@ export async function startTenantRuntime(
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     let fileChangeAsker: FileChangeAsker | undefined;
     let fileChangeNotes: ProductionFileChangeNotes | undefined;
+    let pictures: ProductionPictures | undefined;
     const fileReadServices = createProductionFileReadServices({
       configuration,
+      pictures: () => pictures,
       fileChangeAsker: () => fileChangeAsker,
       fileChangeNotes: () => fileChangeNotes,
       threadTitle: async (threadId) => (approvalThreadTitle ? approvalThreadTitle(threadId) : null),
@@ -2927,7 +2933,7 @@ export async function startTenantRuntime(
             }),
         skills: skills.tools,
         pictureSaidWith: async (runId, messageIds) => {
-          const picture = liveCalls.pictureOf(messageIds);
+          const picture = await liveCalls.pictureSaidWith(runId, messageIds);
           if (picture) await externalContent.mark(runId as never, CALL_PICTURE_ORIGIN);
           return picture;
         },
@@ -3279,6 +3285,23 @@ export async function startTenantRuntime(
               now: () => Date.parse(clock.now()),
             })
           : undefined;
+      pictures =
+        workspaceFiles && computer
+          ? new ProductionPictures({
+              ownerId: configuration.ownerId,
+              computer,
+              files: workspaceFiles,
+              limits: async (modelRef) => {
+                const models = modelComposition?.composition.piModels;
+                if (!models || modelRef.length === 0) return null;
+                return pictureLimitsOf((await models.resolve(modelRef)).model);
+              },
+              maximumBytes: () =>
+                (configuration.runPolicy?.device?.limits ?? defaultDeviceHardLimits())[
+                  "device.upload.file_bytes"
+                ],
+            })
+          : undefined;
       const onlineWork =
         projectParts && workspaceFiles
           ? new ProductionOnlineWork({
@@ -3354,6 +3377,7 @@ export async function startTenantRuntime(
           readLocale,
         }),
         ...(workspaceFiles ? { workspaceFiles } : {}),
+        ...(pictures ? { pictures } : {}),
         markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
@@ -3660,10 +3684,11 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      const fetchIcon = publicAppIconFetch(isPublicEgressAddress);
       appProfiles = new AppConnectionProfiles({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         store: repository.appConnections(),
-        fetchIcon: publicAppIconFetch(isPublicEgressAddress),
+        fetchIcon,
         now: () => clock.now(),
         onFailure: (failure) =>
           writeServiceDiagnostic(errorOutput, {
@@ -3671,6 +3696,12 @@ export async function startTenantRuntime(
             event: "connection.failed",
             ...failure,
           }),
+      });
+      serviceLogos = new ServiceLogos({
+        profiles: appProfiles,
+        chatApps: productionChatAppAdapters(),
+        fetchIcon,
+        nowMs: () => Date.parse(clock.now()),
       });
       const mailboxConfiguration = configuration.runPolicy?.mailbox;
       if (mailboxConfiguration && protector) {
@@ -5473,7 +5504,12 @@ export async function startTenantRuntime(
             runs?.askAhead({
               ...sentence,
               words: ownerMessagesPrompt([
-                { id: sentence.messageId, text: sentence.text, viaCall: true },
+                {
+                  id: sentence.messageId,
+                  text: sentence.text,
+                  viaCall: true,
+                  ...(sentence.aloud ? { aloud: sentence.aloud } : {}),
+                },
               ]),
             }),
           drop: () => runs?.dropAhead(),
@@ -5597,6 +5633,7 @@ export async function startTenantRuntime(
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
         ...(appProfiles ? { appProfiles } : {}),
+        ...(serviceLogos ? { serviceLogos } : {}),
         ...(protector
           ? {
               chatApps: {
@@ -5737,6 +5774,13 @@ export async function startTenantRuntime(
           runs?.loop.wakeup();
         },
         voiceEar: { open: () => speech.listen() },
+        onVoiceSight: (callId, tally) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.sight",
+            callId,
+            ...tally,
+          }),
         onVoicePhoneCondition: (callId, condition) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

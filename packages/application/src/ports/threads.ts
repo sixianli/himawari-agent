@@ -12,6 +12,7 @@ import type {
   ThreadId,
   TriggerId,
   TurnId,
+  VoiceHeardAloud,
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type {
@@ -192,6 +193,7 @@ export interface FoldedOwnerMessage {
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
   readonly viaCall?: true;
+  readonly aloud?: VoiceHeardAloud;
   readonly chatApp?: string;
 }
 

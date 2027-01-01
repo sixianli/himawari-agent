@@ -1,5 +1,5 @@
 import { lookup } from "node:dns";
-import type { LookupFunction } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { Agent, buildConnector, type Dispatcher } from "undici";
 
 function denied(code: string): Error {
@@ -45,6 +45,11 @@ export function createPublicWebDispatcher(input: {
         !(allowed ? allowed.has(`${options.hostname}:${port}`) : port === "443")
       ) {
         callback(denied("WEB_EGRESS_TARGET_DENIED"), null);
+        return;
+      }
+      const literal = options.hostname.replace(/^\[|\]$/gu, "");
+      if (isIP(literal) && !input.isPublicAddress(literal)) {
+        callback(denied("WEB_EGRESS_ADDRESS_DENIED"), null);
         return;
       }
       connect(options, callback);

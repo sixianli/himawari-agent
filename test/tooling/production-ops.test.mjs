@@ -584,7 +584,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
-        '","query_ms":null,"pick_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+        '","query_ms":null,"pick_ms":null,"picked_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain(
       'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
@@ -670,6 +670,7 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       .find((line) => line.startsWith('OPS_TIMELINE_PHASE {"id":"run:spoken"'));
     expect(JSON.parse(phase.slice("OPS_TIMELINE_PHASE ".length))).toMatchObject({
       pick_ms: 350,
+      picked_ms: 550,
       first_text_ms: 4000,
       answer_ms: 11_000,
       tools: 1,
@@ -3432,6 +3433,16 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "--since 2026-12-15T09:00:00Z ",
     );
+    writeFileSync(path.join(directory, "calls"), "");
+    const oneRound = run("run-trace", directory, environment, "real-jobs:labels-1\n").child;
+    expect(oneRound.status).toBe(0);
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
+      /cli data export-run-trace --live --real-jobs labels-1 --config /,
+    );
+    writeFileSync(path.join(directory, "calls"), "");
+    const odd = run("run-trace", directory, environment, "real-jobs:../x\n").child;
+    expect(odd.stderr).toContain("OPS_REFUSED RUN_TRACE_AT_INVALID");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toBe("");
     const log = path.join(directory, "ops.log");
     writeFileSync(log, child.stdout);
     const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);

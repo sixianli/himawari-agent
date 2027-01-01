@@ -215,6 +215,7 @@ async function machine({ closing, progress, ready = true } = {}) {
   put(at("leftover/state/data/product.sqlite"), SECRET_WORD);
   put(at("bucket/himawari/restic/data/00/pack"), SECRET_WORD);
   put(at("backup-work/replica/state/data/product.sqlite"), SECRET_WORD);
+  put(path.join(stateRoot, "locked-backups.json"), '{"goneWithinDays": 30}');
   put(at("backup-password"), "first password");
   put(at("backup-rclone.conf"), "");
   put(at("containers"), "c1\nc2\n");
@@ -336,6 +337,7 @@ describe("到期后清空整个账号", () => {
       "account-deletion.json",
       "authority.json",
       "data",
+      "locked-backups.json",
       "models",
       "retired-mail-addresses.json",
       "secrets",

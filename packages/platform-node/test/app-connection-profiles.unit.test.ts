@@ -22,6 +22,7 @@ const ring: Shape = (x, y) => {
   const far = Math.hypot(x - 0.5, y - 0.5);
   return far < 0.48 && (far > 0.28 || (x > 0.4 && x < 0.6 && y > 0.5));
 };
+const disc: Shape = (x, y) => Math.hypot(x - 0.5, y - 0.5) < 0.48;
 const bar: Shape = (x, y) => x > 0.1 && x < 0.9 && y > 0.4 && y < 0.6;
 
 function chunk(type: string, data: Buffer): Buffer {
@@ -33,12 +34,7 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, sum]);
 }
 
-function png(
-  side: number,
-  ink: Colour = RED,
-  shape: Shape = () => true,
-  behind: Colour = CLEAR,
-): Buffer {
+function png(side: number, ink: Colour = RED, shape: Shape = disc, behind: Colour = CLEAR): Buffer {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(side, 0);
   head.writeUInt32BE(side, 4);
@@ -78,7 +74,7 @@ function serving(files: Record<string, Buffer | string>) {
   return { asked, fetchIcon };
 }
 
-function brightest(picture: string | null): number {
+function pixelsOf(picture: string | null): readonly Buffer[] {
   const bytes = Buffer.from((picture ?? "").split(",")[1] ?? "", "base64");
   const side = bytes.readUInt32BE(16);
   const packed: Buffer[] = [];
@@ -87,7 +83,7 @@ function brightest(picture: string | null): number {
       packed.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
   const rows = inflateSync(Buffer.concat(packed));
   const stride = side * 4;
-  let most = 0;
+  const lines: Buffer[] = [];
   let above = Buffer.alloc(stride);
   for (let row = 0; row < side; row += 1) {
     const filter = rows[row * (stride + 1)];
@@ -103,11 +99,26 @@ function brightest(picture: string | null): number {
       const guess = [0, a, b, (a + b) >> 1, near][filter ?? 0] ?? 0;
       line[at] = ((line[at] ?? 0) + guess) & 255;
     }
-    for (let at = 0; at < stride; at += 4)
-      if (line[at + 3] === 255) most = Math.max(most, line[at] ?? 0);
+    lines.push(line);
     above = line;
   }
+  return lines;
+}
+
+function widthOfLogo(picture: string | null): number | null {
+  return picture === null ? null : widthOf(picture);
+}
+
+function brightest(picture: string | null): number {
+  let most = 0;
+  for (const line of pixelsOf(picture))
+    for (let at = 0; at < line.length; at += 4)
+      if (line[at + 3] === 255) most = Math.max(most, line[at] ?? 0);
   return most;
+}
+
+function cornerAlpha(picture: string | null): number | undefined {
+  return pixelsOf(picture)[0]?.[3];
 }
 
 describe("reading an app's own logo", () => {
@@ -163,7 +174,7 @@ describe("reading an app's own logo", () => {
     const web = serving({
       "http://a.example/plain.png": png(128),
       "https://a.example/page.png": "<html>sign in</html>",
-      "https://a.example/huge.png": Buffer.concat([png(128), Buffer.alloc(200_000)]),
+      "https://a.example/huge.png": Buffer.concat([png(128), Buffer.alloc(1_100_000)]),
       "https://a.example/nested.svg": `<svg xmlns="http://www.w3.org/2000/svg"><image href="${uri(png(24))}"/></svg>`,
       "https://a.example/broken.svg": "<svg xmlns='http://www.w3.org/2000/svg'><path",
     });
@@ -270,6 +281,142 @@ describe("finding a sharp copy when an app only gives a tiny logo", () => {
     });
   });
 
+  const linkedApps = "https://app-site-association.cdn-apple.com/a/v1/";
+  const lookup = (country: string, bundles: string) =>
+    `https://itunes.apple.com/lookup?${new URLSearchParams({ bundleId: bundles, country })}`;
+  const search = (country: string, term: string) =>
+    `https://itunes.apple.com/search?${new URLSearchParams({ term, country, entity: "software", limit: "25" })}`;
+  const artwork = (trackName: string, file: string, more: Record<string, unknown> = {}) => ({
+    trackName,
+    artworkUrl512: `https://store.example/${file}`,
+    ...more,
+  });
+  const store = (...results: readonly unknown[]) => JSON.stringify({ results });
+  const site = (address: string) => ({ url: new URL(address), own: true });
+  const linking = (...bundles: readonly string[]) =>
+    JSON.stringify({ applinks: { details: bundles.map((id) => ({ appID: `ABCDE12345.${id}` })) } });
+
+  it("takes the icon of the iPhone app the website names as its own, before the website's pages", async () => {
+    const web = serving({
+      "https://drive.maker.example/": page('<link rel="icon" href="/company.png">'),
+      "https://drive.maker.example/company.png": png(192, RED),
+      [`${linkedApps}drive.maker.example`]: linking("com.maker.Docs", "com.maker.Drive"),
+      [lookup("us", "com.maker.Docs,com.maker.Drive")]: store(
+        artwork("Maker Docs", "docs.png"),
+        artwork("Maker Drive - Private Edition", "docs.png"),
+      ),
+      [lookup("cn", "com.maker.Docs,com.maker.Drive")]: store(artwork("Maker Drive", "drive.png")),
+      [lookup("jp", "com.maker.Docs,com.maker.Drive")]: store(),
+      "https://store.example/docs.png": png(512, RED, () => true),
+      "https://store.example/drive.png": png(512, BLUE, () => true),
+    });
+    const drive = site("https://drive.maker.example/");
+    const mark = await readAppMark([], web.fetchIcon, [drive], ["Maker Drive"]);
+    expect(widthOf(mark.light)).toBe(256);
+    expect(mark.dark).toBeNull();
+    expect(web.asked).not.toContain("https://store.example/docs.png");
+    expect(web.asked).not.toContain("https://drive.maker.example/company.png");
+    expect(cornerAlpha(mark.light)).toBe(0);
+    web.asked.length = 0;
+    await readAppMark([], web.fetchIcon, [{ ...drive, own: false }], ["Maker Drive"]);
+    expect(web.asked).toEqual([]);
+  });
+
+  it("finds an app that only the mainland China store sells, linked from the phone version of its website", async () => {
+    const web = serving({
+      [`${linkedApps}m.maker.example`]: linking("com.maker.map"),
+      [lookup("us", "com.maker.map")]: store(),
+      [lookup("jp", "com.maker.map")]: store(),
+      [lookup("cn", "com.maker.map")]: store(artwork("向日地图-导航公交出行", "map.png")),
+      "https://store.example/map.png": png(512, BLUE, () => true),
+    });
+    const sites = [site("https://mcp.maker.example/"), site("https://maker.example/")];
+    const mark = await readAppMark([], web.fetchIcon, sites, ["向日地图"]);
+    expect(widthOf(mark.light)).toBe(256);
+  });
+
+  it("finds an app by name only when the same maker also has an app tied to the website", async () => {
+    const sites = [site("https://maker.example/")];
+    const named = artwork("向日打车-顺风车", "ride.png", {
+      bundleId: "com.other.ride",
+      artistId: 7,
+    });
+    const sibling = artwork("向日司机-向日打车出行", "driver.png", {
+      bundleId: "com.other.driver",
+      artistId: 7,
+      sellerUrl: "http://www.maker.example",
+    });
+    const pictures = {
+      "https://store.example/ride.png": png(512, BLUE, () => true),
+      "https://store.example/driver.png": png(512, RED, () => true),
+    };
+    const nothing = {
+      [search("us", "向日打车出行")]: store(),
+      [search("jp", "向日打车出行")]: store(),
+    };
+    const tied = serving({
+      ...pictures,
+      ...nothing,
+      [search("cn", "向日打车出行")]: store(named, sibling),
+    });
+    const mark = await readAppMark([], tied.fetchIcon, sites, ["向日打车出行"]);
+    expect(widthOf(mark.light)).toBe(256);
+    expect(tied.asked).not.toContain("https://store.example/driver.png");
+    const stranger = serving({
+      ...pictures,
+      ...nothing,
+      [search("cn", "向日打车出行")]: store(named, { ...sibling, artistId: 8 }),
+    });
+    expect(await readAppMark([], stranger.fetchIcon, sites, ["向日打车出行"])).toEqual({
+      light: null,
+      dark: null,
+    });
+  });
+
+  it("does not pass off the parent company's logo or its other app as the product's own", async () => {
+    const html = { "content-type": "text/html" };
+    const company = (title: string) =>
+      serving({
+        "https://maker.example/": page(`<title>${title}</title><link rel="icon" href="/c.png">`),
+        "https://maker.example/c.png": png(192, RED),
+        [`${linkedApps}m.maker.example`]: linking("com.maker.guard"),
+        [lookup("us", "com.maker.guard")]: store(artwork("Maker Guard", "guard.png")),
+        [lookup("cn", "com.maker.guard")]: store(),
+        [lookup("jp", "com.maker.guard")]: store(),
+        [search("us", "向日音乐")]: store(),
+        [search("cn", "向日音乐")]: store(),
+        [search("jp", "向日音乐")]: store(),
+      });
+    const sites = [site("https://music.maker.example/"), site("https://maker.example/")];
+    const reading = async (title: string, productHasPage: boolean) => {
+      const web = company(title);
+      const fetchIcon: AppIconFetch = async (url, signal) =>
+        productHasPage && url.href === "https://music.maker.example/"
+          ? new Response("<html></html>", { headers: html })
+          : web.fetchIcon(url, signal);
+      return widthOfLogo((await readAppMark([], fetchIcon, sites, ["向日音乐"])).light);
+    };
+    expect(await reading("Maker Group", true)).toBeNull();
+    expect(await reading("Maker 向日音乐", true)).toBe(192);
+    expect(await reading("Maker Group", false)).toBe(192);
+  });
+
+  it("does not take the company sign-in page's logo for a product that sends visitors there", async () => {
+    const web = serving({
+      "https://accounts.maker.com/": page('<link rel="icon" href="/company.png">'),
+      "https://accounts.maker.com/company.png": png(192, BLUE),
+    });
+    const fetchIcon: AppIconFetch = async (url, signal) =>
+      url.href === "https://drive.maker.com/"
+        ? new Response(null, {
+            status: 302,
+            headers: { location: "https://accounts.maker.com/" },
+          })
+        : web.fetchIcon(url, signal);
+    const site = [{ url: new URL("https://drive.maker.com/"), own: true }];
+    expect(await readAppMark([], fetchIcon, site)).toEqual({ light: null, dark: null });
+  });
+
   it("shows nothing rather than a blurred logo when no site has a sharp one", async () => {
     expect(await readAppMark(tiny, serving({}).fetchIcon, signIn)).toEqual({
       light: null,
@@ -280,21 +427,41 @@ describe("finding a sharp copy when an app only gives a tiny logo", () => {
   it("knows an app's own site from the site it signs in on", () => {
     expect(
       appWebsites({
-        websiteUrl: undefined,
+        websiteUrls: [undefined],
+        names: ["Another"],
         serverUrl: "https://api.app-server.example.com/mcp/",
         signInUrls: ["https://login.maker.com/oauth", "https://maker.com", undefined],
       }).map(({ url, own }) => [url.href, own]),
     ).toEqual([
+      ["https://api.app-server.example.com/", true],
+      ["https://app-server.example.com/", true],
       ["https://example.com/", true],
       ["https://maker.com/", false],
     ]);
     expect(
       appWebsites({
-        websiteUrl: "http://app.com",
+        websiteUrls: ["http://app.com"],
+        names: [],
         serverUrl: "https://mcp.app.com/",
         signInUrls: ["https://app.com/oauth"],
       }).map(({ url, own }) => [url.href, own]),
-    ).toEqual([["https://app.com/", true]]);
+    ).toEqual([
+      ["https://mcp.app.com/", true],
+      ["https://app.com/", true],
+    ]);
+    expect(
+      appWebsites({
+        websiteUrls: [],
+        names: ["Maker"],
+        serverUrl: "https://ai.maker.net/mcp",
+        signInUrls: ["https://login.maker.com/oauth", "https://identity.com"],
+      }).map(({ url, own }) => [url.href, own]),
+    ).toEqual([
+      ["https://ai.maker.net/", true],
+      ["https://maker.net/", true],
+      ["https://maker.com/", true],
+      ["https://identity.com/", false],
+    ]);
   });
 });
 
@@ -371,6 +538,37 @@ describe("keeping what was read", () => {
     await h.open();
     expect(h.reads()).toBe(2);
     expect(h.saved[0]?.light).toBe(uri(png(128)));
+  });
+
+  it("asks a store that turned it away again an hour later, and never trades a sharp logo for none", async () => {
+    const h = setup();
+    const read = async () => ({
+      icons: [],
+      canChange: false,
+      names: ["向日音乐"],
+      websites: [{ url: new URL("https://maker.example/"), own: true }],
+    });
+    const open = async () => {
+      h.profiles.refresh("app_1", h.saved[0], read);
+      await h.profiles.settled();
+    };
+    const first = new Date("2026-12-22T00:00:00.000Z").toISOString();
+    await open();
+    expect(h.saved[0]).toMatchObject({ light: null, readAt: first });
+    h.later(1);
+    await open();
+    expect(h.saved[0]?.readAt).not.toBe(first);
+    h.saved.splice(0, 1, {
+      name: "app_1",
+      canChange: null,
+      light: uri(png(128)),
+      dark: null,
+      readAt: first,
+    });
+    h.later(7 * 24);
+    await open();
+    expect(h.saved[0]).toMatchObject({ canChange: false, light: uri(png(128)) });
+    expect(h.saved[0]?.readAt).not.toBe(first);
   });
 
   it("reports a failed read, does not hammer the app, and tries again an hour later", async () => {

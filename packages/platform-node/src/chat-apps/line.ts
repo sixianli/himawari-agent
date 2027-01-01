@@ -152,6 +152,7 @@ function chatAppEvent(value: unknown): ChatAppEvent | null {
 export class LineChatApp implements ChatAppAdapter {
   readonly name = "line";
   readonly title = "LINE";
+  readonly website = "https://line.me/";
   readonly setupUrl = "https://entry.line.biz/form/entry/unverified";
   readonly fields = [
     { name: "channelId", title: "Channel ID", secret: false },

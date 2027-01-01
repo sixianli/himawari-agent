@@ -9,6 +9,7 @@ import {
   type ThreadRepositoryPort,
   type VoiceBrainNews,
   type VoiceBrainPort,
+  type VoiceHeardAloud,
   type VoiceSentence,
 } from "@himawari-agent/application";
 import type { RuntimeProjectionImage } from "@himawari-agent/application/runtime-port";
@@ -30,6 +31,7 @@ export interface CallSentenceAhead {
   readonly runId: CallSentenceIds["runId"];
   readonly messageId: string;
   readonly text: string;
+  readonly aloud?: VoiceHeardAloud;
   readonly occurredAt: string;
   readonly livePicture?: RuntimeProjectionImage | undefined;
 }
@@ -106,6 +108,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
       runId,
       messageId,
       text: sentence.text,
+      ...(sentence.aloud ? { aloud: sentence.aloud } : {}),
       occurredAt,
       livePicture: picture && pictureForModel(picture),
     });
@@ -119,12 +122,15 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#options.ahead?.drop();
   }
 
-  ask({ turnId, text }: VoiceSentence): ReturnType<VoiceBrainPort["ask"]> {
+  ask({ turnId, text, aloud }: VoiceSentence): ReturnType<VoiceBrainPort["ask"]> {
     const { thread, clock, wake, readAloud } = this.#options;
     const ahead = this.#ahead;
     const shown = this.#shown();
     const same =
-      ahead?.turnId === turnId && ahead.text === text && !(ahead.picture && shown === undefined);
+      ahead?.turnId === turnId &&
+      ahead.text === text &&
+      ahead.aloud === aloud &&
+      (ahead.picture === undefined) === (shown === undefined);
     if (ahead && !same) this.dropAhead();
     this.#ahead = null;
     const occurredAt = same && ahead ? ahead.occurredAt : clock.now();
@@ -136,7 +142,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#leavesWhenSentAway(runId, { turnId, text });
     const kept = this.#admitting
       .then(() => this.#heardSoFar)
-      .then(() => thread.admit({ sentenceId: turnId, text, occurredAt }));
+      .then(() => thread.admit({ sentenceId: turnId, text, occurredAt, aloud }));
     this.#admitting = kept.then(
       () => wake(),
       () => this.#waitingFor.delete(runId),
@@ -193,6 +199,7 @@ export class ProductionVoiceBrain implements VoiceBrainPort {
     this.#tell = tell;
     const closed = this.#options.calls.open({
       callId: this.#options.callId,
+      threadId: this.#options.threadId,
       view: this.#options.view,
       stopLooking: () => tell({ type: "stops_looking" }),
       hangUp: (runId) => tell({ type: "hangs_up", runId }),
