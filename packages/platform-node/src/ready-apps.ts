@@ -6,6 +6,7 @@ export const READY_APPS: readonly AppConnectionDefinition[] = [
     title: "Google 云端硬盘",
     titles: { en: "Google Drive", ja: "Google ドライブ" },
     serverUrl: "https://drivemcp.googleapis.com/mcp/v1",
+    websiteUrl: "https://drive.google.com/",
     trustsReadOnlyLabels: true,
     signIn: {
       scope: "https://www.googleapis.com/auth/drive",
