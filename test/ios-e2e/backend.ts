@@ -1910,7 +1910,7 @@ export async function startE2eBackend(
               push: await push("down", { title: words.downTitle, body: words.downBody }),
             },
             {
-              afterSeconds: 30,
+              afterSeconds: 75,
               push: await push("up", { title: words.upTitle, body: words.upBody(12) }),
             },
           ]),
