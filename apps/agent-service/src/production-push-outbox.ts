@@ -169,6 +169,8 @@ export type PushContent =
       readonly build: (locale: PushLocale) => Omit<PushNotification, "badge" | "tag">;
     };
 
+export type PushRoute = "phone" | "later" | "mac";
+
 export interface PushCompanionChannel {
   deliver(input: {
     readonly now: string;
@@ -178,7 +180,8 @@ export interface PushCompanionChannel {
     readonly accountLocale: PushLocale | null;
     readonly visible: boolean;
     readonly content: (item: PushOutboxItem) => Promise<PushContent>;
-    readonly deferred: (item: PushOutboxItem) => Promise<boolean>;
+    readonly route: (item: PushOutboxItem) => Promise<PushRoute>;
+    readonly placedBefore: (item: PushOutboxItem) => void;
     readonly batch: number;
   }): Promise<void>;
   maintain(input: {
@@ -441,11 +444,11 @@ export class ProductionPushOutbox {
       MAX_BATCH,
       SEND_BATCH + ROWS_PER_HELD_ITEM * (this.#options.placement?.heldCount() ?? 0),
     );
-    const gate = async (item: PushOutboxItem): Promise<boolean> => {
-      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return true;
-      if (visible) return false;
-      if (await this.#deferred(item, now, gated, decisions)) return true;
-      return !visible && (await this.#place(item, contentOf, accountLocale));
+    const route = async (item: PushOutboxItem): Promise<PushRoute> => {
+      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return "mac";
+      if (visible) return "phone";
+      if (await this.#deferred(item, now, gated, decisions)) return "later";
+      return (await this.#place(item, contentOf, accountLocale)) ? "mac" : "phone";
     };
     await this.#options.companion
       ?.deliver({
@@ -456,7 +459,9 @@ export class ProductionPushOutbox {
         accountLocale,
         visible,
         content: contentOf,
-        deferred: gate,
+        route,
+        placedBefore: (item) =>
+          this.#options.placement?.adopt(pushTopic(item.sourceKey), Date.parse(item.expiresAt)),
         batch,
       })
       .catch(this.#options.onFailure);
