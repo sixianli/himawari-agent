@@ -131,6 +131,7 @@ import {
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
+import type { OpeningWordsVerdicts } from "./production-opening-words.js";
 import type { ProductionProjects } from "./production-projects.js";
 import {
   type AnsweredWithRecall,
@@ -170,9 +171,7 @@ export interface ProductionRunCompositionOptions {
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly calls?: RunInCallPort;
   readonly endings?: RunEndingReviewPort;
-  readonly openingExpired?: NonNullable<
-    PiAgentRuntimeAdapterDependencies["openingWords"]
-  >["expired"];
+  readonly openingWords?: OpeningWordsVerdicts;
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -804,10 +803,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.endings ? { endings: options.endings } : {}),
-    ...(options.openingExpired
+    ...(options.openingWords
       ? {
           openingWords: {
-            expired: options.openingExpired,
+            ...options.openingWords,
             withdrawn: ({ threadId, runId }, { timestamp }) =>
               options.openingLine?.withdraw({ threadId, runId, timestamp }),
           },

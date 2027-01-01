@@ -402,7 +402,7 @@ def follow(settings, stopping):
         follower.close()
 
 
-def restore(settings, target, output):
+def restore(settings, target, output, database_too=True):
     target = Path(target)
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     whoever_restores = pwd.getpwuid(os.getuid()).pw_name
@@ -410,7 +410,8 @@ def restore(settings, target, output):
     database = target / "product.sqlite"
     follower = Follower(account, database)
     try:
-        backup.run(follower.command("restore", "-o", str(database), "-integrity-check", "full", str(database)), follower.environment())
+        if database_too:
+            backup.run(follower.command("restore", "-o", str(database), "-integrity-check", "full", str(database)), follower.environment())
         listed = follower.store.ask("GET", LIST_PLACE)
         content = listed.read()
         if listed.status == 200:
@@ -421,7 +422,7 @@ def restore(settings, target, output):
     for path in target.iterdir():
         owned_by_service(settings, path, 0o600)
     owned_by_service(settings, target, 0o700)
-    print("BACKUP_FOLLOW_RESTORED " + json.dumps({"databaseBytes": database.stat().st_size, "deletionList": listed.status == 200}, sort_keys=True), file=output)
+    print("BACKUP_FOLLOW_RESTORED " + json.dumps({"databaseBytes": database.stat().st_size if database_too else None, "deletionList": listed.status == 200}, sort_keys=True), file=output)
     return 0
 
 

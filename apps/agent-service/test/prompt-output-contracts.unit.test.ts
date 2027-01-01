@@ -86,6 +86,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "judgment.one-of-several",
         "judgment.own-record",
         "judgment.opening-words",
+        "judgment.opening-words-covered",
         "view.danger-question",
         "view.watch-doing-question",
         "view.watch-waiting-question",

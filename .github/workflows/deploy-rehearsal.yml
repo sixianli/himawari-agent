@@ -309,6 +309,10 @@ jobs:
         run: |
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh rollback 2>&1 | tee "$REHEARSAL_LOGS/rollback.log"
           exit "${PIPESTATUS[0]}"
+      - name: 只用 Cloudflare 上的备份，在断网隔开的地方把 Himawari 重新跑起来，读回刚说的话和刚传的文件
+        run: |
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh restore "$GITHUB_WORKSPACE" 2>&1 | tee "$REHEARSAL_LOGS/restore.log"
+          exit "${PIPESTATUS[0]}"
       - name: 对照检查清单，少跑一条就不算过；清单也不许悄悄变短
         env:
           OLD: ${{ steps.plan.outputs.old }}

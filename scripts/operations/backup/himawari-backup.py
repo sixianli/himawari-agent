@@ -39,6 +39,10 @@ FOLLOW_TAG = "follow"
 FOLLOW_UNIT = "himawari-follow.service"
 FOLLOW_STATUS = "status.json"
 FOLLOW_TOLD = "told.json"
+RESTORE_DRILL = "restore-drill"
+RESTORE_DRILL_NOTE = "restore-drill.json"
+RESTORE_DRILL_UNITS = ("himawari-restore-drill.service", "himawari-restore-sandbox.service")
+RESTORE_DRILL_ENDS_WITHIN = datetime.timedelta(hours=4)
 LOCKED_REFUSAL = "ObjectLockedByBucketPolicy"
 DAYS_IN_ONE_REPOSITORY = 7
 GIVE_UP_SOON = ("--retries", "1", "--low-level-retries", "2", "--contimeout", "15s", "--timeout", "1m")
@@ -527,6 +531,28 @@ def check_follow(settings, clock, output, errors):
     return 1
 
 
+def restore_drill_note(settings):
+    return read_json(Path(settings["workRoot"]) / RESTORE_DRILL_NOTE)
+
+
+def note_restore_drill(settings, note):
+    write_json(Path(settings["workRoot"]) / RESTORE_DRILL_NOTE, note)
+
+
+def tell_restore_drill_failed(settings, code, clock, errors):
+    note_restore_drill(settings, {"state": "failed", "code": code, "at": iso_now(clock)})
+    alert(settings, {"state": "failed", "job": "drill", "copy": LOCKED_TAG, "code": code, "at": iso_now(clock)}, errors)
+
+
+def check_restore_drill_ended(settings, clock, errors):
+    note = restore_drill_note(settings)
+    if note.get("state") != "running" or clock() - parsed_time(note["at"]) < RESTORE_DRILL_ENDS_WITHIN:
+        return 0
+    print("RESTORE_DRILL_CUT_OFF " + json.dumps(note, sort_keys=True), file=errors)
+    tell_restore_drill_failed(settings, "RESTORE_DRILL_CUT_OFF", clock, errors)
+    return 1
+
+
 def erase_follow(settings):
     plan = follow_plan(settings)
     if not plan:
@@ -811,6 +837,7 @@ def check(settings, max_age_hours, clock, output, errors):
     plan = locked_plan(settings)
     if plan:
         results.append(check_copy(settings, LOCKED_TAG, lambda: newest_locked_copy(settings, clock), plan["staleAfterHours"], clock, output, errors))
+        results.append(check_restore_drill_ended(settings, clock, errors))
     return max(results)
 
 
@@ -922,7 +949,7 @@ def status(settings, clock, output):
     snapshots = json.loads(result.stdout or "[]")
     lists = [item.get("time") for item in snapshots if DELETION_LIST_TAG in (item.get("tags") or [])]
     rows = [{"id": item.get("short_id"), "time": item.get("time"), "tags": item.get("tags", [])} for item in snapshots if DELETION_LIST_TAG not in (item.get("tags") or [])]
-    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None), "locked": locked_status(settings, clock), "follow": follow_report(settings, clock)}, sort_keys=True), file=output)
+    print("BACKUP_STATUS " + json.dumps({"count": len(rows), "snapshots": rows[-20:], "deletionListAt": max(lists, default=None), "locked": locked_status(settings, clock), "follow": follow_report(settings, clock), "restoreDrill": restore_drill_note(settings)}, sort_keys=True), file=output)
     return rows
 
 
@@ -969,6 +996,8 @@ def erase_repository(settings):
 def erase(settings, output):
     work = Path(settings["workRoot"])
     (work / ERASING).touch(mode=0o600)
+    if locked_plan(settings):
+        systemctl(settings, "stop", *RESTORE_DRILL_UNITS)
     files = erase_repository(settings) + erase_follow(settings)
     for child in work.iterdir():
         if child.name in (LOCK, ERASING):

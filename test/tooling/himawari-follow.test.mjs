@@ -274,7 +274,9 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     expect(erased.status, erased.stderr).toBe(0);
     expect(host.followed.objects.size).toBe(0);
     expect(existsSync(home(host))).toBe(false);
-    expect(systemctlCalls(host)).toBe("stop himawari-follow.service\n");
+    expect(systemctlCalls(host)).toBe(
+      "stop himawari-restore-drill.service himawari-restore-sandbox.service\nstop himawari-follow.service\n",
+    );
     expect((await run(host, "resume")).status).toBe(0);
     expect(systemctlCalls(host)).toContain("start himawari-follow.service");
   }, 60_000);

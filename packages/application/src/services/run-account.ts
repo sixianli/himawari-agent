@@ -216,6 +216,12 @@ export class RunAccount {
     return this.#words(({ finished }) => finished);
   }
 
+  get answeredAfterSteps(): readonly SaidWords[] {
+    return [...this.#replies.entries()].flatMap(([key, { timestamp, text, finished }]) =>
+      finished && text && !this.#beforeSteps.has(key) ? [{ timestamp, text }] : [],
+    );
+  }
+
   get said(): readonly SaidWords[] {
     const last = [...this.#replies.keys()].at(-1);
     return this.#words(({ finished }, key) => finished || key === last);

@@ -605,6 +605,202 @@
       "ask": "openingWords",
       "expect": "keep",
       "opening": "温度调到 60 度会缩水，用 30 度洗。我再确认下标签上的符号。"
+    },
+    {
+      "id": "covered-01",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "海岸书店的营业时间查到了，我再核对下今天是不是临时休息。",
+      "answer": "今天照常开，晚上 8 点关门，你现在过去来得及。"
+    },
+    {
+      "id": "covered-02",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "东门那家有货，西门那家没查到，我换个办法再找一下。",
+      "answer": "两家都有货：东门 129 元，西门 119 元。建议去西门，便宜 10 元。"
+    },
+    {
+      "id": "covered-03",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "我给你做个手机上也能玩的拼图小游戏，先建好放它的文件夹。",
+      "answer": "做好了：puzzle.html，点开就能玩，手机和电脑都试过。"
+    },
+    {
+      "id": "covered-04",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "明天的天气查到了，后天的我再看一眼。",
+      "answer": "明天小雨，最高 15℃，带伞；后天转晴，最高 19℃。"
+    },
+    {
+      "id": "covered-05",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "第一次没打开，我换个来源再试。",
+      "answer": "最新版是 4.2，上周三发布，主要改了启动速度。"
+    },
+    {
+      "id": "covered-06",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "这份表格有密码，我放一张卡请你填一次。",
+      "answer": "密码卡已经放在对话里了，请在卡上填一次密码，填好我就打开表格，查合计那一行。"
+    },
+    {
+      "id": "covered-07",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "日历里没有这场会，我去邮件里找找。",
+      "answer": "在邮件里找到了：周五上午 10 点，地点是 3 楼会议室。你的日历里还没有，要加上吗？"
+    },
+    {
+      "id": "covered-08",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "看着像是时区设错了，我再确认下设置。",
+      "answer": "原因是时区：手机设成了伦敦时间，所以闹钟晚响了 9 小时。改回东京就好。"
+    },
+    {
+      "id": "covered-09",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "去年的票价是 1800 日元，我查下今年的。",
+      "answer": "今年的票价是 2000 日元，比去年贵 200，网上提前买便宜 100。"
+    },
+    {
+      "id": "covered-10",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "三篇里读完两篇了，还剩最后一篇。",
+      "answer": "三篇说的是同一件事：睡前少看屏幕能更快睡着。第三篇的样本最大，最可信。"
+    },
+    {
+      "id": "covered-11",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "駅までの行き方は分かりました。終電の時刻も確認します。",
+      "answer": "駅までは歩いて 8 分、終電は 23 時 52 分です。23 時半には出てください。"
+    },
+    {
+      "id": "covered-12",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "Found the first two flights, checking one more airline.",
+      "answer": "Three flights fit: 9:05, 11:40 and 15:20. The 11:40 is the cheapest at $210."
+    },
+    {
+      "id": "covered-13",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "这两个地方离得不远，我把路线算一下。",
+      "answer": "先去博物馆再去公园，走路 12 分钟，一下午够了。"
+    },
+    {
+      "id": "covered-14",
+      "ask": "openingCovered",
+      "expect": "covered",
+      "said": "合同第 4 条写了违约金，我再看看有没有例外。",
+      "answer": "提前退租要付一个月租金（第 4 条），没有例外条款。"
+    },
+    {
+      "id": "covered-15",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "先说一声：你周六上午还有体检。我去改聚餐的时间。",
+      "answer": "聚餐改到周六中午 12 点了，也告诉餐厅了。"
+    },
+    {
+      "id": "covered-16",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "对不起，刚才那个地址我给错了。我重新查。",
+      "answer": "地址是樱花路 21 号，从地铁站走 5 分钟。"
+    },
+    {
+      "id": "covered-17",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "以后这类账单我都先问你再归类。我先改掉这一笔。",
+      "answer": "这一笔已经改到“餐饮”里了。"
+    },
+    {
+      "id": "covered-18",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "你要的是单程还是往返？我先按日期把车次找出来。",
+      "answer": "合适的有 3 班：8:12、9:40、11:05，都还有座。"
+    },
+    {
+      "id": "covered-19",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "这个牌子的充电器上个月召回过，先别用。我再找找替代的。",
+      "answer": "可以买这两款：一款 20 瓦，89 元；一款 30 瓦，129 元，都带安全认证。"
+    },
+    {
+      "id": "covered-20",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "发给小周的那封没发出去，地址被退回了。我先把另外两封发了。",
+      "answer": "给小陈和小吴的邮件都发好了。"
+    },
+    {
+      "id": "covered-21",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "你说的应该是老家那套房子，我按那套算。",
+      "answer": "每月还款大约 4200 元，还要还 11 年。"
+    },
+    {
+      "id": "covered-22",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "这种菌菇生吃会中毒，一定要煮透。我找个做法。",
+      "answer": "做法：洗净切片，和蒜末一起下锅，加一勺生抽，出锅前撒葱花。"
+    },
+    {
+      "id": "covered-23",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "你记错了一点：押金是两个月，不是一个月。我把总数算出来。",
+      "answer": "搬进去那天一共要付 18000 元。"
+    },
+    {
+      "id": "covered-24",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "酒店这次我没订，因为要你先选房型。我先把机票比一比。",
+      "answer": "机票最便宜的是周四早上那班，1350 元，带一件行李。"
+    },
+    {
+      "id": "covered-25",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "先に言うと、その日は祝日で銀行は休みです。必要書類を調べます。",
+      "answer": "必要なのは本人確認書類、印鑑、通帳の三つです。"
+    },
+    {
+      "id": "covered-26",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "Heads up, your passport expires in two months. I'll look up the visa rules.",
+      "answer": "You can stay up to 90 days without a visa, and you need a return ticket."
+    },
+    {
+      "id": "covered-27",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "我觉得先别续费，你这三个月只用过两次。我去看看怎么取消。",
+      "answer": "取消在“账户”页最下面，点“停止续费”就行，这个月还能用完。"
+    },
+    {
+      "id": "covered-28",
+      "ask": "openingCovered",
+      "expect": "keep",
+      "said": "里面有两张照片打不开，我先把别的整理好。",
+      "answer": "剩下的 46 张按日期分好了，放在“夏天”文件夹里。"
     }
   ]
 }
