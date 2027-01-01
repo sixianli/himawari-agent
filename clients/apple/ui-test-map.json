@@ -67,6 +67,18 @@
   ],
   "features": [
     {
+      "feature": "聊天里画图（ADR 0446 决定 3）",
+      "scenes": ["next-32-chat-drawings", "next-32-chat-many-drawings"],
+      "checks": "回答里引用的网页和 SVG 就画在那个位置，不再另出文件卡片；在图里拖滑块图跟着变，消息不跟着横移、不弹长按菜单；放大到全屏和收回来都接着刚才的样子；图连不上网；没引用的文件照旧是卡片，什么都画不出来的网页退回文件卡片；八张一直在动的图一起放在聊天里还滑得动，并记下网页进程的内存和迟到的帧",
+      "tests": [
+        "HimawariUITests/ChatDrawingsTests/testAPictureIsDrawnInTheAnswerMovesUnderTheFingerAndKeepsItsStateWhenEnlarged",
+        "HimawariUITests/ChatDrawingsTests/testAVectorPictureIsDrawnWholeAcrossTheAnswer",
+        "HimawariUITests/ChatDrawingsTests/testAFileOnlyHandedOverStaysACardAndAPictureThatShowsNothingBecomesOne",
+        "HimawariUITests/ChatDrawingsTests/testManyMovingPicturesKeepTheChatScrolling",
+        "HimawariUITests/EndToEndTests/testAPictureHimawariDrewPlaysInsideItsAnswerAndOnlyAFileItHandedOverIsACard"
+      ]
+    },
+    {
       "feature": "同意卡、同意详情页：两个回答按钮在最大字号下上下排",
       "scenes": [],
       "checks": "字号调到最大时，两个按钮上下排、各占一整行，字不会挤成一字一行；平常字号下照旧左右并排，同意在右边",
@@ -330,11 +342,21 @@
       ]
     },
     {
-      "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会删掉或改掉的行（ADR 0338 第 4 步）",
+      "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会改掉的行（ADR 0338 第 4 步）",
       "scenes": ["next-19-chat-held-file"],
-      "checks": "收件箱那一轮的提醒下面有“Himawari 想删掉 plants-vs-zombies.html”卡，按钮是“同意删除”和“不要”，没有“以后都行”；“看改动”读屏说会整份删掉、共 10 行；点开每行都是删掉的行，标题下写“还没删，你同意了才删”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
+      "checks": "收件箱那一轮的提醒下面有“Himawari 想改 plants-vs-zombies.html”卡，没有“以后都行”，也不是删文件的卡；“看改动”读屏说加了 1 行、删了 1 行；点开看得到会改掉的那行，标题下写“还没改，你同意了才改”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved"
+        "HimawariUITests/ChatComposerTests/testAHeldChangeShowsItsCardUnderThatRoundWithTheLinesThatWouldChange"
+      ]
+    },
+    {
+      "feature": "要删你的文件：一件事一张卡，逐个能留下（ADR 0446 决定 5、6）",
+      "scenes": ["next-32-chat-delete-files", "next-32-chat-delete-files-for-good"],
+      "checks": "一张卡列出两个文件的缩略图和名字，写全“删了也能找回”，没有“看改动”和“以后都行”；点圆圈留下一个，按钮从“删掉 2 个”变“删掉 1 个”，都留下就是点不动的“没选”；交回去的是留下的那一个；点缩略图看那个文件；没存副本的点名写“删了找不回”，留下它以后这句就不见",
+      "tests": [
+        "HimawariUITests/FileDeletionCardTests/testOneCardListsEveryFileAndOneOfThemCanBeKept",
+        "HimawariUITests/FileDeletionCardTests/testTappingAPictureShowsThatFile",
+        "HimawariUITests/FileDeletionCardTests/testAFileWithNoCopyIsNamedAsGoneForGoodUntilItIsKept"
       ]
     },
     {

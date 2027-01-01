@@ -8,7 +8,11 @@ struct AnswerText: View {
     var streaming = false
     var muted = false
     var copyCode: (String) -> Void = { _ in }
+    var drawings: [String: MessageFile] = [:]
+    var openFile: (MessageFile) -> Void = { _ in }
 
+    @Environment(\.chatFilePreview) private var copyFile
+    @State private var width: CGFloat = 0
     @ChatFace private var face
     private static let voice = DesignTokens.TypeScale.answer
 
@@ -17,10 +21,11 @@ struct AnswerText: View {
     }
 
     var body: some View {
-        let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
+        let slots = DrawingSlots.make(for: text, streaming: streaming, files: drawings, width: width)
+        let blocks = slots.settled(AnswerMarkdown.blocks(text, streaming: streaming))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                view(for: block, trailingDot: streaming && index == blocks.count - 1)
+                view(for: block, slots: slots, trailingDot: streaming && index == blocks.count - 1)
                     .padding(.top, index == 0 ? 0 : AnswerLayoutEngine.gap(after: blocks[index - 1], before: block))
             }
             if streaming, blocks.isEmpty || !Self.carriesDot(blocks.last) {
@@ -31,6 +36,7 @@ struct AnswerText: View {
         .foregroundStyle(muted ? Color.hmMuted : Color.hmText)
         .tint(Color.hmLink)
         .frame(maxWidth: Self.fillsWidth(blocks) ? .infinity : nil, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .inlineCodeBackgrounds(text.contains("`"))
         #if os(macOS)
         .textSelection(.enabled)
@@ -71,6 +77,7 @@ struct AnswerText: View {
             case let .paragraph(source), let .heading(_, source), let .quote(source): [source]
             case let .list(items): items.map(\.text)
             case let .table(header, rows): header + rows.flatMap { $0 }
+            case let .drawing(drawing): [drawing.caption]
             case .code, .rule: []
             }
         }
@@ -143,7 +150,7 @@ struct AnswerText: View {
     }
 
     @ViewBuilder
-    private func view(for block: AnswerBlock, trailingDot: Bool) -> some View {
+    private func view(for block: AnswerBlock, slots: DrawingSlots, trailingDot: Bool) -> some View {
         switch block {
         case let .paragraph(source):
             line(words(source), dot: trailingDot)
@@ -172,6 +179,9 @@ struct AnswerText: View {
         case .rule:
             Divider()
                 .overlay(Color.hmSeparator)
+        case let .drawing(drawing):
+            DrawingBlock(caption: drawing.caption, file: slots.slots[drawing.source]?.file, copy: copyFile, open: openFile)
+                .frame(height: slots.slots[drawing.source]?.height)
         }
     }
 

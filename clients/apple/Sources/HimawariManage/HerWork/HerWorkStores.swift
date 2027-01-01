@@ -97,6 +97,8 @@ public final class OwnerFilesStore {
     public var search = ""
 
     private var pages: [OwnerFileQuery: OwnerFilePage] = [:]
+    private var heldFiles: [String: [HeldFile]] = [:]
+    private var keptPaths: [String: Set<String>] = [:]
     private var failures: Set<OwnerFileQuery> = []
 
     @ObservationIgnored private let read: (OwnerFileQuery, String?, Int) async throws -> OwnerFilePage
@@ -228,6 +230,20 @@ public final class OwnerFilesStore {
 
     public func file(id fileId: String) async throws -> OwnerFile? {
         try await readVersions(fileId).first { $0.fileId == fileId }
+    }
+
+    func deletion(approvalId: String) -> HeldDeletion? {
+        guard let files = heldFiles[approvalId], !files.isEmpty else { return nil }
+        return HeldDeletion(files: files, kept: keptPaths[approvalId] ?? [])
+    }
+
+    func readDeletion(approvalId: String) async {
+        guard let files = try? await readHeld(approvalId).files else { return }
+        heldFiles[approvalId] = files
+    }
+
+    func toggleKept(_ path: String, approvalId: String) {
+        keptPaths[approvalId, default: []].formSymmetricDifference([path])
     }
 
     public func heldChange(approvalId: String) async throws -> HeldFileChange {

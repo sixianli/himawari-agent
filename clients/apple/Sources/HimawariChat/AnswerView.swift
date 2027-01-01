@@ -145,17 +145,21 @@ final class AnswerView: UIView {
     var copyCode: (String) -> Void = { _ in }
     var openCode: (OpenedCode) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
+    var copyFile: DrawingCopy?
+    var openDrawing: (OpenedDrawing) -> Void = { _ in }
+    var showsLikeness = false
     weak var liftBoard: LiftBoard?
     var ready: () -> Void = {}
     var pickWord: (() -> Void)?
 
     private(set) var shown: AnswerLayout?
-    private var pending: (text: String, style: AnswerStyle)?
+    private var pending: (text: String, style: AnswerStyle, drawings: DrawingSlots)?
     private var wanted: String?
     private var building = false
     private var painted: [AnswerPaintedLayer] = []
     private var shapes: [CALayer] = []
     private var blocks: [UIView] = []
+    private var drawn: [AnswerDrawingView] = []
     private var elements: [UIAccessibilityElement] = []
     private var pointed: PickedWords?
     private var pointers: [CALayer] = []
@@ -193,19 +197,19 @@ final class AnswerView: UIView {
         shown?.size ?? .zero
     }
 
-    func layout(for text: String, streaming: Bool, style: AnswerStyle) -> AnswerLayout {
+    func layout(for text: String, streaming: Bool, style: AnswerStyle, drawings: DrawingSlots = .none) -> AnswerLayout {
         let layouts = AnswerLayouts.shared
-        if let found = layouts.cached(text, streaming: streaming, style: style) {
+        if let found = layouts.cached(text, streaming: streaming, style: style, drawings: drawings) {
             show(found)
             return found
         }
         if streaming, let shown, shown.streaming, shown.style == style {
-            pending = (text, style)
+            pending = (text, style, drawings)
             wanted = text
             buildPending()
             return shown
         }
-        let made = layouts.layout(text, streaming: streaming, style: style)
+        let made = layouts.layout(text, streaming: streaming, style: style, drawings: drawings)
         show(made)
         return made
     }
@@ -218,7 +222,7 @@ final class AnswerView: UIView {
             #if DEBUG
             AnswerLayoutBench.takeAsLongAsASlowerPhone()
             #endif
-            let made = AnswerLayouts.shared.build(next.text, streaming: true, style: next.style)
+            let made = AnswerLayouts.shared.build(next.text, streaming: true, style: next.style, drawings: next.drawings)
             await MainActor.run {
                 guard let self else { return }
                 self.building = false
@@ -291,7 +295,7 @@ final class AnswerView: UIView {
     }
 
     private var scrollers: [UIScrollView] {
-        blocks.flatMap { $0.subviews.compactMap { $0 as? UIScrollView } }
+        blocks.filter { !($0 is AnswerDrawingView) }.flatMap { $0.subviews.compactMap { $0 as? UIScrollView } }
     }
 
     private func slides(at point: CGPoint) -> Bool {
@@ -310,13 +314,15 @@ final class AnswerView: UIView {
         pointers = []
         painted.forEach { $0.removeFromSuperlayer() }
         shapes.forEach { $0.removeFromSuperlayer() }
-        blocks.forEach { $0.removeFromSuperview() }
+        blocks.filter { !($0 is AnswerDrawingView) }.forEach { $0.removeFromSuperview() }
         painted = []
         shapes = []
         blocks = []
         elements = []
         let scale = layout.style.displayScale
         let palette = layout.palette
+        var kept = drawn
+        drawn = []
         for (index, piece) in layout.pieces.enumerated() {
             let key = "\(layout.id)#\(index)"
             switch piece {
@@ -345,7 +351,27 @@ final class AnswerView: UIView {
                 let view = AnswerTableView(box: box, palette: palette, scale: scale, key: key)
                 addSubview(view)
                 blocks.append(view)
+            case let .drawing(box):
+                let block = drawingBlock(box)
+                let view: AnswerDrawingView
+                if let same = kept.firstIndex(where: { $0.file?.fileId == box.file?.fileId }) {
+                    view = kept.remove(at: same)
+                    view.show(block)
+                } else {
+                    view = AnswerDrawingView(block)
+                }
+                view.frame = box.frame
+                if view.superview !== self { addSubview(view) }
+                blocks.append(view)
+                drawn.append(view)
             }
+        }
+        kept.forEach { $0.removeFromSuperview() }
+    }
+
+    private func drawingBlock(_ box: AnswerDrawingBox) -> DrawingBlock {
+        DrawingBlock(caption: box.caption, file: box.file, isLikeness: showsLikeness, copy: copyFile) { [weak self] file in
+            self?.openDrawing(OpenedDrawing(file: file, caption: box.caption))
         }
     }
 
@@ -392,7 +418,7 @@ final class AnswerView: UIView {
                     let count = 1 + box.links.count
                     all.append(contentsOf: elements[textIndex..<min(textIndex + count, elements.count)].map { $0 as Any })
                     textIndex += count
-                case .code, .table:
+                case .code, .table, .drawing:
                     if blockIndex < blocks.count { all.append(blocks[blockIndex]) }
                     blockIndex += 1
                 default:
@@ -444,8 +470,8 @@ final class AnswerView: UIView {
         var blockIndex = 0
         for (index, piece) in shown.pieces.enumerated() {
             switch piece {
-            case .code, .table:
-                if blockIndex < blocks.count, let scroller = blocks[blockIndex].subviews.first(where: { $0 is UIScrollView }) as? UIScrollView {
+            case .code, .table, .drawing:
+                if blockIndex < blocks.count, !(blocks[blockIndex] is AnswerDrawingView), let scroller = blocks[blockIndex].subviews.first(where: { $0 is UIScrollView }) as? UIScrollView {
                     scrolled[index] = scroller.contentOffset.x
                 }
                 blockIndex += 1
@@ -704,11 +730,16 @@ struct AnswerCanvas: UIViewRepresentable {
     let pickWord: (() -> Void)?
     let pointed: PickedWords?
     let picks: AnswerPicks?
+    let drawings: DrawingSlots
+    let showsLikeness: Bool
+    let openDrawing: (OpenedDrawing) -> Void
     let revision: Int
     let ready: () -> Void
 
     func makeUIView(context: Context) -> AnswerView {
         let view = AnswerView()
+        view.copyFile = context.environment.chatFilePreview
+        view.showsLikeness = showsLikeness
         view.setContentHuggingPriority(.required, for: .vertical)
         return view
     }
@@ -718,6 +749,8 @@ struct AnswerCanvas: UIViewRepresentable {
         view.open = { openURL($0) }
         view.copyCode = copyCode
         view.openCode = openCode
+        view.copyFile = context.environment.chatFilePreview
+        view.openDrawing = openDrawing
         view.codeMenu = codeMenu
         view.liftBoard = context.environment.liftBoard
         view.ready = ready
@@ -736,7 +769,7 @@ struct AnswerCanvas: UIViewRepresentable {
             available = offered
         }
         let style = AnswerStyle.make(width: available, environment: context.environment, muted: muted)
-        return uiView.layout(for: text, streaming: streaming, style: style).size
+        return uiView.layout(for: text, streaming: streaming, style: style, drawings: drawings).size
     }
 }
 
@@ -750,16 +783,28 @@ struct AnswerBody: View {
     var pickWord: (() -> Void)?
     var pointed: PickedWords?
     var picks: AnswerPicks?
+    var drawings: [String: MessageFile] = [:]
+    var showsLikeness = false
+    var openFile: (MessageFile) -> Void = { _ in }
     @State private var revision = 0
     @State private var opened: OpenedCode?
+    @State private var zoomed: OpenedDrawing?
+    @Environment(\.chatFilePreview) private var copy
 
     var body: some View {
-        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, pickWord: pickWord, pointed: pointed, picks: picks, revision: revision) {
+        AnswerCanvas(text: text, streaming: streaming, muted: muted, width: width, copyCode: copyCode, openCode: { opened = $0 }, codeMenu: codeMenu, pickWord: pickWord, pointed: pointed, picks: picks, drawings: DrawingSlots.make(for: text, streaming: streaming, files: drawings, width: width), showsLikeness: showsLikeness, openDrawing: open, revision: revision) {
             revision &+= 1
         }
         .sheet(item: $opened) { code in
             ContentPage(code.title, text: code.text) { opened = nil }
         }
+        .fullScreenCover(item: $zoomed) { drawing in
+            DrawingFullScreen(file: drawing.file, caption: drawing.caption, copy: copy)
+        }
+    }
+
+    private func open(_ drawing: OpenedDrawing) {
+        if drawing.file.playsInWebView || drawing.file.isVectorPicture { zoomed = drawing } else { openFile(drawing.file) }
     }
 }
 #endif

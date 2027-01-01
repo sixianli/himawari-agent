@@ -1,5 +1,12 @@
 [
   {
+    "file": "Sources/HimawariChat/DrawingBlock.swift",
+    "code": "pressable-button",
+    "count": 2,
+    "why": "画在回答里的整张图当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0446 决定 3）",
+    "lasting": true
+  },
+  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,
@@ -68,6 +75,13 @@
     "code": "app-color-scheme",
     "count": 1,
     "why": "只给示例场景用：无障碍审计启动 App 时带 -HimawariDemoAppearance dark，靠它真正切到深色（GitHub 的 Mac 模拟器不跟着 XCUIDevice.appearance 切，见事故 I-121）；正式 App 不带这个参数，照样跟随系统外观",
+    "lasting": true
+  },
+  {
+    "file": "Sources/HimawariManage/DeviceActions/HeldDeletionCard.swift",
+    "code": "pressable-button",
+    "count": 3,
+    "why": "卡头、文件缩略图和选不选的整行当按钮，系统按钮样式会给它们加底、改字色；同一行有两个按钮，默认样式在列表里会一点全触发（ADR 0446 决定 5）",
     "lasting": true
   },
   {
@@ -296,6 +310,13 @@
     "code": "drill-in-button",
     "count": 2,
     "why": "一处是待同意卡片的标题区（卡片里还有同意/拒绝按钮，在聊天里打开的是弹层，不是下一页）；一处是“来自哪段对话”，点了切回聊天，不是往下一页走",
+    "lasting": true
+  },
+  {
+    "file": "Sources/HimawariManage/DeviceActions/HeldDeletionCard.swift",
+    "code": "drill-in-button",
+    "count": 1,
+    "why": "待同意卡片的标题区：卡片里还有回答按钮，在聊天里打开的是弹层，不是下一页（和 DeviceActionViews.swift 里那张卡一样）",
     "lasting": true
   },
   {
