@@ -828,7 +828,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 20), "the card did not open the system's own window")
         attachScreenshot("the system window the card opened", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
         allow.tap()
-        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessAdded).firstMatch.exists }, "after allowing, the waiting event was not added by itself")
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessAdded).firstMatch.exists }, "after allowing, the waiting event was not added by itself: \(outline(of: app))")
         XCTAssertTrue(app.waitFor(10) { !accessButton.exists && accessLine.exists }, "the answered card did not become one line")
         attachScreenshot("the card after allowing", app: app)
 
@@ -855,7 +855,7 @@ final class EndToEndTests: XCTestCase {
 
         sendWithKeyboardAway("\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))")
         XCTAssertTrue(app.waitFor(60) { accessButtons.count > others && reveal(accessButton) }, "asking again after a refusal brought no card")
-        XCTAssertEqual(accessButton.label, AppStrings.text("access.openSettings"), "the system no longer asks, so the card has to lead to the settings")
+        XCTAssertTrue(accessButtonSays("access.openSettings"), "the system no longer asks, so the card has to lead to the settings: \(outline(of: app))")
         attachScreenshot("the card once the system no longer asks", app: app)
         accessButton.tap()
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
@@ -878,7 +878,7 @@ final class EndToEndTests: XCTestCase {
         let others = cardsAlreadyWaiting()
         sendWithKeyboardAway("\(answers.accessFolderRequest) \(UUID().uuidString.prefix(6))")
         XCTAssertTrue(app.waitFor(60) { accessButtons.count > others && reveal(accessButton) }, "nothing to tap appeared under the message that needs a folder")
-        XCTAssertEqual(accessButton.label, AppStrings.text("access.chooseFolder"))
+        XCTAssertTrue(accessButtonSays("access.chooseFolder"), "the card does not offer to choose a folder: \(outline(of: app))")
         attachScreenshot("the card that asks for a folder", app: app)
         accessButton.tap()
         let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "キャンセル"])).firstMatch
@@ -917,6 +917,11 @@ final class EndToEndTests: XCTestCase {
     private var accessButtons: XCUIElementQuery { app.buttons.matching(identifier: "access.give") }
 
     private var accessButton: XCUIElement { accessButtons.element(boundBy: max(accessButtons.count - 1, 0)) }
+
+    private func accessButtonSays(_ key: String) -> Bool {
+        let wanted = accessButtons.matching(NSPredicate(format: "label == %@", AppStrings.text(key)))
+        return app.waitFor(20) { wanted.count > 0 && reveal(accessButton) }
+    }
 
     private var accessLine: XCUIElement { app.descendants(matching: .any).matching(identifier: "access.line").firstMatch }
 

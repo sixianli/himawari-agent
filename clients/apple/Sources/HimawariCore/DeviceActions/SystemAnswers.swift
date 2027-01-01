@@ -3,16 +3,14 @@ import Synchronization
 public final class SystemAnswers: Sendable {
     public static let thisLaunch = SystemAnswers()
 
-    private let refused = Mutex<Set<String>>([])
+    private let answers = Mutex<[String: DevicePermissionStatus]>([:])
 
     public init() {}
 
     public func status(of permissionId: String, system: DevicePermissionStatus) -> DevicePermissionStatus {
-        refused.withLock { refused in
-            guard refused.contains(permissionId) else { return system }
-            if system == .notDetermined { return .denied }
-            refused.remove(permissionId)
-            return system
+        answers.withLock { answers in
+            if system != .notDetermined { answers[permissionId] = nil }
+            return answers[permissionId] ?? system
         }
     }
 
@@ -23,8 +21,8 @@ public final class SystemAnswers: Sendable {
     ) async -> DevicePermissionStatus {
         let before = status(of: permissionId, system: system())
         guard before == .notDetermined else { return before }
-        let given = (try? await window()) ?? false
-        if !given { refused.withLock { _ = $0.insert(permissionId) } }
+        let answer: DevicePermissionStatus = ((try? await window()) ?? false) ? .authorized : .denied
+        answers.withLock { $0[permissionId] = answer }
         return status(of: permissionId, system: system())
     }
 }

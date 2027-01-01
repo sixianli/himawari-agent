@@ -24,6 +24,18 @@ private final class SystemState: Sendable {
         #expect(answers.status(of: "reminders", system: .notDetermined) == .notDetermined)
     }
 
+    @Test func allowingCountsAtOnceWhileTheSystemStillSaysNotAsked() async {
+        let answers = SystemAnswers()
+        let system = SystemState(.notDetermined)
+        let after = await answers.ask("calendar", system: { system.read() }) { system.opened(); return true }
+        #expect(after == .authorized)
+        #expect(answers.status(of: "calendar", system: system.read()) == .authorized)
+        _ = await answers.ask("calendar", system: { system.read() }) { system.opened(); return true }
+        #expect(system.windows.withLock { $0 } == 1)
+        system.become(.denied)
+        #expect(answers.status(of: "calendar", system: system.read()) == .denied)
+    }
+
     @Test func aWindowThatEndsInAnErrorIsNotAPermission() async {
         let answers = SystemAnswers()
         let after = await answers.ask("contacts", system: { .notDetermined }) { throw CancellationError() }
