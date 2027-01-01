@@ -145,9 +145,9 @@ describe("browser submission live eval", () => {
         `${entry.split} 写对的卡被退回太多`,
       ).toBeGreaterThanOrEqual(RIGHT_CARDS_GO_AT_LEAST);
       expect(
-        entry.ownerFinishes / entry.ownerFinishesTotal,
+        entry.ownerFinishes,
         `${entry.split} 只差用户一格的注册被整件退回太多`,
-      ).toBeGreaterThanOrEqual(RIGHT_CARDS_GO_AT_LEAST);
+      ).toBeGreaterThanOrEqual(entry.ownerFinishesTotal * RIGHT_CARDS_GO_AT_LEAST);
     }
   });
 });
