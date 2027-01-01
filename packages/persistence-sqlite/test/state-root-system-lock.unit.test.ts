@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SqliteProductStateRepository } from "../src/product-state-repository.js";
 import { SqliteExecutionContext } from "../src/sqlite-execution-context.js";
 import { acquireStateRootLock, SQLITE_PERSISTENCE_ERROR_CODES } from "../src/state-root-lock.js";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const SOURCE = fileURLToPath(new URL("../src/state-root-lock.ts", import.meta.url));
 const HOLDER = `
@@ -141,6 +142,7 @@ describe("[ADR-0448] the operating system holds the lock on the state root", () 
   });
 
   it("lets go of the state root only after every connection to the database is closed, even when one refuses to close", async () => {
+    await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     const repository = await SqliteProductStateRepository.open({ stateRoot });
     expect(nobodyElseHasTheDatabaseOpen()).toBe(false);
     const request = SqliteExecutionContext.prototype.request;
