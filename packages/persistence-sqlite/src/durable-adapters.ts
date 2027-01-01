@@ -457,6 +457,7 @@ export class SqliteDurableAdapters {
         }),
       approvalChangeMarker: (ownerId, agentId) =>
         this.context.read("authorization.approvalChangeMarker", { ownerId, agentId }),
+      amendApproval: (input) => this.context.write("authorization.amendApproval", { input }),
       resolveApproval: (input) => this.context.write("authorization.resolveApproval", { input }),
       listGrants: (ownerId, agentId) =>
         this.context.read("authorization.listGrants", { ownerId, agentId }),
@@ -1558,6 +1559,7 @@ export class SqliteDurableAdapters {
       markDeleted: (input) => this.context.write("threadArtifact.markDeleted", input),
       hold: (input) => this.context.write("threadArtifact.hold", input),
       held: (input) => this.context.read("threadArtifact.held", input),
+      deletionCard: (input) => this.context.read("threadArtifact.deletionCard", input),
       settleHeld: (input) => this.context.write("threadArtifact.settleHeld", input),
     });
   }

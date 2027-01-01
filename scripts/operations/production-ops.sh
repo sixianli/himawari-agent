@@ -181,7 +181,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == picture-maker-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, picture-maker-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, backup-prove, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == picture-maker-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == push-history || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, picture-maker-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, backup-prove, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, push-history, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -4536,6 +4536,55 @@ JS
 
 if [[ "$action" == chat-apps ]]; then
   chat_apps_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+push_history_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_PUSHES unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const report = (name, sql) => {
+  let rows;
+  try {
+    rows = database.prepare(sql).all();
+  } catch (error) {
+    console.log(`OPS_PUSHES ${name} ERROR ${error.message}`);
+    return;
+  }
+  console.log(`OPS_PUSHES ${name} rows=${rows.length}`);
+  for (const row of rows) console.log(`OPS_PUSHES ${name} ${JSON.stringify(row)}`);
+};
+report("queued", `SELECT o.created_at AS queued_at, a.updated_at AS settled_at, a.status, a.last_code AS code, o.kind,
+    substr(o.source_key, 1, instr(o.source_key, ':') - 1) AS source,
+    CASE WHEN o.source_key LIKE '%:unconfirmed' THEN 'unconfirmed' WHEN o.source_key LIKE '%:failed' THEN 'failed' WHEN o.source_key LIKE '%:completed' THEN 'completed' END AS run_end,
+    o.thread_id IN (SELECT thread_id FROM main_threads) AS in_main,
+    (SELECT t.origin FROM threads t WHERE t.id = o.thread_id) AS thread_origin,
+    (SELECT m.role || '/' || m.message_status || CASE WHEN m.internal = 1 THEN '/hidden' ELSE '/shown' END FROM thread_messages m WHERE m.id = o.source_ref) AS message,
+    (SELECT m.committed_at FROM thread_messages m WHERE m.id = o.source_ref) AS message_at
+  FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
+  WHERE a.status <> 'suppressed' ORDER BY o.created_at`);
+report("held_back_by_utc_day", `SELECT substr(o.created_at, 1, 10) AS day, o.kind, count(*) AS n
+  FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
+  WHERE a.status = 'suppressed' GROUP BY 1, 2 ORDER BY 1, 2`);
+JS
+  ) 2>&1
+  "$journalctl_bin" -u "$unit" --since "14 days ago" --no-pager -q -o cat 2>/dev/null \
+    | grep -F '"event":"apple-push.delivery"' | grep -F '"pushType":"alert"' | grep -vE '"outcome":"(badge|reminder|approval|run)\.' \
+    | grep -oE '"(timestamp|outcome|code)":"[A-Za-z0-9_.:+-]*"' | paste -sd' ' | sed 's/ "timestamp"/\n"timestamp"/g' | sed 's/^/OPS_PUSHES direct /' || true
+  for tag in himawari-follow-check himawari-backup himawari-backup-maintain himawari-backup-drill himawari-restore-drill himawari-backup-check himawari-outage-push magpie-update-push himawari-testflight-push; do
+    "$journalctl_bin" -t "$tag" --since "14 days ago" --no-pager -q -o short-iso 2>/dev/null \
+      | sed -nE 's/^([0-9T:+-]+) .*(BACKUP_ALERT_SENT [a-z]+|BACKUP_ALERT_FAILED [A-Za-z0-9_=]+|BACKUP_FOLLOW_BEHIND|"command":"push\.[a-z]+".*"state":"[a-z]+").*/\1 \2/p' \
+      | cut -c1-200 | awk -v tag="$tag" '$2 == "BACKUP_FOLLOW_BEHIND" { if (!behind++) first = $1; last = $1; next } { print "OPS_PUSHES alert " tag " " $0 } END { if (behind) print "OPS_PUSHES behind " tag " checks=" behind " first=" first " last=" last }' || true
+  done
+}
+
+if [[ "$action" == push-history ]]; then
+  push_history_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

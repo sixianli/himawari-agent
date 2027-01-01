@@ -5,8 +5,10 @@ import {
   type ActionLedgerStorePort,
   type ActionUndoPlan,
   type ActionUndoResult,
+  type ApprovalRequest,
   type DataClassification,
   type HeldFileChange,
+  type HeldFileChangeRegistration,
   type HostDirectoryGrant,
   type HostReadOnlyPort,
   type IdGeneratorPort,
@@ -108,19 +110,45 @@ export function heldNote(settled: ProductionDraftSettled): string | null {
   return `${FILE_CHANGE_HELD_NOTE}${held.map((change) => change.path).join("、")}`;
 }
 
+export interface FileChangeCardItem {
+  readonly path: string;
+  readonly recoverable: boolean;
+  readonly outsideRun: boolean;
+}
+
+export interface FileChangeCard {
+  readonly kind: HeldFileChange["kind"];
+  readonly items: readonly FileChangeCardItem[];
+  readonly changedSince?: true;
+}
+
 export interface FileChangeApprovalRequest {
   readonly runId: string;
   readonly toolCallId: string;
   readonly step: string;
-  readonly path: string;
-  readonly kind: "modified" | "deleted";
-  readonly outsideRun: boolean;
   readonly askUntil: string;
   readonly dataClassification: DataClassification;
-  readonly changedSince?: true;
+  readonly card: FileChangeCard;
 }
 
-export type FileChangeAsker = (request: FileChangeApprovalRequest) => Promise<string | null>;
+type AskedCard = Pick<ApprovalRequest, "id" | "expiresAt">;
+
+export interface FileChangeAsker {
+  ask(request: FileChangeApprovalRequest): Promise<AskedCard | null>;
+  amend(
+    approvalId: string,
+    card: FileChangeCard,
+    dataClassification?: DataClassification,
+  ): Promise<AskedCard | null>;
+  withdraw(approvalId: string): Promise<void>;
+}
+
+export function savedCopyHolds(
+  saved: Pick<ThreadArtifact, "copyRef" | "sha256"> | null,
+  sha256: string | null,
+): boolean {
+  return saved !== null && saved.copyRef !== null && saved.sha256 === sha256;
+}
 
 export type HeldFileAnswer = "approved" | "denied" | "expired";
 
@@ -168,7 +196,7 @@ export class ProductionFileChanges {
   readonly #runs = new Map<string, FileChangeRunContext>();
   readonly #live = new Map<string, ReadonlyMap<string, ThreadArtifact>>();
   readonly #warn: (event: Record<string, unknown>) => void;
-  readonly #ask: FileChangeAsker | undefined;
+  readonly #asker: () => FileChangeAsker | undefined;
   readonly #outsideRun: (runId: string) => Promise<boolean>;
   readonly #notes: Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved"> | undefined;
 
@@ -179,7 +207,7 @@ export class ProductionFileChanges {
     readonly warn?: (event: Record<string, unknown>) => void;
     readonly ids: IdGeneratorPort;
     readonly now: () => string;
-    readonly ask?: FileChangeAsker;
+    readonly ask?: () => FileChangeAsker | undefined;
     readonly outsideRun?: (runId: string) => Promise<boolean>;
     readonly notes?: Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved">;
   }) {
@@ -189,14 +217,14 @@ export class ProductionFileChanges {
     this.#ledger = options.ledger;
     this.#ids = options.ids;
     this.#now = options.now;
-    this.#ask = options.ask;
+    this.#asker = options.ask ?? (() => undefined);
     this.#outsideRun = options.outsideRun ?? (async () => false);
     this.#warn =
       options.warn ?? ((event: Record<string, unknown>) => console.error(JSON.stringify(event)));
   }
 
   async holdFor(runId: string): Promise<ProductionDraftHold | undefined> {
-    if (!this.#ask) return undefined;
+    if (!this.#asker()) return undefined;
     const live = new Map<string, ThreadArtifact>();
     let before: string | null = null;
     do {
@@ -337,7 +365,7 @@ export class ProductionFileChanges {
       if (change.kind === "deleted") {
         if (previous?.deletedAt !== null || previous === null || putAway.has(change.path)) continue;
         kind = "deleted";
-        undoable = previous.copyRef !== null && previous.sha256 === change.sha256Before;
+        undoable = savedCopyHolds(previous, change.sha256Before);
       } else {
         const latest = await this.#store.latest({
           ...scope,
@@ -352,8 +380,7 @@ export class ProductionFileChanges {
           undoable = false;
         } else {
           kind = known ? "modified" : "created";
-          undoable =
-            !known || (previous.copyRef !== null && previous.sha256 === change.sha256Before);
+          undoable = !known || savedCopyHolds(previous, change.sha256Before);
         }
       }
       if (input.source === "web") continue;
@@ -413,7 +440,7 @@ export class ProductionFileChanges {
         path: change.path,
       });
     };
-    if (!this.#ask || askUntil === null) return drop("no_approval");
+    if (!this.#asker() || askUntil === null) return drop("no_approval");
     let proposedCopyRef: string | null = null;
     if (kind === "modified" && input.files) {
       const bytes = await input.files.readChange({
@@ -431,25 +458,12 @@ export class ProductionFileChanges {
           )
         ).ref;
     }
-    const approvalId = await this.#ask({
-      runId: input.runId,
-      toolCallId: input.toolCallId,
-      step: fileStep(change.path),
-      path: change.path,
-      kind,
-      outsideRun: await this.#outsideRun(input.runId),
-      askUntil,
-      dataClassification: this.#runs.get(input.runId)?.dataClassification ?? "private",
-    });
-    if (approvalId === null) return drop("approval_refused");
-    await this.#store.hold({
-      ...this.#scope,
-      change: {
+    const held = await this.#putOnCard(
+      {
         id,
         threadId: input.threadId,
         runId: input.runId,
         toolCallId: input.toolCallId,
-        approvalId,
         path: change.path,
         kind,
         beforeArtifactId: before?.id ?? null,
@@ -458,18 +472,125 @@ export class ProductionFileChanges {
         sizeBytes: kind === "modified" ? change.sizeBytes : null,
         proposedCopyRef,
         createdAt: this.#now(),
-        expiresAt: askUntil,
       },
+      { step: fileStep(change.path), askUntil, before },
+    );
+    if (!held) return drop("approval_refused");
+  }
+
+  async #putOnCard(
+    change: Omit<HeldFileChangeRegistration, "approvalId" | "expiresAt">,
+    asking: {
+      readonly step: string;
+      readonly askUntil: string;
+      readonly before: ThreadArtifact | null;
+      readonly changedSince?: true;
+    },
+  ): Promise<boolean> {
+    const ask = this.#asker();
+    if (!ask) return false;
+    const [known] = await this.#store.held({ ...this.#scope, ids: [change.id] });
+    if (known) return true;
+    const dataClassification = this.#runs.get(change.runId)?.dataClassification ?? "private";
+    const item: FileChangeCardItem = {
+      path: change.path,
+      recoverable: savedCopyHolds(asking.before, change.sha256Before),
+      outsideRun: await this.#outsideRun(change.runId),
+    };
+    const cardOf = (others: readonly FileChangeCardItem[]): FileChangeCard => ({
+      kind: change.kind,
+      items: [...others.filter(({ path }) => path !== change.path), item],
+      ...(asking.changedSince ? { changedSince: true } : {}),
     });
+    const holdOn = async (card: AskedCard | null) => {
+      if (!card) return false;
+      const held = await this.#store.hold({
+        ...this.#scope,
+        change: { ...change, approvalId: card.id, expiresAt: card.expiresAt },
+      });
+      for (const approvalId of held.replacedOn) await this.#withoutReplaced(ask, approvalId);
+      return held.change !== null;
+    };
+    const waiting =
+      change.kind === "deleted"
+        ? await this.#store.deletionCard({
+            ...this.#scope,
+            runId: change.runId,
+            now: this.#now(),
+          })
+        : null;
+    if (
+      waiting !== null &&
+      (await holdOn(
+        await ask.amend(waiting, cardOf(await this.#waitingOn(waiting)), dataClassification),
+      ))
+    )
+      return true;
+    return holdOn(
+      await ask.ask({
+        runId: change.runId,
+        toolCallId: change.toolCallId,
+        step: asking.step,
+        askUntil: asking.askUntil,
+        dataClassification,
+        card: cardOf([]),
+      }),
+    );
+  }
+
+  async #waitingOn(approvalId: string): Promise<readonly FileChangeCardItem[]> {
+    const held = await this.#store.held({ ...this.#scope, approvalId });
+    const items: FileChangeCardItem[] = [];
+    for (const change of held) {
+      if (change.state !== "pending") continue;
+      items.push({
+        path: change.path,
+        recoverable: savedCopyHolds(await this.#beforeOf(change), change.sha256Before),
+        outsideRun: await this.#outsideRun(change.runId),
+      });
+    }
+    return items;
+  }
+
+  async #withoutReplaced(ask: FileChangeAsker, approvalId: string): Promise<void> {
+    const items = await this.#waitingOn(approvalId);
+    if (items.length === 0) return ask.withdraw(approvalId);
+    await ask.amend(approvalId, { kind: "deleted", items });
+  }
+
+  #beforeOf(held: HeldFileChange): Promise<ThreadArtifact | null> {
+    return held.beforeArtifactId === null
+      ? Promise.resolve(null)
+      : this.#store.get({ ...this.#scope, id: held.beforeArtifactId });
   }
 
   async answered(
     approvalId: string,
     answer: HeldFileAnswer,
     files: Pick<ProductionComputerFiles, "apply" | "drop">,
-  ): Promise<HeldFileChange["state"] | null> {
-    const held = await this.#store.held({ ...this.#scope, approvalId });
-    if (!held || held.state !== "pending") return held?.state ?? null;
+    keptFiles: readonly string[] = [],
+  ): Promise<readonly HeldFileChange["state"][]> {
+    const states: HeldFileChange["state"][] = [];
+    const failures: unknown[] = [];
+    for (const held of await this.#store.held({ ...this.#scope, approvalId }))
+      try {
+        states.push(
+          held.state === "pending"
+            ? await this.#answer(held, keptFiles.includes(held.path) ? "denied" : answer, files)
+            : held.state,
+        );
+      } catch (error) {
+        failures.push(error);
+      }
+    if (failures.length > 0) throw failures[0];
+    return states;
+  }
+
+  async #answer(
+    held: HeldFileChange,
+    answer: HeldFileAnswer,
+    files: Pick<ProductionComputerFiles, "apply" | "drop">,
+  ): Promise<HeldFileChange["state"]> {
     const where = { ownerId: this.#scope.ownerId, runId: held.runId, path: held.path };
     const settle = async (state: Exclude<HeldFileChange["state"], "pending">) =>
       (await this.#store.settleHeld({ ...this.#scope, id: held.id, state, settledAt: this.#now() }))
@@ -483,13 +604,11 @@ export class ProductionFileChanges {
     if (applied.outcome === "changed") {
       const state = await settle("changed");
       const reasked =
-        applied.sha256Current === null ? null : await this.#askAgain(held, applied.sha256Current);
-      if (reasked === null) await files.drop(where);
+        applied.sha256Current !== null && (await this.#askAgain(held, applied.sha256Current));
+      if (!reasked) await files.drop(where);
       return state;
     }
-    const before = held.beforeArtifactId
-      ? await this.#store.get({ ...this.#scope, id: held.beforeArtifactId })
-      : null;
+    const before = await this.#beforeOf(held);
     const threadId = before?.threadId ?? held.threadId;
     const at = this.#now();
     if (held.kind === "deleted")
@@ -522,9 +641,7 @@ export class ProductionFileChanges {
       });
     }
     const undoable =
-      before !== null &&
-      before.copyRef !== null &&
-      before.sha256 === held.sha256Before &&
+      savedCopyHolds(before, held.sha256Before) &&
       (held.kind === "deleted" || held.proposedCopyRef !== null);
     await this.#writeEntry(
       {
@@ -536,42 +653,31 @@ export class ProductionFileChanges {
       held.path,
       held.kind,
       undoable,
-      { basis: "approved", basisRef: approvalId },
+      { basis: "approved", basisRef: held.approvalId },
     );
     return settle("applied");
   }
 
-  async #askAgain(held: HeldFileChange, sha256Current: string): Promise<string | null> {
-    if (!this.#ask) return null;
-    const now = await this.#store.latest({
-      ...this.#scope,
-      threadId: held.threadId,
-      path: held.path,
-    });
-    const approvalId = await this.#ask({
-      runId: held.runId,
-      toolCallId: held.toolCallId,
-      step: `${fileStep(held.path)}:${sha256Current.slice(0, 16)}`,
-      path: held.path,
-      kind: held.kind,
-      outsideRun: await this.#outsideRun(held.runId),
-      askUntil: held.expiresAt,
-      dataClassification: this.#runs.get(held.runId)?.dataClassification ?? "private",
-      changedSince: true,
-    });
-    if (approvalId === null) return null;
-    await this.#store.hold({
-      ...this.#scope,
-      change: {
-        ...held,
+  async #askAgain(held: HeldFileChange, sha256Current: string): Promise<boolean> {
+    const before =
+      (await this.#store.versions({ ...this.#scope, threadId: null, path: held.path })).at(-1) ??
+      null;
+    const { approvalId: _, expiresAt, state: __, settledAt: ___, ...change } = held;
+    return this.#putOnCard(
+      {
+        ...change,
         id: heldChangeId(held.runId, held.toolCallId, `${held.path}\u0000${sha256Current}`),
-        approvalId,
-        beforeArtifactId: now?.id ?? null,
+        beforeArtifactId: before?.id ?? null,
         sha256Before: sha256Current,
         createdAt: this.#now(),
       },
-    });
-    return approvalId;
+      {
+        step: `${fileStep(held.path)}:${sha256Current.slice(0, 16)}`,
+        askUntil: expiresAt,
+        before,
+        changedSince: true,
+      },
+    );
   }
 
   async #writeEntry(
@@ -623,8 +729,7 @@ interface EffectiveChange {
   readonly version: ThreadArtifact | null;
 }
 
-function effectiveChanges(history: readonly ThreadArtifact[]): readonly EffectiveChange[] {
-  const versions = [...history].sort((left, right) => left.version - right.version);
+function effectiveChanges(versions: readonly ThreadArtifact[]): readonly EffectiveChange[] {
   const changes: EffectiveChange[] = [];
   for (const [index, version] of versions.entries()) {
     if (version.source === "undo") changes.pop();
@@ -681,7 +786,7 @@ export class ProductionFileChangeUndo {
     const path = entry.preview;
     if (path === null) return "gone";
     const states = effectiveChanges(
-      await this.#store.versions({ ...this.#scope, threadId: entry.threadId, path }),
+      await this.#store.versions({ ...this.#scope, threadId: null, path }),
     );
     const latest = states.at(-1);
     if (latest?.runId !== entry.runId || latest.toolCallId !== entry.toolCallId) return "changed";
@@ -729,7 +834,7 @@ export class ProductionFileChangeUndo {
       ...this.#scope,
       artifact: {
         id: this.#ids.next("thread-artifact"),
-        threadId: entry.threadId,
+        threadId: version.threadId,
         runId: entry.runId,
         toolCallId: undoId,
         source: "undo",

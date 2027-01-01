@@ -99,6 +99,12 @@ export interface HeldFileChange {
 
 export type HeldFileChangeRegistration = Omit<HeldFileChange, "state" | "settledAt">;
 
+export interface HeldFileRegistration {
+  readonly change: HeldFileChange | null;
+  readonly created: boolean;
+  readonly replacedOn: readonly string[];
+}
+
 export interface ThreadArtifactPage {
   readonly items: readonly ThreadArtifact[];
   readonly nextCursor: string | null;
@@ -123,7 +129,7 @@ export interface ThreadArtifactStorePort {
   ): Promise<ThreadArtifact | null>;
   get(input: ThreadArtifactScope & { readonly id: string }): Promise<ThreadArtifact | null>;
   versions(
-    input: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
+    input: ThreadArtifactScope & { readonly threadId: string | null; readonly path: string },
   ): Promise<readonly ThreadArtifact[]>;
   list(input: ThreadArtifactListQuery): Promise<ThreadArtifactPage>;
   handedBack(
@@ -142,10 +148,14 @@ export interface ThreadArtifactStorePort {
   ): Promise<number>;
   hold(
     input: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
-  ): Promise<{ readonly change: HeldFileChange; readonly created: boolean }>;
+  ): Promise<HeldFileRegistration>;
   held(
-    input: ThreadArtifactScope & { readonly approvalId: string },
-  ): Promise<HeldFileChange | null>;
+    input: ThreadArtifactScope &
+      ({ readonly approvalId: string } | { readonly ids: readonly string[] }),
+  ): Promise<readonly HeldFileChange[]>;
+  deletionCard(
+    input: ThreadArtifactScope & { readonly runId: string; readonly now: string },
+  ): Promise<string | null>;
   settleHeld(
     input: ThreadArtifactScope & {
       readonly id: string;

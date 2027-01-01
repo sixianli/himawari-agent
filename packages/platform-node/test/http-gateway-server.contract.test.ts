@@ -454,7 +454,8 @@ describe("HTTP Gateway contract and security boundary", () => {
       hold: async () => {
         throw new Error("unused");
       },
-      held: async () => null,
+      held: async () => [],
+      deletionCard: async () => null,
       settleHeld: async () => null,
     };
     const payloads = {

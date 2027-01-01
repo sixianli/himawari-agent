@@ -148,14 +148,7 @@ export function createProductionFileReadServices(options: {
             ledger: repository.actionLedger(),
             ids,
             now: () => clock.now(),
-            ...(options.fileChangeAsker
-              ? {
-                  ask: async (request) => {
-                    const ask = options.fileChangeAsker?.();
-                    return ask ? ask(request) : null;
-                  },
-                }
-              : {}),
+            ...(options.fileChangeAsker ? { ask: options.fileChangeAsker } : {}),
             notes: {
               tell: async (runId, threadId) =>
                 (await options.fileChangeNotes?.()?.tell(runId, threadId)) ?? 0,

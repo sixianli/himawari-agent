@@ -157,7 +157,7 @@ export function httpWorkOptions(
               approval.status === "pending"
             )
               return;
-            await changes.answered(approval.id, approval.status, files);
+            await changes.answered(approval.id, approval.status, files, approval.keptFiles);
           },
         }
       : {}),
