@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ProductConfiguration } from "@himawari-agent/application";
 import {
-  inspectDeploymentAuthorityReadOnly,
+  inspectDeploymentReadOnly,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
@@ -71,15 +71,14 @@ export async function startState({
   ) {
     throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
   }
-  const persistedAuthority = inspectDeploymentAuthorityReadOnly(
+  const persisted = inspectDeploymentReadOnly(
     path.join(layout.data, "product.sqlite"),
     configuration.deploymentId,
   );
   if (
-    persistedAuthority.ownerId !== authorityFile.ownerId ||
-    persistedAuthority.agentId !== authorityFile.agentId ||
-    persistedAuthority.status !== authorityFile.status ||
-    persistedAuthority.transferId !== authorityFile.transferId
+    persisted?.ownerId !== authorityFile.ownerId ||
+    persisted.agentId !== authorityFile.agentId ||
+    persisted.status !== authorityFile.status
   ) {
     throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
   }

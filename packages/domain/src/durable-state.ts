@@ -82,17 +82,6 @@ export function activateDeployment(
   });
 }
 
-export function retireDeployment(
-  deployment: DeploymentAuthorityState,
-  next: "retired_pending_transfer" | "retired",
-): DeploymentAuthorityState {
-  const allowed =
-    (deployment.status === "active" && next === "retired_pending_transfer") ||
-    (deployment.status === "retired_pending_transfer" && next === "retired");
-  if (!allowed) return invalidTransition("deployment", deployment.status, next);
-  return Object.freeze({ ...deployment, revision: deployment.revision + 1, status: next });
-}
-
 export interface ProductThreadMessage {
   readonly id: MessageId;
   readonly ownerId: OwnerId;
@@ -173,26 +162,6 @@ export interface RecoveryPointState {
   readonly agentId: AgentId;
   readonly status: "creating" | "verified" | "failed";
   readonly manifestRef: string | null;
-}
-
-export type TransferStatus =
-  | "proposed"
-  | "exporting"
-  | "exported_verified"
-  | "importing"
-  | "inactive_ready"
-  | "activated"
-  | "abandoned";
-
-export interface TransferState {
-  readonly id: TransferId;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly sourceDeploymentId: DeploymentId;
-  readonly targetDeploymentId: DeploymentId;
-  readonly status: TransferStatus;
-  readonly authorityEpoch: number;
-  readonly packageRef: string | null;
 }
 
 export type DependencyHealthStatus = "healthy" | "degraded" | "unavailable";

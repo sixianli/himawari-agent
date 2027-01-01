@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { chmod, chown, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  chown,
+  lstat,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import BetterSqlite3 from "better-sqlite3";
@@ -7,6 +17,7 @@ import BetterSqlite3 from "better-sqlite3";
 export const SQLITE_PERSISTENCE_ERROR_CODES = Object.freeze({
   STATE_ROOT_LOCKED: "SQLITE_STATE_ROOT_LOCKED",
   STATE_ROOT_LOCK_CORRUPT: "SQLITE_STATE_ROOT_LOCK_CORRUPT",
+  STATE_ROOT_MOVED_AWAY: "SQLITE_STATE_ROOT_MOVED_AWAY",
   WORKER_EXITED: "SQLITE_WORKER_EXITED",
   WORKER_OPERATION_FAILED: "SQLITE_WORKER_OPERATION_FAILED",
   REPOSITORY_CLOSED: "SQLITE_REPOSITORY_CLOSED",
@@ -34,6 +45,7 @@ export class SqlitePersistenceError extends Error {
 
 const OWNER_DIRECTORY = ".himawari-state-root.lock";
 const SYSTEM_LOCK_FILE = ".himawari-writer.lock";
+const MOVED_AWAY_FILE = ".himawari-moved-away";
 const ATTEMPTS = 4;
 
 type SystemLock = InstanceType<typeof BetterSqlite3>;
@@ -109,6 +121,15 @@ async function holdSystemLock(stateRoot: string): Promise<SystemLock> {
   }
 }
 
+async function refuseWhenMovedAway(stateRoot: string): Promise<void> {
+  const mark = await lstat(path.join(stateRoot, MOVED_AWAY_FILE)).catch(() => undefined);
+  if (mark)
+    throw new SqlitePersistenceError(
+      SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_MOVED_AWAY,
+      `Himawari moved to another machine; only if it did not, remove ${MOVED_AWAY_FILE}`,
+    );
+}
+
 async function readOwner(lockPath: string): Promise<LockOwner | undefined> {
   try {
     return parseOwner(await readFile(path.join(lockPath, "owner.json"), "utf8"));
@@ -177,6 +198,14 @@ export class StateRootLock {
     this.held = held;
   }
 
+  async markMovedAway(): Promise<void> {
+    await writeFile(
+      path.join(this.stateRoot, MOVED_AWAY_FILE),
+      `${JSON.stringify({ movedAwayAt: new Date().toISOString() })}\n`,
+      { mode: 0o600, flush: true },
+    );
+  }
+
   async release(): Promise<void> {
     if (!this.held.open) return;
     try {
@@ -195,6 +224,7 @@ export async function acquireStateRootLock(stateRootInput: string): Promise<Stat
   const lockPath = path.join(stateRoot, OWNER_DIRECTORY);
   const held = await holdSystemLock(stateRoot);
   try {
+    await refuseWhenMovedAway(stateRoot);
     return new StateRootLock(stateRoot, lockPath, await showOwner(stateRoot, lockPath), held);
   } catch (error) {
     held.close();

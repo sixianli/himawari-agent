@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { forcedLogProblems } from "../../scripts/check-database-log.mjs";
 
-const problems = (files, allowed = new Map()) =>
-  forcedLogProblems({ files: Object.keys(files), read: (file) => files[file], allowed });
+const problems = (files) =>
+  forcedLogProblems({ files: Object.keys(files), read: (file) => files[file] });
 
 describe("[ADR-0441] nothing forces the live database's log empty", () => {
   it.each([
@@ -15,24 +15,14 @@ describe("[ADR-0441] nothing forces the live database's log empty", () => {
     ]);
   });
 
-  it("REVERSE: lets the gentle one, tests and the listed place pass", () => {
+  it("REVERSE: lets the gentle one and tests pass", () => {
     const forced = 'pragma("wal_checkpoint(TRUNCATE)")';
     expect(
-      problems(
-        {
-          "packages/a/src/worker.ts": 'pragma("wal_checkpoint(PASSIVE)")',
-          "test/integration/a.test.ts": forced,
-          "scripts/test_a.py": forced,
-          "packages/a/src/move.ts": forced,
-        },
-        new Map([["packages/a/src/move.ts", "nobody writes"]]),
-      ),
+      problems({
+        "packages/a/src/worker.ts": 'pragma("wal_checkpoint(PASSIVE)")',
+        "test/integration/a.test.ts": forced,
+        "scripts/test_a.py": forced,
+      }),
     ).toEqual([]);
-  });
-
-  it("asks to take a place off the list once it no longer does it", () => {
-    expect(problems({}, new Map([["packages/a/src/gone.ts", "nobody writes"]]))).toEqual([
-      expect.stringContaining("packages/a/src/gone.ts："),
-    ]);
   });
 });

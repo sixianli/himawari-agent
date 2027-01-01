@@ -10,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0296-foundational-architecture-principles.md, docs/adr/0333-background-memory-work-runs-on-its-own-lease-not-on-a-chat-turn.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2027-01-01"
-covers: "apps/agent-service/src/production-authority-lifecycle.ts, packages/persistence-sqlite/src/state-root-lock.ts, packages/persistence-sqlite/src/sqlite-authority-transfer.ts, packages/application/src/services/carried-run-authority.ts, apps/admin-cli/src/index.ts"
+covers: "apps/agent-service/src/production-authority-lifecycle.ts, packages/persistence-sqlite/src/state-root-lock.ts, packages/application/src/services/carried-run-authority.ts, apps/admin-cli/src/index.ts"
 implementation: in_progress
 verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 ---

@@ -185,6 +185,17 @@ Litestream 用的是官方源码加两处修改。第一处（`scripts/operation
 9. 恢复电脑（只丢了电脑文件时，只做第 1～3 步和这一步）：停 `himawari-computers.service`，对下载目录里 `var/lib/himawari-computers/computers/` 下的每一台电脑，新建一块空硬盘并挂上（大小取 `scripts/operations/computers/settings.json` 的 `computer.disk.sizeBytes`）：`truncate -s <大小> disk.img && mkfs.ext4 -q -F -m 0 disk.img && mount -o loop,nosuid,nodev disk.img home`，再用 `cp -a` 把下载的 `home/.` 复制进去，照第 8 步盖上小数据库。`projects/` 直接复制回去。原来的 `disk.img` 改名留着，确认无误后再删。
 10. 启动服务，读回 `/health/ready`，再跑一次 `himawari-backup drill`。确认无误、Andy 同意后再删第 6 步挪开的旧目录和 `/var/lib/himawari-restore`。
 
+<a id="move-to-another-server"></a>
+### 换服务器（要 Andy 同意，中间停服）
+
+两台机器不同时服务：旧的停下、最后备份一次、新的恢复、启动（[ADR 0448](../adr/0448-one-machine-one-lock-decides-who-writes.md) 决定 6）。
+
+1. 在旧机器上停掉服务和所有定时任务：`systemctl stop himawari-prod.service 'himawari-*.timer'`。
+2. 在旧机器上做最后一次备份：`python3 -I /usr/local/sbin/himawari-backup run --reason manual`，打印 `BACKUP_PASSED` 才继续，记下快照号。
+3. 在旧机器上取消所有 Himawari 程序的开机自启并停掉：`systemctl disable --now $(systemctl list-unit-files 'himawari-*' --state=enabled --no-legend | cut -d" " -f1)`。再以服务账号留下“已搬走”的标记：`himawari state moved-away --config /etc/himawari/config.json --confirm MOVED_AWAY`。有了它，旧机器上的 Himawari 和维护命令都拒绝打开数据库，报 `SQLITE_STATE_ROOT_MOVED_AWAY`，免得两个 Himawari 同时办事。要放着不搬、回到旧机器时，先停掉新机器，再删掉 `<stateRoot>/.himawari-moved-away`，重新启用第 3 步取消的那些程序。
+4. 在新机器上照[恢复到生产](#restore-to-production)第 2～10 步做，快照用第 2 步那一份。
+5. 把域名隧道改到新机器，`/health/ready` 正常、手机连上以后才算搬完。旧机器留着不删，要删先问 Andy。
+
 <a id="restore-v1"></a>
 旧格式快照（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）的第 5、6 步换成：把 state/recovery-points/<恢复点号> 复制进 `<stateRoot>/recovery-points/`，属主改成服务账号，然后以服务账号运行 `himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRoot>/secrets --backup <恢复点号> --target <stateRoot> --confirm RESTORE_<恢复点号>`。恢复后内置账号要重新登录。
 

@@ -24,7 +24,6 @@ import {
   createOwnerId,
   createTransferId,
   type DeploymentAuthorityState,
-  retireDeployment,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -271,21 +270,6 @@ describe("SQLite product-state transaction boundary", () => {
         fencingToken: 1,
       }),
     ).resolves.toEqual(active);
-    const retiring = retireDeployment(active, "retired_pending_transfer");
-    const retired = retireDeployment(retiring, "retired");
-    await port.save(retiring, 1);
-    await port.save(retired, 2);
-    await expect(
-      port.assertCurrent({
-        deploymentId: retired.id,
-        authorityEpoch: 8,
-        fencingToken: 1,
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-    await expect(port.save({ ...active, revision: 4 }, 3)).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.CONFLICT,
-    });
-    expect(await port.read(retired.id)).toEqual(retired);
     await repository.close();
   });
 

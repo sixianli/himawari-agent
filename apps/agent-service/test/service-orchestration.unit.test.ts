@@ -61,7 +61,7 @@ vi.mock("@himawari-agent/platform-node", async (original) => ({
 }));
 vi.mock("@himawari-agent/persistence-sqlite", async (original) => ({
   ...(await original<object>()),
-  inspectDeploymentAuthorityReadOnly: boundary.persistedAuthority,
+  inspectDeploymentReadOnly: boundary.persistedAuthority,
   openQualifiedDatabase: boundary.database,
   readSqliteRuntimeStatus: boundary.status,
   SqliteProductStateRepository: { open: boundary.open },
@@ -703,7 +703,7 @@ describe("agent service startup ownership", () => {
     if (kind === "wrong-owner")
       boundary.authorityFile.mockResolvedValue({ ...authority, ownerId: "other" });
     if (kind === "persisted-mismatch")
-      boundary.persistedAuthority.mockReturnValue({ ...authority, transferId: "transfer" });
+      boundary.persistedAuthority.mockReturnValue({ ...authority, ownerId: "other" });
     if (kind === "open") boundary.open.mockRejectedValue(new Error("SQLITE_STATE_ROOT_LOCKED"));
     if (kind === "claim") lease.start.mockRejectedValue(new Error("AGENT_AUTHORITY_INACTIVE"));
     if (kind === "claimed-fence")
