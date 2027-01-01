@@ -27,6 +27,7 @@ export async function startFakeR2({ accessKeys = null } = {}) {
   const requests = [];
   let now = () => Date.now();
   let broken = null;
+  let slow = null;
   const bucket = (name) => {
     if (!buckets.has(name)) buckets.set(name, { objects: new Map(), locks: [], expiry: [] });
     return buckets.get(name);
@@ -70,6 +71,9 @@ export async function startFakeR2({ accessKeys = null } = {}) {
       );
     requests.push({ method: request.method, bucket: name, key });
     if (broken?.({ method: request.method, bucket: name, key })) return request.socket.destroy();
+    const copying = request.headers["x-amz-copy-source"] !== undefined;
+    const pause = slow?.({ method: request.method, bucket: name, key, copying });
+    if (pause) await new Promise((resolve) => setTimeout(resolve, pause));
     const who = /Credential=([^/]+)\//u.exec(request.headers.authorization ?? "")?.[1];
     if (accessKeys && !accessKeys.includes(who)) return refuse(403, "AccessDenied");
     if (!buckets.has(name)) return refuse(404, "NoSuchBucket");
@@ -195,6 +199,9 @@ export async function startFakeR2({ accessKeys = null } = {}) {
     },
     breakWhen: (rule) => {
       broken = rule;
+    },
+    slowWhen: (rule) => {
+      slow = rule;
     },
     close: () =>
       new Promise((resolve) => {

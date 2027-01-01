@@ -29,6 +29,7 @@ install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
 cgroup_root="${HIMAWARI_OPS_CGROUP_ROOT:-/sys/fs/cgroup}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
+follow_bin="${HIMAWARI_OPS_FOLLOW:-/usr/local/sbin/himawari-follow}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
 systemd_run_bin="${HIMAWARI_OPS_SYSTEMD_RUN:-/usr/bin/systemd-run}"
@@ -180,7 +181,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, backup-prove, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -2530,7 +2531,7 @@ fi
 
 backup_code() {
   local code
-  code="$(grep -oE '\b(BACKUP|DRILL)_[A-Z_]+\b' "$1" | grep -vE '^(BACKUP|DRILL)_FAILED$' | head -1)"
+  code="$(grep -oE '\b(BACKUP|DRILL)_[A-Z_]+\b' "$1" | grep -vE '^(BACKUP|BACKUP_FOLLOW|DRILL)_FAILED$' | head -1)"
   echo "${code:-UNKNOWN}"
 }
 
@@ -2545,6 +2546,10 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-restore-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL|RESTORE)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import re, sys
+troubles = [line for line in sys.stdin if line.startswith("BACKUP_FOLLOW_") or "\"level\":\"ERROR\"" in line or "\"level\":\"WARN\"" in line]
+last = re.sub(r"https?://\S+", "address", troubles[-1]) if troubles else "none"
+print("OPS_BACKUP_FOLLOW_TROUBLES lastHour=%d last=%s" % (len(troubles), re.sub(r"[^A-Za-z0-9 :/._=-]", "", last)[:400]))'
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:
@@ -2637,7 +2642,7 @@ PY
   return "$status"
 }
 
-if [[ "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-cloudflare-install ]]; then
+if [[ "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install ]]; then
   if [[ ! -f "$backup_settings" ]]; then
     echo "OPS_BACKUP_NOT_INSTALLED $backup_settings"
     refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
@@ -2671,6 +2676,33 @@ if [[ "$action" == backup-restore-drill ]]; then
   "$systemctl_bin" start himawari-restore-drill.service || drill_exit=$?
   backup_report || refuse BACKUP_STATUS_FAILED "the snapshot list could not be read; see OPS_BACKUP_LATEST" 70
   [[ "$drill_exit" -eq 0 ]] || refuse BACKUP_RESTORE_DRILL_FAILED "see OPS_BACKUP_RESTORE_DRILL" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == backup-prove ]]; then
+  take_lock
+  prove_work="$(mktemp -d)"
+  trap 'rm -rf "$prove_work"' EXIT
+  "$journalctl_bin" -u "$unit" --since "4 days ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import collections, json, sys
+days = collections.defaultdict(list)
+for line in sys.stdin:
+    if "\"event\":\"sqlite." not in line:
+        continue
+    try:
+        event = json.loads(line[line.index("{"):])
+        if event["event"] in ("sqlite.slow_operation", "sqlite.write_stuck"):
+            days[event["timestamp"][:13]].append((event["event"], float(event.get("runMs") or event.get("waitedMs") or 0)))
+    except (ValueError, KeyError, TypeError):
+        continue
+for hour, events in sorted(days.items()):
+    print("OPS_BACKUP_SLOW_DATABASE hour=%s over500ms=%d over1000ms=%d stuckWrites=%d longestMs=%d" % (hour, len(events), sum(ms >= 1000 for _, ms in events), sum(name == "sqlite.write_stuck" for name, _ in events), max(ms for _, ms in events)))'
+  for part in "$follow_bin prove" "$backup_bin prove-sources --wait-seconds 900"; do
+    read -r -a proof <<< "$part"
+    (cd /tmp && "$python_bin" -I "${proof[0]}" --settings "$backup_settings" "${proof[@]:1}") > "$prove_work/out" 2> "$prove_work/err" && proof_exit=0 || proof_exit=$?
+    grep -E '^BACKUP_(FOLLOW_PROOF|SOURCES_PROVED) ' "$prove_work/out" | sed 's/^/OPS_/' || true
+    [[ "$proof_exit" -eq 0 ]] || refuse BACKUP_NOT_PROVED "code=$(backup_code "$prove_work/err")" 70
+  done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

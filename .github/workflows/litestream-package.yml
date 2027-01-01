@@ -41,4 +41,4 @@ jobs:
           jq -r '.litestream as $pin | $pin.sha256 | to_entries[] | "\(.value)  litestream-\($pin.version)-linux-\(.key)"' "$pins" | sha256sum -c -
           tag="litestream-$version"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName && exit 0
-          gh release create "$tag" litestream-* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Litestream（边写边备数据库的程序）$(jq -r .litestream.upstream "$pins")，只加了一处修改：scripts/operations/backup/litestream/short-write-lock.patch"
+          gh release create "$tag" litestream-* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" --notes "Litestream（边写边备数据库的程序）$(jq -r .litestream.upstream "$pins")，加了 scripts/operations/backup/litestream/ 里的几处修改"

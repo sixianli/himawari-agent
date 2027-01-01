@@ -297,7 +297,7 @@ Andy 看重的：
 
 - 改它自己的程序：Andy 2026-11-28 停掉了“自己发现并修 bug”。学技能、造工具不算在内。
 - Apple Watch：以后要做，排到下一版。
-- 生成图片的模型。
+- 生成图片的模型。例外：只用来给 Himawari 做每个人自己的样子（[ADR 0445](adr/0445-each-person-gives-himawari-their-own-look.md)，Andy 2027-01-01 同意）。
 - 规则带到别的 agent 里生效、按地点提醒、单独的“深度调研”功能（子线程已能做）。
 - 网页（已删，[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）、Telegram、微信和 LINE 的群聊（一对一要做，见 [ADR 0388](adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md)）、本地生成模型、插件市场、公开注册。
 

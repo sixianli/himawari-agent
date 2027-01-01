@@ -30,6 +30,7 @@ on:
           backup-status 只读查看机外备份：两个定时器、上一次备份和演练的结果、每种备份（每日、上线前、手动、演练）最近一次成功的时间和最近 8 个快照（不含桶名、表名和数据）；
           backup-run 手动备份一次（上线进行中时拒绝），再给出同样的状态；
           backup-restore-drill 现在就做一次每周那种恢复演练：只从 Cloudflare 取回，在断网隔开的地方把 Himawari 启动起来，读到最近的聊天、记忆、一个附件和一个电脑文件才算过，日志里只有时间和个数；
+          backup-prove 验收备份（约 4 分钟，期间不能上线）：用自己造的数据，在写到一半、传到一半时突然停掉跟写，再从 Cloudflare 恢复，看丢几秒；量跟写前后写数据库要多久；放一个没登记的新目录看它进不进备份；列出最近四天每小时超过 500 毫秒的数据库操作；用完只删自己建的；
           push-test 用正在服务的版本给每台登记了提醒推送的设备发一条标明是测试的推送，只打印设备数和发送结果；
           keepalive-status 只读查看保活程序（stress-ng）：谁启动的、完整命令行、单元文件、占用多少 CPU 和内存；
           keepalive-install 把保活程序换成低优先级、稳定约 28% CPU、几乎不占内存的新单元，旧单元停用但保留，新单元起不来会自动换回旧的；
@@ -102,6 +103,7 @@ on:
           - backup-status
           - backup-run
           - backup-restore-drill
+          - backup-prove
           - push-test
           - keepalive-status
           - keepalive-install

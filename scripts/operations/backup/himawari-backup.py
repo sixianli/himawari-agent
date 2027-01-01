@@ -683,6 +683,32 @@ def prove_locked(settings, clock, output):
     print("BACKUP_LOCK_PROVED " + json.dumps({"deleteRefused": True, "overwriteRefused": True, "readable": True}, sort_keys=True), file=output)
 
 
+def prove_sources(settings, clock, output, errors):
+    home = Path(settings["stateRoot"]).parent
+    folder = home.with_name(home.name + "-proof-" + now_compact(clock))
+    note = folder / "note"
+    folder.mkdir(mode=0o700)
+    try:
+        note.write_text("nobody listed this folder", encoding="utf-8")
+        snapshot = backup(settings, "manual", clock, output, errors)["snapshot"]
+        covered = {comparable(item["path"]) for item in json_lines(restic(settings, ["ls", "--json", snapshot]).stdout) if "path" in item}
+    finally:
+        note.unlink(missing_ok=True)
+        folder.rmdir()
+    if comparable(str(note)) not in covered:
+        raise BackupError("BACKUP_NEW_FOLDER_LEFT_OUT")
+    here = [path for entry in settings["notBackedUp"] for path in glob.glob(entry["path"], include_hidden=True) if not covers_bundle(settings, path)]
+    kept = [path for path in here if comparable(path) in covered]
+    if kept:
+        raise BackupError("BACKUP_LISTED_FOLDER_KEPT", str(len(kept)))
+    print("BACKUP_SOURCES_PROVED " + json.dumps({"newFolderIn": True, "listedAndLeftOut": len(here)}, sort_keys=True), file=output)
+
+
+def covers_bundle(settings, path):
+    work = Path(settings["workRoot"])
+    return Path(path) == work or Path(path) in work.parents or work in Path(path).parents
+
+
 def save_deletion_list(settings):
     current = Path(settings["stateRoot"]) / DELETION_LIST
     if not current.is_file():
@@ -1063,6 +1089,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     commands.add_parser("maintain")
     prove_parser = commands.add_parser("prove-locked")
     prove_parser.add_argument("--wait-seconds", type=int, default=0)
+    sources_parser = commands.add_parser("prove-sources")
+    sources_parser.add_argument("--wait-seconds", type=int, default=0)
     erase_parser = commands.add_parser("erase")
     erase_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("resume")
@@ -1126,6 +1154,13 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
                 prove_locked(settings, clock, output)
                 return 0
             except (BackupError, OSError) as error:
+                print(str(error), file=errors)
+                return 1
+        if arguments.command == "prove-sources":
+            try:
+                prove_sources(settings, clock, output, errors)
+                return 0
+            except (BackupError, OSError, ValueError, KeyError) as error:
                 print(str(error), file=errors)
                 return 1
         if arguments.command == "expiring":

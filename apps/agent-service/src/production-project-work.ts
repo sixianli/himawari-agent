@@ -224,6 +224,8 @@ const LINE_LAYERS = COORDINATOR_LAYERS;
 const LARGE_REPOSITORY_FILES = 300;
 const ASK_MODEL_AGAIN_MS = 15 * 60_000;
 const NEW_WAIT_MS = 60 * 60_000;
+const FINAL_CHECK_AGAIN_MS = 5 * 60_000;
+const FINAL_CHECK_DOUBLINGS = 5;
 const FAILURES_BEFORE_STUCK = 3;
 const STUCK_BEFORE_ASKING = 3;
 const SESSION_ID = 12;
@@ -365,6 +367,12 @@ export interface ProjectOrder {
   readonly waits?: ModelWaits;
   readonly live?: LiveSite;
   readonly untold?: UntoldNews;
+  readonly finalCheckAgain?: FinalCheckAgain;
+}
+
+interface FinalCheckAgain {
+  readonly tries: number;
+  readonly at: string | null;
 }
 
 interface UntoldNews {
@@ -594,6 +602,7 @@ export interface ProductionProjectWorkOptions {
   readonly messenger: ProjectMessenger;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
+  readonly finalCheckAgainMs?: number;
   readonly clock: ClockPort;
   readonly modelBackAt?: () => Promise<string | null>;
   readonly ownerWatching?: () => boolean;
@@ -874,6 +883,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
   readonly #letters: ProjectLetters;
   #rewriting: Promise<unknown> = Promise.resolve();
   #telling: Promise<unknown> = Promise.resolve();
+  #finalAgain: Promise<Map<string, string>> | undefined;
 
   constructor(options: ProductionProjectWorkOptions) {
     this.#options = options;
@@ -1870,6 +1880,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       } catch (error) {
         failures.push(error);
       }
+    await this.#askForFinalChecksAgain().catch((error: unknown) => failures.push(error));
     if (failures.length > 0) throw failures[0];
   }
 
@@ -2634,7 +2645,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
       : [renderPrompt(PROJECT_NEIGHBOURS, { lines: lines.join("\n") })];
   }
 
-  async #tellAllInMain(projectId: string): Promise<void> {
+  async #tellAllInMain(projectId: string, again?: string): Promise<void> {
     const { clock, desk, github, payloads, store } = this.#options;
     const project = await this.#projectById(projectId);
     if (!project.order || (await this.#lacking(project)).length > 0) return;
@@ -2648,7 +2659,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const { needed, passed, running } = await this.#finalState(project);
     if (running || (needed && passed)) return;
     if (!needed && (await this.#stillToLand(project)) !== undefined) return;
-    const told = `project-all-in-main:${digest([projectId, last.threadId, last.number])}`;
+    const told = `project-all-in-main:${digest([projectId, last.threadId, last.number, ...(again === undefined ? [] : [again])])}`;
     if (await payloads.get(told as never)) return;
     const said = renderPrompt(PROJECT_RESULT_ALL_IN_MAIN, {
       next: needed ? PROJECT_NEXT_FINAL_CHECK.text : PROJECT_NEXT_SAY_DONE.text,
@@ -2953,7 +2964,92 @@ export class ProductionProjectWork implements ProjectRunEndings {
     coordinator: string,
     site: string | undefined,
   ): Promise<ProjectToolResult> {
-    const { acceptance, desk, github, repository, store, clock } = this.#options;
+    try {
+      const opened = await this.#openFinalCheck(invocation, project, coordinator, site);
+      await this.#finalCheckOpened(project);
+      return opened;
+    } catch (error) {
+      if (error instanceof ProjectToolError) throw error;
+      this.#options.onFailure?.("PROJECT_FINAL_CHECK_NOT_OPENED", error);
+      await this.#finalCheckLater(project);
+      throw error instanceof GithubAppError && error.code === "GITHUB_UNREACHABLE"
+        ? new ProjectToolError("GITHUB_UNAVAILABLE")
+        : error;
+    }
+  }
+
+  async #finalCheckLater(project: ProjectRecord): Promise<void> {
+    const { clock, desk, finalCheckAgainMs = FINAL_CHECK_AGAIN_MS } = this.#options;
+    const { finalCheckAgain } = await this.#orderOf(await this.#projectById(project.id));
+    const tries = finalCheckAgain?.tries ?? 0;
+    const waitMs = finalCheckAgainMs * 2 ** Math.min(tries, FINAL_CHECK_DOUBLINGS);
+    const at = new Date(Date.parse(clock.now()) + waitMs).toISOString();
+    await this.#rewriteOrder(project, [project.id, at, "final-check-again"], (order) => ({
+      ...order,
+      finalCheckAgain: { tries: tries + 1, at },
+    }));
+    (await this.#finalChecksWaiting()).set(project.id, at);
+    desk.lookAgainAt(at);
+  }
+
+  async #finalCheckOpened(project: ProjectRecord): Promise<void> {
+    const { finalCheckAgain } = await this.#orderOf(await this.#projectById(project.id));
+    if (!finalCheckAgain) return;
+    await this.#rewriteOrder(
+      project,
+      [project.id, finalCheckAgain, "final-check-opened"],
+      ({ finalCheckAgain: _over, ...order }) => order,
+    );
+    (await this.#finalChecksWaiting()).delete(project.id);
+  }
+
+  #finalChecksWaiting(): Promise<Map<string, string>> {
+    this.#finalAgain ??= this.#readFinalChecksWaiting().catch((error: unknown) => {
+      this.#finalAgain = undefined;
+      throw error;
+    });
+    return this.#finalAgain;
+  }
+
+  async #readFinalChecksWaiting(): Promise<Map<string, string>> {
+    const waiting = new Map<string, string>();
+    for (const project of await this.#options.store.list(this.#scope)) {
+      const at = project.order && (await this.#orderOf(project)).finalCheckAgain?.at;
+      if (!at) continue;
+      waiting.set(project.id, at);
+      this.#options.desk.lookAgainAt(at);
+    }
+    return waiting;
+  }
+
+  async #askForFinalChecksAgain(): Promise<void> {
+    const waiting = await this.#finalChecksWaiting();
+    for (const [projectId, at] of [...waiting]) {
+      if (at > this.#options.clock.now()) continue;
+      const project = await this.#projectById(projectId);
+      try {
+        await this.#tellAllInMain(projectId, at);
+      } catch (error) {
+        await this.#finalCheckLater(project);
+        throw error;
+      }
+      waiting.delete(projectId);
+      await this.#rewriteOrder(project, [projectId, at, "final-check-asked"], (order) => ({
+        ...order,
+        ...(order.finalCheckAgain
+          ? { finalCheckAgain: { ...order.finalCheckAgain, at: null } }
+          : {}),
+      }));
+    }
+  }
+
+  async #openFinalCheck(
+    invocation: RuntimeToolInvocation,
+    project: ProjectRecord,
+    coordinator: string,
+    site: string | undefined,
+  ): Promise<ProjectToolResult> {
+    const { acceptance, desk, github, store, clock } = this.#options;
     const lacking = await this.#lacking(project);
     if (lacking.length > 0) throw new ProjectToolError("NOT_DONE", undefined, lacking);
     const whole = await this.#finalState(project);
@@ -2978,20 +3074,17 @@ export class ProductionProjectWork implements ProjectRunEndings {
       .at(-1);
     const made = new Set(pulls.map(({ threadId }) => threadId));
     const hosts = this.#makers(project).filter(({ threadId }) => made.has(threadId));
-    if (!home || hosts.length === 0 || !merged?.merge)
+    if (!github || !home || hosts.length === 0 || !merged?.merge)
       throw new ProjectToolError("NOT_DONE", undefined, [NOT_IN_MAIN]);
-    if (site === undefined && (await github?.bringTargetIn(home)) === "clashes")
+    if (site === undefined && (await github.bringTargetIn(home)) === "clashes")
       throw new ProjectToolError("MAIN_CLASHES");
     const { goal } = await this.#orderOf(project);
     const words = await this.#talk.quoted(project);
     const requirements = items.map(({ requirement }) => requirement);
     const shares = Math.min(hosts.length, Math.ceil(requirements.length / FINAL_CHECK_SHARE));
     const each = Math.ceil(requirements.length / shares);
-    const commits = [];
-    for (const host of hosts.slice(0, shares))
-      commits.push(await repository.main(host, home.defaultBranch));
-    const [commit] = commits as [string];
-    const keys = commits.map((_commit, index) =>
+    const { commit } = await github.mainChecks(home);
+    const keys = Array.from({ length: shares }, (_, index) =>
       digest([invocation.runId, invocation.toolCallId, "final-check", index]),
     );
     const alongside = keys.map((key) => projectCheckId(subthreadIdOf(key)));

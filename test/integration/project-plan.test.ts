@@ -157,6 +157,53 @@ describe("拆成几件、改计划、最后总验（真的 Pi 程序、真的 gi
     expect(await calls()).toBe(1);
   });
 
+  const finalCheckCalls = async () =>
+    (await bench.coordinatorMessages()).split("现在就用 final_check 开始总验").length - 1;
+  const allInMain = async (each: number) => {
+    makes();
+    const numbers = (from: number) => Array.from({ length: each }, (_, index) => from + index);
+    await bench.manage({
+      ...START,
+      done_when: numbers(1)
+        .concat(numbers(each + 1))
+        .map((number) => `第 ${number} 样能用`),
+      lines: [
+        alsoDo("前半", { covers: numbers(1) }),
+        alsoDo("后半", { covers: numbers(each + 1) }),
+      ],
+    });
+    await autoMerge();
+    await bench.until(async () => (await finalCheckCalls()) === 1);
+  };
+
+  it("[I-270101-lg49] 开总验时一台电脑都腾不出内存：照样开得成，腾出来以后自己验完", async () => {
+    await allInMain(7);
+    bench.check = checker({ look: "ls 前半.txt 后半.txt" });
+    bench.noRoom = true;
+    await as({ action: "final_check" });
+    await work.stays(async () => (await board()).final_check?.state);
+    expect((await board()).final_check?.state).not.toBe("passed");
+    bench.noRoom = false;
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
+    expect(await finalCheckCalls()).toBe(1);
+  });
+
+  it("[I-270101-lg49] 总验没开成：程序过一会儿自己再叫统筹一次，中间服务重启也照样叫；反向：开成以后不再叫", async () => {
+    await bench.close();
+    bench = await projectLineBench({ github: github.app, finalCheckAgainMs: 4_000 });
+    await allInMain(1);
+    github.down = true;
+    await expect(as({ action: "final_check" })).rejects.toThrow();
+    github.down = false;
+    expect(await finalCheckCalls()).toBe(1);
+    await bench.restart("handover");
+    await bench.until(async () => (await finalCheckCalls()) === 2);
+    await as({ action: "final_check" });
+    await bench.until(async () => (await bench.coordinatorMessages()).includes("最后总验全过了"));
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    expect(await finalCheckCalls()).toBe(2);
+  });
+
   it("总验条数多就分给几个同时试同一版，凑齐一起报一次；验过一件以后，从上限里留出总验的钱，只有总验能用", async () => {
     makes();
     const numbers = (from: number) => Array.from({ length: 7 }, (_, index) => from + index);

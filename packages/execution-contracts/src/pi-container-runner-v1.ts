@@ -13,6 +13,7 @@ import {
 export const PI_CONTAINER_RUNNER_V1 = "pi-container-runner.v1" as const;
 export const PI_CONTAINER_WORKSPACE_ROOT = "/workspaces";
 export const PI_COMPUTER_WORKSPACE = "/home/himawari/workspace";
+export const PI_COMPUTER_SCRATCH = "/tmp";
 export const PI_CONTAINER_RUNNER_PATH =
   "/opt/himawari/node_modules/@himawari-agent/agent-service/dist/capability-programs/container-pi-main.js";
 export const PI_CONTAINER_RUNNER_INPUT_VARIABLE = "HIMAWARI_TOOL_INPUT";
@@ -55,7 +56,8 @@ export const piContainerRunnerInputSchema: Schema<PiContainerRunnerInput> = {
     const parsed = input.parse(value, location);
     if (
       parsed.workspace !== `${PI_CONTAINER_WORKSPACE_ROOT}/${parsed.canonicalRootId}` &&
-      parsed.workspace !== PI_COMPUTER_WORKSPACE
+      parsed.workspace !== PI_COMPUTER_WORKSPACE &&
+      parsed.workspace !== PI_COMPUTER_SCRATCH
     )
       throw new ContractValidationError(
         `${location}.workspace`,
