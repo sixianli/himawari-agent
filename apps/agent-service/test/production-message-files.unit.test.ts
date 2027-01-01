@@ -137,6 +137,21 @@ describe("回答下面的文件", () => {
     expect(result.has("m820")).toBe(false);
   });
 
+  it("[ADR-0443] 只是取来看的网上图片不挂到聊天里；反向：同一轮自己做的文件照样挂", async () => {
+    const thread = [message("m1", 1, "run-1", "agent", at("16:05:00"))];
+    const seen = artifact({
+      id: "seen",
+      path: "downloads/menu.png",
+      source: "web",
+      kind: "image",
+      createdAt: at("16:01:00"),
+    });
+    const made = artifact({ id: "made", path: "snake.html", createdAt: at("16:02:00") });
+    expect((await filesUnder([seen], thread)).size).toBe(0);
+    const both = await filesUnder([seen, made], thread);
+    expect(both.get("m1")?.map(({ fileId }) => fileId)).toEqual(["made"]);
+  });
+
   it("一轮里先写文件再回答，文件挂在回答下面；一轮说了几次话，各自只挂之前刚写的文件", async () => {
     const thread = [
       message("m1", 1, "run-1", "owner", at("16:00:00")),

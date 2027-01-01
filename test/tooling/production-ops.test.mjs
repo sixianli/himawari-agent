@@ -3433,6 +3433,16 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "--since 2026-12-15T09:00:00Z ",
     );
+    writeFileSync(path.join(directory, "calls"), "");
+    const oneRound = run("run-trace", directory, environment, "real-jobs:labels-1\n").child;
+    expect(oneRound.status).toBe(0);
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
+      /cli data export-run-trace --live --real-jobs labels-1 --config /,
+    );
+    writeFileSync(path.join(directory, "calls"), "");
+    const odd = run("run-trace", directory, environment, "real-jobs:../x\n").child;
+    expect(odd.stderr).toContain("OPS_REFUSED RUN_TRACE_AT_INVALID");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toBe("");
     const log = path.join(directory, "ops.log");
     writeFileSync(log, child.stdout);
     const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);

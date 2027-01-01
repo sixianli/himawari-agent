@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
-  CALL_PROOF_PREFIX,
   type ClockPort,
+  callProof,
   type PayloadProtectorPort,
   type PayloadStorePort,
   PORT_ERROR_CODES,
   type RunModelSelection,
   type ThreadCommandService,
   type ThreadRepositoryPort,
+  type VoiceHeardAloud,
   type VoiceReadingPort,
 } from "@himawari-agent/application";
 import { isConflict } from "./context-external-content.js";
@@ -62,6 +63,7 @@ export class ProductionVoiceThread implements VoiceReadingPort {
     readonly sentenceId: string;
     readonly text: string;
     readonly occurredAt: string;
+    readonly aloud?: VoiceHeardAloud | undefined;
   }): Promise<{ readonly messageId: string }> {
     const { ownerId, agentId, threadId, sessionId, deviceId, callId } = this.#options;
     const { key, messageId, turnId, runId } = this.idsOf(input.sentenceId);
@@ -82,7 +84,7 @@ export class ProductionVoiceThread implements VoiceReadingPort {
           sessionId,
           idempotencyKey: `call-message:${key}`,
           contentRef,
-          sourceProofRef: `${CALL_PROOF_PREFIX}${deviceId}`,
+          sourceProofRef: callProof(deviceId, input.aloud),
           dataClassification: "private",
           resultRef,
           messageId,

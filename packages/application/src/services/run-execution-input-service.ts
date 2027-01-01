@@ -26,7 +26,11 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import { runArtifactKey } from "../ports/run-artifact-registry.js";
-import { VOICE_CALL_SOURCE_ATTRIBUTE } from "../ports/voice-call.js";
+import {
+  ALOUD_ATTRIBUTES,
+  VOICE_CALL_SOURCE_ATTRIBUTE,
+  type VoiceHeardAloud,
+} from "../ports/voice-call.js";
 import type { ExecuteCoordinatedRunInput, RunCoordinatorCommands } from "./run-coordinator.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
@@ -70,6 +74,7 @@ export interface OwnerMessagePart {
   readonly chatApp?: string;
   readonly viaTalk?: boolean;
   readonly viaCall?: boolean;
+  readonly aloud?: VoiceHeardAloud;
 }
 
 function enclosed(tag: string, attributes: string, text: string): string {
@@ -77,11 +82,11 @@ function enclosed(tag: string, attributes: string, text: string): string {
 }
 
 function ownerMessageBlock(message: OwnerMessagePart): string {
-  const { id, text, viaPhoneVoice, chatApp, viaCall } = message;
+  const { id, text, viaPhoneVoice, chatApp, viaCall, aloud } = message;
   const source = tappedOption(id)
     ? ' source="tapped-option"'
     : viaCall
-      ? ` ${VOICE_CALL_SOURCE_ATTRIBUTE}`
+      ? ` ${[VOICE_CALL_SOURCE_ATTRIBUTE, ...(aloud ? [ALOUD_ATTRIBUTES[aloud]] : [])].join(" ")}`
       : viaPhoneVoice
         ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}`
         : chatApp
@@ -386,6 +391,7 @@ export class RunExecutionInputService {
         ...(source.chatApp ? { chatApp: source.chatApp } : {}),
         viaTalk: source.viaTalk === true,
         viaCall: source.viaCall === true,
+        ...(source.aloud ? { aloud: source.aloud } : {}),
       },
     ];
     for (const message of folded)
@@ -396,6 +402,7 @@ export class RunExecutionInputService {
         ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
         viaCall: message.viaCall === true,
+        ...(message.aloud ? { aloud: message.aloud } : {}),
       });
     const text = [
       ownerMessagesPrompt(parts),

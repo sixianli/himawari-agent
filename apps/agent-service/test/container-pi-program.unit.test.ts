@@ -15,6 +15,7 @@ const boundary = vi.hoisted(() => ({
     exitCode: undefined as number | undefined,
   },
   metadata: vi.fn(),
+  open: vi.fn(),
   operations: vi.fn(),
   execute: vi.fn(),
   exportFile: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("node:process", () => ({ default: boundary.process }));
 vi.mock("node:fs/promises", async (original) => ({
   ...(await original<object>()),
   lstat: boundary.metadata,
+  open: boundary.open,
 }));
 vi.mock("@himawari-agent/platform-node", async (original) => ({
   ...(await original<object>()),
@@ -89,6 +91,7 @@ beforeEach(() => {
     isDirectory: () => true,
     isSymbolicLink: () => false,
   });
+  boundary.open.mockRejectedValue(new Error("ENOENT"));
   boundary.operations.mockResolvedValue({ executeCommand: boundary.command });
   boundary.command.mockResolvedValue({ exitCode: 0 });
   boundary.execute.mockResolvedValue({
@@ -172,6 +175,22 @@ describe("Pi program running inside the owner's computer", () => {
     failed();
     expect(boundary.operations).not.toHaveBeenCalled();
   });
+  it.each([
+    ["图片", Buffer.from("89504e470d0a1a0a", "hex"), true],
+    ["反向：名字像图片的文字", Buffer.from("只是一段文字"), false],
+  ])("[ADR-0443] read 打开文件时按内容认图片：%s", async (_name, bytes, picture) => {
+    const close = vi.fn(async () => undefined);
+    boundary.open.mockResolvedValue({
+      read: async (head: Buffer) => ({ bytesRead: bytes.copy(head) }),
+      close,
+    });
+    await run({ ...input(), parametersJson: '{"path":"menu.png"}' });
+    expect(boundary.open.mock.calls[0]?.[0]).toBe(`${PI_COMPUTER_WORKSPACE}/menu.png`);
+    expect(close).toHaveBeenCalledOnce();
+    expect(boundary.execute).toHaveBeenCalledTimes(picture ? 0 : 1);
+    if (picture) expect(output()).toMatchObject({ details: { picture: true }, isError: false });
+  });
+
   it("refuses a workspace that is a link to somewhere else", async () => {
     boundary.metadata.mockResolvedValue({
       dev: 1,

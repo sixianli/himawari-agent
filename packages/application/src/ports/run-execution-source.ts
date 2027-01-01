@@ -6,6 +6,7 @@ import type {
   SessionId,
   ThreadId,
   TriggerId,
+  VoiceHeardAloud,
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 
@@ -41,6 +42,7 @@ export interface RunExecutionSource {
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
   readonly viaCall?: true;
+  readonly aloud?: VoiceHeardAloud;
   readonly chatApp?: string;
   readonly retryOf?: {
     readonly runId: RunId;

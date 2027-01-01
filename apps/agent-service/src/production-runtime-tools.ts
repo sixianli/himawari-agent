@@ -142,7 +142,11 @@ import {
   type BackgroundCommandReceipt,
   ProductionBackgroundCommands,
 } from "./production-background-commands.js";
-import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
+import {
+  BrowserFileError,
+  type ProductionBrowserFiles,
+  type SavedFile,
+} from "./production-browser-files.js";
 import {
   BROWSER_CARD_STEP,
   BROWSER_PURCHASE_TARGET,
@@ -253,6 +257,7 @@ import {
   phoneCallPlaceDescriptor,
   phoneCallStopDescriptor,
 } from "./production-phone-call-tool.js";
+import type { ProductionPictures } from "./production-pictures.js";
 import {
   coordinatorToolDescriptor,
   type ProductionProjectWork,
@@ -911,6 +916,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly browser?: Pick<ProductionBrowserTools, "run" | "awaitsApproval">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly workspaceFiles?: Pick<ProductionBrowserFiles, "save" | "read">;
+  readonly pictures?: Pick<ProductionPictures, "look">;
   readonly markToolPlace?: (mark: ToolPlaceMark) => Promise<void>;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
@@ -1484,7 +1490,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     call: RuntimeToolInvocation,
     signal: AbortSignal | undefined,
     file: { readonly name: string; readonly bytes: Uint8Array },
-  ): Promise<string> {
+  ): Promise<SavedFile> {
     const saveCopy = this.#options.fileRead
       ? this.#workflowContext(call, digest([call.runId, call.toolCallId]), signal).saveCopy
       : undefined;
@@ -1518,7 +1524,20 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, PERCEPTION_EXTERNAL_ORIGIN);
               },
-              saveFile: (file) => this.#saveBroughtFile(call, undefined, file),
+              saveFile: async (file) => (await this.#saveBroughtFile(call, undefined, file)).card,
+              keepPicture: async (file) => {
+                const saved = await this.#saveBroughtFile(call, undefined, file);
+                const seen = await this.#options.pictures
+                  ?.look({
+                    runId: call.runId,
+                    modelRef: call.context?.modelRef ?? "",
+                    relativePath: saved.relativePath,
+                    shownPath: saved.shownPath,
+                    deadlineAt: call.executionDeadlineAt ?? "",
+                  })
+                  .catch(() => undefined);
+                return { card: saved.card, ...(seen?.image ? { image: seen.image } : {}) };
+              },
               readFile: async (file) => {
                 if (!this.#options.workspaceFiles)
                   throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
@@ -1730,7 +1749,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   place,
                 });
               },
-              saveDownload: (download) => this.#saveBroughtFile(call, signal, download),
+              saveDownload: async (download) =>
+                (await this.#saveBroughtFile(call, signal, download)).card,
               readUpload: async (file) => {
                 if (!this.#options.workspaceFiles)
                   throw new BrowserFileError("COMPUTER_NOT_CONFIGURED");
@@ -2031,8 +2051,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         gate,
         viewLook
           ? async (call) => ({
-              ...(await viewLook.keep(call, (photo) =>
-                this.#saveBroughtFile(call, undefined, photo),
+              ...(await viewLook.keep(
+                call,
+                async (photo) => (await this.#saveBroughtFile(call, undefined, photo)).card,
               )),
               contentClassification: "private",
             })

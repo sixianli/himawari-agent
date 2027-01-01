@@ -18,6 +18,7 @@ import * as passwordAsks from "./password-asks.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as phoneApps from "./phone-apps.js";
+import * as pictures from "./pictures.js";
 import * as proactive from "./proactive.js";
 import * as projectCoordinator from "./project-coordinator.js";
 import * as projects from "./projects.js";
@@ -56,6 +57,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     passwordAsks,
     phone,
     phoneApps,
+    pictures,
     proactive,
     projectCoordinator,
     projects,

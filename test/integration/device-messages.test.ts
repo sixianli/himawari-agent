@@ -108,6 +108,7 @@ async function setup() {
         holdInTrial: async () => undefined,
         markExternalContent: () => h.externalContent.mark(createRunId("run-1"), "perception_read"),
         saveFile: async () => "",
+        keepPicture: async () => ({ card: "" }),
         readFile: async () => new Uint8Array(),
       },
     )) as PerceptionToolResult & { value: Record<string, unknown> };

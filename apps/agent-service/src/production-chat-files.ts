@@ -19,12 +19,14 @@ import {
   type DeviceChatFiles,
   PAIRED_DEVICE_ERROR_CODES,
   PairedDeviceError,
+  pictureKind,
 } from "@himawari-agent/platform-node";
 import {
   ATTACHED_FILE_CARD,
   ATTACHED_FILE_MORE_HEADINGS,
   ATTACHED_FILE_NO_HEADINGS,
   ATTACHED_FILE_NOT_PLACED,
+  ATTACHED_FILE_PICTURE,
   ATTACHED_FILE_REASON_BINARY,
   ATTACHED_FILE_REASON_CONVERT_FAILED,
   ATTACHED_FILE_REASON_NEEDS_PASSWORD,
@@ -126,30 +128,11 @@ export interface ProductionChatFilesOptions {
   readonly warn?: (event: Record<string, unknown>) => void;
 }
 
-const IMAGE_SIGNATURES: readonly {
-  readonly mediaType: string;
-  readonly matches: (bytes: Buffer) => boolean;
-}[] = [
-  {
-    mediaType: "image/jpeg",
-    matches: (bytes) => bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
-  },
-  {
-    mediaType: "image/png",
-    matches: (bytes) => bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")),
-  },
-  {
-    mediaType: "image/gif",
-    matches: (bytes) => /^GIF8[79]a/u.test(bytes.toString("latin1", 0, 6)),
-  },
-  {
-    mediaType: "image/webp",
-    matches: (bytes) => /^RIFF.{4}WEBP$/su.test(bytes.toString("latin1", 0, 12)),
-  },
-];
+const CHAT_IMAGE_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
 export function chatImageMediaType(bytes: Buffer): string | undefined {
-  return IMAGE_SIGNATURES.find((signature) => signature.matches(bytes))?.mediaType;
+  const mediaType = pictureKind(bytes)?.mediaType;
+  return mediaType && CHAT_IMAGE_MEDIA_TYPES.has(mediaType) ? mediaType : undefined;
 }
 
 export function chatFileName(name: string): string {
@@ -164,13 +147,13 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function modelPath(grant: HostDirectoryGrant, relative: string): string {
+export function displayedPath(grant: HostDirectoryGrant, relative: string): string {
   return path.posix.join(grant.displayPath, relative);
 }
 
 function textCopy(grant: HostDirectoryGrant, placed: ProductionComputerPlacedFile): string {
   return placed.textPath
-    ? renderPrompt(ATTACHED_FILE_TEXT_COPY, { path: modelPath(grant, placed.textPath) })
+    ? renderPrompt(ATTACHED_FILE_TEXT_COPY, { path: displayedPath(grant, placed.textPath) })
     : "";
 }
 
@@ -189,8 +172,10 @@ export function renderChatFileCard(input: {
   readonly placed: ProductionComputerPlacedFile;
 }): string {
   const { grant, bytes, placed } = input;
-  const where = modelPath(grant, placed.path);
+  const where = displayedPath(grant, placed.path);
   const size = formatFileSize(bytes);
+  if (placed.unreadable === "binary" && classifyThreadArtifact(placed.path).kind === "image")
+    return renderPrompt(ATTACHED_FILE_PICTURE, { path: where, size });
   if (placed.unreadable || placed.lines === undefined)
     return renderPrompt(ATTACHED_FILE_UNREADABLE, {
       path: where,

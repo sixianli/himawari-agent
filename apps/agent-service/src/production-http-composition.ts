@@ -110,6 +110,7 @@ import {
   RuntimeHealthModel,
   readWebManifestIcons,
   ScopedThreadSearchTokenizer,
+  type ServiceLogos,
   type ThreadSignalHub,
   type UtterancePrefetchPort,
   type VoiceFrontLines,
@@ -539,6 +540,7 @@ export interface ProductionHttpCompositionOptions {
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
   readonly appProfiles?: AppConnectionProfiles;
+  readonly serviceLogos?: ServiceLogos;
   readonly chatApps?: {
     readonly adapters: readonly ChatAppAdapter[];
     readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
@@ -2650,6 +2652,14 @@ export async function createProductionHttpComposition(
             connections: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
                 ? deviceConnections(options.proactive, options.appConnections, options.appProfiles)
+                : undefined,
+          }
+        : {}),
+      ...(options.serviceLogos
+        ? {
+            serviceLogos: (scope: PairedDeviceScope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId
+                ? options.serviceLogos
                 : undefined,
           }
         : {}),
