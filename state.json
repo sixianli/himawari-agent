@@ -4153,7 +4153,8 @@
       "53094931157",
       "53094933209",
       "53099476334",
-      "53102764703"
+      "53102764703",
+      "53106171244"
     ],
     "tasks": [
       {
@@ -5696,8 +5697,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected",
           "ui:HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53106171244",
         "failures": 0,
         "results": null
       },
