@@ -39,7 +39,8 @@
     "53075331383",
     "53079058698",
     "53079389364",
-    "53080896222"
+    "53080896222",
+    "53082701944"
   ],
   "current": {
     "base": null,
@@ -81,8 +82,25 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testProbe275TapHimawariOverAFullChat"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53082701944",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe275TapHimawariOverAFullChat",
+            "state": "failed",
+            "why": "没有轮到跑"
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "e2e:HimawariUITests/EndToEndTests/testProbe275TapHimawariOverAFullChat"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
