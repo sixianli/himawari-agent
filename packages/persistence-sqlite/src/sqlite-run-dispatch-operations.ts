@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  RunDispatchCandidate,
   RunDispatchPort,
   RunExecutionLease,
   RunReconciliationPort,
@@ -24,15 +25,15 @@ import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
 import { writeRunReceiptInTransaction } from "./sqlite-run-lifecycle-operations.ts";
 import {
+  RUN_COMPLETION_RECOVERY_SQL,
+  RUN_EXPIRED_RECONCILIATION_SQL,
+} from "./sqlite-run-recovery.ts";
+import {
   BLOCKS_LATER_RUNS_SQL,
   HAS_OWN_ROOM_SQL,
   HELD_IN_INBOX_SQL,
   listSetAside,
 } from "./sqlite-run-set-aside.ts";
-import {
-  RUN_COMPLETION_RECOVERY_SQL,
-  RUN_EXPIRED_RECONCILIATION_SQL,
-} from "./sqlite-run-recovery.ts";
 import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
 
 type Failure = (code: string, message: string, details?: Readonly<Record<string, string>>) => never;
@@ -201,51 +202,69 @@ export class SqliteRunDispatchOperations {
     this.fail = fail;
   }
 
-  execute(operation: string, input: unknown): unknown {
-    try {
-      const value = record(input);
-      switch (operation) {
-        case "runDispatch.listClaimable":
-          return this.listClaimableSync(value as Parameters<RunDispatchPort["listClaimable"]>[0]);
-        case "runDispatch.listReconciliationRequired":
-          return this.listReconciliationRequiredSync(
-            value as Parameters<RunDispatchPort["listReconciliationRequired"]>[0],
-          );
-        case "runDispatch.settleExpired":
-          return this.settleExpiredSync(
-            value as Parameters<RunReconciliationPort["settleExpired"]>[0],
-          );
-        case "runDispatch.quarantine":
-          return this.quarantineSync(value as Parameters<RunReconciliationPort["quarantine"]>[0]);
-        case "runDispatch.failUnstarted":
-          return this.failUnstartedSync(
-            value as Parameters<RunReconciliationPort["failUnstarted"]>[0],
-          );
-        case "runDispatch.claim":
-          return this.claimSync(value as Parameters<SqliteRunDispatchOperations["claim"]>[0]);
-        case "runDispatch.renew":
-          return this.renewSync(value as Parameters<SqliteRunDispatchOperations["renew"]>[0]);
-        case "runDispatch.release":
-          return this.releaseSync(value as Parameters<SqliteRunDispatchOperations["release"]>[0]);
-        case "runDispatch.listSetAside":
-          return this.listSetAsideSync(value as Parameters<RunDispatchPort["listSetAside"]>[0]);
-        case "runDispatch.noteWaitingFor":
-          return this.noteWaitingForSync(value as Parameters<RunDispatchPort["noteWaitingFor"]>[0]);
-        case "runDispatch.assertHeld":
-          return this.assertHeldSync(
-            value as Parameters<SqliteRunDispatchOperations["assertHeld"]>[0],
-          );
-        case "runDispatch.currentExecutionLease":
-          return this.currentExecutionLeaseSync(
-            value as { readonly runId: string; readonly at: string },
-          );
-        default:
-          return this.fail("PORT_INVALID_OPERATION", "Unknown Run dispatch operation");
-      }
-    } catch (error) {
-      if (error instanceof TypeError) return this.fail("PORT_INVALID_OPERATION", error.message);
-      throw error;
-    }
+  static operations(open: (scope: DispatchScope) => SqliteRunDispatchOperations) {
+    const scoped =
+      <Input, Result>(run: (dispatch: SqliteRunDispatchOperations, input: Input) => Result) =>
+      (payload: DispatchScope & { readonly input: Input }): Result => {
+        const dispatch = open(payload);
+        try {
+          record(payload.input);
+          return run(dispatch, payload.input);
+        } catch (error) {
+          if (error instanceof TypeError)
+            return dispatch.fail("PORT_INVALID_OPERATION", error.message);
+          throw error;
+        }
+      };
+    return {
+      "runDispatch.listClaimable": scoped(
+        (dispatch, input: Parameters<RunDispatchPort["listClaimable"]>[0]) =>
+          dispatch.listClaimableSync(input),
+      ),
+      "runDispatch.listReconciliationRequired": scoped(
+        (dispatch, input: Parameters<RunDispatchPort["listReconciliationRequired"]>[0]) =>
+          dispatch.listReconciliationRequiredSync(input),
+      ),
+      "runDispatch.settleExpired": scoped(
+        (dispatch, input: Parameters<RunReconciliationPort["settleExpired"]>[0]) =>
+          dispatch.settleExpiredSync(input),
+      ),
+      "runDispatch.quarantine": scoped(
+        (dispatch, input: Parameters<RunReconciliationPort["quarantine"]>[0]) =>
+          dispatch.quarantineSync(input),
+      ),
+      "runDispatch.failUnstarted": scoped(
+        (dispatch, input: Parameters<RunReconciliationPort["failUnstarted"]>[0]) =>
+          dispatch.failUnstartedSync(input),
+      ),
+      "runDispatch.claim": scoped(
+        (dispatch, input: Parameters<SqliteRunDispatchOperations["claim"]>[0]) =>
+          dispatch.claimSync(input),
+      ),
+      "runDispatch.renew": scoped(
+        (dispatch, input: Parameters<SqliteRunDispatchOperations["renew"]>[0]) =>
+          dispatch.renewSync(input),
+      ),
+      "runDispatch.release": scoped(
+        (dispatch, input: Parameters<SqliteRunDispatchOperations["release"]>[0]) =>
+          dispatch.releaseSync(input),
+      ),
+      "runDispatch.listSetAside": scoped(
+        (dispatch, input: Parameters<RunDispatchPort["listSetAside"]>[0]) =>
+          dispatch.listSetAsideSync(input),
+      ),
+      "runDispatch.noteWaitingFor": scoped(
+        (dispatch, input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]) =>
+          dispatch.noteWaitingForSync(input),
+      ),
+      "runDispatch.assertHeld": scoped(
+        (dispatch, input: Parameters<SqliteRunDispatchOperations["assertHeld"]>[0]) =>
+          dispatch.assertHeldSync(input),
+      ),
+      "runDispatch.currentExecutionLease": scoped((dispatch, input: { readonly runId: string }) =>
+        dispatch.currentExecutionLeaseSync(input),
+      ),
+    };
   }
 
   async listClaimable(input: Parameters<RunDispatchPort["listClaimable"]>[0]) {
@@ -328,7 +347,7 @@ export class SqliteRunDispatchOperations {
         ownerMessageKind: OWNER_MESSAGE_INBOX_KIND,
         needsRoom: input.needsRoom === undefined ? null : Number(input.needsRoom),
       });
-    return rows.map((row) => this.candidate(record(row), false));
+    return rows.map((row) => this.claimable(record(row)));
   }
 
   async listSetAside(input: Parameters<RunDispatchPort["listSetAside"]>[0]) {
@@ -442,7 +461,8 @@ export class SqliteRunDispatchOperations {
     return rows.map((row) => {
       const value = record(row);
       return {
-        ...this.candidate(value, true),
+        ...this.dispatched(value),
+        action: "reconcile" as const,
         scanUpperBoundRunId: createRunId(
           text(value["scan_upper_bound_run_id"], "scanUpperBoundRunId"),
         ),
@@ -1168,31 +1188,39 @@ export class SqliteRunDispatchOperations {
     return this.toLease(current);
   }
 
-  private candidate(row: Record<string, unknown>, reconciliation: boolean) {
-    const checkpointPhase = optionalTextValue(row, "checkpoint_phase");
-    const runStatus = text(row["status"], "status");
-    const action =
-      reconciliation || checkpointPhase === null || checkpointPhase === "accepted"
-        ? reconciliation
-          ? "reconcile"
-          : "start"
-        : checkpointPhase === "reconciling_external_result" ||
-            row["checkpoint_terminal_status"] === "completed"
+  private claimable(row: Record<string, unknown>): RunDispatchCandidate {
+    const dispatched = this.dispatched(row);
+    const { checkpointPhase } = dispatched;
+    if (checkpointPhase === null || checkpointPhase === "accepted")
+      return { ...dispatched, action: "start" };
+    return {
+      ...dispatched,
+      action:
+        checkpointPhase === "reconciling_external_result" ||
+        row["checkpoint_terminal_status"] === "completed"
           ? "deliver_completed"
-          : "resume";
+          : "resume",
+    };
+  }
+
+  private dispatched(row: Record<string, unknown>) {
+    const checkpointPhase = optionalTextValue(
+      row,
+      "checkpoint_phase",
+    ) as RunDispatchCandidate["checkpointPhase"];
+    const runStatus = text(row["status"], "status") as RunDispatchCandidate["runStatus"];
     return {
       ownerId: createOwnerId(text(row["owner_id"], "owner_id")),
       agentId: createAgentId(text(row["agent_id"], "agent_id")),
       runId: createRunId(text(row["id"], "id")),
-      sessionId: text(row["session_id"], "session_id"),
-      triggerId: text(row["trigger_id"], "trigger_id"),
-      threadId: row["thread_id"] === null ? null : text(row["thread_id"], "thread_id"),
+      sessionId: text(row["session_id"], "session_id") as RunDispatchCandidate["sessionId"],
+      triggerId: text(row["trigger_id"], "trigger_id") as RunDispatchCandidate["triggerId"],
+      threadId: optionalTextValue(row, "thread_id") as RunDispatchCandidate["threadId"],
       runRevision: numberValue(row, "revision"),
       runStatus,
       checkpointPhase,
       leaseRevision: numberValue(row, "lease_revision"),
-      action,
-    } as const;
+    };
   }
 
   private readRun(runId: string): RunRow | undefined {

@@ -106,32 +106,20 @@ export class SqliteVaultOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "vault.listItems":
-        return this.listItems(payload as VaultScope);
-      case "vault.readManifest":
-        return this.readManifest(payload as VaultScope);
-      case "vault.applyChange":
-        return this.applyChange(payload as ChangeInput);
-      case "vault.createRequest":
-        return this.createRequest(payload as CreateInput);
-      case "vault.readRequest":
-        return this.readRequest(payload as VaultScope & { id: string });
-      case "vault.listPendingRequests":
-        return this.listPendingRequests(payload as VaultScope & { now: string });
-      case "vault.decideRequest":
-        return this.decideRequest(payload as DecideInput);
-      case "vault.expireOverdue":
-        return this.expireOverdue(payload as VaultScope & { now: string });
-      case "vault.recordUsage":
-        return this.recordUsage(payload as UsageInput);
-      case "vault.listUsage":
-        return this.listUsage(payload as VaultScope & { itemId: string | null; limit: number });
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown vault operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "vault.listItems": (payload: VaultScope) => this.listItems(payload),
+    "vault.readManifest": (payload: VaultScope) => this.readManifest(payload),
+    "vault.applyChange": (payload: ChangeInput) => this.applyChange(payload),
+    "vault.createRequest": (payload: CreateInput) => this.createRequest(payload),
+    "vault.readRequest": (payload: VaultScope & { id: string }) => this.readRequest(payload),
+    "vault.listPendingRequests": (payload: VaultScope & { now: string }) =>
+      this.listPendingRequests(payload),
+    "vault.decideRequest": (payload: DecideInput) => this.decideRequest(payload),
+    "vault.expireOverdue": (payload: VaultScope & { now: string }) => this.expireOverdue(payload),
+    "vault.recordUsage": (payload: UsageInput) => this.recordUsage(payload),
+    "vault.listUsage": (payload: VaultScope & { itemId: string | null; limit: number }) =>
+      this.listUsage(payload),
+  };
 
   private listItems(scope: VaultScope): readonly VaultItemRecord[] {
     const rows = this.database

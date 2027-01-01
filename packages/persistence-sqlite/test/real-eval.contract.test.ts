@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SqliteRealEvalOperations } from "../src/sqlite-real-eval-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
@@ -41,13 +42,15 @@ async function open() {
     )
     .run(OWNER, AGENT, T0);
   const failures: string[] = [];
-  const operations = new SqliteRealEvalOperations(
-    database,
-    (code) => {
-      failures.push(code);
-      throw new Error(code);
-    },
-    () => undefined,
+  const operations = callByName(
+    new SqliteRealEvalOperations(
+      database,
+      (code) => {
+        failures.push(code);
+        throw new Error(code);
+      },
+      () => undefined,
+    ),
   );
   return { database, operations, failures };
 }

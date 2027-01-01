@@ -36,28 +36,17 @@ export class SqliteWebPushOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "webPush.readKinds":
-        return this.readKinds(payload as WebPushScope);
-      case "webPush.setKind":
-        return this.setKind(payload as Input<"setKind">);
-      case "webPush.readCursor":
-        return this.readCursor(payload as Input<"readCursor">);
-      case "webPush.enqueue":
-        return this.enqueue(payload as Input<"enqueue">);
-      case "webPush.listRecent":
-        return this.listRecent(payload as Input<"listRecent">);
-      case "webPush.deferItem":
-        return this.deferItem(payload as Input<"deferItem">);
-      case "webPush.listFinishedRuns":
-        return this.listFinishedRuns(payload as Input<"listFinishedRuns">);
-      case "webPush.prune":
-        return this.prune(payload as Input<"prune">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown web push operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "webPush.readKinds": (payload: WebPushScope) => this.readKinds(payload),
+    "webPush.setKind": (payload: Input<"setKind">) => this.setKind(payload),
+    "webPush.readCursor": (payload: Input<"readCursor">) => this.readCursor(payload),
+    "webPush.enqueue": (payload: Input<"enqueue">) => this.enqueue(payload),
+    "webPush.listRecent": (payload: Input<"listRecent">) => this.listRecent(payload),
+    "webPush.deferItem": (payload: Input<"deferItem">) => this.deferItem(payload),
+    "webPush.listFinishedRuns": (payload: Input<"listFinishedRuns">) =>
+      this.listFinishedRuns(payload),
+    "webPush.prune": (payload: Input<"prune">) => this.prune(payload),
+  };
 
   private time(value: string) {
     if (!valid(value)) this.fail("PORT_INVALID_OPERATION", "Web push time is invalid");

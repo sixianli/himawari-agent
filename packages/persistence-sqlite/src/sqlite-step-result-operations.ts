@@ -23,16 +23,10 @@ export class SqliteStepResultOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "stepResult.read":
-        return this.read(payload as Input<"read">);
-      case "stepResult.record":
-        return this.record(payload as Input<"record">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", "Unknown step result operation");
-    }
-  }
+  readonly operations = {
+    "stepResult.read": (payload: Input<"read">) => this.read(payload),
+    "stepResult.record": (payload: Input<"record">) => this.record(payload),
+  };
 
   private read(input: Input<"read">): readonly StoredStepResult[] {
     if (!Array.isArray(input.itemIds) || input.itemIds.length > STEP_RESULTS_PER_QUERY)

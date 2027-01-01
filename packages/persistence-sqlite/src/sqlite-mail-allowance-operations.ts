@@ -17,22 +17,13 @@ export class SqliteMailAllowanceOperations {
     this.fail = fail;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "mailAllowance.rememberFree":
-        return this.rememberFree(payload as Input<"rememberFree">);
-      case "mailAllowance.freeIn":
-        return this.freeIn(payload as Input<"freeIn">);
-      case "mailAllowance.reserve":
-        return this.reserve(payload as Input<"reserve">);
-      case "mailAllowance.used":
-        return this.used(payload as Input<"used">);
-      case "mailAllowance.release":
-        return this.release(payload as Input<"release">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown mail allowance operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "mailAllowance.rememberFree": (payload: Input<"rememberFree">) => this.rememberFree(payload),
+    "mailAllowance.freeIn": (payload: Input<"freeIn">) => this.freeIn(payload),
+    "mailAllowance.reserve": (payload: Input<"reserve">) => this.reserve(payload),
+    "mailAllowance.used": (payload: Input<"used">) => this.used(payload),
+    "mailAllowance.release": (payload: Input<"release">) => this.release(payload),
+  };
 
   private month(value: unknown): string {
     if (typeof value !== "string" || !MONTH.test(value))

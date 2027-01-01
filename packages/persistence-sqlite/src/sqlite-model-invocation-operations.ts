@@ -5,6 +5,7 @@ import type {
   ModelInvocationIdentity,
   ModelInvocationIdentityBeginInput,
   ModelInvocationIdentityBeginResult,
+  ModelInvocationIdentityPort,
   ModelInvocationIdentityRejectedInput,
   ModelInvocationIdentitySettlementInput,
   ModelInvocationIdentityStartedInput,
@@ -95,6 +96,11 @@ interface IdentityRow {
   readonly releasedAt: string | null;
   readonly actualCostMicros: number | null;
   readonly reasonCode: ModelInvocationRecordedUnknownReason | null;
+}
+
+interface Request<Name extends keyof ModelInvocationIdentityPort> {
+  readonly scope: SqliteModelBudgetScope;
+  readonly input: Parameters<ModelInvocationIdentityPort[Name]>[0];
 }
 
 interface ParsedEnvelope {
@@ -435,27 +441,26 @@ export class SqliteModelInvocationOperations {
     this.budget = budget;
   }
 
-  execute(operation: string, payload: unknown): unknown {
+  readonly operations = {
+    "modelInvocation.begin": (payload: Request<"begin">) =>
+      this.guarded(payload, (envelope) => this.beginSync(envelope)),
+    "modelInvocation.markStarted": (payload: Request<"markStarted">) =>
+      this.guarded(payload, (envelope) => this.markStartedSync(envelope)),
+    "modelInvocation.releaseReserved": (payload: Request<"releaseReserved">) =>
+      this.guarded(payload, (envelope) => this.releaseReservedSync(envelope)),
+    "modelInvocation.settle": (payload: Request<"settle">) =>
+      this.guarded(payload, (envelope) => this.settleSync(envelope)),
+    "modelInvocation.markUnknown": (payload: Request<"markUnknown">) =>
+      this.guarded(payload, (envelope) => this.markUnknownSync(envelope)),
+    "modelInvocation.settleRejected": (payload: Request<"settleRejected">) =>
+      this.guarded(payload, (envelope) => this.settleRejectedSync(envelope)),
+    "modelInvocation.read": (payload: Request<"read">) =>
+      this.guarded(payload, (envelope) => this.readSync(envelope)),
+  };
+
+  private guarded<Result>(payload: unknown, run: (envelope: ParsedEnvelope) => Result): Result {
     try {
-      const envelope = parseEnvelope(payload);
-      switch (operation) {
-        case "modelInvocation.begin":
-          return this.beginSync(envelope);
-        case "modelInvocation.markStarted":
-          return this.markStartedSync(envelope);
-        case "modelInvocation.releaseReserved":
-          return this.releaseReservedSync(envelope);
-        case "modelInvocation.settle":
-          return this.settleSync(envelope);
-        case "modelInvocation.markUnknown":
-          return this.markUnknownSync(envelope);
-        case "modelInvocation.settleRejected":
-          return this.settleRejectedSync(envelope);
-        case "modelInvocation.read":
-          return this.readSync(envelope);
-        default:
-          return this.fail("PORT_INVALID_OPERATION", "Unknown model invocation operation");
-      }
+      return run(parseEnvelope(payload));
     } catch (error) {
       if (error instanceof TypeError) return this.fail("PORT_INVALID_OPERATION", error.message);
       throw error;

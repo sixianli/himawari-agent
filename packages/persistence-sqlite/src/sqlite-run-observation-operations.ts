@@ -84,21 +84,13 @@ export class SqliteRunObservationOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "runObservations.recordToolCall":
-        return this.recordToolCall(payload as ToolCallObservation);
-      case "runObservations.recordFirstText":
-        return this.recordFirstText(payload as FirstTextObservation);
-      case "runObservations.recordEnding":
-        return this.recordEnding(payload as RunEndingRecord);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown run observation operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "runObservations.recordToolCall": (payload: ToolCallObservation) =>
+      this.recordToolCall(payload),
+    "runObservations.recordFirstText": (payload: FirstTextObservation) =>
+      this.recordFirstText(payload),
+    "runObservations.recordEnding": (payload: RunEndingRecord) => this.recordEnding(payload),
+  };
 
   private recordToolCall(input: ToolCallObservation): void {
     if (!validToolCall(input)) {

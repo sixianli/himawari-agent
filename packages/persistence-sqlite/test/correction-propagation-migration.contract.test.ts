@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
-
 import {
   applyMigrations,
   createVerifiedMigrationSnapshot,
@@ -11,6 +10,7 @@ import {
   openQualifiedDatabase,
 } from "../src/index.ts";
 import { SqliteCorrectionReviewOperations } from "../src/sqlite-correction-review-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
@@ -121,12 +121,14 @@ const openCurrent = migratedDatabaseBuiltOnce("correction-propagation", async ({
 
 async function openLatest() {
   const { database } = await openCurrent();
-  const operations = new SqliteCorrectionReviewOperations(
-    database,
-    (code, message) => {
-      throw new Error(`${code}: ${message}`);
-    },
-    () => undefined,
+  const operations = callByName(
+    new SqliteCorrectionReviewOperations(
+      database,
+      (code, message) => {
+        throw new Error(`${code}: ${message}`);
+      },
+      () => undefined,
+    ),
   );
   return {
     database,

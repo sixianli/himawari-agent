@@ -28,23 +28,13 @@ export class SqlitePendingAuthorizationOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "pendingAuthorizations.save":
-        return this.save(payload as Input<"save">);
-      case "pendingAuthorizations.list":
-        return this.list(payload as Input<"list">);
-      case "pendingAuthorizations.remove":
-        return this.remove(payload as Input<"remove">);
-      case "pendingAuthorizations.removeExpired":
-        return this.removeExpired(payload as Input<"removeExpired">);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown pending authorization operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "pendingAuthorizations.save": (payload: Input<"save">) => this.save(payload),
+    "pendingAuthorizations.list": (payload: Input<"list">) => this.list(payload),
+    "pendingAuthorizations.remove": (payload: Input<"remove">) => this.remove(payload),
+    "pendingAuthorizations.removeExpired": (payload: Input<"removeExpired">) =>
+      this.removeExpired(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message) as never;

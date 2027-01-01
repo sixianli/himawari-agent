@@ -78,23 +78,12 @@ export class SqliteCacheKeepaliveOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "cacheKeepalive.remember":
-        return this.remember(payload as CacheKeepaliveStart);
-      case "cacheKeepalive.active":
-        return this.active(payload as CacheKeepaliveScope);
-      case "cacheKeepalive.warmed":
-        return this.warmed(payload as WarmedInput);
-      case "cacheKeepalive.stop":
-        return this.stop(payload as StopInput);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown cache keepalive operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "cacheKeepalive.remember": (payload: CacheKeepaliveStart) => this.remember(payload),
+    "cacheKeepalive.active": (payload: CacheKeepaliveScope) => this.active(payload),
+    "cacheKeepalive.warmed": (payload: WarmedInput) => this.warmed(payload),
+    "cacheKeepalive.stop": (payload: StopInput) => this.stop(payload),
+  };
 
   private remember(input: CacheKeepaliveStart): void {
     if (!validStart(input))

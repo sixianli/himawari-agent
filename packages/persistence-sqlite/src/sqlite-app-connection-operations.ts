@@ -38,36 +38,20 @@ export class SqliteAppConnectionOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "appConnections.listProfiles":
-        return this.listProfiles(payload as AppConnectionScope);
-      case "appConnections.saveProfile":
-        return this.saveProfile(payload as Input<"saveProfile">);
-      case "appConnections.read":
-        return this.read(payload as Input<"read">);
-      case "appConnections.list":
-        return this.list(payload as AppConnectionScope);
-      case "appConnections.save":
-        return this.save(payload as Input<"save">);
-      case "appConnections.mark":
-        return this.mark(payload as Input<"mark">);
-      case "appConnections.remove":
-        return this.remove(payload as Input<"remove">);
-      case "appConnections.listApps":
-        return this.listApps(payload as AppConnectionScope);
-      case "appConnections.addApp":
-        return this.addApp(payload as Input<"addApp">);
-      case "appConnections.removeApp":
-        return this.removeApp(payload as Input<"removeApp">);
-      case "appConnections.readClient":
-        return this.readClient(payload as Input<"readClient">);
-      case "appConnections.saveClient":
-        return this.saveClient(payload as Input<"saveClient">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown app connection operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "appConnections.listProfiles": (payload: AppConnectionScope) => this.listProfiles(payload),
+    "appConnections.saveProfile": (payload: Input<"saveProfile">) => this.saveProfile(payload),
+    "appConnections.read": (payload: Input<"read">) => this.read(payload),
+    "appConnections.list": (payload: AppConnectionScope) => this.list(payload),
+    "appConnections.save": (payload: Input<"save">) => this.save(payload),
+    "appConnections.mark": (payload: Input<"mark">) => this.mark(payload),
+    "appConnections.remove": (payload: Input<"remove">) => this.remove(payload),
+    "appConnections.listApps": (payload: AppConnectionScope) => this.listApps(payload),
+    "appConnections.addApp": (payload: Input<"addApp">) => this.addApp(payload),
+    "appConnections.removeApp": (payload: Input<"removeApp">) => this.removeApp(payload),
+    "appConnections.readClient": (payload: Input<"readClient">) => this.readClient(payload),
+    "appConnections.saveClient": (payload: Input<"saveClient">) => this.saveClient(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message) as never;

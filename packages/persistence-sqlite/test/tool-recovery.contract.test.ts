@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
 import { SqliteToolRecoveryOperations } from "../src/sqlite-tool-recovery-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const scope = { ownerId: "owner-recovery", agentId: "agent-recovery" };
@@ -56,12 +57,14 @@ async function open() {
          VALUES (?, ?, ?, 'main', 1, ?, ?, 'words', 'private', 'committed', ?)`,
       )
       .run(id, ownerId, agentId, sequence + 1, role, T0);
-  const operations = new SqliteToolRecoveryOperations(
-    database,
-    (code, message) => {
-      throw new Error(`${code} ${message}`);
-    },
-    () => undefined,
+  const operations = callByName(
+    new SqliteToolRecoveryOperations(
+      database,
+      (code, message) => {
+        throw new Error(`${code} ${message}`);
+      },
+      () => undefined,
+    ),
   );
   const run = <T = ToolRecoveryWait | undefined>(
     operation: string,

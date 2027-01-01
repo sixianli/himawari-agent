@@ -99,56 +99,44 @@ export class SqliteThreadArtifactOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "threadArtifact.register":
-        return this.register(
-          payload as ThreadArtifactScope & { readonly artifact: ThreadArtifactRegistration },
-        );
-      case "threadArtifact.latest":
-        return this.latest(
-          payload as ThreadArtifactScope & { readonly threadId: string; readonly path: string },
-        );
-      case "threadArtifact.get":
-        return this.get(payload as ThreadArtifactScope & { readonly id: string });
-      case "threadArtifact.versions":
-        return this.versions(
-          payload as ThreadArtifactScope & { readonly threadId: string; readonly path: string },
-        );
-      case "threadArtifact.list":
-        return this.list(payload as ThreadArtifactListQuery);
-      case "threadArtifact.handedBack":
-        return this.handedBack(
-          payload as ThreadArtifactScope & { readonly runIds: readonly string[] },
-        );
-      case "threadArtifact.markDeleted":
-        return this.markDeleted(
-          payload as ThreadArtifactScope & {
-            readonly threadId: string;
-            readonly paths: readonly string[];
-            readonly deletedAt: string;
-            readonly runId: string;
-            readonly toolCallId: string;
-          },
-        );
-      case "threadArtifact.hold":
-        return this.hold(
-          payload as ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
-        );
-      case "threadArtifact.held":
-        return this.held(payload as ThreadArtifactScope & { readonly approvalId: string });
-      case "threadArtifact.settleHeld":
-        return this.settleHeld(
-          payload as ThreadArtifactScope & {
-            readonly id: string;
-            readonly state: Exclude<HeldFileChangeState, "pending">;
-            readonly settledAt: string;
-          },
-        );
-      default:
-        return this.fail("PORT_INVALID_OPERATION", "Unknown thread artifact operation");
-    }
-  }
+  readonly operations = {
+    "threadArtifact.register": (
+      payload: ThreadArtifactScope & { readonly artifact: ThreadArtifactRegistration },
+    ) => this.register(payload),
+    "threadArtifact.latest": (
+      payload: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
+    ) => this.latest(payload),
+    "threadArtifact.get": (payload: ThreadArtifactScope & { readonly id: string }) =>
+      this.get(payload),
+    "threadArtifact.versions": (
+      payload: ThreadArtifactScope & { readonly threadId: string; readonly path: string },
+    ) => this.versions(payload),
+    "threadArtifact.list": (payload: ThreadArtifactListQuery) => this.list(payload),
+    "threadArtifact.handedBack": (
+      payload: ThreadArtifactScope & { readonly runIds: readonly string[] },
+    ) => this.handedBack(payload),
+    "threadArtifact.markDeleted": (
+      payload: ThreadArtifactScope & {
+        readonly threadId: string;
+        readonly paths: readonly string[];
+        readonly deletedAt: string;
+        readonly runId: string;
+        readonly toolCallId: string;
+      },
+    ) => this.markDeleted(payload),
+    "threadArtifact.hold": (
+      payload: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
+    ) => this.hold(payload),
+    "threadArtifact.held": (payload: ThreadArtifactScope & { readonly approvalId: string }) =>
+      this.held(payload),
+    "threadArtifact.settleHeld": (
+      payload: ThreadArtifactScope & {
+        readonly id: string;
+        readonly state: Exclude<HeldFileChangeState, "pending">;
+        readonly settledAt: string;
+      },
+    ) => this.settleHeld(payload),
+  };
 
   private register(
     input: ThreadArtifactScope & { readonly artifact: ThreadArtifactRegistration },

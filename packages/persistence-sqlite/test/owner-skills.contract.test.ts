@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { OwnerSkill, OwnerSkillStorePort } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { openQualifiedDatabase, schemaCatalog } from "../src/index.ts";
 import { SqliteOwnerSkillOperations } from "../src/sqlite-owner-skill-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const OWNER = "owner-skills";
@@ -15,6 +15,7 @@ const T1 = "2026-12-22T01:00:00.000Z";
 const directories: string[] = [];
 
 type Database = ReturnType<typeof openQualifiedDatabase>;
+type Operations = ReturnType<typeof callByName>;
 type SaveInput = Parameters<OwnerSkillStorePort["saveVersion"]>[0];
 
 afterEach(async () => {
@@ -36,12 +37,14 @@ async function open() {
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
       .run(agent, owner);
   }
-  const operations = new SqliteOwnerSkillOperations(
-    database,
-    (code, message) => {
-      throw new Error(`${code} ${message}`);
-    },
-    () => undefined,
+  const operations = callByName(
+    new SqliteOwnerSkillOperations(
+      database,
+      (code, message) => {
+        throw new Error(`${code} ${message}`);
+      },
+      () => undefined,
+    ),
   );
   return { database, operations };
 }
@@ -83,7 +86,7 @@ function save(
   }) as Awaited<ReturnType<OwnerSkillStorePort["saveVersion"]>>;
 }
 
-const read = (operations: SqliteOwnerSkillOperations) =>
+const read = (operations: Operations) =>
   operations.execute("ownerSkill.read", { ...scope, id: "skill-expense" }) as
     | OwnerSkill
     | undefined;

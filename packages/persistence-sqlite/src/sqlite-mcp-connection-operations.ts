@@ -103,26 +103,17 @@ export class SqliteMcpConnectionOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "mcpConnection.list":
-        return this.list(payload as Scope);
-      case "mcpConnection.read":
-        return this.read(payload as Scope & { id: string });
-      case "mcpConnection.change":
-        return this.change(payload as McpConnectionChange);
-      case "mcpConnection.touch":
-        return this.touch(
-          payload as Scope & { id: string; seenAt: string; reportedClient: string | null },
-        );
-      case "mcpConnection.addUsage":
-        return this.addUsage(payload as McpConnectionUsageAdd);
-      case "mcpConnection.usage":
-        return this.usage(payload as Scope & { fromDay: string; toDay: string });
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown MCP connection operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "mcpConnection.list": (payload: Scope) => this.list(payload),
+    "mcpConnection.read": (payload: Scope & { id: string }) => this.read(payload),
+    "mcpConnection.change": (payload: McpConnectionChange) => this.change(payload),
+    "mcpConnection.touch": (
+      payload: Scope & { id: string; seenAt: string; reportedClient: string | null },
+    ) => this.touch(payload),
+    "mcpConnection.addUsage": (payload: McpConnectionUsageAdd) => this.addUsage(payload),
+    "mcpConnection.usage": (payload: Scope & { fromDay: string; toDay: string }) =>
+      this.usage(payload),
+  };
 
   private invalid(): never {
     return this.fail("PORT_INVALID_OPERATION", "MCP_CONNECTION_INPUT_INVALID");

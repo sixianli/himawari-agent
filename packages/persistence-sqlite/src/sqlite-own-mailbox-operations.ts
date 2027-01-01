@@ -50,50 +50,30 @@ export class SqliteOwnMailboxOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "ownMailbox.addAddress":
-        return this.addAddress(payload as Input<"addAddress">);
-      case "ownMailbox.readAddress":
-        return this.readAddress(payload as Input<"readAddress">);
-      case "ownMailbox.listAddresses":
-        return this.listAddresses(payload as Input<"listAddresses">);
-      case "ownMailbox.setAddressClosed":
-        return this.setAddressClosed(payload as Input<"setAddressClosed">);
-      case "ownMailbox.startRegistration":
-        return this.startRegistration(payload as Input<"startRegistration">);
-      case "ownMailbox.pausedAt":
-        return this.pausedAt(payload as Input<"pausedAt">);
-      case "ownMailbox.setPaused":
-        return this.setPaused(payload as Input<"setPaused">);
-      case "ownMailbox.onBehalfOf":
-        return this.onBehalfOf(payload as Input<"onBehalfOf">);
-      case "ownMailbox.setOnBehalfOf":
-        return this.setOnBehalfOf(payload as Input<"setOnBehalfOf">);
-      case "ownMailbox.addMail":
-        return this.addMail(payload as Input<"addMail">);
-      case "ownMailbox.readMail":
-        return this.readMail(payload as Input<"readMail">);
-      case "ownMailbox.listMails":
-        return this.listMails(payload as Input<"listMails">);
-      case "ownMailbox.listConversation":
-        return this.listConversation(payload as Input<"listConversation">);
-      case "ownMailbox.listFiles":
-        return this.listFiles(payload as Input<"listFiles">);
-      case "ownMailbox.listUntold":
-        return this.listUntold(payload as Input<"listUntold">);
-      case "ownMailbox.markTold":
-        return this.markTold(payload as Input<"markTold">);
-      case "ownMailbox.markRead":
-        return this.markRead(payload as Input<"markRead">);
-      case "ownMailbox.listRead":
-        return this.listRead(payload as Input<"listRead">);
-      case "ownMailbox.listReadInRuns":
-        return this.listReadInRuns(payload as Input<"listReadInRuns">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown mailbox operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "ownMailbox.addAddress": (payload: Input<"addAddress">) => this.addAddress(payload),
+    "ownMailbox.readAddress": (payload: Input<"readAddress">) => this.readAddress(payload),
+    "ownMailbox.listAddresses": (payload: Input<"listAddresses">) => this.listAddresses(payload),
+    "ownMailbox.setAddressClosed": (payload: Input<"setAddressClosed">) =>
+      this.setAddressClosed(payload),
+    "ownMailbox.startRegistration": (payload: Input<"startRegistration">) =>
+      this.startRegistration(payload),
+    "ownMailbox.pausedAt": (payload: Input<"pausedAt">) => this.pausedAt(payload),
+    "ownMailbox.setPaused": (payload: Input<"setPaused">) => this.setPaused(payload),
+    "ownMailbox.onBehalfOf": (payload: Input<"onBehalfOf">) => this.onBehalfOf(payload),
+    "ownMailbox.setOnBehalfOf": (payload: Input<"setOnBehalfOf">) => this.setOnBehalfOf(payload),
+    "ownMailbox.addMail": (payload: Input<"addMail">) => this.addMail(payload),
+    "ownMailbox.readMail": (payload: Input<"readMail">) => this.readMail(payload),
+    "ownMailbox.listMails": (payload: Input<"listMails">) => this.listMails(payload),
+    "ownMailbox.listConversation": (payload: Input<"listConversation">) =>
+      this.listConversation(payload),
+    "ownMailbox.listFiles": (payload: Input<"listFiles">) => this.listFiles(payload),
+    "ownMailbox.listUntold": (payload: Input<"listUntold">) => this.listUntold(payload),
+    "ownMailbox.markTold": (payload: Input<"markTold">) => this.markTold(payload),
+    "ownMailbox.markRead": (payload: Input<"markRead">) => this.markRead(payload),
+    "ownMailbox.listRead": (payload: Input<"listRead">) => this.listRead(payload),
+    "ownMailbox.listReadInRuns": (payload: Input<"listReadInRuns">) => this.listReadInRuns(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);
