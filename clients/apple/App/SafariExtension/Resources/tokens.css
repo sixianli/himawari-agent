@@ -17,6 +17,7 @@
   --color-chart-tools: rgba(37, 125, 224, 1);
   --color-chart-wait: rgba(227, 215, 168, 1);
   --color-danger: rgba(215, 0, 21, 1);
+  --color-danger-on-glass: rgba(215, 0, 21, 1);
   --color-diff-added-line: rgba(66, 104, 42, 0.12);
   --color-diff-added-word: rgba(66, 104, 42, 0.28);
   --color-diff-removed-line: rgba(167, 60, 48, 0.1);
@@ -262,6 +263,7 @@
     --color-chart-tools: rgba(37, 125, 224, 1);
     --color-chart-wait: rgba(227, 215, 168, 1);
     --color-danger: rgba(255, 105, 97, 1);
+    --color-danger-on-glass: rgba(255, 168, 163, 1);
     --color-diff-added-line: rgba(172, 205, 136, 0.14);
     --color-diff-added-word: rgba(172, 205, 136, 0.32);
     --color-diff-removed-line: rgba(239, 160, 149, 0.14);

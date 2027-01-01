@@ -61,7 +61,7 @@ struct VoiceCallActivityCard: View {
             }
         } else {
             VoiceCallHeading(state: nil)
-                .padding(DesignTokens.Size.cardPaddingX)
+                .liveActivityCard()
         }
     }
 }

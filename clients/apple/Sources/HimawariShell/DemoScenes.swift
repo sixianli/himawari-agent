@@ -1716,7 +1716,7 @@ struct ListenDemoScene: View {
     }
 
     private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(clock: time, content: content)
+        LockScreenBackdrop(content: content)
     }
 }
 
