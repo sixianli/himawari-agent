@@ -44,26 +44,15 @@ export class SqliteSkillTrialOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "skillTrial.open":
-        return this.open(payload as Input<"open">);
-      case "skillTrial.read":
-        return this.read(payload as Input<"read">);
-      case "skillTrial.list":
-        return this.list(payload as Input<"list">);
-      case "skillTrial.grades":
-        return this.grades(payload as Input<"grades">);
-      case "skillTrial.grade":
-        return this.grade(payload as Input<"grade">);
-      case "skillTrial.settle":
-        return this.settle(payload as Input<"settle">);
-      case "skillTrial.spentMicros":
-        return this.spentMicros(payload as Input<"spentMicros">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown skill trial operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "skillTrial.open": (payload: Input<"open">) => this.open(payload),
+    "skillTrial.read": (payload: Input<"read">) => this.read(payload),
+    "skillTrial.list": (payload: Input<"list">) => this.list(payload),
+    "skillTrial.grades": (payload: Input<"grades">) => this.grades(payload),
+    "skillTrial.grade": (payload: Input<"grade">) => this.grade(payload),
+    "skillTrial.settle": (payload: Input<"settle">) => this.settle(payload),
+    "skillTrial.spentMicros": (payload: Input<"spentMicros">) => this.spentMicros(payload),
+  };
 
   private text(value: unknown, maximum: number, what: string): string {
     if (typeof value !== "string" || value.length < 1 || value.length > maximum)

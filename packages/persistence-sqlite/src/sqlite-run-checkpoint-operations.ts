@@ -5,7 +5,7 @@ import type {
   RunExecutionLeaseTransactionGuard,
   StoredRunCheckpoint,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
+import type { ProductAuthorityFence, RunId } from "@himawari-agent/domain";
 import {
   createAuthorityLeaseId,
   createDeploymentId,
@@ -14,6 +14,20 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+
+interface CheckpointSubject {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly runId: RunId;
+}
+
+interface CheckpointWrite extends CheckpointSubject {
+  readonly expectedRevision: number | null;
+  readonly authority: ProductAuthorityFence;
+  readonly updatedAt: string;
+  readonly checkpoint: RunCheckpoint;
+  readonly executionLease?: RunExecutionLeaseClaim;
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -187,41 +201,48 @@ export class SqliteRunCheckpointOperations {
     this.executionLease = executionLease;
   }
 
-  execute(operation: string, value: unknown): StoredRunCheckpoint | undefined {
-    let input: Record<string, unknown>;
-    let ownerId: string;
-    let agentId: string;
-    let runId: ReturnType<typeof createRunId>;
+  readonly operations = {
+    "runCheckpoint.read": (payload: CheckpointSubject) => {
+      const { ownerId, agentId, runId } = this.subject(payload);
+      return this.read(ownerId, agentId, runId);
+    },
+    "runCheckpoint.compareAndSet": (payload: CheckpointWrite) => this.compareAndSet(payload),
+  };
+
+  private subject(payload: CheckpointSubject): CheckpointSubject {
     try {
-      input = record(value);
-      ownerId = text(input["ownerId"]);
-      agentId = text(input["agentId"]);
-      runId = createRunId(text(input["runId"]));
+      const input = record(payload);
+      return {
+        ownerId: text(input["ownerId"]),
+        agentId: text(input["agentId"]),
+        runId: createRunId(text(input["runId"])),
+      };
     } catch (error) {
       return this.fail(
         "PORT_INVALID_OPERATION",
         error instanceof Error ? error.message : "Invalid checkpoint operation",
       );
     }
-    if (operation === "runCheckpoint.read") return this.read(ownerId, agentId, runId);
-    if (operation !== "runCheckpoint.compareAndSet")
-      return this.fail("PORT_INVALID_OPERATION", "Unknown Run checkpoint operation");
+  }
+
+  private compareAndSet(payload: CheckpointWrite): StoredRunCheckpoint {
+    const { ownerId, agentId, runId } = this.subject(payload);
     let expectedRevision: number | null;
     let authority: ProductAuthorityFence;
     let updatedAt: string;
     let executionLease: RunExecutionLeaseClaim | undefined;
     try {
       expectedRevision =
-        input["expectedRevision"] === null ? null : integer(input["expectedRevision"]);
-      const rawAuthority = record(input["authority"]);
+        payload.expectedRevision === null ? null : integer(payload.expectedRevision);
+      const rawAuthority = record(payload.authority);
       authority = {
         deploymentId: createDeploymentId(text(rawAuthority["deploymentId"])),
         authorityEpoch: integer(rawAuthority["authorityEpoch"]),
         fencingToken: integer(rawAuthority["fencingToken"]),
       };
-      updatedAt = text(input["updatedAt"]);
+      updatedAt = text(payload.updatedAt);
       if (!Number.isFinite(Date.parse(updatedAt))) throw new TypeError("Invalid checkpoint time");
-      executionLease = executionLeaseFromInput(input["executionLease"]);
+      executionLease = executionLeaseFromInput(payload.executionLease);
     } catch (error) {
       return this.fail(
         "PORT_INVALID_OPERATION",
@@ -230,7 +251,7 @@ export class SqliteRunCheckpointOperations {
     }
     let next: RunCheckpoint;
     try {
-      next = checkpoint(input["checkpoint"]);
+      next = checkpoint(payload.checkpoint);
     } catch (error) {
       return this.fail(
         "PORT_INVALID_OPERATION",

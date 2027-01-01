@@ -117,24 +117,19 @@ export class SqliteModelUsageOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "modelUsage.record":
-        return this.record(payload as RecordInput);
-      case "modelUsage.toolUsageStats":
-        return this.toolUsageStats(payload as { ownerId: string; agentId: string; since: string });
-      case "modelUsage.toolAppendOutcomes":
-        return this.toolAppendOutcomes(payload as ToolAppendQuery);
-      case "modelUsage.toolsCalledSinceEarlierCompaction":
-        return this.toolsCalledSinceEarlierCompaction(
-          payload as { ownerId: string; agentId: string; threadId: string },
-        );
-      case "modelUsage.isFollowUpTurn":
-        return this.isFollowUpTurn(payload as { ownerId: string; agentId: string; runId: string });
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown model usage operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "modelUsage.record": (payload: RecordInput) => this.record(payload),
+    "modelUsage.toolUsageStats": (payload: { ownerId: string; agentId: string; since: string }) =>
+      this.toolUsageStats(payload),
+    "modelUsage.toolAppendOutcomes": (payload: ToolAppendQuery) => this.toolAppendOutcomes(payload),
+    "modelUsage.toolsCalledSinceEarlierCompaction": (payload: {
+      ownerId: string;
+      agentId: string;
+      threadId: string;
+    }) => this.toolsCalledSinceEarlierCompaction(payload),
+    "modelUsage.isFollowUpTurn": (payload: { ownerId: string; agentId: string; runId: string }) =>
+      this.isFollowUpTurn(payload),
+  };
 
   private toolUsageStats(input: {
     ownerId: string;

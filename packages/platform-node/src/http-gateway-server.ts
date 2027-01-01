@@ -30,8 +30,8 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { AccountDeletion } from "./account-deletion.js";
 import type { HttpGatewayFilesPort } from "./browser-thread-files.js";
 import type { DeviceActionHub } from "./device-action-hub.js";
+import { boundedStream } from "./device-api/held-streams.js";
 import {
-  boundedStream,
   DEVICE_API_PREFIX,
   type DeviceApiRouteOptions,
   type DeviceHomePort,

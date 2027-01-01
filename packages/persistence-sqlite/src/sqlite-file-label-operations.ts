@@ -32,18 +32,11 @@ export class SqliteFileLabelOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "fileLabel.unlabeled":
-        return this.unlabeled(payload as Input<"unlabeled">);
-      case "fileLabel.record":
-        return this.record(payload as Input<"record">);
-      case "fileLabel.labels":
-        return this.labels(payload as Input<"labels">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", "Unknown file label operation");
-    }
-  }
+  readonly operations = {
+    "fileLabel.unlabeled": (payload: Input<"unlabeled">) => this.unlabeled(payload),
+    "fileLabel.record": (payload: Input<"record">) => this.record(payload),
+    "fileLabel.labels": (payload: Input<"labels">) => this.labels(payload),
+  };
 
   private unlabeled(input: Input<"unlabeled">): readonly UnlabeledFile[] {
     if (

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
 import { openQualifiedDatabase } from "../src/index.ts";
 import { SqliteActionLedgerOperations } from "../src/sqlite-action-ledger-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
@@ -1058,12 +1059,14 @@ describe("[ADR-0375] deleting a round", () => {
 
   it("does not write the words back when a payment in a deleted round is confirmed later", () => {
     const settled = (run: string) => {
-      new SqliteActionLedgerOperations(
-        database,
-        (_code, message) => {
-          throw new Error(message);
-        },
-        () => undefined,
+      callByName(
+        new SqliteActionLedgerOperations(
+          database,
+          (_code, message) => {
+            throw new Error(message);
+          },
+          () => undefined,
+        ),
       ).execute("actionLedger.confirm", {
         ...SCOPE,
         runId: run,

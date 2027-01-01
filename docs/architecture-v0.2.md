@@ -5,7 +5,7 @@ version: "0.2"
 supersedes: ""
 superseded_by: ""
 date: "2026-12-17"
-covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-model-connections.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
+covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/service-main.ts, apps/agent-service/src/production-run-composition.ts, packages/runtime-pi/src/pi-round.ts, packages/runtime-pi/src/model-ask.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-model-connections.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
 verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 ---
 
@@ -40,7 +40,7 @@ verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 - **管理命令。** `apps/admin-cli` 编出 `himawari` 命令，做初始化、数据库升级（`himawari db migrate`）、同机恢复点（`himawari backup create/verify/restore`）、账号和沙箱预约处置、推送告警等离线管理。
 - **模型。** 模型循环和工具定义用 Pi（`@earendil-works/pi-coding-agent` 与 `@earendil-works/pi-ai`，版本固定在 `packages/runtime-pi/package.json`）。生产的主模型配置成 `provider: "magpie"`，请求发给本机的模型路由程序 Magpie，由它按路由组把请求交给 Andy 已付费套餐里的模型（[ADR 0297](adr/0297-how-model-calls-work.md)）。Magpie 模型目录里原生接口是 `/v1/messages` 的模型（例如 Claude），按 Anthropic Messages 接口发，主对话缓存留 1 小时（`apps/agent-service/src/production-model-connections.ts`，[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)）。怎样在 Pi 上开发见 [Pi 二次开发规范](pi-development-guide.md)。
 - **接应用。** 通用做法是远程 MCP 加 OAuth，填网址就能接（[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)、[ADR 0312](adr/0312-add-any-mcp-app-by-url.md)）。Gmail 是例外：用 Google OAuth 授权后直连 Gmail API 读信和发信（`packages/platform-node/src/gmail-source.ts`）；授权后只会试连一次 Google 官方的 Gmail MCP、写一条日志，不用它干活。
-- **推送。** 推送排队、开关和免打扰判断在 `apps/agent-service/src/production-web-push.ts`，发给 iPhone 和 Mac 走苹果推送 APNs（`apps/agent-service/src/production-apple-push.ts`）。名字里的“web push”是网页时代留下的：浏览器推送已删，待发的推送只在登记了能收提醒的 iPhone 时发出，没有就留在队列里等登记。
+- **推送。** 推送排队、开关和免打扰判断在 `apps/agent-service/src/production-push-outbox.ts`，发给 iPhone 和 Mac 走苹果推送 APNs（`apps/agent-service/src/production-apple-push.ts`）。名字里的“web push”是网页时代留下的：浏览器推送已删，待发的推送只在登记了能收提醒的 iPhone 时发出，没有就留在队列里等登记。
 - **上线。** 合进 `main` 后由 GitHub 工作流出包、上线，失败自动退回上一版（[ADR 0293](adr/0293-how-production-deploys-work.md)）；CI 跑在 GitHub 的免费托管机器上（[ADR 0292](adr/0292-how-ci-runs-now.md)）。PR 加 `merge-queue` 标签后由合并队列合并。安装和启停见[生产机安装与启停 Runbook](runbooks/install-start-stop-runbook.md)，备份见[机外备份 Runbook](runbooks/production-offsite-backup-runbook.md)。
 - **工具链。** Node.js `>=22.22.3`、npm `11.8.0`、TypeScript `5.9.3`（只用能直接擦除的语法）、Biome `2.3.5`、Vitest `4.1.9`，都写在根目录 `package.json`。
 
@@ -84,6 +84,16 @@ admin-cli          → application、persistence-sqlite、platform-node
 | `sensitive-capture` | 密钥识别和遮盖 |
 | `calibration` | 判断门槛和校准 |
 | `testing` | 测试用的参考实现 |
+
+改这几样东西时先看哪些文件（一个函数最多 200 行，`scripts/check-function-length.mjs` 拦新写的长函数，也拦旧的长函数再变长）：
+
+| 要改的事 | 入口 | 分出去的文件 |
+| --- | --- | --- |
+| 服务启动：按什么先后开哪些功能 | `apps/agent-service/src/service-main.ts` 的 `startTenantRuntime` | 每一步一个 `tenant-` 开头的文件 |
+| 网络接口的组装 | `apps/agent-service/src/production-http-composition.ts` | `http-` 开头的文件 |
+| 一轮运行的组装：准备资料、派工、起标题、后台记忆 | `apps/agent-service/src/production-run-composition.ts` | `run-` 开头的文件 |
+| 手机和 Mac 调的接口 | `packages/platform-node/src/device-api-routes.ts` | `packages/platform-node/src/device-api/`，一类接口一个文件 |
+| 模型的一轮运行 | `packages/runtime-pi/src/pi-runtime-adapter.ts` | 整轮在 `packages/runtime-pi/src/pi-round.ts`，一次提问在 `packages/runtime-pi/src/model-ask.ts` |
 
 [返回目录](#contents)
 

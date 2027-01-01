@@ -34,6 +34,15 @@ export {
 export { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 export { historyKeptSince } from "./history-kept-since.js";
 export { draftNote, type InterruptedDraft } from "./interrupted-draft.js";
+export type {
+  ModelResponse,
+  PiClassifierBinding,
+  PiClassifierBindingPort,
+  PiModelBinding,
+  PiModelBindingPort,
+  PiModelFallback,
+} from "./model-binding.js";
+export type { ModelFailureCode } from "./model-failures.js";
 export {
   type GatewayModelEntry,
   isRouteGroup,
@@ -64,27 +73,18 @@ export {
   type ProtectedPiModelPayloadBoundaryOptions,
   THINKING_TOKENS,
 } from "./pi-model-transport.js";
-export {
-  type AnswersInTime,
-  type AsksAhead,
-  type AuthorizedPiResources,
-  type CacheWarmInput,
-  type CacheWarmOutcome,
-  type IdleCompactionInput,
-  type IdleCompactionOutcome,
-  type ModelFailureCode,
-  type ModelResponse,
-  PiAgentRuntimeAdapter,
-  type PiAgentRuntimeAdapterDependencies,
-  type PiClassifierBinding,
-  type PiClassifierBindingPort,
-  type PiModelBinding,
-  type PiModelBindingPort,
-  type PiModelFallback,
-  type PiRuntimeResourcePort,
-  type RuntimeToolCallProgress,
-  requestWithHistory,
-} from "./pi-runtime-adapter.js";
+export { PiAgentRuntimeAdapter } from "./pi-runtime-adapter.js";
+export type {
+  AnswersInTime,
+  AsksAhead,
+  AuthorizedPiResources,
+  CacheWarmInput,
+  CacheWarmOutcome,
+  IdleCompactionInput,
+  IdleCompactionOutcome,
+  PiAgentRuntimeAdapterDependencies,
+  PiRuntimeResourcePort,
+} from "./pi-runtime-dependencies.js";
 export {
   boundPictureModel,
   type PictureModel,
@@ -108,6 +108,7 @@ export {
   type RemotePiToolProgress,
   type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
+export { requestWithHistory } from "./request-head.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {
   loadPiSkillDirectory,
@@ -118,3 +119,4 @@ export {
   SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";
 export { CALL_LIMITS, type CallLimits } from "./thinking-pace.js";
+export type { RuntimeToolCallProgress } from "./tool-call-progress.js";

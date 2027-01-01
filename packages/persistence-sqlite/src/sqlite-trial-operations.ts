@@ -47,38 +47,22 @@ export class SqliteTrialOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "trial.start":
-        return this.start(payload as Input<"start">);
-      case "trial.read":
-        return this.fetch(payload as Input<"read">);
-      case "trial.listUnfinished":
-        return this.listUnfinished(payload as Input<"listUnfinished">);
-      case "trial.listBySubject":
-        return this.listBySubject(payload as Input<"listBySubject">);
-      case "trial.listGivenFiles":
-        return this.listGivenFiles(payload as Input<"listGivenFiles">);
-      case "trial.noteSkillRead":
-        return this.noteSkillRead(payload as Input<"noteSkillRead">);
-      case "trial.recordAction":
-        return this.recordAction(payload as Input<"recordAction">);
-      case "trial.listActions":
-        return this.listActions(payload as Input<"listActions">);
-      case "trial.listRuns":
-        return this.listRuns(payload as Input<"listRuns">);
-      case "trial.settle":
-        return this.settle(payload as Input<"settle">);
-      case "trial.listFiles":
-        return this.listFiles(payload as Input<"listFiles">);
-      case "trial.noteDraftDropped":
-        return this.noteDraftDropped(payload as Input<"noteDraftDropped">);
-      case "trial.expire":
-        return this.expire(payload as Input<"expire">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown trial operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "trial.start": (payload: Input<"start">) => this.start(payload),
+    "trial.read": (payload: Input<"read">) => this.fetch(payload),
+    "trial.listUnfinished": (payload: Input<"listUnfinished">) => this.listUnfinished(payload),
+    "trial.listBySubject": (payload: Input<"listBySubject">) => this.listBySubject(payload),
+    "trial.listGivenFiles": (payload: Input<"listGivenFiles">) => this.listGivenFiles(payload),
+    "trial.noteSkillRead": (payload: Input<"noteSkillRead">) => this.noteSkillRead(payload),
+    "trial.recordAction": (payload: Input<"recordAction">) => this.recordAction(payload),
+    "trial.listActions": (payload: Input<"listActions">) => this.listActions(payload),
+    "trial.listRuns": (payload: Input<"listRuns">) => this.listRuns(payload),
+    "trial.settle": (payload: Input<"settle">) => this.settle(payload),
+    "trial.listFiles": (payload: Input<"listFiles">) => this.listFiles(payload),
+    "trial.noteDraftDropped": (payload: Input<"noteDraftDropped">) =>
+      this.noteDraftDropped(payload),
+    "trial.expire": (payload: Input<"expire">) => this.expire(payload),
+  };
 
   private text(value: unknown, maximum: number, what: string, minimum = 1): string {
     if (typeof value !== "string" || value.length < minimum || value.length > maximum)

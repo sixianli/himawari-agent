@@ -13,17 +13,9 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { draftOf, withDraft } from "./interrupted-draft.js";
-import {
-  contentBoundaries,
-  historyRecovered,
-  loggableModelFailure,
-  type ModelResponse,
-  messageProgress,
-  modelFailureCause,
-  modelFailureCode,
-  type RuntimeToolCallProgress,
-  toolCallProgress,
-} from "./pi-runtime-adapter.js";
+import type { ModelResponse } from "./model-binding.js";
+import { loggableModelFailure, modelFailureCause, modelFailureCode } from "./model-failures.js";
+import { historyRecovered } from "./pi-round-state.js";
 import {
   type RemotePiEnding,
   type RemotePiMessage,
@@ -31,6 +23,12 @@ import {
   type RemotePiStep,
   wordsIn,
 } from "./remote-pi-session.js";
+import {
+  contentBoundaries,
+  messageProgress,
+  type RuntimeToolCallProgress,
+  toolCallProgress,
+} from "./tool-call-progress.js";
 
 export interface RemotePiChunk {
   readonly bytes: Uint8Array;

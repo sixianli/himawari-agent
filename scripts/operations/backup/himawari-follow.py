@@ -1,11 +1,13 @@
 #!/usr/bin/python3
 import argparse
 import base64
+import contextlib
 import hashlib
 import http.client
 import http.server
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pwd
@@ -13,6 +15,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -42,6 +45,13 @@ ASK_GIVES_UP_SECONDS = 25
 LAST_UPLOAD_BEFORE_STOPPING = "10s"
 STOPS_WITHIN_SECONDS = 20
 LOCAL_COPIES_PER_DATABASE_SIZE = 2
+LOSES_AT_MOST_SECONDS = 15
+PROOF = "proof"
+PROOF_DATABASE_MEGABYTES = 100
+PROOF_BIG_WRITE_MEGABYTES = 60
+PROOF_QUIET_SECONDS = 25
+PROOF_CATCHES_UP_WITHIN_SECONDS = 180
+WRITES_EVERY_SECONDS = 0.02
 
 
 def basic(password):
@@ -426,6 +436,136 @@ def restore(settings, target, output, database_too=True):
     return 0
 
 
+def write_rows(database, megabytes, output):
+    stopping = threading.Event()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, lambda *_: stopping.set())
+    with contextlib.closing(sqlite3.connect(database, timeout=5, isolation_level=None)) as opened:
+        opened.execute("PRAGMA journal_mode = WAL")
+        opened.execute("PRAGMA synchronous = FULL")
+        opened.execute("CREATE TABLE IF NOT EXISTS written (at REAL NOT NULL, body BLOB NOT NULL)")
+        if megabytes:
+            opened.execute("BEGIN")
+            for _ in range(megabytes):
+                opened.execute("INSERT INTO written VALUES (?, randomblob(1048576))", (time.time(),))
+            opened.execute("COMMIT")
+            return 0
+        took = []
+        while not stopping.wait(WRITES_EVERY_SECONDS):
+            began = time.perf_counter()
+            opened.execute("INSERT INTO written VALUES (?, randomblob(1000))", (time.time(),))
+            took.append((time.perf_counter() - began) * 1000)
+    took.sort()
+    print(json.dumps({"writes": len(took), **{name: round(took[min(len(took) - 1, int(share * len(took)))], 2) for name, share in (("medianMs", 0.5), ("p99Ms", 0.99), ("longestMs", 1))}}), file=output)
+    return 0
+
+
+class Proof:
+    def __init__(self, settings):
+        plan = backup.follow_plan(settings)
+        self.folder = Path(plan["stateDirectory"]) / PROOF
+        shutil.rmtree(self.folder, ignore_errors=True)
+        state = self.folder / "state"
+        (state / "data").mkdir(parents=True)
+        for folder in (self.folder, state):
+            folder.chmod(0o711)
+        owned_by_service(settings, state / "data", 0o700)
+        self.place = plan["bucket"] + "/" + PROOF + "-" + secrets.token_hex(8)
+        self.settings = dict(settings, stateRoot=str(state), database=str(state / "data" / "product.sqlite"), follow=dict(plan, bucket=self.place, stateDirectory=str(self.folder / "follower")))
+        self.told = self.folder / "settings.json"
+        backup.write_json(self.told, self.settings)
+        self.told.chmod(0o600)
+        self.children = []
+
+    def start(self, *arguments, **options):
+        child = subprocess.Popen([sys.executable, "-I", str(HERE), "--settings", str(self.told), *arguments], start_new_session=True, **options)
+        self.children.append(child)
+        return child
+
+    def writer(self, *arguments):
+        account = pwd.getpwnam(self.settings["serviceAccount"])
+        other = {} if account.pw_uid == os.getuid() else {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
+        return self.start("write-rows", "--database", self.settings["database"], *arguments, stdout=subprocess.PIPE, text=True, cwd="/", **other)
+
+    def write(self, megabytes):
+        if self.writer("--megabytes", str(megabytes)).wait() != 0:
+            raise BackupError("BACKUP_FOLLOW_PROOF_NOT_WRITTEN")
+
+    def follow(self):
+        since = time.time()
+        follower = self.start("run")
+        self.wait_for("caught up", lambda: (backup.follow_status(self.settings).get("followedAt") or 0) > since)
+        return follower
+
+    def wait_for(self, what, happened):
+        deadline = time.monotonic() + PROOF_CATCHES_UP_WITHIN_SECONDS
+        while not happened():
+            if time.monotonic() > deadline:
+                raise BackupError("BACKUP_FOLLOW_PROOF_TOO_SLOW", "never " + what)
+            time.sleep(0.05)
+
+    def half_sent(self):
+        staged = (self.folder / "follower" / "scratch").glob("litestream-webdav-*")
+        return any(file.stat().st_size > PROOF_BIG_WRITE_MEGABYTES * CHUNK // 2 for file in staged)
+
+    def cut(self, follower):
+        os.killpg(follower.pid, signal.SIGKILL)
+        follower.wait()
+        return time.time()
+
+    def newest_restored(self, name):
+        target = self.folder / name
+        restore(self.settings, target, io.StringIO())
+        with contextlib.closing(sqlite3.connect("file:" + str(target / "product.sqlite") + "?mode=ro&immutable=1", uri=True)) as opened:
+            return opened.execute("SELECT max(at), count(*) FROM written").fetchone()
+
+    def close(self):
+        for child in self.children:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+        shutil.rmtree(self.folder, ignore_errors=True)
+        gone = backup.rclone(dict(self.settings, rcloneConfig=self.settings["follow"]["rcloneConfig"]), ["purge", backup.CLOUDFLARE_REMOTE + ":" + self.place])
+        if gone.returncode not in (0, backup.RCLONE_NOT_FOUND):
+            raise BackupError("BACKUP_FOLLOW_PROOF_LEFT_BEHIND", self.place)
+
+
+def measured(writer):
+    writer.terminate()
+    said = json.loads(writer.communicate()[0])
+    if writer.returncode != 0:
+        raise BackupError("BACKUP_FOLLOW_PROOF_NOT_WRITTEN")
+    return said
+
+
+def prove(settings, output):
+    proof = Proof(settings)
+    try:
+        proof.write(PROOF_DATABASE_MEGABYTES)
+        writer = proof.writer()
+        time.sleep(PROOF_QUIET_SECONDS)
+        quiet = measured(writer)
+        writer = proof.writer()
+        follower = proof.follow()
+        time.sleep(PROOF_QUIET_SECONDS)
+        cut_at = proof.cut(follower)
+        following = measured(writer)
+        newest, _ = proof.newest_restored("cut-while-writing")
+        lost = round(max(0, cut_at - newest), 1)
+        follower = proof.follow()
+        before = time.time()
+        proof.write(PROOF_BIG_WRITE_MEGABYTES)
+        proof.wait_for("sending the big write", proof.half_sent)
+        proof.cut(follower)
+        newest, rows = proof.newest_restored("cut-while-sending")
+    finally:
+        proof.close()
+    print("BACKUP_FOLLOW_PROOF " + json.dumps({"quiet": quiet, "following": following, "lostSeconds": lost, "cutWhileSending": newest < before, "rowsAfterThat": rows}, sort_keys=True), file=output)
+    if lost > LOSES_AT_MOST_SECONDS:
+        raise BackupError("BACKUP_FOLLOW_LOSES_TOO_MUCH", str(lost))
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="himawari-follow")
     parser.add_argument("--settings", default=backup.DEFAULT_SETTINGS)
@@ -433,7 +573,13 @@ def main(argv):
     commands.add_parser("run")
     restore_parser = commands.add_parser("restore")
     restore_parser.add_argument("--target", required=True)
+    commands.add_parser("prove")
+    write_parser = commands.add_parser("write-rows")
+    write_parser.add_argument("--database", required=True)
+    write_parser.add_argument("--megabytes", type=int, default=0)
     arguments = parser.parse_args(argv)
+    if arguments.command == "write-rows":
+        return write_rows(arguments.database, arguments.megabytes, sys.stdout)
     stopping = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stopping.set())
@@ -443,6 +589,8 @@ def main(argv):
             raise BackupError("BACKUP_CLOUDFLARE_NOT_INSTALLED")
         if arguments.command == "restore":
             return restore(settings, arguments.target, sys.stdout)
+        if arguments.command == "prove":
+            return prove(settings, sys.stdout)
         return follow(settings, stopping)
     except (BackupError, OSError, http.client.HTTPException) as error:
         print("BACKUP_FOLLOW_FAILED " + (str(error) if isinstance(error, BackupError) else type(error).__name__ + " " + str(error)), file=sys.stderr)

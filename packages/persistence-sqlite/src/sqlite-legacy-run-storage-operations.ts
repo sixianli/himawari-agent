@@ -20,19 +20,10 @@ export class SqliteLegacyRunStorageOperations {
     this.fail = fail;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "legacyRunStorage.unrecordedSnapshots":
-        return this.unrecordedSnapshots(payload as Scope);
-      case "legacyRunStorage.openContinuations":
-        return this.openContinuations(payload as Scope);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown legacy run storage operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "legacyRunStorage.unrecordedSnapshots": (payload: Scope) => this.unrecordedSnapshots(payload),
+    "legacyRunStorage.openContinuations": (payload: Scope) => this.openContinuations(payload),
+  };
 
   private scoped(input: Scope): void {
     if (!filled(input?.ownerId) || !filled(input.agentId))

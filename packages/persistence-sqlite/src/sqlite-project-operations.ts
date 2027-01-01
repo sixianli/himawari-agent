@@ -71,96 +71,51 @@ export class SqliteProjectOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "project.create":
-        return this.create(payload as Input<"create">);
-      case "project.setCoordinator":
-        return this.setCoordinator(payload as Input<"setCoordinator">);
-      case "project.coordinatedBy":
-        return this.coordinatedBy(payload as Input<"coordinatedBy">);
-      case "project.keepWords":
-        return this.keepWords(payload as Input<"keepWords">);
-      case "project.listWords":
-        return this.listWords(payload as Input<"listWords">);
-      case "project.listOwnerMessages":
-        return this.listOwnerMessages(payload as Input<"listOwnerMessages">);
-      case "project.questionBefore":
-        return this.questionBefore(payload as Input<"questionBefore">);
-      case "project.noteSaying":
-        return this.noteSaying(payload as Input<"noteSaying">);
-      case "project.noteQuestion":
-        return this.noteQuestion(payload as Input<"noteQuestion">);
-      case "project.askedAt":
-        return this.askedAt(payload as Input<"askedAt">);
-      case "project.readLimit":
-        return this.readLimit(payload as Input<"readLimit">);
-      case "project.setLimit":
-        return this.setLimit(payload as Input<"setLimit">);
-      case "project.listHeardWords":
-        return this.listHeardWords(payload as Input<"listHeardWords">);
-      case "project.markAnswered":
-        return this.markAnswered(payload as Input<"markAnswered">);
-      case "project.drop":
-        return this.drop(payload as Input<"drop">);
-      case "project.listDrops":
-        return this.listDrops(payload as Input<"listDrops">);
-      case "project.keepForFinal":
-        return this.keepForFinal(payload as Input<"keepForFinal">);
-      case "project.addLetter":
-        return this.addLetter(payload as Input<"addLetter">);
-      case "project.settleLetter":
-        return this.settleLetter(payload as Input<"settleLetter">);
-      case "project.listLetters":
-        return this.listLetters(payload as Input<"listLetters">);
-      case "project.addNote":
-        return this.addNote(payload as Input<"addNote">);
-      case "project.removeNote":
-        return this.removeNote(payload as Input<"removeNote">);
-      case "project.listNotes":
-        return this.listNotes(payload as Input<"listNotes">);
-      case "project.placeOrder":
-        return this.placeOrder(payload as Input<"placeOrder">);
-      case "project.read":
-        return this.read(payload as Input<"read">);
-      case "project.list":
-        return this.list(payload as Scope);
-      case "project.setRequirements":
-        return this.setRequirements(payload as Input<"setRequirements">);
-      case "project.setReminders":
-        return this.setReminders(payload as Input<"setReminders">);
-      case "project.addVersion":
-        return this.addVersion(payload as Input<"addVersion">);
-      case "project.openLine":
-        return this.openLine(payload as Input<"openLine">);
-      case "project.openOnline":
-        return this.openOnline(payload as Input<"openOnline">);
-      case "project.setComputer":
-        return this.setComputer(payload as Input<"setComputer">);
-      case "project.listLeftOnline":
-        return this.listLeftOnline(payload as Scope);
-      case "project.closeOnline":
-        return this.closeOnline(payload as Input<"closeOnline">);
-      case "project.readLine":
-        return this.readLine(payload as Input<"readLine">);
-      case "project.readBudget":
-        return this.readBudget(payload as Input<"readBudget">);
-      case "project.resumeLine":
-        return this.resumeLine(payload as Input<"resumeLine">);
-      case "project.rememberRun":
-        return this.rememberRun(payload as Input<"rememberRun">);
-      case "project.projectsOfRuns":
-        return this.projectsOfRuns(payload as Input<"projectsOfRuns">);
-      case "project.toldMoreSince":
-        return this.toldMoreSince(payload as Input<"toldMoreSince">);
-      case "project.listEndedRuns":
-        return this.listEndedRuns(payload as Input<"listEndedRuns">);
-      case "project.markReported":
-        return this.markReported(payload as Input<"markReported">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown project operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "project.create": (payload: Input<"create">) => this.create(payload),
+    "project.setCoordinator": (payload: Input<"setCoordinator">) => this.setCoordinator(payload),
+    "project.coordinatedBy": (payload: Input<"coordinatedBy">) => this.coordinatedBy(payload),
+    "project.keepWords": (payload: Input<"keepWords">) => this.keepWords(payload),
+    "project.listWords": (payload: Input<"listWords">) => this.listWords(payload),
+    "project.listOwnerMessages": (payload: Input<"listOwnerMessages">) =>
+      this.listOwnerMessages(payload),
+    "project.questionBefore": (payload: Input<"questionBefore">) => this.questionBefore(payload),
+    "project.noteSaying": (payload: Input<"noteSaying">) => this.noteSaying(payload),
+    "project.noteQuestion": (payload: Input<"noteQuestion">) => this.noteQuestion(payload),
+    "project.askedAt": (payload: Input<"askedAt">) => this.askedAt(payload),
+    "project.readLimit": (payload: Input<"readLimit">) => this.readLimit(payload),
+    "project.setLimit": (payload: Input<"setLimit">) => this.setLimit(payload),
+    "project.listHeardWords": (payload: Input<"listHeardWords">) => this.listHeardWords(payload),
+    "project.markAnswered": (payload: Input<"markAnswered">) => this.markAnswered(payload),
+    "project.drop": (payload: Input<"drop">) => this.drop(payload),
+    "project.listDrops": (payload: Input<"listDrops">) => this.listDrops(payload),
+    "project.keepForFinal": (payload: Input<"keepForFinal">) => this.keepForFinal(payload),
+    "project.addLetter": (payload: Input<"addLetter">) => this.addLetter(payload),
+    "project.settleLetter": (payload: Input<"settleLetter">) => this.settleLetter(payload),
+    "project.listLetters": (payload: Input<"listLetters">) => this.listLetters(payload),
+    "project.addNote": (payload: Input<"addNote">) => this.addNote(payload),
+    "project.removeNote": (payload: Input<"removeNote">) => this.removeNote(payload),
+    "project.listNotes": (payload: Input<"listNotes">) => this.listNotes(payload),
+    "project.placeOrder": (payload: Input<"placeOrder">) => this.placeOrder(payload),
+    "project.read": (payload: Input<"read">) => this.read(payload),
+    "project.list": (payload: Scope) => this.list(payload),
+    "project.setRequirements": (payload: Input<"setRequirements">) => this.setRequirements(payload),
+    "project.setReminders": (payload: Input<"setReminders">) => this.setReminders(payload),
+    "project.addVersion": (payload: Input<"addVersion">) => this.addVersion(payload),
+    "project.openLine": (payload: Input<"openLine">) => this.openLine(payload),
+    "project.openOnline": (payload: Input<"openOnline">) => this.openOnline(payload),
+    "project.setComputer": (payload: Input<"setComputer">) => this.setComputer(payload),
+    "project.listLeftOnline": (payload: Scope) => this.listLeftOnline(payload),
+    "project.closeOnline": (payload: Input<"closeOnline">) => this.closeOnline(payload),
+    "project.readLine": (payload: Input<"readLine">) => this.readLine(payload),
+    "project.readBudget": (payload: Input<"readBudget">) => this.readBudget(payload),
+    "project.resumeLine": (payload: Input<"resumeLine">) => this.resumeLine(payload),
+    "project.rememberRun": (payload: Input<"rememberRun">) => this.rememberRun(payload),
+    "project.projectsOfRuns": (payload: Input<"projectsOfRuns">) => this.projectsOfRuns(payload),
+    "project.toldMoreSince": (payload: Input<"toldMoreSince">) => this.toldMoreSince(payload),
+    "project.listEndedRuns": (payload: Input<"listEndedRuns">) => this.listEndedRuns(payload),
+    "project.markReported": (payload: Input<"markReported">) => this.markReported(payload),
+  };
 
   private create(input: Input<"create">): ProjectRecord {
     if (!text(input.projectId, 200) || !text(input.projectName, 128) || !validTime(input.now))

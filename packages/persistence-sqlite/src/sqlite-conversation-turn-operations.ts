@@ -99,53 +99,44 @@ export class SqliteConversationTurnOperations {
     this.vectorEngine = vectorEngine;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "conversationTurn.upsert":
-        return this.upsert((payload as { document: ConversationTurnDocument }).document);
-      case "conversationTurn.search":
-        return this.search(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            embedding: MemoryIndexEmbedding | null;
-            terms: readonly string[];
-            allowedClassifications: readonly string[];
-            from: string | null;
-            to: string | null;
-            excludeThreadId: ThreadId | null;
-            limit: number;
-          },
-        );
-      case "conversationTurn.listBehind":
-        return this.listBehind(payload as { ownerId: OwnerId; agentId: AgentId; limit: number });
-      case "conversationTurn.span":
-        return this.span(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            allowedClassifications: readonly string[];
-          },
-        );
-      case "conversationTurn.listUnembedded":
-        return this.listUnembedded(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            model: string;
-            dimensions: number;
-            classifications: readonly string[];
-            limit: number;
-          },
-        );
-      case "conversationTurn.attachEmbedding":
-        return this.attachEmbedding(
-          payload as { turnId: string; lastSequence: number; embedding: MemoryIndexEmbedding },
-        );
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "conversationTurn.upsert": (payload: { document: ConversationTurnDocument }) =>
+      this.upsert(payload.document),
+    "conversationTurn.search": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      embedding: MemoryIndexEmbedding | null;
+      terms: readonly string[];
+      allowedClassifications: readonly string[];
+      from: string | null;
+      to: string | null;
+      excludeThreadId: ThreadId | null;
+      limit: number;
+    }) => this.search(payload),
+    "conversationTurn.listBehind": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      limit: number;
+    }) => this.listBehind(payload),
+    "conversationTurn.span": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      allowedClassifications: readonly string[];
+    }) => this.span(payload),
+    "conversationTurn.listUnembedded": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      model: string;
+      dimensions: number;
+      classifications: readonly string[];
+      limit: number;
+    }) => this.listUnembedded(payload),
+    "conversationTurn.attachEmbedding": (payload: {
+      turnId: string;
+      lastSequence: number;
+      embedding: MemoryIndexEmbedding;
+    }) => this.attachEmbedding(payload),
+  };
 
   private fromRow(row: TurnRow): ConversationTurn {
     return Object.freeze({

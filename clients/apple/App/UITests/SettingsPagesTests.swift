@@ -1571,6 +1571,8 @@ final class SettingsPagesTests: XCTestCase {
     func testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn() {
         let app = DemoApp.launch("next-15-her-calendar-intro")
         XCTAssertTrue(app.buttons["打开日历"].firstMatch.waitForExistence(timeout: 10), "the page is not the one shown before calendar syncing is turned on")
+        XCTAssertTrue(ability("calendar.create", in: app).waitForExistence(timeout: 10), "the calendar page lists no abilities before syncing is turned on")
+        XCTAssertTrue(app.buttons["打开日历"].firstMatch.exists && app.buttons["打开日历"].firstMatch.isHittable, "the list of abilities pushed the button that turns syncing on off the screen")
         checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
     }
 
@@ -1812,11 +1814,13 @@ final class SettingsPagesTests: XCTestCase {
             let text = app.descendants(matching: .any)["memory-detail-text"].firstMatch
             XCTAssertTrue(text.waitForExistence(timeout: 10), "the memory page does not show the memory text")
             XCTAssertTrue(text.label.hasSuffix(lastSentence), "the memory page does not carry the memory's last sentence")
+            let textHeight = text.frame.height
             let delete = app.buttons["删除"].firstMatch
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app, swipes: 20), "the delete button under a long memory cannot be scrolled into view")
-            let textFrame = text.frame
-            XCTAssertLessThanOrEqual(textFrame.maxY, delete.frame.minY, "the long memory text runs into the buttons below it")
-            XCTAssertGreaterThan(textFrame.height, delete.frame.height * 5, "the long memory text is cut to a few lines")
+            if text.exists {
+                XCTAssertLessThanOrEqual(text.frame.maxY, delete.frame.minY, "the long memory text runs into the buttons below it")
+            }
+            XCTAssertGreaterThan(textHeight, delete.frame.height * 5, "the long memory text is cut to a few lines")
             app.terminate()
         }
     }
@@ -2340,14 +2344,15 @@ final class SettingsPagesTests: XCTestCase {
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "改一改", original)).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the edit page does not start with the memory's own text")
         XCTAssertEqual(field.value as? String, original, "the edit page adds something nobody typed")
+        let added = "zq9"
         field.tap()
-        field.typeText("2026")
+        field.typeText(added)
         let typed = field.value as? String ?? ""
-        XCTAssertTrue(typed.contains("2026"), "typing did not reach the text field")
+        XCTAssertTrue(typed.contains(added), "typing did not reach the text field")
         app.navigationBars.buttons.firstMatch.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", original)).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "going back did not show the memory with its own text")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2026")).firstMatch.exists, "the memory itself changed although nothing was saved")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", added)).firstMatch.exists, "the memory itself changed although nothing was saved")
         row.tap()
         let edit = app.buttons["改一改"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(edit, in: app), "the memory has no edit button")

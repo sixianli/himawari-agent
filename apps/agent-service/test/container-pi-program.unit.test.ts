@@ -114,6 +114,7 @@ describe("Pi program running inside the owner's computer", () => {
       expect.objectContaining({
         targetPath: `${PI_COMPUTER_WORKSPACE}/README.md`,
         privateDirectory: "/tmp",
+        filesReportTheirOwnLayer: false,
         commandEnvironment: { PATH: "/initial" },
         commandPath: SYSTEM_PATH,
         grant: expect.objectContaining({
@@ -144,6 +145,22 @@ describe("Pi program running inside the owner's computer", () => {
       PI_CODING_AGENT_DIR: "/tmp/.pi",
     });
   });
+  it("[I-270101-zb76] opens the layered scratch directory, where files report their own layer", async () => {
+    await run({
+      ...input(),
+      workspace: "/tmp",
+      parametersJson: '{"path":"/tmp/page-check/phone.png"}',
+    });
+    expect(boundary.process.exitCode).toBeUndefined();
+    expect(boundary.operations).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetPath: "/tmp/page-check/phone.png",
+        filesReportTheirOwnLayer: true,
+        grant: expect.objectContaining({ displayPath: "/tmp" }),
+      }),
+    );
+  });
+
   it("[R2-T3] runs bash commands with the computer's own shell and command path", async () => {
     boundary.execute.mockImplementation(async ({ operations }) => {
       await operations.executeCommand({ command: "ls", onData: vi.fn() });

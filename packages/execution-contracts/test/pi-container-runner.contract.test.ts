@@ -27,6 +27,11 @@ describe("Pi container runner input", () => {
     }
   });
 
+  it("accepts the scratch directory of the owner's computer", () => {
+    const value = { ...input, workspace: "/tmp" };
+    expect(piContainerRunnerInputSchema.parse(value)).toEqual(value);
+  });
+
   it("accepts the workspace inside the owner's computer", () => {
     const value = { ...input, workspace: "/home/himawari/workspace" };
     expect(piContainerRunnerInputSchema.parse(value)).toEqual(value);
@@ -37,6 +42,7 @@ describe("Pi container runner input", () => {
     ["a workspace below the mounted directory", { workspace: "/workspaces/root-1/src" }],
     ["a workspace of another directory", { workspace: "/workspaces/root-2" }],
     ["another directory of the computer", { workspace: "/home/himawari" }],
+    ["a folder below the scratch directory", { workspace: "/tmp/drafts" }],
     ["a write through a read grant", { tool: "write" }],
     ["an edit through a read grant", { tool: "edit" }],
     ["oversized parameters", { parametersJson: "x".repeat(49153) }],

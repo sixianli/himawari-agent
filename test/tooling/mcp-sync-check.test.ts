@@ -107,15 +107,13 @@ describe("[P5-C][check] one list of external memory categories, one set of keys"
         () => undefined,
       );
       const store: McpMemorySyncStorePort = {
-        push: async (input) => ops.execute("mcpMemorySync.push", input) as never,
-        limits: async (input) => ops.execute("mcpMemorySync.limits", input) as never,
-        projectNotes: async (input) => ops.execute("mcpMemorySync.projectNotes", input) as never,
-        replacedMemory: async (input) =>
-          ops.execute("mcpMemorySync.replacedMemory", input) as never,
-        overview: async (input) => ops.execute("mcpMemorySync.overview", input) as never,
-        decideProject: async (input) => ops.execute("mcpMemorySync.decideProject", input) as never,
-        resolveAttention: async (input) =>
-          ops.execute("mcpMemorySync.resolveAttention", input) as never,
+        push: async (input) => ops.operations["mcpMemorySync.push"](input),
+        limits: async (input) => ops.operations["mcpMemorySync.limits"](input),
+        projectNotes: async (input) => ops.operations["mcpMemorySync.projectNotes"](input),
+        replacedMemory: async (input) => ops.operations["mcpMemorySync.replacedMemory"](input),
+        overview: async (input) => ops.operations["mcpMemorySync.overview"](input),
+        decideProject: async (input) => ops.operations["mcpMemorySync.decideProject"](input),
+        resolveAttention: async (input) => ops.operations["mcpMemorySync.resolveAttention"](input),
       };
       const payloads = new Map<string, never>();
       const adapters = createReferenceAdapterSet();

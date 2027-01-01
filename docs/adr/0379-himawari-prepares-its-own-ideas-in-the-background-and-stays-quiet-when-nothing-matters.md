@@ -79,7 +79,7 @@ Andy 12-22 12:32（日本时间）同意。当时问的是：
 
 1. **愿景 v3.0**：“等你知道时，它已经办好了一半”；“花钱、发给别人、删外面的东西，先经你点头；一件活花到上限，停下来问你”（ADR 0372，版本 `26c1ff91bf56`，[全文](https://claude.ai/artifact/BKXFzHgBcGW1xfcdtWyhhn)）。
 2. **自己想到的事开不了子线程。** 主对话开子线程，必须带至少一条用户消息；这一轮不是用户发起的，程序给的是空列表，于是被拒（`apps/agent-service/src/production-subthreads.ts` 第 1481–1489、1558–1571 行）。
-3. **子线程交回结果，一定会显示给用户。** 只要这一轮里有子线程的结果，就当成在回答用户，最后写的话直接显示并推送（`apps/agent-service/src/production-inbox-delivery.ts` 第 104–106、247–254 行；`production-web-push.ts` 第 416 行）。提示词也写着“子线程办的是用户交代给你的事”（`packages/prompt-catalog/src/inbox.ts` 第 40 行）。
+3. **子线程交回结果，一定会显示给用户。** 只要这一轮里有子线程的结果，就当成在回答用户，最后写的话直接显示并推送（`apps/agent-service/src/production-inbox-delivery.ts` 第 104–106、247–254 行；`production-push-outbox.ts` 第 416 行）。提示词也写着“子线程办的是用户交代给你的事”（`packages/prompt-catalog/src/inbox.ts` 第 40 行）。
 4. **在主对话里慢慢准备会被打断。** 你一说话，主对话正在处理的事件就取消，之后从头再来（`production-inbox-delivery.ts` 第 531–538 行）。
 5. **生产上，回顾没有先准备过。** 上线到 12-21 晚跑了 6 次，一次都没开口；读到原文的两次（运行 50921137721、50923461739）只看了邮件、定了下次时间。
 6. **权限不靠“谁想到的”放宽。** 读过外来内容的标记会带进子线程（`production-subthreads.ts` 第 1585–1586 行），不是用户发起的轮不能算“你明说过”（`owner-intent-gate.ts` 的 `ownerIntentEligible`）。本方案都不改。

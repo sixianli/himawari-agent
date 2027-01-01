@@ -52,20 +52,12 @@ export class SqliteOwnerRuleOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "ownerRule.list":
-        return this.list(payload as Input<"list">);
-      case "ownerRule.read":
-        return this.read(payload as Input<"read">);
-      case "ownerRule.create":
-        return this.create(payload as Input<"create">);
-      case "ownerRule.setStatus":
-        return this.setStatus(payload as Input<"setStatus">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown owner rule operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "ownerRule.list": (payload: Input<"list">) => this.list(payload),
+    "ownerRule.read": (payload: Input<"read">) => this.read(payload),
+    "ownerRule.create": (payload: Input<"create">) => this.create(payload),
+    "ownerRule.setStatus": (payload: Input<"setStatus">) => this.setStatus(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);

@@ -46,21 +46,11 @@ export class SqliteModelAvailabilityOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "modelAvailability.list":
-        return this.list(payload as ModelAvailabilityScope);
-      case "modelAvailability.record":
-        return this.record(payload as RecordInput);
-      case "modelAvailability.clear":
-        return this.clear(payload as ClearInput);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown model availability operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "modelAvailability.list": (payload: ModelAvailabilityScope) => this.list(payload),
+    "modelAvailability.record": (payload: RecordInput) => this.record(payload),
+    "modelAvailability.clear": (payload: ClearInput) => this.clear(payload),
+  };
 
   private list(scope: ModelAvailabilityScope): readonly ModelUnavailability[] {
     const rows = this.database

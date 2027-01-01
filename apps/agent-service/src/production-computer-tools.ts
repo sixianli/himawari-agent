@@ -11,9 +11,11 @@ import {
   type HostReadOnlyPort,
   type ProductConfiguration,
   type RuntimeProjectionImage,
+  resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
+  PI_COMPUTER_SCRATCH,
   PI_CONTAINER_RUNNER_INPUT_VARIABLE,
   PI_CONTAINER_RUNNER_PATH,
   piContainerRunnerInputSchema,
@@ -64,6 +66,29 @@ export function computerWorkspaceTarget(target: string): string {
     : target;
 }
 
+export type ComputerRoot = "workspace" | "scratch";
+
+const COMPUTER_ROOTS: Readonly<Record<ComputerRoot, string>> = {
+  workspace: COMPUTER_WORKSPACE,
+  scratch: PI_COMPUTER_SCRATCH,
+};
+
+export interface ComputerFilePlace {
+  readonly root: ComputerRoot;
+  readonly relativePath: string;
+}
+
+export function computerFilePlace(grant: HostDirectoryGrant, requested: string): ComputerFilePlace {
+  const written = computerWorkspaceTarget(requested);
+  const target = written.replace(/\/+$/, "") || written;
+  const granted = grant.displayPath.replace(/\/+$/, "") || "/";
+  const within = (directory: string) => target === directory || target.startsWith(`${directory}/`);
+  const root = within(PI_COMPUTER_SCRATCH) && !within(granted) ? "scratch" : "workspace";
+  const scope = root === "scratch" ? { ...grant, displayPath: PI_COMPUTER_SCRATCH } : grant;
+  const top = target === "." || target === (root === "scratch" ? PI_COMPUTER_SCRATCH : granted);
+  return { root, relativePath: top ? "" : resolveHostFileReadPath(scope, target) };
+}
+
 export function isComputerTool(tool: string): tool is ComputerToolName {
   return (COMPUTER_TOOLS as readonly string[]).includes(tool);
 }
@@ -77,6 +102,7 @@ export interface ProductionComputerToolInput {
   readonly hostId: string;
   readonly grant: HostDirectoryGrant;
   readonly parameters: Readonly<Record<string, unknown>>;
+  readonly root?: ComputerRoot;
   readonly relativePath: string | null;
   readonly maximumOutputBytes: number;
   readonly deadlineAt: string;
@@ -114,6 +140,7 @@ export interface PicturePart {
 export interface ProductionComputerLookInput {
   readonly ownerId: string;
   readonly runId: string;
+  readonly root?: ComputerRoot;
   readonly relativePath: string;
   readonly limits: PictureLimits;
   readonly part?: PicturePart;
@@ -846,7 +873,7 @@ export function createProductionComputerTools(options: {
             "-I",
             "-c",
             COMPUTER_LOOK_SCRIPT,
-            COMPUTER_WORKSPACE,
+            COMPUTER_ROOTS[input.root ?? "workspace"],
             input.relativePath,
             JSON.stringify({
               limits: input.limits,
@@ -918,7 +945,7 @@ export function createProductionComputerTools(options: {
         toolCallId: input.toolCallId,
         hostId: input.hostId,
         canonicalRootId: input.grant.canonicalRootId,
-        workspace: COMPUTER_WORKSPACE,
+        workspace: COMPUTER_ROOTS[input.root ?? "workspace"],
         grantRef: input.grant.id,
         grantRevision: input.grant.revision,
         authorizationRef: input.grant.authorizationRef,

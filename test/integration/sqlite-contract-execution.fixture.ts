@@ -2,7 +2,10 @@ import { ApplicationPortError, type PortErrorCode } from "@himawari-agent/applic
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, beforeEach, vi } from "vitest";
 import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
-import { SqliteExecutionContext } from "../../packages/persistence-sqlite/src/sqlite-execution-context.ts";
+import {
+  SqliteExecutionContext,
+  type SqliteOperationName,
+} from "../../packages/persistence-sqlite/src/sqlite-execution-context.ts";
 
 type StartedContext = { context: SqliteExecutionContext; closed: boolean; path: string };
 
@@ -86,7 +89,9 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
           async request(operation: string, payload: unknown) {
             if (workerOwned.has(operation)) {
               worker ??= startWorker(configuration);
-              const answer = worker.then((context) => context.request(operation, payload));
+              const answer = worker.then((context) =>
+                context.request(operation as SqliteOperationName, payload as never),
+              );
               const settled = answer.then(
                 () => undefined,
                 () => undefined,

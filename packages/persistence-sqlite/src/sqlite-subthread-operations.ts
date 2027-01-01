@@ -167,104 +167,65 @@ export class SqliteSubthreadOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "subthread.open":
-        return this.open(payload as Input<"open">);
-      case "subthread.read":
-        return this.read(payload as Input<"read">);
-      case "subthread.readByOpenKey":
-        return this.readByOpenKey(payload as Input<"readByOpenKey">);
-      case "subthread.list":
-        return this.list(payload as Input<"list">);
-      case "subthread.settle":
-        return this.settle(payload as Input<"settle">);
-      case "subthread.stopTree":
-        return this.stopTree(payload as Input<"stopTree">);
-      case "subthread.countAsOwners":
-        return this.countAsOwners(payload as Input<"countAsOwners">);
-      case "subthread.reopen":
-        return this.reopen(payload as Input<"reopen">);
-      case "subthread.branchSpentMicros":
-        return this.branchSpentMicros(payload as Input<"branchSpentMicros">);
-      case "subthread.listOrphans":
-        return this.listOrphans(payload as Input<"listOrphans">);
-      case "subthread.taskTreeFacts":
-        return this.taskTreeFacts(payload as Input<"taskTreeFacts">);
-      case "subthread.recordRoundTitle":
-        return this.recordRoundTitle(payload as Input<"recordRoundTitle">);
-      case "subthread.untitledRounds":
-        return this.untitledRounds(payload as Input<"untitledRounds">);
-      case "subthread.roundSummaries":
-        return this.roundSummaries(payload as Input<"roundSummaries">);
-      case "subthread.createTask":
-        return this.createTask(payload as Input<"createTask">);
-      case "subthread.updateTask":
-        return this.updateTask(payload as Input<"updateTask">);
-      case "subthread.listTasks":
-        return this.listTasks(payload as Input<"listTasks">);
-      case "subthread.listTaskChanges":
-        return this.listTaskChanges(payload as Input<"listTaskChanges">);
-      case "subthread.noteActivity":
-        return this.noteActivity(payload as Input<"noteActivity">);
-      case "subthread.listWaiting":
-        return this.listWaiting(payload as Input<"listWaiting">);
-      case "subthread.listQueued":
-        return this.listQueued(payload as Input<"listQueued">);
-      case "subthread.listOwnUnread":
-        return this.listOwnUnread(payload as Input<"listOwnUnread">);
-      case "subthread.lastHandedToMain":
-        return this.lastHandedToMain(payload as Input<"lastHandedToMain">);
-      case "subthread.spentMicros":
-        return this.spentMicros(payload as Input<"spentMicros">);
-      case "subthread.recordExchange":
-        return this.recordExchange(payload as Input<"recordExchange">);
-      case "subthread.listExchanges":
-        return this.listExchanges(payload as Input<"listExchanges">);
-      case "subthread.listAwaitingApproval":
-        return this.listAwaitingApproval(payload as Input<"listAwaitingApproval">);
-      case "subthread.createTimer":
-        return this.createTimer(payload as Input<"createTimer">);
-      case "subthread.readTimer":
-        return this.readTimer(payload as Input<"readTimer">);
-      case "subthread.listTimers":
-        return this.listTimers(payload as Input<"listTimers">);
-      case "subthread.listActiveTimers":
-        return this.listActiveTimers(payload as Input<"listActiveTimers">);
-      case "subthread.listDueTimers":
-        return this.listDueTimers(payload as Input<"listDueTimers">);
-      case "subthread.advanceTimer":
-        return this.advanceTimer(payload as Input<"advanceTimer">);
-      case "subthread.setTimerStatus":
-        return this.setTimerStatus(payload as Input<"setTimerStatus">);
-      case "subthread.createCondition":
-        return this.createCondition(payload as Input<"createCondition">);
-      case "subthread.readCondition":
-        return this.readCondition(payload as Input<"readCondition">);
-      case "subthread.listConditions":
-        return this.listConditions(payload as Input<"listConditions">);
-      case "subthread.changeCondition":
-        return this.changeCondition(payload as Input<"changeCondition">);
-      case "subthread.noteConditionsChecked":
-        return this.noteConditionsChecked(payload as Input<"noteConditionsChecked">);
-      case "subthread.markStuck":
-        return this.markStuck(payload as Input<"markStuck">);
-      case "subthread.recordResult":
-        return this.recordResult(payload as Input<"recordResult">);
-      case "subthread.listResults":
-        return this.listResults(payload as Input<"listResults">);
-      case "subthread.readResult":
-        return this.readResult(payload as Input<"readResult">);
-      case "subthread.waitResult":
-        return this.waitResult(payload as Input<"waitResult">);
-      case "subthread.listResultNotices":
-        return this.listResultNotices(payload as Input<"listResultNotices">);
-      case "subthread.deleteResultNotice":
-        return this.deleteResultNotice(payload as Input<"deleteResultNotice">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown subthread operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "subthread.open": (payload: Input<"open">) => this.open(payload),
+    "subthread.read": (payload: Input<"read">) => this.read(payload),
+    "subthread.readByOpenKey": (payload: Input<"readByOpenKey">) => this.readByOpenKey(payload),
+    "subthread.list": (payload: Input<"list">) => this.list(payload),
+    "subthread.settle": (payload: Input<"settle">) => this.settle(payload),
+    "subthread.stopTree": (payload: Input<"stopTree">) => this.stopTree(payload),
+    "subthread.countAsOwners": (payload: Input<"countAsOwners">) => this.countAsOwners(payload),
+    "subthread.reopen": (payload: Input<"reopen">) => this.reopen(payload),
+    "subthread.branchSpentMicros": (payload: Input<"branchSpentMicros">) =>
+      this.branchSpentMicros(payload),
+    "subthread.listOrphans": (payload: Input<"listOrphans">) => this.listOrphans(payload),
+    "subthread.taskTreeFacts": (payload: Input<"taskTreeFacts">) => this.taskTreeFacts(payload),
+    "subthread.recordRoundTitle": (payload: Input<"recordRoundTitle">) =>
+      this.recordRoundTitle(payload),
+    "subthread.untitledRounds": (payload: Input<"untitledRounds">) => this.untitledRounds(payload),
+    "subthread.roundSummaries": (payload: Input<"roundSummaries">) => this.roundSummaries(payload),
+    "subthread.createTask": (payload: Input<"createTask">) => this.createTask(payload),
+    "subthread.updateTask": (payload: Input<"updateTask">) => this.updateTask(payload),
+    "subthread.listTasks": (payload: Input<"listTasks">) => this.listTasks(payload),
+    "subthread.listTaskChanges": (payload: Input<"listTaskChanges">) =>
+      this.listTaskChanges(payload),
+    "subthread.noteActivity": (payload: Input<"noteActivity">) => this.noteActivity(payload),
+    "subthread.listWaiting": (payload: Input<"listWaiting">) => this.listWaiting(payload),
+    "subthread.listQueued": (payload: Input<"listQueued">) => this.listQueued(payload),
+    "subthread.listOwnUnread": (payload: Input<"listOwnUnread">) => this.listOwnUnread(payload),
+    "subthread.lastHandedToMain": (payload: Input<"lastHandedToMain">) =>
+      this.lastHandedToMain(payload),
+    "subthread.spentMicros": (payload: Input<"spentMicros">) => this.spentMicros(payload),
+    "subthread.recordExchange": (payload: Input<"recordExchange">) => this.recordExchange(payload),
+    "subthread.listExchanges": (payload: Input<"listExchanges">) => this.listExchanges(payload),
+    "subthread.listAwaitingApproval": (payload: Input<"listAwaitingApproval">) =>
+      this.listAwaitingApproval(payload),
+    "subthread.createTimer": (payload: Input<"createTimer">) => this.createTimer(payload),
+    "subthread.readTimer": (payload: Input<"readTimer">) => this.readTimer(payload),
+    "subthread.listTimers": (payload: Input<"listTimers">) => this.listTimers(payload),
+    "subthread.listActiveTimers": (payload: Input<"listActiveTimers">) =>
+      this.listActiveTimers(payload),
+    "subthread.listDueTimers": (payload: Input<"listDueTimers">) => this.listDueTimers(payload),
+    "subthread.advanceTimer": (payload: Input<"advanceTimer">) => this.advanceTimer(payload),
+    "subthread.setTimerStatus": (payload: Input<"setTimerStatus">) => this.setTimerStatus(payload),
+    "subthread.createCondition": (payload: Input<"createCondition">) =>
+      this.createCondition(payload),
+    "subthread.readCondition": (payload: Input<"readCondition">) => this.readCondition(payload),
+    "subthread.listConditions": (payload: Input<"listConditions">) => this.listConditions(payload),
+    "subthread.changeCondition": (payload: Input<"changeCondition">) =>
+      this.changeCondition(payload),
+    "subthread.noteConditionsChecked": (payload: Input<"noteConditionsChecked">) =>
+      this.noteConditionsChecked(payload),
+    "subthread.markStuck": (payload: Input<"markStuck">) => this.markStuck(payload),
+    "subthread.recordResult": (payload: Input<"recordResult">) => this.recordResult(payload),
+    "subthread.listResults": (payload: Input<"listResults">) => this.listResults(payload),
+    "subthread.readResult": (payload: Input<"readResult">) => this.readResult(payload),
+    "subthread.waitResult": (payload: Input<"waitResult">) => this.waitResult(payload),
+    "subthread.listResultNotices": (payload: Input<"listResultNotices">) =>
+      this.listResultNotices(payload),
+    "subthread.deleteResultNotice": (payload: Input<"deleteResultNotice">) =>
+      this.deleteResultNotice(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);

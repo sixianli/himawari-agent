@@ -78,62 +78,36 @@ export class SqlitePhoneCallOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "phoneCalls.add":
-        return this.add(payload as Input<"add">);
-      case "phoneCalls.read":
-        return this.read(payload as Input<"read">);
-      case "phoneCalls.lastPlacedTo":
-        return this.lastPlacedTo(payload as Input<"lastPlacedTo">);
-      case "phoneCalls.list":
-        return this.list(payload as Input<"list">);
-      case "phoneCalls.listDue":
-        return this.listDue(payload as Input<"listDue">);
-      case "phoneCalls.nextCallAt":
-        return this.nextCallAt(payload as Input<"nextCallAt">);
-      case "phoneCalls.listRunning":
-        return this.listRunning(payload as Input<"listRunning">);
-      case "phoneCalls.start":
-        return this.start(payload as Input<"start">);
-      case "phoneCalls.tryAgainAt":
-        return this.tryAgainAt(payload as Input<"tryAgainAt">);
-      case "phoneCalls.finish":
-        return this.finish(payload as Input<"finish">);
-      case "phoneCalls.listUntold":
-        return this.listUntold(payload as Input<"listUntold">);
-      case "phoneCalls.markTold":
-        return this.markTold(payload as Input<"markTold">);
-      case "phoneCalls.yenHundredthsBetween":
-        return this.yenHundredthsBetween(payload as Input<"yenHundredthsBetween">);
-      case "phoneCalls.keepCard":
-        return this.keepCard(payload as Input<"keepCard">);
-      case "phoneCalls.card":
-        return this.card(payload as Input<"card">);
-      case "phoneCalls.changeCard":
-        return this.changeCard(payload as Input<"changeCard">);
-      case "phoneCalls.dropCard":
-        return this.dropCard(payload as Input<"dropCard">);
-      case "phoneCalls.listCardsAskedUntil":
-        return this.listCardsAskedUntil(payload as Input<"listCardsAskedUntil">);
-      case "phoneCalls.shopRefusedAi":
-        return this.shopRefusedAi(payload as Input<"shopRefusedAi">);
-      case "phoneCalls.forgetRefusal":
-        return this.forgetRefusal(payload as Input<"forgetRefusal">);
-      case "phoneCalls.refusal":
-        return this.refusal(payload as Input<"refusal">);
-      case "phoneCalls.listRefusals":
-        return this.listRefusals(payload as Input<"listRefusals">);
-      case "phoneCalls.settings":
-        return this.settings(payload as Scope);
-      case "phoneCalls.setPaused":
-        return this.setPaused(payload as Input<"setPaused">);
-      case "phoneCalls.setMostYenAMonth":
-        return this.setMostYenAMonth(payload as Input<"setMostYenAMonth">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown phone call operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "phoneCalls.add": (payload: Input<"add">) => this.add(payload),
+    "phoneCalls.read": (payload: Input<"read">) => this.read(payload),
+    "phoneCalls.lastPlacedTo": (payload: Input<"lastPlacedTo">) => this.lastPlacedTo(payload),
+    "phoneCalls.list": (payload: Input<"list">) => this.list(payload),
+    "phoneCalls.listDue": (payload: Input<"listDue">) => this.listDue(payload),
+    "phoneCalls.nextCallAt": (payload: Input<"nextCallAt">) => this.nextCallAt(payload),
+    "phoneCalls.listRunning": (payload: Input<"listRunning">) => this.listRunning(payload),
+    "phoneCalls.start": (payload: Input<"start">) => this.start(payload),
+    "phoneCalls.tryAgainAt": (payload: Input<"tryAgainAt">) => this.tryAgainAt(payload),
+    "phoneCalls.finish": (payload: Input<"finish">) => this.finish(payload),
+    "phoneCalls.listUntold": (payload: Input<"listUntold">) => this.listUntold(payload),
+    "phoneCalls.markTold": (payload: Input<"markTold">) => this.markTold(payload),
+    "phoneCalls.yenHundredthsBetween": (payload: Input<"yenHundredthsBetween">) =>
+      this.yenHundredthsBetween(payload),
+    "phoneCalls.keepCard": (payload: Input<"keepCard">) => this.keepCard(payload),
+    "phoneCalls.card": (payload: Input<"card">) => this.card(payload),
+    "phoneCalls.changeCard": (payload: Input<"changeCard">) => this.changeCard(payload),
+    "phoneCalls.dropCard": (payload: Input<"dropCard">) => this.dropCard(payload),
+    "phoneCalls.listCardsAskedUntil": (payload: Input<"listCardsAskedUntil">) =>
+      this.listCardsAskedUntil(payload),
+    "phoneCalls.shopRefusedAi": (payload: Input<"shopRefusedAi">) => this.shopRefusedAi(payload),
+    "phoneCalls.forgetRefusal": (payload: Input<"forgetRefusal">) => this.forgetRefusal(payload),
+    "phoneCalls.refusal": (payload: Input<"refusal">) => this.refusal(payload),
+    "phoneCalls.listRefusals": (payload: Input<"listRefusals">) => this.listRefusals(payload),
+    "phoneCalls.settings": (payload: Scope) => this.settings(payload),
+    "phoneCalls.setPaused": (payload: Input<"setPaused">) => this.setPaused(payload),
+    "phoneCalls.setMostYenAMonth": (payload: Input<"setMostYenAMonth">) =>
+      this.setMostYenAMonth(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);

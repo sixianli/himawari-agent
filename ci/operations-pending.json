@@ -157,7 +157,7 @@
       "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
     },
     "thread.list": {
-      "why": "iPhone 的对话列表走设备接口，由 packages/platform-node/src/device-api-routes.ts 在服务端转成这条查询，客户端代码里搜不到这个名字，所以列在这里",
+      "why": "iPhone 的对话列表走设备接口，由 packages/platform-node/src/device-api/threads.ts 在服务端转成这条查询，客户端代码里搜不到这个名字，所以列在这里",
       "lasting": true
     },
     "thread.message.submit": {

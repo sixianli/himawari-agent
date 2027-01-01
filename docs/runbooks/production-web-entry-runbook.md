@@ -42,7 +42,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 - 主人只用内置登录、服务端删掉 Cloudflare 身份的决定：[ADR 0334](../adr/0334-production-signs-the-owner-in-only-the-built-in-way-and-web-login-goes.md)。
 - App 用的路径在边缘放行、由 Himawari 自己把关：[ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 第 6 条；放行清单 `scripts/delivery-mode/cloudflare-public-paths.json`，同步脚本 `scripts/delivery-mode/sync-cloudflare-public-paths.mjs`。
-- 网页端口什么时候打开：`apps/agent-service/src/service-main.ts`。
+- 网页端口什么时候打开：`apps/agent-service/src/tenant-state.ts`。
 - 现场配置以生产机上 `/etc/himawari/config.json` 的读回为准，不以本手册为准。
 
 [返回导航](#阅读导航)

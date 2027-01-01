@@ -134,9 +134,9 @@ import {
   type ProductionWaitingControl,
 } from "./production-waiting.js";
 import {
-  PRODUCTION_WEB_PUSH_OPERATIONS,
-  type ProductionWebPushControl,
-} from "./production-web-push-control.js";
+  PRODUCTION_PUSH_OPERATIONS,
+  type ProductionPushControl,
+} from "./production-push-control.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 
 export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
@@ -164,7 +164,7 @@ export function createProductionApprovalGateway(options: {
   readonly clock: ClockPort;
   readonly authority: () => ProductAuthorityFence;
   readonly memoryControl?: ProductionMemoryControl;
-  readonly webPushControl?: ProductionWebPushControl;
+  readonly pushControl?: ProductionPushControl;
   readonly proactiveControl?: Pick<ProductionProactive, "query" | "execute">;
   readonly decisionEmailControl?: Pick<ProductionDecisionEmail, "query">;
   readonly ownerPreferencesControl?: ProductionOwnerPreferencesControl;
@@ -245,8 +245,8 @@ export function createProductionApprovalGateway(options: {
           options.memoryControl
         )
           return options.memoryControl.query(query);
-        if (query.type.startsWith("push.") && options.webPushControl)
-          return options.webPushControl.query(query);
+        if (query.type.startsWith("push.") && options.pushControl)
+          return options.pushControl.query(query);
         if (query.type === "decision.email.read" && options.decisionEmailControl)
           return options.decisionEmailControl.query(query);
         if (query.type.startsWith("proactive.") && options.proactiveControl)
@@ -423,8 +423,8 @@ export function createProductionApprovalGateway(options: {
           });
         if (command.type.startsWith("mcp.") && options.mcpConnectionsControl)
           return options.mcpConnectionsControl.execute({ authentication, command });
-        if (command.type.startsWith("push.") && options.webPushControl)
-          return options.webPushControl.execute(command);
+        if (command.type.startsWith("push.") && options.pushControl)
+          return options.pushControl.execute(command);
         if (command.type.startsWith("proactive.") && options.proactiveControl)
           return options.proactiveControl.execute(command);
         if (command.type.startsWith("projects.") && options.projectsControl)
@@ -481,7 +481,7 @@ export function createProductionApprovalGateway(options: {
     installedOperations: [
       ...PRODUCTION_APPROVAL_OPERATIONS,
       ...(options.memoryControl ? PRODUCTION_MEMORY_OPERATIONS : []),
-      ...(options.webPushControl ? PRODUCTION_WEB_PUSH_OPERATIONS : []),
+      ...(options.pushControl ? PRODUCTION_PUSH_OPERATIONS : []),
       ...(options.proactiveControl ? PRODUCTION_PROACTIVE_OPERATIONS : []),
       ...(options.decisionEmailControl ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
       ...(options.ownerPreferencesControl ? PRODUCTION_OWNER_PREFERENCE_OPERATIONS : []),

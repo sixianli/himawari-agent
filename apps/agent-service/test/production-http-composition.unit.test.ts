@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, rm, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -2348,20 +2348,64 @@ describe("[P1-1] device limit keys", () => {
 });
 
 describe("[I-73] memory import duplicates wiring", () => {
-  it("forwards the import duplicate checker from the composition options to the memory control", async () => {
-    const source = await readFile(
-      new URL("../src/production-http-composition.ts", import.meta.url),
-      "utf8",
-    );
-    expect(source).toMatch(/readonly importDuplicates\?:/u);
-    expect(source).toMatch(
-      /options\.memory\.importDuplicates\s*\?\s*\{\s*importDuplicates:\s*options\.memory\.importDuplicates\s*\}/u,
-    );
-  });
-
-  it("is not satisfied by a composition that never forwards it", () => {
-    const withoutForwarding =
-      "new ProductionMemoryControl({ classifier: options.memory.classifier })";
-    expect(withoutForwarding).not.toMatch(/importDuplicates:\s*options\.memory\.importDuplicates/u);
+  it("asks the import duplicate checker it was given when an import is previewed", async () => {
+    const paths = await fixture();
+    const config = configuration(paths);
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot: paths.stateRoot,
+      databasePath: paths.databasePath,
+      minimumFreeBytes: 0,
+      now: () => NOW.toISOString(),
+    });
+    const checked: (readonly string[])[] = [];
+    const composition = await createProductionHttpComposition({
+      ownerTimeZone: await ownerTimeZone(repository, config),
+      configuration: config,
+      repository,
+      authority: () => authority(config),
+      secretSources: secretSources(),
+      now: () => new Date(NOW),
+      executionAuthority: () => ({
+        leaseId: "lease-import" as AuthorityFence["leaseId"],
+        fencingToken: AUTHORITY.fencingToken,
+      }),
+      memory: {
+        service: {} as never,
+        importDuplicates: {
+          existingLimit: 10,
+          check: async (texts) => {
+            checked.push(texts);
+            return texts.map(() => ({ verdict: "different" as const, memoryId: null }));
+          },
+        },
+      },
+    });
+    try {
+      const device = await signInProductionDevice({
+        app: composition.app,
+        origin: ORIGIN,
+        stateRoot: paths.stateRoot,
+        scope: deviceScope,
+        now: () => NOW,
+        passkey: new SoftwarePasskey(ORIGIN),
+        name: "Admin Mac",
+      });
+      const uploaded = await device.request("POST", "/api/device/v1/payloads/text/new", {
+        idempotencyKey: "import-file-upload-1",
+        content: "我每天早上跑步",
+        dataClassification: "private",
+      });
+      expect(uploaded.statusCode, uploaded.body).toBe(201);
+      const contentRef = (uploaded.json() as { payloadRef: string }).payloadRef;
+      const response = await v2(device, "memory.import.preview.read", {
+        source: "codex",
+        files: [{ name: "MEMORY.md", contentRef }],
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(checked).toEqual([["我每天早上跑步"]]);
+    } finally {
+      await composition.close();
+      await repository.close();
+    }
   });
 });

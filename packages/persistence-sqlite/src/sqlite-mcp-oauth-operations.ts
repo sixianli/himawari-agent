@@ -156,30 +156,19 @@ export class SqliteMcpOAuthOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "mcpOAuth.registerClient":
-        return this.registerClient(payload as McpOAuthClientRegister);
-      case "mcpOAuth.readClient":
-        return this.readClient(payload as Scope & { clientId: string });
-      case "mcpOAuth.bindGrant":
-        return this.bindGrant(payload as McpOAuthGrantBind);
-      case "mcpOAuth.issueTokens":
-        return this.issueTokens(payload as McpOAuthTokenPair);
-      case "mcpOAuth.findAccess":
-        return this.findAccess(payload as Scope & { tokenSha256: string; now: string });
-      case "mcpOAuth.rotateRefresh":
-        return this.rotateRefresh(payload as Rotate);
-      case "mcpOAuth.revokeToken":
-        return this.revokeToken(
-          payload as Scope & { tokenSha256: string; clientId: string; now: string },
-        );
-      case "mcpOAuth.pruneExpired":
-        return this.pruneExpired(payload as Scope & { now: string });
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown MCP OAuth operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "mcpOAuth.registerClient": (payload: McpOAuthClientRegister) => this.registerClient(payload),
+    "mcpOAuth.readClient": (payload: Scope & { clientId: string }) => this.readClient(payload),
+    "mcpOAuth.bindGrant": (payload: McpOAuthGrantBind) => this.bindGrant(payload),
+    "mcpOAuth.issueTokens": (payload: McpOAuthTokenPair) => this.issueTokens(payload),
+    "mcpOAuth.findAccess": (payload: Scope & { tokenSha256: string; now: string }) =>
+      this.findAccess(payload),
+    "mcpOAuth.rotateRefresh": (payload: Rotate) => this.rotateRefresh(payload),
+    "mcpOAuth.revokeToken": (
+      payload: Scope & { tokenSha256: string; clientId: string; now: string },
+    ) => this.revokeToken(payload),
+    "mcpOAuth.pruneExpired": (payload: Scope & { now: string }) => this.pruneExpired(payload),
+  };
 
   private invalid(): never {
     return this.fail("PORT_INVALID_OPERATION", "MCP_OAUTH_INPUT_INVALID");

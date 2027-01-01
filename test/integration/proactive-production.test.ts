@@ -33,7 +33,7 @@ import {
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerProactiveRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
+import { registerProactiveRoutes } from "../../apps/agent-service/src/http-app.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxLoop,
@@ -45,9 +45,9 @@ import {
   ProductionProactive,
 } from "../../apps/agent-service/src/production-proactive.ts";
 import {
-  ProductionWebPush,
-  WebPushPresence,
-} from "../../apps/agent-service/src/production-web-push.ts";
+  ProductionPushOutbox,
+  PushPresence,
+} from "../../apps/agent-service/src/production-push-outbox.ts";
 import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -243,7 +243,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     });
     const scripted = new ScriptedModelPort([descriptor], []);
     const prompts: string[] = [];
-    const webPushStore = repository.webPush();
+    const pushStore = repository.pushOutbox();
     const failures: unknown[] = [];
     const authorizationFailures: string[] = [];
     const proactive = new ProductionProactive({
@@ -314,10 +314,10 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       onFailure: (error) => failures.push(error),
     });
     closers.push(() => apple.close());
-    const presence = new WebPushPresence();
-    const push = new ProductionWebPush({
+    const presence = new PushPresence();
+    const push = new ProductionPushOutbox({
       ...scope,
-      store: webPushStore,
+      store: pushStore,
       companion: apple.applePush,
       presence,
       reminders: { listDue: async () => [], read: async () => undefined },
@@ -337,7 +337,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     if (!options.resume) {
       await apple.pairIphone("dev_iphone0000000000000000");
       for (const kind of ["approval", "run"] as const)
-        await webPushStore.setKind({ ...scope, kind, enabled: false, now: clock.now() });
+        await pushStore.setKind({ ...scope, kind, enabled: false, now: clock.now() });
     }
     const app = Fastify();
     closers.push(() => app.close());
@@ -373,7 +373,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       store,
       stateRoot,
       close,
-      webPushStore,
+      pushStore,
       repository,
       payloadStore,
       protector,

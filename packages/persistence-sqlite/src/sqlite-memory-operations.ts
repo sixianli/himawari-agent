@@ -301,185 +301,155 @@ export class SqliteMemoryOperations {
     this.vectorEngine = vectorEngine;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memory.read":
-        return this.read((payload as { memoryId: MemoryId }).memoryId);
-      case "memory.readMany":
-        return this.readMany(
-          payload as { ownerId: OwnerId; agentId: AgentId; memoryIds: readonly MemoryId[] },
-        );
-      case "memory.searchActive":
-        return this.searchActive(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            queryRef: string;
-            limit: number;
-          },
-        );
-      case "memory.save":
-        return this.save(
-          payload as { memory: ProductMemoryRecord; expectedRevision: number | null },
-        );
-      case "memory.saveWithProjection":
-        return this.saveWithProjection(
-          payload as {
-            memory: ProductMemoryRecord;
-            expectedRevision: number | null;
-            job: MemoryProjectionJob;
-            history?: MemoryHistoryNote;
-            ledger?: DecisionLedgerWrite;
-            derivation?: MemoryDerivationWrite;
-          },
-        );
-      case "memory.downstreamOf":
-        return walkDerivations(this.database, payload as MemoryDerivationQuery, "downstream");
-      case "memory.upstreamOf":
-        return walkDerivations(this.database, payload as MemoryDerivationQuery, "upstream");
-      case "memory.listActive":
-        return this.listActive(payload as { ownerId: OwnerId; agentId: AgentId });
-      case "memory.markUsed":
-        return this.markUsed(payload as { memoryIds: readonly MemoryId[]; usedAt: string });
-      case "memory.listHistory":
-        return this.listHistory(
-          payload as { ownerId: OwnerId; agentId: AgentId; memoryIds: readonly MemoryId[] },
-        );
-      case "memory.readHistory":
-        return this.readHistory(payload as { ownerId: OwnerId; agentId: AgentId; id: number });
-      case "memory.listHistoryAfter":
-        return this.listHistoryAfter(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            afterId: number;
-            since: string;
-            kinds: readonly MemoryHistoryEvent["kind"][];
-            limit: number;
-          },
-        );
-      case "memory.numbers":
-        return this.numbers(
-          payload as { ownerId: OwnerId; agentId: AgentId; memoryIds: readonly MemoryId[] },
-        );
-      case "memory.byNumber":
-        return this.byNumber(payload as { ownerId: OwnerId; agentId: AgentId; number: number });
-      case "memory.listInactive":
-        return this.listInactive(
-          payload as { ownerId: OwnerId; agentId: AgentId; trashedAfter: string; limit: number },
-        );
-      case "memoryJob.propose":
-        return this.proposeJob(payload as { job: MemoryProjectionJob; requeueCompleted: boolean });
-      case "memoryJob.listPending":
-        return this.listPendingJobs(payload as { now: string; limit: number });
-      case "memoryJob.claim":
-        return this.claimJob(
-          payload as {
-            jobId: string;
-            claimedBy: string;
-            claimedAt: string;
-            expiresAt: string;
-          },
-        );
-      case "memoryJob.complete":
-        return this.completeJob(
-          payload as { jobId: string; claimedBy: string; providerRecordId: string | null },
-        );
-      case "memoryJob.retry":
-        return this.retryJob(
-          payload as {
-            jobId: string;
-            claimedBy: string;
-            errorCode: string;
-            nextRetryAt: string | null;
-          },
-        );
-      case "memoryJob.listByMemory":
-        return this.listJobsByMemory((payload as { memoryId: MemoryId }).memoryId);
-      case "memoryIndex.upsert":
-        return this.upsertIndex((payload as { document: MemoryIndexDocument }).document);
-      case "memoryIndex.delete":
-        return this.deleteIndex((payload as { memoryId: MemoryId }).memoryId);
-      case "memoryIndex.clearScope":
-        return this.clearIndexScope(payload as { ownerId: OwnerId; agentId: AgentId });
-      case "memoryIndex.search":
-        return this.searchIndex(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            embedding: MemoryIndexEmbedding | null;
-            terms: readonly string[];
-            queryText: string;
-            limit: number;
-            minimumSimilarity: number;
-            now: string;
-            includeHistory?: boolean;
-            includeReference?: boolean;
-            referenceOnly?: boolean;
-            among?: readonly string[];
-          },
-        );
-      case "memoryEpisode.upsert":
-        return this.upsertEpisode((payload as { document: MemoryEpisodeDocument }).document);
-      case "memoryEpisode.search":
-        return this.searchEpisodes(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            embedding: MemoryIndexEmbedding | null;
-            terms: readonly string[];
-            allowedClassifications: readonly string[];
-            from: string | null;
-            to: string | null;
-            limit: number;
-          },
-        );
-      case "memoryEpisode.listUnembedded":
-        return this.listUnembedded(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            model: string;
-            dimensions: number;
-            after?: { createdAt: string; id: string };
-            limit: number;
-          },
-        );
-      case "memoryEpisode.attachEmbedding":
-        return this.attachEpisodeEmbedding(
-          payload as { episodeId: string; embedding: MemoryIndexEmbedding },
-        );
-      case "memoryEpisode.listUnsummarized":
-        return this.listUnsummarized(
-          payload as { ownerId: OwnerId; agentId: AgentId; activeSince?: string; limit: number },
-        );
-      case "memoryEpisode.listDaySummaries":
-        return this.listDaySummaries(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            fromDay: string;
-            toDay: string;
-            allowedClassifications: readonly string[];
-            limit: number;
-          },
-        );
-      case "memoryIndex.listUnindexed":
-        return this.listUnindexed(
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            model: string;
-            dimensions: number;
-            embeddableClassifications: readonly string[];
-            afterMemoryId: MemoryId | null;
-            limit: number;
-          },
-        );
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown Memory operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "memory.read": (payload: { memoryId: MemoryId }) => this.read(payload.memoryId),
+    "memory.readMany": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      memoryIds: readonly MemoryId[];
+    }) => this.readMany(payload),
+    "memory.searchActive": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      queryRef: string;
+      limit: number;
+    }) => this.searchActive(payload),
+    "memory.save": (payload: { memory: ProductMemoryRecord; expectedRevision: number | null }) =>
+      this.save(payload),
+    "memory.saveWithProjection": (payload: {
+      memory: ProductMemoryRecord;
+      expectedRevision: number | null;
+      job: MemoryProjectionJob;
+      history?: MemoryHistoryNote;
+      ledger?: DecisionLedgerWrite;
+      derivation?: MemoryDerivationWrite;
+    }) => this.saveWithProjection(payload),
+    "memory.downstreamOf": (payload: MemoryDerivationQuery) =>
+      walkDerivations(this.database, payload, "downstream"),
+    "memory.upstreamOf": (payload: MemoryDerivationQuery) =>
+      walkDerivations(this.database, payload, "upstream"),
+    "memory.listActive": (payload: { ownerId: OwnerId; agentId: AgentId }) =>
+      this.listActive(payload),
+    "memory.markUsed": (payload: { memoryIds: readonly MemoryId[]; usedAt: string }) =>
+      this.markUsed(payload),
+    "memory.listHistory": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      memoryIds: readonly MemoryId[];
+    }) => this.listHistory(payload),
+    "memory.readHistory": (payload: { ownerId: OwnerId; agentId: AgentId; id: number }) =>
+      this.readHistory(payload),
+    "memory.listHistoryAfter": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      afterId: number;
+      since: string;
+      kinds: readonly MemoryHistoryEvent["kind"][];
+      limit: number;
+    }) => this.listHistoryAfter(payload),
+    "memory.numbers": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      memoryIds: readonly MemoryId[];
+    }) => this.numbers(payload),
+    "memory.byNumber": (payload: { ownerId: OwnerId; agentId: AgentId; number: number }) =>
+      this.byNumber(payload),
+    "memory.listInactive": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      trashedAfter: string;
+      limit: number;
+    }) => this.listInactive(payload),
+    "memoryJob.propose": (payload: { job: MemoryProjectionJob; requeueCompleted: boolean }) =>
+      this.proposeJob(payload),
+    "memoryJob.listPending": (payload: { now: string; limit: number }) =>
+      this.listPendingJobs(payload),
+    "memoryJob.claim": (payload: {
+      jobId: string;
+      claimedBy: string;
+      claimedAt: string;
+      expiresAt: string;
+    }) => this.claimJob(payload),
+    "memoryJob.complete": (payload: {
+      jobId: string;
+      claimedBy: string;
+      providerRecordId: string | null;
+    }) => this.completeJob(payload),
+    "memoryJob.retry": (payload: {
+      jobId: string;
+      claimedBy: string;
+      errorCode: string;
+      nextRetryAt: string | null;
+    }) => this.retryJob(payload),
+    "memoryJob.listByMemory": (payload: { memoryId: MemoryId }) =>
+      this.listJobsByMemory(payload.memoryId),
+    "memoryIndex.upsert": (payload: { document: MemoryIndexDocument }) =>
+      this.upsertIndex(payload.document),
+    "memoryIndex.delete": (payload: { memoryId: MemoryId }) => this.deleteIndex(payload.memoryId),
+    "memoryIndex.clearScope": (payload: { ownerId: OwnerId; agentId: AgentId }) =>
+      this.clearIndexScope(payload),
+    "memoryIndex.search": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      embedding: MemoryIndexEmbedding | null;
+      terms: readonly string[];
+      queryText: string;
+      limit: number;
+      minimumSimilarity: number;
+      now: string;
+      includeHistory?: boolean;
+      includeReference?: boolean;
+      referenceOnly?: boolean;
+      among?: readonly string[];
+    }) => this.searchIndex(payload),
+    "memoryEpisode.upsert": (payload: { document: MemoryEpisodeDocument }) =>
+      this.upsertEpisode(payload.document),
+    "memoryEpisode.search": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      embedding: MemoryIndexEmbedding | null;
+      terms: readonly string[];
+      allowedClassifications: readonly string[];
+      from: string | null;
+      to: string | null;
+      limit: number;
+    }) => this.searchEpisodes(payload),
+    "memoryEpisode.listUnembedded": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      model: string;
+      dimensions: number;
+      after?: { createdAt: string; id: string };
+      limit: number;
+    }) => this.listUnembedded(payload),
+    "memoryEpisode.attachEmbedding": (payload: {
+      episodeId: string;
+      embedding: MemoryIndexEmbedding;
+    }) => this.attachEpisodeEmbedding(payload),
+    "memoryEpisode.listUnsummarized": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      activeSince?: string;
+      limit: number;
+    }) => this.listUnsummarized(payload),
+    "memoryEpisode.listDaySummaries": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      fromDay: string;
+      toDay: string;
+      allowedClassifications: readonly string[];
+      limit: number;
+    }) => this.listDaySummaries(payload),
+    "memoryIndex.listUnindexed": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      model: string;
+      dimensions: number;
+      embeddableClassifications: readonly string[];
+      afterMemoryId: MemoryId | null;
+      limit: number;
+    }) => this.listUnindexed(payload),
+  };
 
   private sources(memoryId: MemoryId): Pick<ProductMemoryRecord, "sourceRefs" | "sourceTypes"> {
     const rows = this.database
