@@ -43,7 +43,10 @@ private actor DemoVaultTransport: VaultTransport {
 
 struct VaultFilesDemo: View {
     @State private var model: VaultModel
-    @State private var sites = BrowserSitesModel(api: DeviceAPI(http: DeviceHTTPClient()))
+    @State private var sites = BrowserSitesModel(
+        signedIn: [BrowserSignedInSite(host: "www.jal.co.jp", signedInAt: "2026-12-20T02:00:00.000Z"), BrowserSignedInSite(host: "no-picture.example", signedInAt: "2026-12-19T02:00:00.000Z")],
+        kept: [BrowserKeptSite(host: "www.amazon.co.jp", usedAt: "2026-12-20T02:00:00.000Z")]
+    )
     @State private var path: [VaultRoute] = []
     let payments: DoneActionsStore
     let settings: SettingsStore

@@ -1,3 +1,4 @@
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 
@@ -51,6 +52,7 @@ struct SettingsGroup<Rows: View>: View {
 
 struct SettingsRow: View {
     let icon: IconName?
+    var service: OutsideService? = nil
     let title: String
     var detail: String? = nil
     var note: String? = nil
@@ -96,7 +98,9 @@ struct SettingsRow: View {
                 }
             }
         } icon: {
-            if let icon {
+            if let service, let icon {
+                ServiceLogo(service, fallback: icon)
+            } else if let icon {
                 RowIcon(icon)
             }
         }

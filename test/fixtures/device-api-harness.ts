@@ -75,6 +75,7 @@ import {
   DevicePresence,
   type DeviceProgramPort,
   DevicePushService,
+  type DeviceServiceLogosPort,
   DeviceSignInService,
   displaySetupCode,
   EnvelopePayloadProtector,
@@ -114,10 +115,6 @@ import {
 import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
-  type PhoneErrandEye,
-  ProductionPhoneErrands,
-} from "../../apps/agent-service/src/production-phone-errand.ts";
-import {
   type DeviceChatCatalogEntry,
   type DeviceChatModelJobs,
   deviceChatModels,
@@ -136,6 +133,10 @@ import type {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { passwordLines } from "../../apps/agent-service/src/production-password-lines.ts";
+import {
+  type PhoneErrandEye,
+  ProductionPhoneErrands,
+} from "../../apps/agent-service/src/production-phone-errand.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
@@ -236,6 +237,7 @@ export async function harness(
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
     readonly chatApps?: DeviceChatAppsPort;
+    readonly serviceLogos?: DeviceServiceLogosPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -939,6 +941,14 @@ export async function harness(
             connections: (scope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
                 ? options.connections
+                : undefined,
+          }
+        : {}),
+      ...(options.serviceLogos
+        ? {
+            serviceLogos: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId
+                ? options.serviceLogos
                 : undefined,
           }
         : {}),

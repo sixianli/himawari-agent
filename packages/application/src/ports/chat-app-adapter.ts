@@ -59,6 +59,7 @@ export interface ChatAppFile {
 export interface ChatAppAdapter {
   readonly name: string;
   readonly title: string;
+  readonly website: string;
   readonly fields: readonly ChatAppField[];
   readonly setupUrl: string;
   readonly replyWithinMs: number | null;

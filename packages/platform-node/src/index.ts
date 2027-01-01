@@ -45,6 +45,7 @@ export * from "./ready-apps.js";
 export * from "./real-jobs-file.js";
 export * from "./runtime-health.js";
 export type { SealedStateFileOptions } from "./sealed-state-file.js";
+export * from "./service-logos.js";
 export * from "./service-runtime.js";
 export * from "./site-post.js";
 export * from "./speech/local-speech.js";

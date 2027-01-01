@@ -16,7 +16,7 @@ struct StepRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Size.rowGap) {
-            Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
+            StepIcon(StepLook.icon(step), app: step.outsideApp, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(step.heading(result).placeOnOneLine)
@@ -415,6 +415,26 @@ struct StepPicture: View {
         #else
         nil
         #endif
+    }
+}
+
+struct StepIcon: View {
+    let icon: IconName
+    let app: String?
+    let size: CGFloat
+
+    init(_ icon: IconName, app: String?, size: CGFloat) {
+        self.icon = icon
+        self.app = app
+        self.size = size
+    }
+
+    var body: some View {
+        if let app, icon != .alertCircle {
+            ServiceLogo(.app(app), fallback: icon, size: size)
+        } else {
+            Icon(icon, size: size)
+        }
     }
 }
 

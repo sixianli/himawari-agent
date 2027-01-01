@@ -175,6 +175,7 @@ export async function readAppMark(
   fetchIcon: AppIconFetch,
   websites: readonly AppWebsite[] = [],
   names: readonly string[] = [],
+  searchesStore = true,
 ): Promise<Mark & { readonly refused?: boolean }> {
   const themed = (theme: string) => icons.filter((icon) => icon.theme === theme);
   const plain = icons.filter(({ theme }) => theme !== "light" && theme !== "dark");
@@ -190,7 +191,9 @@ export async function readAppMark(
   const look = declared && (await lookAt(declared));
   const own = websites.filter((website) => website.own).map(({ url }) => url);
   const phone =
-    own.length === 0 ? undefined : await readPhoneAppIcons({ names, websites: own }, fetchIcon);
+    own.length === 0
+      ? undefined
+      : await readPhoneAppIcons({ names, websites: own, searchesStore }, fetchIcon);
   const phoneMark = async (icon: AppIcon | undefined) => {
     const file = icon && (await readPicture(icon, fetchIcon));
     return sharpMark(await see(sharp(file)), undefined);
@@ -204,7 +207,9 @@ export async function readAppMark(
     if (!reading) continue;
     const site = url.hostname.replace(/^www\./u, "");
     const isCompanySite =
-      pages.some((host) => host.endsWith(`.${site}`)) && !isNamed(names, site, reading.calls);
+      names.length > 0 &&
+      pages.some((host) => host.endsWith(`.${site}`)) &&
+      !isNamed(names, site, reading.calls);
     if (reading.isPage) pages.push(site);
     const isItsOwn = isOwn && !isCompanySite;
     const found = await websiteMark({ own: isItsOwn, icons: reading.icons }, look, fetchIcon);
@@ -273,6 +278,10 @@ export class AppConnectionProfiles {
 
   forget(name: string): void {
     this.#tried.delete(name);
+  }
+
+  async read(name: string): Promise<void> {
+    await this.#running.get(name);
   }
 
   async settled(): Promise<void> {

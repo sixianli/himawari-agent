@@ -38,9 +38,40 @@ enum ConnectionsDemo {
         """.utf8)))
     }
 
+    nonisolated static let withoutPicture = OutsideService.site("no-picture.example")
+
+    static let serviceLogos: ServiceLogos = {
+        ServiceLogos { service in
+            guard service != withoutPicture else { return ServiceLogoAnswer(logo: nil, pending: false) }
+            return await ServiceLogoAnswer(logo: ServicePicture(light: drawn(service, dark: false), dark: drawn(service, dark: true)), pending: false)
+        }
+    }()
+
+    private static func drawn(_ service: OutsideService, dark: Bool) -> String {
+        let name = switch service {
+        case let .app(name), let .chatApp(name), let .site(name): name
+        }
+        let first = name.hasPrefix("www.") ? name.dropFirst(4) : name[...]
+        let colors: [Color] = [.red, .indigo, .green, .orange, .teal, .pink, .brown, .purple]
+        let color = colors[name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colors.count]
+        let side = DesignTokens.Size.minTapTarget
+        let picture = DemoPicture.png(
+            Text(String(first.prefix(1)).uppercased())
+                .font(.title.bold())
+                .foregroundStyle(Color.hmOnText)
+                .frame(width: side, height: side)
+                .background(dark ? color : color.mix(with: Color.hmText, by: 0.2), in: RoundedRectangle(cornerRadius: DesignTokens.Handover.previewRadius, style: .continuous))
+        )
+        return "data:image/png;base64,\(picture.base64EncodedString())"
+    }
+
     private static func logo(_ color: Color) -> AppConnection.Logo {
         let picture = DemoPicture.png(Circle().fill(color).frame(width: DesignTokens.Size.minTapTarget, height: DesignTokens.Size.minTapTarget))
         return AppConnection.Logo(light: "data:image/png;base64,\(picture.base64EncodedString())")
     }
+}
+
+extension ServiceLogos {
+    public static var demo: ServiceLogos { ConnectionsDemo.serviceLogos }
 }
 #endif

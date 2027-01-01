@@ -62,7 +62,7 @@ struct OnlineComputerRecord: View {
     private func sites(_ traffic: OnlineComputer.Traffic, only: [String]) -> [OnlineRow] {
         traffic.sites.map { site in
             let key = site.agreed ? "online.site.agreed" : site.submitted ? "online.site.submitted" : only.contains(site.host) ? "online.site.only" : "online.site.looked"
-            return OnlineRow(id: "site:\(site.host)", icon: .world, title: site.host, detail: L.text(key))
+            return OnlineRow(id: "site:\(site.host)", service: .site(site.host), icon: .world, title: site.host, detail: L.text(key))
         }
     }
 
@@ -126,6 +126,7 @@ extension View {
 
 struct OnlineRow: View, Identifiable {
     let id: String
+    var service: OutsideService? = nil
     let icon: IconName
     let title: String
     let detail: String
@@ -133,8 +134,12 @@ struct OnlineRow: View, Identifiable {
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Size.rowGap) {
-            Icon(icon, size: DesignTokens.IconSize.listRow)
-                .foregroundStyle(Color.hmText)
+            if let service {
+                ServiceLogo(service, fallback: icon)
+            } else {
+                Icon(icon, size: DesignTokens.IconSize.listRow)
+                    .foregroundStyle(Color.hmText)
+            }
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(title)
                     .foregroundStyle(Color.hmText)

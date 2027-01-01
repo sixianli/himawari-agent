@@ -293,7 +293,7 @@ public struct HandoverLimits: Sendable {
 
 public final class HandoverDesk: Sendable {
     public let store: LocalStore
-    private let api: DeviceAPI
+    public let api: DeviceAPI
     private let post: HandoverPost
     private let images: ImageFitting?
     private let now: @Sendable () -> Date

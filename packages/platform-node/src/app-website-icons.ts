@@ -278,7 +278,11 @@ function fromMakerOf(websites: readonly URL[], apps: readonly PhoneApp[]): reado
 }
 
 export async function readPhoneAppIcons(
-  app: { readonly names: readonly string[]; readonly websites: readonly URL[] },
+  app: {
+    readonly names: readonly string[];
+    readonly websites: readonly URL[];
+    readonly searchesStore: boolean;
+  },
   fetchIcon: AppIconFetch,
 ): Promise<PhoneAppIcons> {
   const iconOf = (found: PhoneApp | undefined) => found && { src: found.picture };
@@ -306,6 +310,10 @@ export async function readPhoneAppIcons(
   const linked = answers.flatMap((apps) => apps ?? []);
   const own = found(linked);
   if (own) return own;
+  const likely = linked.find(({ title }) =>
+    names.some((name) => plainName(title).startsWith(name)),
+  );
+  if (likely || !app.searchesStore) return { named: undefined, likely: iconOf(likely), refused };
   const made: PhoneApp[] = [];
   for (const term of app.names)
     for (const country of storesFor(term)) {
@@ -319,16 +327,5 @@ export async function readPhoneAppIcons(
   if (searched) return searched;
   const shorter = made.find(shorterName);
   if (shorter) return { named: iconOf(shorter), likely: undefined, refused: false };
-  const labels = app.websites.map(({ hostname }) => hostname.replace(/^www\./u, ""));
-  const hints = new Set(labels.flatMap((host) => [host, host.split(".")[0] ?? host]));
-  return {
-    named: undefined,
-    likely: refused
-      ? undefined
-      : iconOf(
-          linked.find(({ title }) => hints.has(firstPart(title))) ??
-            linked.find(({ title }) => names.some((name) => plainName(title).startsWith(name))),
-        ),
-    refused,
-  };
+  return { named: undefined, likely: undefined, refused };
 }
