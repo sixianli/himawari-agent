@@ -108,11 +108,6 @@
         "minConfidence": 900,
         "timeoutMs": 8000
       },
-      "appTool": {
-        "modelRef": "magpie:jev/jev-1.16",
-        "minConfidence": 800,
-        "timeoutMs": 8000
-      },
       "recallUse": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 0,

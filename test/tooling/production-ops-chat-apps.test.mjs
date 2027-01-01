@@ -287,6 +287,7 @@ describe("[ADR-0388] 上线后在生产机上读回聊天软件和语音转文�
           x: "secret",
         },
       ],
+      ["app-tools-listed:trips", { app: "trips", labels: { find: "nothing" }, x: "secret" }],
       ["app-tool-agreed:1", { app: "trips", tool: "query" }],
       ["something-else:1", { app: "secret" }],
     ])
@@ -297,6 +298,7 @@ describe("[ADR-0388] 上线后在生产机上读回聊天软件和语音转文�
     expect(stdout).toContain(
       'OPS_APP_TOOLS read {"app":"trips","label":"nothing","reading":"look","tool":"find","confidence":970}',
     );
+    expect(stdout).toContain('OPS_APP_TOOLS listed {"app":"trips","labels":{"find":"nothing"}}');
     expect(stdout).toContain('OPS_APP_TOOLS agreed {"app":"trips","tool":"query"}');
     expect(stdout).not.toContain("secret");
   });

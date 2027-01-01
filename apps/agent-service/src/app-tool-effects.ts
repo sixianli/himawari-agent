@@ -18,6 +18,7 @@ import { isConflict } from "./context-external-content.js";
 
 export const APP_TOOL_READING_PREFIX = "app-tool-reading:";
 export const APP_TOOL_AGREED_PREFIX = "app-tool-agreed:";
+export const APP_TOOLS_LISTED_PREFIX = "app-tools-listed:";
 const READINGS_AT_ONCE = 4;
 const WRITE_ATTEMPTS = 3;
 
@@ -110,11 +111,17 @@ export class AppToolEffects {
     app: { readonly name: string; readonly title: string },
     tools: readonly AppTool[],
   ): Promise<void> {
-    if (!this.#judge || !this.#notes) return;
     const subjects = tools.map((tool) => ({ app: app.name, title: app.title, tool }));
     const listed = digest(subjects.map(definitionDigest));
     if (this.#readAhead.get(app.name) === listed) return;
     this.#readAhead.set(app.name, listed);
+    await this.#notes
+      ?.write(`${APP_TOOLS_LISTED_PREFIX}${app.name}`, {
+        app: app.name,
+        labels: Object.fromEntries(tools.map((tool) => [tool.name, labelledAs(tool)])),
+      })
+      .catch(() => this.#readAhead.delete(app.name));
+    if (!this.#judge || !this.#notes) return;
     const next = async () => {
       for (let subject = subjects.shift(); subject; subject = subjects.shift())
         await this.#read(subject).catch(() => undefined);

@@ -1,6 +1,9 @@
 import type { JudgmentPort } from "@himawari-agent/application";
 import { expect, it, vi } from "vitest";
-import { APP_TOOL_READING_PREFIX } from "../../apps/agent-service/src/app-tool-effects.js";
+import {
+  APP_TOOL_READING_PREFIX,
+  APP_TOOLS_LISTED_PREFIX,
+} from "../../apps/agent-service/src/app-tool-effects.js";
 import { appActionRun, closers } from "../fixtures/app-action-run.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import type { LoopbackAppTool } from "../fixtures/loopback-mcp-app.ts";
@@ -265,4 +268,13 @@ it("[ADR-0450] once an app's tools are listed every one of them is read by itsel
   await s.connections.tools("notes");
   await s.tools.execute(s.use("find_trips", { query: "kyoto" }));
   expect(s.service.asked).toHaveLength(asked);
+});
+
+it("[ADR-0450] how an app labels each tool is written down when its tools are listed, even with no model to read them", async () => {
+  const s = await trips({ readAhead: true, judged: false });
+  await s.connections.tools("notes");
+  await vi.waitFor(() => expect(s.stored(APP_TOOLS_LISTED_PREFIX)).toHaveLength(1));
+  const [listed] = s.stored(APP_TOOLS_LISTED_PREFIX);
+  expect(JSON.stringify(listed)).toContain('"query_table');
+  expect(s.stored(APP_TOOL_READING_PREFIX)).toEqual([]);
 });

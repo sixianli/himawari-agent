@@ -4541,6 +4541,7 @@ const report = (name, prefix, fields) => {
   console.log(`OPS_APP_TOOLS ${name} rows=${rows.length}`);
   for (const row of rows) console.log(`OPS_APP_TOOLS ${name} ${row}`);
 };
+report("listed", "app-tools-listed:", ["app", "labels"]);
 report("read", "app-tool-reading:", ["app", "label", "reading", "tool", "confidence"]);
 report("agreed", "app-tool-agreed:", ["app", "tool"]);
 JS
