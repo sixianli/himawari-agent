@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53063184349"
+    "53063184349",
+    "53065846356"
   ],
   "current": {
     "base": null,
@@ -52,10 +53,16 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testBarNamesProbe273"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53065846356",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testBarNamesProbe273",
+            "state": "failed",
+            "seconds": 102.563
+          }
+        ]
       },
       {
         "id": "part-2",
