@@ -235,8 +235,9 @@ final class AccessibilityAuditTests: XCTestCase {
             found.append(AuditFinding(scene: scene, mode: mode, issue: issue))
             return true
         }
-        if found.contains(where: { $0.key.type == "elementDetection" && $0.identity == nil }) {
-            print("A11Y_AUDIT_UNREAD_TEXT \(scene)|\(mode) \(wordsNobodyReadsAloud(in: app).joined(separator: " | "))")
+        if found.contains(where: \.isUnplacedText), let seen = seenWords(in: app, scene: scene) {
+            print("A11Y_AUDIT_UNREAD_TEXT \(scene)|\(mode) seen=\(seen.words.count) statusBar=\(seen.statusBar) unread=\(seen.unread.map(\.description).joined(separator: " | "))")
+            if seen.everyWordIsReadAloud { found.removeAll(where: \.isUnplacedText) }
         }
         return found.filter { finding in
             guard finding.saysItsNameIsCode, saysAWord(finding.label) else { return true }
@@ -245,29 +246,33 @@ final class AccessibilityAuditTests: XCTestCase {
         }
     }
 
-    private static func wordsNobodyReadsAloud(in app: XCUIApplication) -> [String] {
+    private static func seenWords(in app: XCUIApplication, scene: String) -> SeenWords? {
         let window = app.windows.firstMatch.frame
-        guard let root = try? app.snapshot(), let image = app.windows.firstMatch.screenshot().image.cgImage else { return ["(no screen)"] }
+        guard let root = try? app.snapshot(), let image = app.windows.firstMatch.screenshot().image.cgImage else { return nil }
         var named: [CGRect] = []
         func walk(_ node: XCUIElementSnapshot) {
             if node.children.isEmpty || node.elementType == .button, !node.label.isEmpty { named.append(node.frame) }
             for child in node.children { walk(child) }
         }
         walk(root)
+        let bar = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars.firstMatch
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["zh-Hans", "ja-JP", "en-US"]
         do {
             try VNImageRequestHandler(cgImage: image).perform([request])
         } catch {
-            return ["(\(error.localizedDescription))"]
+            print("A11Y_AUDIT_WORDS_NOT_READ \(scene) \(error.localizedDescription)")
+            return nil
         }
-        return (request.results ?? []).compactMap { seen in
+        let words = (request.results ?? []).map { seen in
             let box = seen.boundingBox
-            let frame = CGRect(x: box.minX * window.width, y: (1 - box.maxY) * window.height, width: box.width * window.width, height: box.height * window.height)
-            guard !named.contains(where: { $0.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return nil }
-            return "\(seen.topCandidates(1).first?.string ?? "?") @(\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height)))"
+            return SeenWords.Word(
+                text: seen.topCandidates(1).first?.string ?? "?",
+                frame: CGRect(x: box.minX * window.width, y: (1 - box.maxY) * window.height, width: box.width * window.width, height: box.height * window.height)
+            )
         }
+        return SeenWords(words: words, named: named, statusBar: bar.exists ? bar.frame : .null)
     }
 
     private static func reverifiedAfterScrolling(
@@ -289,10 +294,11 @@ final class AccessibilityAuditTests: XCTestCase {
         var fromSide = false
         var audited = 0
         var skipped = 0
+        var looked = false
         defer { print("A11Y_AUDIT_RECHECK \(scene)|\(mode) audited=\(audited) skipped=\(skipped)") }
         while isWaiting(kept, unproven: unproven) {
             let before = previous
-            if passes < maxScrollPasses {
+            if looked, passes < maxScrollPasses {
                 if isChat {
                     DemoApp.drag(app, contentUp: contentUp, fromSide: fromSide)
                 } else {
@@ -302,7 +308,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 previous = placement(in: app)
                 passes += 1
             }
-            if previous == before {
+            if looked, previous == before {
                 guard fromSide else {
                     fromSide = true
                     continue
@@ -314,6 +320,8 @@ final class AccessibilityAuditTests: XCTestCase {
                 passes = 0
                 continue
             }
+            let scrolled = looked
+            looked = true
             let bounds = clearBounds(of: app)
             let waitingContrast = Set(kept.filter { $0.key.type == "contrast" }.compactMap(\.identity))
             if !waitingContrast.isEmpty || !unproven.isEmpty {
@@ -324,7 +332,7 @@ final class AccessibilityAuditTests: XCTestCase {
             let types = kept.reduce(into: XCUIAccessibilityAuditType()) { types, finding in
                 if finding.identity != nil, finding.key.type != "contrast" { types.formUnion(finding.type) }
             }
-            guard !types.isEmpty else { continue }
+            guard scrolled, !types.isEmpty else { continue }
             let waiting = Set(kept.compactMap(\.identity))
             guard waiting.contains(where: { isFullyOnScreen($0, in: app, bounds: bounds) }) else {
                 skipped += 1
@@ -437,6 +445,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static let shortStride: CGFloat = 0.3
+    private static let shortChatStride: CGFloat = 0.1
     private static let recheckStride: CGFloat = 0.5
     private static let largestTextSweepSeconds: TimeInterval = 150
 
@@ -592,6 +601,9 @@ final class AccessibilityAuditTests: XCTestCase {
             }.keys)
             let waiting = unmeasured.union(missing.compactMap { standIns[$0] })
             let placed = waiting.isEmpty ? [:] : frames(of: waiting, in: root, window: window)
+            found.merge(placed.filter { unmeasured.contains($0.key) && window.intersects($0.value) }.mapValues(\.size)) { first, seen in
+                seen.width * seen.height > first.width * first.height ? seen : first
+            }
             bounds = clearBounds(of: app)
             covers = Covers(in: root, window: window)
             let whole = placed.filter { isWhole($0.value) }
@@ -613,7 +625,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 if strideIsLong {
                     DemoApp.dragAlmostAScreen(app, within: bounds.clear, contentUp: contentUp, fromSide: fromSide, share: cutAtTheEdge ? shortStride : DemoApp.longStride)
                 } else {
-                    DemoApp.drag(app, contentUp: contentUp, fromSide: fromSide)
+                    DemoApp.drag(app, contentUp: contentUp, fromSide: fromSide, share: cutAtTheEdge ? shortChatStride : DemoApp.chatStride)
                 }
                 Thread.sleep(forTimeInterval: 0.6)
                 drags += 1
@@ -1012,6 +1024,7 @@ struct AuditFinding {
     }
 
     var saysItsNameIsCode: Bool { key.type == "sufficientElementDescription" && detail.hasPrefix("Label not human-readable") }
+    var isUnplacedText: Bool { identity == nil && key.type == "elementDetection" }
     var isUnplacedContrast: Bool { identity == nil && key.type == "contrast" }
     var isTextSize: Bool { key.type == "dynamicType" || key.type == "textClipped" }
     var isUnplacedTextSize: Bool { identity == nil && isTextSize }
