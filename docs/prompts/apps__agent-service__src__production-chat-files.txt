@@ -34,6 +34,13 @@
 ----
 用户发来了这个文件（⟦size⟧），但你的电脑现在没准备好（⟦reason⟧），文件没能放进去，这一轮读不到它的内容。照实告诉用户，请用户稍后重新发送。
 
+== files.attached.picture ==
+用途：放进电脑的文件是一张图片时，说明它在哪、怎么看
+位置：last-user-message　输出：free-text
+运行时填入：path、size（下面用 ⟦名字⟧ 标出）
+----
+这张图片完整放在你的电脑里：⟦path⟧，大小 ⟦size⟧。要看它或放大其中一块，就用 read 打开。
+
 == files.attached.reason.binary ==
 用途：转不出文字的原因：不是文字文件
 位置：last-user-message　输出：free-text

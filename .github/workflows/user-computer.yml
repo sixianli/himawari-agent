@@ -17,6 +17,8 @@ on:
       - apps/agent-service/src/computer-commands.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-computer-look-script.ts
+      - apps/agent-service/src/production-pictures.ts
       - apps/agent-service/src/production-coding-workflow.ts
       - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
@@ -45,6 +47,8 @@ on:
       - apps/agent-service/src/computer-commands.ts
       - apps/agent-service/src/production-computer-tools.ts
       - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-computer-look-script.ts
+      - apps/agent-service/src/production-pictures.ts
       - apps/agent-service/src/production-coding-workflow.ts
       - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
