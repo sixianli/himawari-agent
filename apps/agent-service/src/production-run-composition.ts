@@ -42,7 +42,7 @@ import {
 } from "@himawari-agent/runtime-pi";
 import type { ContextExternalContent } from "./context-external-content.js";
 import type { MainModel } from "./main-model.js";
-import { type MemoryModelCall } from "./memory-model-call.js";
+import type { MemoryModelCall } from "./memory-model-call.js";
 import type { ModelJob } from "./model-jobs.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
