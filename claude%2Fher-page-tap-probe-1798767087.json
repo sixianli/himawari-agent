@@ -68,7 +68,8 @@
     "53094199726",
     "53094899735",
     "53098981852",
-    "53099777603"
+    "53099777603",
+    "53103082389"
   ],
   "current": {
     "base": null,
@@ -127,9 +128,9 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
         ],
-        "state": "running",
-        "run": "53103082389",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       }
     ],
