@@ -7,12 +7,16 @@ const OWNER = "owner-labels";
 const AGENT = "agent-labels";
 const LABELS = '{"files":[{"id":"file-1","title":"豌豆射手","role":"result"}]}';
 
-async function ask(files: number) {
+const THOUGHT_BEFORE_ANSWERING = 3_000;
+
+async function ask(files: number, thinking = 0) {
   const { composition, runtime, descriptor } = auxiliaryModelComposition({
     ownerId: OWNER as never,
     agentId: AGENT as never,
     modelRef: "model-labels",
+    reasoning: thinking > 0,
   });
+  if (thinking > 0) runtime.tokensNeeded = thinking + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE;
   runtime.answer = LABELS;
   const stream = vi.spyOn(runtime, "stream");
   const permit: ModelInvocationPermit = {
@@ -61,5 +65,9 @@ describe("[ADR-0385] the model call that names files", () => {
     expect(many.options.maxTokens - few.options.maxTokens).toBe(
       19 * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
     );
+  });
+
+  it("[I-35] leaves a model that thinks first enough room to name every file", async () => {
+    await expect(ask(20, THOUGHT_BEFORE_ANSWERING)).resolves.toMatchObject({ answer: LABELS });
   });
 });
