@@ -6,6 +6,8 @@ public enum NameNetError: Error, Equatable {
 
 public struct NameNet: Sendable {
     static let stride = 3
+    static let agreesOver = 4
+    static let beforeAnything: Float = -4
 
     struct Layer: Sendable {
         let dilation: Int
@@ -55,7 +57,7 @@ public struct NameNet: Sendable {
     }
 
     public var remembersFrames: Int {
-        firstReach + Self.stride * layers.reduce(0) { $0 + $1.dilation * (reach - 1) }
+        firstReach + Self.stride * (Self.agreesOver - 1 + layers.reduce(0) { $0 + $1.dilation * (reach - 1) })
     }
 
     private struct Words {
@@ -89,6 +91,7 @@ public struct NameListening: Sendable {
     private var pasts: [[Float]]
     private var places: [Int]
     private var frames = 0
+    private var scores = [Float](repeating: NameNet.beforeAnything, count: NameNet.agreesOver)
 
     public init(_ net: NameNet) {
         self.net = net
@@ -105,7 +108,9 @@ public struct NameListening: Sendable {
         guard frames % NameNet.stride == 0 else { return nil }
         var now = firstLayer()
         for index in net.layers.indices { pass(&now, through: index) }
-        return zip(now, net.last).reduce(net.lastBias) { $0 + $1.0 * $1.1 }
+        scores.removeFirst()
+        scores.append(zip(now, net.last).reduce(net.lastBias) { $0 + $1.0 * $1.1 })
+        return scores.reduce(0, +) / Float(scores.count)
     }
 
     private func firstLayer() -> [Float] {
