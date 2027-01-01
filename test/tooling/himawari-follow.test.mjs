@@ -215,7 +215,8 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     await caughtUp(host, follower);
     const fine = await run(host, "check-follow");
     expect(fine.status, fine.stderr).toBe(0);
-    expect(existsSync(path.join(home(host), "told.json"))).toBe(false);
+    expect(fine.stderr).not.toContain("BACKUP_ALERT");
+    expect(existsSync(path.join(home(host), "told.json"))).toBe(true);
     expect(reported(fine, "BACKUP_FOLLOW_OK").behindSeconds).toBeLessThan(30);
     await follower.stop();
     expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));

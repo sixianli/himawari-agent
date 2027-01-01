@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
-import type { ApplePushEnvironment, PushLocale } from "@himawari-agent/application";
+import type {
+  ApplePushEnvironment,
+  OwnerNoticeWords,
+  PushLocale,
+} from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const MAGPIE_ALERT_PUSH_KIND = "magpie_alert";
@@ -82,25 +86,9 @@ export function parseMagpieAlertEvent(text: string): MagpieAlertEvent {
   });
 }
 
-export function magpieAlertPayload(event: MagpieAlertEvent, locale: PushLocale): string {
+function magpieAlertWords(event: MagpieAlertEvent, locale: PushLocale): OwnerNoticeWords {
   const text = TEXT[locale][event.code === "MAGPIE_CHECK_FAILED" ? "unchecked" : "refused"];
-  return JSON.stringify({
-    aps: {
-      alert: { title: text.title, body: text.body },
-      sound: "default",
-      "thread-id": MAGPIE_ALERT_PUSH_KIND,
-      "interruption-level": "active",
-      category: "himawari.plain",
-    },
-    himawari: {
-      v: 1,
-      tag: COLLAPSE_ID,
-      kind: MAGPIE_ALERT_PUSH_KIND,
-      state: event.state,
-      navigate: "/",
-      actions: [],
-    },
-  });
+  return { title: text.title, body: text.body };
 }
 
 export async function runMagpiePush(
@@ -119,7 +107,11 @@ export async function runMagpiePush(
     secretDirectory,
     collapseId: COLLAPSE_ID,
     expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
-    payload: (locale) => magpieAlertPayload(event, locale),
+    kind: MAGPIE_ALERT_PUSH_KIND,
+    occurrence: `${event.code}:${event.at}`,
+    at: event.at,
+    state: event.state,
+    words: (locale) => magpieAlertWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });
   const header = { outputSchemaVersion: 1, command: "push.magpie", state: event.state };
