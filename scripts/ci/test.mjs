@@ -18,6 +18,7 @@ import { testWorkerCount } from "./test-concurrency.mjs";
 import {
   filesNeedingThePackage,
   packagingShare,
+  projectFiles,
   projectShard,
   validShard,
 } from "./test-shards.mjs";
@@ -183,7 +184,8 @@ export async function runTests({
     }
     if (outcome.exitCode === 0 && (counts.failed || counts.skipped))
       throw new Error(`CI_TEST_EXIT_CONTRADICTION:${id}`);
-    const expectedFiles = selected ?? candidates;
+    const expectedFiles =
+      selected ?? projectFiles(root, expected, ["--cached", "--others", "--exclude-standard"]);
     const actualFiles = report.testResults
       .map((file) => path.relative(root, file.name).split(path.sep).join("/"))
       .sort();

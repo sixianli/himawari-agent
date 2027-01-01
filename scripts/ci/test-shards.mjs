@@ -85,19 +85,24 @@ export const validShard = (shard) =>
   shard.index >= 1 &&
   shard.index <= shard.count;
 
-export function projectShard({ root, project, shard, durations, needPackage = () => [] }) {
-  if (!validShard(shard)) throw new Error("CI_TEST_SHARD_INVALID");
-  const candidates = execFileSync("git", ["ls-files", "--cached", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-  })
-    .split("\0")
+export const projectFiles = (root, project, scope = ["--cached"]) =>
+  [
+    ...new Set(
+      execFileSync("git", ["ls-files", ...scope, "-z"], { cwd: root, encoding: "utf8" }).split(
+        "\0",
+      ),
+    ),
+  ]
     .filter(
       (filename) =>
         project.include.some((glob) => path.matchesGlob(filename, glob)) &&
         !project.exclude.some((glob) => path.matchesGlob(filename, glob)),
     )
     .sort();
+
+export function projectShard({ root, project, shard, durations, needPackage = () => [] }) {
+  if (!validShard(shard)) throw new Error("CI_TEST_SHARD_INVALID");
+  const candidates = projectFiles(root, project);
   const { files, mode } = shardFiles(candidates, shard, durations, needPackage(root, candidates));
   process.stdout.write(
     `${mode === "fallback" ? "CI_TEST_SHARD_FALLBACK" : "CI_TEST_SHARD_MEASURED"} ${project.id} share=${shard.index}/${shard.count} files=${files.length}/${candidates.length}\n`,

@@ -407,19 +407,30 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(state.calls.map((entry) => entry.name)).toEqual(["vitest-tooling"]);
   });
   it("[I-261225-ci0o] 工具测试的两片合起来正好是全部文件，各跑各的，按上次量到的用时分", async () => {
-    const durations = new Map(
-      state.toolingFiles.map((file, index) => [file, [60_000, 30_000, 20_000, 10_000][index]]),
-    );
-    const shares = [];
-    for (const matrixKey of ["tooling-1", "tooling-2"]) {
-      state.calls = [];
-      const output = `.ci-output/${matrixKey}`;
-      const result = await run("tooling", { matrixKey, durations, output });
-      expect(result).toMatchObject({ status: "passed", matrixKey });
-      shares.push(state.calls[0].args.filter((arg) => arg.startsWith("test/tooling/")));
-    }
+    const measured = path.join(state.root, "durations.json");
+    write(measured, {
+      version: 1,
+      files: Object.fromEntries(
+        state.toolingFiles.map((file, index) => [file, [60_000, 30_000, 20_000, 10_000][index]]),
+      ),
+    });
+    const sharesFrom = async (name, durations) => {
+      const shares = [];
+      for (const matrixKey of ["tooling-1", "tooling-2"]) {
+        state.calls = [];
+        const output = `.ci-output/${name}-${matrixKey}`;
+        const result = await run("tooling", { matrixKey, durations, output });
+        expect(result).toMatchObject({ status: "passed", matrixKey });
+        shares.push(state.calls[0].args.filter((arg) => arg.startsWith("test/tooling/")));
+      }
+      return shares;
+    };
     const [a, b, c, d] = state.toolingFiles;
-    expect(shares).toEqual([[a], [b, c, d]]);
+    expect(await sharesFrom("measured", measured)).toEqual([[a], [b, c, d]]);
+    expect(await sharesFrom("missing", path.join(state.root, "missing.json"))).toEqual([
+      [a, c],
+      [b, d],
+    ]);
   });
   it("[ADR-0373] tests/others 只跑自己那几个项目，不需要构建包，也不量覆盖率", async () => {
     const result = await run("tests", { coverage: undefined, artifact: undefined });

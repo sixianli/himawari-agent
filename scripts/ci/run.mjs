@@ -280,7 +280,9 @@ export async function runCheck({
           `--reporter=${unhandledErrorsReporter}`,
           `--outputFile.json=${filename}`,
           `--outputFile.junit=${junit}`,
-          ...(shard ? projectShard({ root, project, shard, durations }) : []),
+          ...(shard
+            ? projectShard({ root, project, shard, durations: readDurations(durations) })
+            : []),
         ];
         files.push({ path: filename, kind: "json" }, { path: junit, kind: "junit" });
         let counts;
