@@ -11,7 +11,7 @@ import {
   PRODUCT_PATH_UPSTREAM,
   type TrialOutcome,
 } from "./product-path-trial.ts";
-import { noteProgress, openInterruptibleGithub } from "./project-exam-record.ts";
+import { noteProgress, openInterruptibleGithub, projectTroubles } from "./project-exam-record.ts";
 import { ExamRepository, readExamGithub, waitingToBuild } from "./project-github-exam.ts";
 import { EVAL_RESULT_SCHEMA, questionSha256 } from "./task-tree-score.mjs";
 import { withoutRepositoryName } from "./whole-projects-github-score.mjs";
@@ -154,6 +154,7 @@ export async function runLargeExam(exam: LargeExam) {
         commitBeforeSharedFormat,
         pulls,
         troubles,
+        projectTroubles: projectTroubles(process.env["EVAL_LOG_DIR"] ?? ""),
         checks,
         outcome,
       },
