@@ -508,13 +508,14 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    func testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
+    func testProbe273ThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
         let first = "A\(UUID().uuidString.prefix(6))"
         let second = "B\(UUID().uuidString.prefix(6))"
         try await backend.renameOwnerOnAnotherDevice(to: first)
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
+        let named = app.navigationBars[himawariPage].waitForExistence(timeout: 10)
+        print("UI_PROBE e2e named=\(named) list=\(app.himawariPageList.exists) bars=\(app.navigationBars.allElementsBoundByIndex.map { "\($0.identifier)|\($0.frame)" })")
         let settings = app.himawariPageList.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
         ).firstMatch

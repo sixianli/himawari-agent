@@ -7,6 +7,22 @@ final class SettingsPagesTests: XCTestCase {
         continueAfterFailure = true
     }
 
+    func testBarNamesProbe273() {
+        for variant in ["now", "plain", "removing", "clear", "blank"] {
+            let app = DemoApp.launch("next-3-her", arguments: ["-probe.variant", variant])
+            XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 2)
+            let bars = app.navigationBars.allElementsBoundByIndex
+            print("UI_PROBE \(variant) found=\(app.navigationBars["Himawari"].exists) bars=\(bars.map { "\($0.identifier)|\($0.label)|\($0.frame)|\($0.staticTexts.allElementsBoundByIndex.map(\.label))" })")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "probe-\(variant)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+        XCTFail("probe")
+    }
+
     func testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch

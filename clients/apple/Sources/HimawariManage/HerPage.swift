@@ -415,11 +415,7 @@ public struct HerPage: View {
         .navigationTitle(M.herPage)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(verbatim: " ").accessibilityHidden(true)
-            }
-        }
+        .modifier(ProbedBar())
         #else
         .toolbar(removing: .title)
         #endif
@@ -452,3 +448,20 @@ public struct HerPage: View {
         await doors.work?.refresh()
     }
 }
+
+#if os(iOS)
+struct ProbedBar: ViewModifier {
+    func body(content: Content) -> some View {
+        switch UserDefaults.standard.string(forKey: "probe.variant") {
+        case "plain": content
+        case "removing": content.toolbar(removing: .title)
+        case "clear":
+            content.toolbar { ToolbarItem(placement: .principal) { Text(M.herPage).foregroundStyle(.clear) } }
+        case "blank":
+            content.toolbar { ToolbarItem(placement: .principal) { Text(verbatim: " ") } }
+        default:
+            content.toolbar { ToolbarItem(placement: .principal) { Text(verbatim: " ").accessibilityHidden(true) } }
+        }
+    }
+}
+#endif
