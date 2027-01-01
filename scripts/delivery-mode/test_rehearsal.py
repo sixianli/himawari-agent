@@ -362,9 +362,9 @@ class CheckInventoryTest(unittest.TestCase):
         for name, text in files.items():
             (self.root / 'logs' / name).write_text(text)
 
-    def check(self, before=None):
+    def check(self, before=None, way='packet'):
         (self.root / 'checks.json').write_text(json.dumps(self.inventory, ensure_ascii=False))
-        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), str(self.root / 'logs')]
+        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), way, str(self.root / 'logs')]
         if before is not None:
             (self.root / 'before.json').write_text(before)
             command.append(str(self.root / 'before.json'))
@@ -396,6 +396,13 @@ class CheckInventoryTest(unittest.TestCase):
         self.inventory['retired'] = [{'id': dropped['id'], 'why': '这个入口已经删了'}]
         self.assertEqual(self.check(before)[0], 0)
 
+    def test_adr_0447_a_check_of_one_way_to_deploy_is_not_asked_of_the_other(self):
+        self.inventory['checks'].append({'id': 'pointer', 'log': 'deploy.log', 'what': '换了指向', 'line': '^POINTER ', 'way': 'folder'})
+        self.assertEqual(self.check(), (0, 'REHEARSAL_CHECKS_PRESENT 2/2\n'))
+        self.assertIn('REHEARSAL_CHECK_MISSING pointer ', self.check(way='folder')[1])
+        self.logs({'deploy.log': 'PROBE down=0 a\nPROBE down=0 b\nPOINTER new\n'})
+        self.assertEqual(self.check(way='folder'), (0, 'REHEARSAL_CHECKS_PRESENT 3/3\n'))
+
     def test_an_old_release_from_before_the_list_is_not_compared(self):
         self.assertEqual(self.check('')[0], 0)
 
@@ -405,6 +412,7 @@ class CheckInventoryTest(unittest.TestCase):
         for check in checks:
             re.compile(check['line'])
             self.assertTrue(check['what'].strip() and check['log'].endswith('.log'), check['id'])
+            self.assertTrue(check.get('way') in (None, 'folder') or (check['way'] == 'packet' and check['why'].strip()), check['id'])
 
 
 class SameContentCommitTest(unittest.TestCase):

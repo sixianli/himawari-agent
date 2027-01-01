@@ -85,8 +85,11 @@ def fetch(settings, target, available, at_least_days_old, clock):
     info = json.loads((bundle / "backup-info.json").read_text(encoding="utf-8"))
     put_databases_back(root, bundle, info)
     if newest != snapshot:
-        kept = [part for path in (str(Path(settings["config"]).parent), backup.secret_directory(settings)) for part in ("--include", path)]
+        configuration = backup.replica_root(settings) / backup.CONFIGURATION
+        inside(root, configuration).unlink(missing_ok=True)
+        kept = [part for path in (str(Path(settings["config"]).parent), str(configuration), backup.secret_directory(settings)) for part in ("--include", path)]
         backup.restic(newest_repository, ["restore", newest, "--target", str(root), "--no-lock", *kept])
+    following.owned_by_service(settings, backup.put_configuration_back(settings, root, bundle), 0o600)
     database = inside(root, backup.database_path(settings))
     os.replace(bundle / backup.REPLICA_DATABASE, database)
     followed = root / ".followed"
