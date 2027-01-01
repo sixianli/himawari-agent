@@ -107,6 +107,7 @@ import {
   readMigrationRehearsal,
   readRestrictedPrivateKeyPem,
   SERVICE_RUNTIME_ERROR_CODES,
+  ServiceLogos,
   SystemdCredentialSecretSource,
   SystemdProviderSecretSource,
   stableErrorCode,
@@ -1022,6 +1023,7 @@ export async function startTenantRuntime(
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
   let appProfiles: AppConnectionProfiles | undefined;
+  let serviceLogos: ServiceLogos | undefined;
   const ownerAddresses = async () => (await proactive?.connectedMailAddresses()) ?? [];
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
@@ -3682,10 +3684,11 @@ export async function startTenantRuntime(
               ids,
             })
           : undefined;
+      const fetchIcon = publicAppIconFetch(isPublicEgressAddress);
       appProfiles = new AppConnectionProfiles({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         store: repository.appConnections(),
-        fetchIcon: publicAppIconFetch(isPublicEgressAddress),
+        fetchIcon,
         now: () => clock.now(),
         onFailure: (failure) =>
           writeServiceDiagnostic(errorOutput, {
@@ -3693,6 +3696,12 @@ export async function startTenantRuntime(
             event: "connection.failed",
             ...failure,
           }),
+      });
+      serviceLogos = new ServiceLogos({
+        profiles: appProfiles,
+        chatApps: productionChatAppAdapters(),
+        fetchIcon,
+        nowMs: () => Date.parse(clock.now()),
       });
       const mailboxConfiguration = configuration.runPolicy?.mailbox;
       if (mailboxConfiguration && protector) {
@@ -5495,7 +5504,12 @@ export async function startTenantRuntime(
             runs?.askAhead({
               ...sentence,
               words: ownerMessagesPrompt([
-                { id: sentence.messageId, text: sentence.text, viaCall: true },
+                {
+                  id: sentence.messageId,
+                  text: sentence.text,
+                  viaCall: true,
+                  ...(sentence.aloud ? { aloud: sentence.aloud } : {}),
+                },
               ]),
             }),
           drop: () => runs?.dropAhead(),
@@ -5619,6 +5633,7 @@ export async function startTenantRuntime(
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
         ...(appProfiles ? { appProfiles } : {}),
+        ...(serviceLogos ? { serviceLogos } : {}),
         ...(protector
           ? {
               chatApps: {

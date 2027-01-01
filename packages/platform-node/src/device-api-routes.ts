@@ -58,8 +58,10 @@ import {
   CHAT_IMAGE_DATA_URL_CHARACTERS,
   DATA_EXPORT_ID_PATTERN,
   HOME_LOCALES,
+  parseStandbyFacts,
   parseVoicePictureLabel,
   parseVoicePictureWords,
+  type StandbyFact,
   THREAD_GATEWAY_SCHEMA_VERSION,
   type ThreadExecutionEventsSubscription,
   type ThreadGatewayEvent,
@@ -205,6 +207,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "files/sent/{fileId}", signed: true },
   { method: "POST", path: "usage/report", signed: true },
   { method: "POST", path: "read-problems", signed: true },
+  { method: "POST", path: "standby/facts", signed: true },
   { method: "GET", path: "actions", signed: true },
   { method: "POST", path: "actions/claim", signed: true },
   { method: "POST", path: "actions/result", signed: true },
@@ -252,6 +255,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "chat-apps/read", signed: true },
   { method: "POST", path: "chat-apps/connect", signed: true },
   { method: "POST", path: "chat-apps/disconnect", signed: true },
+  { method: "POST", path: "services/logo", signed: true },
 ] as const);
 
 export const DEVICE_UPLOAD_GRANT_HEADER = "himawari-upload-grant" as const;
@@ -544,6 +548,19 @@ export interface DeviceChatApp {
   readonly status: "not_connected" | ChatAppConnectionStatus;
 }
 
+export type OutsideService =
+  | { readonly kind: "app" | "chat_app"; readonly name: string }
+  | { readonly kind: "site"; readonly host: string };
+
+export interface ServiceLogo {
+  readonly logo: DeviceConnection["mark"];
+  readonly pending: boolean;
+}
+
+export interface DeviceServiceLogosPort {
+  read(service: OutsideService): Promise<ServiceLogo>;
+}
+
 export interface DeviceChatAppDetail extends DeviceChatApp {
   readonly fields: readonly ChatAppField[];
   readonly setupUrl: string;
@@ -613,6 +630,7 @@ export interface DeviceApiRouteOptions {
   readonly account?: AccountDeletion;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
   readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
+  readonly serviceLogos?: (scope: PairedDeviceScope) => DeviceServiceLogosPort | undefined;
   readonly publicOrigin: URL;
   readonly devices: PairedDeviceService;
   readonly configuration: () => DeviceConfiguration;
@@ -1931,6 +1949,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         return options.sendJson(reply, 200, { accepted: true });
       });
 
+      device.post("/standby/facts", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        let facts: readonly StandbyFact[];
+        try {
+          facts = parseStandbyFacts(json(request));
+        } catch {
+          return options.rejectBody(400);
+        }
+        options.devices.reportStandby(authenticated.device.id, facts);
+        return options.sendJson(reply, 200, { accepted: true });
+      });
+
       const actions = (authenticated: AuthenticatedDeviceRequest): DeviceActionService =>
         options.actions?.service(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
 
@@ -2421,6 +2451,22 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         if (outcome === undefined) return options.rejectNotAllowed();
         return options.sendJson(reply, 200, { removed: outcome });
       });
+
+      device.post("/services/logo", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const logos =
+          options.serviceLogos?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await logos.read(outsideService(json(request))));
+      });
+      const outsideService = (body: Readonly<Record<string, unknown>>): OutsideService => {
+        only(body, ["kind", "name", "host"]);
+        const { kind, name, host } = body;
+        if (kind === "site" && name === undefined && typeof host === "string")
+          if (DEVICE_BROWSER_HOST.test(host)) return { kind, host };
+        if ((kind === "app" || kind === "chat_app") && host === undefined)
+          if (typeof name === "string" && CONNECTION_NAME_PATTERN.test(name)) return { kind, name };
+        return options.rejectBody(400);
+      };
 
       const chatApps = (authenticated: AuthenticatedDeviceRequest): DeviceChatAppsPort =>
         options.chatApps?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();

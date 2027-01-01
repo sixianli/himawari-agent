@@ -250,6 +250,9 @@ export class ProductionVoiceCalls {
           case "end":
             call.phoneHungUp(microphoneGone ? "microphone" : "owner");
             break;
+          case "called":
+            call.phoneCalledByName(frame.heard === "ears" ? null : frame.heard);
+            break;
           case "settled":
             break;
         }

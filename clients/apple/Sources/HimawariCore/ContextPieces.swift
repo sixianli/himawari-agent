@@ -15,8 +15,9 @@ public struct ContextPiece: Codable, Sendable, Equatable, Identifiable {
     public let kind: AttachmentKind
     public let bytes: Int?
     public let fileURL: URL?
+    public let bundleId: String?
 
-    public init(id: String = OutgoingMessage.newId(), source: ContextPieceSource, name: String, content: String, kind: AttachmentKind = .text, bytes: Int? = nil, fileURL: URL? = nil) {
+    public init(id: String = OutgoingMessage.newId(), source: ContextPieceSource, name: String, content: String, kind: AttachmentKind = .text, bytes: Int? = nil, fileURL: URL? = nil, bundleId: String? = nil) {
         self.id = id
         self.source = source
         self.name = MessageAttachments.cleanName(name)
@@ -24,6 +25,7 @@ public struct ContextPiece: Codable, Sendable, Equatable, Identifiable {
         self.kind = kind
         self.bytes = bytes
         self.fileURL = fileURL
+        self.bundleId = bundleId
     }
 
     public var uploadName: String {
@@ -74,7 +76,7 @@ public enum ContextGathering {
         var pieces: [ContextPiece] = []
         if seesFrontmost, let app = snapshot.frontApp {
             let content = app.bundleId.map { "\(app.name) (\($0))" } ?? app.name
-            pieces.append(ContextPiece(source: .frontApp, name: labels.frontApp(app), content: content))
+            pieces.append(ContextPiece(source: .frontApp, name: labels.frontApp(app), content: content, bundleId: app.bundleId))
         }
         if seesFrontmost, let document = snapshot.document, document.isFileURL {
             pieces.append(filePiece(document, source: .document, bytes: fileSize(document)))

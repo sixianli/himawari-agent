@@ -46,7 +46,7 @@ struct OfferedAppsPage: View {
             Label {
                 Text(app.title).foregroundStyle(Color.hmText)
             } icon: {
-                AppLogo(light: app.logo?.light, dark: app.logo?.dark, fallback: app.name == GmailStore.source ? .mail : .apps)
+                ConnectionLogo(app: app)
             }
             Spacer()
             if store.connecting == app.name {

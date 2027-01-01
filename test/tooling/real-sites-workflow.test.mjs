@@ -17,6 +17,10 @@ const realSiteTests = [
     file: "test/integration/web-fetch-real-sites.test.ts",
     project: "qualification-web-fetch-real-sites",
   },
+  {
+    file: "test/integration/service-logos-real-sites.test.ts",
+    project: "qualification-service-logos-real-sites",
+  },
 ];
 const read = (relative) => readFileSync(path.join(repositoryRoot, relative), "utf8");
 const workflow = parse(read(".github/workflows/real-sites.yml"));

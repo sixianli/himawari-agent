@@ -87,11 +87,17 @@ export function appWebsites(input: {
     const domain = address === undefined ? null : getDomain(address, { allowPrivateDomains: true });
     return domain === null ? [] : [`https://${domain}/`];
   };
+  const hostsUpTo = (address: string | undefined) =>
+    home(address).flatMap((site) => {
+      const domain = new URL(site).hostname;
+      const labels = new URL(address ?? site).hostname.slice(0, -domain.length).split(".");
+      return labels.map((_label, from) => `https://${labels.slice(from).join(".")}${domain}/`);
+    });
   const own = new Set([
     ...input.websiteUrls.flatMap((address) =>
       address?.startsWith("https://") && URL.canParse(address) ? [new URL(address).href] : [],
     ),
-    ...home(input.serverUrl),
+    ...hostsUpTo(input.serverUrl),
   ]);
   const signIn = new Set(input.signInUrls.flatMap(home).filter((address) => !own.has(address)));
   return [

@@ -483,6 +483,7 @@ struct DemoSceneView: View {
             .environment(\.listClock, DemoChatFixtures.now)
             .environment(\.stillFrames, !scene.rawValue.hasPrefix("motion-"))
             .environment(\.chatVoice, voice)
+            .environment(\.serviceLogos, .demo)
             .preferredColorScheme(DemoScene.requestedColorScheme)
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }

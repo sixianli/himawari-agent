@@ -1985,7 +1985,10 @@ public extension DemoChatFixtures {
         let back = todayAt(10, 6)
         state.executions[onlineRoundRunId] = timed(runId: onlineRoundRunId, start: asked, [
             ("open-online", "online_computer", "去网上下载房租数据画图", "world", 1),
-        ])
+        ]) + [
+            ExecutionRecord(id: "app-a", sequence: 11, itemId: "app", kind: .tool, phase: .started, name: ProcessStep.appToolName, occurredAt: asked.addingTimeInterval(2), activity: "看仓库里的新问题", activityIcon: "world", input: #"{"action":"call","app":"github","tool":"list_issues"}"#),
+            ExecutionRecord(id: "app-b", sequence: 12, itemId: "app", kind: .tool, phase: .completed, name: ProcessStep.appToolName, occurredAt: asked.addingTimeInterval(4), activity: "", activityIcon: ""),
+        ]
         typealias Sub = BackgroundWork.Subthread
         func computer(_ id: String, title: String, brief: String, said: String) -> Sub {
             Sub(

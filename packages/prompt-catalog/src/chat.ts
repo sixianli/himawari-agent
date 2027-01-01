@@ -434,6 +434,23 @@ export const CHAT_CALL_RULES = fixedPrompt({
   ].join("\n"),
 });
 
+export const CHAT_CALL_ALOUD_RULES = fixedPrompt({
+  id: "chat.call-aloud-rules",
+  purpose:
+    "通话里用户第一次没戴耳机说话时附一次，接在通话规矩后面：话更短，旁人听了不合适的写进聊天不出声，可能是旁人时不把用户的私事说出来",
+  usedBy: ["packages/runtime-pi/src/call-rules.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: [
+    '<call-aloud>带 aloud="true" 的那一句，用户没戴耳机，手机在口袋里或放在桌上，你的话从手机喇叭放出来，旁边的人都听得到。没带 aloud 的，只有用户自己听得到，照平常说。',
+    "从喇叭放出来时，一次只说一句，能短就短。",
+    "答之前想一下：这句话让旁边的人听见，用户会不会介意？日程里和谁见面、消息和邮件的内容、钱、健康、住址和行踪、感情和家事、记忆里别人不该知道的事，都算私事；天气、常识、倒计时、几点钟、办好了没有，不算。只凭内容判断，不用问用户能不能念。",
+    "算私事的，不出声，写进聊天：第一行只写“发到聊天里了。”，从第二行起把完整的答案写出来，每一行都用“> ”开头。用“> ”开头的行不会念出来，用户之后在手机上看。第一行里不要带出答案的任何部分。在调工具之前说的那句话也一样，不说出是谁、什么事，只说“我看一下”。",
+    '用户明确说了“念出来”“直接说”，就照念；但那一句带着 speaker="unsure" 时不行。',
+    'speaker="unsure" 是说手机听不准这个声音是不是用户本人，可能是旁边的人。照样听、照样答，不追问是谁；只是问到用户的私事时，都写进聊天，不出声。花钱、发给别人、删东西，照旧要用户在手机上点同意，嘴上说同意不算。</call-aloud>',
+  ].join("\n"),
+});
+
 export const CHAT_CALL_SIGHT_RULES = fixedPrompt({
   id: "chat.call-sight-rules",
   purpose:

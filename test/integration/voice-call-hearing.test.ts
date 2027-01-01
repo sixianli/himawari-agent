@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import { agentId, ownerId } from "../fixtures/device-api-harness.ts";
 import {
   humanVoiceFromTheMicrophone,
   lowThenHighFromTheMicrophone,
@@ -31,6 +32,54 @@ async function reportOf({ s, phone }: Awaited<ReturnType<typeof callWithAnEar>>)
   const [report] = await until("the call's report", () => s.reports.length > 0 && s.reports);
   return report;
 }
+
+describe("[ADR-0444] a call opened by saying the name", () => {
+  it("[ADR-0444-D5][ADR-0444-D6] keeps with each sentence whether everyone hears the answer, and asks ahead with the same words", async () => {
+    const ahead: unknown[] = [];
+    const s = await voiceCallServer({
+      ahead: {
+        begin: ({ messageId, aloud }) => void ahead.push({ messageId, aloud }),
+        drop: () => undefined,
+      },
+    });
+    const phone = await s.dial(randomUUID());
+    await phone.hears("state");
+    const says = async (heard: string, text: string) => {
+      const before = phone.told.filter(({ type }) => type === "kept").length;
+      phone.tell({ type: "called", heard });
+      phone.says(text);
+      await until(
+        "it to be kept",
+        () => phone.told.filter(({ type }) => type === "kept").length > before,
+      );
+      const message = (await s.messages()).findLast(({ role }) => role === "owner");
+      const source = await s.h.repository
+        .runExecutionSource(ownerId, agentId)
+        .read(message?.runId as never);
+      return { messageId: message?.id, viaCall: source?.viaCall, aloud: source?.aloud };
+    };
+    const kept = [
+      await says("owner", "明天几点开会"),
+      await says("maybe_owner", "和谁开"),
+      await says("ears", "在哪开"),
+    ];
+    expect(kept.map(({ viaCall, aloud }) => [viaCall, aloud])).toEqual([
+      [true, "owner"],
+      [true, "maybe_owner"],
+      [true, undefined],
+    ]);
+    expect(ahead).toEqual(kept.map(({ messageId, aloud }) => ({ messageId, aloud })));
+    expect(s.failures).toEqual([]);
+  }, 30_000);
+
+  it("[ADR-0444-D4] ends by itself once he called the name and said nothing", async () => {
+    const s = await voiceCallServer();
+    const phone = await s.dial(randomUUID());
+    await phone.hears("state");
+    phone.tell({ type: "called", heard: "ears" });
+    expect(await phone.hears("ended")).toMatchObject({ reason: "quiet" });
+  }, 30_000);
+});
 
 describe("what a call hears when the phone writes nothing down", () => {
   it("[I-261229-wg94] still writes down what he says and asks it when the phone's own dictation has failed", async () => {
