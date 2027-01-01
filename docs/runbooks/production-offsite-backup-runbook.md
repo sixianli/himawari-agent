@@ -211,6 +211,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - 同一行的 `sources`（备了哪几个目录）、`liveDatabases`（小数据库副本个数）、`databasesCopiedAsFiles`、`notCovered`（漏了几个，应为 0）和 `listedButNotHere`（登记了不备、但服务器上没有的，可以考虑从名单删掉）。
 - `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份库通过完整检查，每张表的行数和备份时记下的一致。
 - `himawari-restore drill` 打印 `RESTORE_DRILL_PASSED`，说明只用 Cloudflare 就能重新跑起来；运维入口选 `backup-restore-drill` 随时跑一次。
+- 改了备份程序以后，运维入口选 `backup-prove` 验收一遍：`lostSeconds` 是写到一半突然停掉时丢的秒数（超过 15 就报错），`quiet` 和 `following` 是没有跟写、有跟写时写一次数据库的耗时。它只用自己造的数据。
 - `himawari-backup prove-locked` 往 Cloudflare 写一个小文件，再试着删掉和改写，都被拒、内容还在，才打印 `BACKUP_LOCK_PROVED`。
 - `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行；紧跟着的 `OPS_BACKUP_FOLLOW_TROUBLES` 是最近一小时报错的次数和最后一句。
 - `himawari-follow restore --target <空目录>` 从 Cloudflare 取回跟写份，做完整检查后打印 `BACKUP_FOLLOW_RESTORED`；它不碰正在用的数据库。

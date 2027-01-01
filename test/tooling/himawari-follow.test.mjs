@@ -299,6 +299,49 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     expect(systemctlCalls(host)).toContain("start himawari-follow.service");
   }, 60_000);
 
+  it("proves on a server what is lost when it is cut off, with its own rows, and leaves nothing behind", async () => {
+    const host = await serverWithCloudflare();
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    write(host, 5);
+    await caughtUp(host, follower);
+    const before = [...host.followed.objects.keys()].sort();
+    host.r2.slowWhen(({ bucket, key, copying }) =>
+      bucket.endsWith("follow") && key.startsWith("proof-") && !copying ? 20 : 0,
+    );
+    const quick = `import importlib.util, sys
+spec = importlib.util.spec_from_file_location("follow", sys.argv.pop(1))
+follow = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(follow)
+follow.PROOF_DATABASE_MEGABYTES = 5
+follow.PROOF_QUIET_SECONDS = 3
+sys.exit(follow.main(sys.argv[1:]))`;
+    const child = spawn(
+      "python3",
+      ["-I", "-c", quick, program, "--settings", host.settings, "prove"],
+      { env: { PATH: "/usr/bin:/bin" } },
+    );
+    let [said, trouble] = ["", ""];
+    child.stdout.on("data", (chunk) => {
+      said += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      trouble += chunk;
+    });
+    expect(await new Promise((resolve) => child.on("close", resolve)), trouble).toBe(0);
+    const proof = JSON.parse(/BACKUP_FOLLOW_PROOF (.*)/u.exec(said)[1]);
+    expect(proof.lostSeconds).toBeLessThan(15);
+    expect(proof.cutWhileSending).toBe(true);
+    expect(proof.quiet.writes).toBeGreaterThan(20);
+    expect(proof.following.writes).toBeGreaterThan(20);
+    expect(existsSync(path.join(home(host), "proof"))).toBe(false);
+    const after = [...host.followed.objects.keys()].sort();
+    expect(after.filter((key) => key.startsWith("proof-"))).toEqual([]);
+    expect(after).toEqual(expect.arrayContaining(before));
+    await follower.stop();
+    expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
+  }, 110_000);
+
   it("never forces the database's log empty", async () => {
     const host = await serverWithCloudflare();
     const follower = followerOf(host);
