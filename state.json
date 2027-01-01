@@ -5216,7 +5216,8 @@
     "53127442472",
     "53130322601",
     "53130324555",
-    "53133718358"
+    "53133718358",
+    "53143670935"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -5653,7 +5654,7 @@
     "nightly": false,
     "at": "2027-01-01T01:03:32.130Z",
     "macs": 2,
-    "claim": "",
+    "claim": "215a56d5b（I-270101-p035）",
     "runs": [
       "53066324407",
       "53069506670",
@@ -8295,10 +8296,61 @@
           "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
           "e2e:HimawariUITests/EndToEndTests/testSendingAPhotoMovesTheChatUpOnceAndNeverBackDown"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53143670935",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+            "state": "passed",
+            "seconds": 192.564
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongConversationScrollsToItsStartAndBack",
+            "state": "passed",
+            "seconds": 89.693
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTenPicturesLandingInThePhotoLibraryWhileThePhotosSenseIsOnNeverCloseTheApp",
+            "state": "passed",
+            "seconds": 84.168
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationSendingKeepsTheMessagesOnScreen",
+            "state": "passed",
+            "seconds": 69.205
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd",
+            "state": "passed",
+            "seconds": 67.589
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheMainChatOpensByItselfOnceTheServerIsBackFromARestart",
+            "state": "passed",
+            "seconds": 38.12
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+            "state": "failed",
+            "why": "没有轮到跑"
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingAPhotoMovesTheChatUpOnceAndNeverBackDown",
+            "state": "passed",
+            "seconds": 86.462
+          }
+        ]
       },
       {
         "id": "part-19",
@@ -8364,6 +8416,15 @@
             "seconds": 70.651
           }
         ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
+        "state": "running",
+        "run": "53143670935",
+        "failures": 0,
+        "results": null
       }
     ],
     "replacedRuns": []
