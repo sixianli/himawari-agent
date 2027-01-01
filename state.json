@@ -5304,7 +5304,8 @@
     "53155478775",
     "53161288184",
     "53155475926",
-    "53164676054"
+    "53164676054",
+    "53162381394"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -5777,10 +5778,15 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53162381394",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+            "state": "left"
+          }
+        ]
       },
       {
         "id": "part-2",
