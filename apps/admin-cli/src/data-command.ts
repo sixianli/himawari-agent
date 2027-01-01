@@ -48,6 +48,7 @@ const VALUE_OPTIONS = [
   "--locale",
   "--passphrase-file",
   "--since",
+  "--real-jobs",
 ] as const;
 const FLAG_OPTIONS = ["--with-evidence", "--dry-run", "--allow-unsealed", "--live"] as const;
 const ACTIONS = [
@@ -119,7 +120,13 @@ function parse(arguments_: readonly string[]): ParsedData {
   }
   if (flags.has("--live") && !LIVE_ACTIONS.includes(action))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
-  if (WINDOW_ACTIONS.includes(action) && (!flags.has("--live") || !values.has("--since")))
+  const onlyRealJobs = values.has("--real-jobs");
+  if (onlyRealJobs && (action !== "export-run-trace" || values.has("--since")))
+    throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+  if (
+    WINDOW_ACTIONS.includes(action) &&
+    (!flags.has("--live") || (!onlyRealJobs && !values.has("--since")))
+  )
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   if (LIVE_ONLY_ACTIONS.includes(action) && !flags.has("--live"))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
@@ -335,12 +342,13 @@ export async function runDataCommand(
       if (action === "export-run-trace") {
         const out = values.get("--out");
         if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+        const realJobs = values.get("--real-jobs");
         const result = await buildRunTraceExport({
           database,
           scope,
           protector,
           policy: createDataExportTextPolicy(),
-          since: values.get("--since") ?? "",
+          ...(realJobs === undefined ? { since: values.get("--since") ?? "" } : { realJobs }),
         });
         await writePortableDirectory(out, new Map([[RUN_TRACE_FILE, result.file]]));
         return Object.freeze({
