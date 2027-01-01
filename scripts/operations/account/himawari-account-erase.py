@@ -151,12 +151,14 @@ class Eraser:
 
     def cli(self):
         unit = Path(self.settings["unitPath"]).read_text(encoding="utf-8")
-        release = re.search(re.escape(self.settings["releasesRoot"].rstrip("/")) + r"/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}", unit)
-        if not release:
+        current = Path(self.settings["releasesRoot"]).parent / "current"
+        named = re.search(re.escape(self.settings["releasesRoot"].rstrip("/")) + r"/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}", unit)
+        if not current.is_symlink() and not named:
             raise EraseError("ACCOUNT_ERASE_RELEASE_UNKNOWN", self.settings["unitPath"])
+        release = str(current.resolve()) if current.is_symlink() else named.group(0)
         environment = dict(match for match in re.findall(r"^Environment=(PATH|LANG)=(\S+)$", unit, re.MULTILINE))
         environment["HOME"] = str(self.data_root)
-        return release.group(0) + "/bin/himawari", environment
+        return release + "/bin/himawari", environment
 
     def himawari(self, arguments):
         cli, environment = self.cli()
@@ -360,14 +362,14 @@ class Eraser:
                     os.chown(child / name, *self.owner())
             else:
                 remove(child)
-        self.himawari(["init", "--config", self.settings["config"]])
+        self.himawari(["init", "--config", os.path.realpath(self.settings["config"])])
         for source in self.kept.iterdir():
             target = self.state_root / source.name
             remove(target)
             self.copy_kept(source, target, os.link)
         self.new_encryption_keys(config)
         if grant:
-            self.himawari(["workspace", "grant", "--config", self.settings["config"], "--directory", grant["directory"], "--host-id", grant["hostId"], "--id", grant["id"], "--expires-at", grant["expiresAt"], "--confirm", grant["directory"]])
+            self.himawari(["workspace", "grant", "--config", os.path.realpath(self.settings["config"]), "--directory", grant["directory"], "--host-id", grant["hostId"], "--id", grant["id"], "--expires-at", grant["expiresAt"], "--confirm", grant["directory"]])
         save_json(self.state_root / RECORD, {"format": RECORD_FORMAT, "closing": None, "erasedAt": written(self.clock())}, self.owner())
 
     def start_again(self):

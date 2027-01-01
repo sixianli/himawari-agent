@@ -69,7 +69,8 @@ const LONG_ANSWER_END = "长回答验收到此结束";
 const LONG_ANSWER = [
   ...Array.from(
     { length: 600 },
-    (_, index) => `第${index + 1}段：这一段用来检查很长的回答能否从头到尾完整显示。`,
+    (_, index) =>
+      `第${index + 1}段：${createHash("sha256").update(`${index}`).digest("base64url")}，检查很长的回答能否完整显示。`,
   ),
   LONG_ANSWER_END,
 ].join("\n\n");

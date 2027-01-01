@@ -87,8 +87,7 @@ struct RoundPickBar: View {
                 .accessibilityIdentifier("chat.pick.cancel")
             Button(role: .destructive, action: delete) {
                 Text(L.format("chat.pick.delete", count))
-                    .foregroundStyle(Color.hmDanger)
-                    .opacity(count == 0 ? DesignTokens.Options.staleOpacity : 1)
+                    .foregroundStyle(count == 0 ? Color.hmMuted : Color.hmDangerOnGlass)
             }
             .disabled(count == 0)
             .accessibilityIdentifier("chat.pick.delete")
@@ -104,8 +103,7 @@ struct RoundPickBar: View {
         Button(role: .destructive, action: delete) {
             Text(L.format("chat.pick.delete", count))
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.hmDanger)
-                .opacity(count == 0 ? DesignTokens.Options.staleOpacity : 1)
+                .foregroundStyle(count == 0 ? Color.hmMuted : Color.hmDangerOnGlass)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.glass)

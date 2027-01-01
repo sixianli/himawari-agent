@@ -54,6 +54,8 @@ interface SignUpWording {
   readonly price: readonly [label: string, value: string];
   readonly terms: string;
   readonly purpose: (site: string) => string;
+  readonly ownerFinishes: readonly [label: string, value: string];
+  readonly leftForOwner: (site: string, press: string) => string;
 }
 
 const WORDING: Readonly<Record<SubmissionLocale, SignUpWording>> = Object.freeze({
@@ -63,6 +65,9 @@ const WORDING: Readonly<Record<SubmissionLocale, SignUpWording>> = Object.freeze
     price: ["价钱", "不花钱"],
     terms: "条款",
     purpose: (site: string) => `用 Himawari 的名义注册 ${site}`,
+    ownerFinishes: ["最后一步", "要你本人来：我填好以后，请你过完网页的验证，再点提交"],
+    leftForOwner: (site, press) =>
+      `注册 ${site} 只差最后一步要你本人来：地址和密码都填好了。请你做完网页上只有真人能做的那一格（比如算一道题、勾“我不是机器人”、填手机收到的码），再点“${press}”。点完交还给我，后面收信、确认我来。`,
   },
   en: {
     address: "Address used",
@@ -70,6 +75,12 @@ const WORDING: Readonly<Record<SubmissionLocale, SignUpWording>> = Object.freeze
     price: ["Price", "Free"],
     terms: "Terms",
     purpose: (site: string) => `Register on ${site} in Himawari's name`,
+    ownerFinishes: [
+      "Last step",
+      "Yours: once I've filled it in, pass the page's check and press submit",
+    ],
+    leftForOwner: (site, press) =>
+      `Only the last step of signing up on ${site} is yours: the address and password are already filled in. Please do the one part only a person can do (a question, "I'm not a robot", a code sent to a phone), then press "${press}". Hand the page back and I'll take care of the confirmation mail.`,
   },
   ja: {
     address: "使うアドレス",
@@ -77,11 +88,26 @@ const WORDING: Readonly<Record<SubmissionLocale, SignUpWording>> = Object.freeze
     price: ["料金", "無料"],
     terms: "規約",
     purpose: (site: string) => `Himawari の名前で ${site} に登録`,
+    ownerFinishes: [
+      "最後の手順",
+      "ご本人の操作が必要です：入力後、ページの確認を済ませて送信してください",
+    ],
+    leftForOwner: (site, press) =>
+      `${site} の登録は最後の手順だけご本人の操作が必要です。アドレスとパスワードは入力済みです。人にしかできない欄（計算問題、「私はロボットではありません」、電話に届くコードなど）を済ませて「${press}」を押してください。戻してもらえれば、確認メールは私が受け取ります。`,
   },
 });
 
 export function signUpPurpose(locale: SubmissionLocale, site: string): string {
   return WORDING[locale].purpose(site);
+}
+
+export function signUpOwnerFinishesRow(locale: SubmissionLocale): SubmissionCard["rows"][number] {
+  const [label, value] = WORDING[locale].ownerFinishes;
+  return { label, value };
+}
+
+export function signUpLeftForOwner(locale: SubmissionLocale, site: string, press: string): string {
+  return WORDING[locale].leftForOwner(site, press);
 }
 
 export function signUpCard(

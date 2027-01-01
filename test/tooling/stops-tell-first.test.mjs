@@ -55,10 +55,14 @@ describe("[I-261223-74o2] every stop that waits for the owner first tells what i
     const file = "apps/agent-service/src/production-browser-tools.ts";
     const text = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
     expect(codes(file, text)).toEqual([]);
-    expect(codes(file, text.replace("hooks.tellBeforeOwnerWait();", ""))).toEqual([
-      "STOP_WAITS_IN_PLACE",
-    ]);
-    expect(codes(file, text.replaceAll("hooks.tellBeforeOwnerWait();", ""))).toHaveLength(2);
+    const ask = "hooks.tellBeforeOwnerWait();";
+    const beforeTheCode = text.lastIndexOf(ask, text.indexOf(".requestCode("));
+    const beforeFaceId = text.lastIndexOf(ask, text.indexOf(".requestRelease("));
+    for (const place of [beforeTheCode, beforeFaceId])
+      expect(codes(file, text.slice(0, place) + text.slice(place + ask.length))).toEqual([
+        "STOP_WAITS_IN_PLACE",
+      ]);
+    expect(codes(file, text.replaceAll(ask, ""))).toHaveLength(2);
     expect(
       codes("apps/agent-service/src/new-tool.ts", "await vault.requestCode({ origin });"),
     ).toEqual(["STOP_WAITS_IN_PLACE"]);

@@ -66,7 +66,7 @@ struct DemoVoiceLockScreen: View {
     let clock: Date
 
     var body: some View {
-        LockScreenBackdrop(clock: clock) {
+        LockScreenBackdrop {
             VStack(spacing: DesignTokens.Size.rowGap) {
                 card(.listening)
                 card(.muted)

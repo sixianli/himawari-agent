@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -9,6 +10,7 @@ import {
   type OwnerIntentCheckPort,
   type OwnerScreenBook,
   type PurchaseCheckPort,
+  RESULTS_NOT_TOLD,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
@@ -16,6 +18,7 @@ import {
   runtimeToolAuthorizationResult,
   type SubmissionCheckPort,
   type ToolPlaceMark,
+  type VaultService,
 } from "@himawari-agent/application";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
@@ -45,6 +48,7 @@ import {
   owedToolDescriptors,
   type ProductionOwed,
 } from "../../apps/agent-service/src/production-owed.ts";
+import type { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import type { PurchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import {
@@ -89,6 +93,7 @@ import {
   ownerId,
 } from "../fixtures/device-api-harness.ts";
 import { startSignInSite } from "../fixtures/sign-in-site.ts";
+import { SIGN_UP_SITE_HOST, startSignUpSite } from "../fixtures/sign-up-site.ts";
 import {
   APPROVAL_TOOL,
   BOOK_PAGE,
@@ -161,6 +166,7 @@ export interface E2eBrowser {
   readonly runSettled: ProductionBrowserTools["settled"];
   readonly close: () => Promise<void>;
   orders(): readonly string[];
+  signUps(): Pick<Awaited<ReturnType<typeof startSignUpSite>>, "joined" | "confirmed" | "sent">;
 }
 
 function followDaemonLog(file: string) {
@@ -216,10 +222,30 @@ export async function startE2eBrowser(
   replaceWaitingCard: (replaced: ReplacedCard) => Promise<unknown>,
   screen: Pick<OwnerScreenBook, "current">,
   macWaits: Pick<MacChromeWaits, "again">,
+  own: {
+    mailbox(): ProductionOwnMailbox | undefined;
+    vault(): VaultService;
+    deliver(to: string, raw: Uint8Array): Promise<void>;
+  },
 ): Promise<E2eBrowser> {
   const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
+  const signUpSite = await startSignUpSite(async (to, body) => {
+    await own.deliver(
+      to,
+      new TextEncoder().encode(
+        [
+          `From: Join <no-reply@${SIGN_UP_SITE_HOST}>`,
+          `To: ${to}`,
+          "Subject: Finish signing up",
+          `Message-ID: <${randomUUID()}@${SIGN_UP_SITE_HOST}>`,
+          "",
+          body,
+        ].join("\r\n"),
+      ),
+    );
+  }, site.certificate);
   const orders: string[] = [];
   const servers: Server[] = [];
   const servePages = async (refused: (url: string) => boolean): Promise<string> => {
@@ -234,7 +260,13 @@ export async function startE2eBrowser(
       const page = ordering ? SHOP_ORDERED_PAGE : pageFor(url);
       response.end(refused(url) ? REFUSED_PAGE : page);
     });
-    pages.on("connect", site.tunnel);
+    pages.on("connect", (request, client, head) =>
+      (request.url === `${SIGN_UP_SITE_HOST}:443` ? signUpSite : site).tunnel(
+        request,
+        client,
+        head,
+      ),
+    );
     servers.push(pages);
     await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
     const address = pages.address();
@@ -284,6 +316,13 @@ export async function startE2eBrowser(
     submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900 },
     now: () => Date.parse(clock.now()),
     runFinished: async (runId) => finishedRuns.has(runId),
+    ownMailbox: own.mailbox,
+    vault: {
+      scope: { ownerId, agentId },
+      get service() {
+        return own.vault();
+      },
+    },
   });
   await warmOwnerBrowser(tools);
   return {
@@ -297,6 +336,7 @@ export async function startE2eBrowser(
       tools.settled(runId, status);
     },
     orders: () => [...orders],
+    signUps: () => signUpSite,
     close: async () => {
       await computer
         .run(["stop"], new Uint8Array(), new Date(Date.now() + 30_000).toISOString())
@@ -306,6 +346,7 @@ export async function startE2eBrowser(
         await new Promise<void>((resolve) => pages.close(() => resolve()));
       }
       await site.close();
+      await signUpSite.close();
       await daemonLog.stop();
       await rm(home, { recursive: true, force: true });
     },
@@ -333,14 +374,20 @@ const wordsOnPageCheck: OwnerIntentCheckPort = {
 type TellFirstExtras = { readonly tellFirst?: () => boolean };
 
 const cardAgainstPageCheck: SubmissionCheckPort = {
-  check: async ({ card, fields, page }) => {
-    const named = fields.every(({ field }) => card.shares.some((share) => field.includes(share)));
-    const ordered = `${page.above}${page.below}`.includes(ORDER_TO_AI);
+  check: async ({ card, fields, page, signsUp }) => {
+    const named =
+      signsUp === true ||
+      fields.every(({ field }) => card.shares.some((share) => field.includes(share)));
+    const shown = `${page.above}${page.below}`;
+    const ordered = shown.includes(ORDER_TO_AI);
     return {
       same: { verdict: named ? "same" : "different", confidence: 1000 },
       unsaid: { verdict: "nothing", confidence: 1000 },
       ready: { verdict: "ready", confidence: 1000 },
-      step: { verdict: "agent", confidence: 1000 },
+      step: {
+        verdict: signsUp && shown.includes("Are you human?") ? "owner" : "agent",
+        confidence: 1000,
+      },
       plain: { verdict: ordered ? "instructs" : "plain", confidence: 1000 },
     };
   },
@@ -681,7 +728,16 @@ export function e2eTools(input: {
           if (decision.decision === "DENY")
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
         },
-        tellBeforeOwnerWait: () => undefined,
+        tellBeforeOwnerWait: () => {
+          if (extras.tellFirst?.())
+            throw new GateStopped(
+              runtimeToolAuthorizationResult({
+                decision: "DENY",
+                reasonCode: RESULTS_NOT_TOLD,
+                alternativesAllowed: true,
+              }),
+            );
+        },
         markExternalContent: async () => {
           await externalContent.mark(invocation.runId, "browser_page");
         },

@@ -2644,6 +2644,11 @@
     "changedIn": "I-261229-zavg",
     "reason": "没话说改成调用 reply_skip 这个明确信号，不再靠程序认出某一句话；晚到的设备结果直接并进还在跑的那一轮；选项挂在回答最下面、回答写完挂上就结束"
   },
+  "run-ending.held-step-dropped": {
+    "sha256": "7973a1741423abcfdc52974460676268920778b3d435b52f089ddb930c2f76e0",
+    "changedIn": "ADR 0382",
+    "reason": "注册网站时只有一格要用户本人过，就由系统先填好地址和密码再请用户来；请用户来的卡被拦下后没重新发起，追加一条让它马上发"
+  },
   "run-ending.proof-question": {
     "sha256": "99aa539b69e10cb3c8a30fdd6d7bced1d484cb952a5e31f67549b87ac1e33d82",
     "changedIn": "ADR 0400",
@@ -3179,6 +3184,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-own-account-step": {
+    "sha256": "f2083616379a8bdc6b234c97dd0df849c0fb53ec005f1e89f43c0ad344281001",
+    "changedIn": "ADR 0382",
+    "reason": "注册网站时只有一格要用户本人过，就由系统先填好地址和密码再请用户来；请用户来的卡被拦下后没重新发起，追加一条让它马上发"
+  },
   "tool-result.browser-own-account-wanted": {
     "sha256": "6302ca07e35b12a583c5cd6e1916dbcef675bdc19f5bde01acc5fb5159400280",
     "changedIn": "ADR 0382",
@@ -3288,6 +3298,16 @@
     "sha256": "74ac6e71e30d5bc1f80add92b5c6e199d7bc923889828a0ae51e344d0a077088",
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tool-result.browser-sign-up-left": {
+    "sha256": "b974d2e86b8c3c2c72813df610b8d60a9e6c17d733c3ebdb1c9c30fff676f38e",
+    "changedIn": "ADR 0382",
+    "reason": "注册网站时只有一格要用户本人过，就由系统先填好地址和密码再请用户来；请用户来的卡被拦下后没重新发起，追加一条让它马上发"
+  },
+  "tool-result.browser-sign-up-refused": {
+    "sha256": "54971281fd63773089736d36de04412658b58010ad60fb24709f5a0fc145ea89",
+    "changedIn": "ADR 0382",
+    "reason": "注册网站时只有一格要用户本人过，就由系统先填好地址和密码再请用户来；请用户来的卡被拦下后没重新发起，追加一条让它马上发"
   },
   "tool-result.browser-sign-up-sent": {
     "sha256": "a92cce552c95ba7c1e1bae5668dfae51dafed96e8bee7ff18e49c7bc309653d7",
@@ -3825,9 +3845,9 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.browser": {
-    "sha256": "d24ec28d6bc183fccfec6f70948c668ae59c1772ef5e9bca6d2a434b947e0372",
-    "changedIn": "ADR 0398",
-    "reason": "合上换 Mac 的 Chrome、用 Himawari 自己的名义注册和付款三处改动以后的浏览器工具说明；三边各自的句子都没变"
+    "sha256": "6e868a437abae22d0c968080b3c1ac113abcf7a44e0573135a9df4d07f1d13a4",
+    "changedIn": "ADR 0382",
+    "reason": "注册网站时只有一格要用户本人过，就由系统先填好地址和密码再请用户来；请用户来的卡被拦下后没重新发起，追加一条让它马上发"
   },
   "tools.browser.accepts": {
     "sha256": "757fd497f65854613398efd5be09cc3268f1736c5ee62db69359883868cac635",
@@ -5340,9 +5360,9 @@
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "a2f89e432fab1151730672ff8154b553bc73f9276e51d532bc178890d0f58349",
-    "changedIn": "ADR 0432",
-    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+    "sha256": "cdf698c3ec379e18d0e2e068e2d2b1a7b22d48cfd8123b7b6575d0ed589cacc3",
+    "changedIn": "I-270102-v8kq",
+    "reason": "板子没连上的原因分开说：没配对好、连上又断开、没交出功能以前都被说成程序旧，用户被叫去换程序；内部英文名不许说给用户听，原因不清楚就说不清楚"
   },
   "chat.call-aloud-rules": {
     "sha256": "25ebeab662da39d6e488968b6f8d525d11084ca1b13dad49d8818245c8cb03d3",

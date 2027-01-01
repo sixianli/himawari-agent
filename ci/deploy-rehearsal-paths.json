@@ -1,6 +1,7 @@
 {
   "rehearse": [
     "scripts/delivery-mode/**",
+    "scripts/deploy/**",
     "scripts/install/**",
     "scripts/operations/**",
     "scripts/embedding-models/**",

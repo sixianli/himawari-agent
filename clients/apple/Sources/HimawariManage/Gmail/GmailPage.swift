@@ -75,7 +75,7 @@ struct GmailPage: View {
             Text(M.gmailDisconnectDetail)
         }
         .alert(
-            problem == .denied ? M.gmailDenied : M.gmailFailed,
+            problem == .denied ? M.gmailDenied : problem == .unheard ? M.connectionUnheard("Gmail") : M.gmailFailed,
             isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
         ) {} message: {
             if let problem, let detail = M.connectionProblemDetail(problem, "Gmail") {

@@ -43,6 +43,29 @@ final class PhoneCallTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !question.exists }, "the question stayed after it was answered")
     }
 
+    func testAtTheLargestTextEveryButtonStaysWholeAndTheQuestionCanBeRead() throws {
+        for scene in ["next-23-phone-live", "next-23-phone-live-question"] {
+            let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+            let window = app.windows.firstMatch.frame
+            let hangUp = app.buttons["phone.live.hangup"]
+            XCTAssertTrue(hangUp.waitForExistence(timeout: 10), "\(scene): there is no way to hang up")
+            for name in ["phone.live.sound", "phone.live.speak", "phone.live.hangup"] {
+                let button = app.descendants(matching: .any)[name].firstMatch
+                XCTAssertTrue(window.contains(button.frame), "\(scene): \(name) is off the screen at \(button.frame)")
+                XCTAssertGreaterThan(button.frame.width, button.frame.height, "\(scene): \(name) is squeezed to one letter per line")
+            }
+            XCTAssertTrue(hangUp.isHittable, "\(scene): hanging up is covered")
+            attachScreenshot("\(scene)-largest-text", app: app)
+            app.terminate()
+        }
+        let app = DemoApp.launch("next-23-phone-live-question", textSize: DemoApp.largestText)
+        let yes = app.buttons["phone.live.yes"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 10), "the shop's offer cannot be answered")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { yes.isHittable }, "the page did not move to the shop's question")
+        yes.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.staticTexts["phone.live.question"].exists }, "the question stayed after it was answered")
+    }
+
     func testTakingOverHidesTheWriterAndHandsBack() throws {
         let app = DemoApp.launch("next-23-phone-live")
         let speak = app.buttons["phone.live.speak"]
