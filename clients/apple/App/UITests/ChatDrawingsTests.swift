@@ -1,0 +1,97 @@
+import XCTest
+
+@MainActor
+final class ChatDrawingsTests: XCTestCase {
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    func testAPictureIsDrawnInTheAnswerMovesUnderTheFingerAndKeepsItsStateWhenEnlarged() {
+        let app = DemoApp.launch("next-32-chat-drawings")
+        let moon = app.descendants(matching: .any)["chat.drawing.drawn-moon"]
+        XCTAssertTrue(Self.scrollUp(app, to: moon), "the picture is not drawn in the answer that refers to it")
+        let slider = app.sliders["拖动月亮"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 15), "the page inside the answer did not open")
+        XCTAssertTrue(app.staticTexts["蛾眉月"].waitForExistence(timeout: 5), "the picture does not show its first state")
+        shoot("drawing-in-the-answer")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.file.drawn-moon"].exists, "the drawn file is shown a second time as a card")
+        XCTAssertFalse(app.staticTexts["连上网了"].exists, "the picture reached the network")
+
+        let before = moon.frame
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.5)).press(forDuration: 0.05, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        XCTAssertTrue(app.staticTexts["满月"].waitForExistence(timeout: 5), "dragging inside the picture did not move the moon")
+        XCTAssertEqual(moon.frame.minX, before.minX, accuracy: 1, "dragging inside the picture pulled the message sideways")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.lift.bubble"].exists, "dragging inside the picture opened the message menu")
+        shoot("drawing-after-dragging")
+
+        app.buttons["chat.drawing.zoom.drawn-moon"].tap()
+        let close = app.buttons["chat.drawing.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "the picture did not open full screen")
+        XCTAssertTrue(app.staticTexts["满月"].waitForExistence(timeout: 5), "the picture started over when it was enlarged")
+        shoot("drawing-full-screen")
+        close.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !close.exists && app.staticTexts["满月"].exists }, "the picture is gone or started over after closing")
+    }
+
+    func testAVectorPictureIsDrawnWholeAcrossTheAnswer() {
+        let app = DemoApp.launch("next-32-chat-drawings")
+        let bars = app.descendants(matching: .any)["chat.drawing.drawn-bars"]
+        XCTAssertTrue(Self.scrollUp(app, to: bars), "the vector picture is not drawn")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { abs(bars.frame.height / bars.frame.width - 380.0 / 680.0) < 0.05 }, "the picture is cut or stretched: \(bars.frame)")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.file.drawn-bars"].exists, "the drawn file is shown a second time as a card")
+        shoot("drawing-vector")
+    }
+
+    func testAFileOnlyHandedOverStaysACardAndAPictureThatShowsNothingBecomesOne() {
+        let app = DemoApp.launch("next-32-chat-drawings")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.file.drawn-nothing"].waitForExistence(timeout: 20), "a page that draws nothing left a blank instead of its file card")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.drawing.drawn-nothing"].exists, "the blank picture is still there")
+        shoot("drawing-blank-becomes-card")
+        let handed = app.descendants(matching: .any)["chat.file.handed-moon"]
+        XCTAssertTrue(Self.scrollUp(app, to: handed), "the file that was only handed over has no card")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.drawing.handed-moon"].exists, "a file nobody asked to see was drawn in the answer")
+        shoot("drawing-handed-file-stays-card")
+    }
+
+    func testManyMovingPicturesKeepTheChatScrolling() {
+        var readings: [String] = []
+        for alive in [1, 3, 6] {
+            let app = DemoApp.launch("next-32-chat-many-drawings", arguments: ["-HimawariDrawingsAlive", "\(alive)"])
+            let meter = app.staticTexts["drawing.meter"]
+            XCTAssertTrue(meter.waitForExistence(timeout: 20))
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 20) { !meter.label.contains("pages=0") }, "no picture ever came alive")
+            let chat = app.collectionViews.firstMatch
+            for _ in 0..<4 {
+                chat.swipeDown(velocity: .default)
+                _ = DemoApp.waitUntil(timeout: 3) { false }
+            }
+            readings.append("alive=\(alive) up: \(meter.label)")
+            for _ in 0..<4 { chat.swipeUp(velocity: .fast) }
+            _ = DemoApp.waitUntil(timeout: 3) { false }
+            readings.append("alive=\(alive) down: \(meter.label)")
+            shoot("drawings-alive-\(alive)")
+            app.terminate()
+        }
+        let told = XCTAttachment(string: readings.joined(separator: "\n"))
+        told.name = "drawing-meter"
+        told.lifetime = .keepAlways
+        add(told)
+        print("DRAWING_METER\n" + readings.joined(separator: "\n"))
+    }
+
+    private static func scrollUp(_ app: XCUIApplication, to target: XCUIElement) -> Bool {
+        let chat = app.collectionViews.firstMatch
+        for _ in 0..<12 {
+            if target.exists, target.frame.minY > app.frame.minY + 90 { return true }
+            chat.swipeDown(velocity: .slow)
+        }
+        return target.exists
+    }
+
+    private func shoot(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+}

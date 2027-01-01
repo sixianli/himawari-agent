@@ -45,6 +45,7 @@ public final class ChatStore {
     public internal(set) var connection: ChatConnection = .offline {
         didSet {
             notice?.connectionChanged(online: connection == .online)
+            if connection == .online, oldValue != .online { DrawingStage.shared.tryUnreachableAgain() }
             onConnectionChange?(connection == .online, offlineShown)
         }
     }

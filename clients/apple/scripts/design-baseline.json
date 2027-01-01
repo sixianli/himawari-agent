@@ -1,5 +1,12 @@
 [
   {
+    "file": "Sources/HimawariChat/DrawingBlock.swift",
+    "code": "pressable-button",
+    "count": 2,
+    "why": "画在回答里的整张图当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0446 决定 3）",
+    "lasting": true
+  },
+  {
     "file": "Sources/HimawariChat/FilePreviewCard.swift",
     "code": "system-secondary-text",
     "count": 1,

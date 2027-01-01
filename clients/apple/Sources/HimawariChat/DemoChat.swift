@@ -171,7 +171,7 @@ public enum DemoChatFixtures {
         ]
     }
 
-    private static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
+    static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
         var object: [String: Any] = [
             "messageId": id, "sequence": sequence, "role": role, "contentRef": "text:\(id)",
             "status": "committed", "committedAt": iso(date),
@@ -346,7 +346,7 @@ public enum DemoChatFixtures {
         return records
     }
 
-    private static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
+    static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
         var state = DemoChatState()
         let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50))
         state.threads = [decode(base)]

@@ -13,15 +13,16 @@ import {
   PUSH_RULE_PROTECTED_CLASSES,
   PushGate,
   type PushGateDecision,
-  pushClassOf,
-  type RuleRecord,
-  type RuntimeRequest,
   type PushLocale,
   type PushOutboxItem,
   type PushOutboxStorePort,
+  pushClassOf,
+  type RuleRecord,
+  type RuntimeRequest,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
+import { plainChatText } from "./production-chat-app-text.js";
 
 const DEFAULT_INTERVAL_MS = 10_000;
 const PRESENCE_WINDOW_MS = 45_000;
@@ -592,13 +593,14 @@ export class ProductionPushOutbox {
         : undefined;
       if (!message || message.internal === true) return { expired: true };
       const hidden = !isModelVisible(message.dataClassification);
-      const text = hidden ? undefined : (await message.readText())?.trim();
-      if (!hidden && !text) return { expired: true };
+      const said = hidden ? undefined : (await message.readText())?.trim();
+      if (!hidden && !said) return { expired: true };
+      const text = plainChatText(said ?? "");
       return {
         expired: false,
         build: (locale) => ({
           title: PUSH_TEXT[locale].herWords,
-          body: hidden ? PUSH_TEXT[locale].privateMessage : (text as string),
+          body: hidden ? PUSH_TEXT[locale].privateMessage : text || PUSH_TEXT[locale].untitled,
           navigate: threadUrl(item.threadId),
           lang: locale,
         }),

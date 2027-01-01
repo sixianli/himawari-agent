@@ -784,6 +784,19 @@ describe("[WP-3] push dispatch", () => {
     ]);
   });
 
+  it("[ADR-0446] a pushed message shows its words, not the marks around a picture drawn in the chat", async () => {
+    const context = await setup();
+    await context.subscribe("phone", "zh-CN");
+    const push = context.create();
+    await push.tick();
+    context.setClock(T0);
+    context.finishRun("run-drawn", "completed", at(T0, -5));
+    await context.say("run-drawn", "**月相**画好了：\n\n![拖一拖月亮](moon.html)");
+    await push.tick();
+    await push.tick();
+    expect(context.sent().map(({ body }) => body)).toEqual(["月相画好了：\n\n拖一拖月亮"]);
+  });
+
   it("[SAID-1] REVERSE: an internal message between the main conversation and a sub-thread is never pushed", async () => {
     const context = await setup();
     await context.subscribe("phone", "zh-CN");

@@ -57,6 +57,17 @@
   ],
   "features": [
     {
+      "feature": "聊天里画图（ADR 0446 决定 3）",
+      "scenes": ["next-32-chat-drawings", "next-32-chat-many-drawings"],
+      "checks": "回答里引用的网页和 SVG 就画在那个位置，不再另出文件卡片；在图里拖滑块图跟着变，消息不跟着横移、不弹长按菜单；放大到全屏和收回来都接着刚才的样子；图连不上网；没引用的文件照旧是卡片，什么都画不出来的网页退回文件卡片；八张一直在动的图一起放在聊天里还滑得动，并记下网页进程的内存和迟到的帧",
+      "tests": [
+        "HimawariUITests/ChatDrawingsTests/testAPictureIsDrawnInTheAnswerMovesUnderTheFingerAndKeepsItsStateWhenEnlarged",
+        "HimawariUITests/ChatDrawingsTests/testAVectorPictureIsDrawnWholeAcrossTheAnswer",
+        "HimawariUITests/ChatDrawingsTests/testAFileOnlyHandedOverStaysACardAndAPictureThatShowsNothingBecomesOne",
+        "HimawariUITests/ChatDrawingsTests/testManyMovingPicturesKeepTheChatScrolling"
+      ]
+    },
+    {
       "feature": "同意卡、同意详情页：两个回答按钮在最大字号下上下排",
       "scenes": [],
       "checks": "字号调到最大时，两个按钮上下排、各占一整行，字不会挤成一字一行；平常字号下照旧左右并排，同意在右边",
