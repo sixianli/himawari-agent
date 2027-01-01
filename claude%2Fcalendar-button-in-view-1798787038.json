@@ -27,7 +27,8 @@
   "settledRuns": [
     "53104541030",
     "53105380936",
-    "53108639306"
+    "53108639306",
+    "53109509058"
   ],
   "current": {
     "base": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
@@ -68,6 +69,21 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize"
         ],
+        "state": "done",
+        "run": "53109509058",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize",
+            "state": "passed",
+            "seconds": 122.719
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "53109509058",
         "failures": 0,
