@@ -60,6 +60,22 @@ function pickedRecall({ pick_ms }) {
   return typeof pick_ms === "number";
 }
 
+function heldUpByPicking(round) {
+  if (!pickedRecall(round)) return false;
+  if (typeof round.picked_ms !== "number" || typeof round.formed_ms !== "number")
+    throw new Error(`PREP_TIME_PICKED_AT_MISSING ${round.id}`);
+  return round.picked_ms <= round.formed_ms;
+}
+
+function ownPrep(round) {
+  const prep =
+    round.request_ms -
+    (waitedForAnother(round) ? round.waited_ms : 0) -
+    (heldUpByPicking(round) ? round.pick_ms : 0);
+  if (prep < 0) throw new Error(`PREP_TIME_NEGATIVE ${round.id} ${prep}`);
+  return prep;
+}
+
 export function judgeRecallPicks(phases, targets, now) {
   const limits = targets.recallPick;
   if (!Number.isFinite(limits?.medianMs) || !Number.isFinite(limits?.p90Ms))
@@ -122,12 +138,7 @@ export function judge(phases, targets, now) {
   return targets.groups.map((group) => {
     const prep = roundsIn(phases, group, from)
       .filter(({ request_ms }) => typeof request_ms === "number")
-      .map(
-        (round) =>
-          round.request_ms -
-          (waitedForAnother(round) ? round.waited_ms : 0) -
-          (pickedRecall(round) ? round.pick_ms : 0),
-      );
+      .map(ownPrep);
     if (prep.length < targets.minimumRounds)
       return { name: group.name, rounds: prep.length, verdict: "too_few" };
     const medianMs = percentile(prep, 0.5);
