@@ -354,6 +354,19 @@ describe("[ADR-0390] the words said before a step", () => {
     expect(joinedWords(account.reported)).toBe("我先查一下日程\n\n再看下路况\n\n下午三点有牙医");
   });
 
+  it("[I-261231-ik1j] count as well when the step is only looking for a tool", () => {
+    const account = accountOf(
+      reply(1, [text("我找一下能不能直接放出授权卡"), call("a", "tool_search")]),
+      result("a"),
+      answer,
+    );
+    expect(account.saidBeforeSteps).toEqual([
+      { timestamp: 1, text: "我找一下能不能直接放出授权卡" },
+    ]);
+    withdrawAll(account);
+    expect(joinedWords(account.answered)).toBe("下午三点有牙医");
+  });
+
   it("[reverse] are never withdrawn when nothing else was said", () => {
     const account = accountOf(looking, result("a"));
     withdrawAll(account);
@@ -362,7 +375,7 @@ describe("[ADR-0390] the words said before a step", () => {
 
   it("[reverse] do not count when told on purpose, or when no step follows", () => {
     expect(accountOf(reply(1, [tell("t", "没货"), call("a")])).saidBeforeSteps).toEqual([]);
-    expect(accountOf(reply(1, [text("好"), call("a", "tool_search")])).saidBeforeSteps).toEqual([]);
+    expect(accountOf(reply(1, [text("好"), call("a", "reply_skip")])).saidBeforeSteps).toEqual([]);
     expect(accountOf(answer).saidBeforeSteps).toEqual([]);
   });
 });

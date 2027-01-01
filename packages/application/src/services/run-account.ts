@@ -29,13 +29,13 @@ export const RETAINED_RESULT_CHARACTERS = 1_500;
 const RETAINED_RESULT_END_CHARACTERS = 400;
 const LEFT_OUT = "\n…\n";
 const MAIN_THREAD_TELL_TOOL_NAME = "main_thread_notify";
-const SILENT_TOOLS: ReadonlySet<string> = new Set([
+const TELLING_TOOLS: ReadonlySet<string> = new Set([
   OWNER_TELL_TOOL_NAME,
   REPLY_SKIP_TOOL_NAME,
   END_CALL_TOOL_NAME,
   MAIN_THREAD_TELL_TOOL_NAME,
-  TOOL_SEARCH_TOOL_NAME,
 ]);
+const SILENT_TOOLS: ReadonlySet<string> = new Set([...TELLING_TOOLS, TOOL_SEARCH_TOOL_NAME]);
 const HANDED_BACK_CODES: ReadonlySet<string> = new Set([
   "BROWSER_CARD_WANTED",
   "BROWSER_CARD_DIFFERS",
@@ -155,13 +155,12 @@ export function toolsStartWork(names: readonly string[]): boolean {
   return !names.includes(OWNER_TELL_TOOL_NAME) && names.some((name) => !SILENT_TOOLS.has(name));
 }
 
-function startsWork(content: readonly unknown[]): boolean {
-  return toolsStartWork(
-    content.flatMap((part) => {
-      const { type, name } = record(part);
-      return type === "toolCall" && typeof name === "string" ? [name] : [];
-    }),
-  );
+function goesOnToAStep(content: readonly unknown[]): boolean {
+  const names = content.flatMap((part) => {
+    const { type, name } = record(part);
+    return type === "toolCall" && typeof name === "string" ? [name] : [];
+  });
+  return !names.includes(OWNER_TELL_TOOL_NAME) && names.some((name) => !TELLING_TOOLS.has(name));
 }
 
 function replyKey(timestamp: unknown, content: readonly unknown[]): string {
@@ -285,7 +284,7 @@ export class RunAccount {
     const text = saidInMessage(content);
     if (!finished && !text) return;
     this.#replies.set(key, { timestamp, text, passedOn: passedOnInMessage(content), finished });
-    if (finished && text && startsWork(content)) this.#beforeSteps.set(key, { timestamp, text });
+    if (finished && text && goesOnToAStep(content)) this.#beforeSteps.set(key, { timestamp, text });
     this.#reply += 1;
     if (!finished) return;
     if (text || content.some(isMainThreadTellCall)) {
