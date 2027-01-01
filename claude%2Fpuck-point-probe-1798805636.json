@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53136940294"
+    "53136940294",
+    "53139366351"
   ],
   "current": {
     "base": null,
@@ -57,8 +58,43 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Point",
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Shape"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53139366351",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Both",
+            "state": "failed",
+            "seconds": 132.924
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280None",
+            "state": "failed",
+            "seconds": 102.856
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Point",
+            "state": "failed",
+            "seconds": 95.082
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Shape",
+            "state": "failed",
+            "seconds": 97.293
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Both",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280None",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Point",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testProbe280Shape"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
