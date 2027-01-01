@@ -1,0 +1,37 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "56e7c9f1662a414a350b6ed69809539bb37f4f9e",
+    "units": [],
+    "known": [],
+    "id": "53117300109",
+    "nightly": false,
+    "at": "2027-01-01T09:09:30.475Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
