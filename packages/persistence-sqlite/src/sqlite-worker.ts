@@ -966,9 +966,6 @@ function operationalStatus() {
         .pluck()
         .get(),
     ),
-    sseEventRows: Number(
-      database.prepare("SELECT COUNT(*) FROM gateway_stream_events").pluck().get(),
-    ),
     deletionPending: Number(
       database
         .prepare("SELECT COUNT(*) FROM deletion_tombstones WHERE status != 'verified'")

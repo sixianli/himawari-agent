@@ -1,0 +1,20 @@
+调用点：packages/runtime-pi/src/rebuilt-session.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.earlier-talk-left-out ==
+用途：以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）
+位置：appended-message　输出：free-text
+----
+[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]
+
+== chat.turn-aborted ==
+用途：上一轮被主人打断时追加的说明
+位置：appended-message　输出：free-text
+----
+<turn_aborted>用户打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>
+
+== tools.result.goes-on-aside ==
+用途：让到后台的那件手上还没做完的一步，在主对话里的结果：它还在做，不是出错
+位置：tool-result　输出：free-text
+----
+这一步没有出错，正在旁边接着做，做完以后结果会自己回到后面的对话里。不要再做一遍，也不要说没做成、没查到。用户问起时，说还在做。

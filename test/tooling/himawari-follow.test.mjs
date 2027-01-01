@@ -56,9 +56,9 @@ const followedAt = (host) => {
   const file = path.join(home(host), "status.json");
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")).followedAt ?? 0) : 0;
 };
-const caughtUp = (host, follower, since = Date.now()) =>
+const caughtUp = (host, follower, since = Date.now(), within = 25_000) =>
   vi.waitFor(() => expect(followedAt(host) * 1000, follower.said).toBeGreaterThan(since), {
-    timeout: 25_000,
+    timeout: within,
     interval: 100,
   });
 const write = (host, count) => {
@@ -212,6 +212,24 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
   }, 90_000);
 
+  it("sends a file that takes Cloudflare longer than half a minute, in one go", async () => {
+    const host = await serverWithCloudflare();
+    const started = Date.now();
+    let files = 0;
+    host.r2.slowWhen(({ copying }) => {
+      if (!copying) return 0;
+      files += 1;
+      return 32_000;
+    });
+    const follower = followerOf(host);
+    await caughtUp(host, follower, started, 60_000);
+    host.r2.slowWhen(null);
+    expect(files).toBe(1);
+    expect(follower.said).not.toContain("error");
+    await follower.stop();
+    expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
+  }, 110_000);
+
   it("does not call a deploy's pause late until an hour has passed", async () => {
     const host = await serverWithCloudflare();
     const follower = followerOf(host);
@@ -280,6 +298,49 @@ describe("[ADR-0441] a copy of the database at Cloudflare a few seconds behind",
     expect((await run(host, "resume")).status).toBe(0);
     expect(systemctlCalls(host)).toContain("start himawari-follow.service");
   }, 60_000);
+
+  it("proves on a server what is lost when it is cut off, with its own rows, and leaves nothing behind", async () => {
+    const host = await serverWithCloudflare();
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    write(host, 5);
+    await caughtUp(host, follower);
+    const before = [...host.followed.objects.keys()].sort();
+    host.r2.slowWhen(({ bucket, key, copying }) =>
+      bucket.endsWith("follow") && key.startsWith("proof-") && !copying ? 20 : 0,
+    );
+    const quick = `import importlib.util, sys
+spec = importlib.util.spec_from_file_location("follow", sys.argv.pop(1))
+follow = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(follow)
+follow.PROOF_DATABASE_MEGABYTES = 5
+follow.PROOF_QUIET_SECONDS = 3
+sys.exit(follow.main(sys.argv[1:]))`;
+    const child = spawn(
+      "python3",
+      ["-I", "-c", quick, program, "--settings", host.settings, "prove"],
+      { env: { PATH: "/usr/bin:/bin" } },
+    );
+    let [said, trouble] = ["", ""];
+    child.stdout.on("data", (chunk) => {
+      said += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      trouble += chunk;
+    });
+    expect(await new Promise((resolve) => child.on("close", resolve)), trouble).toBe(0);
+    const proof = JSON.parse(/BACKUP_FOLLOW_PROOF (.*)/u.exec(said)[1]);
+    expect(proof.lostSeconds).toBeLessThan(15);
+    expect(proof.cutWhileSending).toBe(true);
+    expect(proof.quiet.writes).toBeGreaterThan(20);
+    expect(proof.following.writes).toBeGreaterThan(20);
+    expect(existsSync(path.join(home(host), "proof"))).toBe(false);
+    const after = [...host.followed.objects.keys()].sort();
+    expect(after.filter((key) => key.startsWith("proof-"))).toEqual([]);
+    expect(after).toEqual(expect.arrayContaining(before));
+    await follower.stop();
+    expect(rows(path.join(await restored(host), "product.sqlite"))).toBe(written(host));
+  }, 110_000);
 
   it("never forces the database's log empty", async () => {
     const host = await serverWithCloudflare();

@@ -112,6 +112,18 @@ describe("[PROMPT-PI-TEXT] Himawari replaces only the Pi built-in tool text that
     });
   });
 
+  it("[I-270101-zb76] every file tool tells the model it also works in the scratch directory, and that other paths are refused", () => {
+    const tools = [
+      createReadToolDefinition("/workspace"),
+      createGrepToolDefinition("/workspace"),
+      createEditToolDefinition("/workspace"),
+    ].map((tool) => himawariBuiltinToolText(tool).description);
+    for (const description of tools) {
+      expect(description).toContain("草稿区 /tmp");
+      expect(description).toContain("其他路径会被拒绝");
+    }
+  });
+
   it("C6 REVERSE: the Pi originals contradict Himawari and are reported", () => {
     expect(
       contradictions({

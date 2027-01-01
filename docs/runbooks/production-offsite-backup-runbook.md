@@ -166,7 +166,7 @@ python3 -I /usr/local/sbin/himawari-backup drill
 - 按 `pins.json` 的定时重写五个定时器，以及跟写份的服务和检查。
 - 接上了 Cloudflare、但没有 `pins.json` 指定版本的 `/usr/local/bin/litestream` 时，从本仓库的 GitHub release 下载并核对摘要。
 
-Litestream 用的是官方源码加一处修改（`scripts/operations/backup/litestream/short-write-lock.patch`）：官方 0.5.20 起，存整份时从头到尾锁住数据库，650 MB 的库会让聊天写入停 2.5 秒；改成只在记下起点的一瞬间锁。0.5.19 不锁，但有悄悄丢数据的毛病，不能退回去。升级步骤：改 `pins.json` 的 `litestream.upstream`、`version`，运行 `bash scripts/operations/backup/litestream/build.sh <空目录>`（会跑它自带的测试和我们加的那条），把打印的摘要填回 `pins.json` 推上去，`Litestream package` 工作流重新编一遍，一字不差才发布。官方哪天改好了，就删掉补丁换回官方安装包。
+Litestream 用的是官方源码加两处修改。第一处（`scripts/operations/backup/litestream/short-write-lock.patch`）：官方 0.5.20 起，存整份时从头到尾锁住数据库，650 MB 的库会让聊天写入停 2.5 秒；改成只在记下起点的一瞬间锁。0.5.19 不锁，但有悄悄丢数据的毛病，不能退回去。第二处（`scripts/operations/backup/litestream/no-upload-time-limit.patch`）：官方把传一个文件的总时间写死成 30 秒，740 MB 的库第一份整份传不完，会一直从头再传；改成不限总时间，真断了由 rclone（负责和 Cloudflare 传文件的程序）按“一分钟没有动静”掐断。升级步骤：改 `pins.json` 的 `litestream.upstream`、`version`，运行 `bash scripts/operations/backup/litestream/build.sh <空目录>`（会跑它自带的测试和我们加的那条），把打印的摘要填回 `pins.json` 推上去，`Litestream package` 工作流重新编一遍，一字不差才发布。官方哪天改好了，就删掉补丁换回官方安装包。
 
 只单独编译 `sqlite3_rsync`：`bash scripts/operations/backup/install-backup.sh sqlite-rsync`。改 rclone 版本时重新运行上面的 `install` 命令（不会换密码）。
 
@@ -211,8 +211,9 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - 同一行的 `sources`（备了哪几个目录）、`liveDatabases`（小数据库副本个数）、`databasesCopiedAsFiles`、`notCovered`（漏了几个，应为 0）和 `listedButNotHere`（登记了不备、但服务器上没有的，可以考虑从名单删掉）。
 - `himawari-backup drill` 打印 `DRILL_PASSED`，说明从对象存储下载回来的那份库通过完整检查，每张表的行数和备份时记下的一致。
 - `himawari-restore drill` 打印 `RESTORE_DRILL_PASSED`，说明只用 Cloudflare 就能重新跑起来；运维入口选 `backup-restore-drill` 随时跑一次。
+- 改了备份程序以后，运维入口选 `backup-prove` 验收一遍：`lostSeconds` 是写到一半突然停掉时丢的秒数（超过 15 就报错），`quiet` 和 `following` 是没有跟写、有跟写时写一次数据库的耗时。它只用自己造的数据。
 - `himawari-backup prove-locked` 往 Cloudflare 写一个小文件，再试着删掉和改写，都被拒、内容还在，才打印 `BACKUP_LOCK_PROVED`。
-- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行。
+- `himawari-backup status` 的 `follow` 是跟写份：`followedAt` 是最后一次确认全部传到 Cloudflare 的时间；运维入口里是 `OPS_BACKUP_FOLLOW` 一行；紧跟着的 `OPS_BACKUP_FOLLOW_TROUBLES` 是最近一小时报错的次数和最后一句。
 - `himawari-follow restore --target <空目录>` 从 Cloudflare 取回跟写份，做完整检查后打印 `BACKUP_FOLLOW_RESTORED`；它不碰正在用的数据库。
 - `himawari-backup status` 的 `locked` 是上锁份：有几份、最老和最新的时间；运维入口里是 `OPS_BACKUP_LOCKED` 一行。
 - `himawari-backup status` 里能看到 hourly、pre-deploy、drill 等快照。

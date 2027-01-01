@@ -22,6 +22,7 @@ for (const type of ["pointerdown", "pointerup", "touchend", "click", "keydown"])
 PAGE
 node "$skill/check_page.mjs" good.html > good.json || { cat good.json; exit 1; }
 grep -q '"sound":{"phone":"on","desktop":"on"}' good.json
+node -e 'const { pictures } = JSON.parse(require("node:fs").readFileSync("good.json", "utf8")); for (const name of ["phone", "desktop"]) if (!require("node:fs").statSync(pictures[name]).size) process.exit(1)'
 
 cat > bad.html <<'PAGE'
 <!DOCTYPE html><meta charset="utf-8"><body><canvas></canvas><img src="cat.png">

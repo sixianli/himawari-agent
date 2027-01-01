@@ -113,7 +113,7 @@ flowchart LR
 | 4 | 最后的回答每次接着做都从空的拼起 | `packages/runtime-pi/src/pi-runtime-adapter.ts` 第 1929 行：`const answeredTexts: string[] = [];`，第 2909 行：`const text = answeredTexts.join("\n\n");` |
 | 5 | 模型写的每条消息都已存进这一轮的历史，停下、重启都在 | 同一文件：停下时把历史存好才算停住（`packages/runtime-pi/src/pi-tool-batch-continuation.ts` 的 `capturePiToolBatch`：`if (history.length !== messages.length) throw new Error("PI_CONTINUATION_HISTORY_BEHIND");`） |
 | 6 | 我们用的模型，调工具之间的话超过一两句就不算普通文字，默认是空的 | Anthropic 参考页：“On Claude Opus 5.6, Claude Sonnet 5.6, and Claude Sonnet 5.5, notes longer than a sentence or two are progress updates, and shorter remarks stay `text`.” 12-23 那一轮用的是 Sonnet 5.5 |
-| 7 | 出错时只有一种情形会留下已经写出的字 | `packages/runtime-pi/src/pi-runtime-adapter.ts`：`errorCode: "PI_TOOL_LOOP_DETECTED"` 那一支带 `stoppedAnswerRef`；其余走 `runtimeFailure`，只有错误码：`return { type: "runtime.failed", runId: request.runId, errorCode, occurredAt: now };` |
+| 7 | 出错时只有一种情形会留下已经写出的字 | `packages/runtime-pi/src/pi-round.ts`：`errorCode: "PI_TOOL_LOOP_DETECTED"` 那一支带 `stoppedAnswerRef`；其余走 `runtimeFailure`，只有错误码：`return { type: "runtime.failed", runId: request.runId, errorCode, occurredAt: now };` |
 | 8 | 子任务停下等同意时，主对话只收到“在等同意”，没有它已有的结果 | `packages/prompt-catalog/src/subthreads.ts` 的 `SUBTHREAD_APPROVAL_WAITING`：“它要做的一件事在等用户同意，同意卡片已经直接给用户看了” |
 
 <a id="decision"></a>

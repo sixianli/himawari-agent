@@ -9,10 +9,10 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   runAgentService,
-  type StartTenantRuntimeInput,
   startTenantRuntime,
   TENANT_RUNTIME_ERROR_CODES,
 } from "../src/service-main.js";
+import type { StartTenantRuntimeInput } from "../src/tenant-runtime-input.js";
 
 const boundary = vi.hoisted(() => ({
   load: vi.fn(),
@@ -356,6 +356,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
+
+async function serviceSource(): Promise<string> {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const directory = new URL("../src/", import.meta.url);
+  return readdirSync(directory)
+    .filter((file) => file === "service-main.ts" || file.startsWith("tenant-"))
+    .map((file) => readFileSync(new URL(file, directory), "utf8"))
+    .join("\n");
+}
 
 describe("a deleted account that can still be restored", () => {
   const closing = {
@@ -890,7 +899,7 @@ function web() {
     dispatcher: { stopAccepting: vi.fn() },
     coordinator: {
       cancel: vi.fn(),
-      interruptAllExecutions: vi.fn(),
+      interruptAllExecutions: vi.fn(async () => {}),
       pauseAllForHandover: vi.fn(async (_limitMs: number) => {
         boundary.events.push("runs.pause");
         return { paused: 0, unsettled: 0 };
@@ -1455,8 +1464,7 @@ describe("service request readiness and runtime callbacks", () => {
     expect(stderr).not.toContain("private provider exception");
   });
   it("[I-94] gives every model-call failure log the site field", async () => {
-    const { readFileSync } = await import("node:fs");
-    const source = readFileSync(new URL("../src/service-main.ts", import.meta.url), "utf8");
+    const source = await serviceSource();
     for (const event of [
       "thread-title.failed",
       "memory-dream.failed",
@@ -1471,8 +1479,7 @@ describe("service request readiness and runtime callbacks", () => {
     }
   });
   it("[ADR-0389] logs a conversation lookup that ran out of embedding time as skipped, not as a failed turn", async () => {
-    const { readFileSync } = await import("node:fs");
-    const source = readFileSync(new URL("../src/service-main.ts", import.meta.url), "utf8");
+    const source = await serviceSource();
     const reporter = /onEmbeddingFailure: (\w+),/u.exec(source)?.[1] ?? "";
     const start = source.indexOf(`const ${reporter} = (error: unknown)`);
     expect(start).toBeGreaterThan(-1);

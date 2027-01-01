@@ -24,9 +24,9 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
+import type { ModelResponse, PiModelBindingPort } from "./model-binding.js";
 import { answererHeaders } from "./model-gateway.js";
 import { leastThinkingLevel } from "./model-presentation.js";
-import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
 import {
   answeredPricing,
   readProviderResponse,

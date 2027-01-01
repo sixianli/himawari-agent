@@ -101,6 +101,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import { utterancePrefetch } from "../../apps/agent-service/src/http-app.ts";
 import {
   ModelAvailability,
   type ModelProbe,
@@ -123,7 +124,6 @@ import { ProductionHomeControl } from "../../apps/agent-service/src/production-h
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
-  utterancePrefetch,
 } from "../../apps/agent-service/src/production-http-composition.ts";
 import { type LookShelf, ProductionLooks } from "../../apps/agent-service/src/production-looks.ts";
 import type {
@@ -137,10 +137,10 @@ import {
   type PhoneErrandEye,
   ProductionPhoneErrands,
 } from "../../apps/agent-service/src/production-phone-errand.ts";
+import { ProductionPushControl } from "../../apps/agent-service/src/production-push-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
-import { ProductionPushControl } from "../../apps/agent-service/src/production-push-control.ts";
 
 export const HARNESS_STARTS_AT = "2026-11-12T00:00:00.000Z";
 

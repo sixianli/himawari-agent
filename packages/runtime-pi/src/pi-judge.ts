@@ -21,7 +21,7 @@ import {
   parseJudgment,
 } from "@himawari-agent/application/runtime-port";
 import { JUDGMENT_ONE_OF_SEVERAL, renderPrompt } from "@himawari-agent/prompt-catalog";
-import type { ModelResponse, PiClassifierBindingPort } from "./pi-runtime-adapter.js";
+import type { ModelResponse, PiClassifierBindingPort } from "./model-binding.js";
 import { observeProviderResponses } from "./provider-response-observation.js";
 
 const RETRIES = 1;

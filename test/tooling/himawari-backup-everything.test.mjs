@@ -112,6 +112,20 @@ describe("[ADR-0441] everything is backed up unless it is listed", () => {
     expect(rows(file("var/lib/himawari-backup/replica/state/data/product.sqlite"))).toBe(40);
   });
 
+  it("proves on a server that an unlisted folder goes in and the listed ones stay out, and removes only its own", () => {
+    const host = server({ notBackedUp: ["var/lib/himawari/state/models"] });
+    put(path.join(host.state, "models/big.onnx"));
+    const proved = command(host, "prove-sources");
+    expect(proved.status, proved.stderr).toBe(0);
+    const { newFolderIn, listedAndLeftOut } = reported(proved, "BACKUP_SOURCES_PROVED");
+    expect(newFolderIn).toBe(true);
+    expect(listedAndLeftOut).toBeGreaterThan(0);
+    expect(
+      readdirSync(path.join(host.root, "var/lib")).filter((name) => name.includes("proof")),
+    ).toEqual([]);
+    expect(existsSync(path.join(host.state, "models/big.onnx"))).toBe(true);
+  });
+
   it("says so when a file is neither in the backup nor listed, and tells it once", () => {
     const host = server();
     const pushes = path.join(host.root, "pushes");

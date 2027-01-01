@@ -219,7 +219,7 @@ export const CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT = fixedPrompt({
     "告诉模型工作目录、可用命令、联网能力在最后一条消息的运行环境说明里、同样有约束力，变了只附变了的小节（ADR 0387 决定 5）；冻结的系统提示里有这一条，程序才按小节附",
   usedBy: [
     "apps/agent-service/src/production-run-policy.ts",
-    "packages/runtime-pi/src/pi-runtime-adapter.ts",
+    "packages/runtime-pi/src/request-head.ts",
   ],
   layer: "system",
   output: "free-text",
@@ -237,11 +237,11 @@ export const CHAT_CAPABILITIES_SANDBOX_COMMANDS = fixedPrompt({
 
 export const CHAT_CAPABILITIES_WORKSPACE = fixedPrompt({
   id: "chat.capabilities.workspace",
-  purpose: "说明读写文件只能在工作目录里，工作目录本身见运行环境说明",
+  purpose: "说明读写文件用工作目录和草稿区，工作目录本身见运行环境说明",
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "system",
   output: "free-text",
-  text: "- 读写文件用相对路径或工作目录下的路径，目录之外的路径会被拒绝。运行环境说明写明本轮没有工作目录时，不要读写工作目录里的文件。",
+  text: "- 读写文件用相对路径或工作目录下的路径。草稿、中间文件和你自己检查用的截图放 /tmp（命令里的 $TMPDIR）：read、write、ls 这些文件工具也能直接读写那里，不用抄进工作目录，这一轮结束就清掉。其他路径会被拒绝。运行环境说明写明本轮没有工作目录时，不要读写工作目录里的文件。",
 });
 
 export const CHAT_CAPABILITIES_WORKSPACE_COMMANDS = fixedPrompt({
@@ -250,7 +250,7 @@ export const CHAT_CAPABILITIES_WORKSPACE_COMMANDS = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "system",
   output: "free-text",
-  text: "- 命令可以在工作目录里新建、修改和删除文件。每条命令前后系统会对比工作目录，把改了哪些文件附在命令结果末尾并留档。临时文件放到 $TMPDIR，不要放进工作目录。.git、.env、.himawari-recovery 等受保护的文件和文件夹不能读也不能写。",
+  text: "- 命令可以在工作目录里新建、修改和删除文件。每条命令前后系统会对比工作目录，把改了哪些文件附在命令结果末尾并留档。.git、.env、.himawari-recovery 等受保护的文件和文件夹不能读也不能写。",
 });
 
 export const CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS = fixedPrompt({
@@ -259,7 +259,7 @@ export const CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "system",
   output: "free-text",
-  text: "- 你在工作目录里写出或改动的文件，界面会自动在回答下方显示文件卡片，用户点开就能预览和下载。回答里提到这些文件时只写文件名，不要写服务器上的完整路径，也不要让用户自己去服务器上找。",
+  text: "- 你在工作目录里写出或改动的文件，界面会自动在回答下方显示文件卡片，用户点开就能预览和下载，所以工作目录里只放要交给用户的成品和项目本身的文件。HTML 网页点开卡片就会直接运行，不要让用户另外找浏览器打开。回答里提到这些文件时只写文件名，不要写服务器上的完整路径，也不要让用户自己去服务器上找。",
 });
 
 export const CHAT_CAPABILITIES_SEARCH = fixedPrompt({
@@ -476,9 +476,10 @@ export const CHAT_LIVE_PICTURE = fixedPrompt({
   id: "chat.live-picture",
   purpose: "跟在用户带着画面的那句话后面；画面从历史里拿掉以后，这句还一字不差地留着",
   usedBy: [
-    "packages/runtime-pi/src/pi-runtime-adapter.ts",
-    "packages/runtime-pi/src/live-picture.ts",
     "packages/runtime-pi/src/call-rules.ts",
+    "packages/runtime-pi/src/live-picture.ts",
+    "packages/runtime-pi/src/request-head.ts",
+    "packages/runtime-pi/src/round-messages.ts",
   ],
   layer: "last-user-message",
   output: "free-text",

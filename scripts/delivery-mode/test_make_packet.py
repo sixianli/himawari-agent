@@ -127,6 +127,21 @@ def production_config(old_prefix, public_fetch, context_window=1000000, max_toke
     }
 
 
+def service_in_start_order(entry='runAgentService', directory=HERE.parent.parent / 'apps/agent-service/src'):
+    defined = {}
+    for path in sorted([directory / 'service-main.ts', *directory.glob('tenant-*.ts')]):
+        source = path.read_text()
+        for found in re.finditer(r'^(?:export )?(?:async )?function (\w+)\b', source, re.M):
+            defined[found.group(1)] = source[found.end():source.index('\n}\n', found.end())]
+    written = set()
+
+    def spelled_out(name):
+        written.add(name)
+        return re.sub(r'\b(\w+)\(', lambda call: (spelled_out(call.group(1)) if call.group(1) in defined and call.group(1) not in written else '') + call.group(0), defined[name])
+
+    return spelled_out(entry)
+
+
 class RenderedPacket(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -315,7 +330,7 @@ class HandoverScriptTest(RenderedPacket):
         )
         self.assertEqual(handover['leaving_view'](stuck, 'new'), {'leftAfterMs': 30000, 'killed': True, 'settledForMs': None, 'connections': None, 'stuckSteps': ['http:drain']})
         self.assertIsNone(handover['leaving_view'](self.standby_journal(), 'new'))
-        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        service = service_in_start_order()
         for event in ('runs.handover_settling', 'http.closed', 'service.stop_step_stuck'):
             self.assertIn('event: "' + event + '"', service)
 
@@ -2595,7 +2610,7 @@ class StartupFailureEventTest(unittest.TestCase):
 
     def test_the_service_reports_its_last_startup_step_before_any_background_work_and_names_its_own_failures(self):
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
-        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        service = service_in_start_order()
         marker = 'writeStartupStep(output, "' + namespace['BACKGROUND_WORK_STEP'] + '")'
         self.assertEqual(service.count(marker), 1)
         for start in ('proactive?.start()', 'pushOutbox?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):

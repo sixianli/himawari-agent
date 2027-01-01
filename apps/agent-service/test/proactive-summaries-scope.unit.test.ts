@@ -36,7 +36,7 @@ describe("[P3-6] recent conversation summaries reach only the external read entr
       "packages/persistence-sqlite/src/durable-adapters.ts",
       "packages/persistence-sqlite/src/sqlite-memory-operations.ts",
     ]);
-    expect(await filesUsing(/\.recent\(\{/u)).toEqual(["apps/agent-service/src/service-main.ts"]);
+    expect(await filesUsing(/\.recent\(\{/u)).toEqual(["apps/agent-service/src/tenant-mcp.ts"]);
     expect(await filesUsing(/recentSummaries/u)).toEqual([]);
   });
 });

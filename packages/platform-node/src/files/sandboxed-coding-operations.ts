@@ -38,13 +38,16 @@ export async function createSandboxedCodingOperations(input: {
   readonly commandPath: string;
   readonly maxCommandOutputBytes: number;
   readonly signal?: AbortSignal;
+  readonly filesReportTheirOwnLayer?: boolean;
   readonly onVerifiedWrite?: (proof: {
     readonly path: string;
     readonly contentDigest: string;
     readonly byteLength: number;
   }) => void | Promise<void>;
 }): Promise<GovernedCodingOperationsPort> {
-  const platform = new ConstrainedHostFileSystem();
+  const platform = new ConstrainedHostFileSystem({
+    filesReportTheirOwnLayer: input.filesReportTheirOwnLayer ?? false,
+  });
   const grant = structuredClone(input.grant);
   const fixedTarget = input.targetPath === undefined ? undefined : path.resolve(input.targetPath);
   const baseline = new Map<string, { identity: HostFileIdentity; bytes: Uint8Array } | null>();

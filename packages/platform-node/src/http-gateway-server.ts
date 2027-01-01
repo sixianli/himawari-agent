@@ -30,8 +30,8 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { AccountDeletion } from "./account-deletion.js";
 import type { HttpGatewayFilesPort } from "./browser-thread-files.js";
 import type { DeviceActionHub } from "./device-action-hub.js";
+import { boundedStream } from "./device-api/held-streams.js";
 import {
-  boundedStream,
   DEVICE_API_PREFIX,
   type DeviceApiRouteOptions,
   type DeviceHomePort,
@@ -460,6 +460,17 @@ async function* streamThreadExecutionEvents(input: {
   }
 }
 
+function appAndLookPorts(
+  devices: NonNullable<HttpGatewayServerOptions["devices"]>,
+): Pick<DeviceApiRouteOptions, "connections" | "chatApps" | "looks" | "serviceLogos"> {
+  return {
+    ...(devices.connections ? { connections: devices.connections } : {}),
+    ...(devices.chatApps ? { chatApps: devices.chatApps } : {}),
+    ...(devices.looks ? { looks: devices.looks } : {}),
+    ...(devices.serviceLogos ? { serviceLogos: devices.serviceLogos } : {}),
+  };
+}
+
 export function buildHttpGatewayServer(options: HttpGatewayServerOptions): FastifyInstance {
   const publicOrigin = new URL(options.publicOrigin);
   if (publicOrigin.origin !== options.publicOrigin) {
@@ -768,10 +779,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.passwords ? { passwords: options.devices.passwords } : {}),
       ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
-      ...(options.devices.connections ? { connections: options.devices.connections } : {}),
-      ...(options.devices.chatApps ? { chatApps: options.devices.chatApps } : {}),
-      ...(options.devices.looks ? { looks: options.devices.looks } : {}),
-      ...(options.devices.serviceLogos ? { serviceLogos: options.devices.serviceLogos } : {}),
+      ...appAndLookPorts(options.devices),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
