@@ -41,6 +41,7 @@ const LISTS = [
   "iphone",
   "macWaits",
   "slowestJobs",
+  "slowestPullJobs",
   "load",
   "packages",
   "seen",
@@ -145,10 +146,8 @@ export function macWaits(_run, jobs) {
   return waits;
 }
 
-export function slowestJob(run, jobs) {
-  if (!run.head_branch?.startsWith(CANDIDATE_PREFIX) || run.conclusion === "cancelled") return [];
-  const slowest = eachOnce(jobs)
-    .filter((job) => hadRunner(job) && job.conclusion !== "cancelled")
+function longestOf(jobs) {
+  const slowest = jobs
     .map((job) => ({
       job: job.id,
       name: job.name,
@@ -158,6 +157,22 @@ export function slowestJob(run, jobs) {
     .sort((a, b) => b.minutes - a.minutes)[0];
   return slowest ? [slowest] : [];
 }
+
+export function slowestJob(run, jobs) {
+  if (!run.head_branch?.startsWith(CANDIDATE_PREFIX) || run.conclusion === "cancelled") return [];
+  return longestOf(
+    eachOnce(jobs).filter((job) => hadRunner(job) && job.conclusion !== "cancelled"),
+  );
+}
+
+export const slowestPullJob = (limitMinutes) => (_run, jobs) => {
+  const ran = eachOnce(jobs).filter(hadRunner);
+  const cutOff = (job) =>
+    job.conclusion === "cancelled" &&
+    minutesBetween(job.started_at, job.completed_at) >= limitMinutes;
+  const whole = ran.every((job) => job.conclusion !== "cancelled" || cutOff(job));
+  return whole ? longestOf(ran) : [];
+};
 
 export function loadSlice(now) {
   const day = Math.floor(now / DAY);
@@ -215,13 +230,18 @@ export function packageResults(_run, jobs) {
   ];
 }
 
-const SOURCES = [
+const sources = (limitMinutes) => [
   {
     workflow: "apple.yml",
     query: "&event=pull_request",
     reads: { iphone: iphoneResults, macWaits },
   },
   { workflow: "ci.yml", query: "&event=workflow_dispatch", reads: { slowestJobs: slowestJob } },
+  {
+    workflow: "ci.yml",
+    query: "&event=pull_request",
+    reads: { slowestPullJobs: slowestPullJob(limitMinutes) },
+  },
   { workflow: "deploy-production.yml", query: "", reads: { deploys: deployResults } },
   { workflow: "testflight.yml", query: "", reads: { packages: packageResults } },
 ];
@@ -255,6 +275,7 @@ export async function collect({
   git,
   isInput,
   ordinaryJobsAtMost,
+  limitMinutes,
   rehearsal = false,
 }) {
   const since = rehearsal
@@ -266,7 +287,7 @@ export async function collect({
   const jobsOf = jobLists(api);
   const next = structuredClone(state);
   const seen = new Set(next.seen.map((entry) => entry.run));
-  for (const { workflow, query, reads } of SOURCES) {
+  for (const { workflow, query, reads } of sources(limitMinutes)) {
     const listed = await api.runs(workflow, `${query}&created=>=${iso(since).slice(0, 19)}Z`);
     const unread = listed.filter(
       (run) => run.status === "completed" && ranJobs(run) && !seen.has(runKey(run)),
@@ -328,6 +349,7 @@ export function trimmed(state, now, { reachBackDays }) {
     iphone: state.iphone.filter(young(reachBackDays)),
     macWaits: state.macWaits.filter(young(reachBackDays)),
     slowestJobs: state.slowestJobs.filter(young(reachBackDays)),
+    slowestPullJobs: state.slowestPullJobs.filter(young(RUNS_REMEMBERED_FOR / DAY)),
     load: state.load.filter(young(reachBackDays)),
     deploys: state.deploys.filter(young(RUNS_REMEMBERED_FOR / DAY)),
     seen: state.seen.filter(young(RUNS_REMEMBERED_FOR / DAY + 1)),
@@ -356,6 +378,7 @@ export function seriesOf(state) {
     ),
     macWait: state.macWaits.map((entry) => ({ at: entry.at, value: entry.minutes })),
     slowestJob: state.slowestJobs.map((entry) => ({ at: entry.at, value: entry.minutes })),
+    slowestPullJob: state.slowestPullJobs.map((entry) => ({ at: entry.at, value: entry.minutes })),
     ordinaryCrowded: state.load.map((entry) => ({
       at: entry.at,
       value: entry.crowded,
@@ -381,7 +404,9 @@ export function evaluate(state, now, { windowDays, reachBackDays, targets }) {
       .sort((a, b) => time(b.at) - time(a.at));
     const thisWeek = newestFirst.filter((entry) => now - time(entry.at) <= windowDays * DAY);
     const sample =
-      thisWeek.length >= target.samples ? thisWeek : newestFirst.slice(0, target.samples);
+      thisWeek.length >= target.samples && !target.everyDay
+        ? thisWeek
+        : newestFirst.slice(0, target.samples);
     if (sample.length < target.samples)
       return { id: target.id, samples: sample.length, value: null, verdict: "not-enough" };
     const value = MEASURES[target.measure](sample);
@@ -414,30 +439,50 @@ export function report(results, { targets }) {
 export const dueForEvaluation = (state, now) =>
   now - time(state.evaluatedAt ?? state.startedAt) >= EVALUATE_EVERY;
 
-export async function settleWeek({ state, now, weekly, runUrl, actions }) {
-  const results = evaluate(state, now, weekly);
+async function reportOver({ state, now, weekly, runUrl, actions, results, when }) {
   const open = [];
   for (const entry of state.incidents) if (!(await actions.incidentClosed(entry))) open.push(entry);
   const covered = new Set(open.flatMap((entry) => entry.targets));
   const over = results.filter((result) => result.verdict === "over" && !covered.has(result.id));
-  const next = {
-    ...state,
-    evaluatedAt: iso(now),
-    weeks: [...state.weeks, { at: iso(now), run: runUrl, results }],
-    incidents: [...state.incidents],
+  if (over.length === 0) return state;
+  const words = over.map((result) => {
+    const target = weekly.targets.find((entry) => entry.id === result.id);
+    return `${target.label} ${shown(result.value, target.unit)}（要在 ${shown(target.atMost, target.unit)}以内）`;
+  });
+  const opened = await actions.incident({
+    symptom: `${when}重算 CI 和出包的用时，有 ${over.length} 项超标：${words.join("；")}`,
+    cause: `待查：先看是哪一步变长，还是红了重来的变多；这次的数字和样本数在 ${runUrl}`,
+  });
+  if (!opened) return state;
+  const incident = { ...opened, at: iso(now), targets: over.map((result) => result.id) };
+  return { ...state, incidents: [...state.incidents, incident] };
+}
+
+export async function settleWeek({ state, now, weekly, runUrl, actions }) {
+  const results = evaluate(state, now, weekly);
+  const next = await reportOver({ state, now, weekly, runUrl, actions, results, when: "每周" });
+  return {
+    next: {
+      ...next,
+      evaluatedAt: iso(now),
+      weeks: [...state.weeks, { at: iso(now), run: runUrl, results }],
+    },
+    results,
   };
-  if (over.length > 0) {
-    const words = over.map((result) => {
-      const target = weekly.targets.find((entry) => entry.id === result.id);
-      return `${target.label} ${shown(result.value, target.unit)}（要在 ${shown(target.atMost, target.unit)}以内）`;
-    });
-    const opened = await actions.incident({
-      symptom: `每周重算 CI 和出包的用时，有 ${over.length} 项超标：${words.join("；")}`,
-      cause: `待查：先看是哪一步变长，还是红了重来的变多；这次的数字和样本数在 ${runUrl}`,
-    });
-    if (opened)
-      next.incidents.push({ ...opened, at: iso(now), targets: over.map((result) => result.id) });
-  }
+}
+
+export async function settleDay({ state, now, weekly, runUrl, actions }) {
+  const results = evaluate(state, now, weekly);
+  const daily = new Set(weekly.targets.filter((target) => target.everyDay).map(({ id }) => id));
+  const next = await reportOver({
+    state,
+    now,
+    weekly,
+    runUrl,
+    actions,
+    results: results.filter(({ id }) => daily.has(id)),
+    when: "每天",
+  });
   return { next, results };
 }
 
@@ -470,7 +515,9 @@ async function main() {
   const repo = process.env.GITHUB_REPOSITORY;
   const real = process.env.GITHUB_REF === "refs/heads/main";
   const now = Date.now();
-  const { weekly } = JSON.parse(readFileSync(path.join(root, BUDGETS_FILE), "utf8"));
+  const { weekly, preMergeMinutes } = JSON.parse(
+    readFileSync(path.join(root, BUDGETS_FILE), "utf8"),
+  );
   const store = createStateStore({
     cwd: root,
     branch: TARGETS_BRANCH,
@@ -487,14 +534,16 @@ async function main() {
       git: gitIn(root),
       isInput: appleInputFilter({ root }),
       ordinaryJobsAtMost: weekly.ordinaryJobsAtMost,
+      limitMinutes: preMergeMinutes.linux,
       rehearsal: !real,
     }),
     now,
     weekly,
   );
   const due = real && dueForEvaluation(collected, now);
-  const { next, results } = due
-    ? await settleWeek({
+  const settle = due ? settleWeek : settleDay;
+  const { next, results } = real
+    ? await settle({
         state: collected,
         now,
         weekly,
@@ -503,7 +552,7 @@ async function main() {
           root,
           repo,
           now: new Date(now),
-          signature: "由 `scripts/ci/ci-targets.mjs` 每周重算后自动登记（ADR 0373 决定 6）。",
+          signature: "由 `scripts/ci/ci-targets.mjs` 重算后自动登记（ADR 0373 决定 6）。",
         }),
       })
     : { next: collected, results: evaluate(collected, now, weekly) };

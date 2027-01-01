@@ -22,6 +22,7 @@ export async function createConfiguredAppConnections(input: {
   readonly clock: ClockPort;
   readonly resolveSecret: (ref: string, version: string) => Promise<string>;
   readonly onFailure: NonNullable<ProductionAppConnectionsOptions["onFailure"]>;
+  readonly onToolsListed?: NonNullable<ProductionAppConnectionsOptions["onToolsListed"]>;
   readonly profiles?: NonNullable<ProductionAppConnectionsOptions["profiles"]>;
   readonly fetch?: NonNullable<ProductionAppConnectionsOptions["fetch"]>;
 }): Promise<ProductionAppConnections> {
@@ -44,7 +45,6 @@ export async function createConfiguredAppConnections(input: {
       ...(secret === undefined
         ? {}
         : { clientSecret: await input.resolveSecret(secret.ref, secret.version) }),
-      trustsReadOnlyLabels: entry.trustsReadOnlyLabels,
     });
   }
   return new ProductionAppConnections({
@@ -60,6 +60,7 @@ export async function createConfiguredAppConnections(input: {
     publicOrigin: configuration.publicOrigin,
     now: () => clock.now(),
     onFailure: input.onFailure,
+    ...(input.onToolsListed ? { onToolsListed: input.onToolsListed } : {}),
     ...(input.profiles ? { profiles: input.profiles } : {}),
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });

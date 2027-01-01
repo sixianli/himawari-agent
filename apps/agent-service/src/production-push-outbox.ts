@@ -276,7 +276,7 @@ const SETTLED_LOOKUP_LIMIT = 500;
 function approvalBody(approval: ApprovalRequest, title: string | null): string | null {
   const { display } = approval as GovernedApprovalRequest;
   if (display?.handOver) return display.bodyPreview ?? title;
-  return approvalHandsOver(display) ? (display?.displayTitle ?? title) : title;
+  return display?.displayTitle ?? title;
 }
 
 export class ProductionPushOutbox {
@@ -752,7 +752,7 @@ export class ProductionPushOutbox {
       const risk =
         "finalRisk" in approval ? (approval as { finalRisk: RiskLevel }).finalRisk : undefined;
       const { display } = approval as GovernedApprovalRequest;
-      const handsOver = display?.handOver !== undefined || approvalHandsOver(display);
+      const handsOver = approvalHandsOver(display);
       return {
         expired: false,
         build: (locale) => ({

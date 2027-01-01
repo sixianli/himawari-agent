@@ -226,7 +226,7 @@ describe("integration shards split by measured time", () => {
   it("takes the times from the newest candidate that finished before this run began, from both shards", async () => {
     const { fetcher } = fakeGitHub({
       [`${R}/actions/runs/900`]: { created_at: "2026-12-17T10:00:00Z" },
-      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`]:
+      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&created=%3C%3D2026-12-17T10%3A00%3A00Z&per_page=30`]:
         runs([
           {
             id: 30,
@@ -270,7 +270,7 @@ describe("integration shards split by measured time", () => {
   it("finds nothing when no finished candidate printed times, so every shard falls back alike", async () => {
     const { fetcher } = fakeGitHub({
       [`${R}/actions/runs/900`]: { created_at: "2026-12-17T10:00:00Z" },
-      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`]:
+      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&created=%3C%3D2026-12-17T10%3A00%3A00Z&per_page=30`]:
         runs([
           {
             id: 10,
@@ -318,7 +318,7 @@ describe("integration shards split by measured time", () => {
     };
     const { fetcher, calls } = fakeGitHub({
       [`${R}/actions/runs/900`]: { created_at: "2026-12-17T10:00:00Z" },
-      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`]:
+      [`${R}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&created=%3C%3D2026-12-17T10%3A00%3A00Z&per_page=30`]:
         runs([finished]),
       [`${R}/actions/runs/10/jobs?per_page=100`]: {
         jobs: [{ id: 101, name: "tests / integration-1", conclusion: "success" }],
@@ -330,5 +330,50 @@ describe("integration shards split by measured time", () => {
       durations: new Map([["test/integration/a.test.ts", 5]]),
     });
     expect(calls.filter((call) => call.endsWith("/logs"))).toHaveLength(2);
+  });
+
+  it("[I-261225-ci0o] 工具测试的用时从全绿的 PR 检查里取；重跑时只看这一轮建好之前的那些，几片拿到的是同一份", async () => {
+    const { fetcher, calls } = fakeGitHub({
+      [`${R}/actions/runs/900`]: { created_at: "2026-12-17T10:00:00Z" },
+      [`${R}/actions/workflows/ci.yml/runs?event=pull_request&status=success&created=%3C%3D2026-12-17T10%3A00%3A00Z&per_page=30`]:
+        runs([
+          {
+            id: 11,
+            head_branch: "claude/x",
+            conclusion: "success",
+            updated_at: "2026-12-17T09:50:00Z",
+          },
+          {
+            id: 10,
+            head_branch: "claude/y",
+            conclusion: "success",
+            updated_at: "2026-12-17T09:40:00Z",
+          },
+        ]),
+      [`${R}/actions/runs/11/jobs?per_page=100`]: {
+        jobs: [{ id: 110, name: "tooling", conclusion: "success" }],
+      },
+      [`${R}/actions/runs/10/jobs?per_page=100`]: {
+        jobs: [
+          { id: 101, name: "tooling / tooling-1", conclusion: "success" },
+          { id: 102, name: "tooling / tooling-2", conclusion: "success" },
+          { id: 103, name: "tests / others", conclusion: "success" },
+        ],
+      },
+      [`${R}/actions/jobs/101/logs`]: line({ "test/tooling/a.test.mjs": 5 }),
+      [`${R}/actions/jobs/102/logs`]: line({ "test/tooling/b.test.mjs": 7 }),
+    });
+    const asked = { repository: "o/r", runId: 900, token: "t", fetcher, project: "tooling" };
+    expect(await fetchDurations(asked)).toEqual({
+      source: 10,
+      durations: new Map([
+        ["test/tooling/a.test.mjs", 5],
+        ["test/tooling/b.test.mjs", 7],
+      ]),
+    });
+    expect(calls.some((call) => call.includes("/jobs/103/"))).toBe(false);
+    await expect(fetchDurations({ ...asked, project: "unit" })).rejects.toThrow(
+      "CI_TEST_DURATIONS_PROJECT:unit",
+    );
   });
 });

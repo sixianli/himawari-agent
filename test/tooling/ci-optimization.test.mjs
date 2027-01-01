@@ -152,7 +152,9 @@ describe("依赖、工具和浏览器的下载缓存", () => {
       restores(job).some((step) => cacheKind(step) === "embedding-model"),
     );
     expect(takers.map(([id]) => id)).toEqual(["tooling"]);
-    expect(ci.jobs.tooling["runs-on"]).toBe("ubuntu-24.04-arm");
+    expect(new Set(ci.jobs.tooling.strategy.matrix.include.map(({ runner }) => runner))).toEqual(
+      new Set(["ubuntu-24.04-arm"]),
+    );
     for (const [, job] of takers)
       for (const restore of restores(job).filter((step) => cacheKind(step) === "embedding-model"))
         expect(restore.with.key).toBe(save.with.key);

@@ -99,7 +99,7 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 | 3 | 已做 | `test/tooling/main-iphone.test.mjs`「只改了 App 的自动撤回并留言；连着服务器改的不撤，只留言让它马上修」；`test/tooling/main-iphone.test.mjs`「重跑就过的算时好时坏，整轮仍算绿」；`test/tooling/main-iphone.test.mjs`「同一条一周内第二次时好时坏才开事故，开过的不重复开」；`test/tooling/main-iphone.test.mjs`「两条测试被两次不同的合并弄坏，各找各的」 | |
 | 4 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「出包只归档和上传：不跑测试、不装依赖，只占一台 Mac，30 分钟内必须结束（ADR 0373）」；`test/tooling/package-commit.test.mjs`「每天的包：最新的 main 没全绿时，取 24 小时内最近一次全绿的，不带上弄坏的那次」；`test/tooling/package-commit.test.mjs`「Andy 随时要的包总是最新的 main」；`test/tooling/package-commit.test.mjs`「正在跑改成已通过或哪几条没过，下面的改动原样留着」 | |
 | 5 | 已做 | `test/tooling/deploy-production-workflow.test.mjs`「main 一有推送就触发，不等合并后的重复确认，也没有固定等待」；`test/tooling/merge-queue.test.mjs`「[ADR-0373] 自动生成的文件由队列重新生成」；`test/tooling/main-iphone-audit.test.mjs`「只有页面有问题：只找改到那一页的，没碰的不打扰；测速也红了，改了客户端的都说一声」 | |
-| 6 | 已做 | `test/tooling/job-budgets.test.mjs`「把哪个作业改到上限以上都拦下，不只看汇总里的那几个」；`test/tooling/job-budgets.test.mjs`「没写上限的也拦；刚好等于上限、只在定时或手动时跑、贴标签才跑的放行」；`test/tooling/ci-targets.test.mjs`「超标就登记一个事故，写明哪几项；事故没关之前不重复登记，新超标的那一项另记」；`test/tooling/ci-targets.test.mjs`「从开始收数据满一周才第一次重算，之后每周一次，定时晚到或早到几小时都不会漏一周」；新门槛先放哪写在 `.claude/rules/incident-gates.md`；`npm run check:ci-policy` | |
+| 6 | 已做 | `test/tooling/job-budgets.test.mjs`「把哪个作业改到上限以上都拦下，不只看汇总里的那几个」；`test/tooling/job-budgets.test.mjs`「没写上限的也拦；刚好等于上限、只在定时或手动时跑、贴标签才跑的放行」；`test/tooling/ci-targets.test.mjs`「超标就登记一个事故，写明哪几项；事故没关之前不重复登记，新超标的那一项另记」；`test/tooling/ci-targets.test.mjs`「[I-261225-ci0o] PR 上最慢的作业每天都看，只看最近 20 轮：1 月 1 日那样一直 11 分多当天就登记，不等满一周；修好以后旧的慢不再算」；`test/tooling/ci-targets.test.mjs`「从开始收数据满一周才第一次重算，之后每周一次，定时晚到或早到几小时都不会漏一周」；新门槛先放哪写在 `.claude/rules/incident-gates.md`；`npm run check:ci-policy` | |
 | 7 | 没做 | 草稿不跑整套检查、演练只在候选跑（`test/tooling/draft-rounds.test.mjs`「合并队列靠第一个作业认出草稿那一轮：它在草稿上跳过，必需的检查都排在它后面」）、每周重算“普通作业不超过 15 台”（`test/tooling/ci-targets.test.mjs`「普通作业占满的比例按分钟合起来算，不是每天的比例取平均」）都做了。差：单元测试稳定在 6 分钟以内，12-24 量到 5.3 到 7 分钟，接着压由做 ADR 0373 的线程做；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
 
 <a id="night"></a>
@@ -179,6 +179,7 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 | iPhone 检查因为和 PR 无关的原因变红 | 跑完 79 次，其中 35 次 | 20 次里最多 1 次 |
 | PR 检查等 Mac 的时间 | 中位 26 分钟，九成 94 分钟（12-23） | 中位 10 分钟以内，九成 35 分钟以内 |
 | 合并候选里最慢的那个作业（决定 1 的“10 分钟内跑完”，不算上线演练） | 中位 10.9 分钟，九成 12.3 分钟（12-24，35 趟） | 九成在 10 分钟以内 |
+| PR 检查里最慢的那个普通作业（同一条，`build`、`tooling`、`security` 只在 PR 上跑） | 九成 11.9 分钟（2027-01-02，40 轮工具测试） | 最近 20 轮的九成在 10 分钟以内，每天看 |
 | 有作业在等 Mac 时，普通作业超过 15 台的时间 | 44%（12-23） | 10% 以内 |
 
 反向验收，每一条都要真的试一遍：放一个弄坏界面的改动进 main，合并后的测试要变红、找对是哪次合并、自动撤回；放一个服务器错误，合并前就要拦住；放一个没有任何问题的改动，全程不许有红；白天有 PR 在等 Mac 时，整套测试的下一份不许开跑；夜里那轮红了，早上的包不许带着弄坏它的那次合并。

@@ -257,6 +257,7 @@
       }
     }
   },
+  "deployProgram": "folder",
   "onDeployFailure": "rollback",
   "materialCache": {
     "minBytes": 16777216,

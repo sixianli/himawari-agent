@@ -137,13 +137,30 @@
       "timeoutMinutes": 12,
       "members": [
         {
-          "key": "default",
+          "key": "tooling-1",
           "events": ["pull_request"],
           "runner": "ubuntu-24.04-arm",
           "os": "linux",
           "arch": "x64",
           "alternateArch": "arm64",
-          "node": "22.22.3"
+          "node": "22.22.3",
+          "shard": {
+            "index": 1,
+            "count": 2
+          }
+        },
+        {
+          "key": "tooling-2",
+          "events": ["pull_request"],
+          "runner": "ubuntu-24.04-arm",
+          "os": "linux",
+          "arch": "x64",
+          "alternateArch": "arm64",
+          "node": "22.22.3",
+          "shard": {
+            "index": 2,
+            "count": 2
+          }
         }
       ],
       "projects": ["tooling"],

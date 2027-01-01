@@ -52,7 +52,7 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 
 ### 怎样连接
 
-1. **一个应用就是服务器配置里的一行**：`runPolicy.appConnections` 写名字、显示名、MCP 网址、客户端编号、客户端密钥的引用和 `trustsReadOnlyLabels`；客户端密钥存在密钥库里，用途是 `app-connection-client`。新增应用不改代码。生产上这一行写在 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.appConnections`，由上线流程在配置切换时连同密钥引用一起写进生产配置；密钥文件本身由 Andy 放在生产机上，不进仓库。
+1. **一个应用就是服务器配置里的一行**：`runPolicy.appConnections` 写名字、显示名、MCP 网址、客户端编号、和客户端密钥的引用；客户端密钥存在密钥库里，用途是 `app-connection-client`。新增应用不改代码。生产上这一行写在 `scripts/delivery-mode/instances/andy-production.json` 的 `configTargets.appConnections`，由上线流程在配置切换时连同密钥引用一起写进生产配置；密钥文件本身由 Andy 放在生产机上，不进仓库。
 2. **登录照 MCP 规范做**，全部交给官方 SDK：PKCE、`resource`、令牌过期自动换新。App 用系统授权弹窗打开对方登录页，对方跳回 `/api/connections/v1/callback`（公开地址，靠一次性 state 把关，state 绑定发起的设备、10 分钟过期、只能用一次），服务器再跳回 App。授权途中的记录（state、PKCE 验证串、对方跳回时带来的答复）封存后写进表 `pending_authorizations`，服务启动时恢复，所以授权中途部署重启不会让这次登录作废；Gmail 的授权用同一张表。
 3. **令牌加密存在服务器上**，表 `app_connections` 只存加密内容的引用和状态（已连接、要重新登录）；换新令牌失败时标成“要重新登录”。断开连接删记录和加密内容，属于收紧，不要面容 ID。
 
@@ -67,8 +67,8 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 
 ### 什么时候先问 Andy
 
-6. 配置里标了 `trustsReadOnlyLabels` 的官方服务器（GitHub、谷歌）上、工具自己标了只读的，直接用。
-7. 其余一律先问：建 issue、推代码、删东西等不是只读的工具，以及没标信任的应用（Andy 自己填网址加的）里的所有工具，包括它自称只读的。确认卡写“应用 · 工具名”和参数摘要。
+6. 只是看的直接用，不分是上线配置里的应用还是 Andy 自己加的；是不是只看，由应用的标注和工具说明一起判，见 [ADR 0450](0450-one-judgement-decides-ask-wait-and-card.md#decisions) 决定 2、3。
+7. 其余一律先问：建 issue、推代码、删东西等会留下后果的，以及判不出来的。确认卡写“应用 · 工具名”和参数摘要。
 
 <a id="implementation-map"></a>
 
@@ -82,7 +82,7 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 | 4 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
 | 5 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
 | 6 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
-| 7 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」；`test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
+| 7 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」；`test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a changing call never goes out without a yes」 | |
 
 <a id="options"></a>
 
@@ -91,7 +91,7 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 - **每个应用手写一套接入**（像 Gmail 那样）：每接一个都要写 OAuth、令牌、工具，接得越多越难维护。不采用；Gmail 因为要在后台盯新邮件，暂时保留内置。
 - **把每个应用的工具直接加进模型的工具列表**：模型调用更直接，但接一个应用、应用升级一次，工具定义就变，同一对话的缓存整段失效。不采用。
 - **所有应用调用都先问**：最安全，但查个 issue 也要点一次，Andy 否决。
-- **完全照工具自称的标注放行**：规范明说标注不可信，Andy 自己加的应用不放行。
+- **完全照工具自称的标注放行**：标注会缺也会错，还要读工具说明（[ADR 0450](0450-one-judgement-decides-ask-wait-and-card.md#decisions) 决定 2）。
 
 <a id="consequences"></a>
 

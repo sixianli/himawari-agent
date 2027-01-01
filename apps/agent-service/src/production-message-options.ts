@@ -206,10 +206,7 @@ export interface ProductionMessageOptionsOptions {
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
   readonly chats?: Pick<ProductionChatDays, "remaining">;
-  readonly app?: (
-    app: string,
-    tool: string,
-  ) => Promise<{ readonly title: string; readonly toolTitle: string } | undefined>;
+  readonly app?: (app: string, tool: string, values: JsonObject) => Promise<string | undefined>;
   readonly owed?: () => Pick<ProductionOwed, "ask" | "chose" | "awaitingAnswer"> | undefined;
 }
 
@@ -435,10 +432,12 @@ export class ProductionMessageOptions {
 
   async #appWords(row: ToolActionRow, parameters: JsonObject): Promise<string | undefined> {
     const { app, tool } = parameters;
+    const values = parameters["arguments"];
     if (row.capabilityRef !== APP_ACTION_CAPABILITY_REF) return undefined;
     if (typeof app !== "string" || typeof tool !== "string") return undefined;
-    const found = await this.#options.app?.(app, tool).catch(() => undefined);
-    return found ? `${found.title} · ${found.toolTitle}` : undefined;
+    return this.#options
+      .app?.(app, tool, plainObject(values) ? (values as JsonObject) : {})
+      .catch(() => undefined);
   }
 
   #owedOption(value: unknown): OwedOption | undefined {

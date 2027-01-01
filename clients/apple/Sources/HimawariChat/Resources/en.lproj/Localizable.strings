@@ -280,7 +280,8 @@
 "chat.soul.open" = "View Soul";
 "process.file.writing" = "Writing";
 "process.file.open" = "Opens what is written so far";
-"held.bar" = "Sending %2$d in %1$ds";
+"held.bar" = "In %1$ds: %2$@";
+"held.barSeveral" = "In %1$ds: %2$@, %3$d in all";
 "held.withdraw" = "Take back";
 "held.collapse" = "Hide";
 "held.withdrawAll" = "Take back all, send none";

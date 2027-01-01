@@ -268,4 +268,38 @@ describe("[ADR-0388] 上线后在生产机上读回聊天软件和语音转文�
     );
     expect(stdout).not.toContain("rows=0");
   });
+
+  it("[ADR-0450] app-tools 只列工具名、应用的标注和判断，不印出别的状态记录", async () => {
+    const directory = temporary();
+    const file = path.join(directory, "product.sqlite");
+    const database = new DatabaseSync(file);
+    database.exec("CREATE TABLE product_state_records (key TEXT, value_json TEXT)");
+    const insert = database.prepare("INSERT INTO product_state_records VALUES (?, ?)");
+    for (const [key, value] of [
+      [
+        "app-tool-reading:1",
+        {
+          app: "trips",
+          tool: "find",
+          label: "nothing",
+          reading: "look",
+          confidence: 970,
+          x: "secret",
+        },
+      ],
+      ["app-tools-listed:trips", { app: "trips", labels: { find: "nothing" }, x: "secret" }],
+      ["app-tool-agreed:1", { app: "trips", tool: "query" }],
+      ["something-else:1", { app: "secret" }],
+    ])
+      insert.run(key, JSON.stringify(value));
+    database.close();
+    const { stdout, status } = await run("app-tools", directory, { HIMAWARI_OPS_DATABASE: file });
+    expect(status).toBe(0);
+    expect(stdout).toContain(
+      'OPS_APP_TOOLS read {"app":"trips","label":"nothing","reading":"look","tool":"find","confidence":970}',
+    );
+    expect(stdout).toContain('OPS_APP_TOOLS listed {"app":"trips","labels":{"find":"nothing"}}');
+    expect(stdout).toContain('OPS_APP_TOOLS agreed {"app":"trips","tool":"query"}');
+    expect(stdout).not.toContain("secret");
+  });
 });

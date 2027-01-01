@@ -52,7 +52,7 @@ export const requiredContexts = [
     kind: "check",
     passOnSkipped: false,
     workflow: "ci.yml",
-    entryJob: "tooling",
+    entryJob: "security",
   },
   {
     name: "apple/iphone",
