@@ -26,7 +26,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53063184349"
+      "53063184349",
+      "53065846356"
     ],
     "tasks": [
       {
@@ -51,8 +52,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testBarNamesProbe273"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53065846356",
         "failures": 0,
         "results": null
       },
