@@ -897,7 +897,7 @@ function finalAnswer(context: unknown): string {
   if (event) return handOverEventAnswer(event, contentText(results[0]?.content));
   const tool = toolOutcomeSinceOwner(context);
   if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
-    return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}`;
+    return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
   return handOverCalls(owner, results).length > 0
     ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
     : e2eAnswer(owner, tool);

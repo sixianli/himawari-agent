@@ -84,7 +84,11 @@ final class DrawingStage {
     #if DEBUG
     var livePages: [WKWebView] { lives.values.map(\.web) }
 
-    func setLiveAtOnce(_ limit: Int) { seats = DrawingSeats(limit: limit) }
+    func setLiveAtOnce(_ limit: Int) {
+        guard seats.limit != limit else { return }
+        for id in Array(lives.keys) { retire(id) }
+        seats = DrawingSeats(limit: limit)
+    }
     #endif
 
     func drawn(_ file: MessageFile) -> DrawnFile {
@@ -131,7 +135,7 @@ final class DrawingStage {
         hosts[id] = staying(id, without: host) + [Seat(host: host)]
         if let live = lives[id] {
             host.hold(live.web)
-            _ = seats.sit(id, onScreen: onScreen)
+            if let leaves = seats.sit(id, onScreen: onScreen.union([id])) { retire(leaves) }
             if !live.checked, live.loaded { check(live, id: id) }
         } else if drawn(host.file).phase != .still || still(host.file) == nil || onScreen.subtracting([id]).count < seats.limit {
             open(host)
@@ -154,6 +158,15 @@ final class DrawingStage {
         if let host = hosts[file.fileId]?.last?.host, lives[file.fileId] == nil { open(host) }
     }
 
+    func rested() {
+        let seen = onScreen
+        guard seen.count <= seats.limit else { return }
+        for id in seen where lives[id] == nil {
+            guard let phase = files[id]?.phase, phase == .still || phase == .waiting else { continue }
+            if let host = hosts[id]?.last(where: { $0.host?.isSeen == true })?.host { open(host) }
+        }
+    }
+
     #if os(iOS)
     func likeness(of file: MessageFile) -> UIView? {
         lives[file.fileId]?.web.snapshotView(afterScreenUpdates: false)
@@ -165,7 +178,7 @@ final class DrawingStage {
     #endif
 
     private var onScreen: Set<String> {
-        Set(hosts.filter { $0.value.contains { $0.host?.window != nil } }.keys)
+        Set(hosts.filter { $0.value.contains { $0.host?.isSeen == true } }.keys)
     }
 
     private func staying(_ id: String, without host: DrawingHost) -> [Seat] {
@@ -198,7 +211,7 @@ final class DrawingStage {
         while AnswerPainter.moving { try? await Task.sleep(for: .milliseconds(80)) }
         #endif
         guard lives[id] == nil, let host = hosts[id]?.last?.host else { return }
-        if let leaves = seats.sit(id, onScreen: onScreen) { retire(leaves) }
+        if let leaves = seats.sit(id, onScreen: onScreen.union([id])) { retire(leaves) }
         let live = LiveDrawing(id: id, page: page, rules: rules)
         live.told = { [weak self, weak live] in self?.hear($0, from: live, drawn: drawn) }
         lives[id] = live
@@ -466,6 +479,16 @@ final class DrawingHost: DrawingPlatformView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError()
+    }
+
+    var isSeen: Bool {
+        guard let window else { return false }
+        #if os(iOS)
+        let hidden = sequence(first: self as UIView, next: \.superview).contains { $0.isHidden }
+        return !hidden && convert(bounds, to: window).intersects(window.bounds)
+        #else
+        return !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+        #endif
     }
 
     func hold(_ web: WKWebView) {

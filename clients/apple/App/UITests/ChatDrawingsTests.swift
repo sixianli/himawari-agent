@@ -66,10 +66,13 @@ final class ChatDrawingsTests: XCTestCase {
                 _ = DemoApp.waitUntil(timeout: 3) { false }
             }
             readings.append("alive=\(alive) up: \(meter.label)")
+            XCTAssertLessThanOrEqual(Self.livePages(meter), alive, "more pages stay alive than allowed: \(meter.label)")
+            shoot("drawings-alive-\(alive)-up")
             for _ in 0..<4 { chat.swipeUp(velocity: .fast) }
             _ = DemoApp.waitUntil(timeout: 3) { false }
             readings.append("alive=\(alive) down: \(meter.label)")
-            shoot("drawings-alive-\(alive)")
+            XCTAssertLessThanOrEqual(Self.livePages(meter), alive, "more pages stay alive than allowed: \(meter.label)")
+            shoot("drawings-alive-\(alive)-down")
             app.terminate()
         }
         let told = XCTAttachment(string: readings.joined(separator: "\n"))
@@ -77,6 +80,10 @@ final class ChatDrawingsTests: XCTestCase {
         told.lifetime = .keepAlways
         add(told)
         print("DRAWING_METER\n" + readings.joined(separator: "\n"))
+    }
+
+    private static func livePages(_ meter: XCUIElement) -> Int {
+        meter.label.firstMatch(of: /pages=(\d+)/).flatMap { Int($0.1) } ?? .max
     }
 
     private static func scrollUp(_ app: XCUIApplication, to target: XCUIElement) -> Bool {
