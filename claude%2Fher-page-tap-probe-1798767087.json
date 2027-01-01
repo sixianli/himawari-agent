@@ -82,7 +82,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53098981852"
+      "53098981852",
+      "53099777603"
     ],
     "tasks": [
       {
@@ -107,8 +108,8 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testProbe276TapIdleHimawariOverAFullChat"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53099777603",
         "failures": 0,
         "results": null
       }
