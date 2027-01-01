@@ -25,7 +25,8 @@
     "macs": 1,
     "claim": "",
     "runs": [
-      "53054689818"
+      "53054689818",
+      "53058896004"
     ],
     "tasks": [
       {
@@ -50,8 +51,8 @@
         "units": [
           "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53058896004",
         "failures": 0,
         "results": null
       }
