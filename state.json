@@ -967,10 +967,15 @@
         "units": [
           "scroll"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53196741115",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "scroll",
+            "state": "passed"
+          }
+        ]
       }
     ],
     "replacedRuns": []
@@ -5972,7 +5977,8 @@
     "53182337308",
     "53192225547",
     "53196667238",
-    "53202299052"
+    "53202299052",
+    "53196741115"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
