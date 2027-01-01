@@ -78,10 +78,41 @@ private struct LookNotChanged: View {
     }
 }
 
+private struct LookFromPhoto: View {
+    let looks: Looks
+    let primary: Bool
+    let kept: () -> Void
+    @State private var open = false
+    @Environment(\.lookStaging) private var staged
+
+    var body: some View {
+        if looks.making != nil {
+            Button { open = true } label: {
+                Text(M.lookFromPhoto).frame(maxWidth: .infinity)
+            }
+            .prominentButton(primary ? .glass : .secondary)
+            .controlSize(.large)
+            .accessibilityIdentifier("look.from-photo")
+            .hmCover(isPresented: $open) {
+                LookCameraPage(looks: looks, staged: staged) { chosen in
+                    open = false
+                    if chosen { kept() }
+                }
+            }
+        }
+    }
+}
+
 struct LookSheet: View {
     let looks: Looks
     let close: () -> Void
-    @ScaledMetric(relativeTo: .footnote) private var height = LookLayout.sheetHeight
+    @State private var more = false
+    @ScaledMetric(relativeTo: .footnote) private var rowHeight = LookLayout.sheetHeight
+    @ScaledMetric(relativeTo: .body) private var makeHeight = LookLayout.makeHeight
+
+    private var height: CGFloat { rowHeight + (looks.making == nil ? 0 : makeHeight) }
+
+    private var mine: HimawariLook? { looks.listed?.looks.first { $0.id == looks.current && $0.isMine } }
 
     var body: some View {
         ReadingPage(color: .hmPage) {
@@ -89,8 +120,25 @@ struct LookSheet: View {
                 Task { await looks.choose(look) }
             }
             LookNotChanged(looks: looks)
+            LookFromPhoto(looks: looks, primary: true, kept: close)
+                .padding(.horizontal)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .toolbar {
+            if let mine {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { more = true } label: {
+                        Label(M.lookMore, systemImage: "ellipsis")
+                    }
+                    .accessibilityIdentifier("look.more")
+                    .confirmationDialog(M.lookDelete, isPresented: $more, titleVisibility: .hidden) {
+                        Button(M.lookDelete, role: .destructive) { Task { await looks.remove(mine) } }
+                    } message: {
+                        Text(M.lookDeleteDetail)
+                    }
+                }
+            }
+        }
         .systemSheet(Text(M.lookTitle), close: close)
         .sheetHeights([.height(height)])
         .presentationDragIndicator(.visible)
@@ -131,6 +179,7 @@ struct FirstLookPage: View {
                 .controlSize(.large)
                 .disabled(look == nil || looks.choosing != nil)
                 .accessibilityIdentifier("look.first.done")
+                LookFromPhoto(looks: looks, primary: false) {}
             }
             .padding()
         }

@@ -9,6 +9,7 @@ import {
   DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceAbilityStandingPort,
+  type DeviceActionAccessPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionLateRead,
   type DeviceActionOpenRequestPort,
@@ -102,6 +103,7 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { utterancePrefetch } from "../../apps/agent-service/src/http-app.ts";
+import type { MadeLooks } from "../../apps/agent-service/src/made-looks.ts";
 import {
   ModelAvailability,
   type ModelProbe,
@@ -217,6 +219,7 @@ export interface Harness {
     readonly hub: DeviceActionHub;
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
     readonly standing: { current: DeviceAbilityStandingPort | undefined };
+    readonly access: { current: DeviceActionAccessPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
     readonly files: ProductionDeviceActionFiles;
@@ -238,6 +241,12 @@ export async function harness(
     readonly connections?: DeviceConnectionsPort;
     readonly chatApps?: DeviceChatAppsPort;
     readonly looks?: LookShelf;
+    readonly madeLooks?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly clock: ManualClock;
+      readonly onPictures: () => void;
+    }) => MadeLooks;
     readonly serviceLogos?: DeviceServiceLogosPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
@@ -699,6 +708,16 @@ export async function harness(
     clock: { now: () => now().toISOString() },
     onChanged: () => threadSignals.lookChanged(),
     ...(options.looks ? { shelf: options.looks } : {}),
+    ...(options.madeLooks
+      ? {
+          made: options.madeLooks({
+            repository,
+            protector,
+            clock,
+            onPictures: () => threadSignals.lookChanged(),
+          }),
+        }
+      : {}),
   });
   const notifications = {
     hub: new DeviceNotificationHub(),
@@ -710,6 +729,7 @@ export async function harness(
     current: undefined,
   };
   const standing: Harness["actions"]["standing"] = { current: undefined };
+  const access: Harness["actions"]["access"] = { current: undefined };
   const openRequests: DeviceActionRecord[] = [];
   const requestOpen: DeviceActionOpenRequestPort = {
     requestOpen: async ({ record }) => {
@@ -749,6 +769,11 @@ export async function harness(
     standing: {
       active: async (ability) => (await standing.current?.active(ability)) ?? null,
       withdraw: async (ability) => standing.current?.withdraw(ability),
+    },
+    access: {
+      wanted: async (record) => (await access.current?.wanted(record)) ?? false,
+      ask: async (input) => (await access.current?.ask(input)) ?? null,
+      withdraw: async (approvalId) => access.current?.withdraw(approvalId),
     },
     lateReads: {
       arrived: async (late) => {
@@ -795,7 +820,9 @@ export async function harness(
     prepareRevoke: async (deviceId) => {
       revoking.push(deviceId);
       if (options.revokeHookFails === "prepare") throw new Error("PREPARE_WIPE_FAILED");
+      const left = await actions.service.leaving(deviceId);
       return async () => {
+        await left();
         if (options.revokeHookFails === "wipe") throw new Error("WIPE_FAILED");
         wiped.push(deviceId);
       };
@@ -1115,6 +1142,7 @@ export async function harness(
       hub,
       authorization,
       standing,
+      access,
       openRequests,
       lateReads,
       files: actionFiles,

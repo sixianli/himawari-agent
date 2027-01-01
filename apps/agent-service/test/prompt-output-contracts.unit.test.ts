@@ -89,6 +89,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "judgment.app-tool-call",
         "judgment.opening-words",
         "judgment.opening-words-covered",
+        "looks.allowed-question",
         "view.danger-question",
         "view.watch-doing-question",
         "view.watch-waiting-question",

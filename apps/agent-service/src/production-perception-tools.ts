@@ -49,6 +49,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE,
   TOOL_RESULT_DEVICE_ACTION_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED,
+  TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS,
   TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER,
   TOOL_RESULT_FILES_CHANGED_SINCE,
   TOOL_RESULT_FILES_LOCKED,
@@ -200,6 +201,7 @@ export interface DeviceActionRequest {
 export interface DeviceActionOutcome {
   readonly state: DeviceActionState;
   readonly awaitingDevice?: boolean;
+  readonly waitingAccess?: string;
   readonly reason?: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
   readonly brought?: DeviceActionBrought;
@@ -592,6 +594,15 @@ export class ProductionPerceptionTools {
             name: target.name,
             kind: target.kind,
             actions: offered(target).map(({ name }) => name),
+            ...(target.access
+              ? {
+                  access: target.access.map(({ id, name, state }) => ({
+                    id,
+                    name: name["zh-CN"],
+                    state,
+                  })),
+                }
+              : {}),
           })),
           actions: registry
             .filter(({ name }) => used.has(name))
@@ -656,6 +667,17 @@ export class ProductionPerceptionTools {
       ),
     };
     const outcome = await this.#options.perform(request);
+    if (outcome.waitingAccess !== undefined)
+      return {
+        value: {
+          done: false,
+          state: "waiting_access",
+          device: target.id,
+          note: renderPrompt(TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS, {
+            name: outcome.waitingAccess,
+          }),
+        },
+      };
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
     if (outcome.state === "succeeded" && definition.outsideContent)

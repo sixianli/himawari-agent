@@ -398,6 +398,60 @@ describe("strict product configuration", () => {
     expect(() => parsed(direct, { ...direct, ref: "second" })).toThrow();
   });
 
+  describe("the picture maker", () => {
+    const maker = {
+      company: "Meta",
+      baseUrl: "https://pictures.example/v1",
+      secretRef: "picture-maker-key",
+      model: "muse-image-2.0",
+      size: "1024x1024",
+      timeoutMs: 60_000,
+      usdMicrosPerPicture: 10_000,
+      mostUsdCentsAMonth: 300,
+    };
+    const withMaker = (change: Record<string, unknown>, purpose = "picture-maker") => {
+      const input = config(path.join(tmpdir(), "himawari-pictures"));
+      input["secretReferences"] = [
+        ...(input["secretReferences"] as unknown[]),
+        { ref: maker.secretRef, version: "v1", purpose, scope: "deployment:one" },
+      ];
+      input["runPolicy"] = {
+        version: "1",
+        memoryLimit: 10,
+        judgments: { lookAllowed: { modelRef: "judge", minConfidence: 900, timeoutMs: 10_000 } },
+      };
+      input["pictureMaker"] = { ...maker, ...change };
+      return input;
+    };
+    const parse = (input: unknown) => parseProductConfiguration(input, "2026-11-26T00:00:00.000Z");
+
+    it("reads who draws, at what size and price, and how much a month", () => {
+      expect(parse(withMaker({})).pictureMaker).toEqual(maker);
+    });
+
+    it.each([
+      { change: { size: "auto" } },
+      { change: { size: "1024x768" } },
+      { change: { baseUrl: "http://pictures.example/v1" } },
+      { change: { secretRef: "missing" } },
+      { change: { mostUsdCentsAMonth: 0 } },
+      { change: { key: "x" } },
+    ])("refuses $change", ({ change }) => {
+      expect(() => parse(withMaker(change))).toThrow();
+    });
+
+    it("refuses a key meant for something else, and drawing nobody looks at", () => {
+      expect(() => parse(withMaker({}, "model-provider"))).toThrow();
+      const unseen = withMaker({});
+      unseen["runPolicy"] = { version: "1", memoryLimit: 10 };
+      expect(() => parse(unseen)).toThrow(
+        expect.objectContaining({
+          details: expect.objectContaining({ field: "configuration.pictureMaker" }),
+        }),
+      );
+    });
+  });
+
   describe("speech", () => {
     const speech = {
       adapter: "dashscope-qwen-tts",

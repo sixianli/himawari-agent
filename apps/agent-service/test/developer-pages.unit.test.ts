@@ -543,6 +543,18 @@ describe("[ADR-0386] 花费", () => {
     });
   });
 
+  it("[ADR-0445] 画样子花的钱单独一行、算进总数，没画过就没有这一行", async () => {
+    const scene = world.scene();
+    scene.run({ at: "2026-12-20T00:00:00.000Z", costMicros: 1_000_000 });
+    const before = rowsUnder(await scene.read("money"), "这 7 天里，谁花的");
+    expect(before.map(({ title }) => title)).not.toContain("画它的样子");
+    scene.drawLook("2026-12-20T02:00:00.000Z", 110_000);
+    const page = await scene.read("money");
+    const row = rowsUnder(page, "这 7 天里，谁花的").find(({ title }) => title === "画它的样子");
+    expect(row).toMatchObject({ value: "$0.11", open: null });
+    expect(verdictOf(page).detail).toContain("这 7 天花了 $1.11");
+  });
+
   it("两轮之间续缓存花的钱算进“它自己跑的”和月底预计，花费页和缓存页是同一个数", async () => {
     const scene = world.scene();
     scene.price("2026-12-01T00:00:00.000Z", { input: 9, output: 9, read: 9, write: 9 });

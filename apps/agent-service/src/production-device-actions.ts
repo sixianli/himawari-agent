@@ -4,6 +4,7 @@ import {
   DEVICE_ACTION_REGISTRY,
   type DecisionLedgerPort,
   type DeviceAbilityStandingPort,
+  type DeviceActionAccessPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionContentPort,
   type DeviceActionDeliveryPort,
@@ -47,6 +48,7 @@ export interface ProductionDeviceActionsOptions {
   readonly standing?: DeviceAbilityStandingPort;
   readonly openRequests?: DeviceActionOpenRequestPort;
   readonly lateReads?: DeviceActionLateReadPort;
+  readonly access?: DeviceActionAccessPort;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
   readonly files?: Pick<ProductionDeviceActionFiles, "take" | "handOver">;
 }
@@ -103,6 +105,7 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
     ...(options.standing ? { standing: options.standing } : {}),
     ...(options.openRequests ? { openRequests: options.openRequests } : {}),
     ...(options.lateReads ? { lateReads: options.lateReads } : {}),
+    ...(options.access ? { access: options.access } : {}),
     ledger: options.ledger,
     content: deviceActionContent(options),
     settings: () => {
@@ -153,6 +156,9 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
         return {
           state: outcome.state === "delivered" ? "queued" : outcome.state,
           awaitingDevice: outcome.state === "delivered",
+          ...(outcome.state === "waiting_owner" && outcome.access
+            ? { waitingAccess: outcome.access.name["zh-CN"] ?? outcome.access.id }
+            : {}),
           ...(outcome.reason === null ? {} : { reason: outcome.reason }),
           ...(outcome.evidence === null ? {} : { evidence: outcome.evidence }),
           ...(brought ? { brought } : {}),

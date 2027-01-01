@@ -54,6 +54,7 @@ import {
   type PerceptionConfiguration,
   PHONE_JUDGMENT_KINDS,
   type PhoneConfiguration,
+  type PictureMakerConfiguration,
   type ProductConfiguration,
   type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
@@ -576,6 +577,51 @@ function parseSpeechConfiguration(value: unknown): SpeechConfiguration {
       `${field}.maximumCharacters`,
       SPEECH_MAXIMUM_CHARACTERS_RANGE.minimum,
       SPEECH_MAXIMUM_CHARACTERS_RANGE.maximum,
+    ),
+  });
+}
+
+export const PICTURE_MAKER_SECRET_PURPOSE = "picture-maker";
+
+function parsePictureMakerConfiguration(value: unknown): PictureMakerConfiguration | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.pictureMaker";
+  const input = record(value, field);
+  rejectUnknown(
+    input,
+    [
+      "company",
+      "baseUrl",
+      "secretRef",
+      "model",
+      "size",
+      "timeoutMs",
+      "usdMicrosPerPicture",
+      "mostUsdCentsAMonth",
+    ],
+    field,
+  );
+  const size = string(input["size"], `${field}.size`);
+  if (!/^([1-9][0-9]{2,3})x\1$/u.test(size))
+    throw invalid(`${field}.size`, "must be a square written as WIDTHxHEIGHT");
+  return Object.freeze({
+    company: string(input["company"], `${field}.company`),
+    baseUrl: connectionUrl(input["baseUrl"], `${field}.baseUrl`),
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    model: safeReference(input["model"], `${field}.model`),
+    size,
+    timeoutMs: integer(input["timeoutMs"], `${field}.timeoutMs`, 1_000, 300_000),
+    usdMicrosPerPicture: integer(
+      input["usdMicrosPerPicture"],
+      `${field}.usdMicrosPerPicture`,
+      0,
+      10_000_000,
+    ),
+    mostUsdCentsAMonth: integer(
+      input["mostUsdCentsAMonth"],
+      `${field}.mostUsdCentsAMonth`,
+      1,
+      100_000,
     ),
   });
 }
@@ -1920,6 +1966,47 @@ export function storedProductConfiguration(
   return stored;
 }
 
+function assertLookedAtByJudgments(
+  pictureMaker: PictureMakerConfiguration | undefined,
+  runPolicy: ProductConfiguration["runPolicy"],
+  secretReferences: Parameters<typeof assertIdentitySecretReference>[0],
+): void {
+  if (pictureMaker) {
+    assertIdentitySecretReference(
+      secretReferences,
+      pictureMaker.secretRef,
+      PICTURE_MAKER_SECRET_PURPOSE,
+      "configuration.pictureMaker.secretRef",
+    );
+    if (!runPolicy?.judgments?.lookAllowed)
+      throw invalid(
+        "configuration.pictureMaker",
+        "requires configuration.runPolicy.judgments.lookAllowed, which looks at every picture",
+      );
+  }
+  const phone = runPolicy?.phone;
+  if (phone) {
+    assertIdentitySecretReference(
+      secretReferences,
+      phone.line.secretRef,
+      PHONE_LINE_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.line.secretRef",
+    );
+    assertIdentitySecretReference(
+      secretReferences,
+      phone.front.secretRef,
+      VOICE_FRONT_SECRET_PURPOSE,
+      "configuration.runPolicy.phone.front.secretRef",
+    );
+    for (const kind of PHONE_JUDGMENT_KINDS)
+      if (!runPolicy?.judgments?.[kind])
+        throw invalid(
+          "configuration.runPolicy.phone",
+          `requires configuration.runPolicy.judgments.${kind}, which checks what a call agrees to`,
+        );
+  }
+}
+
 export function parseProductConfiguration(value: unknown, loadedAt: string): ProductConfiguration {
   const input = record(value, "configuration");
   rejectUnknown(
@@ -1938,6 +2025,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "http",
       "identity",
       "speech",
+      "pictureMaker",
       "voiceCall",
       "modelDescriptors",
       "memory",
@@ -1999,6 +2087,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     input["identity"] === undefined ? undefined : parseIdentityConfiguration(input["identity"]);
   const speech =
     input["speech"] === undefined ? undefined : parseSpeechConfiguration(input["speech"]);
+  const pictureMaker = parsePictureMakerConfiguration(input["pictureMaker"]);
   const voiceCall =
     input["voiceCall"] === undefined ? undefined : parseVoiceCallConfiguration(input["voiceCall"]);
   if ((http === undefined) !== (identity === undefined)) {
@@ -2237,27 +2326,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       throw invalid("configuration.speech.magpieModelRef", "must name a model reached by Magpie");
   } else if (speech && secretReferences.filter(({ ref }) => ref === speech.secretRef).length !== 1)
     throw invalid("configuration.speech.secretRef", "must reference exactly one secret");
-  const phone = runPolicy?.phone;
-  if (phone) {
-    assertIdentitySecretReference(
-      secretReferences,
-      phone.line.secretRef,
-      PHONE_LINE_SECRET_PURPOSE,
-      "configuration.runPolicy.phone.line.secretRef",
-    );
-    assertIdentitySecretReference(
-      secretReferences,
-      phone.front.secretRef,
-      VOICE_FRONT_SECRET_PURPOSE,
-      "configuration.runPolicy.phone.front.secretRef",
-    );
-    for (const kind of PHONE_JUDGMENT_KINDS)
-      if (!runPolicy?.judgments?.[kind])
-        throw invalid(
-          "configuration.runPolicy.phone",
-          `requires configuration.runPolicy.judgments.${kind}, which checks what a call agrees to`,
-        );
-  }
+  assertLookedAtByJudgments(pictureMaker, runPolicy, secretReferences);
   const review = runPolicy?.automaticReview;
   if (review) {
     const descriptor = modelDescriptors.find(({ ref }) => ref === review.modelRef);
@@ -2284,6 +2353,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     ...(http === undefined ? {} : { http }),
     ...(identity === undefined ? {} : { identity }),
     ...(speech === undefined ? {} : { speech }),
+    ...(pictureMaker === undefined ? {} : { pictureMaker }),
     ...(voiceCall === undefined ? {} : { voiceCall }),
     modelDescriptors,
     memory: Object.freeze({

@@ -653,12 +653,23 @@
         "looks-2-first",
         "looks-3-empty-chat",
         "looks-4-working",
-        "looks-5-lock-screen"
+        "looks-5-lock-screen",
+        "looks-6-from-photo",
+        "looks-7-from-face",
+        "looks-8-refused",
+        "looks-9-first-from-photo",
+        "looks-10-mine"
       ],
-      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；没接通的“拍一样东西”“说一句，换个新的”不出现；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
+      "checks": "点形象打开半屏，正在用的那个带选中标记，点另一个一下就换；服务器不能画图时“拍一样东西”不出现，没接通的“说一句，换个新的”不出现；能画图时拍一样东西，第一次先问，再在原来的位置活过来，点“就它”才换，取消不换；照片里有人脸不发、别人的角色不画，都说清原因；自己做的样子能删，现成的不能；服务器没给样子时没有铅笔；第一次打开那一屏默认向日葵，点一下进聊天，最大字号下按钮和样子都够得着；接真服务器时，选的样子存到服务器，App 重开后还在，能换回向日葵",
       "tests": [
         "HimawariUITests/LooksTests/testThePencilOpensTheLooksAndOneTapChangesIt",
         "HimawariUITests/LooksTests/testAServerWithoutLooksShowsNoPencil",
+        "HimawariUITests/LooksTests/testAMugComesAliveAndOnlyKeepingItChangesTheLook",
+        "HimawariUITests/LooksTests/testAPhotoWithAFaceIsNotSentAndSaysWhy",
+        "HimawariUITests/LooksTests/testSomeoneElsesCharacterIsRefusedWithAnotherIdea",
+        "HimawariUITests/LooksTests/testSomeoneNewCanStartWithAPhoto",
+        "HimawariUITests/LooksTests/testALookYouMadeCanBeDeletedAndAReadyOneCannot",
+        "HimawariUITests/LooksTests/testTheCameraPageFitsAtTheLargestTextSize",
         "HimawariUITests/LooksTests/testTheFirstLookPageStartsWithTheSunflowerAndOneTapOpensTheChat",
         "HimawariUITests/LooksTests/testTheFirstLookPageFitsAtTheLargestTextSize",
         "HimawariUITests/EndToEndTests/testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain"
