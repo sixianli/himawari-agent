@@ -10,6 +10,8 @@ public struct DeviceStatusPermission: DevicePermission {
     public var name: LocalizedLine { line("设备状态", "Device status", "端末の状態") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
     public var shownToOwner: Bool { false }
+    public var ask: LocalizedLine { name }
+    public var refusable: Bool { false }
     public var purpose: LocalizedLine {
         line("你问手机还有多少电、连着什么网、耳机连上没有时，Himawari 读这台 iPhone 此刻的状态。",
              "When you ask about battery, network or headphones, Himawari reads this iPhone's current status.",

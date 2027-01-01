@@ -844,6 +844,31 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let accessRunIds = ["run:own:demo-access-calendar", "run:own:demo-access-folder", "run:own:demo-access-settings", "run:own:demo-access-mac"]
+
+    public static func accessCards() -> DemoChatState {
+        let start = todayAt(10, 2)
+        let said = [
+            ("明天上午有什么安排？", "要看你的日历，在下面点一下。"),
+            ("帮我找一下租房合同", "要先选一个文件夹。"),
+            ("这周走了多少路，顺便看看附近有没有药店", "位置现在关着，开了我接着查。"),
+            ("Mac 上那个简历改好了吗", "简历在 Mac 上，要在那边选文件夹。"),
+        ]
+        let minute: TimeInterval = 60
+        let messages = accessRunIds.enumerated().flatMap { at, runId in
+            [
+                message("q\(at)", at * 2 + 1, role: "owner", runId: runId, at: start.addingTimeInterval(Double(at) * 5 * minute)),
+                message("a\(at)", at * 2 + 2, role: "agent", runId: runId, at: start.addingTimeInterval(Double(at) * 5 * minute + 8)),
+            ]
+        }
+        let texts = said.enumerated().flatMap { at, words in [("text:q\(at)", words.0), ("text:a\(at)", words.1)] }
+        return osaka(
+            messages: messages,
+            runs: accessRunIds.enumerated().map { .done($1, for: "q\($0)") },
+            texts: Dictionary(uniqueKeysWithValues: texts)
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {

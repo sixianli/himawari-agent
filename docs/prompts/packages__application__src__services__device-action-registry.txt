@@ -1,6 +1,12 @@
 调用点：packages/application/src/services/device-action-registry.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== tools.result.device-action.usage.access-ask ==
+用途：describe 结果里 access.ask 的用法
+位置：tool-result　输出：free-text
+----
+只在用户主动说要给你开某样权限，或者想换一个、再加一个文件夹时用：在对话里放一张授权卡，用户点了由系统问。access 照抄 describe 里这台设备的权限编号。要办事时不用先调它，直接发起那件事，缺权限时卡会自动出来。卡上的字由系统写；有没有允许以返回结果为准。
+
 == tools.result.device-action.usage.alarm-list ==
 用途：device_action describe 结果里 alarm.list 的用法说明
 位置：tool-result　输出：free-text

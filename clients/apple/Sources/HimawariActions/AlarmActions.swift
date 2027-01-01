@@ -11,6 +11,7 @@ public struct AlarmPermission: DevicePermission {
     public var id: String { "alarms" }
     public var name: LocalizedLine { line("闹钟", "Alarms", "アラーム") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
+    public var ask: LocalizedLine { line("想帮你设闹钟", "Wants to set alarms for you", "アラームを設定させてください") }
     public var purpose: LocalizedLine {
         line("你让 Himawari 设闹钟时，Himawari 在这台 iPhone 上替你设，到点会像系统闹钟一样响，静音和专注模式下也响。",
              "When you ask Himawari to set an alarm, it sets it on this iPhone. It rings like a system alarm, even in silent mode or Focus.",

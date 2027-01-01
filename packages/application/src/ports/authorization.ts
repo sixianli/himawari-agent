@@ -242,7 +242,7 @@ export const APPROVAL_ACCESS_TARGET = "device-access";
 
 export interface ApprovalAccessAsk {
   readonly access: string;
-  readonly deviceId: string;
+  readonly deviceId: string | null;
   readonly deviceName: string;
 }
 

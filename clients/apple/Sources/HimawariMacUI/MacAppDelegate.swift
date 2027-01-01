@@ -20,11 +20,13 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
     public override init() {
         let settings = MacSettingsStore()
         let findsMessages: @Sendable () -> Bool = { [messages = settings.messagesSwitch] in messages.isOn }
+        let turnOnMessages: @Sendable () async -> Void = { [weak settings] in await settings?.setSeesMessages(true) }
         #if DEBUG
-        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, findsMessages: findsMessages) : MacWindowDemo.app()
+        let app = MacWindowDemo.output == nil ? AppModel(kind: .mac, findsMessages: findsMessages, turnOnMessages: turnOnMessages) : MacWindowDemo.app()
         #else
-        let app = AppModel(kind: .mac, findsMessages: findsMessages)
+        let app = AppModel(kind: .mac, findsMessages: findsMessages, turnOnMessages: turnOnMessages)
         #endif
+        app.onFoldersChanged = { [weak settings] in Task { await settings?.loadFolders() } }
         menu = MenuBarModel(app: app, settings: settings)
         main = MacMainModel(app: app)
         updater = MacUpdater.forMainBundle()

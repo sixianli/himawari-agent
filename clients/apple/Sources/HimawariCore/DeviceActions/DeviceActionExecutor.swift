@@ -15,6 +15,7 @@ public actor DeviceActionExecutor {
     private let now: @Sendable () -> Date
     private let locale: AnswerLocale
     private var blockedNames: Set<String>?
+    private var refused: [String: Date] = [:]
     private var running = false
     private var again = false
     private var steps: [DeviceActionStep] = []
@@ -43,10 +44,32 @@ public actor DeviceActionExecutor {
 
     public func supported() async -> [String] {
         var names: [String] = []
-        for handler in allHandlers where await handler.permission.status() == .authorized {
+        for handler in allHandlers where await handler.permission.status() != .unavailable {
             names += handler.names
         }
-        return Array(Set(names)).sorted()
+        return names.isEmpty ? [] : Set(names + [DeviceAccessAction.name]).sorted()
+    }
+
+    public func access() async -> [DeviceAccess] {
+        var all: [DeviceAccess] = []
+        for permission in allPermissions() {
+            if let access = permission.access(await permission.status()) { all.append(access) }
+        }
+        return all
+    }
+
+    public func allPermissions() -> [DevicePermission] {
+        var seen = Set<String>()
+        return allHandlers.map(\.permission).filter { seen.insert($0.id).inserted }
+    }
+
+    public func alreadyGivenWhenAsked(_ permissionId: String) -> Bool? {
+        let asked = (try? journal.load())?.asked?.values.filter { $0.access == permissionId } ?? []
+        return asked.max { $0.at < $1.at }?.alreadyGiven
+    }
+
+    public func ownerRefused(_ permissionId: String) {
+        refused[permissionId] = now()
     }
 
     public func permissionIds() -> [String: String] {
@@ -58,8 +81,7 @@ public actor DeviceActionExecutor {
     }
 
     public func permissions() -> [DevicePermission] {
-        var seen = Set<String>()
-        return allHandlers.map(\.permission).filter { $0.shownToOwner && seen.insert($0.id).inserted }
+        allPermissions().filter(\.shownToOwner)
     }
 
     @discardableResult
@@ -110,13 +132,20 @@ public actor DeviceActionExecutor {
 
     private func announceSupported() async {
         let names = await supported()
-        guard let file = try? journal.load(), file.reportedSupported != names else { return }
-        guard (try? await transport.reportSupportedActions(names)) != nil else { return }
-        try? journal.update { $0.reportedSupported = names }
+        let access = await access()
+        guard let file = try? journal.load(), file.reportedSupported != names || file.reportedAccess != access else { return }
+        guard (try? await transport.reportSupportedActions(names, access: access)) != nil else { return }
+        try? journal.update {
+            $0.reportedSupported = names
+            $0.reportedAccess = access
+        }
     }
 
     public func forgetAnnouncedSupport() {
-        try? journal.update { $0.reportedSupported = nil }
+        try? journal.update {
+            $0.reportedSupported = nil
+            $0.reportedAccess = nil
+        }
     }
 
     private func refreshBlocked() async {
@@ -155,6 +184,10 @@ public actor DeviceActionExecutor {
         } catch {
             await readWithoutJournal(delivery)
             return
+        }
+        if let entry, entry.stage == .finished, entry.report?.needs != nil {
+            try? journal.update { $0.entries[delivery.id] = nil }
+            return await perform(delivery)
         }
         if let entry, entry.stage == .finished, let report = entry.report {
             await send(report)
@@ -195,10 +228,59 @@ public actor DeviceActionExecutor {
         }
         let outcome: DeviceActionOutcome = reason == nil ? .succeeded : .failed
         steps.append(.reported(id: delivery.id, outcome: outcome, readBack: false))
-        await send(DeviceActionReport(id: delivery.id, outcome: outcome, readBack: false, evidence: evidence, reason: reason?.text(locale)))
+        let needs = refusal.flatMap { need(for: handler.permission, after: $0) }
+        await send(DeviceActionReport(id: delivery.id, outcome: outcome, readBack: false, evidence: evidence, reason: reason?.text(locale), needs: needs))
+    }
+
+    private func need(for permission: DevicePermission, after refusal: DeviceActionReason) -> DeviceAccessNeed? {
+        guard permission.refusable else { return nil }
+        switch refusal {
+        case .permission, .permissionNotAsked, .switchedOff: return permission.need
+        default: return nil
+        }
+    }
+
+    private func wasJustRefused(_ permission: DevicePermission) -> Bool {
+        guard let at = refused.removeValue(forKey: permission.id) else { return false }
+        return now().timeIntervalSince(at) < Self.refusalHolds
+    }
+
+    private static let refusalHolds: TimeInterval = 300
+
+    private func ask(_ permission: DevicePermission, for delivery: DeviceActionDelivery, alreadyGiven: Bool, because reason: DeviceActionReason) async {
+        let asking = DeviceAccessAsked(access: permission.id, alreadyGiven: alreadyGiven, at: now())
+        try? journal.update { $0.remember(asking, for: delivery.id) }
+        await finish(delivery, .failed, readBack: false, evidence: nil, reason: reason, needs: permission.need)
+    }
+
+    private func askForAccess(_ delivery: DeviceActionDelivery) async {
+        guard let expiry = delivery.expiry, expiry > now() else {
+            return await finish(delivery, .failed, readBack: false, evidence: nil, reason: .expired)
+        }
+        guard let wanted = delivery.arguments[DeviceAccessAction.argument]?.string,
+              let permission = allPermissions().first(where: { $0.id == wanted && $0.refusable }) else {
+            return await finish(delivery, .failed, readBack: false, evidence: nil, reason: .badArguments)
+        }
+        let status = await permission.status()
+        let asked = ((try? journal.load())?.asked?[delivery.id]) != nil
+        if !asked {
+            switch status {
+            case .authorized where permission.canGiveMore: return await ask(permission, for: delivery, alreadyGiven: true, because: .permissionNotAsked(permission.name))
+            case .notDetermined: return await ask(permission, for: delivery, alreadyGiven: false, because: .permissionNotAsked(permission.name))
+            case .denied: return await ask(permission, for: delivery, alreadyGiven: false, because: .permission(permission.name, settings: permission.settingsPath))
+            case .switchedOff: return await ask(permission, for: delivery, alreadyGiven: false, because: .switchedOff(permission.name))
+            case .authorized, .unavailable: break
+            }
+        }
+        guard let access = permission.access(status) else {
+            return await finish(delivery, .failed, readBack: false, evidence: nil, reason: .permissionUnavailable(permission.name))
+        }
+        let found: JSONObject = ["access": .string(access.id), "state": .string(access.state.rawValue)]
+        await finish(delivery, .succeeded, readBack: false, evidence: Self.evidence(made: found), reason: nil)
     }
 
     private func perform(_ delivery: DeviceActionDelivery) async {
+        if delivery.action == DeviceAccessAction.name { return await askForAccess(delivery) }
         let handler = handlers[delivery.action]
         let permission = await handler?.permission.status()
         if let refusal = DeviceActionGate.refusal(
@@ -210,6 +292,12 @@ public actor DeviceActionExecutor {
             settingsPath: handler?.permission.settingsPath,
             now: now()
         ) {
+            if let asks = handler?.permission, need(for: asks, after: refusal) != nil {
+                if wasJustRefused(asks) {
+                    return await finish(delivery, .failed, readBack: false, evidence: nil, reason: .permissionRefusedJustNow(asks.name))
+                }
+                return await ask(asks, for: delivery, alreadyGiven: false, because: refusal)
+            }
             return await finish(delivery, .failed, readBack: false, evidence: nil, reason: refusal)
         }
         guard let handler else { return }
@@ -318,8 +406,8 @@ public actor DeviceActionExecutor {
         }
     }
 
-    private func finish(_ delivery: DeviceActionDelivery, _ outcome: DeviceActionOutcome, readBack: Bool, evidence: JSONObject?, reason: DeviceActionReason?) async {
-        let report = DeviceActionReport(id: delivery.id, outcome: outcome, readBack: readBack, evidence: evidence, reason: reason?.text(locale))
+    private func finish(_ delivery: DeviceActionDelivery, _ outcome: DeviceActionOutcome, readBack: Bool, evidence: JSONObject?, reason: DeviceActionReason?, needs: DeviceAccessNeed? = nil) async {
+        let report = DeviceActionReport(id: delivery.id, outcome: outcome, readBack: readBack, evidence: evidence, reason: reason?.text(locale), needs: needs)
         do {
             try journal.update { file in
                 var entry = file.entries[delivery.id] ?? DeviceActionJournalEntry(
@@ -342,7 +430,7 @@ public actor DeviceActionExecutor {
     private func send(_ report: DeviceActionReport) async {
         do {
             var reply = try await transport.reportAction(report)
-            if case .refused(status: 400, _) = reply, report.evidence != nil {
+            if case .refused(status: 400, _) = reply, report.evidence != nil || report.needs != nil {
                 let lean = DeviceActionReport(id: report.id, outcome: report.outcome, readBack: report.readBack, evidence: nil, reason: report.reason)
                 reply = try await transport.reportAction(lean)
             }
@@ -373,6 +461,7 @@ public enum DeviceActionGate {
         case .authorized: return nil
         case .notDetermined: return .permissionNotAsked(permissionName ?? [:])
         case .unavailable: return .permissionUnavailable(permissionName ?? [:])
+        case .switchedOff: return .switchedOff(permissionName ?? [:])
         case .denied, nil: return .permission(permissionName ?? [:], settings: settingsPath ?? [:])
         }
     }

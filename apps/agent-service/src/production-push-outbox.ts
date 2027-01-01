@@ -96,6 +96,21 @@ export const PUSH_TEXT = {
 
 type RiskLevel = keyof (typeof PUSH_TEXT)["en"]["risk"];
 
+export function devicePresenceId(deviceId: string): string {
+  return `device:${deviceId}`;
+}
+
+export function answeredOnlyOn(
+  item: PushOutboxItem,
+  approvals: readonly ApprovalRequest[],
+): string | null {
+  if (item.kind !== "approval") return null;
+  const approval = approvals.find(({ id }) => id === item.sourceRef) as
+    | GovernedApprovalRequest
+    | undefined;
+  return approval?.display?.accessAsk?.deviceId ?? null;
+}
+
 export class PushPresence {
   readonly #seen = new Map<string, number>();
   readonly #leftOn: (clientId: string, now: number) => boolean;
@@ -128,6 +143,11 @@ export class PushPresence {
     const came = at - this.#lookedAt > PRESENCE_WINDOW_MS;
     this.#lookedAt = at;
     if (came) this.#came();
+  }
+
+  visibleOn(deviceId: string, now: string): boolean {
+    const seen = this.#seen.get(devicePresenceId(deviceId));
+    return seen !== undefined && Date.parse(now) - seen <= PRESENCE_WINDOW_MS;
   }
 
   anyVisible(now: string): boolean {
@@ -179,7 +199,8 @@ export interface PushCompanionChannel {
     readonly badge: () => Promise<number | undefined>;
     readonly kinds: readonly PushOutboxItem["kind"][];
     readonly accountLocale: PushLocale | null;
-    readonly visible: boolean;
+    readonly visible: (item: PushOutboxItem) => boolean;
+    readonly answeredOnlyOn: (item: PushOutboxItem) => string | null;
     readonly content: (item: PushOutboxItem) => Promise<PushContent>;
     readonly route: (item: PushOutboxItem) => Promise<PushRoute>;
     readonly placedBefore: (item: PushOutboxItem) => void;
@@ -428,7 +449,12 @@ export class ProductionPushOutbox {
     const { ownerId, agentId, store } = this.#options;
     const kinds = await store.readKinds({ ownerId, agentId });
     const accountLocale = (await this.#options.readLocale?.()) ?? null;
-    const visible = this.#options.presence.anyVisible(now);
+    const { presence } = this.#options;
+    const onlyOn = (item: PushOutboxItem) => answeredOnlyOn(item, approvals);
+    const visible = (item: PushOutboxItem) => {
+      const device = onlyOn(item);
+      return device === null ? presence.anyVisible(now) : presence.visibleOn(device, now);
+    };
     const contents = new Map<string, Content>();
     const gated = new Map<string, boolean>();
     const decisions = new Map<string, PushGateDecision>();
@@ -447,9 +473,9 @@ export class ProductionPushOutbox {
     );
     const route = async (item: PushOutboxItem): Promise<PushRoute> => {
       if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return "mac";
-      if (visible) return "phone";
+      if (visible(item)) return "phone";
       if (await this.#deferred(item, now, gated, decisions)) return "later";
-      return (await this.#place(item, contentOf, accountLocale)) ? "mac" : "phone";
+      return (await this.#place(item, contentOf, accountLocale, onlyOn(item))) ? "mac" : "phone";
     };
     await this.#options.companion
       ?.deliver({
@@ -459,6 +485,7 @@ export class ProductionPushOutbox {
         kinds,
         accountLocale,
         visible,
+        answeredOnlyOn: onlyOn,
         content: contentOf,
         route,
         placedBefore: (item) =>
@@ -472,6 +499,7 @@ export class ProductionPushOutbox {
     item: PushOutboxItem,
     contentOf: (item: PushOutboxItem) => Promise<Content>,
     accountLocale: PushLocale | null,
+    onlyOn: string | null,
   ): Promise<boolean> {
     const placement = this.#options.placement;
     if (!placement) return false;
@@ -489,6 +517,7 @@ export class ProductionPushOutbox {
           createdAt: item.createdAt,
         },
         Date.parse(item.expiresAt),
+        onlyOn,
       );
     } catch (error) {
       this.#options.onFailure(error);

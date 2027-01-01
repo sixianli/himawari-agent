@@ -85,6 +85,7 @@ enum DemoScene: String, CaseIterable {
     case chatMixedQuotes = "next-31-chat-mixed-quotes"
     case chatDrawings = "next-32-chat-drawings"
     case chatManyDrawings = "next-32-chat-many-drawings"
+    case chatAccessCards = "next-33-chat-access-cards"
     case chatDeleteFiles = "next-32-chat-delete-files"
     case chatDeleteFilesForGood = "next-32-chat-delete-files-for-good"
     case chatFileChanges = "next-18-chat-file-changes"
@@ -759,6 +760,8 @@ struct DemoSceneView: View {
             DemoMacChromeChat(away: false)
         case .chatMacAwayCard:
             DemoMacChromeChat(away: true)
+        case .chatAccessCards:
+            DemoAccessChat()
         case .chatPhoneAppCard:
             DemoPhoneAppChat()
         case .phoneAppLockScreen:
@@ -1495,6 +1498,18 @@ struct DemoMacChromeChat: View {
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })
             .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
+struct DemoAccessChat: View {
+    @State private var actions = DeviceActionsModel.demoAccess(runIds: DemoChatFixtures.accessRunIds)
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.accessCards()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, actions.runsToShow)
     }
 }
 

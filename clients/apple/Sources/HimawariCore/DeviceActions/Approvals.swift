@@ -52,6 +52,12 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let name: String
     }
 
+    public struct AccessAsk: Codable, Sendable, Equatable {
+        public let access: String
+        public let deviceId: String?
+        public let deviceName: String
+    }
+
     public struct MacChrome: Codable, Sendable, Equatable {
         public static let away = "away"
         private static let webSchemes: Set<String> = ["http", "https"]
@@ -75,6 +81,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let origin: Origin?
         public var handOver: HandOver? = nil
         public var passwordAsk: PasswordFor? = nil
+        public var accessAsk: AccessAsk? = nil
         public var card: Card? = nil
         public var phoneCallId: String? = nil
         public var macChrome: MacChrome? = nil
@@ -130,6 +137,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public var estimatedCostMicros: Int? = nil
         public var credentialOrAccessChange: Bool? = nil
         public var deterministicFactCodes: [String]? = nil
+        public var targetRefs: [String]? = nil
     }
 
     public let approvalRequestId: String

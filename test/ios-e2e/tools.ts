@@ -48,6 +48,10 @@ import {
 import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import type { PurchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import {
+  DEVICE_ACTION_CAPABILITY_REF,
+  perceptionToolDescriptors,
+} from "../../apps/agent-service/src/production-perception-tools.ts";
+import {
   mainSubthreadDescriptors,
   type ProductionSubthreads,
   SUBTHREAD_CAPABILITY_PREFIX,
@@ -115,6 +119,7 @@ import {
   VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { type DeviceAccess, deviceAccess } from "./device-access.ts";
 
 const OWED_CAPABILITIES: ReadonlySet<string> = new Set(
   owedToolDescriptors().map(({ capabilityRef }) => capabilityRef),
@@ -126,6 +131,7 @@ const BROWSE_CAPABILITY = "ios-e2e-browse";
 export interface E2eTools {
   readonly port: RuntimeToolPort;
   readonly written: () => readonly string[];
+  readonly access: DeviceAccess;
 }
 
 export const E2E_BROWSER_WARM_MS = 180_000;
@@ -438,6 +444,7 @@ export function e2eTools(input: {
   };
   const ledger = h.repository.actionLedger();
   const ownerScope = new OwnerScopeAuthorization(scopeOptions);
+  const access = deviceAccess({ h, ownerScope, registry, clock });
   const paymentScope = new OwnerScopeAuthorization({ ...scopeOptions, ledger });
   const frozen = new Map<string, unknown>();
   const freeze = async (key: string, value: unknown) => {
@@ -484,6 +491,9 @@ export function e2eTools(input: {
     viewLookDescriptor(),
     viewCloseDescriptor(),
     ...owedToolDescriptors(),
+    ...perceptionToolDescriptors().filter(
+      (descriptor) => descriptor.capabilityRef === DEVICE_ACTION_CAPABILITY_REF,
+    ),
     ...(input.subthreads
       ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
       : []),
@@ -757,6 +767,7 @@ export function e2eTools(input: {
   };
   return {
     written: () => [...written],
+    access,
     port: {
       listAuthorized: async () => descriptors,
       preflight: async () => ({
@@ -770,6 +781,8 @@ export function e2eTools(input: {
           return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
         if (OWED_CAPABILITIES.has(invocation.capabilityRef))
           return succeeded(JSON.stringify((await input.owed.run(invocation)).value));
+        if (invocation.capabilityRef === DEVICE_ACTION_CAPABILITY_REF)
+          return succeeded(await access.run(invocation));
         if (invocation.capabilityRef === VIEW_CLOSE_CAPABILITY_REF)
           return succeeded(JSON.stringify((await input.viewLook.close(invocation)).value));
         if (invocation.capabilityRef === VIEW_LOOK_CAPABILITY_REF) {

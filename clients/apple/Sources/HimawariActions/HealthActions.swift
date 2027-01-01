@@ -4,10 +4,21 @@ import HimawariCore
 import HimawariHealth
 
 public struct HealthPermission: DevicePermission {
+    let isOn: @Sendable () -> Bool?
+    let turnOn: @Sendable () async -> Void
+
     public var id: String { "health" }
     public var name: LocalizedLine { line("健康", "Health", "ヘルスケア") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
     public var shownToOwner: Bool { false }
+    public var ask: LocalizedLine { line("想看一下你的健康数据", "Wants to look at your health data", "ヘルスケアのデータを見せてください") }
+    public var canGiveMore: Bool { true }
+    public var outcomeIsHidden: Bool { true }
+
+    public func step(from status: DevicePermissionStatus) -> DeviceAccessStep? {
+        status == .authorized ? .health(page: "x-apple-health://") : .usual(from: status)
+    }
+
     public var purpose: LocalizedLine {
         line("你问到健康时，Himawari 当场从这台 iPhone 的“健康”里读。服务器上另留最近 30 天、每种每天一个数，只在读不到手机时用。",
              "When you ask about your health, Himawari reads Health on this iPhone right then. The server also keeps one number per kind per day for the last 30 days, used only when the iPhone can't be read.",
@@ -16,11 +27,12 @@ public struct HealthPermission: DevicePermission {
 
     public func status() async -> DevicePermissionStatus {
         guard HealthReader.shared.isAvailable else { return .unavailable }
+        if isOn() == false { return .switchedOff }
         return await HealthReader.shared.hasAskedForEverything() ? .authorized : .notDetermined
     }
 
     public func request() async -> DevicePermissionStatus {
-        await HealthReader.shared.ask()
+        if isOn() == false { await turnOn() } else { await HealthReader.shared.ask() }
         return await status()
     }
 }
@@ -31,11 +43,12 @@ public final class HealthActions: DeviceActionHandler, @unchecked Sendable {
 
     public let names = ["health.read"]
     public let readOnly: Set<String> = ["health.read"]
-    public let permission: DevicePermission = HealthPermission()
+    public let permission: DevicePermission
     private let isOn: @Sendable () -> Bool?
 
-    public init(isOn: @escaping @Sendable () -> Bool?) {
+    public init(isOn: @escaping @Sendable () -> Bool?, turnOn: @escaping @Sendable () async -> Void) {
         self.isOn = isOn
+        permission = HealthPermission(isOn: isOn, turnOn: turnOn)
     }
 
     public func snapshot(_ delivery: DeviceActionDelivery) async throws -> JSONObject? { [:] }

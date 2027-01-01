@@ -4,6 +4,7 @@ public enum DevicePermissionStatus: String, Sendable, Equatable {
     case authorized
     case notDetermined
     case denied
+    case switchedOff
     case unavailable
 }
 
@@ -13,12 +14,35 @@ public protocol DevicePermission: Sendable {
     var settingsPath: LocalizedLine { get }
     var purpose: LocalizedLine { get }
     var shownToOwner: Bool { get }
+    var ask: LocalizedLine { get }
+    var refusable: Bool { get }
+    var canGiveMore: Bool { get }
+    var outcomeIsHidden: Bool { get }
+    func step(from status: DevicePermissionStatus) -> DeviceAccessStep?
     func status() async -> DevicePermissionStatus
     func request() async -> DevicePermissionStatus
 }
 
 public extension DevicePermission {
     var shownToOwner: Bool { true }
+    var refusable: Bool { true }
+    var canGiveMore: Bool { false }
+    var outcomeIsHidden: Bool { false }
+    func step(from status: DevicePermissionStatus) -> DeviceAccessStep? { .usual(from: status) }
+
+    var need: DeviceAccessNeed { DeviceAccessNeed(id: id, name: name, ask: ask) }
+
+    func access(_ status: DevicePermissionStatus) -> DeviceAccess? {
+        let state: DeviceAccess.State
+        switch status {
+        case .authorized: state = outcomeIsHidden ? .unknown : .allowed
+        case .notDetermined: state = .notAsked
+        case .denied: state = .denied
+        case .switchedOff: state = .off
+        case .unavailable: return nil
+        }
+        return refusable ? DeviceAccess(id: id, name: name, state: state) : nil
+    }
 }
 
 public enum DeviceActionReading: Sendable, Equatable {
@@ -121,6 +145,8 @@ public enum DeviceActionReason: Sendable, Equatable {
     case permission(LocalizedLine, settings: LocalizedLine)
     case permissionNotAsked(LocalizedLine)
     case permissionUnavailable(LocalizedLine)
+    case permissionRefusedJustNow(LocalizedLine)
+    case switchedOff(LocalizedLine)
     case badArguments
     case targetMissing
     case snapshotFailed
@@ -163,6 +189,22 @@ public enum DeviceActionReason: Sendable, Equatable {
                 "这台设备上\(what)用不了，可能被屏幕使用时间或描述文件限制了",
                 "\(what) isn't available on this device; Screen Time or a profile may restrict it",
                 "この端末では\(what)を使えません。スクリーンタイムやプロファイルで制限されている可能性があります"
+            )
+        case let .permissionRefusedJustNow(name):
+            let what = name.localized(locale)
+            return Self.pick(
+                locale,
+                "刚才在系统的窗口里没有允许 Himawari 使用\(what)",
+                "\(what) was just refused in the system's own window",
+                "先ほどシステムの画面で\(what)の使用が許可されませんでした"
+            )
+        case let .switchedOff(name):
+            let what = name.localized(locale)
+            return Self.pick(
+                locale,
+                "\(what)在 Himawari 里关着",
+                "\(what) is turned off in Himawari",
+                "\(what)は Himawari の中でオフになっています"
             )
         case .badArguments:
             return Self.pick(locale, "要做的内容这台设备读不懂，没有做", "This device couldn't read what to do, so nothing was done", "内容を読み取れなかったので、何もしていません")

@@ -68,14 +68,14 @@ verified_at: 8935d6bce7bfa13a2e39bb091c909f092ea9cdeb
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 服务器能收“缺哪一样”、留住那件事、出卡（先后第 1 步）；设备照实报（第 2 步）；由编码线程做 | 2027-01-15 |
-| 2 | 没做 | 设备报“会做什么”加“每样现在允许没有”（第 1、2 步）；由编码线程做 | 2027-01-15 |
-| 3 | 没做 | “请用户给某样权限”这个小动作（第 1、2 步）；由编码线程做 | 2027-01-15 |
-| 4 | 没做 | 卡片和按钮（第 2 步）；由编码线程做 | 2027-01-15 |
-| 5 | 没做 | 系统窗口、读真实状态、自动接着做、收成一行（第 2 步）；由编码线程做 | 2027-01-15 |
-| 6 | 没做 | 同一样并成一张；同意和权限合成一张（第 1、2 步）；由编码线程做 | 2027-01-15 |
+| 1 | 已做 | `test/integration/device-access-asks.test.ts`「does the same action once it is allowed, days later too, and hands the result back to the conversation」；`clients/apple/App/UITests/EndToEndTests.swift`「testAllowingOnTheAccessCardDoesTheWaitingThingByItselfAndTheNextTimeThereIsNoCard」 | |
+| 2 | 已做 | `test/integration/device-access-asks.test.ts`「describes every permission with its state as the device reports it」；`clients/apple/Tests/HimawariCoreTests/DeviceAccessTests.swift`「whatIsNotAllowedYetIsStillSaidToBePossibleTogetherWithItsState」 | |
+| 3 | 已做 | `test/integration/device-access-asks.test.ts`「brings up the same card on request, without inventing what it is for」；`clients/apple/Tests/HimawariCoreTests/DeviceAccessTests.swift`「askingForAccessNeedsItOnceAndThenSaysHowItStands」 | |
+| 4 | 已做 | `clients/apple/App/UITests/AccessCardSceneTests.swift`「testEachCardSaysWhatItIsForAndItsButtonSaysWhatHappensNext」 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariManageTests/AccessCardTests.swift`「testAllowingInTheSystemWindowAnswersTheCardAndLeavesOneLine」；`clients/apple/App/UITests/EndToEndTests.swift`「testRefusingInTheSystemWindowIsSaidAndTheNextCardLeadsToTheSettingsAndCarriesOnOnceTurnedOn」；`clients/apple/App/UITests/EndToEndTests.swift`「testChoosingAFolderFromTheCardLooksInItAndClosingThePickerKeepsTheCard」 | |
+| 6 | 已做 | `test/integration/device-access-asks.test.ts`「puts everything that waits for the same permission on one card and does all of it once allowed」；`test/integration/device-access-asks.test.ts`「[reverse] what needs the owner's yes anyway gets that one card, not a second one to turn it on」 | |
 | 7 | 已做 | 自己想到的事不出卡、不通知，那件事不做：`test/integration/device-access-asks.test.ts`「[reverse] something Himawari thought of itself never brings up a card」 | |
-| 8 | 没做 | 在别的设备上问时，卡写去哪台点，并提醒那台（第 2 步）；由编码线程做 | 2027-01-15 |
+| 8 | 已做 | `test/integration/push-channels.test.ts`「[ADR-0449] asked on the Mac for something on the iPhone: the iPhone rings and the Mac in use does not」；`test/integration/push-channels.test.ts`「[ADR-0449] asked from the iPhone for something on the Mac: only that Mac rings, even when nobody used it lately」；`clients/apple/Tests/HimawariManageTests/AccessCardTests.swift`「testAnotherDevicesCardIsNeverAnsweredFromHere」 | |
 | 9 | 没做 | 应用连接并进来，删掉 `connect_gmail`（第 3 步）；由编码线程做 | 2027-01-15 |
 | 10 | 已做 | 没报过每样权限状态的设备不发卡，照旧用它自己的话：`test/integration/device-access-asks.test.ts`「[reverse] an app that never said it can show the card keeps its own words and gets no card」 | |
 

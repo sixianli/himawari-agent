@@ -5,6 +5,16 @@ func line(_ chinese: String, _ english: String, _ japanese: String) -> Localized
     ["zh-CN": chinese, "en": english, "ja": japanese]
 }
 
+enum PrivacyPane {
+    static func settings(_ anchor: String) -> DeviceAccessStep {
+        #if os(macOS)
+        .settings(page: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+        #else
+        .settings(page: nil)
+        #endif
+    }
+}
+
 enum SettingsPath {
     static let app = line("“设置”App 里的 Himawari", "Settings › Himawari", "「設定」アプリの Himawari")
     static let home = line("“设置”App 里的 隐私与安全性 › 家庭", "Settings › Privacy & Security › Home", "「設定」アプリの プライバシーとセキュリティ › ホーム")
@@ -23,6 +33,16 @@ public struct CalendarPermission: DevicePermission {
     }
 
     public var settingsPath: LocalizedLine { SettingsPath.app }
+
+    public var ask: LocalizedLine {
+        entity == .event
+            ? line("想看一下你的日历", "Wants to look at your calendar", "カレンダーを見せてください")
+            : line("想用一下你的提醒事项", "Wants to use your reminders", "リマインダーを使わせてください")
+    }
+
+    public func step(from status: DevicePermissionStatus) -> DeviceAccessStep? {
+        status == .denied ? PrivacyPane.settings(entity == .event ? "Privacy_Calendars" : "Privacy_Reminders") : .usual(from: status)
+    }
 
     public var purpose: LocalizedLine {
         entity == .event
@@ -61,6 +81,12 @@ public struct ContactsPermission: DevicePermission {
     public var id: String { "contacts" }
     public var name: LocalizedLine { line("通讯录", "Contacts", "連絡先") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
+    public var ask: LocalizedLine { line("想看一下你的通讯录", "Wants to look at your contacts", "連絡先を見せてください") }
+
+    public func step(from status: DevicePermissionStatus) -> DeviceAccessStep? {
+        status == .denied ? PrivacyPane.settings("Privacy_Contacts") : .usual(from: status)
+    }
+
     public var purpose: LocalizedLine {
         line("你让 Himawari 改某个联系人的电话、邮箱或公司时，Himawari 在这台 iPhone 的通讯录里替你改，改之前先存一份原样。",
              "When you ask Himawari to change a contact's phone, email or company, it does it in this iPhone's Contacts and saves how it was first.",

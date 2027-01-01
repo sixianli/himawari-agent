@@ -12,6 +12,7 @@ import {
   type DeviceActionAccessPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionLateRead,
+  type DeviceActionLateReadPort,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
   type DeviceActionRecord,
@@ -222,6 +223,7 @@ export interface Harness {
     readonly access: { current: DeviceActionAccessPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
+    readonly lateReadsGoTo: { current: DeviceActionLateReadPort | undefined };
     readonly files: ProductionDeviceActionFiles;
   };
   readonly vault: VaultService;
@@ -744,6 +746,7 @@ export async function harness(
     clock,
   });
   const lateReads: DeviceActionLateRead[] = [];
+  const lateReadsGoTo: Harness["actions"]["lateReadsGoTo"] = { current: undefined };
   const actionReadFailures: DeviceActionReadFailure[] = [];
   const actionFiles = new ProductionDeviceActionFiles({
     directory: path.join(stateRoot, "data", "device-action-files"),
@@ -771,13 +774,14 @@ export async function harness(
       withdraw: async (ability) => standing.current?.withdraw(ability),
     },
     access: {
-      wanted: async (record) => (await access.current?.wanted(record)) ?? false,
+      wanted: async (runId) => (await access.current?.wanted(runId)) ?? false,
       ask: async (input) => (await access.current?.ask(input)) ?? null,
       withdraw: async (approvalId) => access.current?.withdraw(approvalId),
     },
     lateReads: {
       arrived: async (late) => {
         lateReads.push(late);
+        await lateReadsGoTo.current?.arrived(late);
       },
     },
     authorization: {
@@ -1145,6 +1149,7 @@ export async function harness(
       access,
       openRequests,
       lateReads,
+      lateReadsGoTo,
       files: actionFiles,
     },
     vault,

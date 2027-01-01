@@ -72,6 +72,7 @@ public struct HomePermission: DevicePermission {
     public var id: String { "home" }
     public var name: LocalizedLine { line("家庭", "Home", "ホーム") }
     public var settingsPath: LocalizedLine { SettingsPath.home }
+    public var ask: LocalizedLine { line("想用一下你的“家庭”", "Wants to use your Home", "「ホーム」を使わせてください") }
     public var purpose: LocalizedLine {
         line("你问家里的灯、空调、门锁现在怎样，或者让 Himawari 开关它们时，它用这台 iPhone 的“家庭”去读和控制。门锁、车库门这类每次都要你本人点头。",
              "When you ask how the lights, AC or locks at home are, or ask Himawari to switch them, it reads and controls them through this iPhone's Home. Locks and garage doors always need you to approve in person.",

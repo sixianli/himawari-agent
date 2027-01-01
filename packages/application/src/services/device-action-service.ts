@@ -1,6 +1,7 @@
 import { createIdempotencyKey, createRunId } from "@himawari-agent/domain";
 import {
   renderPrompt,
+  TOOL_RESULT_DEVICE_ACTION_ACCESS_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED,
   TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED,
   TOOL_RESULT_DEVICE_ACTION_REASON_APPROVAL_NOT_CONNECTED,
@@ -34,6 +35,7 @@ import {
   type DeviceAbilityChoiceRecord,
   type DeviceAbilityStandingPort,
   type DeviceAccessNeed,
+  type DeviceAccessWaiting,
   type DeviceActionAccessPort,
   type DeviceActionAuthorization,
   type DeviceActionAuthorizationPort,
@@ -267,6 +269,19 @@ function plainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const ABILITY_ACCESS_PREFIX = "ability:";
+
+const turnedOnAbility = (accessId: string): string | undefined =>
+  accessId.startsWith(ABILITY_ACCESS_PREFIX)
+    ? accessId.slice(ABILITY_ACCESS_PREFIX.length)
+    : undefined;
+
+const askToTurnOn = (name: DeviceActionDetail): DeviceActionDetail => ({
+  "zh-CN": `打开“${name["zh-CN"]}”`,
+  en: `Turn on “${name.en}”`,
+  ja: `「${name.ja}」をオンにする`,
+});
+
 const RECONCILE_BATCH = 100;
 const ACCESS_BATCH = 500;
 const ACCESS_NAME_MAXIMUM_CHARACTERS = 60;
@@ -289,15 +304,16 @@ function inEveryLocale(
   return value as Record<string, string>;
 }
 
-function accessNeed(value: unknown): DeviceAccessNeed | undefined {
+function accessNeed(
+  value: unknown,
+  known: (id: string) => boolean = (id) => DEVICE_ACCESS_ID_PATTERN.test(id),
+): DeviceAccessNeed | undefined {
   if (!plainObject(value) || Object.keys(value).some((key) => !["id", "name", "ask"].includes(key)))
     return undefined;
   const { id } = value;
   const name = inEveryLocale(value["name"], ACCESS_NAME_MAXIMUM_CHARACTERS);
   const ask = inEveryLocale(value["ask"], ACCESS_ASK_MAXIMUM_CHARACTERS);
-  return typeof id === "string" && DEVICE_ACCESS_ID_PATTERN.test(id) && name && ask
-    ? { id, name, ask }
-    : undefined;
+  return typeof id === "string" && known(id) && name && ask ? { id, name, ask } : undefined;
 }
 
 function accessStates(value: unknown): readonly DeviceAccessState[] | undefined {
@@ -391,6 +407,14 @@ export class DeviceActionService {
         ...(registration.resultOrigin === "external" ? { outsideContent: true } : {}),
       });
     });
+  }
+
+  async turnedOff(device: PairedDevice): Promise<readonly string[]> {
+    if (!this.#options.access || device.access === null) return [];
+    const offered = await this.offered(device);
+    return this.#options.registry
+      .supportedBy(device.kind, device.supportedActions)
+      .filter((name) => !this.#options.registry.get(name)?.undoOnly && !offered.includes(name));
   }
 
   async offered(device: PairedDevice): Promise<readonly string[]> {
@@ -558,7 +582,7 @@ export class DeviceActionService {
     const result =
       record.resultRef === null ? undefined : await this.#options.content.read(record.resultRef);
     const reported = typeof result?.["reason"] === "string" ? result["reason"] : null;
-    const access = accessNeed(result?.["access"]) ?? null;
+    const access = accessNeed(result?.["access"], () => true) ?? null;
     return {
       kind: "recorded",
       actionId: record.id,
@@ -628,22 +652,10 @@ export class DeviceActionService {
     const { access, scope, store } = this.#options;
     const device = (await this.#activeDevices()).find(({ id }) => id === record.deviceId);
     if (!access || !device?.access) return undefined;
-    if (!(await access.wanted(record))) return "unasked";
-    const same = (await this.#waitingForAccess(record.deviceId)).filter(
-      ({ accessId }) => accessId === need.id,
-    );
-    const uses = new Map<string, DeviceActionDetail>();
-    for (const waiting of [...same, record]) {
-      const { detail } = await this.#detail(waiting);
-      uses.set(JSON.stringify(detail), detail);
-    }
-    const approvalId = await access.ask({
-      record,
-      need,
-      uses: [...uses.values()],
-      approvalId: same[0]?.approvalId ?? null,
-    });
-    if (approvalId === null) return undefined;
+    if (!(await access.wanted(record.runId))) return "unasked";
+    const asked = await this.#askForAccess(record, need, (await this.#detail(record)).detail);
+    if (!asked) return undefined;
+    const { approvalId } = asked;
     const resultRef = `device-action:${record.id}:access:${record.revision}`;
     await this.#options.content.save({
       ref: resultRef,
@@ -667,8 +679,38 @@ export class DeviceActionService {
       return held;
     }
     await this.#options.content.discard(resultRef).catch(() => undefined);
-    if (same.length === 0) await access.withdraw(approvalId);
+    if (asked.fresh) await access.withdraw(approvalId);
     return undefined;
+  }
+
+  async #askForAccess(
+    record: DeviceAccessWaiting,
+    need: DeviceAccessNeed,
+    use: DeviceActionDetail,
+  ): Promise<{ readonly approvalId: string; readonly fresh: boolean } | undefined> {
+    const same = (await this.#waitingForAccess(record.deviceId)).filter(
+      ({ accessId }) => accessId === need.id,
+    );
+    const uses = new Map<string, DeviceActionDetail>();
+    for (const waiting of same) {
+      const { detail, registration } = await this.#detail(waiting);
+      if (!registration?.asksAccess) uses.set(JSON.stringify(detail), detail);
+    }
+    if (!this.#options.registry.get(record.action)?.asksAccess) uses.set(JSON.stringify(use), use);
+    const approvalId = await this.#options.access?.ask({
+      record,
+      need,
+      settledOn: turnedOnAbility(need.id) === undefined ? "device" : "server",
+      uses: [...uses.values()],
+      approvalId: same[0]?.approvalId ?? null,
+    });
+    return approvalId ? { approvalId, fresh: same.length === 0 } : undefined;
+  }
+
+  #abilityNeed(ability: string): DeviceAccessNeed {
+    const registration = this.#options.registry.get(ability) as DeviceActionRegistration;
+    const name = registration.abilityTitle ?? registration.title;
+    return { id: `${ABILITY_ACCESS_PREFIX}${ability}`, name, ask: askToTurnOn(name) };
   }
 
   #expiresAt(
@@ -708,6 +750,11 @@ export class DeviceActionService {
     if (!registration) return { kind: "invalid", note: null };
     const args = validateDeviceActionArguments(registration.parameters, input.arguments);
     if (!args) return { kind: "invalid", note: null };
+    if (
+      registration.asksAccess &&
+      !input.device.access?.some(({ id }) => id === args[registration.asksAccess ?? ""])
+    )
+      return { kind: "invalid", note: TOOL_RESULT_DEVICE_ACTION_ACCESS_UNKNOWN.text };
     const context = await this.#context(registration, args, input.device.id);
     if (!context) return { kind: "invalid", note: DEVICE_ACTION_TARGET_UNKNOWN_NOTE };
     const now = this.#options.now();
@@ -783,21 +830,53 @@ export class DeviceActionService {
       requestedAt: now,
       expiresAt,
     };
+    const turnedOff = chosen?.choice === "never";
     const decision: DeviceActionAuthorization = !supported
       ? { decision: "deny", reasonCode: "device_unsupported" }
-      : chosen?.choice === "never"
+      : turnedOff && !(await this.#mayOfferToTurnOn(input.device, input.runId))
         ? { decision: "deny", reasonCode: "device_policy" }
         : await this.#options.authorization.authorize(intent);
     const verdict: DeviceActionAuthorization =
       decision.decision === "allow" && ownerPresence && !decision.ownerPresent
         ? { decision: "deny", reasonCode: "owner_presence_unproven" }
         : decision;
+    const turnOn =
+      turnedOff && verdict.decision === "allow"
+        ? this.#abilityNeed(registration.followsAbility ?? input.action)
+        : undefined;
+    const asked =
+      turnOn &&
+      (await this.#askForAccess(
+        {
+          runId: input.runId,
+          toolCallId: input.toolCallId,
+          deviceId: input.device.id,
+          action: input.action,
+          dataClassification: input.dataClassification,
+          revision: 1,
+        },
+        turnOn,
+        detail,
+      ));
+    if (turnOn && !asked) throw new Error("DEVICE_ABILITY_ASK_UNAVAILABLE");
     const argumentsRef = `device-action:${id}:arguments`;
+    const needRef = `device-action:${id}:access:1`;
+    const discard = async () => {
+      await this.#options.content.discard(argumentsRef).catch(() => undefined);
+      if (turnOn) await this.#options.content.discard(needRef).catch(() => undefined);
+      if (asked?.fresh) await this.#options.access?.withdraw(asked.approvalId);
+    };
     await this.#options.content.save({
       ref: argumentsRef,
       value: { arguments: args, detail },
       dataClassification: input.dataClassification,
     });
+    if (turnOn)
+      await this.#options.content.save({
+        ref: needRef,
+        value: { evidence: null, reason: null, access: turnOn },
+        dataClassification: input.dataClassification,
+      });
     const inserted = await store
       .insert({
         ...scope,
@@ -810,11 +889,15 @@ export class DeviceActionService {
         actionKind,
         risk,
         ownerPresence,
-        approvalId: verdict.decision === "approval" ? verdict.approvalId : null,
+        approvalId:
+          asked?.approvalId ?? (verdict.decision === "approval" ? verdict.approvalId : null),
+        ...(turnOn ? { access: { id: turnOn.id, resultRef: needRef } } : {}),
         dataClassification: input.dataClassification,
         state:
           verdict.decision === "allow"
-            ? "queued"
+            ? turnOn
+              ? "waiting_owner"
+              : "queued"
             : verdict.decision === "approval"
               ? "waiting_owner"
               : "rejected",
@@ -822,14 +905,14 @@ export class DeviceActionService {
         runId: input.runId,
         toolCallId: input.toolCallId,
         now,
-        expiresAt,
+        expiresAt: turnOn ? APPROVAL_HAND_OVER_UNTIL : expiresAt,
       })
       .catch(async (error: unknown) => {
-        await this.#options.content.discard(argumentsRef).catch(() => undefined);
+        await discard();
         throw error;
       });
     if (inserted.kind !== "created") {
-      await this.#options.content.discard(argumentsRef).catch(() => undefined);
+      await discard();
       return this.#repeated(inserted.record, input.device, input.action);
     }
     await this.#ledger(inserted.record);
@@ -840,6 +923,11 @@ export class DeviceActionService {
     if (settled.state === "queued" && !answersWithoutDevice(registration, args))
       await this.#options.openRequests?.requestOpen({ record: settled, detail });
     return this.#outcome(settled);
+  }
+
+  async #mayOfferToTurnOn(device: PairedDevice, runId: string): Promise<boolean> {
+    const { access } = this.#options;
+    return access !== undefined && device.access !== null && (await access.wanted(runId));
   }
 
   async #repeated(
@@ -1152,7 +1240,7 @@ export class DeviceActionService {
       const choices = await this.#choices(device.id);
       for (const action of registry.supportedBy(device.kind, device.supportedActions)) {
         const registration = registry.get(action) as DeviceActionRegistration;
-        if (registration.followsAbility) continue;
+        if (registration.followsAbility || registration.asksAccess) continue;
         const ability = { ...scope, deviceId: device.id, action };
         const options = deviceAbilityOptions(registration);
         const chosen = choices.get(action)?.choice ?? deviceAbilityDefault(registration);
@@ -1181,7 +1269,7 @@ export class DeviceActionService {
     readonly abilityId: string;
     readonly choice: DeviceAbilityChoice;
   }): Promise<"written" | "not_found" | "not_offered"> {
-    const { registry, store, scope } = this.#options;
+    const { registry } = this.#options;
     const separator = input.abilityId.indexOf(":");
     const deviceId = input.abilityId.slice(0, Math.max(separator, 0));
     const action = input.abilityId.slice(separator + 1);
@@ -1191,18 +1279,30 @@ export class DeviceActionService {
       !device ||
       !registration ||
       registration.followsAbility ||
+      registration.asksAccess ||
       !registry.supportedBy(device.kind, device.supportedActions).includes(action)
     )
       return "not_found";
     if (!deviceAbilityOptions(registration).includes(input.choice)) return "not_offered";
+    await this.#writeChoice(deviceId, action, input.choice);
+    if (input.choice !== "never") await this.#turnedOn(deviceId, action);
+    return "written";
+  }
+
+  async #turnedOn(deviceId: string, action: string): Promise<void> {
+    const waiting = (await this.#waitingForAccess(deviceId)).filter(
+      ({ accessId }) => accessId !== null && turnedOnAbility(accessId) === action,
+    );
+    for (const { id } of waiting)
+      await this.#apply({ actionId: id, approved: true, ownerPresent: false });
+    for (const approvalId of new Set(waiting.map((record) => record.approvalId)))
+      if (approvalId !== null) await this.#options.access?.withdraw(approvalId);
+  }
+
+  async #writeChoice(deviceId: string, action: string, choice: DeviceAbilityChoice): Promise<void> {
+    const { store, scope } = this.#options;
     const now = this.#options.now();
-    const written = await store.writeAbilityChoice({
-      ...scope,
-      deviceId,
-      action,
-      choice: input.choice,
-      now,
-    });
+    const written = await store.writeAbilityChoice({ ...scope, deviceId, action, choice, now });
     await this.#options.standing?.withdraw({ deviceId, action });
     for (const record of written.rejected) {
       await this.#ledger(record);
@@ -1224,7 +1324,6 @@ export class DeviceActionService {
         costMicros: 0,
         durationMs: 0,
       });
-    return "written";
   }
 
   async #activeDevices(): Promise<readonly PairedDevice[]> {
@@ -1258,6 +1357,13 @@ export class DeviceActionService {
     const { store, scope } = this.#options;
     const before = await store.read({ ...scope, id: input.actionId });
     if (!before) return undefined;
+    const ability = before.accessId === null ? undefined : turnedOnAbility(before.accessId);
+    if (ability !== undefined && input.approved && before.state === "waiting_owner") {
+      const choice = (await this.#choices(before.deviceId)).get(ability)?.choice;
+      const turning = this.#options.registry.get(ability);
+      if (choice === "never" && turning)
+        await this.#writeChoice(before.deviceId, ability, deviceAbilityDefault(turning));
+    }
     const now = this.#options.now();
     const { arguments: args, registration } = await this.#detail(before);
     const record = await store.decide({

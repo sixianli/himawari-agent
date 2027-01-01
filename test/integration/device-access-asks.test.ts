@@ -68,6 +68,9 @@ const TOMORROW = {
 };
 const EVENTS = { done: { events: [] } };
 
+const PHONE_LOOK = "phone_apps.look_up";
+const HEALTH_DAY = { ...DAY, each: "day" };
+
 const MAIN = "main";
 
 async function round(
@@ -102,7 +105,9 @@ async function round(
   }
 }
 
-async function owner(options: { access?: undefined; answersOwner?: boolean } = {}) {
+async function owner(
+  options: { access?: unknown; locale?: "zh-CN" | "en"; answersOwner?: boolean } = {},
+) {
   const h = await harness();
   const { repository, clock } = h;
   h.perceptionConfiguration.current = {
@@ -112,7 +117,14 @@ async function owner(options: { access?: undefined; answersOwner?: boolean } = {
   };
   const client = await pairAndConfirm(h);
   const supported = await devicePost(h, client, "actions/supported", {
-    actions: ["calendar.read", "calendar.create", "files.find"],
+    actions: [
+      "access.ask",
+      "calendar.read",
+      "calendar.create",
+      "files.find",
+      "health.read",
+      PHONE_LOOK,
+    ],
     ...("access" in options ? {} : { access: REPORTED }),
   });
   expect(supported.status, JSON.stringify(supported.body)).toBe(200);
@@ -163,9 +175,9 @@ async function owner(options: { access?: undefined; answersOwner?: boolean } = {
   h.actions.access.current = productionDeviceAccessAsks({
     ownerScope,
     registry,
-    locale: async () => "zh-CN",
+    locale: async () => options.locale ?? "zh-CN",
     deviceName: async () => "我的 iPhone",
-    wanted: (record) => lateReads.wantedByOwner(record),
+    wanted: (runId) => lateReads.wantedByOwner(runId),
   });
   const arrived = h.actions.lateReads;
   const passOn = async () => {
@@ -489,7 +501,7 @@ describe("[ADR-0449] an action that lacks a permission asks for it in the chat a
   });
 });
 
-describe("[ADR-0449] Himawari sees what the device could do", () => {
+describe("[ADR-0449] Himawari sees what the device could do and may ask for one permission itself", () => {
   it("describes every permission with its state as the device reports it", async () => {
     const o = await owner();
     const described = await o.act("run-none", { action: "describe" });
@@ -502,5 +514,146 @@ describe("[ADR-0449] Himawari sees what the device could do", () => {
       },
     ]);
     await o.close();
+  });
+
+  it("brings up the same card on request, without inventing what it is for", async () => {
+    const o = await owner({ locale: "en" });
+    await round(o.h, "run-1");
+    await o.act("run-1", { action: "access.ask", arguments: { access: "files" } });
+    await o.lacks(FILES);
+    expect((await only(o)).display).toMatchObject({
+      displayTitle: "Choose a folder",
+      bodyPreview: null,
+      card: { confirm: "Continue" },
+    });
+    await o.close();
+  });
+
+  it("[reverse] cannot ask for a permission the device did not report, and it is not a switch in the settings", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await expect(
+      o.act("run-1", { action: "access.ask", arguments: { access: "microphone" } }),
+    ).rejects.toMatchObject({ code: "DEVICE_ACTION_INPUT_INVALID" });
+    expect(await o.rows()).toEqual([]);
+    expect((await o.h.actions.service.abilities()).map(({ action }) => action)).not.toContain(
+      "access.ask",
+    );
+    await o.close();
+  });
+});
+
+describe("[ADR-0449] what the owner turned off is offered back only when the owner asks for it", () => {
+  const turnOff = async (o: Owner, name: string) => {
+    const abilities = await o.h.actions.service.abilities();
+    const abilityId = abilities.find(({ action }) => action === name)?.abilityId ?? "";
+    await o.h.actions.service.chooseAbility({ abilityId, choice: "never" });
+    return abilityId;
+  };
+  const choice = async (o: Owner, name: string) =>
+    (await o.h.actions.service.abilities()).find(({ action }) => action === name)?.choice;
+
+  it("asks to turn it on with one card any device can answer, then does what was asked", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await turnOff(o, "calendar.read");
+    expect((await o.act("run-1", { action: "describe" }))["devices"]).toMatchObject([
+      { actions: expect.arrayContaining(["calendar.read"]), turnedOff: ["calendar.read"] },
+    ]);
+    expect(await o.act("run-1", TODAY)).toMatchObject({ done: false, state: "waiting_access" });
+    await o.act("run-1", TOMORROW);
+    expect((await only(o)).display).toMatchObject({
+      displayTitle: expect.stringMatching(/^打开“.+”$/u),
+      bodyPreview: expect.stringMatching(/^用来：.+；.+$/u),
+      accessAsk: { access: "ability:calendar.read", deviceId: null },
+      card: { confirm: "打开" },
+    });
+    expect(await o.claim()).toEqual([]);
+    await o.answer(await only(o), "approved");
+    expect(await choice(o, "calendar.read")).toBe("do");
+    const claimed = await o.claim();
+    expect(claimed).toHaveLength(2);
+    await o.finish(claimed[0]?.["id"], { outcome: "succeeded", evidence: EVENTS });
+    expect(o.sent[0]?.sourceKind).toBe(DEVICE_LATE_READ_EVENT_KIND);
+    await o.close();
+  });
+
+  it("[reverse] what needs the owner's yes anyway gets that one card, not a second one to turn it on", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await turnOff(o, PHONE_LOOK);
+    const asked = await o.act("run-1", {
+      action: PHONE_LOOK,
+      arguments: { app: "乘换案内", goal: "查末班车", minutes: 5 },
+    });
+    expect(asked).toMatchObject({ done: false });
+    expect(await o.cards()).toEqual([]);
+    expect(await states(o)).toEqual(["waiting_owner"]);
+    expect(await choice(o, PHONE_LOOK)).toBe("never");
+    await o.close();
+  });
+
+  it("health turned off in the app reaches the device, which asks; until it is on nothing read comes back", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    const settings = await o.h.repository.perception().readSettings(perceptionScope);
+    await o.h.repository.perception().writeSettings({
+      ...perceptionScope,
+      expectedRevision: settings.revision,
+      now: o.h.clock.now(),
+      values: { ...settings, disabledSenses: ["body"] },
+      decisions: [],
+    });
+    const read = { action: "health.read", arguments: HEALTH_DAY };
+    await o.act("run-1", read, "call:health");
+    const [delivery] = await o.claim();
+    expect(delivery).toMatchObject({ action: "health.read" });
+    await o.finish(delivery?.["id"], { outcome: "succeeded", evidence: { done: { steps: 9 } } });
+    const again = await o.act("run-1", read, "call:health");
+    expect(again).toMatchObject({ state: "switched_off" });
+    expect(JSON.stringify(again)).not.toContain("steps");
+    await o.close();
+  });
+
+  it("carries on by itself when it is turned on in the settings instead, and takes the card away", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    const abilityId = await turnOff(o, "calendar.read");
+    await o.act("run-1", TODAY);
+    await only(o);
+    await o.h.actions.service.chooseAbility({ abilityId, choice: "do" });
+    expect(await o.cards()).toEqual([]);
+    expect(await o.claim()).toMatchObject([{ action: "calendar.read", arguments: DAY }]);
+    await o.close();
+  });
+
+  it("[reverse] stays off and nothing is done when the owner leaves it off", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await turnOff(o, "calendar.read");
+    await o.act("run-1", TODAY);
+    await o.answer(await only(o), "denied");
+    expect(await choice(o, "calendar.read")).toBe("never");
+    expect(await o.claim()).toEqual([]);
+    expect(o.sent).toHaveLength(1);
+    expect(o.sent[0]?.summary).toContain("用户没有允许");
+    await o.close();
+  });
+
+  it("[reverse] Himawari's own idea, or an app that cannot show the card, leaves it off without a word", async () => {
+    for (const [options, source] of [
+      [{}, "schedule"],
+      [{ access: undefined }, undefined],
+    ] as const) {
+      const o = await owner(options);
+      await round(o.h, "run-1", source);
+      await turnOff(o, "calendar.read");
+      expect(await o.act("run-1", TODAY)).toMatchObject({
+        state: "rejected",
+        reason: TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_POLICY.text,
+      });
+      expect(await o.cards()).toEqual([]);
+      await o.close();
+    }
   });
 });

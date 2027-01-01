@@ -207,6 +207,7 @@ import {
   WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { ACCESS_ANSWERS, accessCall, accessSaid, lateAccessSaid } from "./device-access.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
 import { answerFromPicture, needsToLook, StagedCalls } from "./staged-calls.ts";
@@ -875,6 +876,9 @@ function nextToolCall(context: unknown): ScriptedCall | null {
     return event.answered === "handed_back" && results.length === 0
       ? { name: BROWSER_TOOL, input: { action: "read" } }
       : null;
+  if (lateAccessSaid(owner) !== undefined) return null;
+  const onDevice = accessCall(owner);
+  if (onDevice) return results.length === 0 ? onDevice : null;
   const steps = handOverCalls(owner, results);
   if (steps.length > 0)
     return results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
@@ -896,6 +900,10 @@ function finalAnswer(context: unknown): string {
     return `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`;
   const event = handOverEvent(owner);
   if (event) return handOverEventAnswer(event, contentText(results[0]?.content));
+  const late = lateAccessSaid(owner);
+  if (late !== undefined) return late;
+  const asked = accessSaid(owner, contentText(results.at(-1)?.content) || "{}");
+  if (asked !== undefined) return `${ANSWER_OPENING}“${owner}”。${asked}${ANSWER_ENDING}`;
   const tool = toolOutcomeSinceOwner(context);
   if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
     return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
@@ -1637,6 +1645,13 @@ export async function startE2eBackend(
     },
   };
   answeredHandOvers.attach(inbox);
+  tools.access.attach(sources, {
+    inbox,
+    mainThread: {
+      read: async () =>
+        (await h.repository.threadRepository().readMain(ownerId, agentId)) ?? undefined,
+    },
+  });
   untoldResults.registerSources(sources);
   await untoldResults.attach({
     inbox,
@@ -1723,6 +1738,7 @@ export async function startE2eBackend(
           splitActivity: SPLIT_ACTIVITY,
           splitTitle: SPLIT_TITLE,
           approvalRequest: APPROVAL_REQUEST,
+          ...ACCESS_ANSWERS,
           sent: SENT,
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,

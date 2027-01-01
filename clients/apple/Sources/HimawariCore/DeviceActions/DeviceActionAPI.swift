@@ -4,7 +4,7 @@ public protocol DeviceActionTransport: Sendable {
     func claimActions() async throws -> [DeviceActionDelivery]
     func reopenActions() async throws -> [DeviceActionDelivery]
     func reportAction(_ report: DeviceActionReport) async throws -> DeviceActionReportReply
-    func reportSupportedActions(_ names: [String]) async throws -> [String]
+    func reportSupportedActions(_ names: [String], access: [DeviceAccess]) async throws -> [String]
     func abilities() async throws -> [DeviceAbility]
 }
 
@@ -32,10 +32,10 @@ extension DeviceAPI: DeviceActionTransport {
         }
     }
 
-    public func reportSupportedActions(_ names: [String]) async throws -> [String] {
-        struct Body: Encodable { let actions: [String] }
+    public func reportSupportedActions(_ names: [String], access: [DeviceAccess]) async throws -> [String] {
+        struct Body: Encodable { let actions: [String]; let access: [DeviceAccess] }
         struct Reply: Decodable { let actions: [String] }
-        let data = try await http.send(DeviceRequest(method: "POST", path: "actions/supported", body: try JSONEncoder().encode(Body(actions: names.sorted()))))
+        let data = try await http.send(DeviceRequest(method: "POST", path: "actions/supported", body: try JSONEncoder().encode(Body(actions: names.sorted(), access: access))))
         return try decode(Reply.self, data).actions
     }
 

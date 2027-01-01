@@ -74,6 +74,15 @@ struct EndToEndBackend: Sendable {
         let macNotUsed: String
         let seatsFound: String
         let nothingShown: String
+        let accessAddRequest: String
+        let accessReadRequest: String
+        let accessFolderRequest: String
+        let accessWaits: String
+        let accessAdded: String
+        let accessNotAdded: String
+        let accessRead: String
+        let accessNotRead: String
+        let accessLooked: String
     }
 
     struct Login: Decodable, Sendable {
@@ -469,6 +478,11 @@ extension XCUIApplication {
 }
 
 enum SystemAlerts {
+    static func button(_ labels: [String]) -> XCUIElement {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+    }
+
     static func allow(within timeout: TimeInterval) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = springboard.alerts.firstMatch

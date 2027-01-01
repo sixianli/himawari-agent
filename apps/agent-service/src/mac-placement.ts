@@ -11,7 +11,11 @@ export const PLACED_ON_MAC = "PLACED_ON_MAC";
 
 export interface NotificationPlacement {
   adopt(id: string, expiresAtMilliseconds: number): void;
-  place(notification: DeviceNotificationDeliver, expiresAtMilliseconds: number): boolean;
+  place(
+    notification: DeviceNotificationDeliver,
+    expiresAtMilliseconds: number,
+    onlyOn: string | null,
+  ): boolean;
   holds(id: string): boolean;
   withdraw(id: string): void;
   withdrawExpired(nowMilliseconds: number): void;
@@ -44,12 +48,19 @@ export class MacPlacement implements NotificationPlacement {
     return this.#placed.has(id);
   }
 
-  place(notification: DeviceNotificationDeliver, expiresAtMilliseconds: number): boolean {
+  place(
+    notification: DeviceNotificationDeliver,
+    expiresAtMilliseconds: number,
+    onlyOn: string | null,
+  ): boolean {
     if (this.#placed.has(notification.id)) return true;
     const { hub, presence } = this.#options;
     const devices = presence
-      .recent(this.#options.nowMilliseconds(), this.#options.windowMilliseconds())
-      .filter((deviceId) => hub.connected(deviceId))
+      .recent(
+        this.#options.nowMilliseconds(),
+        onlyOn === null ? this.#options.windowMilliseconds() : Number.POSITIVE_INFINITY,
+      )
+      .filter((deviceId) => (onlyOn ?? deviceId) === deviceId && hub.connected(deviceId))
       .slice(0, 1);
     if (devices.length === 0) return false;
     if (this.#placed.size >= MAC_PLACEMENT_LIMIT) return false;

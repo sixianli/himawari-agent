@@ -696,6 +696,117 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
     }
 
+    func testAllowingOnTheAccessCardDoesTheWaitingThingByItselfAndTheNextTimeThereIsNoCard() async throws {
+        forgetWhatTheSystemWasTold(about: .calendar)
+        let tag = String(UUID().uuidString.prefix(6))
+        sendWithKeyboardAway("\(answers.accessAddRequest) \(tag)")
+        XCTAssertTrue(app.waitFor(60) { reveal(accessButton) }, "nothing to tap appeared under the message that needs the calendar")
+        attachScreenshot("the card that asks for the calendar", app: app)
+        accessButton.tap()
+        let allow = SystemAlerts.button(["允许完全访问", "Allow Full Access", "フルアクセスを許可"])
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "the card did not open the system's own window")
+        attachScreenshot("the system window the card opened", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        allow.tap()
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessAdded).firstMatch.exists }, "after allowing, the waiting event was not added by itself")
+        XCTAssertTrue(app.waitFor(10) { !accessButton.exists && accessLine.exists }, "the answered card did not become one line")
+        attachScreenshot("the card after allowing", app: app)
+
+        let read = "\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(read)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: read) }, "no finished answer for \"\(read)\"")
+        XCTAssertTrue(shownAnswer(to: read).contains(answers.accessRead), "the calendar was not read although it is allowed")
+        XCTAssertTrue(shownAnswer(to: read).contains(tag), "the event added after allowing is not in the calendar")
+        XCTAssertFalse(accessButton.exists, "an allowed permission was asked for again")
+    }
+
+    func testRefusingInTheSystemWindowIsSaidAndTheNextCardLeadsToTheSettingsAndCarriesOnOnceTurnedOn() async throws {
+        forgetWhatTheSystemWasTold(about: .calendar)
+        sendWithKeyboardAway("\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))")
+        XCTAssertTrue(app.waitFor(60) { reveal(accessButton) }, "nothing to tap appeared under the message that needs the calendar")
+        accessButton.tap()
+        let refuse = SystemAlerts.button(["不允许", "Don’t Allow", "Don't Allow", "許可しない"])
+        XCTAssertTrue(refuse.waitForExistence(timeout: 20), "the card did not open the system's own window")
+        refuse.tap()
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessNotRead).firstMatch.exists }, "after refusing, the answer does not say it was not done")
+        XCTAssertTrue(app.waitFor(10) { !accessButton.exists && accessLine.exists }, "the refused card did not become one line")
+        attachScreenshot("the card after refusing", app: app)
+
+        sendWithKeyboardAway("\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))")
+        XCTAssertTrue(app.waitFor(60) { reveal(accessButton) }, "asking again after a refusal brought no card")
+        XCTAssertEqual(accessButton.label, AppStrings.text("access.openSettings"), "the system no longer asks, so the card has to lead to the settings")
+        attachScreenshot("the card once the system no longer asks", app: app)
+        accessButton.tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "the card did not open the settings")
+        let calendars = settings.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["日历", "Calendars", "カレンダー"])).firstMatch
+        XCTAssertTrue(calendars.waitForExistence(timeout: 20), "the settings page has no calendar row: \(settings.debugDescription)")
+        attachScreenshot("the app's page in the settings", app: settings)
+        calendars.tap()
+        let full = settings.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["完全访问", "Full Access", "フルアクセス"])).firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 20), "the calendar page offers no full access: \(settings.debugDescription)")
+        full.tap()
+        attachScreenshot("full access chosen in the settings", app: settings)
+        app.activate()
+        XCTAssertTrue(app.waitFor(90) { app.texts(containing: answers.accessRead).firstMatch.exists }, "back from the settings the waiting read was not done by itself")
+        XCTAssertTrue(app.waitFor(10) { !accessButton.exists }, "the card stayed after the permission was turned on")
+        attachScreenshot("back from the settings", app: app)
+    }
+
+    func testChoosingAFolderFromTheCardLooksInItAndClosingThePickerKeepsTheCard() async throws {
+        sendWithKeyboardAway("\(answers.accessFolderRequest) \(UUID().uuidString.prefix(6))")
+        XCTAssertTrue(app.waitFor(60) { reveal(accessButton) }, "nothing to tap appeared under the message that needs a folder")
+        XCTAssertEqual(accessButton.label, AppStrings.text("access.chooseFolder"))
+        attachScreenshot("the card that asks for a folder", app: app)
+        accessButton.tap()
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "キャンセル"])).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 30), "the card did not open the system's folder picker")
+        attachScreenshot("the system's folder picker", app: app)
+        close.tap()
+        XCTAssertTrue(app.waitFor(20) { !close.exists && reveal(accessButton) }, "closing the picker took the card away")
+        XCTAssertFalse(app.texts(containing: answers.accessLooked).firstMatch.exists, "a folder nobody chose was looked in")
+
+        accessButton.tap()
+        let open = app.buttons.matching(NSPredicate(format: "label IN %@", ["打开", "Open", "開く"])).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 30), "the folder picker has no open button: \(app.debugDescription)")
+        if !open.isEnabled {
+            let folder = app.cells.firstMatch
+            XCTAssertTrue(folder.waitForExistence(timeout: 20), "the folder picker shows no folder: \(app.debugDescription)")
+            folder.tap()
+        }
+        XCTAssertTrue(app.waitFor(20) { open.isEnabled }, "no folder can be chosen: \(app.debugDescription)")
+        attachScreenshot("a folder ready to be chosen", app: app)
+        open.tap()
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessLooked).firstMatch.exists }, "the chosen folder was not looked in by itself")
+        XCTAssertTrue(app.waitFor(10) { !accessButton.exists && accessLine.exists }, "the answered card did not become one line")
+        attachScreenshot("the card after choosing a folder", app: app)
+    }
+
+    func testWhatHimawariThinksOfItselfNeverBringsUpAnAccessCard() async throws {
+        forgetWhatTheSystemWasTold(about: .calendar)
+        let own = "\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))"
+        try await backend.startBackgroundRound(saying: own)
+        let deadline = Date().addingTimeInterval(210)
+        while try await backend.backgroundRound(saying: own).state == "running", Date() < deadline {
+            try await Task.sleep(for: .seconds(1))
+        }
+        let state = try await backend.backgroundRound(saying: own).state
+        XCTAssertEqual(state, "finished")
+        XCTAssertFalse(app.waitFor(5, poll: 1) { accessButton.exists }, "something Himawari thought of itself asked for a permission")
+        XCTAssertFalse(SystemAlerts.button(["不允许", "Don’t Allow", "Don't Allow", "許可しない"]).exists)
+        attachScreenshot("nothing is asked for what Himawari thought of itself", app: app)
+    }
+
+    private var accessButton: XCUIElement { app.buttons.matching(identifier: "access.give").firstMatch }
+
+    private var accessLine: XCUIElement { app.descendants(matching: .any).matching(identifier: "access.line").firstMatch }
+
+    private func forgetWhatTheSystemWasTold(about permission: XCUIProtectedResource) {
+        app.terminate()
+        app.resetAuthorizationStatus(for: permission)
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open again")
+    }
+
     func testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
