@@ -122,6 +122,69 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.keyboards.firstMatch.exists && button.isHittable }, "the tasks button does not come back when the keyboard goes away")
     }
 
+    func testTouchProbeNew() throws {
+        let app = DemoApp.launch("next-31-chat-busy")
+        let puck = app.buttons[SourceText.zh(module, "chat.herPage")].firstMatch
+        let done = app.navigationBars.buttons["完成"].firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "the chat has no avatar")
+        var covered: [String] = []
+        for step in 0..<14 {
+            let frame = puck.frame
+            if let message = try wordsUnder(CGPoint(x: frame.midX, y: frame.midY), in: app) {
+                print("UI_PROBE New \(step) hittable=\(puck.isHittable) \(message.prefix(20))")
+                XCTAssertTrue(puck.isHittable, "step \(step): VoiceOver finds the message “\(message)” where the avatar is drawn")
+                if covered.isEmpty { attachScreenshot("a message under the avatar", app: app) }
+                covered.append(message)
+            }
+            let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 31)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertGreaterThan(covered.count, 2, "no message ever lay under the middle of the avatar, so this proves nothing")
+        let middle = app.windows.firstMatch.frame.midY
+        XCTAssertTrue(app.staticTexts.allElementsBoundByIndex.contains { $0.frame.minY < middle && $0.frame.maxY > middle && $0.isHittable }, "VoiceOver no longer finds the message in the middle of the screen")
+        print("UI_PROBE New covered=\(covered.count)")
+        puck.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "tapping the avatar did not open the Himawari page")
+    }
+
+    func testTouchProbeOld() throws {
+        let app = DemoApp.launch("next-31-chat-busy", arguments: ["-OldTouch", "YES"])
+        let puck = app.buttons[SourceText.zh(module, "chat.herPage")].firstMatch
+        let done = app.navigationBars.buttons["完成"].firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "the chat has no avatar")
+        var covered: [String] = []
+        for step in 0..<14 {
+            let frame = puck.frame
+            if let message = try wordsUnder(CGPoint(x: frame.midX, y: frame.midY), in: app) {
+                print("UI_PROBE Old \(step) hittable=\(puck.isHittable) \(message.prefix(20))")
+                XCTAssertTrue(puck.isHittable, "step \(step): VoiceOver finds the message “\(message)” where the avatar is drawn")
+                if covered.isEmpty { attachScreenshot("a message under the avatar", app: app) }
+                covered.append(message)
+            }
+            let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 31)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertGreaterThan(covered.count, 2, "no message ever lay under the middle of the avatar, so this proves nothing")
+        let middle = app.windows.firstMatch.frame.midY
+        XCTAssertTrue(app.staticTexts.allElementsBoundByIndex.contains { $0.frame.minY < middle && $0.frame.maxY > middle && $0.isHittable }, "VoiceOver no longer finds the message in the middle of the screen")
+        print("UI_PROBE Old covered=\(covered.count)")
+        puck.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "tapping the avatar did not open the Himawari page")
+    }
+
+    private func wordsUnder(_ point: CGPoint, in app: XCUIApplication) throws -> String? {
+        func find(_ element: any XCUIElementSnapshot) -> String? {
+            if [.staticText, .textView, .button].contains(element.elementType), element.frame.contains(point), !element.label.isEmpty || element.elementType == .textView, !element.identifier.hasPrefix("chat.avatar") {
+                return element.label.isEmpty ? String(describing: element.value ?? "") : element.label
+            }
+            for child in element.children {
+                if let words = find(child) { return words }
+            }
+            return nil
+        }
+        return find(try app.snapshot())
+    }
+
     func testTheTasksButtonOpensWhatIsUnderWayNextAndDone() {
         let app = DemoApp.launch("next-31-chat-busy")
         let title = app.navigationBars[SourceText.zh(module, "tasks.door")]

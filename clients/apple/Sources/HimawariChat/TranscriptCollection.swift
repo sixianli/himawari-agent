@@ -43,6 +43,7 @@ struct TranscriptCollection: UIViewRepresentable {
 }
 
 final class TranscriptCollectionView: UICollectionView {
+    private static let probe = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "touch-probe")
     var sizeChanged: () -> Void = {}
     private var laidOutSize = CGSize.zero
     private var passes = 0
@@ -66,6 +67,16 @@ final class TranscriptCollectionView: UICollectionView {
             contentGrewDuringPass = false
             sizeChanged()
         }
+    }
+
+    override func accessibilityHitTest(_ point: CGPoint, event: UIEvent?) -> Any? {
+        if UserDefaults.standard.bool(forKey: "OldTouch") { return super.accessibilityHitTest(point, event: event) }
+        if let window {
+            let touched = window.hitTest(convert(point, to: window), with: event)
+            Self.probe.info("TOUCH_PROBE point=\(Int(point.x)),\(Int(point.y)) window=\(Int(self.convert(point, to: window).x)),\(Int(self.convert(point, to: window).y)) offset=\(Int(self.contentOffset.y)) touched=\(touched.map { String(describing: type(of: $0)) } ?? "nil", privacy: .public) mine=\(touched?.isDescendant(of: self) == true)")
+        }
+        guard let window, window.hitTest(convert(point, to: window), with: event)?.isDescendant(of: self) == true else { return nil }
+        return super.accessibilityHitTest(point, event: event)
     }
 
     func contentSizeChanged() {
