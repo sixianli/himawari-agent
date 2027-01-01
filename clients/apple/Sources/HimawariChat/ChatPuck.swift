@@ -88,6 +88,7 @@ struct ChatPuck: View {
                     .buttonStyle(.pressable)
                     .contentShape(Circle())
                     .accessibilityLabel(Text(L.text("chat.herPage")))
+                    .modifier(PuckProbe())
                     .accessibilityAddTraits(.isHeader)
             } else {
                 disc
@@ -193,5 +194,19 @@ struct EmptyChatMark: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+
+struct PuckProbe: ViewModifier {
+    private let way = UserDefaults.standard.string(forKey: "PuckProbe") ?? "none"
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        switch way {
+        case "shape": content.contentShape(.accessibility, Circle())
+        case "point": content.accessibilityActivationPoint(.center)
+        case "both": content.contentShape(.accessibility, Circle()).accessibilityActivationPoint(.center)
+        default: content
+        }
     }
 }
