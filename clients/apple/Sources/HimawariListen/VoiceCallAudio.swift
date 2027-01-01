@@ -42,6 +42,7 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
                 if !packed.isEmpty { path.hear(packed) }
                 transcript.take(samples, rate: rate)
             },
+            someoneSpeaks: { capture.yield(.holdOn) },
             tell: { tell.yield($0) },
             condition: { microphone in condition.change { $0.microphone = VoiceGearCondition.plain(microphone) } }
         )
@@ -49,15 +50,16 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
 
     private static func sound(
         onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void,
+        someoneSpeaks: @escaping @Sendable () -> Void,
         tell: @escaping @Sendable (VoiceGearNews) -> Void,
         condition: @escaping @Sendable (String) -> Void
     ) -> any VoiceCallHearing {
         #if DEBUG
         if let senses = StagedSenses.launched() {
-            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, condition: condition)
+            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, condition: condition)
         }
         #endif
-        return VoiceCallSound(onMicrophone: onMicrophone, tell: tell, condition: condition)
+        return VoiceCallSound(onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, tell: tell, condition: condition)
     }
 
     public var speaker: VoiceCallSpeaker { sound }
@@ -138,7 +140,7 @@ private final class VoiceWordsReport: @unchecked Sendable {
     }
 }
 
-private final class VoiceMicrophonePacker: @unchecked Sendable {
+final class VoiceMicrophonePacker: @unchecked Sendable {
     private let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(VoicePCM.microphoneRate), channels: 1, interleaved: true)
     private var converter: AVAudioConverter?
 

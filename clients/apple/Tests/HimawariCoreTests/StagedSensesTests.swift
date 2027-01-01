@@ -53,5 +53,18 @@ import Testing
         #expect(speaker.stop() == 1000)
         #expect(!speaker.isPlaying)
     }
+
+    @Test func whatTheSpeakerPlaysComesBackToTheMicrophoneALittleLater() {
+        var speaker = StagedSpeaker()
+        speaker.begin(reply: 1)
+        speaker.play(VoicePCM.data([Float](repeating: 0.5, count: VoicePCM.speakerRate / 10)))
+        #expect(speaker.pass(seconds: 0.09).contains { $0 > 0.4 })
+        speaker.paused = true
+        #expect(speaker.pass(seconds: 0.05) == [Float](repeating: 0, count: VoicePCM.speakerRate / 20))
+        var room = StagedRoom(rate: 1000)
+        let heard = room.microphone(playing: [0.1] + [Float](repeating: 0, count: 19), words: [Float](repeating: 0, count: 20))
+        #expect(heard.firstIndex { $0 != 0 } == 12)
+        #expect(room.microphone(playing: [Float](repeating: 0, count: 20), words: [Float](repeating: 0.2, count: 20)).contains { $0 > 0.21 })
+    }
 }
 #endif

@@ -2,6 +2,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 import HimawariCore
+import HimawariEar
 import HimawariListenEngine
 import Synchronization
 
@@ -20,7 +21,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         let bell: AVAudioPlayerNode
         let way: MicrophoneCourse.Way
         var intake: Intake?
-        var hearsItself = false
+        var aloud = false
+        var cancelsItself = false
     }
 
     private struct Intake {
@@ -28,6 +30,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         let rate: Double
         let channels: UInt32
         let sink: AVAudioSinkNode?
+        let played: SoundRing
+        let playedRate: Double
     }
 
     private static let readEveryMs = 20
@@ -36,11 +40,14 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     private static let longestTickMs = 200
     private static let longestRingDelayMs = 400
     private static let tapFrames: AVAudioFrameCount = 1024
+    private static let playedLeadSeconds = 0.02
+    private static let switchBreaksWithinMs = 500
 
     private let session = AVAudioSession.sharedInstance()
     private let queue = DispatchQueue(label: "himawari.voice-call.sound", qos: .userInteractive)
     private let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: Double(VoicePCM.speakerRate), channels: 1)
     private let onMicrophone: @Sendable (_ samples: [Float], _ rate: Double) -> Void
+    private let someoneSpeaks: @Sendable () -> Void
     private let tell: @Sendable (VoiceGearNews) -> Void
     private let condition: @Sendable (String) -> Void
 
@@ -60,14 +67,25 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     private var ticked = DispatchTime.now()
     private var waiting: CheckedContinuation<Void, Error>?
     private var cancelled = false
+    private var ear: EarWhileSpeaking?
+    private var covered = false
+    private var canCutIn = true
+    private var switched: DispatchTime?
+    private let heardPacker = VoiceMicrophonePacker()
+    private let playedPacker = VoiceMicrophonePacker()
 
-    init(onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void, tell: @escaping @Sendable (VoiceGearNews) -> Void, condition: @escaping @Sendable (String) -> Void) {
+    init(onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void, someoneSpeaks: @escaping @Sendable () -> Void, tell: @escaping @Sendable (VoiceGearNews) -> Void, condition: @escaping @Sendable (String) -> Void) {
         self.onMicrophone = onMicrophone
+        self.someoneSpeaks = someoneSpeaks
         self.tell = tell
         self.condition = condition
     }
 
     func start() async throws {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let ear = try? EarWhileSpeaking()
+            self?.later { $0.ear = ear }
+        }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
                 queue.async { [self] in
@@ -149,6 +167,7 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     func play(_ sound: Data) {
         queue.async { [self] in
             guard let rig, rig.engine.isRunning, let speakerFormat, let buffer = Self.buffer(pcm16: sound, format: speakerFormat) else { return }
+            listenRaw(true)
             let ticket = lock.withLock { playback.queue(frames: Int(buffer.frameLength)) }
             if ticket.silence > 0, let silence = AVAudioPCMBuffer.holding([Float](repeating: 0, count: ticket.silence), format: speakerFormat) {
                 rig.player.scheduleBuffer(silence, completionHandler: nil)
@@ -172,6 +191,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         queue.async { [self] in
             guard paused else { return }
             paused = false
+            ear?.wasMistaken()
+            listenRaw(true)
             if let rig, rig.engine.isRunning, lock.withLock({ playback.isPlaying }) { rig.player.play() }
         }
     }
@@ -227,34 +248,39 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         let microphone = engine.inputNode
         if let sink = rig.intake?.sink { engine.detach(sink) }
         if rig.way == .direct { microphone.removeTap(onBus: 0) }
+        engine.mainMixerNode.removeTap(onBus: 0)
         rig.intake = nil
         self.rig = rig
         let offered = microphone.outputFormat(forBus: 0)
         guard let speakerFormat, offered.sampleRate > 0, offered.channelCount > 0 else { throw VoiceCallProblem.microphoneFailed }
         for source in [rig.player, rig.bell] { engine.connect(source, to: engine.mainMixerNode, format: speakerFormat) }
         let ring = SoundRing(capacity: Int(offered.sampleRate * Self.ringSeconds))
+        let playedRate = engine.mainMixerNode.outputFormat(forBus: 0).sampleRate
+        let played = SoundRing(capacity: max(1, Int(playedRate * Self.ringSeconds)))
         switch rig.way {
         case .processed:
             guard let mono = AVAudioFormat(standardFormatWithSampleRate: offered.sampleRate, channels: 1) else { throw VoiceCallProblem.microphoneFailed }
-            let sink = Self.sink(into: ring)
+            let sink = Self.sink(into: ring, rate: offered.sampleRate)
             engine.attach(sink)
             engine.connect(microphone, to: sink, format: mono)
-            rig.intake = Intake(ring: ring, rate: offered.sampleRate, channels: offered.channelCount, sink: sink)
+            rig.intake = Intake(ring: ring, rate: offered.sampleRate, channels: offered.channelCount, sink: sink, played: played, playedRate: playedRate)
         case .direct:
             guard microphone.inputFormat(forBus: 0).sampleRate == offered.sampleRate else { throw VoiceCallProblem.microphoneFailed }
-            Self.tap(microphone, into: ring)
-            rig.intake = Intake(ring: ring, rate: offered.sampleRate, channels: offered.channelCount, sink: nil)
+            Self.tap(microphone, into: ring, rate: offered.sampleRate)
+            rig.intake = Intake(ring: ring, rate: offered.sampleRate, channels: offered.channelCount, sink: nil, played: played, playedRate: playedRate)
         }
-        rig.hearsItself = rig.way == .direct && !session.isEchoCancelledInputEnabled && speaksAloud
+        rig.aloud = speaksAloud
+        rig.cancelsItself = rig.way == .direct && session.isEchoCancelledInputEnabled
+        if rig.aloud, playedRate > 0 { Self.tap(engine.mainMixerNode, into: played, rate: playedRate) }
         self.rig = rig
         engine.prepare()
         try engine.start()
     }
 
-    private static func tap(_ microphone: AVAudioInputNode, into ring: SoundRing) {
-        microphone.installTap(onBus: 0, bufferSize: tapFrames, format: nil) { buffer, _ in
+    private static func tap(_ node: AVAudioNode, into ring: SoundRing, rate: Double) {
+        node.installTap(onBus: 0, bufferSize: tapFrames, format: nil) { buffer, when in
             guard let samples = buffer.floatChannelData?[0] else { return }
-            ring.write(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+            ring.write(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)), at: AVAudioTime.seconds(forHostTime: when.hostTime), rate: rate)
         }
     }
 
@@ -266,6 +292,7 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         #endif
     }
 
+    private static let rawListeningWorks = Mutex(true)
     private static let workingWay = Mutex(MicrophoneCourse.Way.processed)
 
     private var speaksAloud: Bool {
@@ -285,6 +312,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         case .restart:
             do {
                 quieten()
+                deliver(ear?.finish() ?? [])
+                covered = false
                 try connect()
             } catch {
                 takeDown()
@@ -308,7 +337,8 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
 
     private func tellCondition() {
         let format = rig?.intake.map { "\(Int($0.rate))-\($0.channels)" } ?? "none"
-        condition("\(course.report)-\(format)")
+        let cutIn = "\(rig?.aloud == true ? "aloud" : "quiet")-cutin-\(canCutIn ? "yes" : "no")"
+        condition([course.report, format, cutIn, ear.map(\.report.told) ?? "earless"].joined(separator: "-"))
     }
 
     private static func trouble(_ moment: String, _ error: Error) -> String {
@@ -329,17 +359,18 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         quieten()
         guard let rig else { return }
         if rig.way == .direct { rig.engine.inputNode.removeTap(onBus: 0) }
+        rig.engine.mainMixerNode.removeTap(onBus: 0)
         rig.player.stop()
         rig.bell.stop()
         rig.engine.stop()
         self.rig = nil
     }
 
-    private static func sink(into ring: SoundRing) -> AVAudioSinkNode {
-        AVAudioSinkNode { _, frames, list in
+    private static func sink(into ring: SoundRing, rate: Double) -> AVAudioSinkNode {
+        AVAudioSinkNode { time, frames, list in
             let channel = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list)).first
             if let samples = channel?.mData?.assumingMemoryBound(to: Float.self) {
-                ring.write(UnsafeBufferPointer(start: samples, count: Int(frames)))
+                ring.write(UnsafeBufferPointer(start: samples, count: Int(frames)), at: AVAudioTime.seconds(forHostTime: time.pointee.mHostTime), rate: rate)
             }
             return noErr
         }
@@ -358,15 +389,76 @@ final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
         let passedMs = min(Self.longestTickMs, Int((now.uptimeNanoseconds - ticked.uptimeNanoseconds) / 1_000_000))
         ticked = now
         let intake = rig?.intake
-        let heard = intake?.ring.takeAll() ?? []
+        let (heard, at) = intake.map { $0.ring.takeAll(rate: $0.rate) } ?? ([], 0)
         if let rig, let intake, !heard.isEmpty {
-            let silenced = ownerMuted || interrupted || (rig.hearsItself && lock.withLock { playback.isPlaying })
+            let playing = lock.withLock { playback.isPlaying }
+            let deafens = rig.way == .direct && rig.aloud && !rig.cancelsItself && !earWorks
+            let silenced = ownerMuted || interrupted || (deafens && playing)
             lock.withLock { heardLevels = silenced ? [] : VoiceLevel.lastFour(heardLevels + [Self.level(of: heard)]) }
-            onMicrophone(silenced ? [Float](repeating: 0, count: heard.count) : heard, intake.rate)
+            let samples = silenced ? [Float](repeating: 0, count: heard.count) : heard
+            if earWorks {
+                hear(samples, at: at, from: intake, speaking: playing && !paused)
+            } else {
+                onMicrophone(samples, intake.rate)
+            }
         }
+        noticeBrokenSwitch(now)
+        tellCutIn()
         guard !interrupted else { return }
         if ownerMuted { answer(.success(())) }
         follow(course.tick(heard, passedMs: passedMs, muted: ownerMuted, running: rig?.engine.isRunning == true))
+    }
+
+    private var earWorks: Bool {
+        guard let rig, rig.aloud, ear != nil else { return false }
+        return rig.way == .processed ? Self.rawListeningWorks.withLock { $0 } : !rig.cancelsItself
+    }
+
+    private func hear(_ samples: [Float], at time: TimeInterval, from intake: Intake, speaking: Bool) {
+        let (played, playedAt) = intake.played.takeAll(rate: intake.playedRate)
+        let playedSamples = VoicePCM.samples(playedPacker.pack(played, rate: intake.playedRate))
+        ear?.played(playedSamples, at: playedAt - Self.playedLeadSeconds)
+        deliver(ear?.heard(VoicePCM.samples(heardPacker.pack(samples, rate: intake.rate)), at: time, speaking: speaking) ?? [])
+        let covers = ear?.covers(time) ?? false
+        if covered, !covers {
+            listenRaw(false)
+            tellCondition()
+        }
+        covered = covers
+    }
+
+    private func deliver(_ steps: [EarWhileSpeaking.Step]) {
+        for step in steps {
+            switch step {
+            case let .sound(samples): onMicrophone(samples, Double(VoicePCM.microphoneRate))
+            case .someoneSpeaks: someoneSpeaks()
+            }
+        }
+    }
+
+    private func listenRaw(_ raw: Bool) {
+        guard let rig, rig.way == .processed, rig.engine.isRunning, !raw || earWorks else { return }
+        let microphone = rig.engine.inputNode
+        guard microphone.isVoiceProcessingBypassed != raw else { return }
+        microphone.isVoiceProcessingBypassed = raw
+        switched = .now()
+    }
+
+    private func noticeBrokenSwitch(_ now: DispatchTime) {
+        guard let switched, let rig, !rig.engine.isRunning else { return }
+        self.switched = nil
+        guard now.uptimeNanoseconds - switched.uptimeNanoseconds < UInt64(Self.switchBreaksWithinMs) * 1_000_000 else { return }
+        Self.rawListeningWorks.withLock { $0 = false }
+        rig.engine.inputNode.isVoiceProcessingBypassed = false
+    }
+
+    private func tellCutIn() {
+        guard let rig else { return }
+        let can = !rig.aloud || rig.cancelsItself || (earWorks && ear?.hears == true)
+        guard can != canCutIn else { return }
+        canCutIn = can
+        tell(.canCutIn(can))
+        tellCondition()
     }
 
     private func observe() {

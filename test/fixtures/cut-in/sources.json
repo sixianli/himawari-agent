@@ -1,0 +1,5 @@
+{
+  "only-she-talks": "微软 AEC Challenge（CC-BY-4.0）blind_test_set_icassp2022，0AXg3A2spUqTUNGPZ2P21Q_farend-singletalk-with-movement 第 3 到 9 秒：手机外放别人的话，旁边没人开口。played 是放出去的声音，microphone 是同一台手机的麦克风收到的。https://github.com/microsoft/AEC-Challenge ，取自 https://huggingface.co/datasets/richiejp/aec-challenge-16k",
+  "she-talks-then-he-does": "同一套录音的 447b872c-dee2-4cec-a435-055fec36acfd_doubletalk 第 9 到 15 秒：先只有外放的话，约 4.3 秒起手机旁边的人开口，两边一起说。",
+  "without-her": "she-talks-then-he-does 里从第 4 到 5 秒，用发布的原版 DTLN-aec 128（https://github.com/breizhn/DTLN-aec ，MIT）去掉外放声音后的结果，用来核对 App 里的实现和原版一致。"
+}

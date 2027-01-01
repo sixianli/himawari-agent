@@ -149,6 +149,7 @@ export interface VoiceCallReport {
   readonly answerWaitsMs: readonly number[];
   readonly hungUpAfterMs: number | null;
   readonly phoneSpokeSeconds: number;
+  readonly cutIns: number;
 }
 
 export interface RunInCallPort {

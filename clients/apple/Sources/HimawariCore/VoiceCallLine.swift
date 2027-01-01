@@ -48,7 +48,7 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var holdSeconds: TimeInterval
     public var stopSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, holdSeconds: TimeInterval = 3, stopSeconds: TimeInterval = 1) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, holdSeconds: TimeInterval = 2, stopSeconds: TimeInterval = 1) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs

@@ -417,6 +417,7 @@
 "voice.status.thinking" = "在想";
 "voice.status.doing" = "在办：%@";
 "voice.status.speaking" = "在说，可以插话";
+"voice.status.speaking.only" = "在说";
 "voice.status.working" = "在办事";
 "voice.status.asking" = "等你同意，说或点都行";
 "voice.status.muted" = "已静音";
