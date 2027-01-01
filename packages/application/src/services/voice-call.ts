@@ -182,6 +182,7 @@ export class VoiceCall {
   #stopBrain: () => void = () => undefined;
   #firstWordsMs: number | null = null;
   #phoneSpokeMs = 0;
+  #cutIns = 0;
 
   constructor(options: VoiceCallOptions) {
     this.#options = options;
@@ -350,6 +351,7 @@ export class VoiceCall {
       answerWaitsMs: [...this.#answerWaitsMs],
       hungUpAfterMs: this.#hungUpAfterMs,
       phoneSpokeSeconds: seconds(this.#phoneSpokeMs),
+      cutIns: this.#cutIns,
     };
   }
 
@@ -417,6 +419,7 @@ export class VoiceCall {
       this.#next();
       return;
     }
+    if (this.#reply) this.#cutIns += 1;
     this.#cutReply();
     this.#wordsAt = this.#options.clock.now();
     this.#waitForPause();

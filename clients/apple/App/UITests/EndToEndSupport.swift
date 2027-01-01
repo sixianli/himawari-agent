@@ -276,9 +276,30 @@ struct EndToEndBackend: Sendable {
         return staged.says
     }
 
-    func say(_ question: String) async throws {
+    func say(_ question: String, answer: String = "short") async throws {
         struct Said: Decodable { let said: Bool }
-        let _: Said = try await call("POST", "call/say", query: [URLQueryItem(name: "question", value: question)])
+        let _: Said = try await call(
+            "POST", "call/say",
+            query: [URLQueryItem(name: "question", value: question), URLQueryItem(name: "answer", value: answer)]
+        )
+    }
+
+    struct CallReport: Decodable, Sendable {
+        let cutIns: Int
+        let phoneSpokeSeconds: Double
+    }
+
+    struct CallCondition: Decodable, Sendable {
+        let microphone: String
+    }
+
+    func toldByCalls() async throws -> (reports: [CallReport], conditions: [CallCondition]) {
+        struct Told: Decodable {
+            let reports: [CallReport]
+            let conditions: [CallCondition]
+        }
+        let told: Told = try await call("GET", "call")
+        return (told.reports, told.conditions)
     }
 
     func connectMac() async throws {

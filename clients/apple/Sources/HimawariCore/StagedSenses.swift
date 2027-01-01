@@ -54,7 +54,7 @@ public struct StagedMicrophone: Sendable {
 
 public struct StagedSpeaker: Sendable {
     private var playback = VoicePlayback(framesPerSecond: VoicePCM.speakerRate)
-    private var waiting: [(ticket: VoicePlayback.Ticket, frames: Int)] = []
+    private var waiting: [(ticket: VoicePlayback.Ticket, samples: ArraySlice<Float>)] = []
     public var paused = false
 
     public init() {}
@@ -66,30 +66,55 @@ public struct StagedSpeaker: Sendable {
     public mutating func begin(reply: Int) { playback.begin(reply: reply) }
 
     public mutating func play(_ sound: Data) {
-        let frames = sound.count / MemoryLayout<Int16>.size
-        guard frames > 0 else { return }
-        let ticket = playback.queue(frames: frames)
-        waiting.append((ticket, frames + ticket.silence))
+        let samples = VoicePCM.samples(sound)
+        guard !samples.isEmpty else { return }
+        let ticket = playback.queue(frames: samples.count)
+        waiting.append((ticket, ([Float](repeating: 0, count: ticket.silence) + samples)[...]))
     }
 
-    public mutating func pass(seconds: TimeInterval) {
-        guard !paused else { return }
+    @discardableResult
+    public mutating func pass(seconds: TimeInterval) -> [Float] {
         var left = Int(seconds * Double(VoicePCM.speakerRate))
-        while left > 0, let next = waiting.first {
-            guard next.frames <= left else {
-                waiting[0].frames -= left
-                return
-            }
-            left -= next.frames
+        var played: [Float] = []
+        while !paused, left > 0, let next = waiting.first {
+            let part = next.samples.prefix(left)
+            played += part
+            left -= part.count
+            waiting[0].samples = next.samples.dropFirst(part.count)
+            guard waiting[0].samples.isEmpty else { break }
             waiting.removeFirst()
             playback.finished(next.ticket)
         }
+        return played + [Float](repeating: 0, count: left)
     }
 
     public mutating func stop() -> Int {
         waiting = []
         paused = false
         return playback.stop()
+    }
+}
+
+public struct StagedRoom: Sendable {
+    private static let echoes: [(afterMs: Int, share: Float)] = [(12, 0.5), (19, -0.28), (31, 0.2), (47, -0.14), (74, 0.09), (110, 0.05)]
+    private static let loudest: Float = 0.6
+
+    private let rate: Int
+    private var played: [Float]
+
+    public init(rate: Int = VoicePCM.microphoneRate) {
+        self.rate = rate
+        played = [Float](repeating: 0, count: (Self.echoes.map(\.afterMs).max() ?? 0) * rate / 1000)
+    }
+
+    public mutating func microphone(playing: [Float], words: [Float]) -> [Float] {
+        let before = played.count
+        played += playing.map { Self.loudest * tanh($0 / Self.loudest) }
+        let heard = words.indices.map { index in
+            Self.echoes.reduce(words[index]) { sum, echo in sum + echo.share * played[before + index - echo.afterMs * rate / 1000] }
+        }
+        played.removeFirst(playing.count)
+        return heard
     }
 }
 #endif

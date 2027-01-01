@@ -1251,6 +1251,11 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
+    func testHimawariStopsAndAnswersWhenTheOwnerSpeaksWhileItIsTalkingAndNotForItsOwnVoice() async throws {
+        executionTimeAllowance = 420
+        try await StagedCall(test: self, app: app, backend: backend, origin: origin).cutIn()
+    }
+
     func testAFileHimawariWroteOpensFromItsAnswer() async throws {
         let tag = String(UUID().uuidString.prefix(6))
         let name = "e2e-\(tag).txt"
