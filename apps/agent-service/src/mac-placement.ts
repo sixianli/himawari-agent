@@ -7,7 +7,10 @@ import type {
 export const MAC_PLACEMENT_LIMIT = 100;
 export const MAC_PRESENCE_WINDOW_SECONDS = 300;
 
+export const PLACED_ON_MAC = "PLACED_ON_MAC";
+
 export interface NotificationPlacement {
+  adopt(id: string, expiresAtMilliseconds: number): void;
   place(notification: DeviceNotificationDeliver, expiresAtMilliseconds: number): boolean;
   holds(id: string): boolean;
   withdraw(id: string): void;
@@ -26,11 +29,15 @@ export class MacPlacement implements NotificationPlacement {
   readonly #options: MacPlacementOptions;
   readonly #placed = new Map<
     string,
-    { readonly devices: readonly string[]; readonly expiresAt: number }
+    { readonly devices: readonly string[] | "unknown"; readonly expiresAt: number }
   >();
 
   constructor(options: MacPlacementOptions) {
     this.#options = options;
+  }
+
+  adopt(id: string, expiresAt: number): void {
+    if (!this.#placed.has(id)) this.#placed.set(id, { devices: "unknown", expiresAt });
   }
 
   holds(id: string): boolean {
@@ -56,8 +63,9 @@ export class MacPlacement implements NotificationPlacement {
     const placed = this.#placed.get(id);
     if (!placed) return;
     this.#placed.delete(id);
-    for (const deviceId of placed.devices)
-      this.#options.hub.send(deviceId, { event: "notification.withdraw", data: { id } });
+    const frame = { event: "notification.withdraw", data: { id } } as const;
+    if (placed.devices === "unknown") this.#options.hub.sendToAll(frame);
+    else for (const deviceId of placed.devices) this.#options.hub.send(deviceId, frame);
   }
 
   heldCount(): number {
