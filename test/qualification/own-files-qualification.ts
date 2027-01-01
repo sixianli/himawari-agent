@@ -113,13 +113,41 @@ computerDescribe("[ADR-0446] 自己这件事里新建的文件自己收走（真
     ]);
     const cards = await round.approvals();
     expect(cards).toHaveLength(1);
-    expect(await round.artifacts.held({ ...scope, approvalId: cards[0]?.id ?? "" })).toMatchObject({
-      kind: "deleted",
-      state: "pending",
-      path: OWNERS_FILE,
-    });
+    expect(await round.artifacts.held({ ...scope, approvalId: cards[0]?.id ?? "" })).toMatchObject([
+      { kind: "deleted", state: "pending", path: OWNERS_FILE },
+    ]);
     expect((await inComputer("ls workspace")).trim().split("\n")).toEqual([OWNERS_FILE]);
     expect((await round.fileEntries()).map((entry) => entry.preview)).toEqual([OWNERS_FILE]);
     await files.close({ ownerId: OWNER_ID, runId: RUN_ID });
+  }, 180_000);
+
+  it("同一件事先后要删你的两个文件：一张卡；留下的那个还在，点了删的那个真没了", async () => {
+    const round = await fileChangeRound(false, (cleanup) => cleanups.push(cleanup));
+    const files = createProductionComputerFiles({ computers: client });
+    const now = round.begin({ runId: "run-two-of-yours" });
+    await inComputer("mkdir -p workspace && printf trip > workspace/trip.html");
+    await inComputer("printf menu > workspace/menu.html");
+    await round.yours("trip.html", "trip");
+    await round.yours("menu.html", "menu");
+
+    await inComputer("rm workspace/trip.html", now.runId);
+    await round.step(files, "call-rm-trip", now);
+    await inComputer("rm workspace/menu.html", now.runId);
+    await round.step(files, "call-rm-menu", now);
+    const cards = await round.approvals();
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    if (!card) throw new Error("no card");
+    expect(card.display?.bodyPreview).toMatch(/^删了也能找回/u);
+    await files.close({ ownerId: OWNER_ID, runId: now.runId });
+
+    await round.respond(card, "approved", ["menu.html"]);
+    expect(await round.changes.answered(card.id, "approved", files, ["menu.html"])).toEqual([
+      "applied",
+      "dropped",
+    ]);
+    const left = (await inComputer("ls workspace")).trim().split("\n");
+    expect(left).toContain("menu.html");
+    expect(left).not.toContain("trip.html");
   }, 180_000);
 });

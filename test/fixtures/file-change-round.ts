@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -148,13 +149,14 @@ export async function fileChangeRound(
       createdAt: T1,
     },
   });
+  const fileChangeAsker = productionFileChangeAsker({ ownerScope, registry });
   const changes = new ProductionFileChanges({
     scope,
     store: artifacts,
     ledger: repository.actionLedger(),
     ids,
     now: clock.now,
-    ask: productionFileChangeAsker({ ownerScope, registry }),
+    ask: () => fileChangeAsker,
     outsideRun: async (runId) => externalEventOrigin(await source.read(runId as never)) !== null,
     warn: () => {},
   });
@@ -195,7 +197,11 @@ export async function fileChangeRound(
   };
   const approvals = async () =>
     (await store.listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
-  const respond = async (pending: GovernedApprovalRequest, decision: "approved" | "denied") => {
+  const respond = async (
+    pending: GovernedApprovalRequest,
+    decision: "approved" | "denied",
+    keptFiles?: readonly string[],
+  ) => {
     const intent = pending.intentSnapshot as GovernedActionIntent;
     const grant =
       decision === "approved"
@@ -229,7 +235,7 @@ export async function fileChangeRound(
       semanticSnapshotHash: pending.semanticSnapshotHash,
       response:
         decision === "approved" && grant
-          ? { decision, grant, recentAuthenticationRef: null }
+          ? { decision, grant, recentAuthenticationRef: null, ...(keptFiles ? { keptFiles } : {}) }
           : { decision: "denied" },
     } as never);
   };
@@ -254,6 +260,31 @@ export async function fileChangeRound(
         sizeBytes: text.length,
         sha256: null,
         copyRef: copy.ref,
+        overlapped: false,
+        createdAt: now,
+      },
+    });
+  };
+  const yours = async (
+    name: string,
+    text: string,
+    { threadId = THREAD_ID, copy = true }: { threadId?: string; copy?: boolean } = {},
+  ) => {
+    const bytes = Buffer.from(text);
+    await artifacts.register({
+      ...scope,
+      artifact: {
+        id: `artifact-${name}`,
+        threadId,
+        runId: RUN_ID,
+        toolCallId: `call-yours-${name}`,
+        source: "upload",
+        path: name,
+        kind: "web",
+        mediaType: "text/html",
+        sizeBytes: bytes.byteLength,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        copyRef: copy ? (await saveCopy(`yours-${name}`, bytes)).ref : null,
         overlapped: false,
         createdAt: now,
       },
@@ -366,6 +397,7 @@ export async function fileChangeRound(
     ).items;
   return {
     begin,
+    yours,
     files,
     artifacts,
     repository,

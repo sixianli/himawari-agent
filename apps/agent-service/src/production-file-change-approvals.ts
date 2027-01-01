@@ -1,74 +1,99 @@
 import {
-  APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+  APPROVAL_FILE_TARGET,
   type ApprovalDisplayInput,
   approvalBodyPreview,
   type ToolActionRegistry,
 } from "@himawari-agent/application";
+import { APPROVAL_DISPLAY_BODY_MAX_CHARACTERS } from "@himawari-agent/gateway-contracts";
 import type { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
 import {
   FILE_APPLY_CAPABILITY_REF,
-  type FileChangeApprovalRequest,
   type FileChangeAsker,
+  type FileChangeCard,
 } from "./production-file-changes.js";
 
 type RunId = Parameters<OwnerScopeAuthorization["authorize"]>[0]["runId"];
 
 const identity = async (_key: string, value: unknown) => value;
 
-export function fileChangeApprovalDisplay(
-  request: FileChangeApprovalRequest,
-): ApprovalDisplayInput {
-  const name = request.path.split("/").at(-1) ?? request.path;
-  const title = request.kind === "deleted" ? `Himawari 想删掉 ${name}` : `Himawari 想改 ${name}`;
-  const why = request.outsideRun
+const fileName = (path: string) => path.split("/").at(-1) ?? path;
+
+function recovery({ items }: FileChangeCard): string {
+  const lost = items.filter(({ recoverable }) => !recoverable);
+  if (lost.length === 0) return "删了也能找回：在“做过的事”里点撤回。";
+  const gone = `没有存副本，删了找不回：${lost.map(({ path }) => path).join("、")}。`;
+  return lost.length === items.length
+    ? gone
+    : `${gone}\n其余的删了也能找回：在“做过的事”里点撤回。`;
+}
+
+export function fileChangeApprovalDisplay(card: FileChangeCard): ApprovalDisplayInput {
+  const { items, kind } = card;
+  const names = items.length === 1 ? fileName(items[0]?.path ?? "") : `${items.length} 个文件`;
+  const why = items.some(({ outsideRun }) => outsideRun)
     ? "这一轮是一封邮件或一条通知引起的，不是你让它做的。"
     : "删掉你已有的文件要先问你。";
+  const since =
+    kind === "deleted"
+      ? "你点同意时文件已经被别的改动改过，没有删；请再定一次。"
+      : "你点同意时这个文件已经被别的改动改过，没有覆盖；下面的改动是按它现在的样子重新算的，请再定一次。";
   const what =
-    request.kind === "deleted"
-      ? "删除先放在草稿里，你同意了才真的删；不同意就保持原样。"
+    kind === "deleted"
+      ? "你同意了才真的删；不同意就保持原样。"
       : "改动先放在草稿里，你同意了才收进这个文件；不同意就保持原样。";
-  const since = request.changedSince
-    ? "你点同意时这个文件已经被别的改动改过，没有覆盖；下面的改动是按它现在的样子重新算的，请再定一次。"
-    : "";
   return {
-    displayTitle: title,
+    displayTitle: kind === "deleted" ? `Himawari 想删掉 ${names}` : `Himawari 想改 ${names}`,
     bodyPreview: approvalBodyPreview(
-      `${request.path}\n${since}${why}${what}`,
-      APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
+      [
+        ...(kind === "deleted" ? [recovery(card)] : []),
+        ...items.map(({ path }) => path),
+        `${card.changedSince ? since : ""}${why}${what}`,
+      ].join("\n"),
+      APPROVAL_DISPLAY_BODY_MAX_CHARACTERS - 1,
     ),
     origin: null,
   };
 }
 
+const fileTargets = ({ items }: FileChangeCard) =>
+  items.map(({ path }) => ({ type: APPROVAL_FILE_TARGET, ref: path }));
+
 export function productionFileChangeAsker(options: {
-  readonly ownerScope: Pick<OwnerScopeAuthorization, "authorize">;
+  readonly ownerScope: Pick<OwnerScopeAuthorization, "authorize" | "amendCard" | "withdrawCard">;
   readonly registry: ToolActionRegistry;
 }): FileChangeAsker {
-  return async (request) => {
-    const row = options.registry.forCapability(FILE_APPLY_CAPABILITY_REF);
-    if (!row) return null;
-    const permission = await options.ownerScope.authorize(
-      {
-        runId: request.runId as RunId,
-        toolCallId: request.toolCallId,
-        capabilityRef: FILE_APPLY_CAPABILITY_REF,
-        arguments: { path: request.path, kind: request.kind },
-        dataClassification: request.dataClassification,
-        executionDeadlineAt: request.askUntil,
-      },
-      {
-        ...row,
-        actionKind: request.kind === "deleted" ? "DELETE" : row.actionKind,
-      },
-      identity,
-      undefined,
-      {
-        step: request.step,
-        ask: { until: request.askUntil, answerGoesTo: "program" },
-        targets: [{ type: "owner-file", ref: request.path }],
-        display: async () => fileChangeApprovalDisplay(request),
-      },
-    );
-    return permission.decision === "ASK" ? permission.approvalRequest.id : null;
+  return {
+    ask: async (request) => {
+      const row = options.registry.forCapability(FILE_APPLY_CAPABILITY_REF);
+      if (!row) return null;
+      const { card } = request;
+      const permission = await options.ownerScope.authorize(
+        {
+          runId: request.runId as RunId,
+          toolCallId: request.toolCallId,
+          capabilityRef: FILE_APPLY_CAPABILITY_REF,
+          arguments: { path: card.items[0]?.path ?? "", kind: card.kind },
+          dataClassification: request.dataClassification,
+          executionDeadlineAt: request.askUntil,
+        },
+        { ...row, actionKind: card.kind === "deleted" ? "DELETE" : row.actionKind },
+        identity,
+        undefined,
+        {
+          step: request.step,
+          ask: { until: request.askUntil, answerGoesTo: "program" },
+          targets: fileTargets(card),
+          display: async () => fileChangeApprovalDisplay(card),
+        },
+      );
+      return permission.decision === "ASK" ? permission.approvalRequest : null;
+    },
+    amend: (approvalId, card, dataClassification) =>
+      options.ownerScope.amendCard(approvalId, {
+        targets: fileTargets(card),
+        ...(dataClassification ? { dataClassification } : {}),
+        display: fileChangeApprovalDisplay(card),
+      }),
+    withdraw: (approvalId) => options.ownerScope.withdrawCard(approvalId),
   };
 }

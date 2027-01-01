@@ -1,0 +1,5 @@
+{
+  "alters": ["held_file_changes"],
+  "rebuilds": ["held_file_changes"],
+  "retires": ["held_file_changes(approval_id)"]
+}

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  AmendApprovalInput,
   ApprovalChangeMarker,
   ApprovalRequest,
   ApprovedOnCreation,
@@ -32,6 +33,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   APPROVAL_RUN_OVER,
+  amendedApproval,
   approvalMatchesIntent,
   approvalOutlivesRun,
   isApprovalResolutionReplay,
@@ -779,6 +781,8 @@ export class SqliteDurableOperations {
     }) => this.listApprovals(payload),
     "authorization.approvalChangeMarker": (payload: { ownerId: string; agentId: string }) =>
       this.approvalChangeMarker(payload),
+    "authorization.amendApproval": (payload: { input: AmendApprovalInput }) =>
+      this.amendApproval(payload.input),
     "authorization.resolveApproval": (payload: { input: ResolveApprovalInput }) =>
       this.resolveApproval(payload.input),
     "authorization.listGrants": (payload: { ownerId: string; agentId: string }) =>
@@ -1938,6 +1942,25 @@ export class SqliteDurableOperations {
       );
   }
 
+  private amendApproval(input: AmendApprovalInput): ApprovalRequest {
+    this.assertDiskHeadroom();
+    return this.database
+      .transaction(() => {
+        const current = this.approvalRow(input.approvalRequestId);
+        if (!current) this.fail("PORT_NOT_FOUND", `Approval ${input.approvalRequestId} not found`);
+        const amended = amendedApproval(current, input);
+        if (!amended) this.fail("PORT_CONFLICT", `Approval ${current.id} cannot be amended`);
+        this.database
+          .prepare(
+            `UPDATE approval_requests SET revision = ?, semantic_snapshot_hash = ?, record_json = ?
+             WHERE id = ?`,
+          )
+          .run(amended.revision, amended.semanticSnapshotHash, JSON.stringify(amended), amended.id);
+        return amended;
+      })
+      .immediate();
+  }
+
   private resolveApproval(input: ResolveApprovalInput): ApprovalRequest {
     this.assertDiskHeadroom();
     const transaction = this.database.transaction(() => {
@@ -1995,6 +2018,7 @@ export class SqliteDurableOperations {
           ? { recentAuthenticationRef: input.recentAuthenticationRef }
           : {}),
         ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
+        ...(input.keptFiles?.length ? { keptFiles: input.keptFiles } : {}),
       };
       if (input.grant) this.insertGrant(input.grant);
       this.database
