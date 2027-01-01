@@ -4554,6 +4554,7 @@ const report = (name, prefix, fields) => {
 report("listed", "app-tools-listed:", ["app", "labels"]);
 report("read", "app-tool-reading:", ["app", "label", "reading", "tool", "confidence"]);
 report("agreed", "app-tool-agreed:", ["app", "tool"]);
+report("words", "app-tool-words:", ["app", "tool", "words"]);
 JS
   ) 2>&1
 }
