@@ -50,7 +50,11 @@ import {
   PROJECT_REQUIREMENT_USER_WORDS,
 } from "@himawari-agent/prompt-catalog";
 import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
-import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type GithubAccess,
+  type ProjectLine,
+  UserComputerError,
+} from "@himawari-agent/runtime-sandbox/computers";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
@@ -184,6 +188,7 @@ export interface ProjectLineBench {
   check: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   answeredBy: { readonly model: string; readonly price: number } | null;
   quotas: readonly object[];
+  noRoom: boolean;
   wake(): void;
   open(input: Record<string, unknown>): Promise<string>;
   manage(args: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -315,6 +320,7 @@ export async function projectLineBench(
     readonly reserveMicros?: number;
     readonly pace?: { readonly quietMinutes: number; readonly commandMinutes: number };
     readonly modelSilentMs?: number;
+    readonly finalCheckAgainMs?: number;
     readonly github?: GithubApp;
     readonly chat?: readonly ScriptedReply[];
   } = {},
@@ -436,7 +442,8 @@ export async function projectLineBench(
       (await traffic.get(line)?.read()) ?? { sites: [], blocked: [], more: false },
   });
   const fileComputer = await localFileComputer(now());
-  const computers = localComputers(({ project, line }) => {
+  const computers = localComputers(async ({ project, line }) => {
+    if (bench.noRoom) throw new UserComputerError("COMPUTER_WAITING_FOR_MEMORY");
     const existing = machines.get(line);
     if (existing) return existing;
     const machine = (async () => {
@@ -666,6 +673,7 @@ export async function projectLineBench(
       payloads,
       protector,
       clock,
+      ...(options.finalCheckAgainMs ? { finalCheckAgainMs: options.finalCheckAgainMs } : {}),
       onFailure: (code, error) => failures.push({ code, error: String(error) }),
     });
     subthreads.attachProjects(work);
@@ -1174,6 +1182,7 @@ export async function projectLineBench(
     takeOver: (threadId) => live.work.takeOver(threadId),
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
+    noRoom: false,
     answeredBy: null,
     quotas: [],
     wake: () => live.subthreads.projectRunEnded(),
