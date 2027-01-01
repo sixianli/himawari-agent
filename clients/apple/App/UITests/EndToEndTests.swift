@@ -957,6 +957,55 @@ final class EndToEndTests: XCTestCase {
         app.texts(containing: "\(said)（\(text)）").firstMatch
     }
 
+    func testPuckProbeA() async throws {
+        try await puckProbe("A")
+    }
+
+    func testPuckProbeB() async throws {
+        try await puckProbe("B")
+    }
+
+    func testPuckProbeC() async throws {
+        try await puckProbe("C")
+    }
+
+    private func puckProbe(_ name: String) async throws {
+        let text = "\(answers.cartRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(text)
+        _ = app.waitFor(90) { answerFinished(to: text) }
+        puckSample("\(name) none live")
+        for (index, way) in ["none", "shape", "point", "both"].enumerated() {
+            app.terminate()
+            app.launchArguments += ["-PuckProbe", way]
+            app.launch()
+            _ = app.composer.waitForExistence(timeout: 20)
+            for step in 0..<6 {
+                puckSample("\(name) \(way) \(index).\(step)")
+                let from = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 33)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            attachScreenshot("puck \(name) \(way)", app: app)
+        }
+        XCTFail("probe")
+    }
+
+    private func puckSample(_ note: String) {
+        let puck = app.buttons[AppStrings.text("chat.herPage")].firstMatch
+        let frame = puck.frame
+        print("UI_PROBE \(note) at=\(Date().timeIntervalSince1970) hittable=\(puck.isHittable) frame=\(frame)")
+        guard let root = try? app.snapshot() else { return }
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+        var order = 0
+        func walk(_ element: any XCUIElementSnapshot, _ depth: Int) {
+            order += 1
+            if element.frame.contains(middle), element.frame.height < 800 || !element.label.isEmpty {
+                print("UI_PROBE_UNDER \(note) \(order) depth=\(depth) type=\(element.elementType.rawValue) id=\(element.identifier) label=\(element.label.prefix(24).replacingOccurrences(of: "\n", with: " ")) frame=\(element.frame)")
+            }
+            for child in element.children { walk(child, depth + 1) }
+        }
+        walk(root, 0)
+    }
+
     private func openPasswords() {
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
