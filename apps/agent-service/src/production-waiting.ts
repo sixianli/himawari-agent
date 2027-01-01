@@ -88,11 +88,17 @@ export class ProductionWaitingControl {
       ({ status, expiresAt }) => status === "pending" && Date.parse(expiresAt) > now,
     );
     const agents = (await this.#options.agents?.proposals.waiting()) ?? [];
-    const projects = (await this.#projects()).filter(
+    const allProjects = await this.#projects();
+    const projects = allProjects.filter(
       ({ approval, connectionStatus, notes }) =>
         approval === "pending" && connectionStatus !== "revoked" && notes > 0,
     );
-    return { agents, projects, count: approvals.length + agents.length + projects.length };
+    return {
+      agents,
+      projects,
+      allProjects,
+      count: approvals.length + agents.length + projects.length,
+    };
   }
 
   async count(): Promise<number> {
@@ -100,11 +106,11 @@ export class ProductionWaitingControl {
   }
 
   async revision(): Promise<string> {
-    const { agents, count } = await this.#cards();
+    const { agents, allProjects, count } = await this.#cards();
     return JSON.stringify([
       count,
       agents.map(({ subjectRef, total, through }) => [subjectRef, total, through]),
-      (await this.#projects()).map(({ connectionId, projectId, approval, notes }) => [
+      allProjects.map(({ connectionId, projectId, approval, notes }) => [
         connectionId,
         projectId,
         approval,
