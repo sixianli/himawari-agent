@@ -219,6 +219,7 @@ describe("[iOS-7] proactive source registry", () => {
             if (accepted) submitted.push(input);
             return { accepted };
           },
+          wake: () => undefined,
         },
         perCheckMs: extra.perCheckMs ?? 180_000,
         timeZone: fixedTimeZone(TIME_ZONE),
