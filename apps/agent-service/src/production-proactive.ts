@@ -197,6 +197,7 @@ interface PendingAuthorization {
     readonly callbackScheme: string;
     reply?: { readonly code: string | null; readonly error: string | null };
   };
+  outcome?: ProactiveAuthorizationOutcome;
 }
 
 export class ProductionProactive {
@@ -206,6 +207,7 @@ export class ProductionProactive {
   readonly #mail: ProactiveMailCheckService;
   #inbox: MailInboxPort | undefined;
   readonly #states = new Map<string, PendingAuthorization>();
+  readonly #finishing = new Map<string, Promise<ProactiveAuthorizationOutcome>>();
   #writes: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> | undefined;
@@ -393,7 +395,13 @@ export class ProductionProactive {
     readonly error: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (pending && pending.app.reply === undefined && pending.expiresAt > this.#now()) {
+    if (
+      pending &&
+      pending.app.reply === undefined &&
+      pending.outcome === undefined &&
+      !this.#finishing.has(input.state as string) &&
+      pending.expiresAt > this.#now()
+    ) {
       pending.app.reply = { code: input.code, error: input.error };
       const state = input.state as string;
       this.#writes = this.#writes.then(() => this.#persist(state));
@@ -407,6 +415,46 @@ export class ProductionProactive {
     readonly deviceId: string;
     readonly state: string;
   }): Promise<ProactiveAuthorizationOutcome> {
+    const pending = this.#states.get(input.state);
+    if (!pending) {
+      this.#options.onAuthorizationFailed?.("state_unknown");
+      return "expired";
+    }
+    if (pending.owner !== input.deviceId) {
+      this.#options.onAuthorizationFailed?.("device_mismatch");
+      return "failed";
+    }
+    if (pending.outcome !== undefined) return pending.outcome;
+    const started = this.#finishing.get(input.state);
+    if (started) return started;
+    const finishing = this.#finishOnce(input.state, pending);
+    this.#finishing.set(input.state, finishing);
+    try {
+      return await finishing;
+    } finally {
+      this.#finishing.delete(input.state);
+    }
+  }
+
+  async #finishOnce(
+    state: string,
+    pending: PendingAuthorization,
+  ): Promise<ProactiveAuthorizationOutcome> {
+    await this.#writes;
+    await this.#forget(state);
+    const outcome = await this.#finish(pending);
+    const { owner, expiresAt, app } = pending;
+    this.#states.set(state, {
+      owner,
+      expiresAt,
+      app: { callbackScheme: app.callbackScheme },
+      outcome,
+    });
+    await this.#persist(state);
+    return outcome;
+  }
+
+  async #finish(pending: PendingAuthorization): Promise<ProactiveAuthorizationOutcome> {
     const fail = (
       reason: string,
       outcome: Exclude<ProactiveAuthorizationOutcome, "connected" | "denied"> = "failed",
@@ -414,11 +462,6 @@ export class ProductionProactive {
       this.#options.onAuthorizationFailed?.(reason);
       return outcome;
     };
-    const pending = this.#states.get(input.state);
-    if (!pending) return fail("state_unknown", "expired");
-    if (pending.owner !== input.deviceId) return fail("device_mismatch");
-    this.#states.delete(input.state);
-    await this.#forget(input.state);
     const reply = pending.app.reply;
     if (pending.expiresAt <= this.#now()) return fail("state_expired", "expired");
     if (!reply) return fail("no_callback_received", "expired");

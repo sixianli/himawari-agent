@@ -1488,9 +1488,10 @@
         "next-3-her-gmail",
         "next-3-her-app",
         "next-20-her-offered-apps",
-        "next-20-her-app-client"
+        "next-20-her-app-client",
+        "next-28-her-app-unheard"
       ],
-      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”；没连上的应用只在“添加应用”里，备好的排在“填网址添加”前面；要先登记的应用有回调地址能复制，没填编号时“连接”点不了（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
+      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”；没连上的应用只在“添加应用”里，备好的排在“填网址添加”前面；要先登记的应用有回调地址能复制，没填编号时“连接”点不了；登录送出后没等到回话时说还不知道接没接上，不说没连上（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
       "tests": [
         "HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
@@ -1498,7 +1499,8 @@
         "HimawariUITests/SettingsPagesTests/testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied",
         "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes",
         "HimawariUITests/SettingsPagesTests/testAppsNotConnectedYetAreOnlyUnderAddAppAndTheURLFormComesAfterThem",
-        "HimawariUITests/SettingsPagesTests/testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID"
+        "HimawariUITests/SettingsPagesTests/testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID",
+        "HimawariUITests/SettingsPagesTests/testALostAnswerIsNotCalledAFailedConnection"
       ]
     },
     {

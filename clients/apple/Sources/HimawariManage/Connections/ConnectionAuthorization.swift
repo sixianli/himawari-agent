@@ -18,6 +18,7 @@ public enum ConnectionOutcome: Equatable, Sendable {
     case exchangeFailed
     case serverRejected
     case unreachable
+    case unheard
     case failed
     case cancelled
     case clientRequired(redirectUri: String, setup: AppClientSetup? = nil)
@@ -57,7 +58,12 @@ enum ConnectionAuthorization {
             guard started.kind == "browser", let page = started.authorizationUrl.flatMap(URL.init(string:)) else { return .failed }
             guard let returned = try await signIn(page, callbackScheme) else { return .cancelled }
             guard let state = state(in: returned, scheme: callbackScheme, host: callbackHost) else { return .failed }
-            let finishedData = try await gateway.post(completePath, body: ["state": .string(state)])
+            let finishedData: Data
+            do {
+                finishedData = try await gateway.post(completePath, body: ["state": .string(state)])
+            } catch is URLError {
+                return .unheard
+            }
             switch try JSONDecoder().decode(Finished.self, from: finishedData).outcome {
             case "connected": return .connected
             case "denied": return .denied
