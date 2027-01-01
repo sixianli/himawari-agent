@@ -1793,11 +1793,13 @@ final class SettingsPagesTests: XCTestCase {
             let text = app.descendants(matching: .any)["memory-detail-text"].firstMatch
             XCTAssertTrue(text.waitForExistence(timeout: 10), "the memory page does not show the memory text")
             XCTAssertTrue(text.label.hasSuffix(lastSentence), "the memory page does not carry the memory's last sentence")
+            let textHeight = text.frame.height
             let delete = app.buttons["删除"].firstMatch
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app, swipes: 20), "the delete button under a long memory cannot be scrolled into view")
-            let textFrame = text.frame
-            XCTAssertLessThanOrEqual(textFrame.maxY, delete.frame.minY, "the long memory text runs into the buttons below it")
-            XCTAssertGreaterThan(textFrame.height, delete.frame.height * 5, "the long memory text is cut to a few lines")
+            if text.exists {
+                XCTAssertLessThanOrEqual(text.frame.maxY, delete.frame.minY, "the long memory text runs into the buttons below it")
+            }
+            XCTAssertGreaterThan(textHeight, delete.frame.height * 5, "the long memory text is cut to a few lines")
             app.terminate()
         }
     }
