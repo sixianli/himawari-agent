@@ -150,6 +150,8 @@ const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "services/logo", signed: true },
   { method: "GET", path: "looks", signed: true },
   { method: "POST", path: "looks/choose", signed: true },
+  { method: "POST", path: "looks/make", signed: true },
+  { method: "POST", path: "looks/delete", signed: true },
   { method: "GET", path: "looks/pictures/{digest}", signed: true },
 ] as const);
 
@@ -166,6 +168,8 @@ const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
     "u",
   ),
 }));
+
+const TWICE_THE_BODY_PATHS = new Set(["looks/make"]);
 
 const BASE64_CARRYING_PATHS = new Set([
   "attachments",
@@ -186,6 +190,7 @@ export function handleDeviceRequests(device: FastifyInstance, options: DeviceApi
     const path = requestPath(request).slice(DEVICE_API_PREFIX.length + 1);
     if (path === DEVICE_SHARE_PATH)
       return options.configuration().limits["device.upload.file_bytes"] + SHARE_BESIDE_FILE_BYTES;
+    if (TWICE_THE_BODY_PATHS.has(path)) return limit * 2;
     return BASE64_CARRYING_PATHS.has(path) ? limit * ESCAPED_SLASH_CHARACTERS : limit;
   };
   const bodyLimit = (request: FastifyRequest) =>

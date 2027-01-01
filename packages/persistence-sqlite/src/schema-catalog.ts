@@ -1974,6 +1974,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "made_looks",
+    "MadeLookStorePort",
+    "one row per look drawn for the owner: when it was made, when the owner kept it, where the figure stands in the drawing; the drawing stays in the protected payload the row points to",
+    "payload_reference",
+    "removed with its payloads when the owner deletes the look or never keeps it; cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "made_look_pictures",
+    "MadeLookStorePort",
+    "one row per picture of a made look: which mood it shows and its digest; the picture stays in the protected payload the row points to",
+    "payload_reference",
+    "removed with its look",
+  ),
+  entry(
+    "picture_drawings",
+    "MadeLookStorePort",
+    "one row per picture a drawing model was paid for: when, which model and what it cost; no picture and no words",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "owner_preferences",
     "OwnerPreferencesStorePort",
     "one row per Agent: the name Himawari calls the owner, the page language, accent color, theme and last chosen model and thinking depth, with a revision, shared by every signed-in device",

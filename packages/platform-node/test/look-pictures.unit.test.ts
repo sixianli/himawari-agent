@@ -12,6 +12,7 @@ describe("look pictures away from the service's own thread", () => {
     const hold = await cutDrawn(fox("hold"), calm.place);
     expect(hold.place.frame).toEqual(calm.place.frame);
     expect(await sharp(hold.bytes).metadata()).toMatchObject({ format: "webp", hasAlpha: true });
+    expect(await sharp(hold.seen).metadata()).toMatchObject({ format: "jpeg", width: 640 });
   });
 
   it("says why a picture cannot be used", async () => {
@@ -38,5 +39,6 @@ describe("look pictures away from the service's own thread", () => {
     const ready = await readyToDraw(cup);
     expect(ready.backdrop).not.toContain("blue");
     expect(await sharp(ready.bytes).metadata()).toMatchObject({ format: "png", width: 1024 });
+    expect(await sharp(ready.seen).metadata()).toMatchObject({ format: "jpeg", width: 720 });
   });
 });

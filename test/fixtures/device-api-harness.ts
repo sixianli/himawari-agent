@@ -102,6 +102,7 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { utterancePrefetch } from "../../apps/agent-service/src/http-app.ts";
+import type { MadeLooks } from "../../apps/agent-service/src/made-looks.ts";
 import {
   ModelAvailability,
   type ModelProbe,
@@ -238,6 +239,12 @@ export async function harness(
     readonly connections?: DeviceConnectionsPort;
     readonly chatApps?: DeviceChatAppsPort;
     readonly looks?: LookShelf;
+    readonly madeLooks?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly clock: ManualClock;
+      readonly onPictures: () => void;
+    }) => MadeLooks;
     readonly serviceLogos?: DeviceServiceLogosPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
@@ -699,6 +706,16 @@ export async function harness(
     clock: { now: () => now().toISOString() },
     onChanged: () => threadSignals.lookChanged(),
     ...(options.looks ? { shelf: options.looks } : {}),
+    ...(options.madeLooks
+      ? {
+          made: options.madeLooks({
+            repository,
+            protector,
+            clock,
+            onPictures: () => threadSignals.lookChanged(),
+          }),
+        }
+      : {}),
   });
   const notifications = {
     hub: new DeviceNotificationHub(),

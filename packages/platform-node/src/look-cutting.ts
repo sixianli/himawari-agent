@@ -307,6 +307,15 @@ export async function framedPicture(
   return new Uint8Array(framed);
 }
 
+export async function toLookAt(bytes: Uint8Array): Promise<Uint8Array> {
+  const seen = await sharp(bytes, { limitInputPixels: MAXIMUM_PIXELS })
+    .resize(LOOK_PICTURE_SIDE, LOOK_PICTURE_SIDE, { fit: "inside", withoutEnlargement: true })
+    .flatten({ background: { r: 255, g: 255, b: 255 } })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  return new Uint8Array(seen);
+}
+
 export async function onBackdrop(
   { side, pixels }: PixelPicture,
   [r, g, b]: Rgb,

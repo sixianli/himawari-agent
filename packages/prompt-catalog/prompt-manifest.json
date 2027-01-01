@@ -1234,6 +1234,21 @@
     "changedIn": "ADR 0412",
     "reason": "新增：回答写完后逐段判断附上的以前对话有没有在回答里用上，只记成绩，不影响回答；用“拿掉这一段还写不写得出来”来判"
   },
+  "looks.allowed-question": {
+    "sha256": "9074bef1c915c3fa44d7951744988d954c4c2ec9229f8d2a717a33ffe0f2d210",
+    "changedIn": "ADR 0445 决定 3、6、13",
+    "reason": "新增：把拍的东西画活、换表情，以及画前画后看一遍能不能用"
+  },
+  "looks.changes-mood": {
+    "sha256": "ebbdc0e1d56eabfaf9e3cab6e3f572f4ac03ae201bb7654c69979396894541ec",
+    "changedIn": "ADR 0445 决定 3、6、13",
+    "reason": "新增：把拍的东西画活、换表情，以及画前画后看一遍能不能用"
+  },
+  "looks.comes-alive": {
+    "sha256": "26106bbe8406469d98502c806762e0b33de890e1b79ee9f1c6f64f4f2e85e0b8",
+    "changedIn": "ADR 0445 决定 3、6、13",
+    "reason": "新增：把拍的东西画活、换表情，以及画前画后看一遍能不能用"
+  },
   "mcp.find-memories": {
     "sha256": "831641fb5a8fc8c7a44f63dedc270c1d7a4cca5cbf70a1b255ff912a05c84e75",
     "changedIn": "ADR 0378",

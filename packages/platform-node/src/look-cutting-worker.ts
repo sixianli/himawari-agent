@@ -9,6 +9,7 @@ import {
   onBackdrop,
   readPicture,
   shapeOf,
+  toLookAt,
 } from "./look-cutting.ts";
 import type { LookWork, LookWorkAnswer } from "./look-pictures.js";
 
@@ -16,17 +17,19 @@ async function answer(work: LookWork): Promise<LookWorkAnswer> {
   const picture = await readPicture(work.bytes);
   if (work.kind === "thing") {
     const backdrop = farthestBackdrop(picture);
-    return {
-      kind: "thing",
-      backdrop: backdrop.name,
-      bytes: await onBackdrop(picture, backdrop.color),
-    };
+    const bytes = await onBackdrop(picture, backdrop.color);
+    return { kind: "thing", backdrop: backdrop.name, bytes, seen: await toLookAt(bytes) };
   }
   const cut = cutFromBackdrop(picture);
   const shape = shapeOf(cut);
   if (work.calm) assertSamePlace(work.calm.shape, shape);
   const frame = work.calm?.frame ?? frameAround(cut);
-  return { kind: "drawn", bytes: await framedPicture(cut, frame), place: { shape, frame } };
+  return {
+    kind: "drawn",
+    bytes: await framedPicture(cut, frame),
+    seen: await toLookAt(work.bytes),
+    place: { shape, frame },
+  };
 }
 
 answer(workerData as LookWork).then(
