@@ -22,12 +22,14 @@ const directory = () => ({
       tools: async () => [
         {
           name: "find_address",
+          title: "Find address",
           description: "Find an address",
           readOnly: true,
           inputSchema: { type: "object", properties: {} },
         },
         {
           name: "save_address",
+          title: "Save address",
           description: "Save an address",
           readOnly: false,
           inputSchema: { type: "object", properties: {} },

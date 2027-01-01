@@ -288,7 +288,7 @@ it("[APP-2] asks the owner before a tool that is not officially read-only, runs 
   const [pending] = await s.approvals();
   expect(pending).toMatchObject({
     status: "pending",
-    display: { displayTitle: "GitHub · create_issue" },
+    display: { displayTitle: "GitHub · Create issue" },
   });
   expect(pending?.display?.bodyPreview).toContain("Fix login");
   expect((pending?.intentSnapshot as GovernedActionIntent).targets).toEqual(
@@ -311,7 +311,7 @@ it("[APP-3][reverse] an app added without trusted labels asks even for a read, a
   const read = s.call("call:notes-read", { action: "call", app: "notes", tool: "get_me" });
   expect((await s.tools.execute(read)).outcome).toBe("awaiting_approval");
   const [pending] = await s.approvals();
-  expect(pending?.display?.displayTitle).toBe("Notes · get_me");
+  expect(pending?.display?.displayTitle).toBe("Notes · Get me");
   await s.answer(pending, false);
   s.advance(1_000);
   expect((await s.tools.execute(read)).outcome).not.toBe("succeeded");

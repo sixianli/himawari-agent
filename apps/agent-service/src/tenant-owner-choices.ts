@@ -157,6 +157,11 @@ export function startOwnerChoices(
         repository.threadRepository().readMain(configuration.ownerId, configuration.agentId),
     },
     owed: () => parts.owedThings,
+    app: async (name, tool) => {
+      const definition = await parts.appConnections?.definition(name);
+      const found = (await parts.appConnections?.tools(name))?.find((entry) => entry.name === tool);
+      return definition && found ? { title: definition.title, toolTitle: found.title } : undefined;
+    },
   });
   parts.messageOptions = messageOptions;
   const ownerAllowances = new OwnerAllowances({
