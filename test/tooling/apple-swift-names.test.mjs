@@ -156,6 +156,19 @@ it("fails the 2026-12-22 merge that moved a property into another type but left 
   expect(found({ [file]: transcript("state.bottomInset") })).toEqual([]);
 });
 
+it("knows the name a list of bindings gives each row", () => {
+  const file = "Sources/HimawariManage/Phone/PhoneCardViews.swift";
+  const rows = (given) => `
+struct Lane { var eight = 0 }
+struct PhoneCardRows: View {
+    @Binding var telling: [Telling]
+    var body: some View { ForEach($telling) { ${given} in Toggle(isOn: $eight.on) { Text(eight.what) } } }
+}
+`;
+  expect(found({ [file]: rows("$eight") })).toEqual([]);
+  expect(found({ [file]: rows("$row") })).toEqual([`scope ${file}:5 eight`]);
+});
+
 const settingsRoot = (rootSheet, containerSheet) => `
 struct SettingsRootView: View {
     @State private var sensesOpen = false

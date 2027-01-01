@@ -27,7 +27,7 @@ public struct NameNet: Sendable {
 
     public init(_ data: Data) throws {
         var words = Words(data)
-        guard try words.whole() == 0x314E_4D48 else { throw NameNetError.unreadable }
+        guard try words.whole() == 0x324E_4D48 else { throw NameNetError.unreadable }
         channels = try words.whole()
         firstReach = try words.whole()
         reach = try words.whole()
@@ -71,16 +71,23 @@ public struct NameNet: Sendable {
 
         var isOver: Bool { at == data.endIndex }
 
-        private mutating func word() throws -> UInt32 {
-            guard data.endIndex - at >= 4 else { throw NameNetError.unreadable }
-            defer { at += 4 }
-            return (0 ..< 4).reduce(UInt32(0)) { $0 | UInt32(data[at + $1]) << UInt32(8 * $1) }
+        private mutating func bits(_ bytes: Int) throws -> UInt32 {
+            guard data.endIndex - at >= bytes else { throw NameNetError.unreadable }
+            defer { at += bytes }
+            return (0 ..< bytes).reduce(UInt32(0)) { $0 | UInt32(data[at + $1]) << UInt32(8 * $1) }
         }
 
-        mutating func whole() throws -> Int { Int(try word()) }
+        private static func number(half: UInt32) -> Float {
+            let size = Int(half >> 10 & 31)
+            let rest = Float(half & 1_023) / 1_024
+            let value = size == 0 ? Float(sign: .plus, exponent: -14, significand: rest) : Float(sign: .plus, exponent: size - 15, significand: 1 + rest)
+            return half >> 15 == 1 ? -value : value
+        }
+
+        mutating func whole() throws -> Int { Int(try bits(4)) }
 
         mutating func numbers(_ count: Int) throws -> [Float] {
-            try (0 ..< count).map { _ in Float(bitPattern: try word()) }
+            try (0 ..< count).map { _ in Self.number(half: try bits(2)) }
         }
     }
 }
@@ -154,13 +161,13 @@ public struct NameListening: Sendable {
                 var sums = SIMD8<Float>.zero
                 var index = 0
                 while index + 8 <= count {
-                    var one = SIMD8<Float>.zero
+                    var eight = SIMD8<Float>.zero
                     var other = SIMD8<Float>.zero
                     for lane in 0 ..< 8 {
-                        one[lane] = left[leftFrom + index + lane]
+                        eight[lane] = left[leftFrom + index + lane]
                         other[lane] = right[rightFrom + index + lane]
                     }
-                    sums += one * other
+                    sums += eight * other
                     index += 8
                 }
                 var sum = sums.sum()
