@@ -5,6 +5,7 @@ import {
   TOOL_BUILTIN_BASH_TIMEOUT,
   TOOL_BUILTIN_READ,
   TOOL_BUILTIN_READ_GUIDELINE,
+  TOOL_BUILTIN_READ_PICTURE,
   TOOL_BUILTIN_READONLY_SUFFIX,
   TOOL_BUILTIN_WRITE_SUFFIX,
 } from "@himawari-agent/prompt-catalog";
@@ -31,6 +32,24 @@ function withTimeoutDescription(parameters: ToolDefinition["parameters"]) {
   } as ToolDefinition["parameters"];
 }
 
+function withPictureParameter(parameters: ToolDefinition["parameters"]) {
+  const properties = (parameters as { properties?: Record<string, unknown> }).properties;
+  if (!properties || "picture" in properties) throw new Error("PI_READ_PARAMETERS_CHANGED");
+  const edge = { type: "number" };
+  return {
+    ...parameters,
+    properties: {
+      ...properties,
+      picture: {
+        type: "object",
+        description: TOOL_BUILTIN_READ_PICTURE.text,
+        properties: { left: edge, top: edge, right: edge, bottom: edge, turn: edge },
+        required: ["left", "top", "right", "bottom", "turn"],
+      },
+    },
+  } as ToolDefinition["parameters"];
+}
+
 export function himawariBuiltinToolText(
   builtin: BuiltinText,
   options: { readonly toolsRunInComputer?: boolean } = {},
@@ -39,7 +58,7 @@ export function himawariBuiltinToolText(
     case "read":
       return {
         description: TOOL_BUILTIN_READ.text,
-        parameters: builtin.parameters,
+        parameters: withPictureParameter(builtin.parameters),
         promptGuidelines: [TOOL_BUILTIN_READ_GUIDELINE.text],
       };
     case "bash":

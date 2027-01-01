@@ -21,7 +21,6 @@ public final class VoiceOwnerEar: @unchecked Sendable {
 
     private let likeness: Likeness
     private let tell: @Sendable (VoiceCaptured) -> Void
-    private let endWords: @Sendable (_ throughMs: Int) -> Void
     private let countOthers: @Sendable (Int) -> Void
     private let lock = NSLock()
     private var gate = VoiceOwnerGate()
@@ -30,17 +29,14 @@ public final class VoiceOwnerEar: @unchecked Sendable {
     private var ignored: VoiceIgnored?
     private var others = 0
     private var holding = false
-    private var known = false
 
     public init(
         likeness: @escaping Likeness,
         tell: @escaping @Sendable (VoiceCaptured) -> Void,
-        endWords: @escaping @Sendable (_ throughMs: Int) -> Void,
         countOthers: @escaping @Sendable (Int) -> Void = { _ in }
     ) {
         self.likeness = likeness
         self.tell = tell
-        self.endWords = endWords
         self.countOthers = countOthers
     }
 
@@ -72,16 +68,12 @@ public final class VoiceOwnerEar: @unchecked Sendable {
                     let score = await likeness(question.samples)
                     self?.answer(question.id, score)
                 }
-            case let .decided(speaker, fromMs):
+            case let .decided(speaker, _):
                 if speaker == .other { goOn() } else { holding = false }
-                if known { endWords(fromMs) }
-                known = true
                 sortOut()
-            case let .ended(speaker, _, toMs):
-                if speaker == .other { endWords(toMs) }
+            case .ended:
                 sortOut()
                 holding = false
-                known = false
             }
         }
     }

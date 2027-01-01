@@ -18,6 +18,7 @@ import * as passwordAskEntries from "./password-asks.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as phoneAppsEntries from "./phone-apps.js";
+import * as picturesEntries from "./pictures.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectCoordinatorEntries from "./project-coordinator.js";
 import * as projectsEntries from "./projects.js";
@@ -55,6 +56,7 @@ const ENTRY_FILES: readonly object[] = [
   passwordAskEntries,
   phoneEntries,
   phoneAppsEntries,
+  picturesEntries,
   proactiveEntries,
   projectCoordinatorEntries,
   projectsEntries,

@@ -12,8 +12,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --no-cache-dir --break-system-packages \
-      matplotlib==3.9.3 msoffcrypto-tool==6.1.2 openpyxl==3.1.5 pandas==2.2.3 pypdf==5.1.0 python-docx==1.1.2 \
-      python-pptx==1.0.2 reportlab==4.2.5
+      matplotlib==3.9.3 msoffcrypto-tool==6.1.2 openpyxl==3.1.5 pandas==2.2.3 pi-heif==1.4.0 pillow==13.0.0 \
+      pypdf==5.1.0 python-docx==1.1.2 python-pptx==1.0.2 reportlab==4.2.5
 
 COPY document-python-requirements.txt /tmp/document-python-requirements.txt
 RUN python3 -m venv /usr/lib/himawari-document-python \

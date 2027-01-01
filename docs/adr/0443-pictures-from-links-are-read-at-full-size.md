@@ -6,12 +6,11 @@ approved_version: "017f0c60d746"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7kkQgHf8StHa6N2PuKuKyt"
 approved_at: "2027-01-01T01:18:04Z"
 approved_choice: "同意，按这版做"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2027-01-01"
-covers: "apps/agent-service/src/web-tool-run.ts, packages/runtime-pi/src/pi-builtin-tool-text.ts, packages/runtime-pi/src/chat-image.ts"
+covers: "apps/agent-service/src/web-tool-run.ts, packages/platform-node/src/web-picture.ts, apps/agent-service/src/production-pictures.ts, apps/agent-service/src/production-computer-look-script.ts, packages/runtime-pi/src/pi-builtin-tool-text.ts"
 verified_at: c154c973cccda2ddefcac903c21e38ce8165e5bf
 ---
 
@@ -97,13 +96,13 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 等写代码的线程：`web_fetch` 按内容认出图片 | 2027-01-15 |
-| 2 | 没做 | 等写代码的线程：和手机相册共用取图、存原图、给模型看的那段代码 | 2027-01-15 |
-| 3 | 没做 | 等写代码的线程：`read` 能看图，能指定看哪一块、转多少度 | 2027-01-15 |
-| 4 | 没做 | 等写代码的线程：大图缩小给模型、细看裁原图、超限说明原因 | 2027-01-15 |
-| 5 | 没做 | 等写代码的线程：看不清就说看不清，写进聊天固定的规矩 | 2027-01-15 |
-| 6 | 没做 | 等写代码的线程：取外面图片的安全边界 | 2027-01-15 |
-| 7 | 没做 | 等写代码的线程：改掉过时的工具说明和推文说明 | 2027-01-15 |
+| 1 | 已做 | `test/integration/web-pictures.test.ts`「是图片：原图取回来，标明是外来资料，不等读网页的那家服务」「反向：普通网页、名字像图片其实是网页，都照旧给文字，没有图片」；`packages/platform-node/test/web-picture.unit.test.ts`「只看内容认图片：网址没有图片后缀、响应头写错，也取回一字不差的原图」 | |
+| 2 | 已做 | `test/integration/device-photos.test.ts`「[ADR-0443] 原图看得成时，给模型看的是从原图里取的，不再是手机缩小的那张」；`apps/agent-service/test/production-coding-workflow.unit.test.ts`「打开的网址是图片：原图存下，模型看到图和原图在哪，临时文件删掉，不当成网页记住」；`apps/agent-service/test/production-message-files.unit.test.ts`「[ADR-0443] 只是取来看的网上图片不挂到聊天里；反向：同一轮自己做的文件照样挂」 | |
+| 3 | 已做 | `apps/agent-service/test/production-coding-workflow.unit.test.ts`「read 指定看哪块、转多少：原样交给裁剪，不再先当文件读一遍」；真的电脑里裁、转、放大：`test/qualification/user-computer-qualification.ts`「[ADR-0443] 电脑里的图片：认得出、给模型的大小合适，能从原图裁一块转正放大；看不成的说清原因」 | |
+| 4 | 已做 | `test/qualification/user-computer-qualification.ts`「[ADR-0443] 电脑里的图片：认得出、给模型的大小合适，能从原图裁一块转正放大；看不成的说清原因」；`packages/platform-node/test/web-picture.unit.test.ts`「超过大小上限就不取：响应头说了大小，或者没说、取到一半才发现，都一样」 | |
+| 5 | 已做 | `apps/agent-service/test/prompt-catalog.unit.test.ts`「[ADR-0443] 看图和打开网址时说的每一句都登记在目录里，固定文字算可信；看不清就直说的规矩在聊天里」 | |
+| 6 | 已做 | `packages/platform-node/test/web-picture.unit.test.ts`「域名解析到内网、网址直接写内网地址，都在连接之前拒绝」「图片传到一半断了，说没下载完；要登录的说要登录；没有的不当图片」；`test/integration/web-pictures.test.ts`「中途跳到内网就拒绝，也不把读网页那家给的内容当成它」 | |
+| 7 | 已做 | 改在 `packages/prompt-catalog/src/tools.ts` 和 `packages/prompt-catalog/src/site-post.ts`：`apps/agent-service/test/prompt-docs.unit.test.ts`「matches what the catalog and the run policy render now」 | |
 
 <a id="acceptance"></a>
 

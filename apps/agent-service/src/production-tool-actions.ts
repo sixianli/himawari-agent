@@ -84,7 +84,11 @@ import {
   TRIAL_WORK_CAPABILITY_REF,
 } from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
-import { VIEW_CLOSE_CAPABILITY_REF, VIEW_LOOK_CAPABILITY_REF } from "./production-view-look.js";
+import {
+  VIEW_CLOSE_CAPABILITY_REF,
+  VIEW_KEEP_CAPABILITY_REF,
+  VIEW_LOOK_CAPABILITY_REF,
+} from "./production-view-look.js";
 import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
@@ -504,6 +508,17 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       en: "Stop looking at what you show",
       ja: "画面を見るのをやめる",
     }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "view_keep",
+    himawariSideOnly: true,
+    capabilityRef: VIEW_KEEP_CAPABILITY_REF,
+    operation: "create",
+    undo: "not_listed",
+    targetType: "owner-view",
+    standingRuleChange: false,
+    detail: detail({ zh: "留下这张画面", en: "Keep this picture", ja: "この画面を残す" }, "name"),
   },
   {
     ...READ_DEFAULTS,

@@ -22,6 +22,7 @@ export {
   type PiModelRuntime,
   type PiModelRuntimeFactory,
   type PiProviderSecretSource,
+  pictureLimitsOf,
 } from "./configured-model-binding.js";
 export {
   createGovernedPiCodingTools,

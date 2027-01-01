@@ -18,7 +18,8 @@ import {
   webProviderRecipients,
 } from "@himawari-agent/application";
 import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
-import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
+import { stableErrorCode, validatePublicFetchUrl } from "@himawari-agent/platform-node";
+import { PICTURE_COMPUTER_UNAVAILABLE } from "@himawari-agent/prompt-catalog";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
 import { callAsFingerprinted } from "./parameter-fingerprint.js";
 import {
@@ -36,8 +37,15 @@ import {
   type ProductionFileReadServices,
   type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
+import {
+  invalidPicturePart,
+  type PictureLookInput,
+  type ProductionPictures,
+  picturePart,
+  type SeenPicture,
+} from "./production-pictures.js";
 import { stageTiming } from "./production-stage-timing.js";
-import { withKeptPath } from "./web-tool-run.js";
+import { type WebToolOutcome, withKeptPath } from "./web-tool-run.js";
 
 type Tool =
   | "read"
@@ -76,7 +84,7 @@ function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) 
     },
   };
 }
-const failed = (code: ToolFailureCode): RuntimeToolExecutionResult => ({
+const failed = (code: ToolFailureCode): RuntimeToolSettledResult => ({
   dispatchState: "not_sent",
   outcome: "failed",
   resultRef: null,
@@ -230,6 +238,10 @@ export async function executeProductionCodingRequest(
       return failed("CODING_PATH_OUTSIDE_SCOPE");
     }
   }
+  const wantedPart = tool === "read" && args["picture"] !== undefined;
+  const part = wantedPart ? picturePart(args["picture"]) : null;
+  if (wantedPart && part === null)
+    return { ...failed("PICTURE_PART_INVALID"), modelContent: pictureReport(invalidPicturePart) };
   const now = ctx.now();
   if (
     !Number.isFinite(Date.parse(call.executionDeadlineAt)) ||
@@ -389,23 +401,37 @@ export async function executeProductionCodingRequest(
       return failed("AUTHORIZATION_COMMIT_FAILED");
     await ctx.save("computer-dispatched", { at: ctx.now() });
     const startedAt = ctx.now();
-    const executed = await services.computer.execute({
-      ownerId: ctx.ownerId,
-      runId: call.runId,
-      tool,
-      toolCallId: call.toolCallId,
-      heard:
-        call.toolBatchRef === undefined || ctx.movedToBackground?.()
-          ? []
-          : (services.computer.files?.heardBefore(call.runId, call.toolBatchRef) ?? []),
-      hostId: binding.hostId,
-      grant,
-      parameters: args,
-      relativePath,
-      maximumOutputBytes: binding.maximumBytes,
-      deadlineAt: executionBound(frozen.expiresAt, call),
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
-    });
+    const deadlineAt = executionBound(frozen.expiresAt, call);
+    const ran: ProductionComputerToolResult = part
+      ? { modelContent: "", isError: false, errorCode: null, picture: true }
+      : await services.computer.execute({
+          ownerId: ctx.ownerId,
+          runId: call.runId,
+          tool,
+          toolCallId: call.toolCallId,
+          heard:
+            call.toolBatchRef === undefined || ctx.movedToBackground?.()
+              ? []
+              : (services.computer.files?.heardBefore(call.runId, call.toolBatchRef) ?? []),
+          hostId: binding.hostId,
+          grant,
+          parameters: args,
+          relativePath,
+          maximumOutputBytes: binding.maximumBytes,
+          deadlineAt,
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+        });
+    const executed = ran.picture
+      ? await openPicture(services.pictures?.(), {
+          runId: call.runId,
+          modelRef: binding.modelRef,
+          relativePath: relativePath ?? "",
+          shownPath: String(args["path"]),
+          ...(part ? { part } : {}),
+          deadlineAt,
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+        })
+      : ran;
     if (tool === "bash" && ctx.assertAuthority) await assertStillOurs(target);
     else await active();
     return executed.errorCode === "COMPUTER_COMMAND_UNKNOWN"
@@ -434,25 +460,35 @@ export async function executeProductionCodingRequest(
     if (!(await commitDispatch(services, permission, intent.id)))
       return failed("AUTHORIZATION_COMMIT_FAILED");
     const startedAt = ctx.now();
+    const pictures = services.pictures?.();
     const executed = await services.hostWeb.execute({
       tool: tool as "web_search" | "web_fetch",
       arguments: args,
       providers: memory ? memory.order(providers) : providers,
       secrets: binding.providerSecrets ?? [],
       maximumBytes: binding.maximumBytes,
+      ...(pictures && ctx.saveCopy && tool === "web_fetch"
+        ? { pictureBytes: pictures.maximumBytes() }
+        : {}),
       ...(ctx.signal ? { signal: ctx.signal } : {}),
+    });
+    const { image, ...answered } = await withPicture(executed, pictures, ctx, call, {
+      threadId: binding.threadId,
+      modelRef: binding.modelRef,
+      deadlineAt: executionBound(frozen.expiresAt, call),
     });
     await active();
     const settled: RuntimeToolSettledResult = {
       dispatchState: "accepted",
       executionTiming: { startedAt, endedAt: ctx.now() },
-      outcome: executed.ok ? "succeeded" : "failed",
+      outcome: answered.ok ? "succeeded" : "failed",
       resultRef: null,
-      errorCode: executed.code,
+      errorCode: answered.code,
       externalActionId: null,
-      modelContent: executed.output,
+      modelContent: answered.output,
+      ...(image ? { modelImages: [image] } : {}),
     };
-    if (memory && memoryKey) {
+    if (memory && memoryKey && !executed.withoutProvider) {
       memory.observe(providers, settled);
       memory.remember(memoryKey, tool as "web_search" | "web_fetch", settled);
     }
@@ -461,6 +497,88 @@ export async function executeProductionCodingRequest(
     return current;
   }
   return failed(tool === "web_search" ? "WEB_SEARCH_UNAVAILABLE" : "WEB_FETCH_UNAVAILABLE");
+}
+
+const computerUnavailable: SeenPicture = Object.freeze({
+  code: "COMPUTER_UNAVAILABLE",
+  note: PICTURE_COMPUTER_UNAVAILABLE.text,
+});
+
+const pictureReport = ({ code, note }: SeenPicture): string =>
+  JSON.stringify({ ...(code === null ? {} : { error: code }), note });
+
+async function openPicture(
+  pictures: ProductionPictures | undefined,
+  input: PictureLookInput,
+): Promise<ProductionComputerToolResult> {
+  const seen = pictures ? await pictures.look(input) : computerUnavailable;
+  return {
+    modelContent: pictureReport(seen),
+    isError: seen.code !== null,
+    errorCode: seen.code,
+    ...(seen.image ? { image: seen.image } : {}),
+  };
+}
+
+async function withPicture(
+  outcome: WebToolOutcome,
+  pictures: ProductionPictures | undefined,
+  ctx: FileReadExecutionContext,
+  call: RuntimeToolInvocation,
+  at: { readonly threadId: string; readonly modelRef: string; readonly deadlineAt: string },
+): Promise<Pick<WebToolOutcome, "ok" | "code" | "output"> & Pick<SeenPicture, "image">> {
+  const { picture, ok, code, output } = outcome;
+  if (!picture) return { ok, code, output };
+  const answered = ({ code: problem, note, image }: SeenPicture, path?: string) => {
+    const failure = problem === "PICTURE_MODEL_CANNOT_SEE" ? null : problem;
+    return {
+      ok: failure === null,
+      code: failure,
+      output: JSON.stringify({
+        ...(JSON.parse(output) as Record<string, unknown>),
+        ...(path === undefined ? {} : { file: path }),
+        ...(failure === null ? {} : { error: failure }),
+        note,
+      }),
+      ...(image ? { image } : {}),
+    };
+  };
+  try {
+    if (!pictures || !ctx.saveCopy) return answered(computerUnavailable);
+    const kept = await pictures.keep({
+      runId: call.runId,
+      threadId: at.threadId,
+      toolCallId: call.toolCallId,
+      deadlineAt: at.deadlineAt,
+      dataClassification: call.dataClassification,
+      name: picture.name,
+      version: picture.url,
+      source: picture.file,
+      saveCopy: ctx.saveCopy,
+    });
+    const seen = await pictures.look({
+      ...kept,
+      runId: call.runId,
+      modelRef: at.modelRef,
+      deadlineAt: at.deadlineAt,
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    });
+    return answered(seen, kept.shownPath);
+  } catch (error) {
+    ctx.signal?.throwIfAborted();
+    console.error(
+      JSON.stringify({
+        event: "web.picture_not_kept",
+        runId: call.runId,
+        toolCallId: call.toolCallId,
+        code: stableErrorCode(error),
+        at: ctx.now(),
+      }),
+    );
+    return answered(computerUnavailable);
+  } finally {
+    await picture.discard();
+  }
 }
 
 interface ComputerCallTarget {
@@ -509,6 +627,7 @@ async function saveComputerResult(
     ]
       .filter((part) => part !== null)
       .join("\n\n"),
+    ...(executed.image ? { modelImages: [executed.image] } : {}),
   };
   await ctx.save("computer-result", settled);
   await recordFileChanges(services, ctx, call, threadId, grant, tool, changes);

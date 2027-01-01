@@ -1,6 +1,7 @@
 import type {
   ThreadArtifact,
   ThreadArtifactKind,
+  ThreadArtifactSource,
   ThreadArtifactStorePort,
   ThreadMessageFilesPort,
   ThreadRepositoryPort,
@@ -10,6 +11,7 @@ import { MESSAGE_FILES_PER_MESSAGE, type MessageFileV3 } from "@himawari-agent/g
 
 type RunAnswer = Awaited<ReturnType<ThreadRepositoryPort["listRunAnswers"]>>[number];
 
+const LOOKED_AT_ONLY: ThreadArtifactSource = "web";
 const LIST_PAGES = 5;
 const LIST_PAGE_SIZE = 200;
 const KIND_ORDER: readonly ThreadArtifactKind[] = [
@@ -71,6 +73,7 @@ export function threadMessageFilesReader(
       }
       const byMessage = new Map<string, Map<string, ThreadArtifact>>();
       const place = (artifact: ThreadArtifact, runId: string) => {
+        if (artifact.source === LOOKED_AT_ONLY) return;
         const written = Date.parse(artifact.createdAt);
         const anchor = answers
           .get(runId)

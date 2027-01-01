@@ -13,6 +13,7 @@ import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { ProductionFileChanges } from "./production-file-changes.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
+import type { ProductionPictures } from "./production-pictures.js";
 import type { WebToolMemory } from "./web-tool-memory.js";
 
 export interface FileReadBinding {
@@ -55,6 +56,7 @@ export interface ProductionFileReadServices {
   readonly fileChanges?: ProductionFileChanges;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;
+  readonly pictures?: () => ProductionPictures | undefined;
   keptFile?(nameEnds: string): Promise<string | null>;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;
 }

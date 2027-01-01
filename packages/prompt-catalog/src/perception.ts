@@ -541,7 +541,7 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_OPEN = fixedPrompt({
   usedBy: [REGISTRY_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "看 photos.find 找到的一张：photoId 照抄结果里的，不要猜。结果附上这张的大图；原图放进你的电脑，路径写在 file 里，聊天里也会给用户看到这张，所以只打开挑中的，不要一张张打开来找。done.words 是手机在图里认到的字，和图对不上时以图为准。原图在 iCloud 里时手机要先下载，可能晚一点到；done.rough 为 true 是只拿到了模糊的小图，不照它读字。视频只给封面，不取视频本身。",
+  text: "看 photos.find 找到的一张：photoId 照抄结果里的，不要猜。结果附上这张的大图；原图放进你的电脑，路径写在 file 里，字小或横着就用 read 打开它放大、转正，聊天里也会给用户看到这张，所以只打开挑中的，不要一张张打开来找。done.words 是手机在图里认到的字，和图对不上时以图为准。原图在 iCloud 里时手机要先下载，可能晚一点到；done.rough 为 true 是只拿到了模糊的小图，不照它读字。视频只给封面，不取视频本身。",
 });
 
 export const TOOL_RESULT_PHOTOS_SHEET = fixedPrompt({

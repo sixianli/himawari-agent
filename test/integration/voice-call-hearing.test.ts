@@ -72,7 +72,7 @@ describe("what a call hears when the phone writes nothing down", () => {
     phone.tell({
       type: "condition",
       microphone: "processed-heard-restarts-1-48000-1",
-      words: "ready",
+      words: "ready-others-1-judged-3-like-5-31",
     });
     phone.says("喂");
     await phone.hears("kept");
