@@ -8,6 +8,8 @@ import {
 } from "../../packages/runtime-sandbox/computer-image/browser-hand.mjs";
 import { Inbox } from "../../packages/runtime-sandbox/computer-image/browser-inbox.mjs";
 import {
+  askingBeforeAPress,
+  beforeEachTry,
   lettingTouchesPass,
   ownSessionOf,
   seeingWhereAClickLanded,
@@ -340,5 +342,17 @@ describe("a press Playwright held back because something slid over the button", 
 
   it("says so when a new Playwright decides that elsewhere", () => {
     expect(() => seeingWhereAClickLanded("nothing")).toThrow("BROWSER_PLAYWRIGHT_CLICK_MOVED");
+  });
+});
+
+describe("[I-261231-yepe] what Playwright asks right before it presses", () => {
+  const asks =
+    "await race(this.instrumentation.onBeforeInputAction(this, progress2.metadata, point, maybeResult.box));";
+
+  it("is still asked once, and a new Playwright that asks elsewhere is noticed", async () => {
+    expect(askingBeforeAPress(asks)).toBe(asks);
+    for (const source of ["nothing", `${asks}${asks}`])
+      expect(() => askingBeforeAPress(source)).toThrow("BROWSER_PLAYWRIGHT_PRESS_MOVED");
+    await expect(beforeEachTry({}, never, never)).rejects.toThrow("BROWSER_PLAYWRIGHT_PRESS_MOVED");
   });
 });

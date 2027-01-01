@@ -13,17 +13,61 @@ const PAGE = `<!doctype html><html><head><title>search</title>
 <p id="clock" style="font-size: 40px">0</p>
 <script>let times = 0; setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40);</script></body></html>`;
 
+const WIDE_PAGE = `<!doctype html><html><head><title>wide</title></head><body style="margin: 0">
+<button aria-label="Anywhere" style="display: block; width: 900px; height: 600px; font-size: 40px"><span id="clock">0</span></button>
+<script>let times = 0; const where = []; const button = document.querySelector("button");
+for (const type of ["mousedown", "mouseup"]) button.addEventListener(type, ({ clientX, clientY }) => where.push([clientX, clientY].map(Math.round).join()));
+button.addEventListener("click", () => { document.title = "pressed " + (times += 1) + " at " + [...new Set(where)].join(" and "); });
+setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40);</script></body></html>`;
+
 const browser = new LiveBrowser();
 
 beforeAll(
   () =>
-    browser.start((_, response) => {
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(PAGE);
+    browser.start((request, response) => {
+      response
+        .writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end(String(request.url).includes("wide.invalid") ? WIDE_PAGE : PAGE);
     }),
   CALL_MS,
 );
 
 afterAll(() => browser.stop(), CALL_MS);
+
+async function pressed(
+  url: string,
+  named: RegExp,
+  check: (title: string, press: number, answer: string) => void,
+) {
+  const opened = await browser.act({
+    action: "open",
+    url,
+    place: { locale: "zh-CN", timeZone: "Asia/Tokyo", screen: PHONE },
+  });
+  const ref = named.exec(String(opened["text"]))?.[1];
+  const live = browser.watch({ ...WATCH, maxWidth: 1206, maxHeight: 2160, quality: 70 });
+  await live.next(({ type }) => type === "ready");
+  let pictures = 0;
+  const looking = setInterval(() => {
+    for (const { type } of live.messages.splice(0))
+      if (type === "frame") {
+        pictures += 1;
+        live.send({ type: "ack" });
+      }
+  }, 5);
+  try {
+    for (let press = 1; press <= PRESSES; press += 1) {
+      const answer = await browser.act({ action: "click", ref });
+      const whole = `press ${press}: ${JSON.stringify(answer)}`;
+      expect(answer["ok"], whole).toBe(true);
+      check(String((answer["page"] as { title?: string }).title), press, whole);
+    }
+  } finally {
+    clearInterval(looking);
+    await live.close();
+  }
+  expect(pictures).toBeGreaterThan(PRESSES);
+}
 
 describe("[I-261231-yepe] Himawari presses a page while the owner watches it on the phone", () => {
   it.each([
@@ -31,35 +75,19 @@ describe("[I-261231-yepe] Himawari presses a page while the owner watches it on 
     ["a link under the words of its own row", /\[(e\d+) link "Select this flight"/u, "picked"],
   ])(
     "every press on %s lands, once, while pictures of the page are being taken",
-    async (_, named, said) => {
-      const opened = await browser.act({
-        action: "open",
-        url: "http://watched.invalid/",
-        place: { locale: "zh-CN", timeZone: "Asia/Tokyo", screen: PHONE },
-      });
-      const ref = named.exec(String(opened["text"]))?.[1];
-      const live = browser.watch({ ...WATCH, maxWidth: 1206, maxHeight: 2160, quality: 70 });
-      await live.next(({ type }) => type === "ready");
-      let pictures = 0;
-      const looking = setInterval(() => {
-        for (const { type } of live.messages.splice(0))
-          if (type === "frame") {
-            pictures += 1;
-            live.send({ type: "ack" });
-          }
-      }, 5);
-      try {
-        for (let press = 1; press <= PRESSES; press += 1)
-          expect(await browser.act({ action: "click", ref })).toMatchObject({
-            ok: true,
-            page: { title: `${said} ${press}` },
-          });
-      } finally {
-        clearInterval(looking);
-      }
-      expect(pictures).toBeGreaterThan(PRESSES);
-      await live.close();
-    },
+    (_, named, said) =>
+      pressed("http://watched.invalid/", named, (title, press, answer) =>
+        expect(title, answer).toBe(`${said} ${press}`),
+      ),
+    2 * CALL_MS,
+  );
+
+  it(
+    "no picture is taken between the press and the letting go, so both are at one and the same place every time",
+    () =>
+      pressed("http://wide.invalid/", /\[(e\d+) button "Anywhere"/u, (title, press, answer) =>
+        expect(title, answer).toMatch(new RegExp(`^pressed ${press} at \\d+,\\d+$`, "u")),
+      ),
     2 * CALL_MS,
   );
 });
