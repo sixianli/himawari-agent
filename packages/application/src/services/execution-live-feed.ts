@@ -11,6 +11,12 @@ export type ExecutionLiveEvent =
       readonly emittedAt: string;
     }
   | {
+      readonly kind: "textOver";
+      readonly threadId: string;
+      readonly runId: string;
+      readonly itemId: string;
+    }
+  | {
       readonly kind: "toolContent";
       readonly threadId: string;
       readonly runId: string;
@@ -111,6 +117,24 @@ export class ExecutionLiveFeed {
       offset,
       text: shown.slice(offset),
       emittedAt,
+    });
+  }
+
+  assistantTextOver({
+    threadId,
+    runId,
+    timestamp,
+  }: {
+    readonly threadId: string | null;
+    readonly runId: string;
+    readonly timestamp: unknown;
+  }): void {
+    if (!threadId) return;
+    this.#emit({
+      kind: "textOver",
+      threadId,
+      runId,
+      itemId: executionMessageItemId(runId, timestamp),
     });
   }
 

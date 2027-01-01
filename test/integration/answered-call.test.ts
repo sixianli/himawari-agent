@@ -204,6 +204,36 @@ describe("a call answered by the main conversation itself, from the phone's word
     expect(JSON.stringify(call.requests.at(-1))).not.toContain("袜子");
   }, 60_000);
 
+  it.each(["停了。", "（无声）\n"])(
+    "[ADR-0428-D2] choosing silence after writing %j says none of it aloud",
+    async (written) => {
+      const call = await answeredCall(
+        [
+          { text: "晴，二十度。" },
+          { text: written, tools: [{ name: "reply_skip", id: "one", arguments: {} }] },
+          { text: "周六也晴。" },
+        ],
+        { tools: [replySkipDescriptor()], tokensPerSecond: 20 },
+      );
+      await says(call, "今天天气怎么样", "二十度");
+      call.phone.tell({ type: "played", reply: 1, playedMs: 1_200 });
+      const listens = () => call.phone.states().at(-1) === "listening";
+      await until("it to listen", listens);
+      call.h.clock.advance(20_000);
+      const before = call.phone.states().length;
+      call.phone.says("别念了");
+      await until("it to think", () => call.phone.states()[before] === "thinking");
+      await until("it to listen again", listens);
+      call.h.clock.advance(20_000);
+      await says(call, "周六呢", "周六");
+      await call.hangUp();
+
+      expect(call.failures()).toEqual([]);
+      expect(call.phone.said()).toEqual(["晴，二十度。", "周六也晴。"]);
+    },
+    60_000,
+  );
+
   it("[ADR-0428-D10] still takes the ahead request over while the plan's allowance rests the look through old conversations", async () => {
     const call = await answeredCall(
       [{ text: "晴，二十度。" }, { text: "周六也晴。" }, { text: "周日下雨。" }],

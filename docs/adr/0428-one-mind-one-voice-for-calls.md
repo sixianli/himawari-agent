@@ -158,6 +158,8 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 
 - **上线后真 iPhone 量到的比估算慢得多。** 12-30 21:23 JST 用 TestFlight 540 打的那通，从说完到听见是 5.8 到 15.2 秒。三个原因估算时都没想到：以前通话里的随口话每一轮都整段重抄进对话，那时对话约 14 万 token，不是估算用的 9.5 万；答话先存进数据库再念，存得慢的时候开口也慢，有时一个字都不念；手机的声音被系统换掉以后有的句子只响 10 毫秒。都已改掉（事故 I-261224-jfai、I-261230-cn48、I-261230-quuq），改完的真数还没量，拿到后换掉这张表里的估算。
 
+- **改完以后，在真服务上重放整通电话量到的**（自编的话，不含等你停顿和手机出声；真 iPhone 还没量）：普通版 deepseek-v4.1-flash 从问到开口中位 2.4 秒、九成 4.4 秒内（运行 52828790386）。2026-12-31 起 Andy 把聊天换成 muse-ember-1.1，通话跟着换，中位 2.1 秒、九成 4.2 秒内（运行 53048350336）。对话很长时（约 16 万 token）更慢：muse-ember-1.1 出第一个字中位 2.2 到 2.7 秒（运行 52992495116、53002135457）。
+
 - **头一声会比现在晚。** 现在约 2 秒先听到替身的一句“我看看”，真答案约 6.4 秒才来。改后没有垫场，约 3.6 秒直接听到真答案。
 
 - **达不到真人接话的速度。** OpenAI 公布过平均 0.32 秒，因为它是一个模型直接听声音、出声音；它以前像我们这样分三段做时，平均要 2.8 到 5.4 秒（<https://openai.com/index/hello-gpt-4o/>）。
@@ -305,7 +307,7 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0428-D1] every sentence goes to the main conversation, and the phone reads what it writes」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call」 |  |
-| 2 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D2] 选安静：一个字不念，回到在听」；`packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」 |  |
+| 2 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D2] 选安静：一个字不念，回到在听」；先写了几个字再选安静，那几个字也不念：`test/integration/answered-call.test.ts`「[ADR-0428-D2] choosing silence after writing %j says none of it aloud」；`packages/runtime-pi/test/call-round.compat.test.ts`「[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一起的字也不显示」 |  |
 | 3 | 已做 | 固定的应声随替身一起删掉；催它先回一句的提醒，通话里的话不附：`packages/application/test/owner-message-tags.unit.test.ts`「[ADR-0428-D3] a sentence said in a call」。它自己会不会说空话，由第 15 条的考试看 |  |
 | 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneVoiceChoiceTests.swift`「itTakesTheBestInstalledVoiceOfTheLanguageThePhoneIsIn」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard」；每句念到最后一个字，打断以后、系统把声音换掉以后也一样：`clients/apple/Tests/HimawariListenEngineTests/PhoneVoiceTests.swift`「everySentenceIsSpokenToItsLastWordAlsoRightAfterOneWasCutShort」「aVoiceTheSystemHasTakenAwayIsReplacedBeforeTheNextSentence」；整通电话和聊天里朗读都用 `clients/apple/Sources/HimawariListenEngine/PhoneVoice.swift` 挑好的同一个声音 |  |
 | 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「cuttingInStopsItAndNothingMoreOfThatReplyIsSaid」；`clients/apple/App/UITests/VoiceCallTests.swift`「testCuttingInSaysSoOnlyUnderWordsThatStopThere」 |  |

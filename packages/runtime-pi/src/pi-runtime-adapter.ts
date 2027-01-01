@@ -465,6 +465,25 @@ function writesWords(
   );
 }
 
+function wordsAreOver(
+  message: AssistantMessage,
+  event: {
+    readonly type: string;
+    readonly assistantMessageEvent?: { readonly type: string; readonly contentIndex?: number };
+  },
+): boolean {
+  if (message.content.some(isQuietEndingCall)) return false;
+  if (event.type === "message_end")
+    return message.stopReason !== "error" && message.stopReason !== "aborted";
+  const { type = "", contentIndex = -1 } = event.assistantMessageEvent ?? {};
+  const part = message.content[contentIndex];
+  return (
+    ["toolcall_start", "toolcall_end"].includes(type) &&
+    part?.type === "toolCall" &&
+    part.name !== ""
+  );
+}
+
 export interface AnswersInTime {
   readonly applies: (request: RuntimeRequest) => Promise<boolean>;
   readonly otherRoute: (modelRef: string) => string | undefined;
@@ -522,6 +541,10 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly onAssistantText?: (
     request: RuntimeRequest,
     message: { readonly timestamp: unknown; readonly text: string },
+  ) => void;
+  readonly onAssistantTextOver?: (
+    request: RuntimeRequest,
+    message: { readonly timestamp: unknown },
   ) => void;
   readonly onToolCallProgress?: (
     request: RuntimeRequest,
@@ -3112,6 +3135,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         opening.withdrawOnceAnswering();
         try {
           this.#dependencies.onAssistantText?.(request, words);
+          this.#dependencies.onAssistantTextOver?.(request, words);
         } catch {}
       };
       const replayedResults = new Set<string>();
@@ -4369,6 +4393,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               timestamp: event.message.timestamp,
               text: saidInMessage(event.message.content),
             });
+          } catch {}
+        }
+
+        if (
+          !unshown &&
+          (event.type === "message_update" || event.type === "message_end") &&
+          event.message.role === "assistant" &&
+          wordsAreOver(event.message, event)
+        ) {
+          try {
+            this.#dependencies.onAssistantTextOver?.(request, event.message);
           } catch {}
         }
 

@@ -271,6 +271,61 @@ describe("项目电脑的模型请求换钥匙和记账", () => {
     }
   });
 
+  describe("[I-261223-dwv9] 答到一半被停下的那一次，花了多少照这条线上一次的实际数推", () => {
+    const said = (role: string, content: string) => ({ role, content });
+    const asking = (messages: readonly object[]) =>
+      JSON.stringify({ model: "chosen", stream: true, messages });
+    const token = event({ choices: [{ delta: { content: "字" } }] });
+    const first = [said("user", "做一个网站".repeat(20))];
+    const goingOn = [...first, said("assistant", "好"), said("user", "接着做")];
+    const broken = async (
+      next: readonly object[],
+      reported: { readonly cached_tokens: number },
+    ) => {
+      let calls = 0;
+      const bench = await setup({
+        body: () => {
+          calls += 1;
+          return calls === 1
+            ? [
+                ...Array.from({ length: 10 }, () => token),
+                event({
+                  usage: {
+                    prompt_tokens: 100,
+                    completion_tokens: 10,
+                    prompt_tokens_details: reported,
+                  },
+                }),
+              ]
+            : Array.from({ length: 5 }, () => token);
+        },
+      });
+      const { send, outcomes } = bench;
+      await (await send("/v1/chat/completions", asking(first))).text();
+      await (await send("/v1/chat/completions", asking(next))).text();
+      expect(outcomes.map(({ kind }) => kind)).toEqual(["used", "estimated"]);
+      return (outcomes[1] as Extract<ProjectModelOutcome, { kind: "estimated" }>).usage;
+    };
+
+    it("接着上一次往下说的：前文算命中缓存，只有新添的按原价，答了多少照上一次的字节数折算", async () => {
+      const usage = await broken(goingOn, { cached_tokens: 40 });
+      expect(usage.cacheReadTokens).toBe(100);
+      expect(usage.inputTokens).toBeGreaterThan(0);
+      expect(usage.inputTokens).toBeLessThan(40);
+      expect(usage.outputTokens).toBeGreaterThanOrEqual(3);
+      expect(usage.outputTokens).toBeLessThanOrEqual(5);
+    });
+
+    it.each([
+      ["前文换过了", [said("user", "换了一段从头说".repeat(20)), ...goingOn.slice(1)], 40],
+      ["模型那边从来没报过命中缓存", goingOn, 0],
+    ] as const)("反向：%s，全部按原价算", async (_name, next, cached) => {
+      const usage = await broken(next, { cached_tokens: cached });
+      expect(usage.cacheReadTokens).toBe(0);
+      expect(usage.inputTokens).toBeGreaterThan(100);
+    });
+  });
+
   const MESSAGES = ["/v1/messages", '{"model":"chosen","messages":[],"stream":true}'] as const;
   const COMPLETIONS = [
     "/v1/chat/completions",

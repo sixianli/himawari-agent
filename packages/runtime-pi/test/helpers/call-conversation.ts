@@ -146,6 +146,7 @@ export async function conversation(
   const askedAgain: string[] = [];
   const ahead: AheadOutcome[] = [];
   const shown = new Map<unknown, string>();
+  const over: string[] = [];
   let rounds = 0;
   const adapter = new PiAgentRuntimeAdapter({
     timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -189,6 +190,10 @@ export async function conversation(
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (request, ordinal) => `${request.runId}:${ordinal}`,
     onAssistantText: (_request, { timestamp, text }) => shown.set(timestamp, text),
+    onAssistantTextOver: (_request, { timestamp }) => {
+      const words = shown.get(timestamp);
+      if (words && over.at(-1) !== words) over.push(words);
+    },
   });
   const runs = async (words: string, more: Partial<RuntimeRequest> = {}) => {
     rounds += 1;
@@ -244,5 +249,6 @@ export async function conversation(
     tools,
     projection,
     shown: () => [...shown.values()].filter(Boolean),
+    over: () => [...over],
   };
 }

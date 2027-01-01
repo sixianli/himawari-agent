@@ -51,6 +51,21 @@ it("[ADR-0428-D7] 选挂断：电话挂掉，一个字不说，和它写在一�
   expect(c.sent()).toHaveLength(1);
 });
 
+it("[ADR-0428-D2] 写完一段就说一声可以念了：后面是办事的工具或到头了才说；反向：后面是不出声，不说", async () => {
+  const beforeResult: string[] = [];
+  const c = await conversation([
+    { text: "我查查周六。", tools: [call("weather_read")] },
+    { text: "周六晴。", before: () => beforeResult.push(...c.over()) },
+    { text: "停了。", tools: [call("reply_skip")] },
+  ]);
+  await c.says(inCall("m1", "周六天气怎么样"));
+  expect(beforeResult).toEqual(["我查查周六。"]);
+  await c.says(inCall("m2", "别念了"));
+
+  expect(c.over()).toEqual(["我查查周六。", "周六晴。"]);
+  expect(c.shown()).toEqual(["我查查周六。", "周六晴。"]);
+});
+
 it("[ADR-0428-D7] 正聊着别的，只说一声“退下”：发给模型的规矩写明叫它走的话再短也挂断，不归进听不清的一两个字", async () => {
   const c = await conversation([
     { text: "京都做过一千多年的都城。" },

@@ -261,7 +261,10 @@ export interface ProductionRunCompositionOptions {
   readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
   readonly live?: Pick<ExecutionLiveFeed, "changed" | "thought">;
-  readonly openingLine?: Pick<OpeningLine, "assistantText" | "withdraw" | "toolProgress">;
+  readonly openingLine?: Pick<
+    OpeningLine,
+    "assistantText" | "assistantTextOver" | "withdraw" | "toolProgress"
+  >;
   readonly answersInTime?: Omit<AnswersInTime, "applies" | "onThoughtTold">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -734,6 +737,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
             timestamp: message.timestamp,
             text: recallCitations.liveText(message.text),
           }),
+        onAssistantTextOver: (
+          { threadId, runId }: RuntimeRequest,
+          { timestamp }: { readonly timestamp: unknown },
+        ) => options.openingLine?.assistantTextOver({ threadId, runId, timestamp }),
         onToolCallProgress: (request: RuntimeRequest, progress: RuntimeToolCallProgress) =>
           options.openingLine?.toolProgress({
             threadId: request.threadId,

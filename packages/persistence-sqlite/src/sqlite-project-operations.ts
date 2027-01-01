@@ -151,6 +151,8 @@ export class SqliteProjectOperations {
         return this.rememberRun(payload as Input<"rememberRun">);
       case "project.projectsOfRuns":
         return this.projectsOfRuns(payload as Input<"projectsOfRuns">);
+      case "project.toldMoreSince":
+        return this.toldMoreSince(payload as Input<"toldMoreSince">);
       case "project.listEndedRuns":
         return this.listEndedRuns(payload as Input<"listEndedRuns">);
       case "project.markReported":
@@ -952,6 +954,31 @@ export class SqliteProjectOperations {
            )`,
       )
       .run(input.now, input.ownerId, input.agentId, input.threadId);
+  }
+
+  private toldMoreSince(input: Input<"toldMoreSince">): boolean {
+    const found = this.database
+      .prepare(
+        `SELECT EXISTS (
+           SELECT 1 FROM inbox_events waiting
+           WHERE waiting.owner_id = @ownerId AND waiting.agent_id = @agentId
+             AND waiting.thread_id = @threadId AND waiting.from_owner = 0
+             AND waiting.status IN ('queued', 'running') AND waiting.run_id IS NOT @runId
+         ) OR EXISTS (
+           SELECT 1 FROM runs ended
+           JOIN runs later ON later.owner_id = ended.owner_id AND later.agent_id = ended.agent_id
+             AND later.thread_id = ended.thread_id
+             AND (later.created_at, later.id) > (ended.created_at, ended.id)
+           WHERE ended.id = @runId AND ended.owner_id = @ownerId AND ended.agent_id = @agentId
+             AND ended.thread_id = @threadId
+             AND NOT EXISTS (
+               SELECT 1 FROM triggers t
+               WHERE t.id = later.trigger_id AND t.source_type = 'user_message'
+             )
+         ) AS told`,
+      )
+      .get(input) as { readonly told: number };
+    return found.told === 1;
   }
 
   private listEndedRuns(input: Input<"listEndedRuns">): readonly EndedProjectRun[] {

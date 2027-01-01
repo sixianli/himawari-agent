@@ -547,10 +547,11 @@ export class VoiceCall {
     this.#tellNow();
   }
 
-  #readWriting({ runId, partId, soFar }: Extract<VoiceBrainNews, { type: "writing" }>): void {
+  #readWriting(news: Extract<VoiceBrainNews, { type: "writing" }>): void {
+    const { runId, partId, soFar, over } = news;
     const round = this.#round(runId);
     if (round.takenBack) return;
-    const text = round.reader.writing(partId, soFar);
+    const text = round.reader.writing(partId, soFar, over);
     if (text === "") return;
     this.#cancel(`tells:${runId}`);
     round.aboutToTell = true;
