@@ -4,7 +4,8 @@ import { parentPort, workerData } from "node:worker_threads";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { PictureLook, PictureTone, PictureWork } from "./app-picture.js";
 
-const DRAWN_SIDE = 256;
+const DRAWN_SIDES = [256, 192, 128, 96];
+const DRAWN_BYTES_MAXIMUM = 128 * 1024;
 const LOOK_SIDE = 96;
 const GRID_SIDE = 24;
 const SAMPLES = 4;
@@ -15,6 +16,18 @@ const ONE_TONE_SHARE = 0.98;
 const GREY_SPREAD_MAXIMUM = 40;
 const DARK_MAXIMUM = 90;
 const LIGHT_MINIMUM = 200;
+const TILE_CORNER = 0.225;
+
+function drawTile({ data, type }: PictureWork, side: number) {
+  return new Resvg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><clipPath id="tile"><rect width="${side}" height="${side}" rx="${side * TILE_CORNER}"/></clipPath><g clip-path="url(#tile)"><image width="${side}" height="${side}" href="data:${type};base64,${data}"/></g></svg>`,
+  ).render();
+}
+
+function isTile(pixels: Uint8Array): boolean {
+  for (let at = 3; at < pixels.length; at += 4) if ((pixels[at] ?? 0) < SOLID_ALPHA) return false;
+  return true;
+}
 
 function draw({ data, type }: PictureWork, side: number, paint?: "black" | "white") {
   const level = paint === "white" ? 1 : 0;
@@ -88,11 +101,19 @@ if (parentPort) {
   const grid = gridOf(pixels);
   if (grid) {
     const tone = toneOf(pixels);
-    const uri = (paint?: "black" | "white") =>
-      `data:image/png;base64,${Buffer.from(draw(work, DRAWN_SIDE, paint).asPng()).toString("base64")}`;
+    const tile = isTile(pixels);
+    const uri = (paint?: "black" | "white") => {
+      let png = Buffer.alloc(0);
+      for (const side of DRAWN_SIDES) {
+        png = Buffer.from((tile ? drawTile(work, side) : draw(work, side, paint)).asPng());
+        if (png.length <= DRAWN_BYTES_MAXIMUM) break;
+      }
+      return `data:image/png;base64,${png.toString("base64")}`;
+    };
     parentPort.postMessage({
       grid,
       tone,
+      tile,
       drawn: uri(),
       opposite: tone === null ? null : uri(tone === "dark" ? "white" : "black"),
     } satisfies PictureLook);

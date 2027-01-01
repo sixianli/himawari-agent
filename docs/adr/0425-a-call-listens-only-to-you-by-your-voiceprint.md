@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-29"
-covers: "clients/apple/Sources/HimawariCore/VoiceOwnerGate.swift, clients/apple/Sources/HimawariCore/VoiceOwnerEar.swift, clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift, clients/apple/Sources/HimawariCore/Listening/Voiceprint.swift, clients/apple/Sources/HimawariListenEngine/VoiceCallTranscript.swift, packages/application/src/services/voice-call.ts"
+covers: "clients/apple/Sources/HimawariCore/VoiceOwnerGate.swift, clients/apple/Sources/HimawariCore/VoiceOwnerEar.swift, clients/apple/Sources/HimawariCore/VoiceCapturePath.swift, clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift, clients/apple/Sources/HimawariCore/Listening/Voiceprint.swift, clients/apple/Sources/HimawariListenEngine/VoiceCallTranscript.swift, packages/application/src/services/voice-call.ts"
 verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7
 ---
 
@@ -92,13 +92,13 @@ verified_at: a230b32908095f580ff7041fcb1879ba66f87eb7
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `test/integration/speech-ear.test.ts`「只有零点三秒的短话也算人声」；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerGateTests.swift`「steadyNoiseIsNotSomeoneSpeaking」 |  |
-| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceOwnerGateTests.swift`「soundOfSomeoneElseBecomesSilenceOfTheSameLength」；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「wordsOfSomeoneElseAreNeverSentAndAreShownAsIgnored」 |  |
+| 2 | 没做 | 做好过，2027-01-01 起停用：真 iPhone 上把用户自己的话全判成别人的（I-270101-50zo），而第 8 条要求的 iPhone 实测没做过。现在声纹只在旁边量，不扣任何一句（`clients/apple/Sources/HimawariCore/VoiceCapturePath.swift`），本来会扣几句、像不像的最低和最高分随通话状况传回，用运维 `voice-calls` 读；旁边的人说话先只靠服务器按意思分。第 8 条过线才恢复 | 2027-03-31 |
 | 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceOwnerGateTests.swift`「fewWordsAreTheOwnersWithoutAsking」「doubtIsSettledForTheOwnerWithinTwoSeconds」；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「aShortStopIsSentOnceTheOwnerFallsQuiet」 |  |
-| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCaptionsTests.swift`「someoneElsesWordsStandAsOneLineUntilTheOwnerSpeaksAgain」；`clients/apple/App/UITests/VoiceCallTests.swift`「testSomeoneElsesWordsAreOneSmallLineAndClaimingThemTakesItAway」 |  |
-| 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「speechStopsForAVoiceNotYetKnownAndGoesOnWhenItIsNotTheOwners」「speechGoesOnByItselfWhenTheServerDoesNotStopIt」 |  |
+| 4 | 没做 | 小字和“是我说的”写好了，不扣话时不会出现；跟着第 2 条一起恢复 | 2027-03-31 |
+| 5 | 没做 | 先停住、听出不是用户再接着说，写好了；跟着第 2 条一起恢复 | 2027-03-31 |
 | 6 | 已做 | `test/tooling/voiceprint-bundled-models.test.mjs`「[I-261129-030c] the voiceprint models ship inside the app with the pinned weights」；旧模型录的声纹不再用，设置里写“要重录” |  |
 | 7 | 已做 | 声纹和打分都在 `clients/apple/Sources/HimawariListenEngine/CamPlusSpeakerEmbedder.swift`；`clients/apple/Tests/HimawariCoreTests/VoiceOwnerEarTests.swift`「wordsOfSomeoneElseAreNeverSentAndAreShownAsIgnored」证明别人的话只传静音 |  |
-| 8 | 没做 | 先在 Mac 上用同一段代码量（`.github/workflows/voice-front-phone.yml` 选 owner），过线再出包；真 iPhone 上的结果和“是我说的”的次数上线后读回；Andy 2027-01-01 说语音先搁置，到期日顺延，他重新提起时再做 | 2027-03-31 |
+| 8 | 没做 | 没过线之前只量不扣；先在 Mac 上用同一段代码量（`.github/workflows/voice-front-phone.yml` 选 owner），过线再出包；真 iPhone 上的结果和“是我说的”的次数上线后读回；Andy 2027-01-01 说语音先搁置，到期日顺延，他重新提起时再做 | 2027-03-31 |
 
 <a id="consequences"></a>
 

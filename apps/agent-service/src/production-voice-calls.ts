@@ -1,6 +1,7 @@
 import {
   ApplicationPortError,
   type CallPicture,
+  type CallSightTally,
   type CallView,
   type ClockPort,
   type GatewayAuthenticationContext,
@@ -51,6 +52,7 @@ export interface ProductionVoiceCallsOptions {
   readonly view?: (() => Promise<CallView | null>) | undefined;
   readonly stillAllowed: (deviceId: string) => Promise<boolean>;
   readonly checkAllowedMs: number;
+  readonly onSight?: ((callId: string, tally: CallSightTally) => void) | undefined;
   readonly onPhoneCondition?:
     | ((callId: string, condition: { readonly microphone: string; readonly words: string }) => void)
     | undefined;
@@ -79,7 +81,7 @@ export const VOICE_WALL_CLOCK: VoiceClock = {
 };
 
 const goneMicrophone = "gone-";
-const phoneHearing = "ready";
+const phoneHearing = /^ready(-|$)/u;
 
 function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
   return {
@@ -225,7 +227,7 @@ export class ProductionVoiceCalls {
             break;
           case "condition":
             microphoneGone = frame.microphone.startsWith(goneMicrophone);
-            call.phoneListens(frame.words === phoneHearing);
+            call.phoneListens(phoneHearing.test(frame.words));
             this.#options.onPhoneCondition?.(live.place.callId, {
               microphone: frame.microphone,
               words: frame.words,
@@ -240,7 +242,10 @@ export class ProductionVoiceCalls {
           case "view":
             if (frame.state === "closed") live.view?.close();
             else if (frame.state === "unchanged") live.view?.unchanged();
-            else if (live.view) call.phoneShowsForTheFirstTime();
+            else if (live.view) {
+              live.view.opened();
+              if (frame.state === "first_time") call.phoneShowsForTheFirstTime();
+            }
             break;
           case "end":
             call.phoneHungUp(microphoneGone ? "microphone" : "owner");
@@ -275,6 +280,7 @@ export class ProductionVoiceCalls {
       onReport: (report) => onReport?.(callId, report),
       onEnded: (reason) => {
         clearInterval(checking);
+        if (live.view) this.#options.onSight?.(callId, live.view.tally());
         live.view?.close();
         this.#over(live, reason);
       },

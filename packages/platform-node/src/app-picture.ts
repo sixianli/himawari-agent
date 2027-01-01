@@ -1,7 +1,8 @@
 import { Worker } from "node:worker_threads";
 
 export const SHARP_SIDE = 96;
-export const PICTURE_BYTES_MAXIMUM = 128 * 1024;
+export const KEPT_BYTES_MAXIMUM = 128 * 1024;
+export const PICTURE_BYTES_MAXIMUM = 1024 * 1024;
 const SIDE_MAXIMUM = 2048;
 const EXAMINE_TIMEOUT_MS = 10_000;
 const ALIKE = 0.7;
@@ -28,6 +29,7 @@ export type PictureTone = "dark" | "light" | null;
 export interface PictureLook {
   readonly grid: readonly number[];
   readonly tone: PictureTone;
+  readonly tile: boolean;
   readonly drawn: string;
   readonly opposite: string | null;
 }

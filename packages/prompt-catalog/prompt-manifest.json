@@ -3659,6 +3659,16 @@
     "changedIn": "ADR 0401 决定 3",
     "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
   },
+  "tool-result.view-kept": {
+    "sha256": "9cebc01eaf858a80413eb5e166979855e277892cc7f371d34409cbb4dc64733b",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：存好了才说留下了，通话里不念文件位置"
+  },
+  "tool-result.view-keep-failed": {
+    "sha256": "3ce0f56a9c788e9cedaa7e3c99adff6bd335c4274a9333b7fac3bae733c583cb",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：没存成要照实说，请用户再对着它说一遍"
+  },
   "tool-result.view-look-failed": {
     "sha256": "2c7bf5f622e086d51edccdfcee0e24f57b66ed2fcaf7878249b927121506ee99",
     "changedIn": "ADR 0428 决定 17",
@@ -3668,6 +3678,11 @@
     "sha256": "49b83a7427c37078cf0c1fdb06dd8198d5aa67e10d757bf1791e2a6bb68545d0",
     "changedIn": "ADR 0428 决定 17",
     "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
+  },
+  "tool-result.view-on-its-way": {
+    "sha256": "fe529718cea1b4c01bbe6e32b3b7e94b2d1148da9bf906291c804a81b6eed414",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "镜头开着、图还没传到时，以前回“用户没有打开”，它就跟着说错；改成照实说还没传到"
   },
   "tool-results.acceptance-invalid": {
     "sha256": "18272de86f1ea5e3fdf78992785ff4e50cb7b8763d1fd0771e249f6c30d05ea2",
@@ -5163,6 +5178,16 @@
     "sha256": "9773513bbe0cb5f59da1394380a357d0b74ae5350a65c6c6d7e0f4460458e0fe",
     "changedIn": "ADR 0401 决定 3",
     "reason": "用户在通话里说一声别看了就关掉画面，由主对话判断"
+  },
+  "tools.view-keep": {
+    "sha256": "115977215d2705b27f7a3c556b8b4233f2b30445d21267527a3fc6c2f5df3cae",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：画面不留，用户说“留下这张”才存成照片；要用户自己的意思才存，模型觉得有用不算"
+  },
+  "tools.view-keep.name": {
+    "sha256": "553a658bf1207c49364c1eb9749f77f93add402e670db3965e255e8e0a237179",
+    "changedIn": "ADR 0401 决定 11",
+    "reason": "ADR 0401 决定 11：照片要在“照片和文件”里找得到，名字写画面里是什么"
   },
   "tools.view-look": {
     "sha256": "ca2266e38e883689ef92ad49b09a42ff19bed242009f40ef0b97a8a5b9ab1b0b",

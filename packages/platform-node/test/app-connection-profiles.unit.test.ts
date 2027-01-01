@@ -22,6 +22,7 @@ const ring: Shape = (x, y) => {
   const far = Math.hypot(x - 0.5, y - 0.5);
   return far < 0.48 && (far > 0.28 || (x > 0.4 && x < 0.6 && y > 0.5));
 };
+const disc: Shape = (x, y) => Math.hypot(x - 0.5, y - 0.5) < 0.48;
 const bar: Shape = (x, y) => x > 0.1 && x < 0.9 && y > 0.4 && y < 0.6;
 
 function chunk(type: string, data: Buffer): Buffer {
@@ -33,12 +34,7 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, sum]);
 }
 
-function png(
-  side: number,
-  ink: Colour = RED,
-  shape: Shape = () => true,
-  behind: Colour = CLEAR,
-): Buffer {
+function png(side: number, ink: Colour = RED, shape: Shape = disc, behind: Colour = CLEAR): Buffer {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(side, 0);
   head.writeUInt32BE(side, 4);
@@ -78,7 +74,7 @@ function serving(files: Record<string, Buffer | string>) {
   return { asked, fetchIcon };
 }
 
-function brightest(picture: string | null): number {
+function pixelsOf(picture: string | null): readonly Buffer[] {
   const bytes = Buffer.from((picture ?? "").split(",")[1] ?? "", "base64");
   const side = bytes.readUInt32BE(16);
   const packed: Buffer[] = [];
@@ -87,7 +83,7 @@ function brightest(picture: string | null): number {
       packed.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
   const rows = inflateSync(Buffer.concat(packed));
   const stride = side * 4;
-  let most = 0;
+  const lines: Buffer[] = [];
   let above = Buffer.alloc(stride);
   for (let row = 0; row < side; row += 1) {
     const filter = rows[row * (stride + 1)];
@@ -103,11 +99,22 @@ function brightest(picture: string | null): number {
       const guess = [0, a, b, (a + b) >> 1, near][filter ?? 0] ?? 0;
       line[at] = ((line[at] ?? 0) + guess) & 255;
     }
-    for (let at = 0; at < stride; at += 4)
-      if (line[at + 3] === 255) most = Math.max(most, line[at] ?? 0);
+    lines.push(line);
     above = line;
   }
+  return lines;
+}
+
+function brightest(picture: string | null): number {
+  let most = 0;
+  for (const line of pixelsOf(picture))
+    for (let at = 0; at < line.length; at += 4)
+      if (line[at + 3] === 255) most = Math.max(most, line[at] ?? 0);
   return most;
+}
+
+function cornerAlpha(picture: string | null): number | undefined {
+  return pixelsOf(picture)[0]?.[3];
 }
 
 describe("reading an app's own logo", () => {
@@ -163,7 +170,7 @@ describe("reading an app's own logo", () => {
     const web = serving({
       "http://a.example/plain.png": png(128),
       "https://a.example/page.png": "<html>sign in</html>",
-      "https://a.example/huge.png": Buffer.concat([png(128), Buffer.alloc(200_000)]),
+      "https://a.example/huge.png": Buffer.concat([png(128), Buffer.alloc(1_100_000)]),
       "https://a.example/nested.svg": `<svg xmlns="http://www.w3.org/2000/svg"><image href="${uri(png(24))}"/></svg>`,
       "https://a.example/broken.svg": "<svg xmlns='http://www.w3.org/2000/svg'><path",
     });
@@ -270,6 +277,57 @@ describe("finding a sharp copy when an app only gives a tiny logo", () => {
     });
   });
 
+  const linkedApps = "https://app-site-association.cdn-apple.com/a/v1/";
+  const lookup = "https://itunes.apple.com/lookup?bundleId=";
+  const artwork = (trackName: string, file: string) => ({
+    trackName,
+    artworkUrl512: `https://store.example/${file}`,
+  });
+
+  it("takes the icon of the iPhone app the website names as its own when its pages have no large one", async () => {
+    const web = serving({
+      "https://drive.maker.example/": page('<link rel="icon" href="/small.png" sizes="32x32">'),
+      [`${linkedApps}drive.maker.example`]: JSON.stringify({
+        applinks: {
+          details: [
+            { appIDs: ["ABCDE12345.com.maker.Docs", "ABCDE12345.com.maker.Drive"] },
+            { appID: "ABCDE12345.com.maker.Drive" },
+          ],
+        },
+      }),
+      [`${lookup}com.maker.Docs,com.maker.Drive`]: JSON.stringify({
+        results: [artwork("Maker Docs", "docs.png"), artwork("Maker Drive: Files", "drive.png")],
+      }),
+      "https://store.example/docs.png": png(512, RED, () => true),
+      "https://store.example/drive.png": png(512, BLUE, () => true),
+    });
+    const site = { url: new URL("https://drive.maker.example/"), own: true };
+    const mark = await readAppMark([], web.fetchIcon, [site], ["Maker Drive"]);
+    expect(widthOf(mark.light)).toBe(256);
+    expect(mark.dark).toBeNull();
+    expect(web.asked).not.toContain("https://store.example/docs.png");
+    expect(cornerAlpha(mark.light)).toBe(0);
+    web.asked.length = 0;
+    await readAppMark([], web.fetchIcon, [{ ...site, own: false }], ["Maker Drive"]);
+    expect(web.asked).toEqual([]);
+  });
+
+  it("does not take the company sign-in page's logo for a product that sends visitors there", async () => {
+    const web = serving({
+      "https://accounts.maker.com/": page('<link rel="icon" href="/company.png">'),
+      "https://accounts.maker.com/company.png": png(192, BLUE),
+    });
+    const fetchIcon: AppIconFetch = async (url, signal) =>
+      url.href === "https://drive.maker.com/"
+        ? new Response(null, {
+            status: 302,
+            headers: { location: "https://accounts.maker.com/" },
+          })
+        : web.fetchIcon(url, signal);
+    const site = [{ url: new URL("https://drive.maker.com/"), own: true }];
+    expect(await readAppMark([], fetchIcon, site)).toEqual({ light: null, dark: null });
+  });
+
   it("shows nothing rather than a blurred logo when no site has a sharp one", async () => {
     expect(await readAppMark(tiny, serving({}).fetchIcon, signIn)).toEqual({
       light: null,
@@ -280,7 +338,8 @@ describe("finding a sharp copy when an app only gives a tiny logo", () => {
   it("knows an app's own site from the site it signs in on", () => {
     expect(
       appWebsites({
-        websiteUrl: undefined,
+        websiteUrls: [undefined],
+        names: ["Another"],
         serverUrl: "https://api.app-server.example.com/mcp/",
         signInUrls: ["https://login.maker.com/oauth", "https://maker.com", undefined],
       }).map(({ url, own }) => [url.href, own]),
@@ -290,11 +349,24 @@ describe("finding a sharp copy when an app only gives a tiny logo", () => {
     ]);
     expect(
       appWebsites({
-        websiteUrl: "http://app.com",
+        websiteUrls: ["http://app.com"],
+        names: [],
         serverUrl: "https://mcp.app.com/",
         signInUrls: ["https://app.com/oauth"],
       }).map(({ url, own }) => [url.href, own]),
     ).toEqual([["https://app.com/", true]]);
+    expect(
+      appWebsites({
+        websiteUrls: [],
+        names: ["Maker"],
+        serverUrl: "https://ai.maker.net/mcp",
+        signInUrls: ["https://login.maker.com/oauth", "https://identity.com"],
+      }).map(({ url, own }) => [url.href, own]),
+    ).toEqual([
+      ["https://maker.net/", true],
+      ["https://maker.com/", true],
+      ["https://identity.com/", false],
+    ]);
   });
 });
 

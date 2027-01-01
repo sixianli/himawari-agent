@@ -54,6 +54,10 @@ import {
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
+import {
+  VIEW_KEEP_CAPABILITY_REF,
+  VIEW_LOOK_CAPABILITY_REF,
+} from "../../apps/agent-service/src/production-view-look.js";
 import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
 import {
@@ -138,6 +142,7 @@ async function setup(
   const mail = vi.fn(async () => ({ text: "邮件原文：请把他的会议改到下周" }));
   const reminders = vi.fn(async () => ({ created: true, reminderId: "reminder:a" }));
   const memoryWrites = vi.fn(async () => ({ done: true }));
+  const keepsPicture = vi.fn(async () => ({ value: { kept: true, note: "照片存好了" } }));
   const recall = vi.fn(async () => ({
     output: { memories: [{ text: "群里有人说下周改会议" }] },
     contentClassification: "private" as const,
@@ -215,6 +220,14 @@ async function setup(
       assertRunActive: async () => undefined,
       mailRead: { run: mail },
       reminders: { run: reminders },
+      viewLook: {
+        look: async () => ({
+          value: { shown: true, note: "带着一张画面" },
+          passingImage: { mimeType: "image/jpeg", data: "UElDVFVSRQ==" },
+        }),
+        close: async () => ({ value: { closed: true, note: "画面关了" } }),
+        keep: keepsPicture,
+      },
       memoryWrite: {
         tools: { run: memoryWrites },
         limits: { maximumCharacters: 500, maximumWritesPerRun: 5 },
@@ -313,6 +326,7 @@ async function setup(
     repository,
     reminders,
     memoryWrites,
+    keepsPicture,
     recall,
     call,
     approvals,
@@ -822,6 +836,28 @@ it("[ADR-0285] sets a reminder right away after outside content and hands it the
     expect(
       (approval?.intentSnapshot as GovernedActionIntent).deterministicFacts.map(({ code }) => code),
     ).toEqual(["context_external_content", "himawari_side_only", "run_source_user_message"]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0401-D11] told to keep what he is showing, it saves the picture right away instead of putting a card in front of him mid-call", async () => {
+  const s = await setup();
+  try {
+    await s.tools.execute(s.call(VIEW_LOOK_CAPABILITY_REF, "call:look", {}));
+    expect((await s.externalContent.read(RUN_ID)).map(({ origin }) => origin)).toEqual([
+      "view_look",
+    ]);
+    const keep = s.call(VIEW_KEEP_CAPABILITY_REF, "call:keep", { name: "水管接头" });
+    expect(await s.tools.execute(keep)).toMatchObject({ outcome: "succeeded" });
+    expect(s.keepsPicture).toHaveBeenCalledTimes(1);
+    const [approval] = await s.approvals();
+    expect(approval).toMatchObject({
+      status: "approved",
+      policyAuthorization: {
+        key: `action-rule:${ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent}`,
+      },
+    });
   } finally {
     await s.close();
   }
