@@ -194,6 +194,25 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     expect(await h.connections.open("github")).toBeUndefined();
   });
 
+  it("I-270102-wpkh the phone that lost the answer asks again and hears the same one, while the first is still being worked out or after a restart", async () => {
+    const h = await setup();
+    const started = await h.connections.begin({
+      deviceId: "device-a",
+      connection: "github",
+      callbackScheme: SCHEME,
+    });
+    const url = started?.kind === "browser" ? started.authorizationUrl : "";
+    const state = new URL(url).searchParams.get("state") ?? "";
+    await h.signIn(url);
+    const ask = () => h.connections.complete({ deviceId: "device-a", state });
+    expect(await Promise.all([ask(), ask()])).toEqual(["connected", "connected"]);
+    expect(await ask()).toBe("connected");
+    const after = await h.restarted();
+    expect(await after.complete({ deviceId: "device-a", state })).toBe("connected");
+    expect(h.app.tokenRequests).toHaveLength(1);
+    expect(h.failures).toEqual([]);
+  });
+
   it("[reverse] another device, a refusal, a replayed or forged state, an unknown app or an expired sign-in never connects", async () => {
     const h = await setup();
     const begin = async () => {
@@ -235,10 +254,16 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     expect(await h.connections.complete({ deviceId: "device-a", state: replayed.state })).toBe(
       "connected",
     );
-    expect(await h.connections.complete({ deviceId: "device-a", state: replayed.state })).toBe(
-      "expired",
-    );
     await h.connections.disconnect("github");
+    const exchanges = h.app.tokenRequests.length;
+    expect(await h.connections.complete({ deviceId: "device-a", state: replayed.state })).toBe(
+      "connected",
+    );
+    expect(await h.connections.complete({ deviceId: "device-b", state: replayed.state })).toBe(
+      "failed",
+    );
+    expect(h.app.tokenRequests).toHaveLength(exchanges);
+    expect((await h.connections.list())[0]?.status).toBe("disconnected");
 
     expect(
       h.connections.callback({ state: "forged-state-000000", code: "x", error: null, iss: null }),
@@ -258,7 +283,7 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     expect(h.app.calls).toEqual([]);
     expect(h.failures).toEqual([
       { app: "github", reason: "device_mismatch" },
-      { app: null, reason: "state_unknown" },
+      { app: "github", reason: "device_mismatch" },
       { app: null, reason: "state_unknown" },
       { app: "github", reason: "state_expired" },
     ]);
@@ -336,9 +361,9 @@ describe("[CONN-1] an app is connected through its remote MCP server with the ow
     await after.settled();
     expect(await after.complete({ deviceId: "device-a", state: late.state })).toBe("connected");
     const again = await h.restarted();
-    expect(again.owns(late.state)).toBe(false);
+    expect(await again.complete({ deviceId: "device-a", state: late.state })).toBe("connected");
     expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("connected");
-    expect(await again.complete({ deviceId: "device-a", state: early.state })).toBe("expired");
+    expect(h.app.tokenRequests).toHaveLength(2);
     expect(
       again.callback({ state: "forged.bm90IGEgc2NoZW1l", code: "x", error: null, iss: null }),
     ).toBeUndefined();

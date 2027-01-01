@@ -19,6 +19,7 @@ import {
   SHARE_BESIDE_FILE_BYTES,
 } from "./ports.js";
 import { DEVICE_UPLOAD_GRANT_HEADER, SEQUENCE_SEGMENT } from "./support.js";
+import { repeatToldAnswers } from "./told-answers.js";
 
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 
@@ -276,11 +277,20 @@ export function handleDeviceRequests(device: FastifyInstance, options: DeviceApi
       body,
     };
   };
-  const authenticate = (request: FastifyRequest) =>
-    options.devices.authenticate({
+  const toldAnswers = repeatToldAnswers(device, {
+    stillAllowed: async (request) => {
+      const claimed = claimedDeviceId(header(request, "signature-input"));
+      if (claimed !== undefined) await options.devices.authenticateStored(claimed);
+    },
+  });
+  const authenticate = async (request: FastifyRequest) => {
+    const authenticated = await options.devices.authenticate({
       request: signed(request),
       expectedAuthority: options.publicOrigin.host,
     });
+    toldAnswers.recognised(request);
+    return authenticated;
+  };
   const json = (request: FastifyRequest): Record<string, unknown> => {
     const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
     const type = header(request, "content-type")?.split(";", 1)[0]?.trim().toLowerCase();

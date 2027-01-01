@@ -139,6 +139,12 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.textFields["网址"].firstMatch.waitForExistence(timeout: 10), "adding by URL opens no form")
     }
 
+    func testALostAnswerIsNotCalledAFailedConnection() throws {
+        let app = DemoApp.launch("next-28-her-app-unheard")
+        XCTAssertTrue(app.alerts["还不知道 Notion 接没接上"].waitForExistence(timeout: 10), "a lost answer does not say that the outcome is unknown")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "没连上")).firstMatch.exists, "a lost answer is called a failed connection")
+    }
+
     func testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID() throws {
         let app = DemoApp.launch("next-20-her-app-client")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://himawari.example/api/connections/v1/callback")).firstMatch.waitForExistence(timeout: 10), "the page shows no callback address")

@@ -2,9 +2,12 @@ import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -218,6 +221,29 @@ describe("[ADR-0441] Himawari starts again from the copies at Cloudflare alone",
     expect(existsSync(path.join(workRoot, "restore-drill"))).toBe(false);
     expect(systemctlCalls(host)).toContain("stop himawari-restore-sandbox.service");
     expect(host.calls()).toBe("");
+  }, 120_000);
+
+  it("[ADR 0447] brings back the settings of the release that ran, although their file is a link into a folder no backup holds", async () => {
+    const host = await livingServer();
+    const { config, releasesRoot } = host.configuration;
+    const own = path.join(releasesRoot, "2027-01-20-abc1234/config.json");
+    renameSync(config, own);
+    symlinkSync(own, config);
+    await backedUp(host, new Date(TODAY.getTime() - 22 * DAY));
+    writeFileSync(own, readFileSync(own, "utf8").replace("now", "later"));
+    await backedUp(host, TODAY);
+    await follows(host);
+    const into = path.join(host.root, "fetched");
+
+    const fetched = await restore(host, TODAY, "fetch", "--into", into);
+    const drilled = await restore(host, TODAY, "drill");
+
+    expect(fetched.status, fetched.stderr).toBe(0);
+    expect(drilled.status, drilled.stderr).toBe(0);
+    for (const place of [path.join(into, config), host.saw(config)]) {
+      expect(lstatSync(place).isFile()).toBe(true);
+      expect(readFileSync(place, "utf8")).toContain("later");
+    }
   }, 120_000);
 
   it.each([

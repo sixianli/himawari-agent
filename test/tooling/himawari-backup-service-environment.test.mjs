@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,7 +30,7 @@ function host(releaseName = "2026-11-25-db0859f5") {
   mkdirSync(serviceNode, { recursive: true });
   executable(
     path.join(serviceNode, "node"),
-    '#!/bin/sh\n[ "$1" = push ] && [ "$2" = backup ] || exit 98\n',
+    '#!/bin/sh\n[ "$1" = push ] && [ "$2" = backup ] && [ ! -L "$4" ] || exit 98\n',
   );
   const buildTools = path.join(root, "build-tools/bin");
   mkdirSync(buildTools, { recursive: true });
@@ -79,6 +87,17 @@ describe("himawari-backup service commands", () => {
     const child = sendAlert(host("2026-11-29-first"));
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
+    expect(child.stdout).toContain("BACKUP_ALERT_SENT failed");
+  });
+
+  it("[ADR 0447] runs the release the pointer names, with that release's own configuration file", () => {
+    const fixture = host("2027-01-02-abcdef12");
+    symlinkSync(fixture.release, path.join(fixture.root, "current"));
+    writeFileSync(path.join(fixture.release, "config.json"), "{}");
+    symlinkSync(path.join(fixture.release, "config.json"), path.join(fixture.root, "config.json"));
+    const unit = readFileSync(fixture.unit, "utf8");
+    writeFileSync(fixture.unit, unit.replace(fixture.release, path.join(fixture.root, "current")));
+    const child = sendAlert(fixture);
     expect(child.stdout).toContain("BACKUP_ALERT_SENT failed");
   });
 
