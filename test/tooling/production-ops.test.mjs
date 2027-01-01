@@ -5475,7 +5475,15 @@ if "--wait-seconds" in sys.argv and tries < 3:
       directory,
       'import time\ntime.sleep(4)\nprint("BACKUP_PASSED {}")',
     );
+    const ownProcesses = path.join(directory, "own-processes");
+    mkdirSync(ownProcesses);
+    writeFileSync(
+      path.join(ownProcesses, "ps"),
+      `#!/bin/bash\nPATH=${JSON.stringify(process.env.PATH)}\nps "$@" | grep -F ${JSON.stringify(directory)}\n`,
+    );
+    chmodSync(path.join(ownProcesses, "ps"), 0o755);
     const { child } = run("backup-run", directory, {
+      PATH: `${ownProcesses}:${process.env.PATH}`,
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
       HIMAWARI_OPS_PYTHON: "python3",
