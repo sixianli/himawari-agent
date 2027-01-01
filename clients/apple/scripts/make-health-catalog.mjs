@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -81,7 +81,10 @@ export function readEnumeration(header, name) {
     `^typedef (?:NS|HK)_ENUM\\(NSU?Integer, ${name}\\) \\{([\\s\\S]*?)^\\}`,
     "mu",
   ).exec(withoutBlockComments(header));
-  if (!body) throw new Error(`苹果的头文件里找不到 ${name}`);
+  if (!body) {
+    const mentions = header.split("\n").filter((line) => line.includes(name) && /ENUM/u.test(line));
+    throw new Error(`苹果的头文件里找不到 ${name}，写着它的行：\n${mentions.join("\n")}`);
+  }
   const values = new Map();
   let next = 0;
   for (const raw of body[1].split("\n")) {
@@ -112,7 +115,7 @@ export function readCatalog(read) {
     kinds,
     specials,
     values: sets.map((name) => [name, readEnumeration(categoryValues, name)]),
-    workouts: readEnumeration(read("HKWorkout.h"), "HKWorkoutActivityType"),
+    workouts: readEnumeration(read.all(), "HKWorkoutActivityType"),
     moodLabels: readEnumeration(read("HKStateOfMind.h"), "HKStateOfMindLabel"),
     moodAssociations: readEnumeration(read("HKStateOfMind.h"), "HKStateOfMindAssociation"),
     moodValences: readEnumeration(read("HKStateOfMind.h"), "HKStateOfMindValenceClassification"),
@@ -165,7 +168,13 @@ function main() {
   const arguments_ = process.argv.slice(2);
   const check = arguments_.includes("--check");
   const headers = headerDirectory(arguments_.find((argument) => !argument.startsWith("--")));
-  const made = render(readCatalog((name) => readFileSync(path.join(headers, name), "utf8")));
+  const read = (name) => readFileSync(path.join(headers, name), "utf8");
+  read.all = () =>
+    readdirSync(headers)
+      .filter((name) => name.endsWith(".h"))
+      .map(read)
+      .join("\n");
+  const made = render(readCatalog(read));
   const target = path.join(repositoryRoot, CATALOG_PATH);
   if (check) {
     const kept = existsSync(target) ? readFileSync(target, "utf8") : "";

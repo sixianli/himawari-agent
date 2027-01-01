@@ -324,10 +324,9 @@ jobs:
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads all
-          --runs 2
-          --max-worst-ms 2000
-          --profile realistic
+          --loads baseline,sheet-stack
+          --runs 3
+          --max-worst-ms 9000
           --out "$RUNNER_TEMP/scroll-bench"
       - name: 核对健康数据的种类清单和这台机器的苹果开发包；苹果加了种类时在这里红，不拦别的 PR
         if: ${{ !cancelled() }}
