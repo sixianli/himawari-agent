@@ -1242,10 +1242,56 @@
         "units": [
           "audit:11/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53105873510",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:11/15",
+            "state": "failed",
+            "scenes": [
+              "next-2-chat-attach",
+              "next-24-password-card-page",
+              "voice-11-long-call",
+              "voice-5-asking",
+              "voice-7-lock-screen"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-5-chat-replying": 92,
+              "next-2-chat-options": 47,
+              "next-23-chat-options-two-candidates": 82,
+              "next-2-chat-options-unreachable": 47,
+              "next-2-chat-options-chosen": 42,
+              "next-2-chat-attach": 129,
+              "next-21-composer-words": 66,
+              "next-21-composer-lines": 77,
+              "next-21-composer-dictating": 43,
+              "next-21-composer-working": 59,
+              "next-21-composer-full": 78,
+              "next-21-composer-kept": 42,
+              "voice-1-entry": 43,
+              "voice-2-connecting": 70,
+              "voice-3-cut": 46,
+              "voice-10-someone-else": 43,
+              "voice-4-working": 59,
+              "voice-5-asking": 56,
+              "voice-6-reconnecting": 44,
+              "voice-7-lock-screen": 74,
+              "voice-8-thinking": 45,
+              "voice-9-told-to-leave": 74,
+              "voice-11-long-call": 137,
+              "voice-12-camera": 40,
+              "voice-13-screen": 47,
+              "next-24-chat-password": 68,
+              "next-24-chat-password-held": 61,
+              "next-24-chat-password-inside": 62,
+              "next-24-chat-password-card": 53,
+              "next-24-password-card-page": 107
+            }
+          }
+        ],
         "scenes": [
           "next-5-chat-replying",
           "next-2-chat-options",
@@ -3705,7 +3751,8 @@
     "53099476334",
     "53099142706",
     "53102764703",
-    "53106171244"
+    "53106171244",
+    "53105873510"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
