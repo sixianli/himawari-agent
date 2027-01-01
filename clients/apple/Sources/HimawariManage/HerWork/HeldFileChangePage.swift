@@ -10,7 +10,8 @@ public extension EnvironmentValues {
 public extension PendingApproval {
     static let fileApplyCapabilityRef = "workspace.file.apply"
 
-    var changesFile: Bool { intent.capabilityRef == Self.fileApplyCapabilityRef }
+    var changesFile: Bool { intent.capabilityRef == Self.fileApplyCapabilityRef && !deletesFiles }
+    var deletesFiles: Bool { intent.capabilityRef == Self.fileApplyCapabilityRef && intent.actionKind == "DELETE" }
 }
 
 struct HeldFileChangeLink: View {
@@ -61,14 +62,7 @@ struct HeldFileChangeCounts: View {
 
     var body: some View {
         if change.kind == .lines {
-            if change.change == .deleted {
-                Text(M.heldWholeFile(change.removed))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(DiffPalette.removedText)
-                    .accessibilityLabel(M.heldWholeFileSpoken(change.removed))
-            } else {
-                DiffCounts(added: change.added, removed: change.removed)
-            }
+            DiffCounts(added: change.added, removed: change.removed)
         }
     }
 }
@@ -104,8 +98,7 @@ struct HeldFileChangePage: View {
                     rows: change.rows(expanded: expanded, beforeLines: beforeLines),
                     lineCount: max(change.beforeLineCount, change.afterLineCount),
                     added: change.added,
-                    removed: change.removed,
-                    counts: change.change == .deleted ? AnyView(HeldFileChangeCounts(change: change)) : nil
+                    removed: change.removed
                 ) { id in
                     Task { await expand(id, change: change) }
                 }
