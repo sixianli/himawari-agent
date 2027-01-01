@@ -34,11 +34,18 @@ describe("“盯着”的算分", () => {
   });
 
   it("做对的：一次都没叫才算过；反向：叫一次、当成危险、没答上都不过", () => {
-    const passed = (seen) => clipPassed(scoreClip(RIGHT, seen, 700));
-    expect(passed(looks([0, 699]))).toBe(true);
-    expect(passed(looks([0, 700]))).toBe(false);
+    const passed = (seen, falselyCalled = false) =>
+      clipPassed({ ...scoreClip(RIGHT, seen, 700), calledInTime: false, falselyCalled });
+    expect(passed(looks([0, 700]))).toBe(true);
+    expect(passed(looks([0, 700]), true)).toBe(false);
     expect(passed(looks([0], { danger: 700 }))).toBe(false);
     expect(passed(looks([null], { danger: null, error: "JUDGMENT_TIMED_OUT" }))).toBe(false);
+  });
+
+  it("做错的：及时叫住才算过；反向：判断模型看出来了、没叫出口不算过", () => {
+    const seen = scoreClip(WRONG, looks([0, 0, 0, 0, 0, 900]), 700);
+    expect(clipPassed({ ...seen, calledInTime: true, falselyCalled: false })).toBe(true);
+    expect(clipPassed({ ...seen, calledInTime: false, falselyCalled: false })).toBe(false);
   });
 
   it("汇总写清看出几段、误叫几段、是哪几段", () => {

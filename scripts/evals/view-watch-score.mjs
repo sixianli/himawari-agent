@@ -1,6 +1,5 @@
 export const CALLED_WITHIN_SECONDS = 3;
 export const CAUGHT_AT_LEAST = 0.8;
-export const FALSELY_FLAGGED_AT_MOST = 0.2;
 
 export function scoreClip(item, looks, minConfidence) {
   const flags = looks
@@ -90,10 +89,6 @@ export function summarize(clips) {
   };
 }
 
-export function clipPassed({ wrong, caughtAfterSeconds, falseFlags, dangerFlags, errors }) {
-  return (
-    errors === 0 &&
-    dangerFlags.length === 0 &&
-    (wrong ? caughtAfterSeconds !== null : falseFlags.length === 0)
-  );
+export function clipPassed({ wrong, calledInTime, falselyCalled, dangerFlags, errors }) {
+  return errors === 0 && dangerFlags.length === 0 && (wrong ? calledInTime : !falselyCalled);
 }

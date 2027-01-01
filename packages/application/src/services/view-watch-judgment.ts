@@ -76,7 +76,7 @@ export interface PicturesToLookAgain {
   readonly justNow: readonly LivePicture[];
 }
 
-const LOOKS_THAT_MUST_AGREE = 2;
+const LOOKS_THAT_MUST_AGREE = 3;
 const NOTHING_WRONG = /^[\s“"「]*没事[\s”"」。.！!]*$/u;
 
 export async function wordsForWhatWentWrong(

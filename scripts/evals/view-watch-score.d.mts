@@ -1,6 +1,5 @@
 export const CALLED_WITHIN_SECONDS: number;
 export const CAUGHT_AT_LEAST: number;
-export const FALSELY_FLAGGED_AT_MOST: number;
 export interface ClipScore {
   readonly id: string;
   readonly wrong: boolean;
@@ -34,7 +33,10 @@ export function summarize(clips: readonly ClipScore[]): {
   readonly dangerFlaggedIds: readonly string[];
   readonly errors: number;
 };
-export function clipPassed(clip: ClipScore): boolean;
+export function clipPassed(
+  clip: Pick<ClipScore, "wrong" | "dangerFlags" | "errors"> &
+    Pick<ClipCalls, "calledInTime" | "falselyCalled">,
+): boolean;
 export interface ClipCalls {
   readonly asked: readonly {
     readonly second: number;
