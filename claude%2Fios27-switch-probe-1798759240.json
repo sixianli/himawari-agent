@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53054689818",
-    "53058896004"
+    "53058896004",
+    "53061677233"
   ],
   "current": {
     "base": null,
@@ -70,9 +71,9 @@
         "units": [
           "ui:HimawariUITests/PerceptionDeletionTests/testVariantsProbe272"
         ],
-        "state": "running",
-        "run": "53061677233",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       }
     ],
