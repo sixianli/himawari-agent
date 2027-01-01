@@ -28,5 +28,43 @@
     "53104541030",
     "53105380936"
   ],
-  "current": null
+  "current": {
+    "base": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
+    "head": "215a56d5b19e66d1aad8a7a42321ee5deff6be58",
+    "units": [
+      "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize"
+    ],
+    "known": [],
+    "id": "53108639306",
+    "nightly": true,
+    "at": "2027-01-01T07:45:12.996Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/SettingsPagesTests/testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
 }
