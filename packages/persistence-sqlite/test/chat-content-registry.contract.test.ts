@@ -49,6 +49,13 @@ describe("[ADR-0375] every table says what happens to it when a round is deleted
     });
   });
 
+  it("keeps the chosen look when a round is deleted, and the catalog says it holds no words", () => {
+    expect(CHAT_CONTENT_REGISTRY["owner_looks"]?.handling).toBe("kept");
+    expect(schemaCatalog.find(({ table }) => table === "owner_looks")).toMatchObject({
+      encryption: "metadata_only",
+    });
+  });
+
   it("keeps every table about phone calls when the round that asked for the call is deleted", () => {
     const phone = database
       .prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND name LIKE 'phone%'")

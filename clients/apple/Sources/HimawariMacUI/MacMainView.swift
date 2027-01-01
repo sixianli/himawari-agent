@@ -31,6 +31,7 @@ struct MacMainView: View {
                 .onChange(of: main.side.openings) { main.sideOpened() }
                 .onChange(of: main.side.isOpen) { main.settleColumns() }
                 .onChange(of: main.destinations) { main.leaveWhatIsGone() }
+                .asksForAFirstLook()
             } else {
                 Color.clear
                     .onAppear { dismissWindow(id: MacScenes.mainWindow) }

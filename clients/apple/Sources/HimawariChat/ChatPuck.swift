@@ -180,12 +180,14 @@ struct ComposerFade: View {
     }
 }
 
-struct EmptyChatFlower: View {
+struct EmptyChatMark: View {
+    private static let pixels = Int(DesignTokens.Chat.emptyMark * 3)
+
     @State private var start = Date()
 
     var body: some View {
         VStack(spacing: DesignTokens.Chat.emptyWordmarkGap) {
-            SunflowerMark(motion: .growingOnce(from: start))
+            LookMark(motion: .growingOnce(from: start), pixels: Self.pixels)
                 .frame(width: DesignTokens.Chat.emptyMark, height: DesignTokens.Chat.emptyMark)
             Wordmark(size: DesignTokens.Chat.emptyWordmarkSize, lineHeight: DesignTokens.Avatar.wordmarkLineHeight)
         }

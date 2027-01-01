@@ -321,7 +321,7 @@ public struct ChatView: View {
     private var emptyHint: some View {
         ZStack {
             if store.isEmptyChat(threadId), !inCall, !insidePage {
-                EmptyChatFlower()
+                EmptyChatMark()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
             if store.isEmptyChat(threadId), let emptyNote {

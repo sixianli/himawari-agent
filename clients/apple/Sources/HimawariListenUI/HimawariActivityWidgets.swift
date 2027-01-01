@@ -30,7 +30,7 @@ public struct BackgroundWorkActivityWidget: Widget {
                         .lineLimit(1)
                 }
             } minimal: {
-                SunflowerMark()
+                LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             }
         }

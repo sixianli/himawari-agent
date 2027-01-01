@@ -94,7 +94,7 @@ public struct VoiceScreenCard<Stop: View, End: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
             HStack(spacing: DesignTokens.Size.rowGap) {
-                SunflowerMark()
+                LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
@@ -131,7 +131,7 @@ struct VoiceCallHeading: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            SunflowerMark()
+            LookMark()
                 .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {

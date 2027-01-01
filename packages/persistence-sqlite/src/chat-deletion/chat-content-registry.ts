@@ -203,7 +203,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ),
   ...kept(
     "settings",
-    `owner_preferences owner_time_zone_changes memory_settings proactive_settings project_limits
+    `owner_looks owner_preferences owner_time_zone_changes memory_settings proactive_settings project_limits
     own_mail_pauses proactive_source_settings perception_settings device_ability_choices web_push_account_kinds
     product_state_records mcp_sync_limits phone_settings`,
   ),

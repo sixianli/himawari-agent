@@ -71,6 +71,10 @@
     {
       "id": "G18",
       "text": "看 Himawari 还欠着我哪些事、差什么本事，不要的划掉"
+    },
+    {
+      "id": "G19",
+      "text": "给 Himawari 换个样子"
     }
   ],
   "questions": [
@@ -92,6 +96,11 @@
       "id": "matters",
       "question": "now",
       "why": "任务页，聊天输入框左边的“任务”按钮进，按钮上写着几件在等你、几件在做。每天看的“事”：要你点头的、正在做的、接下来的、今天办完的。它们和“Himawari 是谁”回答的不是一个问题，所以有自己的门（ADR 0419、ADR 0434 决定 4）"
+    },
+    {
+      "id": "portrait",
+      "question": "who",
+      "why": "Himawari 页最上面它的形象。“它长什么样”就在它身上改，点它右下角的铅笔，不占一行，设置里也不放第二个（ADR 0445 决定 7）"
     },
     {
       "id": "own",
@@ -153,6 +162,18 @@
       "mac": {
         "place": "sidebar",
         "sections": ["tasks", "doneActions"]
+      }
+    },
+    {
+      "id": "look",
+      "group": "portrait",
+      "question": "who",
+      "goal": "G19",
+      "why": "看见它的形象时才会想换，所以挂在形象上：点铅笔出半屏，横着排现成的样子，点一下就换（Andy 2027-01-01 同意，ADR 0445 决定 7）。苹果的联系人海报和 Meta 的 Muse 也是点头像上的“编辑”换",
+      "benchmark": ["https://support.apple.com/guide/iphone/iph18b749db1/ios"],
+      "mac": {
+        "place": "none",
+        "why": "Mac 没有 Himawari 这一页，也不画会动的形象；菜单栏和空聊天页的标志跟着 iPhone 上选的样子变（ADR 0445 决定 9）"
       }
     },
     {

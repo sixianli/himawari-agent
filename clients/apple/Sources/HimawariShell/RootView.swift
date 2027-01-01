@@ -160,6 +160,7 @@ struct MainShell: View {
                 ListenOverlay(controller: listening)
             }
         }
+        .asksForAFirstLook()
         .sheet(item: $herSheet) { sheet in
             StableContent(key: herSheetKey(sheet.opening)) {
                 herPage(sheet.opening)

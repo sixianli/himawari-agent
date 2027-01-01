@@ -127,11 +127,12 @@ export async function packageNodeRuntime({
       ]);
     }
     if (relativeRoot === "apps/agent-service") {
-      await cp(
-        path.join(repositoryRoot, relativeRoot, "src/skills"),
-        path.join(destination, "dist/skills"),
-        { recursive: true },
-      );
+      for (const shipped of ["skills", "looks"])
+        await cp(
+          path.join(repositoryRoot, relativeRoot, "src", shipped),
+          path.join(destination, "dist", shipped),
+          { recursive: true },
+        );
     }
     if (relativeRoot === "packages/persistence-sqlite") {
       await cp(

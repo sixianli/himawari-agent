@@ -42,6 +42,7 @@ import type {
   ModelRouteAlertPort,
   ModelUsageStorePort,
   OwedStorePort,
+  OwnerLookStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerSkillStorePort,
@@ -1262,6 +1263,13 @@ export class SqliteDurableAdapters {
       read: (input) => this.context.read("modelRouteAlerts.read", input),
       alert: (input) => this.context.read("modelRouteAlerts.alert", input),
       recordAlert: (input) => this.context.write("modelRouteAlerts.recordAlert", input),
+    });
+  }
+
+  ownerLooks(): OwnerLookStorePort {
+    return Object.freeze<OwnerLookStorePort>({
+      read: (input) => this.context.read("ownerLooks.read", input),
+      choose: (input) => this.context.write("ownerLooks.choose", input),
     });
   }
 

@@ -248,6 +248,40 @@ export interface DeviceServiceLogosPort {
   read(service: OutsideService): Promise<ServiceLogo>;
 }
 
+export const LOOK_PICTURES = Object.freeze([
+  "idle",
+  "blink",
+  "talk1",
+  "talk2",
+  "think",
+  "hold",
+  "listen",
+  "ask",
+  "cheer",
+  "sad",
+  "sleep",
+] as const);
+
+export type LookPicture = (typeof LOOK_PICTURES)[number];
+
+export interface DeviceLook {
+  readonly id: string;
+  readonly name: Readonly<Record<"zh" | "en" | "ja", string>>;
+  readonly pictures: Readonly<Record<LookPicture, string>> | null;
+}
+
+export interface DeviceLooks {
+  readonly current: string;
+  readonly firstMeeting: boolean;
+  readonly looks: readonly DeviceLook[];
+}
+
+export interface DeviceLooksPort {
+  list(): Promise<DeviceLooks>;
+  choose(lookId: string): Promise<DeviceLooks | undefined>;
+  picture(digest: string): Promise<Uint8Array | undefined>;
+}
+
 export interface DeviceChatAppDetail extends DeviceChatApp {
   readonly fields: readonly ChatAppField[];
   readonly setupUrl: string;
@@ -301,6 +335,7 @@ export interface DeviceApiRouteOptions {
   readonly account?: AccountDeletion;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
   readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
+  readonly looks?: (scope: PairedDeviceScope) => DeviceLooksPort | undefined;
   readonly serviceLogos?: (scope: PairedDeviceScope) => DeviceServiceLogosPort | undefined;
   readonly publicOrigin: URL;
   readonly devices: PairedDeviceService;

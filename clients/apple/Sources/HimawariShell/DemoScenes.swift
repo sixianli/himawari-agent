@@ -444,6 +444,11 @@ enum DemoScene: String, CaseIterable {
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
+    case lookHerPage = "looks-1-her"
+    case lookFirst = "looks-2-first"
+    case lookEmptyChat = "looks-3-empty-chat"
+    case lookWorking = "looks-4-working"
+    case lookLockScreen = "looks-5-lock-screen"
     case motionSheet = "motion-sheet"
     case motionBeeWeb = "motion-bee-web"
     case motionBeeMail = "motion-bee-mail"
@@ -702,6 +707,16 @@ struct DemoSceneView: View {
             DemoJobsChat(day: .empty)
         case .emptyDayTasks:
             DemoTasksPage(.empty)
+        case .lookHerPage:
+            DemoWearing("cat") { ManageDemoView(.her, senses: nil) }
+        case .lookFirst:
+            DemoWearing("sunflower", firstMeeting: true) { DemoMainPage() }
+        case .lookEmptyChat:
+            DemoWearing("robot") { chat(DemoChatFixtures.empty()) }
+        case .lookWorking:
+            DemoWearing("cat") { chat(DemoChatFixtures.working(.readsMail)) }
+        case .lookLockScreen:
+            DemoWearing("fox") { DemoVoiceLockScreen(clock: DemoChatFixtures.now) }
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverTakeOver:
@@ -1111,6 +1126,20 @@ struct DemoFileNoteChat: View {
 
     var body: some View {
         ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
+    }
+}
+
+struct DemoWearing<Page: View>: View {
+    @State private var looks: Looks
+    private let page: Page
+
+    init(_ look: String, firstMeeting: Bool = false, @ViewBuilder page: () -> Page) {
+        _looks = State(initialValue: .demo(wearing: look, firstMeeting: firstMeeting))
+        self.page = page()
+    }
+
+    var body: some View {
+        page.environment(\.looks, looks)
     }
 }
 

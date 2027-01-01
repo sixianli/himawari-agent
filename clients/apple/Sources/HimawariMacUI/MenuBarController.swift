@@ -20,6 +20,7 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
     private let messages: MessagesSensor
     private let presence: PresenceSensor
     private var wasSignedIn = false
+    private var shownLook = Looks.shared.shown
     var openMain: () -> Void = {}
     var openSettingsWindow: () -> Void = {}
     var openAwaiting: () -> Void = {}
@@ -58,7 +59,7 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
 
     private func configureStatusItem() {
         guard let button = statusItem.button else { return }
-        button.image = Self.sunflowerImage()
+        button.image = Self.lookImage()
         button.imagePosition = .imageLeading
         button.setAccessibilityLabel(L.text("app.name"))
         button.window?.registerForDraggedTypes([.fileURL])
@@ -73,6 +74,7 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
             while !Task.isCancelled {
                 guard let self else { return }
                 updateBadge(model.awaitingCount)
+                showLook()
                 let signedIn = model.app.phase == .active
                 statusItem.isVisible = signedIn
                 if signedIn { signInWindow?.close() }
@@ -82,12 +84,19 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
                     withObservationTracking {
                         _ = self.model.awaitingCount
                         _ = self.model.app.phase
+                        _ = Looks.shared.shown
                     } onChange: {
                         continuation.resume()
                     }
                 }
             }
         }
+    }
+
+    private func showLook() {
+        guard shownLook != Looks.shared.shown else { return }
+        shownLook = Looks.shared.shown
+        statusItem.button?.image = Self.lookImage()
     }
 
     private func updateBadge(_ count: Int) {
@@ -103,8 +112,8 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
         }
     }
 
-    static func sunflowerImage() -> NSImage {
-        let renderer = ImageRenderer(content: SunflowerBadge(size: DesignTokens.Mac.statusIcon))
+    static func lookImage() -> NSImage {
+        let renderer = ImageRenderer(content: LookBadge(size: DesignTokens.Mac.statusIcon))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = false
