@@ -11,7 +11,8 @@
   "reverts": [],
   "settledRuns": [
     "53063184349",
-    "53065846356"
+    "53065846356",
+    "53068266829"
   ],
   "current": {
     "base": null,
@@ -71,8 +72,25 @@
         "units": [
           "e2e:HimawariUITests/EndToEndTests/testProbe273ThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53068266829",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testProbe273ThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping",
+            "state": "passed",
+            "seconds": 104.07
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/SettingsPagesTests/testBarNamesProbe273"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
