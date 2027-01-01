@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   CATALOG_PATH,
   camel,
+  linesOnlyIn,
+  linesOutOfOrder,
+  readEnumeration,
   readFactories,
   readIdentifiers,
 } from "../../clients/apple/scripts/make-health-catalog.mjs";
@@ -115,5 +118,33 @@ describe("the list of health kinds", () => {
       ["streetNoise", "HKCategoryTypeIdentifierNoise"],
       ["earphoneNoise", "HKCategoryTypeIdentifierEarphoneNoise"],
     ]);
+  });
+
+  it("says after which line a new kind belongs, because the kept list is in Apple's order", () => {
+    const kept = ["steps", "sleep", "mood"].join("\n");
+    const made = ["steps", "naps", "dreams", "sleep", "mood"].join("\n");
+    expect(linesOnlyIn(made, kept)).toEqual(["（接在 steps 后面）", "naps", "dreams"]);
+    expect(linesOnlyIn(kept, made)).toEqual([]);
+  });
+
+  it("says which kind is in the wrong place when nothing is missing", () => {
+    const list = (...ids) => ids.map((id) => `        HealthKind("${id}"),`).join("\n");
+    const moved = linesOutOfOrder(list("steps", "naps", "dreams"), list("naps", "steps", "dreams"));
+    expect(moved[0]).toBe('HealthKind("steps"),（该接在 最前面 后面）');
+    expect(moved).toContain('HealthKind("naps"),（该接在 HealthKind("steps"), 后面）');
+    expect(linesOutOfOrder(list("steps", "naps"), list("steps", "naps"))).toEqual([]);
+  });
+
+  it("finds a list of values whichever way Apple declares it and wherever it is", () => {
+    const body = "{\n    HKDanceStyleTango = 1,\n    HKDanceStyleWaltz,\n};";
+    expect(
+      readEnumeration(`typedef NS_ENUM(NSUInteger, HKDanceStyle) ${body}`, "HKDanceStyle"),
+    ).toEqual([
+      [1, "tango"],
+      [2, "waltz"],
+    ]);
+    expect(() => readEnumeration("typedef NS_ENUM(NSInteger, HKOther) {", "HKDanceStyle")).toThrow(
+      "HKDanceStyle",
+    );
   });
 });
