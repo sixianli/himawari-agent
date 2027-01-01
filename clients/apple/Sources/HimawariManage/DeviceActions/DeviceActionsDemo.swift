@@ -43,6 +43,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
+    static func demoAppPage(named: Bool) -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.appPage(named: named), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
     static func demoAskedInLine() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
@@ -278,6 +282,28 @@ enum DeviceActionsDemo {
                  "intentId":"always-ask:sign-up","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
     ]
     """)
+
+    static func appPage(named: Bool) -> [PendingApproval] {
+        let database = named ? "旅行清单" : "一个数据库"
+        let open = named ? "" : """
+        {"label":"在 Notion 里打开","value":"https://www.notion.so/77aa11bb22cc4d339e4455ff66aa77bb"},
+        """
+        let card = """
+        {"rows":[{"label":"数据库","value":"\(database)"},{"label":"标题","value":"周末采购"},{"label":"正文","value":"牛奶、鸡蛋、给客厅换的灯泡，还有周日野餐要带的水果"},
+                 \(open){"label":"点了会怎样","value":"点了 10 秒后才做，这段时间能撤回。"}],
+         "warnings":[],"fields":[],"confirm":"同意","decline":"不用"}
+        """
+        return decode("""
+        [
+          {"approvalRequestId":"apr_demo_app_page","revision":1,"status":"pending","semanticSnapshotHash":"h21","finalRisk":"medium",
+           "recentAuthenticationRequired":false,"requestedAt":"2027-01-01T09:11:00.000Z","expiresAt":"2027-01-02T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"在 Notion 里新建页面","bodyPreview":"数据库：\(database)\\n标题：周末采购\\n正文：牛奶、鸡蛋、给客厅换的灯泡，还有周日野餐要带的水果\\n点了 10 秒后才做，这段时间能撤回。",
+                      "askedBecause":{"kind":"no_rule_allows"},"card":\(card)},
+           "intent":{"capabilityRef":"apps.call","operation":"app_action","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                     "intentId":"owner-scope:app-page","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+        ]
+        """)
+    }
 
     static func payment(runId: String) -> [PendingApproval] {
         payment(runId: runId, title: "付给 豆の店 ¥3,480？", total: "¥3,480", rows: "", shipping: "¥480", warnings: "")

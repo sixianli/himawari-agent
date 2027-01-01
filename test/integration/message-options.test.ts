@@ -189,9 +189,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     mainThread: { read: async () => mainId },
     owed: () => owed,
     app: async (app, tool) =>
-      app === "github" && tool === "create_issue"
-        ? { title: "GitHub", toolTitle: "Create issue" }
-        : undefined,
+      app === "github" && tool === "create_issue" ? "在 GitHub 里新建 issue" : undefined,
   });
   let sequence = 0;
   const externalContent = new ContextExternalContent({
@@ -773,7 +771,7 @@ describe("options under her messages", () => {
     const items = (await f.agentMessage(run)).options?.items ?? [];
     expect(items.map(({ label }) => label)).toEqual([
       "在你选的文件夹里找：求职、简历",
-      "GitHub · Create issue",
+      "在 GitHub 里新建 issue",
       "用连接的应用做事",
     ]);
     const spoken = items.map((item) => (item["action"] as { summary: string }).summary);

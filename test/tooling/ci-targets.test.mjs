@@ -20,8 +20,10 @@ import {
   packageResults,
   report,
   seriesOf,
+  settleDay,
   settleWeek,
   slowestJob,
+  slowestPullJob,
   TARGETS_BRANCH,
   trimmed,
   UPLOAD_JOB,
@@ -197,6 +199,7 @@ describe("每天收数据", () => {
       git: gitIn(directory),
       isInput: () => true,
       ordinaryJobsAtMost: 15,
+      limitMinutes: 12,
     };
     const state = await collect({ state: emptyTargets(now), ...options });
     expect(state.pulls.map(({ number, iphone }) => [number, iphone])).toEqual([
@@ -238,6 +241,7 @@ describe("每天收数据", () => {
       [
         "apple.yml&event=pull_request",
         "ci.yml&event=workflow_dispatch",
+        "ci.yml&event=pull_request",
         "deploy-production.yml",
         "testflight.yml",
       ].map((source) => `${source}&created=>=2026-12-28T21:00:00Z`),
@@ -349,6 +353,18 @@ describe("每天收数据", () => {
     expect(named(candidate)).toEqual([["tests / integration-1", expect.closeTo(13.6)]]);
     expect(named({ ...candidate, conclusion: "cancelled" })).toEqual([]);
     expect(named({ ...candidate, head_branch: "claude/try-it" })).toEqual([]);
+  });
+
+  it("[I-261225-ci0o] PR 每轮也记最慢的那个作业：到时限被掐的算；新提交顶掉的那一轮没跑完，不算", () => {
+    const named = (...jobs) =>
+      slowestPullJob(12)({}, jobs).map(({ name, minutes }) => [name, minutes]);
+    const fast = job("static", "success", ago(30), ago(22));
+    expect(named(fast, job("tooling", "cancelled", ago(30), ago(17.9)))).toEqual([
+      ["tooling", expect.closeTo(12.1)],
+    ]);
+    expect(named(fast, job("tooling", "cancelled", ago(30), ago(19)))).toEqual([]);
+    expect(named(fast, job("tooling", "failure", ago(30), ago(19)))).toEqual([["tooling", 11]]);
+    expect(named(job("tooling", "skipped", ago(30), ago(30), { runner_id: 0 }))).toEqual([]);
   });
 
   it("只数有作业在等 Mac 的那些分钟，其中普通作业多过上限的占多少", () => {
@@ -497,6 +513,7 @@ describe("每周重算", () => {
       ["mac-wait-median", 10],
       ["mac-wait-p90", 35],
       ["candidate-slowest-job-p90", 10],
+      ["pull-slowest-job-p90", 10],
       ["ordinary-jobs-crowd-macs", 0.1],
     ]);
   });
@@ -592,6 +609,35 @@ describe("每周重算", () => {
     await week(third.next);
     expect(opened).toHaveLength(3);
     expect(third.next.weeks).toHaveLength(3);
+  });
+
+  it("[I-261225-ci0o] PR 上最慢的作业每天都看，只看最近 20 轮：1 月 1 日那样一直 11 分多当天就登记，不等满一周；修好以后旧的慢不再算", async () => {
+    const opened = [];
+    const actions = {
+      incidentClosed: async () => false,
+      incident: async (incident) => {
+        opened.push(incident);
+        return { id: "I-1", pull: 1 };
+      },
+    };
+    const rounds = (...groups) => ({
+      ...stateWith(Array.from({ length: 20 }, () => pullTaking(900))),
+      slowestPullJobs: groups.flatMap(([count, minutes, age]) =>
+        Array.from({ length: count }, () => ({ job: 1, at: ago(age), minutes })),
+      ),
+    });
+    const day = (state) => settleDay({ state, now, weekly, runUrl: "https://x/1", actions });
+    const fixed = await day(rounds([30, 11.8, 300], [20, 7, 60]));
+    expect(fixed.next.incidents).toEqual([]);
+    expect(opened).toEqual([]);
+    const slow = await day(rounds([30, 7, 300], [20, 11.8, 60]));
+    expect(opened).toHaveLength(1);
+    expect(opened[0].symptom).toContain("九成在多久以内 11.8 分钟（要在 10 分钟以内）");
+    expect(slow.next.incidents).toMatchObject([{ targets: ["pull-slowest-job-p90"] }]);
+    expect(slow.next.evaluatedAt).toBeNull();
+    expect(slow.next.weeks).toEqual([]);
+    await day(slow.next);
+    expect(opened).toHaveLength(1);
   });
 
   it("全部达到就不登记", async () => {

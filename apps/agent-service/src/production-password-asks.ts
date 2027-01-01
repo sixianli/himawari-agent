@@ -119,6 +119,7 @@ export function passwordAskDisplay(
   return {
     displayTitle: ask.use === "file" ? wording.file(ask.name) : wording.vault(ask.site),
     bodyPreview: ask.use === "file" ? why : wording.vaultWhy,
+    bodyQuotes: true,
     origin: null,
     passwordAsk: ask,
     card: {

@@ -727,7 +727,7 @@ export class ProductionPushOutbox {
           title: risk
             ? `${PUSH_TEXT[locale].approval} · ${PUSH_TEXT[locale].risk[risk]}`
             : PUSH_TEXT[locale].approval,
-          body: title ?? PUSH_TEXT[locale].untitled,
+          body: handOver?.displayTitle ?? title ?? PUSH_TEXT[locale].untitled,
           landing: { to: "approval", approvalRequestId: approval.id },
           lang: locale,
         }),

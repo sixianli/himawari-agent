@@ -14,10 +14,11 @@ struct HeldActionsBar: View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.listMarkerGap) {
             HStack(spacing: DesignTokens.Chat.replyQuoteGap) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(L.format("held.bar", secondsLeft(at: listClock ?? context.date), entries.count))
+                    Text(said(at: listClock ?? context.date))
                         .hmType(DesignTokens.TypeScale.secondary)
                         .foregroundStyle(Color.hmText)
                         .monospacedDigit()
+                        .lineLimit(2)
                         .accessibilityIdentifier("held-bar")
                 }
                 Spacer(minLength: 0)
@@ -83,6 +84,13 @@ struct HeldActionsBar: View {
             picked.formIntersection(ids)
             if ids.count < 2 { open = false }
         }
+    }
+
+    private func said(at date: Date) -> String {
+        let first = entries.first?.shownTitle ?? ""
+        return entries.count > 1
+            ? L.format("held.barSeveral", secondsLeft(at: date), first, entries.count)
+            : L.format("held.bar", secondsLeft(at: date), first)
     }
 
     private var pickedLabel: String {

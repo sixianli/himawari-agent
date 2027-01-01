@@ -6,7 +6,7 @@ approved_version: "07165e896d6e"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRC9p7nn2abZbvhtp4i43zi"
 approved_at: "2027-01-01T15:41:22Z"
 approved_choice: "同意，照方案做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -84,16 +84,16 @@ verified_at: 5a0963d62e4cfaeb709b081edd18f96e8354721a
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 后果只在一个函数里算，问、等、记账、卡片都读它（先后第 1 步）；由提出方案的线程做 | 2027-01-16 |
-| 2 | 没做 | 标注加工具说明判是不是只看，含“问一次以后不问”和连同参数再判（第 1 步）；由提出方案的线程做 | 2027-01-16 |
-| 3 | 没做 | 删掉 `trustsReadOnlyLabels`（第 1 步）；由提出方案的线程做 | 2027-01-16 |
-| 4 | 没做 | 应用操作的参数先过 `carriesSecret`（第 1 步）；由提出方案的线程做 | 2027-01-16 |
-| 5 | 没做 | 接上应用或定义变了时读一次工具说明并存下（第 1、2 步）；由提出方案的线程做 | 2027-01-16 |
-| 6 | 没做 | 从应用返回内容记下编号对应的名字和类型（第 2 步）；由提出方案的线程做 | 2027-01-16 |
-| 7 | 没做 | 卡片写做什么、对什么、点了会怎样（第 2 步）；由提出方案的线程做 | 2027-01-16 |
-| 8 | 没做 | 选项按钮、推送、各页和语音用同一份文字（第 2 步）；由提出方案的线程做 | 2027-01-16 |
-| 9 | 没做 | 倒计时写清是哪件事（第 3 步）；由提出方案的线程做 | 2027-01-16 |
-| 10 | 没做 | 所有同意卡过同一道检查，删掉退回内部名字的写法（第 2 步）；由提出方案的线程做 | 2027-01-16 |
+| 1 | 没做 | 先做了一部分：问、等、进“做过的事”都读同一个后果：`test/integration/app-call-consequence.test.ts`「[ADR-0450] looking at an app the owner added themselves shows no card, waits for nothing and is not listed as something done, whether or not the app labels the tool」；`test/integration/app-call-consequence.test.ts`「[ADR-0450] changing only the owner's own things asks once, then goes out at once after the yes」；`test/integration/app-call-consequence.test.ts`「[ADR-0450][reverse] what reaches other people, deletes, or cannot be read is asked and still waits, even when the app labels it read-only」；`test/integration/app-call-consequence.test.ts`「[ADR-0450] calls inside code follow the same rule: looks run, and one card covers changes that then wait only when they reach others」。卡上的字和选项按钮也读它：`test/integration/app-call-words.test.ts`「[ADR-0450] the card says what is done, to which thing by its real name, and what the tap does」。还没做：在真 App 连真 Notion 上核对，由提出方案的线程做。被问了第一次、你也同意了的“只是看”，那一次会进“做过的事” | 2027-01-16 |
+| 2 | 没做 | 先做了一部分：五行都照表做：`test/integration/app-call-consequence.test.ts`「[ADR-0450] a tool the app labels as changing but that only looks asks the first time and never again」；`test/integration/app-call-consequence.test.ts`「[ADR-0450][reverse] a no to that first ask keeps asking the next time」；`test/integration/app-call-consequence.test.ts`「[ADR-0450] a tool that can both look and change is judged each time together with what it is given」；`test/integration/app-call-consequence.test.ts`「[ADR-0450][reverse] when the reading cannot be made, only what the app labels read-only goes without asking, and the reading is made again next time」；`test/integration/app-call-consequence.test.ts`「[ADR-0450][reverse] with no model to read tools, an unlabelled tool still asks and a labelled look does not」。还没做：生产上还没打开读工具说明的判断，题集 `app-tool-check` 要等 2027-01-04 09:00 JST 每周额度重算才能考，考过再打开，在那之前照“读不出来”那几行；第一次问的卡上已写明“只是看”。由提出方案的线程做 | 2027-01-16 |
+| 3 | 没做 | 先做了一部分：代码不再看信任名单：`test/integration/app-call-consequence.test.ts`「[ADR-0450] looking at an app the owner added themselves shows no card, waits for nothing and is not listed as something done, whether or not the app labels the tool」。还没做：上线配置里这个字段暂时留着、读到就忽略，因为换版本和退回旧版本时旧程序还要它；这一版在生产上稳定后删，由提出方案的线程做 | 2027-01-16 |
+| 4 | 已做 | `test/integration/app-call-consequence.test.ts`「[ADR-0450][reverse] a password or key in what would be sent stops the call before any reading or card, and a page id or address does not」 | |
+| 5 | 没做 | 先做了一部分：一列出工具就读，按定义存，没变不再读：`test/integration/app-call-consequence.test.ts`「[ADR-0450] once an app's tools are listed every one of them is read by itself and kept, and the next listing reads nothing again」；三种语言的动作和参数叫法也读一次存下来：`test/integration/app-call-words.test.ts`「[ADR-0450] the same card reads in Japanese and English」。还没做：上线后核对生产上每个工具写出来的话，由提出方案的线程做 | 2027-01-16 |
+| 6 | 已做 | `test/integration/app-call-words.test.ts`「[ADR-0450] the card says what is done, to which thing by its real name, and what the tap does」；`test/integration/app-call-words.test.ts`「[ADR-0450] names the app gave are kept sealed, and a new start still knows them」；`test/integration/app-call-words.test.ts`「[ADR-0450][reverse] a thing the app never named is called by its kind, never by its number」；`test/integration/app-call-words.test.ts`「[ADR-0450] a page the app never named can be opened from the card, and one it named or only numbered offers no link」。应用只给编号、没给网址时拼不出地址，不给打开，只写是哪一类 | |
+| 7 | 已做 | `test/integration/app-call-words.test.ts`「[ADR-0450] the card says what is done, to which thing by its real name, and what the tap does」；`test/integration/app-call-words.test.ts`「[ADR-0450] the same card reads in Japanese and English」；`test/integration/app-call-words.test.ts`「[ADR-0450][reverse] with no description written yet the card still says something readable, never the program's own words」 | |
+| 8 | 没做 | 先做了一部分：选项按钮、推送、“等你同意的”页、“允许的事”页、“做过的事”的标题和语音播报都取同一张卡的标题：`test/integration/message-options.test.ts`「[I-261229-wbcy] a button for a device or a connected app says what it does, without any program name」；`test/integration/app-code-mode.test.ts`「[ADR-0313][ADR-0322] choosing this task on the code card allows each app tool on it, for later code and for direct calls」。还没做：上线后在真 App 上逐页核对，由提出方案的线程做 | 2027-01-16 |
+| 9 | 没做 | App 里的字已改：标题自己带着动词（发、删、改），所以写“8 秒后：给田中发邀请信，等 3 件”，不再统一写“发出”，免得删东西也写成发出；`clients/apple/App/UITests/ChatOptionsTests.swift`。还没做：模拟器截图和真机验收；由提出方案的线程做 | 2027-01-16 |
+| 10 | 没做 | 先做了一部分：服务器上每张卡存之前都检查，不合格就换说法并记一笔：`test/integration/app-call-words.test.ts`「[ADR-0450][reverse] a card built the old way, from the tool's title and its raw arguments, is put into words before it is kept」；`apps/agent-service/test/action-button-label.unit.test.ts`「finds the tools that can ask」；App 里没有标题时不再退回内部名字：`clients/apple/Tests/HimawariCoreTests/ApprovalAllowanceTests.swift`。还没做：真 App 上逐张核对，由提出方案的线程做 | 2027-01-16 |
 
 <a id="options"></a>
 
