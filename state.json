@@ -3653,7 +3653,8 @@
     "53089888642",
     "53090434126",
     "53094931157",
-    "53098127581"
+    "53098127581",
+    "53094933209"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -5070,10 +5071,161 @@
           "ui:HimawariUITests/SettingsPagesTests/testNoDaysAreOfferedWhenThereIsNoChat",
           "ui:HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53094933209",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+            "state": "passed",
+            "seconds": 124.405
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testTheWordsStayWhereTheyAreWhenSelectingStarts",
+            "state": "passed",
+            "seconds": 63.243
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds",
+            "state": "passed",
+            "seconds": 56.6
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari",
+            "state": "passed",
+            "seconds": 52.651
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTheTasksButtonOpensWhatIsUnderWayNextAndDone",
+            "state": "passed",
+            "seconds": 46.404
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAReplyThatChangedTheSoulCanBeTakenBackAndAnOlderOneCannot",
+            "state": "passed",
+            "seconds": 42.393
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+            "state": "passed",
+            "seconds": 40.448
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testNothingToSayIsThreeDotsWithoutAWordAndVoiceOverHearsThatItIsAnswering",
+            "state": "passed",
+            "seconds": 33.874
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
+            "state": "passed",
+            "seconds": 35.4
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testSwipingAnEpisodeAsksFirstAndCancelKeepsIt",
+            "state": "passed",
+            "seconds": 35.742
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
+            "state": "passed",
+            "seconds": 33.682
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore",
+            "state": "passed",
+            "seconds": 28.186
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot",
+            "state": "passed",
+            "seconds": 28.465
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testAnErasedAccountSaysSoAndAnOrdinarySignInPageDoesNot",
+            "state": "passed",
+            "seconds": 24.563
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testWhenNoSavedPasswordFitsTheCardAsksForItOnce",
+            "state": "passed",
+            "seconds": 22.933
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAnOlderSoulShowsItsWordsAndGoesBackAsANewVersion",
+            "state": "passed",
+            "seconds": 30.439
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer",
+            "state": "passed",
+            "seconds": 26.431
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testOpeningARequestShowsWhyHimawariIsAsking",
+            "state": "passed",
+            "seconds": 37.306
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot",
+            "state": "passed",
+            "seconds": 30.584
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
+            "state": "passed",
+            "seconds": 28.402
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove",
+            "state": "passed",
+            "seconds": 26.808
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAFileBeingWrittenIsACardThatSaysHowMuchAndOpensWhatIsWrittenSoFar",
+            "state": "passed",
+            "seconds": 31.739
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
+            "state": "passed",
+            "seconds": 44.158
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree",
+            "state": "passed",
+            "seconds": 16.74
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testTappingADayAsksBeforeDeletingItAndCancelKeepsIt",
+            "state": "passed",
+            "seconds": 16.49
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+            "state": "passed",
+            "seconds": 18.455
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+            "state": "passed",
+            "seconds": 20.45
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAFileSearchStepSaysWhichFilesWereReadAndNothingItDidNotLookFor",
+            "state": "passed",
+            "seconds": 12.442
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testNoDaysAreOfferedWhenThereIsNoChat",
+            "state": "passed",
+            "seconds": 12.194
+          },
+          {
+            "unit": "ui:HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn",
+            "state": "passed",
+            "seconds": 10.434
+          }
+        ]
       },
       {
         "id": "part-9",
