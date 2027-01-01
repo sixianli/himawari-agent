@@ -40,8 +40,9 @@ struct HerEntryRows: View {
 }
 
 extension HerEntry {
-    var page: HerPage.Page {
+    var page: HerPage.Page? {
         switch self {
+        case .look: nil
         case .soul: .soul
         case .memory: .memory
         case .skills: .skills

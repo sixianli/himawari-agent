@@ -8,26 +8,35 @@ interface Scope {
 
 const FARTHEST_ANCESTOR = 24;
 
-const EARLIER_ROUNDS_SQL = `WITH RECURSIVE up(run_id, ancestor_id, distance) AS (
+const TOOK_OUTSIDE_EVENT = `EXISTS (
+  SELECT 1 FROM inbox_events outside WHERE outside.run_id = up.ancestor_id
+    AND outside.external_content = 1 AND outside.subthread_id IS NULL
+)`;
+
+const earlierRoundsSql = (climbs: string) => `WITH RECURSIVE up(run_id, ancestor_id, distance) AS (
   SELECT value, value, 0 FROM json_each(@runIds)
   UNION
   SELECT up.run_id, hold.run_id, up.distance + 1 FROM up
     JOIN run_background_holds hold ON hold.notice_run_id = up.ancestor_id
-    WHERE up.distance < ${FARTHEST_ANCESTOR}
+    WHERE up.distance < ${FARTHEST_ANCESTOR} AND ${climbs}
   UNION
   SELECT up.run_id, again.retry_of_run_id, up.distance FROM up
     JOIN run_retries again ON again.run_id = up.ancestor_id
+    WHERE ${climbs}
   UNION
   SELECT up.run_id, opened.opened_by_run_id, up.distance + 1 FROM up
     JOIN inbox_events event ON event.run_id = up.ancestor_id
     JOIN subthreads opened ON opened.thread_id = event.subthread_id
-    WHERE up.distance < ${FARTHEST_ANCESTOR}
+    WHERE up.distance < ${FARTHEST_ANCESTOR} AND ${climbs}
   UNION
   SELECT up.run_id, opened.opened_by_run_id, up.distance + 1 FROM up
     JOIN runs inside ON inside.id = up.ancestor_id
     JOIN subthreads opened ON opened.thread_id = inside.thread_id
-    WHERE up.distance < ${FARTHEST_ANCESTOR}
+    WHERE up.distance < ${FARTHEST_ANCESTOR} AND ${climbs}
 )`;
+
+const EARLIER_ROUNDS_SQL = earlierRoundsSql("TRUE");
+const SAME_MATTER_SQL = earlierRoundsSql(`NOT ${TOOK_OUTSIDE_EVENT}`);
 
 const LATEST_WORDS_SQL = `(
   SELECT said.id FROM thread_messages said
@@ -68,4 +77,19 @@ export function earlierRounds(database: Database.Database, runId: RunId): readon
     .prepare(`${EARLIER_ROUNDS_SQL} SELECT DISTINCT ancestor_id FROM up`)
     .pluck()
     .all({ runIds: JSON.stringify([runId]) }) as RunId[];
+}
+
+export function matterRounds(
+  database: Database.Database,
+  runIds: readonly string[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const rounds = new Map<string, Set<string>>();
+  for (const { runId, earlier } of database
+    .prepare(`${SAME_MATTER_SQL} SELECT DISTINCT run_id AS runId, ancestor_id AS earlier FROM up`)
+    .all({ runIds: JSON.stringify([...new Set(runIds)]) }) as {
+    runId: string;
+    earlier: string;
+  }[])
+    rounds.set(runId, (rounds.get(runId) ?? new Set()).add(earlier));
+  return rounds;
 }

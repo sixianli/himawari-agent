@@ -32,7 +32,7 @@ public struct PhoneCallActivityWidget: Widget {
                     .frame(maxWidth: DesignTokens.Chat.liveActivityIslandTrailing)
                     .environment(\.colorScheme, .dark)
             } minimal: {
-                SunflowerMark()
+                LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             }
             .widgetURL(PhoneCallLink.url(context.attributes.opening))

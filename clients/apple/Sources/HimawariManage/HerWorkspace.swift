@@ -289,6 +289,7 @@ public struct HerDoors {
 extension HerWorkspace {
     func isAvailable(_ entry: HerEntry, doors: HerDoors) -> Bool {
         switch entry {
+        case .look: false
         case .files: files.available
         case .soul: soul.phase != .unsupported
         case .skills: !skills.skills.isEmpty

@@ -162,7 +162,7 @@ export interface FileChangeRecording {
 export class ProductionFileChanges {
   readonly #scope: ThreadArtifactScope;
   readonly #store: ThreadArtifactStorePort;
-  readonly #ledger: Pick<ActionLedgerStorePort, "record" | "settle">;
+  readonly #ledger: Pick<ActionLedgerStorePort, "record" | "settle" | "putAway">;
   readonly #ids: IdGeneratorPort;
   readonly #now: () => string;
   readonly #runs = new Map<string, FileChangeRunContext>();
@@ -175,7 +175,7 @@ export class ProductionFileChanges {
   constructor(options: {
     readonly scope: ThreadArtifactScope;
     readonly store: ThreadArtifactStorePort;
-    readonly ledger: Pick<ActionLedgerStorePort, "record" | "settle">;
+    readonly ledger: Pick<ActionLedgerStorePort, "record" | "settle" | "putAway">;
     readonly warn?: (event: Record<string, unknown>) => void;
     readonly ids: IdGeneratorPort;
     readonly now: () => string;
@@ -216,7 +216,13 @@ export class ProductionFileChanges {
     } while (before !== null);
     this.#live.set(runId, live);
     const paths = [...live.keys()];
-    return { remove: paths, modify: (await this.#outsideRun(runId)) ? paths : [] };
+    const own = new Set(
+      (await this.#store.madeInSameMatter({ ...this.#scope, runId })).map(({ path }) => path),
+    );
+    return {
+      remove: paths.filter((path) => !own.has(path)),
+      modify: (await this.#outsideRun(runId)) ? paths : [],
+    };
   }
 
   remember(runId: string, context: FileChangeRunContext): void {
@@ -279,6 +285,10 @@ export class ProductionFileChanges {
     const kept = input.settled.changes.filter(
       (change) => !change.conflict && !change.pending && !skipsThreadArtifact(change.path),
     );
+    const putAway = await this.#putAwayOwn(
+      input,
+      kept.flatMap((change) => (change.kind === "deleted" ? [change.path] : [])),
+    );
     const before = new Map<string, ThreadArtifact | null>();
     for (const change of kept)
       before.set(
@@ -303,6 +313,7 @@ export class ProductionFileChanges {
           path: change.path,
           sizeBytes: change.sizeBytes,
           sha256: change.sha256After,
+          beganFile: change.kind === "created",
         })),
         overlapped: false,
         saveCopy: input.saveCopy,
@@ -313,7 +324,6 @@ export class ProductionFileChanges {
     if (removed.length > 0)
       await this.#store.markDeleted({
         ...scope,
-        threadId: input.threadId,
         paths: removed.map((change) => change.path),
         deletedAt: this.#now(),
         runId: input.runId,
@@ -325,7 +335,7 @@ export class ProductionFileChanges {
       let kind: FileChangeKind;
       let undoable: boolean;
       if (change.kind === "deleted") {
-        if (previous?.deletedAt !== null || previous === null) continue;
+        if (previous?.deletedAt !== null || previous === null || putAway.has(change.path)) continue;
         kind = "deleted";
         undoable = previous.copyRef !== null && previous.sha256 === change.sha256Before;
       } else {
@@ -351,6 +361,35 @@ export class ProductionFileChanges {
       recorded++;
     }
     return recorded;
+  }
+
+  async #putAwayOwn(
+    input: Pick<FileChangeRecording, "runId" | "toolCallId">,
+    removed: readonly string[],
+  ): Promise<ReadonlySet<string>> {
+    if (removed.length === 0) return new Set();
+    const gone = new Set(removed);
+    const own = (await this.#store.madeInSameMatter({ ...this.#scope, runId: input.runId })).filter(
+      ({ path }) => gone.has(path),
+    );
+    if (own.length === 0) return new Set();
+    const at = this.#now();
+    await this.#ledger.putAway({
+      ...this.#scope,
+      ids: own.flatMap(({ path, writes }) =>
+        writes.map(({ runId, toolCallId }) => fileChangeEntryId(runId, toolCallId, path)),
+      ),
+      at,
+    });
+    const paths = own.map(({ path }) => path);
+    await this.#store.markDeleted({
+      ...this.#scope,
+      paths,
+      deletedAt: at,
+      runId: input.runId,
+      toolCallId: input.toolCallId,
+    });
+    return new Set(paths);
   }
 
   async #propose(
@@ -456,7 +495,6 @@ export class ProductionFileChanges {
     if (held.kind === "deleted")
       await this.#store.markDeleted({
         ...this.#scope,
-        threadId,
         paths: [held.path],
         deletedAt: at,
         runId: held.runId,
@@ -665,7 +703,6 @@ export class ProductionFileChangeUndo {
         await writer.remove(path);
         await this.#store.markDeleted({
           ...this.#scope,
-          threadId: entry.threadId,
           paths: [path],
           deletedAt: this.#now(),
           runId: entry.runId,

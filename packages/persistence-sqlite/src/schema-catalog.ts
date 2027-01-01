@@ -1967,6 +1967,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "owner_looks",
+    "OwnerLookStorePort",
+    "one row per Agent: which look the owner chose for Himawari and when; no row until the owner chooses",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "owner_preferences",
     "OwnerPreferencesStorePort",
     "one row per Agent: the name Himawari calls the owner, the page language, accent color, theme and last chosen model and thinking depth, with a revision, shared by every signed-in device",
@@ -2077,6 +2084,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per consequential action Himawari was asked to do or did for the owner: run, tool call and Code Mode step, tool, the plain-language description in three languages, how it can be undone, why it was allowed and how it ended; rows only move forward",
     "none",
     "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward and, once a payment is matched against the shop's order, what was confirmed",
+  ),
+  entry(
+    "action_ledger_put_away",
+    "ActionLedgerStorePort",
+    "one row per ledger entry about a file Himawari made and removed again within the same matter: the entry stays in the ledger and is left out of the list the owner sees",
+    "none",
+    "removed with its ledger entry",
   ),
   entry(
     "decision_ledger",

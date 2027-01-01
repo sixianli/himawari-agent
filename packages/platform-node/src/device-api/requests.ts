@@ -25,6 +25,7 @@ const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
 
 const ACTION_ID_SEGMENT = "dact_[0-9a-f]{32}";
+const LOOK_PICTURE_SEGMENT = "[0-9a-f]{64}";
 
 const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "sign-in", signed: false },
@@ -147,6 +148,9 @@ const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "chat-apps/connect", signed: true },
   { method: "POST", path: "chat-apps/disconnect", signed: true },
   { method: "POST", path: "services/logo", signed: true },
+  { method: "GET", path: "looks", signed: true },
+  { method: "POST", path: "looks/choose", signed: true },
+  { method: "GET", path: "looks/pictures/{digest}", signed: true },
 ] as const);
 
 const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
@@ -158,7 +162,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{callId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT).replace("{actionId}", ACTION_ID_SEGMENT).replace("{digest}", LOOK_PICTURE_SEGMENT)}$`,
     "u",
   ),
 }));

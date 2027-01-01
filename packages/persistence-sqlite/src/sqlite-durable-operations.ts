@@ -96,6 +96,7 @@ import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { joinSqliteOperations, performSqliteOperation } from "./sqlite-operation-table.ts";
 import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
 import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
+import { SqliteOwnerLookOperations } from "./sqlite-owner-look-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
@@ -110,6 +111,7 @@ import {
 } from "./sqlite-proactive-operations.ts";
 import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
+import { SqlitePushOutboxOperations } from "./sqlite-push-outbox-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
@@ -130,7 +132,6 @@ import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteVoiceCallOperations } from "./sqlite-voice-call-operations.ts";
-import { SqlitePushOutboxOperations } from "./sqlite-push-outbox-operations.ts";
 
 export type SqliteApplicationFailure = (
   code: string,
@@ -403,6 +404,7 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
+  private readonly ownerLooks: SqliteOwnerLookOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelAvailability: SqliteModelAvailabilityOperations;
   private readonly modelJobEvents: SqliteModelJobEventOperations;
@@ -546,6 +548,7 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
+    this.ownerLooks = new SqliteOwnerLookOperations(database, assertDiskHeadroom);
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -930,6 +933,7 @@ export class SqliteDurableOperations {
       this.subthreads.operations,
       this.correctionReview.operations,
       this.decisionLedger.operations,
+      this.ownerLooks.operations,
       this.ownerPreferences.operations,
       this.modelJobEvents.operations,
       this.modelAvailability.operations,

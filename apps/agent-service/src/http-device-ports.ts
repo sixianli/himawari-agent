@@ -6,6 +6,7 @@ import type { HttpContext } from "./http-context.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { deviceBrowser, deviceBrowserLive } from "./production-browser-tools.js";
 import type { ProductionChatApps } from "./production-chat-apps.js";
+import { ProductionLooks } from "./production-looks.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
 import type { ProductionVoice } from "./production-voice.js";
 
@@ -20,7 +21,13 @@ export function deviceWorkPorts(
   http: HttpContext,
   { execution, passwords, chatApps, voice }: DeviceWorkPortsNeeds,
 ) {
-  const { configuration, options, ownerId, agentId, repository } = http;
+  const { configuration, options, ownerId, agentId, repository, clock } = http;
+  const looks = new ProductionLooks({
+    configuration,
+    store: repository.ownerLooks(),
+    clock: { now: clock },
+    onChanged: () => options.threadSignals?.lookChanged(),
+  });
   return {
     ...(configuration.runPolicy?.userComputers &&
     configuration.runPolicy.browser &&
@@ -109,6 +116,8 @@ export function deviceWorkPorts(
               : undefined,
         }
       : {}),
+    looks: (scope: PairedDeviceScope) =>
+      scope.ownerId === ownerId && scope.agentId === agentId ? looks : undefined,
     ...(options.serviceLogos
       ? {
           serviceLogos: (scope: PairedDeviceScope) =>

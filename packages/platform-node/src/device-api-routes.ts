@@ -13,6 +13,7 @@ import { type DeviceRoutes, onlyFields } from "./device-api/context.js";
 import { registerDownloadsRoutes } from "./device-api/downloads.js";
 import { type HeldDeviceStreams, streamHolder } from "./device-api/held-streams.js";
 import { registerHomeRoutes } from "./device-api/home.js";
+import { registerLooksRoutes } from "./device-api/looks.js";
 import { registerMessagesRoutes } from "./device-api/messages.js";
 import { registerPasswordsRoutes } from "./device-api/passwords.js";
 import { registerPhoneActionsRoutes } from "./device-api/phone-actions.js";
@@ -85,6 +86,8 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
       registerConnectionsRoutes(api);
 
       registerServiceLogosRoutes(api);
+
+      registerLooksRoutes(api);
 
       registerChatAppsRoutes(api);
 
