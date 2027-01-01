@@ -375,9 +375,9 @@
     "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
   },
   "chat.capabilities.workspace-file-cards": {
-    "sha256": "1f893706fb928094095e94d77c7d43b53ea16e040c539f59e5fbd543715526e4",
-    "changedIn": "I-270101-zb76",
-    "reason": "文件工具也能读写草稿区 /tmp，自己检查用的截图不用抄进工作目录；网页卡片点开就能直接用"
+    "sha256": "0fb8a530fafbfc87308dd5f674323cee322a476a11bb6641bcb3a7065bcb84e7",
+    "changedIn": "ADR 0446 决定 3、4",
+    "reason": "让它画图时图直接画在回答里：用图片写法引用一个自成一体的文件，App 就画在那个位置；回答直接讲图，不再说打开文件看"
   },
   "chat.deferred-tools-header": {
     "sha256": "68d00238438cda443674285fe4582c5b629930d3e737deb6f12a0475d3dd57db",

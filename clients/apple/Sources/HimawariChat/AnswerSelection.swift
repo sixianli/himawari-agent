@@ -98,7 +98,7 @@ struct AnswerSelection: Sendable {
                 for box in table.cells {
                     builder.add(box, frame: box.frame.offsetBy(dx: table.frame.minX, dy: table.frame.minY), table: table.frame.minY, scroller: index)
                 }
-            case .bar, .rule, .dot:
+            case .bar, .rule, .dot, .drawing:
                 continue
             }
         }

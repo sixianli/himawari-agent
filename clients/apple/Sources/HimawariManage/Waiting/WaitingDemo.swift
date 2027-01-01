@@ -31,7 +31,7 @@ public enum WaitingDemo {
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
             allowanceDays: 7,
             waiting: WaitingStore(gateway: gateway),
-            send: { _, answer, _, _ in
+            send: { _, answer, _, _, _ in
                 await server.approvalAnswered()
                 return .recorded(status: answer.rawValue)
             }
