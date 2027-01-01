@@ -4,6 +4,7 @@ import type { ComputerCommands } from "./computer-commands.js";
 import type { MainModel } from "./main-model.js";
 import type { ProductionApprovalBoard } from "./production-approval-board.js";
 import type { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
+import { looksLikeReader } from "./production-looks.js";
 import type { ProductionMessageOptions } from "./production-message-options.js";
 import type { ProductionMissedRecords } from "./production-missed-records.js";
 import type { ProductionOnlineWork } from "./production-online-work.js";
@@ -69,6 +70,20 @@ export function runPolicyOption(
   }: RunPolicyOptionNeeds,
 ) {
   const { configuration, parts, protector, clock, ids, repository, errorOutput } = tenant;
+  const looksLike = looksLikeReader({
+    configuration,
+    worn: repository.ownerLooks(),
+    made: repository.madeLooks(),
+  });
+  const unread = (event: string) => (error: unknown) => {
+    writeServiceDiagnostic(errorOutput, {
+      component: "agent-service",
+      event,
+      step: "read",
+      code: stableErrorCode(error),
+    });
+    return undefined;
+  };
   return {
     policy: observingRunPolicy(
       createProductionRunPolicy({
@@ -98,16 +113,8 @@ export function runPolicyOption(
         skillIndex: async (contextWindow, runId) =>
           skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
         projectBoard: async (threadId) => projectWork?.board(threadId),
-        soul: () =>
-          soul.book.current().catch((error: unknown) => {
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "soul.failed",
-              step: "read",
-              code: stableErrorCode(error),
-            });
-            return undefined;
-          }),
+        looksLike: () => looksLike().catch(unread("look.failed")),
+        soul: () => soul.book.current().catch(unread("soul.failed")),
         runsInSubthread: async (runId) =>
           (await subthreads.conversation(runId))?.kind === "subthread",
       }),

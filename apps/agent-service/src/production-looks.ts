@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type {
   ClockPort,
   MadeLook,
+  MadeLookStorePort,
   OwnerLookStorePort,
   ProductConfiguration,
 } from "@himawari-agent/application";
@@ -18,6 +19,7 @@ import {
   type LookPicture,
   LookProblem,
 } from "@himawari-agent/platform-node";
+import { LOOK_MADE_BY_OWNER } from "@himawari-agent/prompt-catalog";
 import type { MadeLooks } from "./made-looks.js";
 
 export const LOOKS_DIRECTORY = fileURLToPath(new URL("./looks/", import.meta.url));
@@ -28,6 +30,7 @@ const LANGUAGES = ["zh", "en", "ja"] as const;
 export interface LookShelf {
   readonly looks: readonly DeviceLook[];
   readonly pictures: ReadonlyMap<string, string>;
+  readonly looksLike: ReadonlyMap<string, string>;
 }
 
 function readLook(directory: string, id: string) {
@@ -35,6 +38,7 @@ function readLook(directory: string, id: string) {
   const about = JSON.parse(readFileSync(path.join(directory, id, "look.json"), "utf8"));
   if (
     LANGUAGES.some((language) => typeof about.name?.[language] !== "string") ||
+    typeof about.looksLike !== "string" ||
     !Number.isSafeInteger(about.place)
   )
     throw new Error(`LOOK_INVALID ${id}`);
@@ -47,6 +51,7 @@ function readLook(directory: string, id: string) {
   });
   return {
     place: about.place as number,
+    looksLike: about.looksLike as string,
     shelved,
     look: {
       id,
@@ -72,6 +77,7 @@ export function loadLookShelf(directory = LOOKS_DIRECTORY): LookShelf {
     pictures: new Map(
       read.flatMap(({ shelved }) => shelved.map(({ digest, file }) => [digest, file] as const)),
     ),
+    looksLike: new Map(read.map(({ look, looksLike }) => [look.id, looksLike])),
   };
 }
 
@@ -87,6 +93,25 @@ function madeLook({ id, madeAt, pictures }: MadeLook): DeviceLook {
     pictures: Object.fromEntries(
       LOOK_PICTURES.map((picture) => [picture, digests.get(picture) ?? calm]),
     ) as Record<LookPicture, string>,
+  };
+}
+
+export function looksLikeReader(options: {
+  readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
+  readonly worn: Pick<OwnerLookStorePort, "read">;
+  readonly made: Pick<MadeLookStorePort, "list">;
+  readonly shelf?: Pick<LookShelf, "looksLike">;
+}): () => Promise<string | undefined> {
+  const { looksLike } = options.shelf ?? loadLookShelf();
+  const { ownerId, agentId } = options.configuration;
+  return async () => {
+    const { lookId } = await options.worn.read({ ownerId, agentId });
+    const ready = looksLike.get(lookId ?? DEFAULT_LOOK);
+    if (ready !== undefined) return ready;
+    const made = await options.made.list({ ownerId, agentId });
+    return made.some(({ id }) => id === lookId)
+      ? LOOK_MADE_BY_OWNER.text
+      : looksLike.get(DEFAULT_LOOK);
   };
 }
 

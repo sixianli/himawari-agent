@@ -51,6 +51,7 @@ import {
   modelVisibleCeiling,
   sameClassification,
 } from "./model-visibility.js";
+import { splitOwnSections } from "./own-sections.js";
 import {
   expandOwnerMessages,
   type NamedSkillPort,
@@ -67,7 +68,6 @@ import {
   isRuntimeHistoryReference,
   RuntimeHistoryService,
 } from "./runtime-history-service.js";
-import { splitSoul } from "./soul-section.js";
 import { resultsOf, stepsWithoutResult } from "./steps-without-result.js";
 
 const CURRENT_TASK_POLICY = CHAT_TASK_BOUNDARY.text;
@@ -132,7 +132,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const recall = this.#dependencies.recallOnItsWay?.of(input.runId);
     const recalled = recall?.blocks.then((blocks) => this.readBlocks(input, blocks));
     recalled?.catch(() => undefined);
-    const [history, prompt, policyTexts, { rest, soul }, given, waiting] = await Promise.all([
+    const [history, prompt, policyTexts, { rest, own }, given, waiting] = await Promise.all([
       this.readHistory(
         input,
         envelope,
@@ -156,11 +156,16 @@ export class ContextProjectionService implements RuntimeProjectionPort {
           this.readText(input, payloadRef, "context system policy"),
         ),
       ),
-      this.readText(input, input.systemInstructionRef, "system instruction").then(splitSoul),
+      this.readText(input, input.systemInstructionRef, "system instruction").then(splitOwnSections),
       this.readContextBlocks(input, envelope),
       this.backgroundJobs(input, envelope.setAsides ?? []),
     ]);
-    const systemInstruction = [rest, ...policyTexts, CURRENT_TASK_POLICY, soul ?? ""]
+    const systemInstruction = [
+      rest,
+      ...policyTexts,
+      CURRENT_TASK_POLICY,
+      ...own.map(({ text }) => text),
+    ]
       .filter((text) => text.length > 0)
       .join("\n\n");
     const recallArrived = recall?.arrived === true && input.askedAhead !== true;

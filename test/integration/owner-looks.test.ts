@@ -2,8 +2,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type DeviceLooks, LOOK_PICTURES } from "@himawari-agent/platform-node";
+import { LOOK_MADE_BY_OWNER } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
-import { LOOKS_DIRECTORY, loadLookShelf } from "../../apps/agent-service/src/production-looks.ts";
+import {
+  LOOKS_DIRECTORY,
+  loadLookShelf,
+  looksLikeReader,
+} from "../../apps/agent-service/src/production-looks.ts";
 import {
   createThread,
   type Harness,
@@ -30,7 +35,7 @@ async function directoryOf(...looks: readonly (readonly [string, readonly string
     await mkdir(path.join(directory, id));
     await writeFile(
       path.join(directory, id, "look.json"),
-      JSON.stringify({ name: { zh: id, en: id, ja: id }, place }),
+      JSON.stringify({ name: { zh: id, en: id, ja: id }, looksLike: id, place }),
     );
     for (const picture of pictures)
       await writeFile(path.join(directory, id, `${picture}.webp`), `${id} ${picture}`);
@@ -58,6 +63,20 @@ const choose = (h: Harness, client: PairedClient, body: unknown) =>
   post(h, client, "looks/choose", body);
 
 describe("[ADR-0445] everyone picks how Himawari looks", () => {
+  it("knows what it looks like now, also as something the owner made, and is the sunflower again when that is gone", async () => {
+    const shelf = loadLookShelf();
+    const wearing = (lookId: string | null, madeIds: readonly string[] = []) =>
+      looksLikeReader({
+        configuration: { ownerId: "owner", agentId: "agent" } as never,
+        worn: { read: async () => ({ lookId, ownerHasSpoken: true }) },
+        made: { list: async () => madeIds.map((id) => ({ id })) as never },
+      })();
+    expect(await wearing("cat")).toContain("橘猫");
+    expect(await wearing(null)).toContain("向日葵");
+    expect(await wearing("made-1", ["made-1"])).toBe(LOOK_MADE_BY_OWNER.text);
+    expect(await wearing("made-1")).toBe(shelf.looksLike.get("sunflower"));
+  });
+
   it("starts as the sunflower, keeps the choice and tells every open device once", async () => {
     const h = await harness();
     const phone = await pairAndConfirm(h);

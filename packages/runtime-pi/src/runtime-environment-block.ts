@@ -4,6 +4,7 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CONTEXT_MATERIAL_MARKER,
+  CHAT_LOOK_CHANGED_MARKER,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_MEMORY_CHANGES_MARKER,
   CHAT_MEMORY_SNAPSHOT_MARKER,
@@ -46,6 +47,7 @@ export const CONTEXT_MARKER_PREFIXES: readonly string[] = Object.freeze(
     CHAT_MEMORY_CHANGES_MARKER,
     CHAT_SKILL_CHANGES_MARKER,
     CHAT_SOUL_CHANGED_MARKER,
+    CHAT_LOOK_CHANGED_MARKER,
     CHAT_SPEAK_FIRST_REMINDER_MARKER,
   ].map((entry) => `\n${leadingText(entry)}`),
 );

@@ -5,7 +5,7 @@ import {
   type ModelRequestParts,
   type ModelRequestText,
   soulVersionIn,
-  splitSoul,
+  splitOwnSections,
 } from "@himawari-agent/application/runtime-port";
 import { approximateTokens } from "./compaction-prefix.js";
 import { compactionSummaryMarker } from "./compaction-summary-marker.js";
@@ -24,6 +24,7 @@ const FIXED_MARKER_KINDS: readonly [string, string][] = [
   ["[记忆变化", "memory-changes"],
   ["[Himawari 技能清单的变化", "skill-changes"],
   ["[Himawari Soul 换了版本", "soul"],
+  ["[Himawari 换了样子", "look"],
   ["[Himawari 提醒", "speak-first-reminder"],
 ];
 
@@ -72,7 +73,7 @@ function soulName(text: string): string {
 }
 
 function systemSections(text: string): ModelRequestPart[] {
-  const { rest, soul } = splitSoul(text);
+  const { rest, own } = splitOwnSections(text);
   const sections = rest
     .split(/^(?=# )/mu)
     .filter((section) => section.trim().length > 0)
@@ -85,9 +86,12 @@ function systemSections(text: string): ModelRequestPart[] {
         section,
       );
     });
-  return soul === undefined
-    ? sections
-    : [...sections, part("system", "soul", soulName(soul), soul)];
+  return [
+    ...sections,
+    ...own.map(({ kind, text }) =>
+      part("system", kind, kind === "soul" ? soulName(text) : kind, text),
+    ),
+  ];
 }
 
 function toolParts(tools: unknown): ModelRequestPart[] {

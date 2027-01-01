@@ -1,0 +1,8 @@
+调用点：apps/agent-service/src/production-looks.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== looks.made-by-owner ==
+用途：用户自己做的样子还没有长相描述时，如实告诉主对话（ADR 0445 决定 10）
+位置：system　输出：free-text
+----
+用户拍了自己身边的一样东西，让它活过来当你的样子；具体是什么你现在看不到，问起来就照实说

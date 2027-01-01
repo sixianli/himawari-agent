@@ -194,6 +194,12 @@ export {
   storedClassification,
 } from "./services/model-visibility.js";
 export { CALL_HUNG_UP, NOTHING_SAID, PASSED_OVER } from "./services/nothing-said.js";
+export {
+  type OwnSection,
+  ownSectionIn,
+  soulVersionIn,
+  splitOwnSections,
+} from "./services/own-sections.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
@@ -212,6 +218,5 @@ export {
   saidInMessage,
   UNLISTED_TOOLS,
 } from "./services/run-account.js";
-export { soulVersionIn, splitSoul } from "./services/soul-section.js";
 export { stepsWithoutResult } from "./services/steps-without-result.js";
 export { closestThinkingLevel, usualThinkingLevel } from "./services/thinking-levels.js";

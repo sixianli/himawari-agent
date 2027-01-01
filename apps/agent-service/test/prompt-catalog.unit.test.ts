@@ -24,6 +24,7 @@ const SYSTEM_LAYER_SLOTS = new Set([
   "skillDescription",
   "skillCount",
   "soul",
+  "looksLike",
   "version",
 ]);
 

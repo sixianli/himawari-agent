@@ -78,7 +78,7 @@ Muse 是 Meta 的个人助手。Meta 的[帮助页](https://www.meta.com/help/ar
 | --- | --- |
 | 状态是通用的 11 种，和花无关 | `clients/apple/Sources/HimawariDesign/Avatar/` 里的 `AvatarMood` |
 | 每种步骤登记成一对“东西.动作”，蜜蜂送东西和造型无关 | `packages/gateway-contracts/src/process-step.ts` 的 `PROCESS_STEPS` |
-| 提示词写死“你是 Himawari（向日葵）” | `packages/prompt-catalog/src/chat.ts` 第 5 行 |
+| 提示词原来写死“你是 Himawari（向日葵）” | 定方案时 `packages/prompt-catalog/src/chat.ts` 第 5 行，第三步已去掉 |
 | 产品文档原来写着这一版不做“生成图片的模型” | [PRD v0.4](../prd-v0.4.md#excluded)。同意本方案就是改这一条，只用在形象上；2027-01-01 已随本方案改掉 |
 | 苹果对会生成内容的 App 有四条硬要求 | [审核指南 1.2](https://developer.apple.com/app-store/review/guidelines/)：“A method for filtering objectionable material”“A mechanism to report offensive content and timely responses”“The ability to block abusive users”“Published contact information” |
 | 把照片发给别家的 AI 要先说清并得到同意 | 同上 5.1.2：“clearly disclose where personal data will be shared with third parties, including with third-party AI, and obtain explicit permission before doing so” |
@@ -179,7 +179,7 @@ Muse 是 Meta 的个人助手。Meta 的[帮助页](https://www.meta.com/help/ar
 | 7 | 没做 | 做了一半：铅笔和半屏，点一下就换，`clients/apple/App/UITests/LooksTests.swift`「testThePencilOpensTheLooksAndOneTapChangesIt」、`clients/apple/App/UITests/EndToEndTests.swift`「testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain」；聊天里说一句、四张候选在第三步；由编码线程做 | 2027-01-31 |
 | 8 | 没做 | 它自己备一身来问；第四步；由编码线程做 | 2027-01-31 |
 | 9 | 已做 | `clients/apple/Tests/HimawariCoreTests/LooksTests.swift`「choosingShowsItAtOnceAndKeepsItWithoutTheServer」；`clients/apple/Tests/HimawariCoreTests/LooksTests.swift`「aChangeOnAnotherDeviceArrives」；`clients/apple/App/UITests/EndToEndTests.swift`「testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain」 | |
-| 10 | 没做 | 提示词不写死向日葵，换成长相描述；第三步；由编码线程做 | 2027-01-31 |
+| 10 | 没做 | 做了一半：现成的样子已写进系统提示末尾，换了就在最新一条消息里附一次，`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「keeps the look near the end, before the Soul, and attaches each new look once」、`test/integration/owner-looks.test.ts`「knows what it looks like now, also as something the owner made, and is the sunflower again when that is gone」；自己做的样子还没有长相描述，随聊天里说一句就改一起做；挂断判断的称呼要重新考试，等 2027-01-24 考试额度恢复；由编码线程做 | 2027-01-31 |
 | 11 | 没做 | 只管样子，不碰性格、声音、名字；各步都守；由编码线程做 | 2027-01-31 |
 | 12 | 没做 | 做了一半：`clients/apple/Tests/HimawariCoreTests/SystemLookFinderTests.swift`「aPhotoWithAFaceStopsBeforeAnythingIsCut」、`clients/apple/App/UITests/LooksTests.swift`「testAPhotoWithAFaceIsNotSentAndSaysWhy」；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |
 | 13 | 没做 | 做了一半：画前画后各看一遍，`test/integration/made-looks.test.ts`「does not draw what may not be used, and says why」、「looks at the drawing too, and keeps nothing when it turns out wrong twice」；模型判得准不准还没试；代码已有，生产还没装画图公司的钥匙、没打开，真画一次走通后再改成已做；由编码线程做 | 2027-01-31 |

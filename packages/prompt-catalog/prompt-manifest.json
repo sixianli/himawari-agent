@@ -390,9 +390,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "1d9c511234d72ea1021e825c4bcafa9b0295d40c1e327043509960381fc619f3",
-    "changedIn": "ADR 0443",
-    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+    "sha256": "317cea015cbb36ad7d7a9341dcb317a2a2bce12b8eb630fedee06619f2ba230f",
+    "changedIn": "ADR 0445",
+    "reason": "Himawari 的样子能换了，提示词不再写死向日葵：系统提示末尾写现在长什么样，换了就在最新一条消息里附一次"
   },
   "chat.mentions": {
     "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
@@ -5478,5 +5478,20 @@
     "sha256": "3ee075e2e2f9d86660f7472fd491b47100d3516841aeff11befb180949facbe0",
     "changedIn": "ADR 0443",
     "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+  },
+  "chat.look": {
+    "sha256": "1f3729c328e9ee8ce81edab62404f02882e2200fa90642aed5c9494150e5d585",
+    "changedIn": "ADR 0445",
+    "reason": "Himawari 的样子能换了，提示词不再写死向日葵：系统提示末尾写现在长什么样，换了就在最新一条消息里附一次"
+  },
+  "chat.turn.look-changed-marker": {
+    "sha256": "b5e9e50f214244d86a06d0bae41bac3576045d2dfcfb1abf6b860c86bb505f33",
+    "changedIn": "ADR 0445",
+    "reason": "Himawari 的样子能换了，提示词不再写死向日葵：系统提示末尾写现在长什么样，换了就在最新一条消息里附一次"
+  },
+  "looks.made-by-owner": {
+    "sha256": "c9cea64f73b6f1423ae483211a6bd322eb092f3f4be4b7ed2a7487a1025bb067",
+    "changedIn": "ADR 0445",
+    "reason": "Himawari 的样子能换了，提示词不再写死向日葵：系统提示末尾写现在长什么样，换了就在最新一条消息里附一次"
   }
 }

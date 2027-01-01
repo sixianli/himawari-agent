@@ -25,6 +25,8 @@ import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_CAPABILITIES_SKILLS,
   CHAT_LIVE_PICTURE,
+  CHAT_LOOK_CHANGED_MARKER,
+  CHAT_LOOK_SECTION,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_SKILL_CHANGES_MARKER,
   CHAT_SKILL_CHANGES_NONE,
@@ -1536,6 +1538,46 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         );
       expect(others(changed)).toEqual(others(same));
       expect(same[1]?.body).not.toContain(CHAT_SOUL_CHANGED_MARKER.text);
+    });
+  });
+
+  describe("[ADR-0445] changing how Himawari looks during a conversation leaves the request head alone", () => {
+    const soul = renderPrompt(CHAT_SOUL_SECTION, { version: "1", soul: "说话\n先给结论。" });
+    const wearing = (looksLike: string) =>
+      ["你是 Himawari。", renderPrompt(CHAT_LOOK_SECTION, { looksLike }), soul].join("\n\n");
+    const run = async (instructions: readonly string[]) => {
+      const { bodies } = await conversation(
+        instructions.map((systemInstruction, index) => ({
+          prompt: `第${index}轮`,
+          blocks: [ownerProfile],
+          systemInstruction,
+        })),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        { promptBundles: new FrozenPromptBundles() },
+      );
+      return bodies.map((body) => ({ body, parts: requestPartsOf(body) ?? [] }));
+    };
+
+    it("keeps the look near the end, before the Soul, and attaches each new look once", async () => {
+      const sent = await run(["一朵花", "一只橘猫", "一只橘猫", "一朵花"].map(wearing));
+      expect(findConversationBreak(sent.map(({ body }) => body))).toBeNull();
+      const system = sent[0]?.parts.filter(({ section }) => section === "system") ?? [];
+      expect(system.slice(-2).map(({ kind }) => kind)).toEqual(["look", "soul"]);
+      const attached = (kind: string) =>
+        sent.map(
+          ({ parts }) =>
+            parts.filter((part) => part.section === "material" && part.kind === kind).length,
+        );
+      expect(attached("look")).toEqual([0, 1, 0, 1]);
+      expect(attached("soul")).toEqual([0, 0, 0, 0]);
+      const last = (JSON.parse(sent[1]?.body ?? "{}") as { messages: unknown[] }).messages.at(-1);
+      expect(JSON.stringify(last)).toContain("一只橘猫");
+    });
+
+    it("REVERSE: a look that stays the same attaches nothing", async () => {
+      const sent = await run(["一朵花", "一朵花"].map(wearing));
+      expect(sent[1]?.body).not.toContain(CHAT_LOOK_CHANGED_MARKER.text);
     });
   });
 

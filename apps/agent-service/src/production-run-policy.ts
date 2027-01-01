@@ -30,6 +30,7 @@ import {
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
   CHAT_IDENTITY,
+  CHAT_LOOK_SECTION,
   CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW,
   CHAT_RUNTIME_ENVIRONMENT_FETCH,
   CHAT_RUNTIME_ENVIRONMENT_FOOTER,
@@ -49,6 +50,19 @@ import {
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import type { ComputerCommands } from "./computer-commands.js";
 import type { MainModelChoice } from "./main-model.js";
+
+async function ownSections(read: {
+  readonly looksLike?: () => Promise<string | undefined>;
+  readonly soul?: () => Promise<{ readonly version: number; readonly text: string } | undefined>;
+}): Promise<string[]> {
+  const [looksLike, soul] = await Promise.all([read.looksLike?.(), read.soul?.()]);
+  return [
+    ...(looksLike ? [renderPrompt(CHAT_LOOK_SECTION, { looksLike })] : []),
+    ...(soul
+      ? [renderPrompt(CHAT_SOUL_SECTION, { version: String(soul.version), soul: soul.text })]
+      : []),
+  ];
+}
 
 export function createProductionRunPolicy(options: {
   readonly configuration: ProductConfiguration;
@@ -82,6 +96,7 @@ export function createProductionRunPolicy(options: {
     runId: RunExecutionSource["runId"],
   ) => Promise<string | undefined>;
   readonly projectBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly looksLike?: () => Promise<string | undefined>;
   readonly soul?: () => Promise<{ readonly version: number; readonly text: string } | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
@@ -213,20 +228,12 @@ export function createProductionRunPolicy(options: {
       .join("\n\n");
     const inSubthread =
       project === undefined && (await options.runsInSubthread?.(source.runId)) === true;
-    const soul = inSubthread || project !== undefined ? undefined : await options.soul?.();
     const sections =
       project === undefined
         ? [
             inSubthread ? SUBTHREAD_IDENTITY.text : HIMAWARI_IDENTITY,
             capabilities,
-            ...(soul
-              ? [
-                  renderPrompt(CHAT_SOUL_SECTION, {
-                    version: String(soul.version),
-                    soul: soul.text,
-                  }),
-                ]
-              : []),
+            ...(inSubthread ? [] : await ownSections(options)),
           ]
         : [PROJECT_COORDINATOR_IDENTITY.text];
     const identity = {

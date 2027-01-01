@@ -15,7 +15,7 @@ import {
   type OwnerTimeZoneReader,
   ownerLocalTimestamp,
   type RuntimeProjection,
-  splitSoul,
+  splitOwnSections,
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -34,13 +34,13 @@ import { callRulesToAttach, saidInCall, sightRulesToAttach } from "./call-rules.
 import { requestAfterCompaction } from "./idle-compaction.js";
 import { withPictureNotes } from "./live-picture.js";
 import { splitMemorySnapshot } from "./memory-snapshot-block.js";
+import { ownSectionsToAttach } from "./own-section-changes.js";
 import { compactionSettings } from "./rebuilt-session.js";
 import {
   type RuntimeEnvironmentSending,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
 import { skillChangesToAttach } from "./skill-changes.js";
-import { soulToAttach } from "./soul-changes.js";
 import { processIconsSection } from "./tool-activity.js";
 import { isToolChange, requestTranscript } from "./tool-loadout.js";
 import { toolPurpose } from "./tool-residency.js";
@@ -101,7 +101,7 @@ export function productSystemPrompt(
       ),
     ),
   ];
-  const { rest, soul } = splitSoul(systemInstruction);
+  const { rest, own } = splitOwnSections(systemInstruction);
   return [
     rest,
     CHAT_TURN_MATERIAL_RULES.text,
@@ -123,7 +123,7 @@ export function productSystemPrompt(
         ]
       : []),
     ...processIconsSection(tools),
-    ...(soul === undefined ? [] : [soul]),
+    ...own.map(({ text }) => text),
   ].join("\n\n");
 }
 
@@ -175,7 +175,7 @@ export function turnPrompt(
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
   });
-  const soul = soulToAttach({
+  const own = ownSectionsToAttach({
     current: projection.systemInstruction,
     frozen: systemPrompt,
     messages: projection.nativeHistory?.messages ?? [],
@@ -195,7 +195,7 @@ export function turnPrompt(
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(skills === undefined ? [] : [skills]),
-    ...(soul === undefined ? [] : [soul]),
+    ...own,
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [environment] : []),
     ...(reminder === undefined ? [] : [reminder]),

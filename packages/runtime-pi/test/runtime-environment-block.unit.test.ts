@@ -186,6 +186,7 @@ describe("runtime environment block is sent only when the model has not seen it"
       "\n[记忆变化：记忆清单附上之后，别处改过下面这些记忆，以这里为准]",
       "\n[Himawari 技能清单的变化：由本系统生成，和系统提示里的技能清单不一样的地方以最近附上的这份为准]",
       "\n[Himawari Soul 换了版本：由本系统生成，系统提示里和以前附上的 Soul 都作废，从这一句起照下面这一份]",
+      "\n[Himawari 换了样子：由本系统生成，用户刚给你换了外表，以前写的样子作废，从这一句起照下面这一份；不用特意提起]",
       "\n[Himawari 提醒：由本系统生成，约束本轮的回复]",
     ]);
     const history = [
