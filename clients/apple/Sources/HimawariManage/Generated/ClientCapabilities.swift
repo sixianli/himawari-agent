@@ -216,11 +216,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.run.retry", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.words.place", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.message.commit_assistant", kind: .command, tier: .notOnPhone, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.rename", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.pin", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.archive", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.restore", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.fork", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.set_answer_locale", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.trash", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.delete_permanently", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
@@ -237,7 +233,6 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .threadV3, type: "thread.online_computer", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.rounds", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .threadV3, type: "thread.step_results", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .threadV3, type: "thread.lineage", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
     ]
 
     public static let referencePlaceholder = "device"

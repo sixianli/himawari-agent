@@ -116,9 +116,9 @@ final class ManageGatewayTests: XCTestCase {
     func testRoutineThreadActionsSkipFaceID() async throws {
         let recording = transport()
         _ = try await gateway(recording).command(
-            .threadV3, "thread.pin",
-            payload: ["threadId": "thread-1", "expectedRevision": 3, "pinOrder": 1, "resultRef": "ref-1"],
-            options: ManageCommandOptions(confirmReason: "置顶")
+            .threadV3, "thread.set_answer_locale",
+            payload: ["threadId": "thread-1", "expectedRevision": 3, "answerLocale": "ja", "resultRef": "ref-1"],
+            options: ManageCommandOptions(confirmReason: "换回答语言")
         )
         let calls = await recording.calls
         XCTAssertEqual(calls.map(\.path), [ManageGateway.gatewayPath])

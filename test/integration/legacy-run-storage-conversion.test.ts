@@ -4,7 +4,6 @@ import {
   type RunId,
   RunLogRetentionService,
   RuntimeHistoryService,
-  ThreadForkService,
 } from "@himawari-agent/application";
 import { createThreadId, createTurnId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -241,8 +240,6 @@ describe("[ADR-0329] one-time conversion of old history snapshots", () => {
     await expect(conversion(turn).convert()).resolves.toEqual({
       snapshotsConverted: 1,
       snapshotsUnreadable: 0,
-      forkPinsRepointed: 0,
-      forkPinsDropped: 0,
     });
     const loaded = await history(turn).load(legacy, "private");
     expect(loaded.messages).toEqual(messages);
@@ -250,8 +247,6 @@ describe("[ADR-0329] one-time conversion of old history snapshots", () => {
     await expect(conversion(turn).convert()).resolves.toEqual({
       snapshotsConverted: 0,
       snapshotsUnreadable: 0,
-      forkPinsRepointed: 0,
-      forkPinsDropped: 0,
     });
 
     const purged = await retention(turn).purgeLegacy();
@@ -307,101 +302,6 @@ describe("[ADR-0329] one-time conversion of old history snapshots", () => {
     expect(loadedSecond.messages).toEqual([...messages, messages[0]]);
     expect(loadedSecond.coveredRunIds).toEqual(expect.arrayContaining([turn.runId, secondRun]));
     expect(foreignKeyProblems(turn)).toEqual([]);
-  });
-
-  it("points a forked thread at the converted record and drops a pin whose snapshot cannot be read", async () => {
-    const turn = await toolTurn();
-    const before = await recorded(turn);
-    const messages = (await history(turn).load(before.head, "private")).messages;
-    const legacy = await saveLegacySnapshot(turn, turn.runId, manifestOf(before.list), "first");
-    const brokenRun = copyRun(turn, "run-legacy-broken", "completed", "2026-12-07T00:40:00.000Z");
-    const broken = await saveLegacySnapshot(turn, brokenRun, "{not json", "broken");
-    const source = withDatabase(turn, (database) =>
-      database
-        .prepare(
-          `SELECT (SELECT id FROM turns WHERE run_id = ?) AS turnId,
-            (SELECT max(sequence) FROM thread_messages WHERE thread_id = ?) AS watermark`,
-        )
-        .get(turn.runId, turn.threadId),
-    ) as { turnId: string; watermark: number };
-    const forks = new ThreadForkService({
-      repository: turn.repository.threadRepository(),
-      clock: new ManualClock("2026-12-07T00:50:00.000Z"),
-      authority: () => turn.authority,
-    });
-    const pinned = async (name: string, reference: LegacyReference) => {
-      const forked = await forks.fork({
-        ownerId: turn.ownerId,
-        agentId: turn.agentId,
-        sourceThreadId: turn.threadId,
-        sourceTurnId: createTurnId(source.turnId),
-        sourceWatermark: source.watermark,
-        targetThreadId: createThreadId(`thread-fork-${name}`),
-        summaryRefs: ["production-turn-prompt"],
-        policyRefs: [],
-        idempotencyKey: `fork-${name}`,
-        resultRef: "production-turn-prompt",
-      });
-      withDatabase(turn, (database) =>
-        database
-          .prepare("UPDATE thread_fork_lineage SET runtime_history_json = ? WHERE thread_id = ?")
-          .run(
-            JSON.stringify({
-              reference,
-              runState: { runId: reference.runId, status: "completed" },
-            }),
-            forked.thread.id,
-          ),
-      );
-      return forked.thread.id;
-    };
-    const goodFork = await pinned("good", legacy);
-    const brokenFork = await pinned("broken", broken);
-    forgetConversation(turn);
-
-    await expect(conversion(turn).convert()).resolves.toEqual({
-      snapshotsConverted: 1,
-      snapshotsUnreadable: 1,
-      forkPinsRepointed: 1,
-      forkPinsDropped: 1,
-    });
-    const pins = withDatabase(turn, (database) =>
-      Object.fromEntries(
-        (
-          database
-            .prepare(
-              "SELECT thread_id AS threadId, runtime_history_json AS json FROM thread_fork_lineage",
-            )
-            .all() as { threadId: string; json: string | null }[]
-        ).map((row) => [row.threadId, row.json === null ? null : JSON.parse(row.json)]),
-      ),
-    );
-    expect(pins[brokenFork]).toBeNull();
-    const repointed = pins[goodFork] as { reference: ConversationHead; runState: unknown };
-    expect(repointed.runState).toEqual({ runId: turn.runId, status: "completed" });
-    expect(repointed.reference).toMatchObject({
-      runId: turn.runId,
-      length: before.list.items.length,
-      dataClassification: "private",
-    });
-    expect((await history(turn).load(repointed.reference, "private")).messages).toEqual(messages);
-    await retention(turn).purgeLegacy();
-    expect(
-      count(
-        turn,
-        "SELECT count(*) FROM run_payload_artifacts WHERE run_id = ? AND operation_key = ?",
-        brokenRun,
-        broken.operationKey,
-      ),
-    ).toBe(1);
-    expect(
-      count(
-        turn,
-        "SELECT count(*) FROM run_payload_artifacts WHERE run_id = ? AND operation_key = ?",
-        turn.runId,
-        legacy.operationKey,
-      ),
-    ).toBe(0);
   });
 
   it("refuses to start while a run still waits on an old-format tool checkpoint", async () => {

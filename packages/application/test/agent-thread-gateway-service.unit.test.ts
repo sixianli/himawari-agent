@@ -41,12 +41,12 @@ function command(): ThreadGatewayCommand {
   const parsed = threadGatewayMessageSchema.parse({
     ...base,
     kind: "command",
-    type: "thread.pin",
+    type: "thread.set_answer_locale",
     idempotencyKey: "idempotency-01",
     payload: {
       threadId: "thread-01",
       expectedRevision: 1,
-      pinOrder: 0,
+      answerLocale: "ja",
       resultRef: "payload:result-01",
     },
   });
@@ -89,7 +89,7 @@ function event(cursor: string, revision: number): ThreadGatewayEvent {
       revision,
       cursor,
       causationCommandId: "thread-command:01",
-      eventType: "thread.pin",
+      eventType: "thread.set_answer_locale",
       payloadRef: "payload:result-01",
       occurredAt: "2026-08-28T00:00:00.000Z",
     },
@@ -110,7 +110,7 @@ function result(request: ThreadGatewayCommand | ThreadGatewayQuery): ThreadGatew
     type: "thread.command_result",
     actor: { actorType: "system", actorId: "thread-gateway" },
     payload: {
-      commandType: "thread.pin",
+      commandType: "thread.set_answer_locale",
       commandId: "thread-command:01",
       threadId: "thread-01",
       threadRevision: 2,
@@ -244,7 +244,7 @@ describe("AgentThreadGatewayService", () => {
     for await (const item of gateway.subscribe(authentication, subscription())) streamed.push(item);
     expect(streamed).toHaveLength(1);
     expect(executions).toHaveLength(1);
-    expect(authorized).toEqual(["thread.pin", "thread.list", "thread.events"]);
+    expect(authorized).toEqual(["thread.set_answer_locale", "thread.list", "thread.events"]);
   });
 
   it("rejects cross-owner scope before dispatch", async () => {

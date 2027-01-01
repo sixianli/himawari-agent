@@ -273,21 +273,6 @@ export interface CommitAssistantMessageInput {
   readonly authority: ProductAuthorityFence;
 }
 
-export interface ForkThreadInput {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly sourceThreadId: ThreadId;
-  readonly sourceTurnId: TurnId;
-  readonly sourceWatermark: number;
-  readonly targetThread: ProductThread;
-  readonly summaryRefs: readonly PayloadRef[];
-  readonly policyRefs: readonly string[];
-  readonly idempotencyKey: IdempotencyKey;
-  readonly semanticFingerprint: string;
-  readonly resultRef: PayloadRef;
-  readonly authority: ProductAuthorityFence;
-}
-
 export interface ThreadListQuery {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -604,7 +589,6 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
-  fork(input: ForkThreadInput): Promise<{ thread: ProductThread; receipt: ThreadMutationReceipt }>;
   list(query: ThreadListQuery): Promise<readonly ProductThread[]>;
   listMessages(
     ownerId: OwnerId,

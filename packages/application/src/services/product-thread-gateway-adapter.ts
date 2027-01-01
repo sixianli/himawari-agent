@@ -61,7 +61,6 @@ import {
   isLiveExecutionRecord,
   type ThreadExecutionObservation,
 } from "./thread-execution-projection.js";
-import type { ThreadForkService } from "./thread-fork-service.js";
 import type { ThreadQueryService } from "./thread-query-service.js";
 
 export interface ThreadMessageOptionsPort {
@@ -271,7 +270,6 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly repository: ThreadRepositoryPort;
   readonly commands: ThreadCommandService;
   readonly queries: ThreadQueryService;
-  readonly forks: ThreadForkService;
   readonly deletion: ThreadDeletionCoordinationService;
   readonly mainThread?: { ensure(): Promise<string> };
   readonly clock: ClockPort;
@@ -382,8 +380,8 @@ function threadSummary(thread: ProductThread) {
     answerLocale: thread.answerLocale,
     messageWatermark: thread.messageWatermark,
     removalRevision: thread.removalRevision ?? 0,
-    sourceThreadId: thread.lineage?.sourceThreadId ?? null,
-    sourceWatermark: thread.lineage?.sourceWatermark ?? null,
+    sourceThreadId: null,
+    sourceWatermark: null,
     createdAt: thread.createdAt,
     updatedAt: thread.updatedAt,
   } as const;
@@ -420,7 +418,6 @@ function parseResult(value: unknown): ThreadGatewayRequestResult {
 
 function commandThreadId(command: ThreadGatewayCommand): string {
   if (command.type === "thread.create") return command.payload.threadId;
-  if (command.type === "thread.fork") return command.payload.targetThreadId;
   return command.payload.threadId;
 }
 
@@ -907,31 +904,6 @@ export class ProductThreadGatewayAdapter
               return progress ? [{ ...run, progress }] : [];
             }),
             nextSequence,
-            snapshotRef,
-            generatedAt,
-          },
-        });
-      }
-      case "thread.lineage": {
-        const detail = await this.#dependencies.queries.detail(
-          ownerId,
-          agentId,
-          createThreadId(query.payload.threadId),
-          0,
-          1,
-        );
-        const lineage = detail.thread.lineage;
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.lineage_snapshot"),
-          payload: {
-            threadId: detail.thread.id,
-            sourceThreadId: lineage?.sourceThreadId ?? null,
-            sourceTurnId: lineage?.sourceTurnId ?? null,
-            sourceWatermark: lineage?.sourceWatermark ?? null,
-            summaryRefs: lineage?.summaryRefs ?? [],
-            policyRefs: lineage?.policyRefs ?? [],
-            sourceContentAvailable: lineage?.sourceContentAvailable ?? false,
-            forkedAt: lineage?.forkedAt ?? null,
             snapshotRef,
             generatedAt,
           },
@@ -1531,49 +1503,13 @@ export class ProductThreadGatewayAdapter
           committedAt: command.payload.committedAt,
           resultRef: command.payload.resultRef,
         });
-      case "thread.rename":
-        return this.#dependencies.commands.rename({
-          ownerId,
-          agentId,
-          threadId: createThreadId(command.payload.threadId),
-          expectedRevision: command.payload.expectedRevision,
-          titleRef: command.payload.titleRef,
-          source: command.payload.titleSource,
-          idempotencyKey: command.idempotencyKey,
-          resultRef: command.payload.resultRef,
-        });
-      case "thread.pin":
-        return this.#dependencies.commands.pin({
-          ownerId,
-          agentId,
-          threadId: createThreadId(command.payload.threadId),
-          expectedRevision: command.payload.expectedRevision,
-          pinOrder: command.payload.pinOrder,
-          idempotencyKey: command.idempotencyKey,
-          resultRef: command.payload.resultRef,
-        });
-      case "thread.archive":
       case "thread.restore":
-        return this.#dependencies.commands.setLifecycle({
+        return this.#dependencies.commands.restore({
           ownerId,
           agentId,
           threadId: createThreadId(command.payload.threadId),
           expectedRevision: command.payload.expectedRevision,
-          status: command.type === "thread.archive" ? "archived" : "active",
           reasonCode: command.payload.reasonCode,
-          idempotencyKey: command.idempotencyKey,
-          resultRef: command.payload.resultRef,
-        });
-      case "thread.fork":
-        return this.#dependencies.forks.fork({
-          ownerId,
-          agentId,
-          sourceThreadId: createThreadId(command.payload.sourceThreadId),
-          sourceTurnId: createTurnId(command.payload.sourceTurnId),
-          sourceWatermark: command.payload.sourceWatermark,
-          targetThreadId: createThreadId(command.payload.targetThreadId),
-          summaryRefs: command.payload.summaryRefs,
-          policyRefs: command.payload.policyRefs,
           idempotencyKey: command.idempotencyKey,
           resultRef: command.payload.resultRef,
         });

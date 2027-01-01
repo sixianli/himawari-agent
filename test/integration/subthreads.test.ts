@@ -12,7 +12,6 @@ import {
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
-  ThreadForkService,
   ThreadQueryService,
 } from "@himawari-agent/application";
 import { toolResultOutcome } from "@himawari-agent/application/run-observations";
@@ -4204,7 +4203,6 @@ describe("subthreads opened by the main conversation", () => {
       repository: f.threads,
       commands: f.commands,
       queries: new ThreadQueryService(f.threads),
-      forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
       deletion: new ThreadDeletionCoordinationService({
         repository: f.threads,
         clock,
@@ -4319,7 +4317,6 @@ describe("subthreads opened by the main conversation", () => {
       repository: f.threads,
       commands: f.commands,
       queries: new ThreadQueryService(f.threads),
-      forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
       deletion: new ThreadDeletionCoordinationService({
         repository: f.threads,
         clock,

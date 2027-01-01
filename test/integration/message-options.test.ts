@@ -216,7 +216,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     repository: threads,
     commands,
     queries: new ThreadQueryService(threads),
-    forks: {} as never,
     deletion: {} as never,
     clock: { now },
     changes: repository.storedChanges(),

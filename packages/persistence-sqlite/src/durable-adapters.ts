@@ -1330,8 +1330,6 @@ export class SqliteDurableAdapters {
       unrecordedSnapshots: (input) =>
         this.context.read("legacyRunStorage.unrecordedSnapshots", input),
       openContinuations: (input) => this.context.read("legacyRunStorage.openContinuations", input),
-      legacyForkPins: (input) => this.context.read("legacyRunStorage.legacyForkPins", input),
-      repointForkPin: (input) => this.context.write("legacyRunStorage.repointForkPin", input),
     });
   }
 
@@ -1644,7 +1642,6 @@ export class SqliteDurableAdapters {
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
-      fork: (input) => this.context.write("thread.fork", { input }),
       list: (query) => this.context.read("thread.list", { query }),
       listMessages: (ownerId, agentId, threadId, afterSequence, limit) =>
         this.context.read("thread.listMessages", {

@@ -267,11 +267,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   routine("thread-v3", "thread.run.retry"),
   routine("thread-v3", "thread.words.place"),
   notOnPhone("thread-v3", "thread.message.commit_assistant", "command", INTERNAL_ONLY),
-  routine("thread-v3", "thread.rename"),
-  routine("thread-v3", "thread.pin"),
-  routine("thread-v3", "thread.archive"),
   routine("thread-v3", "thread.restore"),
-  routine("thread-v3", "thread.fork"),
   routine("thread-v3", "thread.set_answer_locale"),
   routine("thread-v3", "thread.trash"),
   change("thread-v3", "thread.delete_permanently"),
@@ -288,7 +284,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("thread-v3", "thread.online_computer"),
   query("thread-v3", "thread.rounds"),
   query("thread-v3", "thread.step_results"),
-  query("thread-v3", "thread.lineage"),
 ]);
 
 export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly string[]>> =
@@ -309,7 +304,6 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.online_computer_snapshot",
       "thread.rounds_snapshot",
       "thread.step_results_snapshot",
-      "thread.lineage_snapshot",
       "thread.main_snapshot",
       "thread.deletion_impact_snapshot",
       "thread.command_result",

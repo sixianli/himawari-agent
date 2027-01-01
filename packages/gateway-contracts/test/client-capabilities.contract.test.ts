@@ -57,7 +57,7 @@ describe("[第11批] 客户端能力表", () => {
   });
 
   it("对话里能撤回的日常操作只用设备密钥，让它停下算收紧，永久删除仍要面容", () => {
-    expect(findClientCapability("thread-v3", "thread.pin")?.tier).toBe("routine");
+    expect(findClientCapability("thread-v3", "thread.set_answer_locale")?.tier).toBe("routine");
     expect(findClientCapability("thread-v3", "thread.trash")?.tier).toBe("routine");
     expect(findClientCapability("thread-v3", "thread.run.cancel")?.tier).toBe("tighten");
     expect(findClientCapability("thread-v3", "thread.background.stop")?.tier).toBe("tighten");

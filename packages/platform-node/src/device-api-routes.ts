@@ -277,9 +277,7 @@ export const DEVICE_PAYLOAD_TEXT_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 export const DEVICE_THREAD_EVENT_TYPES: ReadonlySet<string> = new Set([
   "thread.create",
-  "thread.fork",
   "thread.rename",
-  "thread.archive",
   "thread.restore",
   "thread.trash",
   "thread.delete_permanently",

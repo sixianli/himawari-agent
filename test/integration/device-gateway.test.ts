@@ -131,21 +131,21 @@ async function threadDetail(h: Harness, client: PairedClient, threadId: string) 
     }),
   );
   expect(response.statusCode, response.body).toBe(200);
-  return response.json() as { payload: { thread: { pinOrder: number | null; revision: number } } };
+  return response.json() as { payload: { thread: { answerLocale: string; revision: number } } };
 }
 
-async function pin(
+async function answerIn(
   h: Harness,
   client: PairedClient,
   threadId: string,
   expectedRevision: number,
-  pinOrder: number,
+  answerLocale: string,
 ) {
-  const resultRef = await text(h, client, "thread-action:pin");
+  const resultRef = await text(h, client, "thread-action:locale");
   return gatewayBody({
     gateway: "thread-v3",
-    type: "thread.pin",
-    payload: { threadId, expectedRevision, pinOrder, resultRef },
+    type: "thread.set_answer_locale",
+    payload: { threadId, expectedRevision, answerLocale, resultRef },
   });
 }
 
@@ -226,9 +226,15 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     const client = await pairAndConfirm(h);
     await createThread(h, "thread-gateway-02");
     const revision = (await threadDetail(h, client, "thread-gateway-02")).payload.thread.revision;
-    const pinned = await gateway(h, client, await pin(h, client, "thread-gateway-02", revision, 7));
-    expect(pinned.statusCode, pinned.body).toBe(200);
-    expect((await threadDetail(h, client, "thread-gateway-02")).payload.thread.pinOrder).toBe(7);
+    const changed = await gateway(
+      h,
+      client,
+      await answerIn(h, client, "thread-gateway-02", revision, "ja"),
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect((await threadDetail(h, client, "thread-gateway-02")).payload.thread.answerLocale).toBe(
+      "ja",
+    );
     expect(await audits(h)).toEqual([]);
     await h.repository.close();
   });

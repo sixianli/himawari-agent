@@ -112,7 +112,6 @@ export * from "./task-brief-judgment.js";
 export * from "./thinking-levels.js";
 export * from "./thread-command-service.js";
 export * from "./thread-deletion-coordination-service.js";
-export * from "./thread-fork-service.js";
 export * from "./thread-prompt-bundle-service.js";
 export * from "./thread-query-service.js";
 export * from "./tool-action-registry.js";

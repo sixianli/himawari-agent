@@ -306,8 +306,6 @@ beforeEach(() => {
   repository["legacyRunStorage"] = vi.fn(() => ({
     unrecordedSnapshots: vi.fn(async () => []),
     openContinuations: vi.fn(async () => []),
-    legacyForkPins: vi.fn(async () => []),
-    repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
   repository["modelJobEvents"] = vi.fn(() => ({
