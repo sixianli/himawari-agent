@@ -7,6 +7,7 @@ import type {
   ModelBudgetFinalizeInput,
   ModelBudgetMarkStartedInput,
   ModelBudgetOperationResult,
+  ModelBudgetPort,
   ModelBudgetReadInput,
   ModelBudgetReleaseReservedInput,
   ModelBudgetReserveInput,
@@ -89,6 +90,11 @@ interface AllocationRow {
   readonly observedAt: string | null;
   readonly settledAt: string | null;
   readonly reasonCode: ModelBudgetAllocation["reasonCode"];
+}
+
+interface Request<Name extends keyof ModelBudgetPort> {
+  readonly scope: Scope;
+  readonly input: Parameters<ModelBudgetPort[Name]>[0];
 }
 
 interface ParsedEnvelope {
@@ -197,27 +203,26 @@ export class SqliteModelBudgetOperations {
     return this.database.transaction(operation).immediate();
   }
 
-  execute(operation: string, payload: unknown): unknown {
+  readonly operations = {
+    "modelBudget.read": (payload: Request<"read">) =>
+      this.guarded(payload, (envelope) => this.readSync(envelope)),
+    "modelBudget.reserve": (payload: Request<"reserve">) =>
+      this.guarded(payload, (envelope) => this.reserveSync(envelope)),
+    "modelBudget.markStarted": (payload: Request<"markStarted">) =>
+      this.guarded(payload, (envelope) => this.markStartedSync(envelope)),
+    "modelBudget.settle": (payload: Request<"settle">) =>
+      this.guarded(payload, (envelope) => this.settleSync(envelope)),
+    "modelBudget.markUnknown": (payload: Request<"markUnknown">) =>
+      this.guarded(payload, (envelope) => this.markUnknownSync(envelope)),
+    "modelBudget.releaseReserved": (payload: Request<"releaseReserved">) =>
+      this.guarded(payload, (envelope) => this.releaseReservedSync(envelope)),
+    "modelBudget.finalize": (payload: Request<"finalize">) =>
+      this.guarded(payload, (envelope) => this.finalizeSync(envelope)),
+  };
+
+  private guarded<Result>(payload: unknown, run: (envelope: ParsedEnvelope) => Result): Result {
     try {
-      const envelope = this.parseEnvelope(payload);
-      switch (operation) {
-        case "modelBudget.read":
-          return this.readSync(envelope);
-        case "modelBudget.reserve":
-          return this.reserveSync(envelope);
-        case "modelBudget.markStarted":
-          return this.markStartedSync(envelope);
-        case "modelBudget.settle":
-          return this.settleSync(envelope);
-        case "modelBudget.markUnknown":
-          return this.markUnknownSync(envelope);
-        case "modelBudget.releaseReserved":
-          return this.releaseReservedSync(envelope);
-        case "modelBudget.finalize":
-          return this.finalizeSync(envelope);
-        default:
-          return this.fail("PORT_INVALID_OPERATION", "Unknown model budget operation");
-      }
+      return run(this.parseEnvelope(payload));
     } catch (error) {
       if (error instanceof TypeError) return this.fail("PORT_INVALID_OPERATION", error.message);
       throw error;

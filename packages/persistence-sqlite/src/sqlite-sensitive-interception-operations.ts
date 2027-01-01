@@ -15,6 +15,7 @@ import {
   type SensitiveInterceptionScope,
   type SensitiveInterceptionSummary,
 } from "@himawari-agent/application/sensitive-interceptions";
+import type { ThreadId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -89,24 +90,18 @@ export class SqliteSensitiveInterceptionOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "sensitiveInterception.record":
-        return this.record(payload as SensitiveInterceptionRecordInput);
-      case "sensitiveInterception.list":
-        return this.list(payload as SensitiveInterceptionListInput);
-      case "sensitiveInterception.summarize":
-        return this.summarize(payload as SensitiveInterceptionScope);
-      case "sensitiveInterception.passwordFingerprints":
-        return this.passwordFingerprints(payload as SensitiveInterceptionScope);
-      case "sensitiveInterception.clear":
-        return this.clear(payload as SensitiveInterceptionScope);
-      case "sensitiveInterception.threadOfRun":
-        return this.threadOfRun(payload as SensitiveInterceptionRunInput);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", "Unknown sensitive interception operation");
-    }
-  }
+  readonly operations = {
+    "sensitiveInterception.record": (payload: SensitiveInterceptionRecordInput) =>
+      this.record(payload),
+    "sensitiveInterception.list": (payload: SensitiveInterceptionListInput) => this.list(payload),
+    "sensitiveInterception.summarize": (payload: SensitiveInterceptionScope) =>
+      this.summarize(payload),
+    "sensitiveInterception.passwordFingerprints": (payload: SensitiveInterceptionScope) =>
+      this.passwordFingerprints(payload),
+    "sensitiveInterception.clear": (payload: SensitiveInterceptionScope) => this.clear(payload),
+    "sensitiveInterception.threadOfRun": (payload: SensitiveInterceptionRunInput) =>
+      this.threadOfRun(payload),
+  };
 
   private record(input: SensitiveInterceptionRecordInput): SensitiveInterceptionRecordResult {
     if (
@@ -240,13 +235,13 @@ export class SqliteSensitiveInterceptionOperations {
       .all(input.ownerId, input.agentId) as string[];
   }
 
-  private threadOfRun(input: SensitiveInterceptionRunInput): string | null {
+  private threadOfRun(input: SensitiveInterceptionRunInput): ThreadId | null {
     if (!validScope(input) || !boundedText(input?.runId, 256))
       return this.fail("PORT_INVALID_OPERATION", "Sensitive interception run is invalid");
     const threadId = this.database
       .prepare("SELECT thread_id FROM runs WHERE owner_id = ? AND agent_id = ? AND id = ?")
       .pluck()
-      .get(input.ownerId, input.agentId, input.runId) as string | null | undefined;
+      .get(input.ownerId, input.agentId, input.runId) as ThreadId | null | undefined;
     return threadId ?? null;
   }
 

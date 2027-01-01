@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ownerRuleRecord } from "../src/rules/rule-types.js";
-import { PUSH_DEFER_CAP_MS, PushGate } from "../src/services/web-push-gate.js";
+import { PUSH_DEFER_CAP_MS, PushGate } from "../src/services/push-gate.js";
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 

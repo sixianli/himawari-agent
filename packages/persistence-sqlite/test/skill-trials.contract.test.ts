@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, schemaCatalog } from "../src/index.ts";
 import { SqliteOwnerSkillOperations } from "../src/sqlite-owner-skill-operations.ts";
 import { SqliteSkillTrialOperations } from "../src/sqlite-skill-trial-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const OWNER = "owner-trials";
@@ -56,8 +57,8 @@ async function fixture() {
   const fail = (code: string, message: string): never => {
     throw new Error(`${code} ${message}`);
   };
-  const trials = new SqliteSkillTrialOperations(database, fail, () => undefined);
-  const skills = new SqliteOwnerSkillOperations(database, fail, () => undefined);
+  const trials = callByName(new SqliteSkillTrialOperations(database, fail, () => undefined));
+  const skills = callByName(new SqliteOwnerSkillOperations(database, fail, () => undefined));
   const open = (id: string, input: Partial<OpenInput> = {}) => {
     const refs = {
       contentRef: `content-${id}`,

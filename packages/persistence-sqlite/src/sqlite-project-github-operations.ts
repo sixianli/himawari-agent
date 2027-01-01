@@ -85,36 +85,21 @@ export class SqliteProjectGithubOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "projectGithub.connect":
-        return this.connect(payload as Input<"connect">);
-      case "projectGithub.repository":
-        return this.repository(payload as Input<"repository">);
-      case "projectGithub.pulls":
-        return this.pulls(payload as Input<"pulls">);
-      case "projectGithub.savePull":
-        return this.savePull(payload as Input<"savePull">);
-      case "projectGithub.setAutoMerge":
-        return this.setAutoMerge(payload as Input<"setAutoMerge">);
-      case "projectGithub.saveMerge":
-        return this.saveMerge(payload as Input<"saveMerge">);
-      case "projectGithub.dropMerge":
-        return this.dropMerge(payload as Input<"dropMerge">);
-      case "projectGithub.planLine":
-        return this.planLine(payload as Input<"planLine">);
-      case "projectGithub.plannedLines":
-        return this.plannedLines(payload as Input<"plannedLines">);
-      case "projectGithub.dropPlannedLine":
-        return this.dropPlannedLine(payload as Input<"dropPlannedLine">);
-      case "projectGithub.notify":
-        return this.notify(payload as Input<"notify">);
-      case "projectGithub.listDue":
-        return this.listDue(payload as Input<"listDue">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown project operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "projectGithub.connect": (payload: Input<"connect">) => this.connect(payload),
+    "projectGithub.repository": (payload: Input<"repository">) => this.repository(payload),
+    "projectGithub.pulls": (payload: Input<"pulls">) => this.pulls(payload),
+    "projectGithub.savePull": (payload: Input<"savePull">) => this.savePull(payload),
+    "projectGithub.setAutoMerge": (payload: Input<"setAutoMerge">) => this.setAutoMerge(payload),
+    "projectGithub.saveMerge": (payload: Input<"saveMerge">) => this.saveMerge(payload),
+    "projectGithub.dropMerge": (payload: Input<"dropMerge">) => this.dropMerge(payload),
+    "projectGithub.planLine": (payload: Input<"planLine">) => this.planLine(payload),
+    "projectGithub.plannedLines": (payload: Input<"plannedLines">) => this.plannedLines(payload),
+    "projectGithub.dropPlannedLine": (payload: Input<"dropPlannedLine">) =>
+      this.dropPlannedLine(payload),
+    "projectGithub.notify": (payload: Input<"notify">) => this.notify(payload),
+    "projectGithub.listDue": (payload: Input<"listDue">) => this.listDue(payload),
+  };
 
   private connect(input: Input<"connect">): ProjectRepositoryRecord {
     this.assertDiskHeadroom();

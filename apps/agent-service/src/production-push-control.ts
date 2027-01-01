@@ -3,7 +3,7 @@ import {
   type ClockPort,
   PORT_ERROR_CODES,
   type ProductConfiguration,
-  type WebPushStorePort,
+  type PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type {
   GatewayV2Command,
@@ -11,21 +11,21 @@ import type {
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
 
-export const PRODUCTION_WEB_PUSH_OPERATIONS = Object.freeze([
+export const PRODUCTION_PUSH_OPERATIONS = Object.freeze([
   "push.status.read",
   "push.kind.set",
 ] as const);
 
-export interface ProductionWebPushControlOptions {
+export interface ProductionPushControlOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
-  readonly store: WebPushStorePort;
+  readonly store: PushOutboxStorePort;
   readonly clock: ClockPort;
 }
 
-export class ProductionWebPushControl {
-  readonly #options: ProductionWebPushControlOptions;
+export class ProductionPushControl {
+  readonly #options: ProductionPushControlOptions;
 
-  constructor(options: ProductionWebPushControlOptions) {
+  constructor(options: ProductionPushControlOptions) {
     this.#options = options;
   }
 
@@ -35,7 +35,7 @@ export class ProductionWebPushControl {
   }
 
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
-    if (query.type !== "push.status.read") throw new Error("WEB_PUSH_OPERATION_NOT_INSTALLED");
+    if (query.type !== "push.status.read") throw new Error("PUSH_OPERATION_NOT_INSTALLED");
     const kinds = await this.#options.store.readKinds(this.#scope());
     return {
       ...query,
@@ -56,8 +56,8 @@ export class ProductionWebPushControl {
       command.scope.ownerId !== ownerId ||
       command.scope.agentId !== agentId
     )
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "WEB_PUSH_OWNER_REQUIRED");
-    if (command.type !== "push.kind.set") throw new Error("WEB_PUSH_OPERATION_NOT_INSTALLED");
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "PUSH_OWNER_REQUIRED");
+    if (command.type !== "push.kind.set") throw new Error("PUSH_OPERATION_NOT_INSTALLED");
     const saved = await this.#options.store.setKind({
       ownerId,
       agentId,
@@ -65,6 +65,6 @@ export class ProductionWebPushControl {
       enabled: command.payload.enabled,
       now: this.#options.clock.now(),
     });
-    return { resultRef: `web-push-kinds:${saved.length}`, replayed: false };
+    return { resultRef: `push-kinds:${saved.length}`, replayed: false };
   }
 }

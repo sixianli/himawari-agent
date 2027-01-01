@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { ApplePushEnvironment, WebPushLocale } from "@himawari-agent/application";
+import type { ApplePushEnvironment, PushLocale } from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
 export const BACKUP_ALERT_PUSH_KIND = "backup_alert";
@@ -109,7 +109,7 @@ export const BACKUP_ALERT_TEXT = {
     uncoveredBody: (count: number) =>
       `${count} 個のファイルがバックアップされておらず、対象外の登録もありません。確認が必要です。ほかのデータはバックアップ済みです`,
   },
-} as const satisfies Record<WebPushLocale, unknown>;
+} as const satisfies Record<PushLocale, unknown>;
 
 function invalid(): never {
   throw new Error("PUSH_BACKUP_EVENT_INVALID");
@@ -158,7 +158,7 @@ function longAgo(event: { lastSuccessAt: string | null; at: string }, unitMs: nu
     : Math.max(1, Math.floor((Date.parse(event.at) - Date.parse(event.lastSuccessAt)) / unitMs));
 }
 
-export function backupAlertPayload(event: BackupAlertEvent, locale: WebPushLocale): string {
+export function backupAlertPayload(event: BackupAlertEvent, locale: PushLocale): string {
   const text = BACKUP_ALERT_TEXT[locale];
   const followBehind = event.state === "stale" && event.copy === "follow";
   const written =

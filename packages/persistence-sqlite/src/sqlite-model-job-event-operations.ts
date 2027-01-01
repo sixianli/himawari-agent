@@ -33,16 +33,10 @@ export class SqliteModelJobEventOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "modelJobEvents.list":
-        return this.list(payload as ModelJobEventScope);
-      case "modelJobEvents.append":
-        return this.append(payload as AppendInput);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown model job operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "modelJobEvents.list": (payload: ModelJobEventScope) => this.list(payload),
+    "modelJobEvents.append": (payload: AppendInput) => this.append(payload),
+  };
 
   private list(scope: ModelJobEventScope): readonly ModelJobEvent[] {
     const rows = this.database

@@ -193,7 +193,7 @@ describe("asking Himawari from LINE", () => {
       }),
       payloads,
       protector,
-      push: repository.webPush(),
+      push: repository.pushOutbox(),
       attachments: {
         files,
         fileBytes: () => 1024 * 1024,
@@ -539,7 +539,7 @@ describe("asking Himawari from LINE", () => {
     await f.closed(failed);
     const announced = async () =>
       (
-        await f.repository.webPush().listFinishedRuns({
+        await f.repository.pushOutbox().listFinishedRuns({
           ...scope,
           afterCursor: "2026-12-21T00:00:00.000Z",
           limit: 10,

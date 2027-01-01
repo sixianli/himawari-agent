@@ -64,56 +64,31 @@ export class SqliteOwedOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "owed.syncAbilities":
-        return this.syncAbilities(payload as Input<"syncAbilities">);
-      case "owed.record":
-        return this.record(payload as Input<"record">);
-      case "owed.keep":
-        return this.keep(payload as Input<"keep">);
-      case "owed.change":
-        return this.change(payload as Input<"change">);
-      case "owed.undo":
-        return this.undo(payload as Input<"undo">);
-      case "owed.readChange":
-        return this.readChange(payload as Input<"readChange">);
-      case "owed.read":
-        return this.read(payload as Input<"read">);
-      case "owed.list":
-        return this.list(payload as Input<"list">);
-      case "owed.requests":
-        return this.requests(payload as Input<"requests">);
-      case "owed.asks":
-        return this.asks(payload as Input<"asks">);
-      case "owed.ask":
-        return this.ask(payload as Input<"ask">);
-      case "owed.askedInRun":
-        return this.askedInRun(payload as Input<"askedInRun">);
-      case "owed.releaseUnsaid":
-        return this.releaseUnsaid(payload as Input<"releaseUnsaid">);
-      case "owed.restore":
-        return this.restore(payload as Input<"restore">);
-      case "owed.recordedInRuns":
-        return this.recordedInRuns(payload as Input<"recordedInRuns">);
-      case "owed.chose":
-        return this.chose(payload as Input<"chose">);
-      case "owed.markSeen":
-        return this.markSeen(payload as Input<"markSeen">);
-      case "owed.spokeBeforeKeeping":
-        return this.spokeBeforeKeeping(payload as Input<"spokeBeforeKeeping">);
-      case "owed.readReview":
-        return this.readReview(payload as Input<"readReview">);
-      case "owed.lastReviewedAt":
-        return this.lastReviewedAt(payload as Input<"lastReviewedAt">);
-      case "owed.unchecked":
-        return this.unchecked(payload as Input<"unchecked">);
-      case "owed.settleReview":
-        return this.settleReview(payload as Input<"settleReview">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown owed operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "owed.syncAbilities": (payload: Input<"syncAbilities">) => this.syncAbilities(payload),
+    "owed.record": (payload: Input<"record">) => this.record(payload),
+    "owed.keep": (payload: Input<"keep">) => this.keep(payload),
+    "owed.change": (payload: Input<"change">) => this.change(payload),
+    "owed.undo": (payload: Input<"undo">) => this.undo(payload),
+    "owed.readChange": (payload: Input<"readChange">) => this.readChange(payload),
+    "owed.read": (payload: Input<"read">) => this.read(payload),
+    "owed.list": (payload: Input<"list">) => this.list(payload),
+    "owed.requests": (payload: Input<"requests">) => this.requests(payload),
+    "owed.asks": (payload: Input<"asks">) => this.asks(payload),
+    "owed.ask": (payload: Input<"ask">) => this.ask(payload),
+    "owed.askedInRun": (payload: Input<"askedInRun">) => this.askedInRun(payload),
+    "owed.releaseUnsaid": (payload: Input<"releaseUnsaid">) => this.releaseUnsaid(payload),
+    "owed.restore": (payload: Input<"restore">) => this.restore(payload),
+    "owed.recordedInRuns": (payload: Input<"recordedInRuns">) => this.recordedInRuns(payload),
+    "owed.chose": (payload: Input<"chose">) => this.chose(payload),
+    "owed.markSeen": (payload: Input<"markSeen">) => this.markSeen(payload),
+    "owed.spokeBeforeKeeping": (payload: Input<"spokeBeforeKeeping">) =>
+      this.spokeBeforeKeeping(payload),
+    "owed.readReview": (payload: Input<"readReview">) => this.readReview(payload),
+    "owed.lastReviewedAt": (payload: Input<"lastReviewedAt">) => this.lastReviewedAt(payload),
+    "owed.unchecked": (payload: Input<"unchecked">) => this.unchecked(payload),
+    "owed.settleReview": (payload: Input<"settleReview">) => this.settleReview(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);

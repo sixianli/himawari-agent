@@ -67,22 +67,13 @@ export class SqliteRealEvalOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "realEval.listQuestions":
-        return this.listQuestions(payload as Scope);
-      case "realEval.addQuestion":
-        return this.addQuestion(payload as AddInput);
-      case "realEval.retireQuestion":
-        return this.retireQuestion(payload as RetireInput);
-      case "realEval.recordRun":
-        return this.recordRun(payload as RecordRunInput);
-      case "realEval.listRuns":
-        return this.listRuns(payload as ListRunsInput);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown real eval operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "realEval.listQuestions": (payload: Scope) => this.listQuestions(payload),
+    "realEval.addQuestion": (payload: AddInput) => this.addQuestion(payload),
+    "realEval.retireQuestion": (payload: RetireInput) => this.retireQuestion(payload),
+    "realEval.recordRun": (payload: RecordRunInput) => this.recordRun(payload),
+    "realEval.listRuns": (payload: ListRunsInput) => this.listRuns(payload),
+  };
 
   private listQuestions(input: Scope): readonly RealEvalQuestionRecord[] {
     const rows = this.database

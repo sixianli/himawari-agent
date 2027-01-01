@@ -1800,14 +1800,14 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "web_push_account_kinds",
-    "WebPushStorePort",
+    "PushOutboxStorePort",
     "one row per owner and agent holding which kinds of push (reminder, approval, run) are on; shared by every device",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),
   entry(
     "web_push_outbox",
-    "WebPushStorePort",
+    "PushOutboxStorePort",
     "one row per event to push, naming only its source; pruned seven days after it expires; a push held by a quiet-hours rule carries the time it is held until and the rule versions that held it, cleared whenever any rule changes",
     "metadata_only",
     "cascade with Owner or Agent deletion",
@@ -1842,7 +1842,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "web_push_attempts",
-    "WebPushStorePort",
+    "PushOutboxStorePort",
     "pending to sent, suppressed, expired, gone or failed per channel (web_push or apns) and per target; subscription_id holds the web push subscription id or the Apple push registration id",
     "metadata_only",
     "cascade with its outbox row",
@@ -1856,7 +1856,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "web_push_cursors",
-    "WebPushStorePort",
+    "PushOutboxStorePort",
     "one read position per push source",
     "metadata_only",
     "cascade with Owner or Agent deletion",

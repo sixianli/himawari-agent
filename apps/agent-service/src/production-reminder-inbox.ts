@@ -8,7 +8,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   ThreadCommandService,
-  WebPushStorePort,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import { herWordsPushKey } from "@himawari-agent/application";
 import { REMINDER_DUE_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
@@ -57,7 +57,7 @@ export interface ProductionReminderInboxOptions {
   readonly messageExists: (threadId: string, messageId: string) => Promise<boolean>;
   readonly commands: Pick<ThreadCommandService, "postAgentMessage">;
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
-  readonly push: Pick<WebPushStorePort, "enqueue">;
+  readonly push: Pick<PushOutboxStorePort, "enqueue">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;

@@ -60,42 +60,25 @@ export class SqliteChatAppOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "chatApps.listConnections":
-        return this.listConnections(payload as ChatAppScope);
-      case "chatApps.saveConnection":
-        return this.saveConnection(payload as Input<"saveConnection">);
-      case "chatApps.removeConnection":
-        return this.removeConnection(payload as Input<"removeConnection">);
-      case "chatApps.receive":
-        return this.receive(payload as Input<"receive">);
-      case "chatApps.readMessage":
-        return this.readMessage(payload as Input<"readMessage">);
-      case "chatApps.listWaiting":
-        return this.listWaiting(payload as Input<"listWaiting">);
-      case "chatApps.settleMessage":
-        return this.settleMessage(payload as Input<"settleMessage">);
-      case "chatApps.clearContent":
-        return this.clearContent(payload as Input<"clearContent">);
-      case "chatApps.listOpenTurns":
-        return this.listOpenTurns(payload as Input<"listOpenTurns">);
-      case "chatApps.recordDelivery":
-        return this.recordDelivery(payload as Input<"recordDelivery">);
-      case "chatApps.closeTurn":
-        return this.closeTurn(payload as Input<"closeTurn">);
-      case "chatApps.copiesOfMessage":
-        return this.copiesOfMessage(payload as Input<"copiesOfMessage">);
-      case "chatApps.replaceCopies":
-        return this.replaceCopies(payload as Input<"replaceCopies">);
-      case "chatApps.appOfRun":
-        return chatAppOfRun(this.database, (payload as Input<"appOfRun">).runId);
-      case "chatApps.countReceived":
-        return this.countReceived(payload as Input<"countReceived">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown chat app operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "chatApps.listConnections": (payload: ChatAppScope) => this.listConnections(payload),
+    "chatApps.saveConnection": (payload: Input<"saveConnection">) => this.saveConnection(payload),
+    "chatApps.removeConnection": (payload: Input<"removeConnection">) =>
+      this.removeConnection(payload),
+    "chatApps.receive": (payload: Input<"receive">) => this.receive(payload),
+    "chatApps.readMessage": (payload: Input<"readMessage">) => this.readMessage(payload),
+    "chatApps.listWaiting": (payload: Input<"listWaiting">) => this.listWaiting(payload),
+    "chatApps.settleMessage": (payload: Input<"settleMessage">) => this.settleMessage(payload),
+    "chatApps.clearContent": (payload: Input<"clearContent">) => this.clearContent(payload),
+    "chatApps.listOpenTurns": (payload: Input<"listOpenTurns">) => this.listOpenTurns(payload),
+    "chatApps.recordDelivery": (payload: Input<"recordDelivery">) => this.recordDelivery(payload),
+    "chatApps.closeTurn": (payload: Input<"closeTurn">) => this.closeTurn(payload),
+    "chatApps.copiesOfMessage": (payload: Input<"copiesOfMessage">) =>
+      this.copiesOfMessage(payload),
+    "chatApps.replaceCopies": (payload: Input<"replaceCopies">) => this.replaceCopies(payload),
+    "chatApps.appOfRun": (payload: Input<"appOfRun">) => chatAppOfRun(this.database, payload.runId),
+    "chatApps.countReceived": (payload: Input<"countReceived">) => this.countReceived(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message) as never;

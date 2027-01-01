@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { WebPushOutboxItem } from "@himawari-agent/application";
+import type { PushOutboxItem } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   applyMigrations,
@@ -22,7 +22,7 @@ const T0 = "2026-10-26T12:00:00.000Z";
 const T1 = "2026-10-26T12:01:00.000Z";
 const T2 = "2026-10-26T12:06:00.000Z";
 
-const item = (sourceKey: string, expiresAt = "2026-10-26T18:00:00.000Z"): WebPushOutboxItem => ({
+const item = (sourceKey: string, expiresAt = "2026-10-26T18:00:00.000Z"): PushOutboxItem => ({
   ...scope,
   sourceKey,
   kind: "reminder",
@@ -65,7 +65,7 @@ describe("[WP-2] push outbox storage", () => {
       minimumFreeBytes: 0,
       now: () => T0,
     });
-    return { stateRoot, repository, store: repository.webPush() };
+    return { stateRoot, repository, store: repository.pushOutbox() };
   }
 
   it("[WP-2] keeps one set of kinds per account: all on by default, each kind switched on its own", async () => {

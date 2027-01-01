@@ -53,28 +53,18 @@ export class SqliteMainThreadReviewOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "mainThreadReview.create":
-        return this.create(payload as Input<"create">);
-      case "mainThreadReview.listDue":
-        return this.listDue(payload as Input<"listDue">);
-      case "mainThreadReview.listOpen":
-        return this.listOpen(payload as Input<"listOpen">);
-      case "mainThreadReview.readLapsed":
-        return this.readLapsed(payload as Input<"readLapsed">);
-      case "mainThreadReview.read":
-        return this.read(payload as Input<"read">);
-      case "mainThreadReview.change":
-        return this.change(payload as Input<"change">);
-      case "mainThreadReview.missed.create":
-        return this.createMissed(payload as MissedInput<"create">);
-      case "mainThreadReview.missed.latest":
-        return this.latestMissed(payload as MissedInput<"latest">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown review operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "mainThreadReview.create": (payload: Input<"create">) => this.create(payload),
+    "mainThreadReview.listDue": (payload: Input<"listDue">) => this.listDue(payload),
+    "mainThreadReview.listOpen": (payload: Input<"listOpen">) => this.listOpen(payload),
+    "mainThreadReview.readLapsed": (payload: Input<"readLapsed">) => this.readLapsed(payload),
+    "mainThreadReview.read": (payload: Input<"read">) => this.read(payload),
+    "mainThreadReview.change": (payload: Input<"change">) => this.change(payload),
+    "mainThreadReview.missed.create": (payload: MissedInput<"create">) =>
+      this.createMissed(payload),
+    "mainThreadReview.missed.latest": (payload: MissedInput<"latest">) =>
+      this.latestMissed(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message);

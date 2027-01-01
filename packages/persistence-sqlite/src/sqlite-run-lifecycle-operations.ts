@@ -72,6 +72,22 @@ function record(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
+interface RunScope {
+  readonly ownerId: string;
+  readonly agentId: string;
+}
+
+interface RunCommand<Input> extends RunScope {
+  readonly authority: ProductAuthorityFence;
+  readonly input: Input;
+  readonly now: string;
+}
+
+function boundTo(payload: RunScope): [OwnerId, AgentId] {
+  const { ownerId, agentId } = record(payload);
+  return [createOwnerId(string(ownerId)), createAgentId(string(agentId))];
+}
+
 function string(value: unknown): string {
   if (typeof value !== "string" || value.length === 0)
     throw new TypeError("Run lifecycle field must be a nonempty string");
@@ -375,59 +391,44 @@ export class SqliteRunLifecycleOperations {
     this.executionLease = executionLease;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    const parsed = record(payload);
-    const ownerId = createOwnerId(string(parsed["ownerId"]));
-    const agentId = createAgentId(string(parsed["agentId"]));
-    if (operation === "runLifecycle.read")
-      return this.read(ownerId, agentId, createRunId(string(parsed["runId"])));
-    if (operation === "runLifecycle.listBackground")
-      return this.listBackground(ownerId, agentId, instantText(parsed["now"]));
-    if (operation === "runLifecycle.listUnattended")
-      return this.listUnattended(
-        ownerId,
-        agentId,
-        instantText(parsed["failedSince"]),
-        integer(parsed["limit"]),
-      );
-    if (
-      operation !== "runLifecycle.transition" &&
-      operation !== "runLifecycle.finishBackground" &&
-      operation !== "runLifecycle.cancel" &&
-      operation !== "runLifecycle.complete"
-    )
-      return this.fail("PORT_INVALID_OPERATION", "Unknown Run lifecycle operation");
-    const fence = record(parsed["authority"]);
+  readonly operations = {
+    "runLifecycle.read": (payload: RunScope & { readonly runId: RunId }) =>
+      this.read(...boundTo(payload), createRunId(string(payload.runId))),
+    "runLifecycle.listBackground": (payload: RunScope & { readonly now: string }) =>
+      this.listBackground(...boundTo(payload), instantText(payload.now)),
+    "runLifecycle.listUnattended": (
+      payload: RunScope & { readonly failedSince: string; readonly limit: number },
+    ) =>
+      this.listUnattended(
+        ...boundTo(payload),
+        instantText(payload.failedSince),
+        integer(payload.limit),
+      ),
+    "runLifecycle.transition": (payload: RunCommand<TransitionRunStateInput>) =>
+      this.transition(...this.commanded(payload, command)),
+    "runLifecycle.cancel": (payload: RunCommand<RunCancellationInput>) =>
+      this.cancel(...this.commanded(payload, cancellation)),
+    "runLifecycle.complete": (payload: RunCommand<RunCompletionInput>) =>
+      this.complete(...this.commanded(payload, completion)),
+    "runLifecycle.finishBackground": (payload: RunCommand<FinishBackgroundRunInput>) =>
+      this.finishBackground(...this.commanded(payload, finishInput)),
+  };
+
+  private commanded<Input extends { readonly ownerId: OwnerId; readonly agentId: AgentId }>(
+    payload: RunCommand<Input>,
+    parse: (value: unknown) => Input,
+  ): [Input, ProductAuthorityFence, string] {
+    const [ownerId, agentId] = boundTo(payload);
+    const fence = record(payload.authority);
     const authority: ProductAuthorityFence = {
       deploymentId: createDeploymentId(string(fence["deploymentId"])),
       authorityEpoch: integer(fence["authorityEpoch"]),
       fencingToken: integer(fence["fencingToken"]),
     };
-    if (operation === "runLifecycle.finishBackground") {
-      const input = finishInput(parsed["input"]);
-      if (input.ownerId !== ownerId || input.agentId !== agentId)
-        return this.fail("PORT_NOT_AUTHORITATIVE", "Run command is outside the bound scope");
-      return this.finishBackground(input, authority, instantText(parsed["now"]));
-    }
-    if (operation === "runLifecycle.cancel") {
-      const input = cancellation(parsed["input"]);
-      if (input["ownerId"] !== ownerId || input["agentId"] !== agentId)
-        return this.fail("PORT_NOT_AUTHORITATIVE", "Run command is outside the bound scope");
-      const now = string(parsed["now"]);
-      if (!Number.isFinite(Date.parse(now))) throw new TypeError("Run lifecycle time is invalid");
-      return this.cancel(input, authority, now);
-    }
-    const input =
-      operation === "runLifecycle.complete"
-        ? completion(parsed["input"])
-        : command(parsed["input"]);
-    if (input["ownerId"] !== ownerId || input["agentId"] !== agentId)
+    const input = parse(payload.input);
+    if (input.ownerId !== ownerId || input.agentId !== agentId)
       return this.fail("PORT_NOT_AUTHORITATIVE", "Run command is outside the bound scope");
-    const now = string(parsed["now"]);
-    if (!Number.isFinite(Date.parse(now))) throw new TypeError("Run lifecycle time is invalid");
-    return "nextStatus" in input
-      ? this.transition(input, authority, now)
-      : this.complete(input, authority, now);
+    return [input, authority, instantText(payload.now)];
   }
 
   private read(ownerId: OwnerId, agentId: AgentId, runId: RunId): StoredRun | undefined {

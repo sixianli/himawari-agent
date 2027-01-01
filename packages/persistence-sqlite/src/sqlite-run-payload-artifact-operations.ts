@@ -1,10 +1,12 @@
 import type {
+  ConversationAppendInput,
   ConversationHead,
   ConversationList,
   ConversationListItem,
   PayloadRecord,
   RunArtifactKey,
   RunPayloadArtifact,
+  RunPayloadArtifactCommitInput,
   RunPayloadArtifactCommitResult,
   RunPayloadArtifactPurpose,
 } from "@himawari-agent/application";
@@ -47,6 +49,10 @@ interface OperationInput {
   readonly operationKey: RunArtifactKey;
   readonly authority: AuthorityInput;
   readonly now: string;
+}
+
+interface ArtifactRequest extends Omit<OperationInput, "operationKey"> {
+  readonly operationKey: string;
 }
 
 interface CommitInput extends OperationInput {
@@ -266,65 +272,52 @@ export class SqliteRunPayloadArtifactOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(
-    operation: string,
-    value: unknown,
-  ):
-    | RunPayloadArtifact
-    | RunPayloadArtifactCommitResult
-    | ConversationHead
-    | ConversationList
-    | undefined {
-    let input: Record<string, unknown>;
-    let parsed: OperationInput;
+  readonly operations = {
+    "runPayloadArtifact.lookup": (payload: ArtifactRequest) => this.lookup(this.subject(payload)),
+    "runPayloadArtifact.commit": (payload: ArtifactRequest & RunPayloadArtifactCommitInput) => {
+      const subject = this.subject(payload);
+      const protectedPayload = this.parsed("Invalid protected Payload", () =>
+        parseRunPayloadArtifactPayload(payload.payload),
+      );
+      return this.commit({ ...subject, payload: protectedPayload });
+    },
+    "runPayloadArtifact.appendConversation": (
+      payload: ArtifactRequest & ConversationAppendInput,
+    ) => {
+      const subject = this.subject(payload);
+      const append = this.parsed("Invalid conversation append", () =>
+        conversationAppend(record(payload, "Run Payload artifact operation")),
+      );
+      return this.appendConversation(subject, append);
+    },
+    "runPayloadArtifact.conversationHead": (payload: ArtifactRequest) =>
+      this.conversationHead(this.subject(payload)),
+    "runPayloadArtifact.readConversation": (
+      payload: ArtifactRequest & { readonly head: ConversationHead },
+    ) => {
+      const subject = this.subject(payload);
+      const head = this.parsed("Invalid conversation read", () =>
+        conversationHead(record(payload.head, "head")),
+      );
+      return this.readConversation(subject, head);
+    },
+  };
+
+  private parsed<Value>(otherwise: string, parse: () => Value): Value {
     try {
-      input = record(value, "Run Payload artifact operation");
-      parsed = this.operationInput(input);
+      return parse();
     } catch (error) {
       return this.fail(
         "PORT_INVALID_OPERATION",
-        error instanceof Error ? error.message : "Invalid Run Payload artifact operation",
+        error instanceof Error ? error.message : otherwise,
       );
     }
-    if (operation === "runPayloadArtifact.lookup") return this.lookup(parsed);
-    if (operation === "runPayloadArtifact.appendConversation") {
-      let append: ConversationAppend;
-      try {
-        append = conversationAppend(input);
-      } catch (error) {
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          error instanceof Error ? error.message : "Invalid conversation append",
-        );
-      }
-      return this.appendConversation(parsed, append);
-    }
-    if (operation === "runPayloadArtifact.conversationHead") return this.conversationHead(parsed);
-    if (operation === "runPayloadArtifact.readConversation") {
-      let head: ConversationHead;
-      try {
-        head = conversationHead(record(input["head"], "head"));
-      } catch (error) {
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          error instanceof Error ? error.message : "Invalid conversation read",
-        );
-      }
-      return this.readConversation(parsed, head);
-    }
-    if (operation === "runPayloadArtifact.commit") {
-      let protectedPayload: PayloadRecord;
-      try {
-        protectedPayload = parseRunPayloadArtifactPayload(input["payload"]);
-      } catch (error) {
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          error instanceof Error ? error.message : "Invalid protected Payload",
-        );
-      }
-      return this.commit({ ...parsed, payload: protectedPayload });
-    }
-    return this.fail("PORT_INVALID_OPERATION", "Unknown Run Payload artifact operation");
+  }
+
+  private subject(payload: ArtifactRequest): OperationInput {
+    return this.parsed("Invalid Run Payload artifact operation", () =>
+      this.operationInput(record(payload, "Run Payload artifact operation")),
+    );
   }
 
   private operationInput(input: Record<string, unknown>): OperationInput {

@@ -37,18 +37,11 @@ export class SqliteModelRouteAlertOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "modelRouteAlerts.read":
-        return this.read(payload as ModelRouteScope);
-      case "modelRouteAlerts.alert":
-        return this.alert(payload as ModelRouteScope);
-      case "modelRouteAlerts.recordAlert":
-        return this.recordAlert(payload as RecordInput);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown model route operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "modelRouteAlerts.read": (payload: ModelRouteScope) => this.read(payload),
+    "modelRouteAlerts.alert": (payload: ModelRouteScope) => this.alert(payload),
+    "modelRouteAlerts.recordAlert": (payload: RecordInput) => this.recordAlert(payload),
+  };
 
   private read(scope: ModelRouteScope): ModelRouteReading {
     const success = this.database

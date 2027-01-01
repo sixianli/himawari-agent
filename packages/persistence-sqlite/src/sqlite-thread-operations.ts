@@ -410,253 +410,220 @@ export class SqliteThreadOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "thread.readDetailSnapshot":
-        return this.readDetailSnapshot((payload as { query: ThreadDetailSnapshotQuery }).query);
-      case "thread.create":
-        return this.create((payload as { input: ThreadCreateInput }).input);
-      case "thread.read": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.read(input.ownerId, input.agentId, input.threadId);
-      }
-      case "thread.update":
-        return this.update((payload as { input: ThreadUpdateInput }).input);
-      case "thread.findReceipt": {
-        const input = payload as {
-          ownerId: OwnerId;
-          agentId: AgentId;
-          idempotencyKey: ThreadMutationReceipt["idempotencyKey"];
-        };
-        return this.findReceipt(input.ownerId, input.agentId, input.idempotencyKey);
-      }
-      case "thread.admitOwnerMessage":
-        return this.admitOwnerMessage((payload as { input: AdmitOwnerMessageInput }).input);
-      case "thread.readFoldedOwnerMessages": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId };
-        return this.readFoldedOwnerMessages(input.ownerId, input.agentId, input.runId);
-      }
-      case "thread.readRunOwnerMessages":
-        return readRunOwnerMessages(
-          this.database,
-          payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId },
-        );
-      case "thread.readCarriedOwnerWords":
-        return readCarriedOwnerWords(
-          this.database,
-          payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId },
-        );
-      case "thread.carryOwnerWords":
-        return this.database
-          .transaction(() =>
-            carryOwnerWords(this.database, (payload as { input: CarryOwnerWordsInput }).input),
-          )
-          .immediate();
-      case "thread.readRetryableQuestion":
-        return retryableQuestion(
-          this.database,
-          payload as {
-            ownerId: OwnerId;
-            agentId: AgentId;
-            threadId: ThreadId;
-            runId: RunId;
-            moved?: true;
-          },
-        );
-      case "thread.moveOwnerWords":
-        return this.database
-          .transaction(() =>
-            moveOwnerWords(this.database, (payload as { input: MoveOwnerWordsInput }).input),
-          )
-          .immediate();
-      case "thread.readTakenBackOwnerWords":
-        return readTakenBackOwnerWords(
-          this.database,
-          (payload as { input: { ownerId: OwnerId; agentId: AgentId; runId: RunId } }).input,
-        );
-      case "thread.passOnOwnerRun":
-        return this.passOnOwnerRun(
-          (payload as { input: Parameters<ThreadRepositoryPort["passOnOwnerRun"]>[0] }).input,
-        );
-      case "thread.unfoldOwnerRun":
-        return this.unfoldOwnerRun(
-          (
-            payload as {
-              input: { ownerId: OwnerId; agentId: AgentId; runId: RunId; foldedRunId: RunId };
-            }
-          ).input,
-        );
-      case "thread.setRunAside":
-        return this.setRunAside((payload as { input: SetRunAsideInput }).input);
-      case "thread.listSetAside":
-        return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
-      case "thread.readRoundFacts":
-        return readRoundFacts(this.database, (payload as { query: RoundFactsQuery }).query);
-      case "thread.noteAnswerStarted":
-        return this.database
-          .transaction(() =>
-            noteAnswerStarted(
-              this.database,
-              (payload as { input: Parameters<typeof noteAnswerStarted>[1] }).input,
-            ),
-          )
-          .immediate();
-      case "thread.decideOwnerWords":
-        return this.database
-          .transaction(() =>
-            decideOwnerWords(this.database, (payload as { input: DecideOwnerWordsInput }).input),
-          )
-          .immediate();
-      case "thread.markOwnerWords":
-        return this.database
-          .transaction(() =>
-            markOwnerWords(
-              this.database,
-              (payload as { input: Parameters<typeof markOwnerWords>[1] }).input,
-            ),
-          )
-          .immediate();
-      case "thread.unheardOwnerWords":
-        return unheardOwnerWords(
-          this.database,
-          (payload as { input: Parameters<typeof unheardOwnerWords>[1] }).input,
-        );
-      case "thread.makeWay":
-        return this.makeWay((payload as { input: MakeWayInput }).input);
-      case "thread.foldOwnerRuns":
-        return this.foldOwnerRuns((payload as { input: FoldOwnerRunsInput }).input);
-      case "thread.commitAssistantMessage":
-        return this.commitAssistantMessage(
-          (payload as { input: CommitAssistantMessageInput }).input,
-        );
-      case "thread.list":
-        return this.list((payload as { query: ThreadListQuery }).query);
-      case "thread.listMessages": {
-        const input = payload as {
-          ownerId: OwnerId;
-          agentId: AgentId;
-          threadId: ThreadId;
-          afterSequence: number;
-          limit: number;
-        };
-        return this.listMessages(
-          input.ownerId,
-          input.agentId,
-          input.threadId,
-          input.afterSequence,
-          input.limit,
-        );
-      }
-      case "thread.listMessageSpans":
-        return this.listMessageSpans((payload as { query: ThreadMessageSpansQuery }).query);
-      case "thread.readLatestRuntimeHistory": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.readIdleHead(input.ownerId, input.agentId, input.threadId);
-      }
-      case "thread.readRuntimeHistoryBefore": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId };
-        return this.readHistoryBefore(input.ownerId, input.agentId, input.runId);
-      }
-      case "thread.readContextSnapshot":
-        return this.readContextSnapshot((payload as { query: ThreadContextSnapshotQuery }).query);
-      case "thread.readRunExecutionSource": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId };
-        return this.readRunExecutionSource(input);
-      }
-      case "thread.readCommittedMessagesByIds":
-        return this.readCommittedMessagesByIds(
-          (payload as { query: ThreadCommittedMessagesByIdsQuery }).query,
-        );
-      case "thread.listRunAnswers":
-        return this.listRunAnswers((payload as { query: ThreadRunAnswersQuery }).query);
-      case "thread.listRoundsInBackground": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.listRuns(input.ownerId, input.agentId, input.threadId, {
-          which: IN_BACKGROUND_SQL,
-          only: { unfinished: true },
-        });
-      }
-      case "thread.listRuns": {
-        const input = payload as {
-          ownerId: OwnerId;
-          agentId: AgentId;
-          threadId: ThreadId;
-          only?: ThreadRunSelection;
-        };
-        return this.listRuns(input.ownerId, input.agentId, input.threadId, {
-          ...(input.only ? { only: input.only } : {}),
-        });
-      }
-      case "thread.listGatewayEvents": {
-        const input = payload as {
-          ownerId: OwnerId;
-          agentId: AgentId;
-          afterCursor: string | null;
-          limit: number;
-        };
-        return this.listGatewayEvents(input.ownerId, input.agentId, input.afterCursor, input.limit);
-      }
-      case "thread.hasCommittedTurn": {
-        const input = payload as {
-          ownerId: OwnerId;
-          agentId: AgentId;
-          threadId: ThreadId;
-          turnId: TurnId;
-          atOrBeforeWatermark: number;
-        };
-        return this.hasCommittedTurn(
-          input.ownerId,
-          input.agentId,
-          input.threadId,
-          input.turnId,
-          input.atOrBeforeWatermark,
-        );
-      }
-      case "thread.inspectDeletionImpact": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
-        return this.inspectDeletionImpact(input.ownerId, input.agentId, input.threadId);
-      }
-      case "thread.resolveDeletionTask":
-        return this.resolveDeletionTask((payload as { input: ResolveThreadTaskInput }).input);
-      case "thread.requestDeletion":
-        return this.requestDeletion((payload as { input: RequestThreadDeletionInput }).input);
-      case "thread.readMain": {
-        const input = payload as { ownerId: OwnerId; agentId: AgentId };
-        return this.readMain(input.ownerId, input.agentId);
-      }
-      case "thread.claimMain":
-        return this.claimMain((payload as { input: ClaimMainThreadInput }).input);
-      case "thread.readRunThought": {
-        const input = payload as {
-          ownerId: OwnerId;
-          agentId: AgentId;
-          threadId: ThreadId;
-          runId: RunId;
-        };
-        const row = this.database
-          .prepare(
-            `SELECT content_ref AS contentRef FROM thread_messages
+  readonly operations = {
+    "thread.readDetailSnapshot": (payload: { query: ThreadDetailSnapshotQuery }) =>
+      this.readDetailSnapshot(payload.query),
+    "thread.create": (payload: { input: ThreadCreateInput }) => this.create(payload.input),
+    "thread.read": (payload: { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId }) => {
+      const input = payload;
+      return this.read(input.ownerId, input.agentId, input.threadId);
+    },
+    "thread.update": (payload: { input: ThreadUpdateInput }) => this.update(payload.input),
+    "thread.findReceipt": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      idempotencyKey: ThreadMutationReceipt["idempotencyKey"];
+    }) => {
+      const input = payload;
+      return this.findReceipt(input.ownerId, input.agentId, input.idempotencyKey);
+    },
+    "thread.admitOwnerMessage": (payload: { input: AdmitOwnerMessageInput }) =>
+      this.admitOwnerMessage(payload.input),
+    "thread.readFoldedOwnerMessages": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      runId: RunId;
+    }) => {
+      const input = payload;
+      return this.readFoldedOwnerMessages(input.ownerId, input.agentId, input.runId);
+    },
+    "thread.readRunOwnerMessages": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      runId: RunId;
+    }) => readRunOwnerMessages(this.database, payload),
+    "thread.readCarriedOwnerWords": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      runId: RunId;
+    }) => readCarriedOwnerWords(this.database, payload),
+    "thread.carryOwnerWords": (payload: { input: CarryOwnerWordsInput }) =>
+      this.database.transaction(() => carryOwnerWords(this.database, payload.input)).immediate(),
+    "thread.readRetryableQuestion": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+      runId: RunId;
+      moved?: true;
+    }) => retryableQuestion(this.database, payload),
+    "thread.moveOwnerWords": (payload: { input: MoveOwnerWordsInput }) =>
+      this.database.transaction(() => moveOwnerWords(this.database, payload.input)).immediate(),
+    "thread.readTakenBackOwnerWords": (payload: {
+      input: { ownerId: OwnerId; agentId: AgentId; runId: RunId };
+    }) => readTakenBackOwnerWords(this.database, payload.input),
+    "thread.passOnOwnerRun": (payload: {
+      input: Parameters<ThreadRepositoryPort["passOnOwnerRun"]>[0];
+    }) => this.passOnOwnerRun(payload.input),
+    "thread.unfoldOwnerRun": (payload: {
+      input: { ownerId: OwnerId; agentId: AgentId; runId: RunId; foldedRunId: RunId };
+    }) => this.unfoldOwnerRun(payload.input),
+    "thread.setRunAside": (payload: { input: SetRunAsideInput }) => this.setRunAside(payload.input),
+    "thread.listSetAside": (payload: { input: SetAsideLookup }) =>
+      listSetAside(this.database, payload.input),
+    "thread.readRoundFacts": (payload: { query: RoundFactsQuery }) =>
+      readRoundFacts(this.database, payload.query),
+    "thread.noteAnswerStarted": (payload: { input: Parameters<typeof noteAnswerStarted>[1] }) =>
+      this.database.transaction(() => noteAnswerStarted(this.database, payload.input)).immediate(),
+    "thread.decideOwnerWords": (payload: { input: DecideOwnerWordsInput }) =>
+      this.database.transaction(() => decideOwnerWords(this.database, payload.input)).immediate(),
+    "thread.markOwnerWords": (payload: { input: Parameters<typeof markOwnerWords>[1] }) =>
+      this.database.transaction(() => markOwnerWords(this.database, payload.input)).immediate(),
+    "thread.unheardOwnerWords": (payload: { input: Parameters<typeof unheardOwnerWords>[1] }) =>
+      unheardOwnerWords(this.database, payload.input),
+    "thread.makeWay": (payload: { input: MakeWayInput }) => this.makeWay(payload.input),
+    "thread.foldOwnerRuns": (payload: { input: FoldOwnerRunsInput }) =>
+      this.foldOwnerRuns(payload.input),
+    "thread.commitAssistantMessage": (payload: { input: CommitAssistantMessageInput }) =>
+      this.commitAssistantMessage(payload.input),
+    "thread.list": (payload: { query: ThreadListQuery }) => this.list(payload.query),
+    "thread.listMessages": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+      afterSequence: number;
+      limit: number;
+    }) => {
+      const input = payload;
+      return this.listMessages(
+        input.ownerId,
+        input.agentId,
+        input.threadId,
+        input.afterSequence,
+        input.limit,
+      );
+    },
+    "thread.listMessageSpans": (payload: { query: ThreadMessageSpansQuery }) =>
+      this.listMessageSpans(payload.query),
+    "thread.readLatestRuntimeHistory": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+    }) => {
+      const input = payload;
+      return this.readIdleHead(input.ownerId, input.agentId, input.threadId);
+    },
+    "thread.readRuntimeHistoryBefore": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      runId: RunId;
+    }) => {
+      const input = payload;
+      return this.readHistoryBefore(input.ownerId, input.agentId, input.runId);
+    },
+    "thread.readContextSnapshot": (payload: { query: ThreadContextSnapshotQuery }) =>
+      this.readContextSnapshot(payload.query),
+    "thread.readRunExecutionSource": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      runId: RunId;
+    }) => {
+      const input = payload;
+      return this.readRunExecutionSource(input);
+    },
+    "thread.readCommittedMessagesByIds": (payload: { query: ThreadCommittedMessagesByIdsQuery }) =>
+      this.readCommittedMessagesByIds(payload.query),
+    "thread.listRunAnswers": (payload: { query: ThreadRunAnswersQuery }) =>
+      this.listRunAnswers(payload.query),
+    "thread.listRoundsInBackground": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+    }) => {
+      const input = payload;
+      return this.listRuns(input.ownerId, input.agentId, input.threadId, {
+        which: IN_BACKGROUND_SQL,
+        only: { unfinished: true },
+      });
+    },
+    "thread.listRuns": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+      only?: ThreadRunSelection | undefined;
+    }) => {
+      const input = payload;
+      return this.listRuns(input.ownerId, input.agentId, input.threadId, {
+        ...(input.only ? { only: input.only } : {}),
+      });
+    },
+    "thread.listGatewayEvents": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      afterCursor: string | null;
+      limit: number;
+    }) => {
+      const input = payload;
+      return this.listGatewayEvents(input.ownerId, input.agentId, input.afterCursor, input.limit);
+    },
+    "thread.hasCommittedTurn": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+      turnId: TurnId;
+      atOrBeforeWatermark: number;
+    }) => {
+      const input = payload;
+      return this.hasCommittedTurn(
+        input.ownerId,
+        input.agentId,
+        input.threadId,
+        input.turnId,
+        input.atOrBeforeWatermark,
+      );
+    },
+    "thread.inspectDeletionImpact": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+    }) => {
+      const input = payload;
+      return this.inspectDeletionImpact(input.ownerId, input.agentId, input.threadId);
+    },
+    "thread.resolveDeletionTask": (payload: { input: ResolveThreadTaskInput }) =>
+      this.resolveDeletionTask(payload.input),
+    "thread.requestDeletion": (payload: { input: RequestThreadDeletionInput }) =>
+      this.requestDeletion(payload.input),
+    "thread.readMain": (payload: { ownerId: OwnerId; agentId: AgentId }) => {
+      const input = payload;
+      return this.readMain(input.ownerId, input.agentId);
+    },
+    "thread.claimMain": (payload: { input: ClaimMainThreadInput }) => this.claimMain(payload.input),
+    "thread.readRunThought": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      threadId: ThreadId;
+      runId: RunId;
+    }) => {
+      const input = payload;
+      const row = this.database
+        .prepare(
+          `SELECT content_ref AS contentRef FROM thread_messages
              WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND run_id = ?
                AND role = 'agent' AND internal = 1 AND message_status = 'committed'
              ORDER BY sequence DESC LIMIT 1`,
-          )
-          .get(input.ownerId, input.agentId, input.threadId, input.runId) as
-          | { contentRef: string }
-          | undefined;
-        return row;
-      }
-      case "thread.postAgentMessage":
-        return this.postAgentMessage((payload as { input: PostAgentMessageInput }).input);
-      case "thread.stopCallReading":
-        return this.stopCallReading((payload as { input: StopCallReadingInput }).input);
-      case "thread.readCallSpeech":
-        return this.readCallSpeech(
-          payload as Parameters<ThreadRepositoryPort["readCallSpeech"]>[0],
-        );
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown Thread operation ${operation}`);
-    }
-  }
+        )
+        .get(input.ownerId, input.agentId, input.threadId, input.runId) as
+        | { contentRef: string }
+        | undefined;
+      return row;
+    },
+    "thread.postAgentMessage": (payload: { input: PostAgentMessageInput }) =>
+      this.postAgentMessage(payload.input),
+    "thread.stopCallReading": (payload: { input: StopCallReadingInput }) =>
+      this.stopCallReading(payload.input),
+    "thread.readCallSpeech": (payload: Parameters<ThreadRepositoryPort["readCallSpeech"]>[0]) =>
+      this.readCallSpeech(payload),
+  };
 
   private fromThreadRow(row: ThreadRow): ProductThread {
     const status: ProductThread["status"] =
@@ -3013,7 +2980,7 @@ export class SqliteThreadOperations {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
-    { which, only }: { which?: string; only?: ThreadRunSelection } = {},
+    { which, only }: { which?: string; only?: ThreadRunSelection | undefined } = {},
   ): readonly ThreadRunSummaryRecord[] {
     const chosen = {
       ownerId,

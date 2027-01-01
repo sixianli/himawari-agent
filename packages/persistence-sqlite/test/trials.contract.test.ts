@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TrialRecord, UnfinishedTrial } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { openQualifiedDatabase, schemaCatalog } from "../src/index.ts";
 import { SqliteTrialOperations } from "../src/sqlite-trial-operations.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const OWNER = "owner-trials";
@@ -46,12 +46,14 @@ async function open() {
          VALUES (?, ?, ?, 'open', 0, ?, ?, 'think')`,
       )
       .run(id, OWNER, AGENT, T0, T0);
-  const operations = new SqliteTrialOperations(
-    database,
-    (code, message) => {
-      throw new Error(`${code} ${message}`);
-    },
-    () => undefined,
+  const operations = callByName(
+    new SqliteTrialOperations(
+      database,
+      (code, message) => {
+        throw new Error(`${code} ${message}`);
+      },
+      () => undefined,
+    ),
   );
   const run = <T>(operation: string, input: Record<string, unknown> = {}) =>
     operations.execute(`trial.${operation}`, { ...scope, ...input }) as T;

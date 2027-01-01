@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { MemoryBasisChainNode, MemoryBasisChange } from "@himawari-agent/application";
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
-import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 export const MEMORY_BASIS_CHAIN_MAX_DEPTH = 8;
 const MEMORY_BASIS_CHAIN_MAX_NODES = 200;
@@ -68,27 +67,21 @@ const changeSelect = `SELECT id, consolidation_id AS consolidationId, owner_id A
 
 export class SqliteMemoryBasisOperations {
   private readonly database: Database.Database;
-  private readonly fail: SqliteApplicationFailure;
 
-  constructor(database: Database.Database, fail: SqliteApplicationFailure) {
+  constructor(database: Database.Database) {
     this.database = database;
-    this.fail = fail;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memoryBasis.readBasis":
-        return this.readBasis((payload as { changeId: string }).changeId);
-      case "memoryBasis.readBasisChain":
-        return this.readBasisChain(
-          payload as { ownerId: OwnerId; agentId: AgentId; memoryId: MemoryId },
-        );
-      case "memoryBasis.listHeldPairs":
-        return this.listHeldPairs(payload as { ownerId: OwnerId; agentId: AgentId });
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown memory basis operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "memoryBasis.readBasis": (payload: { changeId: string }) => this.readBasis(payload.changeId),
+    "memoryBasis.readBasisChain": (payload: {
+      ownerId: OwnerId;
+      agentId: AgentId;
+      memoryId: MemoryId;
+    }) => this.readBasisChain(payload),
+    "memoryBasis.listHeldPairs": (payload: { ownerId: OwnerId; agentId: AgentId }) =>
+      this.listHeldPairs(payload),
+  };
 
   private listHeldPairs(input: {
     ownerId: OwnerId;

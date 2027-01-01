@@ -130,64 +130,40 @@ export class SqliteProactiveOperations {
     this.sources = new Map(sources.map((source) => [source.name, source]));
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "proactive.readSettings":
-        return this.readSettings(payload as ProactiveScope);
-      case "proactive.setEnabled":
-        return this.setEnabled(payload as Input<"setEnabled">);
-      case "proactive.readConnection":
-        return this.readConnection(payload as Input<"readConnection">);
-      case "proactive.listConnections":
-        return this.listConnections(payload as Input<"listConnections">);
-      case "proactive.setDefaultConnection":
-        return this.setDefaultConnection(payload as Input<"setDefaultConnection">);
-      case "proactive.saveConnection":
-        return this.saveConnection(payload as Input<"saveConnection">);
-      case "proactive.markConnection":
-        return this.markConnection(payload as Input<"markConnection">);
-      case "proactive.removeSource":
-        return this.removeSource(payload as Input<"removeSource">);
-      case "proactive.clearRecords":
-        return this.clearRecords(payload as Input<"clearRecords">);
-      case "proactive.readDecisionPayloads":
-        return this.readDecisionPayloads(payload as Input<"readDecisionPayloads">);
-      case "proactive.unprocessed":
-        return this.unprocessed(payload as Input<"unprocessed">);
-      case "proactive.readInsight":
-        return this.readInsight(payload as Input<"readInsight">);
-      case "proactive.record":
-        return this.record(payload as Input<"record">);
-      case "proactive.costSince":
-        return this.costSince(payload as Input<"costSince">);
-      case "proactive.listInsights":
-        return this.listInsights(payload as Input<"listInsights">);
-      case "proactive.listDecisions":
-        return this.listDecisions(payload as Input<"listDecisions">);
-      case "proactive.listProcessed":
-        return this.listProcessed(payload as Input<"listProcessed">);
-      case "proactive.updateInsight":
-        return this.updateInsight(payload as Input<"updateInsight">);
-      case "proactive.pendingPush":
-        return this.pendingPush(payload as Input<"pendingPush">);
-      case "proactive.listReadyPushes":
-        return this.listReadyPushes(payload as Input<"listReadyPushes">);
-      case "proactive.markPushEnqueued":
-        return this.markPushEnqueued(payload as Input<"markPushEnqueued">);
-      case "proactive.readPush":
-        return this.readPush(payload as Input<"readPush">);
-      case "proactive.readInsights":
-        return this.readInsights(payload as Input<"readInsights">);
-      case "proactive.listSourceSettings":
-        return this.listSourceSettings(payload as ProactiveScope);
-      case "proactive.writeSourceSettings":
-        return this.writeSourceSettings(payload as Input<"writeSourceSettings">);
-      case "proactive.processedSince":
-        return this.processedSince(payload as Input<"processedSince">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown proactive operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "proactive.readSettings": (payload: ProactiveScope) => this.readSettings(payload),
+    "proactive.setEnabled": (payload: Input<"setEnabled">) => this.setEnabled(payload),
+    "proactive.readConnection": (payload: Input<"readConnection">) => this.readConnection(payload),
+    "proactive.listConnections": (payload: Input<"listConnections">) =>
+      this.listConnections(payload),
+    "proactive.setDefaultConnection": (payload: Input<"setDefaultConnection">) =>
+      this.setDefaultConnection(payload),
+    "proactive.saveConnection": (payload: Input<"saveConnection">) => this.saveConnection(payload),
+    "proactive.markConnection": (payload: Input<"markConnection">) => this.markConnection(payload),
+    "proactive.removeSource": (payload: Input<"removeSource">) => this.removeSource(payload),
+    "proactive.clearRecords": (payload: Input<"clearRecords">) => this.clearRecords(payload),
+    "proactive.readDecisionPayloads": (payload: Input<"readDecisionPayloads">) =>
+      this.readDecisionPayloads(payload),
+    "proactive.unprocessed": (payload: Input<"unprocessed">) => this.unprocessed(payload),
+    "proactive.readInsight": (payload: Input<"readInsight">) => this.readInsight(payload),
+    "proactive.record": (payload: Input<"record">) => this.record(payload),
+    "proactive.costSince": (payload: Input<"costSince">) => this.costSince(payload),
+    "proactive.listInsights": (payload: Input<"listInsights">) => this.listInsights(payload),
+    "proactive.listDecisions": (payload: Input<"listDecisions">) => this.listDecisions(payload),
+    "proactive.listProcessed": (payload: Input<"listProcessed">) => this.listProcessed(payload),
+    "proactive.updateInsight": (payload: Input<"updateInsight">) => this.updateInsight(payload),
+    "proactive.pendingPush": (payload: Input<"pendingPush">) => this.pendingPush(payload),
+    "proactive.listReadyPushes": (payload: Input<"listReadyPushes">) =>
+      this.listReadyPushes(payload),
+    "proactive.markPushEnqueued": (payload: Input<"markPushEnqueued">) =>
+      this.markPushEnqueued(payload),
+    "proactive.readPush": (payload: Input<"readPush">) => this.readPush(payload),
+    "proactive.readInsights": (payload: Input<"readInsights">) => this.readInsights(payload),
+    "proactive.listSourceSettings": (payload: ProactiveScope) => this.listSourceSettings(payload),
+    "proactive.writeSourceSettings": (payload: Input<"writeSourceSettings">) =>
+      this.writeSourceSettings(payload),
+    "proactive.processedSince": (payload: Input<"processedSince">) => this.processedSince(payload),
+  };
 
   private invalid(message: string): never {
     return this.fail("PORT_INVALID_OPERATION", message) as never;

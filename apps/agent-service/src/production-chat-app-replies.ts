@@ -6,8 +6,8 @@ import type {
   ChatAppSendOutcome,
   ChatAppStorePort,
   ChatAppTurnAnswer,
-  WebPushOutboxItem,
-  WebPushStorePort,
+  PushOutboxItem,
+  PushOutboxStorePort,
 } from "@himawari-agent/application";
 import { herWordsPushKey } from "@himawari-agent/application";
 import type {
@@ -18,7 +18,7 @@ import type { ProductionChatAppIntake } from "./production-chat-app-intake.js";
 import { chatAppAnswer, chatParts } from "./production-chat-app-text.js";
 import type { ChatAppWithdraw } from "./production-chat-app-withdrawal.js";
 
-type Scope = Pick<WebPushOutboxItem, "ownerId" | "agentId">;
+type Scope = Pick<PushOutboxItem, "ownerId" | "agentId">;
 
 export const STILL_WORKING_TEXT = "还在做，做完发到这里。";
 export const NEEDS_APPROVAL_TEXT = "这一步要你点头，已经推到 App。在这里回复不算数。";
@@ -39,7 +39,7 @@ export interface ProductionChatAppRepliesOptions {
   readonly connections: ProductionChatAppConnections;
   readonly intake: Pick<ProductionChatAppIntake, "content" | "forget">;
   readonly store: ChatAppStorePort;
-  readonly push: Pick<WebPushStorePort, "enqueue">;
+  readonly push: Pick<PushOutboxStorePort, "enqueue">;
   readonly withdraw: ChatAppWithdraw;
   readonly readText: (ref: string) => Promise<string | undefined>;
   readonly fileNames: (

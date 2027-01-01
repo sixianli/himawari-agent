@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   APPLE_PUSH_CONFIGURATION_DEFAULTS,
   type ApplePushConfiguration,
-  type WebPushLocale,
+  type PushLocale,
 } from "@himawari-agent/application";
 import { createDeviceId, createSessionId } from "@himawari-agent/domain";
 import {
@@ -34,7 +34,7 @@ export interface ApnsCompanion {
   readonly apns: ApnsStub;
   readonly applePush: ProductionApplePush;
   readonly configuration: ApplePushConfiguration;
-  pairIphone(deviceId: string, locale?: WebPushLocale): Promise<string>;
+  pairIphone(deviceId: string, locale?: PushLocale): Promise<string>;
   alerts(): ApnsAlert[];
   badgeOnly(): ApnsStubRequest[];
   close(): Promise<void>;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { herWordsPushKey, pushClassOf } from "../src/services/web-push-gate.js";
+import { herWordsPushKey, pushClassOf } from "../src/services/push-gate.js";
 
 describe("[SAID-4] her words push key", () => {
   it("gives the same key for the same event every time and a key the push gate recognises", async () => {

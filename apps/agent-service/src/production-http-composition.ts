@@ -352,11 +352,8 @@ import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { createProductionVoice, type ProductionVoiceOptions } from "./production-voice.js";
 import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
-import { WebPushPresence } from "./production-web-push.js";
-import {
-  PRODUCTION_WEB_PUSH_OPERATIONS,
-  ProductionWebPushControl,
-} from "./production-web-push-control.js";
+import { PushPresence } from "./production-push-outbox.js";
+import { PRODUCTION_PUSH_OPERATIONS, ProductionPushControl } from "./production-push-control.js";
 import { ProductionWordsPlacement } from "./production-words-placement.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
@@ -532,8 +529,8 @@ export interface ProductionHttpCompositionOptions {
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
   };
-  readonly webPush?: {
-    readonly presence: WebPushPresence;
+  readonly pushOutbox?: {
+    readonly presence: PushPresence;
     readonly applePush?: ProductionApplePush;
   };
   readonly proactive?: ProductionProactive;
@@ -983,7 +980,7 @@ function routeOptions(
       installedGatewayV2Operations: [
         ...PRODUCTION_APPROVAL_OPERATIONS,
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
-        ...PRODUCTION_WEB_PUSH_OPERATIONS,
+        ...PRODUCTION_PUSH_OPERATIONS,
         ...(proactiveAvailable ? PRODUCTION_PROACTIVE_OPERATIONS : []),
         ...(decisionEmailAvailable ? PRODUCTION_DECISION_EMAIL_OPERATIONS : []),
         ...PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
@@ -1451,7 +1448,7 @@ export async function createProductionHttpComposition(
                 agentId,
                 mailbox: () => options.ownMailbox?.mailbox,
                 commands: threadCommands,
-                push: repository.webPush(),
+                push: repository.pushOutbox(),
                 payloads: repository.payloadStore(ownerId, agentId),
                 protector: payloadProtector,
                 clock: { now: clock },
@@ -1521,7 +1518,7 @@ export async function createProductionHttpComposition(
           seal: options.chatApps.seal,
           payloads: repository.payloadStore(ownerId, agentId),
           protector: payloadProtector,
-          push: repository.webPush(),
+          push: repository.pushOutbox(),
           attachments: {
             files: chatFiles,
             fileBytes: () => deviceConfiguration.limits["device.upload.file_bytes"],
@@ -1825,7 +1822,7 @@ export async function createProductionHttpComposition(
     ...(options.onDeviceWarning ? { onWarning: options.onDeviceWarning } : {}),
     prepareRevoke: async (deviceId) => {
       const report = (error: unknown) => options.onDevicePushFailed?.(error);
-      const wipe = await options.webPush?.applePush?.prepareWipe(deviceId).catch(report);
+      const wipe = await options.pushOutbox?.applePush?.prepareWipe(deviceId).catch(report);
       return wipe ? () => wipe().catch(report) : undefined;
     },
   });
@@ -1867,8 +1864,8 @@ export async function createProductionHttpComposition(
     onSight: options.onVoiceSight,
     ear: options.voiceEar,
   });
-  const pushPresence = options.webPush?.presence ?? new WebPushPresence();
-  const applePush = options.webPush?.applePush;
+  const pushPresence = options.pushOutbox?.presence ?? new PushPresence();
+  const applePush = options.pushOutbox?.applePush;
   const devicePush = new DevicePushService({
     store: repository.applePush(),
     configuration: () => (applePush ? configuration.runPolicy?.applePush : undefined),
@@ -2026,7 +2023,7 @@ export async function createProductionHttpComposition(
     ...(dataPackComputer ? { computer: dataPackComputer } : {}),
     now: clock,
     onFinished: (outcome) => {
-      void options.webPush?.applePush?.announceDataExport(outcome);
+      void options.pushOutbox?.applePush?.announceDataExport(outcome);
     },
   });
   const computerFiles = options.computer?.files;
@@ -2211,9 +2208,9 @@ export async function createProductionHttpComposition(
     },
     ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
     ...(memoryControl ? { memoryControl } : {}),
-    webPushControl: new ProductionWebPushControl({
+    pushControl: new ProductionPushControl({
       configuration,
-      store: repository.webPush(),
+      store: repository.pushOutbox(),
       clock: { now: clock },
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),

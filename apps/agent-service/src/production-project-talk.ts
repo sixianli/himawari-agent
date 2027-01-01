@@ -10,7 +10,7 @@ import {
   type ProjectStorePort,
   type ProjectWordsRecord,
   type ThreadCommandService,
-  type WebPushStorePort,
+  type PushOutboxStorePort,
 } from "@himawari-agent/application";
 import type { RuntimeToolInvocation } from "@himawari-agent/application/runtime-port";
 import {
@@ -50,7 +50,7 @@ const digest = (value: unknown) =>
 
 export interface ProjectMessenger {
   readonly commands: Pick<ThreadCommandService, "postAgentMessage">;
-  readonly push: Pick<WebPushStorePort, "enqueue">;
+  readonly push: Pick<PushOutboxStorePort, "enqueue">;
 }
 
 export interface ProjectTalkOptions {

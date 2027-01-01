@@ -139,7 +139,7 @@ import {
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import type { ProductionVoice } from "../../apps/agent-service/src/production-voice.ts";
 import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
-import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
+import { ProductionPushControl } from "../../apps/agent-service/src/production-push-control.ts";
 
 export const HARNESS_STARTS_AT = "2026-11-12T00:00:00.000Z";
 
@@ -614,9 +614,9 @@ export async function harness(
       store: repository.sensitiveInterceptions(),
       clock,
     }),
-    webPushControl: new ProductionWebPushControl({
+    pushControl: new ProductionPushControl({
       configuration: { ownerId, agentId },
-      store: repository.webPush(),
+      store: repository.pushOutbox(),
       clock,
     }),
   });

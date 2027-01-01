@@ -103,82 +103,63 @@ export class SqliteMemoryChangeBatchOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "memoryChangeBatch.position":
-        return this.position(payload as Scope & { kind: string });
-      case "memoryChangeBatch.resumable":
-        return this.resumable(payload as Scope & { kind: string });
-      case "memoryChangeBatch.sourceMessagesAfter":
-        return this.sourceMessagesAfter(
-          payload as Scope & { after: MemoryChangeBatchPosition | null; limit: number },
-        );
-      case "memoryChangeBatch.begin":
-        return this.begin(payload as BeginInput);
-      case "memoryChangeBatch.attachOutput":
-        return this.attachOutput(payload as { id: string; outputRef: string });
-      case "memoryChangeBatch.recordItem":
-        return this.recordItem(
-          (payload as { item: Omit<MemoryChangeBatchItem, "undoneRevision"> }).item,
-        );
-      case "memoryChangeBatch.finish":
-        return this.finish(
-          payload as {
-            id: string;
-            status: Exclude<MemoryChangeBatchStatus, "running">;
-            sourceThrough: MemoryChangeBatchPosition | null;
-            errorCode: string | null;
-            finishedAt: string;
-            charged: boolean;
-          },
-        );
-      case "memoryChangeBatch.split":
-        return this.split(payload as SplitInput);
-      case "memoryChangeBatch.read":
-        return this.read((payload as { id: string }).id);
-      case "memoryChangeBatch.listItems":
-        return this.listItems((payload as { batchId: string }).batchId);
-      case "memoryChangeBatch.list":
-        return this.list(payload as Scope & { limit: number });
-      case "memoryChangeBatch.listForRuns":
-        return this.listForRuns(payload as Scope & { runIds: readonly string[] });
-      case "memoryChangeBatch.markItemUndone":
-        return this.markItemUndone(
-          payload as { batchId: string; ordinal: number; undoneRevision: number },
-        );
-      case "memoryChangeBatch.markUndone":
-        return this.markUndone(payload as { id: string; undoneAt: string });
-      case "memoryChangeBatch.pendingCascades":
-        return this.pendingCascades(payload as Scope & { limit: number });
-      case "memoryChangeBatch.cascadeBacklog":
-        return this.cascadeBacklog(payload as Scope);
-      case "memoryChangeBatch.cascadeRequest":
-        return this.cascadeRequest(payload as Scope & { id: number });
-      case "memoryChangeBatch.outcomesSince":
-        return this.outcomesSince(payload as Scope & { since: string });
-      case "memoryChangeBatch.requestCascadeForNew":
-        return this.requestCascadeForNew(
-          payload as Scope & { memoryId: string; afterRevision: number; requestedAt: string },
-        );
-      case "memoryChangeBatch.finishCascade":
-        return this.finishCascade(
-          payload as {
-            id: number;
-            batchId: string | null;
-            outcome: "cascaded" | "skipped";
-            doneAt: string;
-          },
-        );
-      case "memoryChangeBatch.writtenByBatch":
-        return this.writtenByBatch(payload as { memoryId: MemoryId; revision: number });
-      case "memoryChangeBatch.recordFlag":
-        return this.recordFlag(payload as MemoryChangeBatchFlagRecord);
-      case "memoryChangeBatch.listFlags":
-        return this.listFlags((payload as { batchId: string }).batchId);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown memory batch operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "memoryChangeBatch.position": (payload: Scope & { kind: string }) => this.position(payload),
+    "memoryChangeBatch.resumable": (payload: Scope & { kind: string }) => this.resumable(payload),
+    "memoryChangeBatch.sourceMessagesAfter": (
+      payload: Scope & { after: MemoryChangeBatchPosition | null; limit: number },
+    ) => this.sourceMessagesAfter(payload),
+    "memoryChangeBatch.begin": (payload: BeginInput) => this.begin(payload),
+    "memoryChangeBatch.attachOutput": (payload: { id: string; outputRef: string }) =>
+      this.attachOutput(payload),
+    "memoryChangeBatch.recordItem": (payload: {
+      item: Omit<MemoryChangeBatchItem, "undoneRevision">;
+    }) => this.recordItem(payload.item),
+    "memoryChangeBatch.finish": (payload: {
+      id: string;
+      status: Exclude<MemoryChangeBatchStatus, "running">;
+      sourceThrough: MemoryChangeBatchPosition | null;
+      errorCode: string | null;
+      finishedAt: string;
+      charged: boolean;
+    }) => this.finish(payload),
+    "memoryChangeBatch.split": (payload: SplitInput) => this.split(payload),
+    "memoryChangeBatch.read": (payload: { id: string }) => this.read(payload.id),
+    "memoryChangeBatch.listItems": (payload: { batchId: string }) =>
+      this.listItems(payload.batchId),
+    "memoryChangeBatch.list": (payload: Scope & { limit: number }) => this.list(payload),
+    "memoryChangeBatch.listForRuns": (payload: Scope & { runIds: readonly string[] }) =>
+      this.listForRuns(payload),
+    "memoryChangeBatch.markItemUndone": (payload: {
+      batchId: string;
+      ordinal: number;
+      undoneRevision: number;
+    }) => this.markItemUndone(payload),
+    "memoryChangeBatch.markUndone": (payload: { id: string; undoneAt: string }) =>
+      this.markUndone(payload),
+    "memoryChangeBatch.pendingCascades": (payload: Scope & { limit: number }) =>
+      this.pendingCascades(payload),
+    "memoryChangeBatch.cascadeBacklog": (payload: Scope) => this.cascadeBacklog(payload),
+    "memoryChangeBatch.cascadeRequest": (payload: Scope & { id: number }) =>
+      this.cascadeRequest(payload),
+    "memoryChangeBatch.outcomesSince": (payload: Scope & { since: string }) =>
+      this.outcomesSince(payload),
+    "memoryChangeBatch.requestCascadeForNew": (
+      payload: Scope & { memoryId: string; afterRevision: number; requestedAt: string },
+    ) => this.requestCascadeForNew(payload),
+    "memoryChangeBatch.finishCascade": (payload: {
+      id: number;
+      batchId: string | null;
+      outcome: "cascaded" | "skipped";
+      doneAt: string;
+    }) => this.finishCascade(payload),
+    "memoryChangeBatch.writtenByBatch": (payload: { memoryId: MemoryId; revision: number }) =>
+      this.writtenByBatch(payload),
+    "memoryChangeBatch.recordFlag": (payload: MemoryChangeBatchFlagRecord) =>
+      this.recordFlag(payload),
+    "memoryChangeBatch.listFlags": (payload: { batchId: string }) =>
+      this.listFlags(payload.batchId),
+  };
 
   private position(input: Scope & { kind: string }): MemoryChangeBatchPosition | null {
     const row = this.database

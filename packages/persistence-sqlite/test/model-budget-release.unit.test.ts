@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SqliteModelBudgetOperations } from "../src/index.ts";
+import { callByName } from "./support/call-by-name.ts";
 import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const OWNER_ID = "owner-model-budget-release";
@@ -118,7 +119,7 @@ async function fixture(status: "reserved" | "started" | "unknown" | "settled" = 
       allocationValues[4],
     );
 
-  const operations = new SqliteModelBudgetOperations(database, fail, () => undefined);
+  const operations = callByName(new SqliteModelBudgetOperations(database, fail, () => undefined));
   return { database, operations };
 }
 

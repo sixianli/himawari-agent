@@ -27,22 +27,13 @@ export class SqliteSoulOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "soul.versions":
-        return this.versions(payload as Input<"versions">);
-      case "soul.save":
-        return this.save(payload as Input<"save">);
-      case "soul.proposals":
-        return this.proposals(payload as Input<"proposals">);
-      case "soul.propose":
-        return this.propose(payload as Input<"propose">);
-      case "soul.settleProposal":
-        return this.settleProposal(payload as Input<"settleProposal">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown Soul operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "soul.versions": (payload: Input<"versions">) => this.versions(payload),
+    "soul.save": (payload: Input<"save">) => this.save(payload),
+    "soul.proposals": (payload: Input<"proposals">) => this.proposals(payload),
+    "soul.propose": (payload: Input<"propose">) => this.propose(payload),
+    "soul.settleProposal": (payload: Input<"settleProposal">) => this.settleProposal(payload),
+  };
 
   private versions({ ownerId, agentId }: Input<"versions">): readonly SoulVersion[] {
     return Object.freeze(

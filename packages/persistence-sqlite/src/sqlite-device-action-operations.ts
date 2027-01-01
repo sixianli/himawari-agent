@@ -71,36 +71,24 @@ export class SqliteDeviceActionOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "deviceActions.insert":
-        return this.insert(payload as Input<"insert">);
-      case "deviceActions.read":
-        return this.read(payload as Input<"read">);
-      case "deviceActions.readInvocation":
-        return this.readInvocation(payload as Input<"readInvocation">);
-      case "deviceActions.list":
-        return this.list(payload as Input<"list">);
-      case "deviceActions.settleDue":
-        return this.settleDue(payload as Input<"settleDue">);
-      case "deviceActions.claim":
-        return this.claim(payload as Input<"claim">);
-      case "deviceActions.report":
-        return this.report(payload as Input<"report">);
-      case "deviceActions.forget":
-        return this.forget(payload as Input<"forget">);
-      case "deviceActions.decide":
-        return this.decide(payload as Input<"decide">);
-      case "deviceActions.setSupportedActions":
-        return this.setSupportedActions(payload as Input<"setSupportedActions">);
-      case "deviceActions.listAbilityChoices":
-        return this.listAbilityChoices(payload as Input<"listAbilityChoices">);
-      case "deviceActions.writeAbilityChoice":
-        return this.writeAbilityChoice(payload as Input<"writeAbilityChoice">);
-      default:
-        return this.fail("PORT_INVALID_OPERATION", `Unknown device action operation ${operation}`);
-    }
-  }
+  readonly operations = {
+    "deviceActions.insert": (payload: Input<"insert">) => this.insert(payload),
+    "deviceActions.read": (payload: Input<"read">) => this.read(payload),
+    "deviceActions.readInvocation": (payload: Input<"readInvocation">) =>
+      this.readInvocation(payload),
+    "deviceActions.list": (payload: Input<"list">) => this.list(payload),
+    "deviceActions.settleDue": (payload: Input<"settleDue">) => this.settleDue(payload),
+    "deviceActions.claim": (payload: Input<"claim">) => this.claim(payload),
+    "deviceActions.report": (payload: Input<"report">) => this.report(payload),
+    "deviceActions.forget": (payload: Input<"forget">) => this.forget(payload),
+    "deviceActions.decide": (payload: Input<"decide">) => this.decide(payload),
+    "deviceActions.setSupportedActions": (payload: Input<"setSupportedActions">) =>
+      this.setSupportedActions(payload),
+    "deviceActions.listAbilityChoices": (payload: Input<"listAbilityChoices">) =>
+      this.listAbilityChoices(payload),
+    "deviceActions.writeAbilityChoice": (payload: Input<"writeAbilityChoice">) =>
+      this.writeAbilityChoice(payload),
+  };
 
   private time(value: string): string {
     if (!validTime(value)) this.fail("PORT_INVALID_OPERATION", "Device action time is invalid");

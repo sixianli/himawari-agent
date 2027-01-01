@@ -295,41 +295,26 @@ export class SqliteDecisionLedgerOperations {
     this.assertDiskHeadroom = assertDiskHeadroom;
   }
 
-  execute(operation: string, payload: unknown): unknown {
-    switch (operation) {
-      case "decisionLedger.append":
-        return this.append(payload as Input<"append">);
-      case "decisionLedger.recordSpoken":
-        return this.recordSpoken(payload as Input<"recordSpoken">);
-      case "decisionLedger.appendIfChanged":
-        return this.appendIfChanged(payload as Input<"appendIfChanged">);
-      case "decisionLedger.spokenMessages":
-        return this.spokenMessages(payload as Input<"spokenMessages">);
-      case "decisionLedger.readSpoken":
-        return this.readSpoken(payload as Input<"readSpoken">);
-      case "decisionLedger.spokenStats":
-        return this.spokenStats(payload as Input<"spokenStats">);
-      case "decisionLedger.unneededSpoken":
-        return this.unneededSpoken(payload as Input<"unneededSpoken">);
-      case "decisionLedger.list":
-        return this.list(payload as Input<"list">);
-      case "decisionLedger.read":
-        return this.readOne(payload as Input<"read">);
-      case "decisionLedger.rate":
-        return this.rate(payload as Input<"rate">);
-      case "decisionLedger.rateMany":
-        return this.rateMany(payload as Input<"rateMany">);
-      case "decisionLedger.readCalibrationRows":
-        return this.readCalibrationRows(payload as Input<"readCalibrationRows">);
-      case "decisionLedger.readMailTrace":
-        return this.readMailTrace(payload as Input<"readMailTrace">);
-      default:
-        return this.fail(
-          "PORT_INVALID_OPERATION",
-          `Unknown decision ledger operation ${operation}`,
-        );
-    }
-  }
+  readonly operations = {
+    "decisionLedger.append": (payload: Input<"append">) => this.append(payload),
+    "decisionLedger.recordSpoken": (payload: Input<"recordSpoken">) => this.recordSpoken(payload),
+    "decisionLedger.appendIfChanged": (payload: Input<"appendIfChanged">) =>
+      this.appendIfChanged(payload),
+    "decisionLedger.spokenMessages": (payload: Input<"spokenMessages">) =>
+      this.spokenMessages(payload),
+    "decisionLedger.readSpoken": (payload: Input<"readSpoken">) => this.readSpoken(payload),
+    "decisionLedger.spokenStats": (payload: Input<"spokenStats">) => this.spokenStats(payload),
+    "decisionLedger.unneededSpoken": (payload: Input<"unneededSpoken">) =>
+      this.unneededSpoken(payload),
+    "decisionLedger.list": (payload: Input<"list">) => this.list(payload),
+    "decisionLedger.read": (payload: Input<"read">) => this.readOne(payload),
+    "decisionLedger.rate": (payload: Input<"rate">) => this.rate(payload),
+    "decisionLedger.rateMany": (payload: Input<"rateMany">) => this.rateMany(payload),
+    "decisionLedger.readCalibrationRows": (payload: Input<"readCalibrationRows">) =>
+      this.readCalibrationRows(payload),
+    "decisionLedger.readMailTrace": (payload: Input<"readMailTrace">) =>
+      this.readMailTrace(payload),
+  };
 
   private readCalibrationRows(
     input: Input<"readCalibrationRows">,
