@@ -103,6 +103,8 @@ export function answerFromPicture(context: unknown, looked: string): string {
   return looked.includes(TOOL_RESULT_VIEW_NOT_SHOWN.text) ? NOTHING_SHOWN : STILL_ON_ITS_WAY;
 }
 
+const EAR_LOADS_WITHIN_MS = 240_000;
+
 export class StagedCalls {
   readonly folder: string;
   readonly calls: LiveCalls;
@@ -191,11 +193,21 @@ export class StagedCalls {
     await rm(this.folder, { recursive: true, force: true });
     await mkdir(this.folder, { recursive: true });
     const [question = ""] = Object.keys(sources.questions);
-    const ear = this.#speech.listen();
-    try {
-      return { folder: this.folder, heard: await ear.writeDown(await spoken(question)) };
-    } finally {
-      ear.close();
+    const sound = await spoken(question);
+    const until = Date.now() + EAR_LOADS_WITHIN_MS;
+    while (true) {
+      const ear = this.#speech.listen();
+      const began = Date.now();
+      try {
+        const heard = await ear.writeDown(sound);
+        this.#note(`EAR_READY ms=${Date.now() - began} heard=${heard}`);
+        return { folder: this.folder, heard };
+      } catch (error) {
+        this.#note(`EAR_LOADING ms=${Date.now() - began} ${String(error)}`);
+        if (Date.now() > until) throw error;
+      } finally {
+        ear.close();
+      }
     }
   }
 
