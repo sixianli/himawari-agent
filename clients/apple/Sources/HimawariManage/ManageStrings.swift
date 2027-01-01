@@ -29,6 +29,7 @@ enum M {
     static var nothingRemembered: String {
         text("还没有记住的事", ja: "まだ覚えていることはありません", en: "Nothing remembered yet")
     }
+    static var topicEmpty: String { text("这一类没有记忆了", ja: "この分類の記憶はもうありません", en: "Nothing left in this category") }
     static var loadFailed: String {
         text("没读到，下拉再试一次", ja: "読み込めませんでした。引っ張ってもう一度", en: "Couldn't load. Pull to try again")
     }

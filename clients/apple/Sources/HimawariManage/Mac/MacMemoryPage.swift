@@ -7,6 +7,7 @@ struct MacMemoryPage: View {
     enum Shown: Hashable {
         case memory(String)
         case batch([String])
+        case tidyUps
         case trash
     }
 
@@ -33,12 +34,13 @@ struct MacMemoryPage: View {
                         ListedHeader(group.label)
                     }
                 }
-                keeping
             } else {
                 ForEach(hits) { hit in
                     ListedRow(Shown.memory(hit.memoryId)) { ListedTitle(hit.text, detail: M.category(hit.category)) }
                 }
             }
+        } footer: {
+            keeping
         } detail: { shown in
             detail(shown)
         } nothing: {
@@ -82,46 +84,38 @@ struct MacMemoryPage: View {
     private func ids(_ groups: [MemoryGroup]) -> [Shown] {
         guard trimmed.isEmpty else { return hits.map { .memory($0.memoryId) } }
         let memories = groups.flatMap(\.items).map { Shown.memory($0.memoryId) }
-        let batches = batchLists.map(Shown.batch)
-        return memories + batches + (store.trashed.isEmpty ? [] : [.trash])
+        return memories
+            + (store.trashed.isEmpty ? [] : [.trash])
+            + (tidyUps.isEmpty ? [] : [.tidyUps])
+            + (shownBatch.map { [.batch($0)] } ?? [])
     }
 
-    private var openedBatch: [String]? {
-        if case .batch(let ids) = opening { ids } else { nil }
+    private var shownBatch: [String]? {
+        if case .batch(let ids) = selection, ids.contains(where: knows) { ids } else { nil }
     }
 
-    private var batchLists: [[String]] {
-        let opened = openedBatch.flatMap { ids in ids.contains(where: knows) ? ids : nil }
-        return (opened.map { [$0] } ?? []) + tidyUps.map { [$0.id] }.filter { $0 != opened }
+    private var shownTidyUp: Shown? {
+        shownBatch.flatMap { ids in ids.contains { store.fileBatch($0) != nil } ? nil : .batch(ids) }
     }
 
     private var tidyUps: [MemoryTidyUpsPage.Row] {
         MemoryTidyUpsPage.rows(batches: store.recentBatches, rechecks: store.recentRechecks)
     }
 
-    private func knows(_ batchId: String) -> Bool { batchWords(batchId) != nil }
-
-    private func batchWords(_ batchId: String) -> String? {
-        store.changeBatch(batchId).map(M.batchRow) ?? store.recheck(batchId).map(M.recheckRow) ?? store.fileBatch(batchId).map(M.fileTitle)
+    private func knows(_ batchId: String) -> Bool {
+        store.changeBatch(batchId) != nil || store.recheck(batchId) != nil || store.fileBatch(batchId) != nil
     }
 
     @ViewBuilder
     private var keeping: some View {
-        let lists = batchLists
-        if !lists.isEmpty {
-            Section {
-                ForEach(lists, id: \.self) { ids in
-                    if let words = ids.lazy.compactMap(batchWords).first {
-                        ListedRow(Shown.batch(ids)) { ListedTitle(words) }
-                    }
+        if trimmed.isEmpty, !tidyUps.isEmpty || !store.trashed.isEmpty {
+            ListFooter {
+                if !store.trashed.isEmpty {
+                    ListedRow(Shown.trash) { ListedTitle(M.trashTitle, detail: M.memoryCount(store.trashed.count)) }
                 }
-            } header: {
-                ListedHeader(M.recentTidyUps)
-            }
-        }
-        if !store.trashed.isEmpty {
-            Section {
-                ListedRow(Shown.trash) { ListedTitle(M.trashTitle, detail: M.memoryCount(store.trashed.count)) }
+                if !tidyUps.isEmpty {
+                    ListedRow(Shown.tidyUps, holding: shownTidyUp) { ListedTitle(M.recentTidyUps) }
+                }
             }
         }
     }
@@ -148,12 +142,26 @@ struct MacMemoryPage: View {
         switch shown {
         case .memory(let id):
             if let item = store.memory(id) {
-                MacMemoryDetail(store: store, item: item, openFile: { selection = .batch([$0]) }, perform: perform)
+                MacMemoryDetail(store: store, item: item, openFile: { go(to: .batch([$0])) }, perform: perform)
             }
         case .batch(let ids):
-            MemoryBatchDestination(store: store, batchIds: ids, openMemory: { selection = .memory($0) }) {}
+            MemoryBatchDestination(store: store, batchIds: ids, openMemory: { go(to: .memory($0)) }) {}
+        case .tidyUps:
+            tidied
         case .trash:
             trash
+        }
+    }
+
+    private var tidied: some View {
+        DetailPane(M.recentTidyUps) {
+            DetailSections {
+                Section {
+                    ForEach(tidyUps) { row in
+                        MemoryRow(text: row.text) { go(to: .batch([row.id])) }
+                    }
+                }
+            }
         }
     }
 
@@ -183,12 +191,17 @@ struct MacMemoryPage: View {
         }
     }
 
+    private func go(to shown: Shown) {
+        query = ""
+        selection = shown
+    }
+
     private func open() {
         guard !opened else { return }
         opened = true
         switch opening {
-        case .memory(let id), .edit(let id): selection = .memory(id)
-        case .batch(let ids): selection = .batch(ids)
+        case .memory(let id), .edit(let id): go(to: .memory(id))
+        case .batch(let ids): go(to: .batch(ids))
         case nil: break
         }
     }

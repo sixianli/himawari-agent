@@ -191,6 +191,12 @@ public struct MemoryGroup: Identifiable, Sendable, Equatable {
     public var id: String { label }
 }
 
+public struct MemoryTopic: Identifiable, Sendable, Equatable {
+    public let category: String
+    public let items: [MemoryItem]
+    public var id: String { category }
+}
+
 public enum MemoryProvenance: Equatable, Sendable {
     case toldBy(date: Date?)
     case inferred
@@ -200,13 +206,43 @@ public enum MemoryProvenance: Equatable, Sendable {
 }
 
 enum MemoryOrganizer {
+    static let ruleCategory = "rule"
+    static let otherCategory = "other"
+
+    static func topics(_ memories: [MemoryItem]) -> [MemoryTopic] {
+        let kept = Dictionary(grouping: memories.filter { $0.status == "active" }, by: topic)
+        let order = [ruleCategory] + ClientCapabilities.memoryCategories.filter { $0 != ruleCategory }
+        return order.compactMap { category in
+            kept[category].map { MemoryTopic(category: category, items: $0) }
+        }
+    }
+
+    private static func topic(of item: MemoryItem) -> String {
+        ClientCapabilities.memoryCategories.contains(item.category) ? item.category : otherCategory
+    }
+
+    static func groups(inTopic items: [MemoryItem]) -> [MemoryGroup] {
+        var order: [String] = []
+        var buckets: [String: [MemoryItem]] = [:]
+        for item in items.sorted(by: { $0.recordedAt > $1.recordedAt }) {
+            let label = subCategory(of: item) ?? ""
+            if buckets[label] == nil { order.append(label) }
+            buckets[label, default: []].append(item)
+        }
+        let ordered = order.filter(\.isEmpty) + order.filter { !$0.isEmpty }
+        return ordered.map { MemoryGroup(label: $0, items: buckets[$0] ?? []) }
+    }
+
+    private static func subCategory(of item: MemoryItem) -> String? {
+        item.subCategory?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+    }
+
     static func groups(_ memories: [MemoryItem], categoryLabel: (String) -> String) -> [MemoryGroup] {
-        let rulesLabel = categoryLabel("rule")
+        let rulesLabel = categoryLabel(ruleCategory)
         var order: [String] = []
         var buckets: [String: [MemoryItem]] = [:]
         for item in memories where item.status == "active" {
-            let label = item.subCategory?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-                ?? categoryLabel(item.category)
+            let label = subCategory(of: item) ?? categoryLabel(item.category)
             if buckets[label] == nil { order.append(label) }
             buckets[label, default: []].append(item)
         }

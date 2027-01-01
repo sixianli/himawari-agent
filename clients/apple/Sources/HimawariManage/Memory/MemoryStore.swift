@@ -57,6 +57,14 @@ public final class MemoryStore {
         MemoryOrganizer.groups(overview?.memories ?? [], categoryLabel: categoryLabel)
     }
 
+    public var topics: [MemoryTopic] {
+        MemoryOrganizer.topics(overview?.memories ?? [])
+    }
+
+    public func topic(_ category: String) -> MemoryTopic? {
+        topics.first { $0.category == category }
+    }
+
     public func provenance(_ item: MemoryItem) -> MemoryProvenance {
         MemoryOrganizer.provenance(item, imports: overview?.imports ?? [])
     }

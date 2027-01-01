@@ -259,6 +259,11 @@ export async function harness(
     readonly memorySearch?: (input: {
       readonly repository: SqliteProductStateRepository;
     }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["memorySearchControl"]>;
+    readonly memoryControl?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly clock: ManualClock;
+      readonly protector: EnvelopePayloadProtector;
+    }) => NonNullable<Parameters<typeof createProductionApprovalGateway>[0]["memoryControl"]>;
     readonly actionControl?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly clock: ManualClock;
@@ -608,6 +613,9 @@ export async function harness(
     executionAuthority: () => authorityLease,
     ...(options.searchControl ? { searchControl: options.searchControl } : {}),
     ...(options.memorySearch ? { memorySearchControl: options.memorySearch({ repository }) } : {}),
+    ...(options.memoryControl
+      ? { memoryControl: options.memoryControl({ repository, clock, protector }) }
+      : {}),
     ...(options.actionControl
       ? { actionControl: options.actionControl({ repository, clock }) }
       : {}),
