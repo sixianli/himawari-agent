@@ -1550,6 +1550,8 @@ final class SettingsPagesTests: XCTestCase {
     func testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn() {
         let app = DemoApp.launch("next-15-her-calendar-intro")
         XCTAssertTrue(app.buttons["打开日历"].firstMatch.waitForExistence(timeout: 10), "the page is not the one shown before calendar syncing is turned on")
+        XCTAssertTrue(ability("calendar.create", in: app).waitForExistence(timeout: 10), "the calendar page lists no abilities before syncing is turned on")
+        XCTAssertTrue(app.buttons["打开日历"].firstMatch.exists && app.buttons["打开日历"].firstMatch.isHittable, "the list of abilities pushed the button that turns syncing on off the screen")
         checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
     }
 

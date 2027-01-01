@@ -38,7 +38,6 @@ struct SenseIntroView: View {
                 if let keepText { DetailText(L.text("intro.keep"), keepText) }
                 DetailText(L.text("intro.where"), item == .photos ? item.text("where") : L.text("intro.whereValue"))
             }
-            if let abilities { abilities }
             SenseActions(
                 primary: L.format("intro.open", item.name),
                 secondary: L.text("intro.later"),
@@ -46,6 +45,7 @@ struct SenseIntroView: View {
                 primaryAction: { Task { await model.turnOn(item) } },
                 secondaryAction: back
             )
+            if let abilities { abilities }
         }
         .task {
             guard opensAutomatically else { return }
