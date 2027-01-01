@@ -25,6 +25,10 @@ Recordings that do not say the name
   CC BY 4.0
 - AliMeeting: https://www.openslr.org/119
   CC BY-SA 4.0
+- AISHELL-4 (its training part): https://www.openslr.org/111
+  CC BY-SA 4.0
+- AMI Meeting Corpus: https://groups.inf.ed.ac.uk/ami/corpus/
+  CC BY 4.0
 - VoxConverse: https://github.com/joonson/voxconverse
   CC BY 4.0
 
