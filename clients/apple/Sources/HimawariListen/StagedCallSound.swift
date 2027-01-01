@@ -21,7 +21,7 @@ final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
     private var heardLevels: [Double] = []
     private var muted = false
     private var timer: DispatchSourceTimer?
-    private var ticked = ContinuousClock.now
+    private var ticked = ProcessInfo.processInfo.systemUptime
 
     init(
         senses: StagedSenses,
@@ -41,7 +41,7 @@ final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
         timer.setEventHandler { [weak self] in self?.tick() }
         lock.withLock {
             self.timer = timer
-            ticked = ContinuousClock.now
+            ticked = ProcessInfo.processInfo.systemUptime
         }
         timer.activate()
         condition("staged")
@@ -93,9 +93,9 @@ final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
     }
 
     private func hear(_ words: [Float]?) -> (steps: [EarWhileSpeaking.Step], told: String?) {
-        let now = ContinuousClock.now
-        let passed = (now - ticked) / .seconds(1)
-        ticked = now
+        let at = ticked
+        ticked = ProcessInfo.processInfo.systemUptime
+        let passed = ticked - at
         let speaking = speaker.isPlaying && !speaker.paused
         let played = speaker.pass(seconds: passed)
         if let words { microphone.say(words) }
@@ -109,7 +109,6 @@ final class StagedCallSound: VoiceCallHearing, @unchecked Sendable {
         let heard = room.microphone(playing: playing, words: said)
         let samples = muted ? [Float](repeating: 0, count: heard.count) : heard
         if !muted { heardLevels = VoiceLevel.lastFour(heardLevels + [VoiceLevel.share(decibels: VoicePCM.decibels(heard))]) }
-        let at = ProcessInfo.processInfo.systemUptime - passed
         ear?.played(playing, at: at)
         let steps = ear?.heard(samples, at: at, speaking: speaking) ?? [.sound(samples)]
         let wasCovered = covered

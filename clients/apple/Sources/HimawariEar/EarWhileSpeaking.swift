@@ -3,6 +3,7 @@ import Foundation
 public struct EarWhileSpeaking: Sendable {
     public struct Limits: Sendable, Equatable {
         public var tailSeconds = 0.25
+        public var sameSoundSeconds = PlayedSound.sameSoundSeconds
         public var playedArrivesWithin = 0.5
         public var heldBlocks = 26
         public var learningBlocks = 50
@@ -73,8 +74,9 @@ public struct EarWhileSpeaking: Sendable {
         guard !samples.isEmpty else { return [] }
         let end = time + Double(samples.count) / rate
         if speaking { coveredUntil = end + limits.tailSeconds }
+        let goesOnFrom = waitingFrom + Double(waiting.count) / rate
+        if abs(time - goesOnFrom) > limits.sameSoundSeconds { waitingFrom = time - Double(waiting.count) / rate }
         waiting += samples
-        waitingFrom = end - Double(waiting.count) / rate
         var steps: [Step] = []
         while waiting.count >= Self.block {
             guard waitingFrom < coveredUntil else {

@@ -125,6 +125,22 @@ struct CutInTests {
         #expect(first > 3 && first < 4.5)
     }
 
+    @Test func aClockThatIsReadAFewMillisecondsLateDoesNotTurnHerVoiceIntoSomeoneElses() throws {
+        let hers = try Self.sound("cut-in/only-she-talks-played")
+        let echo = StagedRoomEcho.only(playing: hers)
+        func left(late: [Double]) throws -> Double {
+            var ear = try EarWhileSpeaking()
+            for (turn, from) in stride(from: 0, to: 4 * VoicePCM.microphoneRate, by: Self.tick).enumerated() {
+                let at = 50 + Double(from) / Double(VoicePCM.microphoneRate) + late[turn % late.count]
+                ear.played(Array(hers[from ..< from + Self.tick]), at: at)
+                _ = ear.heard(Array(echo[from ..< from + Self.tick]), at: at, speaking: true)
+            }
+            #expect(ear.report.voices == 0)
+            return ear.report.leftDecibels
+        }
+        #expect(try left(late: [0, 0.008, 0.001, 0.006, 0.003]) < left(late: [0]) + 3)
+    }
+
     @Test func playedSoundIsFoundByTheMomentItWasPlayed() {
         var played = PlayedSound(rate: 100)
         played.add([1, 2, 3, 4, 5], at: 10)

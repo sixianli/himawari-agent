@@ -1033,7 +1033,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testHimawariStopsAndAnswersWhenTheOwnerSpeaksWhileItIsTalkingAndNotForItsOwnVoice() async throws {
-        executionTimeAllowance = 900
+        executionTimeAllowance = 420
         try await StagedCall(test: self, app: app, backend: backend, origin: origin).cutIn()
     }
 

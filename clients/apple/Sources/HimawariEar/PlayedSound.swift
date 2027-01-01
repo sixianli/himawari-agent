@@ -2,7 +2,7 @@ import Foundation
 
 public struct PlayedSound: Sendable {
     private static let keptSeconds = 3.0
-    private static let sameSoundSeconds = 0.01
+    public static let sameSoundSeconds = 0.01
 
     private let rate: Double
     private var samples: [Float] = []
