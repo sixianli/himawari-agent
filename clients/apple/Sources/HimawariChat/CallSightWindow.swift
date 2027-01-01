@@ -12,6 +12,7 @@ struct CallSightWindow: View {
 
     let sight: CallSight
     let size: Size
+    let bar: CGFloat
     let pills: CGFloat
     let underFlower: Bool
     let picture: AnyView
@@ -30,7 +31,7 @@ struct CallSightWindow: View {
     }
 
     private var top: CGFloat {
-        let flower = underFlower && (size == .card || pills > 0) ? sides.side(atLatest: true) + DesignTokens.Chat.puckBannerGap : 0
+        let flower = underFlower && (size == .card || pills > 0) ? sides.side(atLatest: size == .mini) + DesignTokens.Chat.puckBannerGap : 0
         return DesignTokens.Chat.puckTop + flower + pills
     }
 
@@ -39,7 +40,11 @@ struct CallSightWindow: View {
     }
 
     private func covered(in height: CGFloat) -> CGFloat {
-        size == .card ? top + cardHeight(in: height) : 0
+        switch size {
+        case .card: top + cardHeight(in: height)
+        case .mini: top + DesignTokens.Chat.sightMiniHeight
+        case .full: 0
+        }
     }
 
     private func window(of cardHeight: CGFloat) -> some View {
@@ -56,8 +61,33 @@ struct CallSightWindow: View {
                     .accessibilityIdentifier("voice.sight.picture")
             }
             .overlay(alignment: size == .full ? .topTrailing : .bottomTrailing) { controls }
+            .overlay(alignment: .bottomLeading) { reminder }
+            .animation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.sightSeconds), value: sight.remindsPasswords)
             .padding(.top, size == .full ? 0 : top)
             .padding(.horizontal, size == .full ? 0 : DesignTokens.Chat.sightEdge)
+    }
+
+    @ViewBuilder
+    private var reminder: some View {
+        if sight.remindsPasswords, size != .mini {
+            Text(L.text("voice.sight.passwords"))
+                .font(.subheadline)
+                .foregroundStyle(Color.primary)
+                .padding(DesignTokens.Chat.sightButtonInset)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Chat.sightMiniRadius, style: .continuous))
+                .environment(\.colorScheme, .dark)
+                .padding(DesignTokens.Chat.sightButtonInset)
+                .padding(.trailing, size == .card ? reminderRoom : 0)
+                .padding(.bottom, size == .full ? bar : 0)
+                .transition(.opacity)
+                .onAppear { AccessibilityNotification.Announcement(L.text("voice.sight.passwords")).post() }
+                .accessibilityIdentifier("voice.sight.passwords")
+        }
+    }
+
+    private var reminderRoom: CGFloat {
+        let buttons: CGFloat = sight.hasLight ? 2 : 1
+        return buttons * DesignTokens.Chat.sightButton + (buttons - 1) * DesignTokens.Chat.sightButtonGap + DesignTokens.Chat.sightButtonInset
     }
 
     private var radius: CGFloat {

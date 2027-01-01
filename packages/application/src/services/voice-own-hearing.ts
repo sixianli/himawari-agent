@@ -51,6 +51,7 @@ interface Stretch {
   writtenMs: number;
   told: boolean;
   over: boolean;
+  failed: boolean;
   readyAt: number;
 }
 
@@ -244,6 +245,7 @@ export class VoiceOwnHearing {
       writtenMs: 0,
       told: false,
       over: false,
+      failed: false,
       readyAt: 0,
     };
     this.#lead = [];
@@ -299,7 +301,11 @@ export class VoiceOwnHearing {
     this.#writing = stretch;
     void this.#writeDown(stretch, this.#ear)
       .catch((error: unknown) => {
-        if (!this.#closed) this.#options.onFailure(error);
+        if (this.#closed) return;
+        this.#options.onFailure(error);
+        if (!stretch.over || stretch.failed) return;
+        stretch.failed = true;
+        if (!this.#waiting.includes(stretch)) this.#waiting.unshift(stretch);
       })
       .finally(() => {
         this.#writing = null;

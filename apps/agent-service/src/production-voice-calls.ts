@@ -242,10 +242,7 @@ export class ProductionVoiceCalls {
           case "view":
             if (frame.state === "closed") live.view?.close();
             else if (frame.state === "unchanged") live.view?.unchanged();
-            else if (live.view) {
-              live.view.opened();
-              if (frame.state === "first_time") call.phoneShowsForTheFirstTime();
-            }
+            else live.view?.opened();
             break;
           case "end":
             call.phoneHungUp(microphoneGone ? "microphone" : "owner");

@@ -434,6 +434,7 @@
 "voice.sight.light.off" = "关掉手电筒";
 "voice.sight.enlarge" = "放大画面";
 "voice.sight.shrink" = "缩小画面";
+"voice.sight.passwords" = "旁边要是有写着密码的纸，先挪开";
 "voice.sight.denied" = "打开“相机”权限，Himawari 才能看画面";
 "voice.sight.failed" = "镜头没开起来，再点一次试试";
 "voice.sight.unsent" = "画面没传过去，镜头先关了";
