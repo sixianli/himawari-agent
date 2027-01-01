@@ -694,7 +694,7 @@ final class EndToEndTests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.topic."))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), "the memory page lists no topics")
         XCTAssertTrue(app.waitFor(10) { rows.count == min(count, 10) }, "the topics on the page do not match what the server holds")
-        return rows.allElementsBoundByIndex.map(\.frame)
+        return try rows.allElementsBoundByIndex.map { try $0.snapshot().frame }
     }
 
     private func openHimawariPage() {
