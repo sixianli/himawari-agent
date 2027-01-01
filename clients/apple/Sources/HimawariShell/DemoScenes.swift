@@ -14,6 +14,8 @@ enum DemoScene: String, CaseIterable {
     case main = "next-2-main"
     case memory = "05-memory"
     case memoryWithoutRules = "05-memory-without-rules"
+    case memoryTopic = "next-22-memory-topic"
+    case memoryPaused = "next-22-memory-paused"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
     case deviceAbilities = "19-settings-more-1-abilities"
@@ -83,6 +85,10 @@ enum DemoScene: String, CaseIterable {
     case chatQuotedWords = "next-17-chat-quoted-words"
     case chatMixedWords = "next-22-chat-mixed-words"
     case chatMixedQuotes = "next-31-chat-mixed-quotes"
+    case chatDrawings = "next-32-chat-drawings"
+    case chatManyDrawings = "next-32-chat-many-drawings"
+    case chatDeleteFiles = "next-32-chat-delete-files"
+    case chatDeleteFilesForGood = "next-32-chat-delete-files-for-good"
     case chatFileChanges = "next-18-chat-file-changes"
     case chatAttachmentsTwo = "next-18-chat-attachments-2"
     case chatAttachmentsFour = "next-18-chat-attachments-4"
@@ -96,8 +102,11 @@ enum DemoScene: String, CaseIterable {
     case herChatAppSetup = "next-20-her-chat-app-setup"
     case herOfferedApps = "next-20-her-offered-apps"
     case herAppClient = "next-20-her-app-client"
+    case herAppUnheard = "next-28-her-app-unheard"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
+    case chatAppCard = "next-33-chat-app-card"
+    case chatAppCardNamed = "next-33-chat-app-card-named"
     case chatLetter = "next-20-chat-letter"
     case chatPaymentCard = "next-23-chat-payment-card"
     case chatPaymentChanged = "next-23-chat-payment-changed"
@@ -448,6 +457,11 @@ enum DemoScene: String, CaseIterable {
     case lookEmptyChat = "looks-3-empty-chat"
     case lookWorking = "looks-4-working"
     case lookLockScreen = "looks-5-lock-screen"
+    case lookFromPhoto = "looks-6-from-photo"
+    case lookFromFace = "looks-7-from-face"
+    case lookRefused = "looks-8-refused"
+    case lookFirstFromPhoto = "looks-9-first-from-photo"
+    case lookMine = "looks-10-mine"
     case motionSheet = "motion-sheet"
     case motionBeeWeb = "motion-bee-web"
     case motionBeeMail = "motion-bee-mail"
@@ -625,6 +639,13 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.quotedWords())
         case .chatMixedWords:
             chat(DemoChatFixtures.mixedWords())
+        case .chatDrawings:
+            chat(DemoChatFixtures.drawings())
+        case .chatManyDrawings:
+            chat(DemoChatFixtures.manyDrawings())
+                #if os(iOS)
+                .overlay(alignment: .topLeading) { DrawingMeter() }
+                #endif
         case .chatMixedQuotes:
             chat(DemoChatFixtures.mixedQuotes())
         case .chatModelRefused:
@@ -642,6 +663,10 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.attachments(photos: 2))
         case .chatAttachmentsTen:
             chat(DemoChatFixtures.attachments(photos: 8))
+        case .chatDeleteFiles:
+            DemoHeldFileChat(deleting: true)
+        case .chatDeleteFilesForGood:
+            DemoHeldFileChat(deleting: true, losing: true)
         case .chatHeldFile:
             DemoHeldFileChat()
         case .chatFromLine:
@@ -650,6 +675,10 @@ struct DemoSceneView: View {
             DemoBookingChat()
         case .chatSignUpCard:
             DemoBookingChat(actions: .demoSignUp(), asked: DemoChatFixtures.signUp())
+        case .chatAppCard:
+            DemoBookingChat(actions: .demoAppPage(named: false), asked: DemoChatFixtures.appPage())
+        case .chatAppCardNamed:
+            DemoBookingChat(actions: .demoAppPage(named: true), asked: DemoChatFixtures.appPage())
         case .chatLetter:
             chat(DemoChatFixtures.forwardedLetter()).modifier(OpensLetters(mailbox: MailboxDemo.store()))
         case .chatPaymentCard:
@@ -716,6 +745,16 @@ struct DemoSceneView: View {
             DemoWearing("cat") { chat(DemoChatFixtures.working(.readsMail)) }
         case .lookLockScreen:
             DemoWearing("fox") { DemoVoiceLockScreen(clock: DemoChatFixtures.now) }
+        case .lookFromPhoto:
+            DemoWearing("cat", drawing: .mug) { ManageDemoView(.her, senses: nil) }
+        case .lookFromFace:
+            DemoWearing("cat", drawing: .mug, photoProblem: .face) { ManageDemoView(.her, senses: nil) }
+        case .lookRefused:
+            DemoWearing("cat", drawing: .refused) { ManageDemoView(.her, senses: nil) }
+        case .lookFirstFromPhoto:
+            DemoWearing("sunflower", firstMeeting: true, drawing: .mug) { DemoMainPage() }
+        case .lookMine:
+            DemoWearing("mug", drawing: .mug) { ManageDemoView(.her, senses: nil) }
         case .chatHandOverLive:
             DemoHandOverChat()
         case .chatHandOverTakeOver:
@@ -1060,7 +1099,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .vaultPayments, .vaultNoPayments, .vaultFiles, .vaultNoFiles:
             EmptyView()
-        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient:
+        case .herPhotos, .herPhoneFolders, .herPhoneFolder, .herMacMessages, .herMacFolders, .herOfferedApps, .herAppClient, .herAppUnheard:
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
@@ -1068,7 +1107,7 @@ struct DemoSceneView: View {
             ListenDemoScene(scene: scene)
         case .herPhone, .herPhoneOff, .herPhoneCalls, .herPhoneCallsEmpty, .herPhoneCall, .herPhoneMessage, .herPhoneShops, .herPhoneShopsEmpty, .herPhoneLimit, .herNoPhone:
             EmptyView()
-        case .memory, .memoryWithoutRules, .memoryDetail, .memoryEdit, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsRefused, .herApprovalsUnread, .herAgent, .herAgentMemories, .herCalendar, .herCalendarIntro, .herCalendarUnread, .herReminders, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .memorySources, .memoryFromFile, .memoryFromMail, .memoryFile, .memoryRecheck, .herAbout, .herAboutRecallPickSlow, .herAboutProcessorBusy, .herAboutModelDown, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herProjectPlan, .herProjectPlanEmpty, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage, .herSoul, .herSoulTooLong, .herSoulProposal, .herSoulVersions, .herSoulVersion, .herOwed, .herOwedReady, .herOwedThing, .herOwedThingReady, .herOwedPast, .herWithOwed, .herChatTrash, .herChatTrashEmpty, .herChatTrashRealLength, .herTrashedChat, .herChatDays, .herChatDaysEmpty, .herOwedWaiting, .herDeleteAccount:
+        case .memory, .memoryWithoutRules, .memoryTopic, .memoryPaused, .memoryDetail, .memoryEdit, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsRefused, .herApprovalsUnread, .herAgent, .herAgentMemories, .herCalendar, .herCalendarIntro, .herCalendarUnread, .herReminders, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .memorySources, .memoryFromFile, .memoryFromMail, .memoryFile, .memoryRecheck, .herAbout, .herAboutRecallPickSlow, .herAboutProcessorBusy, .herAboutModelDown, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herProjectPlan, .herProjectPlanEmpty, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage, .herSoul, .herSoulTooLong, .herSoulProposal, .herSoulVersions, .herSoulVersion, .herOwed, .herOwedReady, .herOwedThing, .herOwedThingReady, .herOwedPast, .herWithOwed, .herChatTrash, .herChatTrashEmpty, .herChatTrashRealLength, .herTrashedChat, .herChatDays, .herChatDaysEmpty, .herOwedWaiting, .herDeleteAccount:
             EmptyView()
         }
     }
@@ -1130,15 +1169,25 @@ struct DemoFileNoteChat: View {
 
 struct DemoWearing<Page: View>: View {
     @State private var looks: Looks
+    private let staging: LookStaging
     private let page: Page
 
-    init(_ look: String, firstMeeting: Bool = false, @ViewBuilder page: () -> Page) {
-        _looks = State(initialValue: .demo(wearing: look, firstMeeting: firstMeeting))
+    init(
+        _ look: String,
+        firstMeeting: Bool = false,
+        drawing: DemoDrawing? = nil,
+        photoProblem: LookProblem? = nil,
+        @ViewBuilder page: () -> Page
+    ) {
+        _looks = State(initialValue: .demo(wearing: look, firstMeeting: firstMeeting, drawing: drawing))
+        staging = LookStaging(finder: StagedLookFinder(problem: photoProblem), lens: StagedLookFinder.photo)
         self.page = page()
     }
 
     var body: some View {
-        page.environment(\.looks, looks)
+        page
+            .environment(\.looks, looks)
+            .environment(\.lookStaging, staging)
     }
 }
 
@@ -1168,9 +1217,15 @@ struct DemoChatPage: View {
 }
 
 struct DemoHeldFileChat: View {
-    @State private var store = ChatStore.demo(DemoChatFixtures.heldFile())
-    @State private var actions = DeviceActionsModel.demoHeldFile()
-    @State private var files = FileChangesDemo.heldStore()
+    @State private var store: ChatStore
+    @State private var actions: DeviceActionsModel
+    @State private var files: OwnerFilesStore
+
+    init(deleting: Bool = false, losing: Bool = false) {
+        _store = State(initialValue: .demo(deleting ? DemoChatFixtures.deletingFiles() : DemoChatFixtures.heldFile()))
+        _actions = State(initialValue: deleting ? .demoHeldDeletion() : .demoHeldFile())
+        _files = State(initialValue: deleting ? FileChangesDemo.heldDeletionStore(losing: losing) : FileChangesDemo.heldStore())
+    }
 
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
@@ -1668,7 +1723,7 @@ struct ListenDemoScene: View {
     }
 
     private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(clock: time, content: content)
+        LockScreenBackdrop(content: content)
     }
 }
 

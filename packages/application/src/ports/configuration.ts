@@ -221,7 +221,6 @@ export interface AppConnectionConfiguration {
   readonly serverUrl: string;
   readonly clientId?: string;
   readonly clientSecretRef?: string;
-  readonly trustsReadOnlyLabels: boolean;
 }
 
 export interface MailboxConfiguration {
@@ -576,6 +575,17 @@ export interface SpeechMonthlyLimit {
   readonly usdCentsPerTenThousandCharacters: number;
 }
 
+export interface PictureMakerConfiguration {
+  readonly company: string;
+  readonly baseUrl: string;
+  readonly secretRef: string;
+  readonly model: string;
+  readonly size: string;
+  readonly timeoutMs: number;
+  readonly usdMicrosPerPicture: number;
+  readonly mostUsdCentsAMonth: number;
+}
+
 export interface PhoneConfiguration {
   readonly number: string;
   readonly country: string;
@@ -638,6 +648,7 @@ export interface ProductConfiguration {
   readonly http?: HttpConfiguration;
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;
+  readonly pictureMaker?: PictureMakerConfiguration;
   readonly voiceCall?: VoiceCallConfiguration;
 
   readonly modelDescriptors: readonly ConfiguredModelDescriptor[];

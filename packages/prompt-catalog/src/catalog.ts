@@ -10,6 +10,7 @@ import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
 import * as judgmentEntries from "./judgment.js";
+import * as lookEntries from "./looks.js";
 import * as memoryEntries from "./memory.js";
 import * as messageEffortEntries from "./message-effort.js";
 import * as onlineEntries from "./online.js";
@@ -48,6 +49,7 @@ const ENTRY_FILES: readonly object[] = [
   filesEntries,
   inboxEntries,
   judgmentEntries,
+  lookEntries,
   memoryEntries,
   messageEffortEntries,
   onlineEntries,

@@ -280,7 +280,8 @@
 "chat.soul.open" = "Soul を見る";
 "process.file.writing" = "書いています";
 "process.file.open" = "書けた部分を開きます";
-"held.bar" = "%1$d 秒後に %2$d 件を送ります";
+"held.bar" = "%1$d 秒後：%2$@";
+"held.barSeveral" = "%1$d 秒後：%2$@ など %3$d 件";
 "held.withdraw" = "取り消す";
 "held.collapse" = "閉じる";
 "held.withdrawAll" = "すべて取り消して送らない";
@@ -526,3 +527,7 @@
 "phone.live.ask.wait" = "お店が待っています。%d 秒以内に返事がなければ、確認してかけ直すと伝えます";
 "phone.live.ask.no" = "いいえ、切る";
 "phone.live.ask.yes" = "はい、%@ で";
+"chat.drawing" = "図";
+"chat.drawing.zoom" = "拡大";
+"chat.drawing.close" = "閉じる";
+"chat.drawing.wake" = "タップして続ける";

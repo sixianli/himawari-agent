@@ -362,6 +362,16 @@ export async function developerWorld(now: string) {
       });
     };
 
+    const drawLook = (at: string, costMicros: number) =>
+      insert("picture_drawings", {
+        ...scope,
+        id: next("drawing"),
+        drawn_at: at,
+        model: "muse-image-2.0",
+        cost_micros: costMicros,
+        confirmed: 1,
+      });
+
     const keepWarm = (seed: {
       readonly at: string;
       readonly read: number;
@@ -644,6 +654,7 @@ export async function developerWorld(now: string) {
       setAside,
       price,
       keepWarm,
+      drawLook,
       wake,
       nextReview,
       action,

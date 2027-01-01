@@ -45,3 +45,34 @@ struct MessageRevealTests {
         #expect(store.messageId(showingFile: file.fileId, in: "thread-other") == nil)
     }
 }
+
+@MainActor
+struct PushedWordsTests {
+    private let thread = DemoChatFixtures.osakaThreadId
+
+    @Test func wordsAlreadyInTheChatAreShownAtOnce() async {
+        let store = ChatStore.demo(DemoChatFixtures.longConversation())
+        await store.bringUp(.message("q2"), in: thread, wait: { _ in Issue.record("waited") })
+        #expect(store.revealRequest?.messageId == "q2")
+        #expect(store.revealRequest?.threadId == thread)
+    }
+
+    @Test func wordsThatNeverArriveLeaveTheChatWhereItIs() async {
+        struct Stop: Error {}
+        let store = ChatStore.demo(DemoChatFixtures.longConversation())
+        var waits = 0
+        await store.bringUp(.message("gone"), in: thread, wait: { _ in
+            waits += 1
+            if waits == 3 { throw Stop() }
+        })
+        #expect(store.revealRequest == nil)
+    }
+
+    @Test func aRoundLeadsToWhatWasSaidInIt() async throws {
+        let store = ChatStore.demo(DemoChatFixtures.longConversation())
+        let said = try #require(store.messages(in: thread).last { $0.role == .agent && $0.runId != nil })
+        let runId = try #require(said.runId)
+        await store.bringUp(.run(runId), in: thread, wait: { _ in Issue.record("waited") })
+        #expect(store.revealRequest?.messageId == said.messageId)
+    }
+}

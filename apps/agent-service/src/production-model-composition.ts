@@ -49,6 +49,7 @@ import {
   type PiPhoneTalkOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
+import { APP_TOOL_WORDS_OUTPUT_TOKENS } from "./app-tool-words.js";
 import type { MemoryModelCall } from "./memory-model-call.js";
 import { modelJobLimits, outputCeiling } from "./model-job-calls.js";
 import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
@@ -147,6 +148,11 @@ export interface ProductionModelComposition {
     admission: TrustedModelAdmissionGate,
     files: number,
   ): Promise<string>;
+  generateAppToolWords?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+  ): Promise<string>;
   generateStepResults?(
     request: ModelJobTextRequest,
     prompt: string,
@@ -206,7 +212,6 @@ export interface AuxiliaryTextOptions {
   readonly purpose: ModelUsagePurpose;
   readonly invocationId: string;
   readonly maxOutputTokens: number;
-  readonly reasoningOutputTokens: number;
   readonly requestTimeoutMs: number;
   readonly errorPrefix: string;
   readonly disableThinking?: boolean;
@@ -371,6 +376,45 @@ function modelTransportFor(
   });
 }
 
+function shortTextJobs(
+  generateText: (
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    gate: TrustedModelAdmissionGate,
+    text: AuxiliaryTextOptions,
+  ) => Promise<string>,
+) {
+  return {
+    generateFileLabels: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      files: number,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: `file-labels:${request.runId}`,
+        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
+        disableThinking: true,
+        requestTimeoutMs: 60000,
+        errorPrefix: "FILE_LABELS",
+      }),
+    generateAppToolWords: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: request.runId,
+        maxOutputTokens: APP_TOOL_WORDS_OUTPUT_TOKENS,
+        disableThinking: true,
+        requestTimeoutMs: 60000,
+        errorPrefix: "APP_TOOL_WORDS",
+      }),
+  };
+}
+
 export function createProductionModelComposition(
   options: ProductionModelCompositionOptions,
 ): ProductionModelComposition {
@@ -428,7 +472,6 @@ export function createProductionModelComposition(
       AuxiliaryTextOptions,
       | "purpose"
       | "maxOutputTokens"
-      | "reasoningOutputTokens"
       | "requestTimeoutMs"
       | "disableThinking"
       | "omitThinking"
@@ -490,7 +533,6 @@ export function createProductionModelComposition(
       {
         purpose: limits.purpose ?? "mail-judgment",
         maxOutputTokens: limits.maxOutputTokens,
-        reasoningOutputTokens: limits.maxOutputTokens * 2,
         requestTimeoutMs: limits.requestTimeoutMs,
       },
       ({ runId }) => ({
@@ -552,7 +594,6 @@ export function createProductionModelComposition(
       {
         purpose: "other",
         maxOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
-        reasoningOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
         requestTimeoutMs: MODEL_CHECK_TIMEOUT_MS,
         omitThinking: true,
       },
@@ -812,21 +853,7 @@ export function createProductionModelComposition(
         thinkingLevel,
         errorPrefix: "THREAD_TITLE",
       }),
-    generateFileLabels: (
-      request: AuxiliaryTextRequest,
-      prompt: string,
-      gate: TrustedModelAdmissionGate,
-      files: number,
-    ) =>
-      generateText(request, prompt, gate, {
-        purpose: "thread-title",
-        invocationId: `file-labels:${request.runId}`,
-        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
-        disableThinking: true,
-        reasoningOutputTokens: 1024,
-        requestTimeoutMs: 60000,
-        errorPrefix: "FILE_LABELS",
-      }),
+    ...shortTextJobs(generateText),
     generateStepResults: (
       { thinkingLevel, ...request }: ModelJobTextRequest,
       prompt: string,

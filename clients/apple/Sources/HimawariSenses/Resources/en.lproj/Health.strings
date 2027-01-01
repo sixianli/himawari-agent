@@ -5,6 +5,7 @@
 "kind.heartRate" = "Heart Rate";
 "kind.restingHeartRate" = "Resting Heart Rate";
 "kind.heartRateVariabilitySDNN" = "Heart Rate Variability";
+"kind.heartRateVariabilityRMSSD" = "Heart Rate Variability (RMSSD)";
 "kind.oxygenSaturation" = "Blood Oxygen";
 "kind.respiratoryRate" = "Respiratory Rate";
 "kind.bodyMass" = "Weight";
@@ -133,6 +134,7 @@
 "kind.handwashingEvent" = "Handwashing";
 "kind.toothbrushingEvent" = "Toothbrushing";
 "kind.bleedingAfterPregnancy" = "Bleeding After Pregnancy";
+"kind.bleedingAfterMenopause" = "Bleeding After Menopause";
 "kind.bleedingDuringPregnancy" = "Bleeding During Pregnancy";
 "kind.cervicalMucusQuality" = "Cervical Mucus Quality";
 "kind.contraceptive" = "Contraceptives";
@@ -140,6 +142,7 @@
 "kind.intermenstrualBleeding" = "Spotting";
 "kind.irregularMenstrualCycles" = "Irregular Periods";
 "kind.lactation" = "Lactation";
+"kind.menopausalState" = "Menopausal State";
 "kind.menstrualFlow" = "Menstruation";
 "kind.ovulationTestResult" = "Ovulation Test Result";
 "kind.persistentIntermenstrualBleeding" = "Persistent Spotting";
@@ -218,6 +221,8 @@
 "value.indeterminate" = "Indeterminate";
 "value.luteinizingHormoneSurge" = "LH Surge";
 "value.estrogenSurge" = "Estrogen Surge";
+"value.menopause" = "Menopause";
+"value.perimenopause" = "Perimenopause";
 "value.present" = "Present";
 "value.mild" = "Mild";
 "value.moderate" = "Moderate";
@@ -315,6 +320,8 @@
 "workout.swimBikeRun" = "Multisport";
 "workout.transition" = "Transition";
 "workout.underwaterDiving" = "Underwater Diving";
+"workout.rest" = "Rest";
+"workout.group" = "Group";
 "workout.other" = "Other Workout";
 "unit.count" = "%@";
 "unit.steps" = "%@ steps";

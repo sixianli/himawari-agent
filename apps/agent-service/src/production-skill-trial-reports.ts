@@ -154,6 +154,7 @@ export function skillTrialAsker(options: {
         display: async () => ({
           displayTitle: title,
           bodyPreview: approvalBodyPreview(body, MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+          bodyQuotes: true,
           origin: null,
         }),
       },

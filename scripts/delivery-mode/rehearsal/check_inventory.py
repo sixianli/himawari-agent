@@ -4,10 +4,14 @@ import sys
 from pathlib import Path
 
 
-def missing(inventory, logs):
+def asked_of(inventory, way):
+    return [check for check in inventory['checks'] if check.get('way', way) == way]
+
+
+def missing(checks, logs):
     texts = {}
     found = []
-    for check in inventory['checks']:
+    for check in checks:
         name = check['log']
         if name not in texts:
             path = Path(logs) / name
@@ -25,16 +29,17 @@ def dropped(inventory, before):
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
-        raise SystemExit('usage: check_inventory.py <checks.json> <directory of the rehearsal logs> [checks.json of the old release]')
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit('usage: check_inventory.py <checks.json> <packet or folder> <directory of the rehearsal logs> [checks.json of the old release]')
     inventory = json.loads(Path(sys.argv[1]).read_text())
-    before = Path(sys.argv[3]).read_text() if len(sys.argv) == 4 else ''
-    problems = missing(inventory, sys.argv[2]) + (dropped(inventory, json.loads(before)) if before.strip() else [])
+    checks = asked_of(inventory, sys.argv[2])
+    before = Path(sys.argv[4]).read_text() if len(sys.argv) == 5 else ''
+    problems = missing(checks, sys.argv[3]) + (dropped(inventory, json.loads(before)) if before.strip() else [])
     for problem in problems:
         print(problem)
     if problems:
         return 1
-    print('REHEARSAL_CHECKS_PRESENT ' + str(len(inventory['checks'])) + '/' + str(len(inventory['checks'])))
+    print('REHEARSAL_CHECKS_PRESENT ' + str(len(checks)) + '/' + str(len(checks)))
     return 0
 
 

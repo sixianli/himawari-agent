@@ -19,6 +19,7 @@ export interface SignInSite {
   readonly host: string;
   readonly login: { readonly username: string; readonly password: string };
   readonly trustedSpki: string;
+  readonly certificate: Awaited<ReturnType<typeof siteCertificate>>;
   readonly proxy: string;
   readonly tunnel: (request: IncomingMessage, client: Duplex, head: Buffer) => void;
   readonly signIns: () => number;
@@ -106,7 +107,7 @@ export async function behindProxy(site: HttpsServer, host: string) {
 }
 
 export function page(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title></head><body>${body}</body></html>`;
 }
 
 function signedIn(request: IncomingMessage, sessions: ReadonlySet<string>): boolean {
@@ -188,6 +189,7 @@ export async function startSignInSite(): Promise<SignInSite> {
     host: SIGN_IN_SITE_HOST,
     login,
     trustedSpki: spki,
+    certificate: { key, cert, spki },
     proxy,
     tunnel,
     signIns: () => count,

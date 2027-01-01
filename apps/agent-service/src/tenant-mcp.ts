@@ -107,6 +107,10 @@ export function startMcp(
       },
       onFailure: mcpFailure("mcp-authorization.failed"),
     });
+    const grants = mcpAuthorization;
+    parts.phoneRequests.watch("mcp_grant", async () =>
+      (await grants.pendingGrants()).map(({ id }) => id),
+    );
     const profileState = repository.productMemoryState();
     const profilePins = repository.memoryBook();
     mcpRead = new ProductionMcpRead({

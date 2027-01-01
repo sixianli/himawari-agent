@@ -6,6 +6,7 @@ struct PhoneCallScreen: View {
     @State private var model: PhoneLiveModel
     @State private var note = ""
     @FocusState private var writing: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
     private let clock: Date?
     private let close: () -> Void
 
@@ -54,6 +55,7 @@ struct PhoneCallScreen: View {
                     ForEach(Array((model.call?.said ?? []).enumerated()), id: \.offset) { _, turn in
                         PhoneLine(turn: turn, speaker: PhoneCallWords.speaker(turn.speaker))
                     }
+                    if textSize.isAccessibilitySize { asked }
                     Color.clear.frame(height: DesignTokens.Chat.backgroundRowLineGap).id(Self.bottom).accessibilityHidden(true)
                 }
                 .padding(.horizontal, DesignTokens.Size.pagePaddingX)
@@ -61,14 +63,20 @@ struct PhoneCallScreen: View {
             }
             .defaultScrollAnchor(.bottom)
             .onChange(of: model.call?.said) { withAnimation { reader.scrollTo(Self.bottom, anchor: .bottom) } }
+            .onChange(of: model.question) { if textSize.isAccessibilitySize { withAnimation { reader.scrollTo(Self.bottom, anchor: .bottom) } } }
         }
+    }
+
+    private func elapsed(since start: Date) -> Text {
+        guard let clock else { return Text(timerInterval: start...Date.distantFuture, countsDown: false) }
+        return Text(Duration.seconds(clock.timeIntervalSince(start).rounded()).formatted(.time(pattern: .minuteSecond)))
     }
 
     private var status: some View {
         HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
             Text(statusWords)
             if model.phase == .live, let since = model.call?.talkingSince {
-                Text(timerInterval: since...Date.distantFuture, pauseTime: clock, countsDown: false).monospacedDigit()
+                elapsed(since: since).monospacedDigit()
             }
         }
         .hmType(DesignTokens.TypeScale.caption)
@@ -88,9 +96,7 @@ struct PhoneCallScreen: View {
 
     private var controls: some View {
         VStack(spacing: DesignTokens.Chat.answerBlockGap) {
-            if let question = model.question {
-                PhoneQuestionCard(question: question, clock: clock) { yes in Task { await model.answer(yes) } }
-            }
+            if !textSize.isAccessibilitySize { asked }
             if let owner = PhoneCallWords.owner(model.call?.ownerOnLine ?? .no, takingOver: model.takingOver) {
                 Text(owner)
                     .hmType(DesignTokens.TypeScale.caption)
@@ -106,6 +112,16 @@ struct PhoneCallScreen: View {
         .padding(.vertical, DesignTokens.Chat.answerBlockGap)
         .disabled(model.phase != .live)
     }
+
+    @ViewBuilder
+    private var asked: some View {
+        if let question = model.question {
+            PhoneQuestionCard(question: question, clock: clock) { yes in Task { await model.answer(yes) } }
+                .disabled(model.phase != .live)
+        }
+    }
+
+    private var hasNote: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private var writer: some View {
         HStack(spacing: DesignTokens.Chat.answerBlockGap) {
@@ -130,33 +146,49 @@ struct PhoneCallScreen: View {
                     }
                 }
                 .accessibilityIdentifier("phone.live.note")
-            Button(L.text("phone.live.send"), action: send)
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("phone.live.send")
+            if hasNote || !textSize.isAccessibilitySize {
+                Button(L.text("phone.live.send"), action: send)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .disabled(!hasNote)
+                    .accessibilityIdentifier("phone.live.send")
+            }
         }
     }
 
+    private var buttonLayout: AnyLayout {
+        textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: DesignTokens.Chat.answerBlockGap))
+            : AnyLayout(HStackLayout(spacing: DesignTokens.Chat.answerBlockGap))
+    }
+
+    private var faceLayout: AnyLayout {
+        textSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(spacing: DesignTokens.Chat.answerBlockGap))
+            : AnyLayout(VStackLayout(spacing: DesignTokens.Chat.backgroundRowLineGap))
+    }
+
     private var buttons: some View {
-        HStack(spacing: DesignTokens.Chat.answerBlockGap) {
-            ServerSwitch(isOn: model.listening, change: { await model.setListening($0) }) {
-                face(model.listening ? .volume : .volumeOff, L.text("phone.live.sound"))
+        buttonLayout {
+            if !(writing && textSize.isAccessibilitySize) {
+                ServerSwitch(isOn: model.listening, change: { await model.setListening($0) }) {
+                    face(model.listening ? .volume : .volumeOff, L.text("phone.live.sound"))
+                }
+                .toggleStyle(.button)
+                .accessibilityIdentifier("phone.live.sound")
+                Button {
+                    writing = false
+                    Task { await model.setTakingOver(!model.takingOver) }
+                } label: {
+                    face(.microphone, model.takingOver ? L.text("phone.live.handBack") : L.text("phone.live.speak"))
+                }
+                .disabled(!model.takingOver && model.call?.ownerOnLine != .no)
+                .accessibilityIdentifier("phone.live.speak")
             }
-            .toggleStyle(.button)
-            .accessibilityIdentifier("phone.live.sound")
-            Button {
-                writing = false
-                Task { await model.setTakingOver(!model.takingOver) }
-            } label: {
-                face(.microphone, model.takingOver ? L.text("phone.live.handBack") : L.text("phone.live.speak"))
-            }
-            .disabled(!model.takingOver && model.call?.ownerOnLine != .no)
-            .accessibilityIdentifier("phone.live.speak")
             Button(role: .destructive) {
                 Task { await model.hangUp() }
             } label: {
-                face(.phoneOff, L.text("phone.live.hangUp")).foregroundStyle(Color.hmDanger)
+                face(.phoneOff, L.text("phone.live.hangUp")).foregroundStyle(Color.hmDangerOnGlass)
             }
             .disabled(model.hangingUp)
             .accessibilityIdentifier("phone.live.hangup")
@@ -167,7 +199,7 @@ struct PhoneCallScreen: View {
     }
 
     private func face(_ icon: IconName, _ words: String) -> some View {
-        VStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
+        faceLayout {
             Icon(icon, size: DesignTokens.IconSize.listRow)
             Text(words)
                 .hmType(DesignTokens.TypeScale.caption)

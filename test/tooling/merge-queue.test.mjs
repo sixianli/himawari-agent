@@ -168,6 +168,7 @@ class FakeGithub {
       others.rehearsal ?? "success",
       others.words ?? "success",
       others.realPhone ?? "success",
+      others.phoneHand ?? "success",
     ];
     return requiredContexts.map((entry, index) => ({
       name: entry.name,
@@ -1154,7 +1155,7 @@ describe("合并队列 [ADR-0268]", () => {
           [draft, "apple.yml", "completed"],
         ],
         checks: [
-          [157225804157, "tooling", draftCi, "skipped", at],
+          [157225804157, "security", draftCi, "skipped", at],
           [157225803997, "ci/required", draftCi, "skipped", at],
           [157225817692, "apple/changes", draft, "skipped", at],
           [157225817990, "apple/iphone", draft, "skipped", at],
@@ -1257,7 +1258,7 @@ describe("合并队列 [ADR-0268]", () => {
             suite: 137591291862,
             checks: {
               [draftName]: [157208953572, "failure"],
-              tooling: [157208953001, "skipped"],
+              security: [157208953001, "skipped"],
             },
           },
           {
@@ -1277,7 +1278,7 @@ describe("合并队列 [ADR-0268]", () => {
             suite: 138790197985,
             checks: {
               "ci/required": [158716729198, ready],
-              tooling: [158702732600, "success"],
+              security: [158702732600, "success"],
             },
           },
           {
@@ -1286,7 +1287,7 @@ describe("合并队列 [ADR-0268]", () => {
             suite: 138790200369,
             checks: {
               [draftName]: [158700741212, "skipped"],
-              tooling: [158700739614, "skipped"],
+              security: [158700739614, "skipped"],
             },
           },
           {
@@ -1315,7 +1316,7 @@ describe("合并队列 [ADR-0268]", () => {
           event: "workflow_dispatch",
           checks: {
             "ci/required": [158826942518, "success"],
-            tooling: [158811243630, "skipped"],
+            security: [158811243630, "skipped"],
           },
         };
         const queueSees = async (rounds) => {
@@ -2135,6 +2136,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
       "real-iphone/build": "success",
+      "phone-hand/walk": "success",
     });
     expect(
       await states({
@@ -2153,6 +2155,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
       "real-iphone/build": "success",
+      "phone-hand/walk": "success",
     });
     expect(
       await states({
@@ -2169,6 +2172,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
       "real-iphone/build": "success",
+      "phone-hand/walk": "success",
     });
     expect(
       await states({
@@ -2209,6 +2213,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "deploy-rehearsal/old-to-new": "success",
       "picture-words/read": "success",
       "real-iphone/build": "success",
+      "phone-hand/walk": "success",
     });
     const rehearsal = async (runs) =>
       (await states({ runs, statuses: [] }))["deploy-rehearsal/old-to-new"];
@@ -2248,9 +2253,16 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(await realPhone("queued", null)).toBe("pending");
     expect(await realPhone("completed", "failure")).toBe("failure");
     expect(await realPhone("completed", "success")).toBe("success");
+    const phoneHand = async (state, conclusion) =>
+      (await states({ runs: [run(7, "phone-hand/walk", state, conclusion)], statuses: [] }))[
+        "phone-hand/walk"
+      ];
+    expect(await phoneHand("queued", null)).toBe("pending");
+    expect(await phoneHand("completed", "failure")).toBe("failure");
+    expect(await phoneHand("completed", "success")).toBe("success");
   });
 
-  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单；改到那几处代码才跑的两项由队列单独等", () => {
+  it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单；改到那几处代码才跑的三项由队列单独等", () => {
     const script = readFileSync(
       path.join(repositoryRoot, "scripts/delivery-mode/github-ruleset.sh"),
       "utf8",
@@ -2261,6 +2273,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(queueOnly.map((entry) => entry.name)).toEqual([
       "picture-words/read",
       "real-iphone/build",
+      "phone-hand/walk",
     ]);
     expect(requiredContexts.filter((entry) => !entry.queueOnly).map((entry) => entry.name)).toEqual(
       names,

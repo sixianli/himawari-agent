@@ -12,6 +12,7 @@ import {
   approvalBodyPreview,
   type CapabilityInvocationAuthority,
   type ClockPort,
+  cardWordsProblem,
   type DataClassification,
   highestClassification,
   type IdGeneratorPort,
@@ -110,6 +111,7 @@ import {
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
 import { takeActionReason, withActionReason } from "./action-reason.js";
+import { appBatchCard } from "./app-tool-words.js";
 import {
   BROWSER_EXTERNAL_ORIGIN,
   type ContextExternalContent,
@@ -601,14 +603,21 @@ function appCallTargets(access: AppCallAccess) {
   ];
 }
 
+const changesOwnThingsOnly = ({ effect }: AppCallAccess) => effect !== "outside";
+
+const appCardTitle = (access: AppCallAccess) => access.card?.title ?? access.title;
+
 function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtras {
   return {
+    ownThingsOnly: changesOwnThingsOnly(access),
     ...(step === undefined ? {} : { step }),
     targets: appCallTargets(access),
     display: async () => ({
-      displayTitle: `${access.title} · ${access.tool}`,
+      displayTitle: appCardTitle(access),
       bodyPreview: appCallPreview(access),
+      bodyQuotes: true,
       origin: null,
+      ...(access.card?.card ? { card: access.card.card } : {}),
     }),
   };
 }
@@ -624,42 +633,36 @@ function appConfirmationApproval(
     targets: appCallTargets(access),
     alwaysAsk: true,
     display: async () => ({
-      displayTitle: question || `${access.title} · ${access.tool}`,
+      displayTitle: question || appCardTitle(access),
       bodyPreview: approvalBodyPreview(message, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      bodyQuotes: true,
       origin: null,
     }),
   };
 }
 
 function appCallPreview(access: AppCallAccess): string | null {
-  return approvalBodyPreview(
-    JSON.stringify(access.arguments),
-    APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
-  );
+  return approvalBodyPreview(access.card?.body ?? "", APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS);
 }
 
 function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): OwnerScopeIntentExtras {
+  const card = appBatchCard(rows.map(({ access }) => access));
   return {
     step: batch,
     targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
     covers: rows.map(({ step, access }) => ({
       step,
       targets: appCallTargets(access),
-      title: `${access.title} · ${access.tool}`,
+      ownThingsOnly: changesOwnThingsOnly(access),
+      title: appCardTitle(access),
       preview: appCallPreview(access),
     })),
     display: async () => ({
-      displayTitle: `要做 ${rows.length} 件事`,
-      bodyPreview: approvalBodyPreview(
-        rows
-          .map(
-            ({ access }, index) =>
-              `${index + 1}. ${access.title} · ${access.tool} · ${JSON.stringify(access.arguments)}`,
-          )
-          .join("\n"),
-        APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
-      ),
+      displayTitle: card.title,
+      bodyPreview: approvalBodyPreview(card.body, APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS),
+      bodyQuotes: true,
       origin: null,
+      ...(card.card ? { card: card.card } : {}),
     }),
   };
 }
@@ -678,6 +681,7 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
         mailPreviewText(mail, access.account),
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -693,6 +697,7 @@ function phoneCallApproval(access: PhoneCallAccess): OwnerScopeIntentExtras {
         access.preview,
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
+      bodyQuotes: true,
       origin: null,
       card: access.card,
       phoneCallId: access.callId,
@@ -716,6 +721,7 @@ function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
                 ? APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS
                 : MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
             ),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -731,6 +737,7 @@ function projectApproval(approval: ProjectApproval, askUntil: string): OwnerScop
         approval.body,
         MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
       ),
+      bodyQuotes: true,
       origin: null,
     }),
   };
@@ -786,6 +793,7 @@ function onlineApproval({ objective, files, submission }: OnlineConsent): OwnerS
     display: async () => ({
       displayTitle: title,
       bodyPreview: rows.map(({ label, value }) => `${label}：${value}`).join("\n"),
+      bodyQuotes: true,
       origin: null,
       card: {
         rows,
@@ -827,6 +835,27 @@ export function settingsTierRow(
   };
 }
 
+const settingValue = (value: unknown): string | undefined => {
+  if (typeof value === "boolean") return value ? "打开" : "关掉";
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const text = String(value);
+  return text === "" || cardWordsProblem(text) ? undefined : text;
+};
+
+function settingChanges(
+  changed: Readonly<Record<string, unknown>>,
+  before: Readonly<Record<string, unknown>>,
+): string {
+  return Object.entries(changed)
+    .flatMap(([key, value]) => {
+      const to = settingValue(value);
+      const from = settingValue(before[key]);
+      if (to === undefined) return [];
+      return [from === undefined ? `改成“${to}”` : `现在是“${from}”，要改成“${to}”`];
+    })
+    .join("\n");
+}
+
 function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
   const { ability } = access;
   const changed = Object.fromEntries(
@@ -845,7 +874,7 @@ function settingsApproval(access: SettingsAccess): OwnerScopeIntentExtras {
       bodyPreview: approvalBodyPreview(
         ability
           ? `现在是“${ability.before.zh}”，要改成“${ability.after.zh}”`
-          : JSON.stringify(changed),
+          : settingChanges(changed, access.before),
         APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
       ),
       origin: null,
@@ -1573,6 +1602,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       apps
         ? async (call) => {
             const value = await apps.run(call, {
+              refuseSecrets: async (title, values) => {
+                if (this.#appValuesCarrySecret(title, values))
+                  throw new OwnerScopeStop(outboundRefusal("secret", "typed_text"));
+              },
               authorize: async (access, step, batch) => {
                 if (!gate) reject();
                 const stopped = await gate({
@@ -2904,6 +2937,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
   }
 
+  #appValuesCarrySecret(to: string, values: RuntimeToolInvocation["arguments"]): boolean {
+    return this.#options.outboundContent.carriesSecret({
+      kind: "typed_text",
+      to,
+      content: JSON.stringify(values),
+    });
+  }
+
   #readTool(value: RuntimeToolInvocation): ReadTool | undefined {
     const named = this.#codingTool(value);
     const row = named
@@ -2912,7 +2953,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (!row || row.executor === RUNTIME_CONTEXT_EXECUTOR) return undefined;
     const { apps } = this.#options;
     if (row.targetType === "owner-app" && apps)
-      return { tool: row.tool, onlyReads: () => apps.onlyReads(value.arguments) };
+      return {
+        tool: row.tool,
+        onlyReads: async () =>
+          !this.#appValuesCarrySecret(row.tool, value.arguments) &&
+          (await apps.onlyReads(value.arguments)),
+      };
     return row.actionKind === "READ" &&
       row.sideEffect === "none" &&
       row.family !== "task_management"

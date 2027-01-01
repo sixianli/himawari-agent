@@ -18,6 +18,10 @@ on:
         description: 填 1 就先重放 scripts/delivery-mode/rehearsal/replay.json 里那几次真实失败
         required: false
         type: string
+      program:
+        description: 留空用生产现在的上线做法（实例文件的 deployProgram）；填 folder 或 packet 指定一种；填 back 先用 folder，最后一次上线切回 packet（ADR 0447）
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -234,8 +238,17 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_OLD: ${{ inputs.old }}
+          INPUT_PROGRAM: ${{ inputs.program }}
         run: |
           new="$(git rev-parse HEAD)"
+          program="${INPUT_PROGRAM:-$(python3 -I -c 'import json; print(json.load(open("scripts/delivery-mode/instances/andy-production.json"))["deployProgram"])')}"
+          case "$program" in
+            folder|packet) last="$program" ;;
+            back) program=folder; last=packet ;;
+            *) echo "REHEARSAL_PROGRAM_UNKNOWN $program"; exit 1 ;;
+          esac
+          echo "HIMAWARI_DEPLOY_PROGRAM=$program" >> "$GITHUB_ENV"
+          echo "REHEARSAL_LAST_PROGRAM=$last" >> "$GITHUB_ENV"
           if [ "$EVENT_NAME" = pull_request ]; then
             old="$(git rev-parse HEAD^1)"
           else
@@ -303,6 +316,7 @@ jobs:
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/new-package/release-package.tar" > "$log" 2>&1
           code=$?
           tail -n 80 "$log"
+          grep -h '^DEPLOY_SECONDS' "$log" >> "$GITHUB_STEP_SUMMARY"
           grep -h '^HANDOFF_GAP' "$log" >> "$GITHUB_STEP_SUMMARY" || echo "- 这次上线没有 HANDOFF_GAP 行" >> "$GITHUB_STEP_SUMMARY"
           python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed
       - name: 再退回旧版本，旧版本要能起来
@@ -313,13 +327,37 @@ jobs:
         run: |
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh restore "$GITHUB_WORKSPACE" 2>&1 | tee "$REHEARSAL_LOGS/restore.log"
           exit "${PIPESTATUS[0]}"
+      - name: 故意弄坏三次上线，旧版每次都要照常能用；之后再上线要成功（ADR 0447）
+        if: ${{ env.HIMAWARI_DEPLOY_PROGRAM == 'folder' }}
+        env:
+          NEW: ${{ steps.plan.outputs.new }}
+        run: |
+          set +e
+          package="$RUNNER_TEMP/new-package/release-package.tar"
+          failed=0
+          for how in install start power; do
+            sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh break "$how" "$NEW" "$GITHUB_WORKSPACE" "$package" >> "$REHEARSAL_LOGS/broken.log" 2>&1 || failed=1
+          done
+          tail -n 120 "$REHEARSAL_LOGS/broken.log"
+          grep -h '^REHEARSAL_BREAK_RESULT' "$REHEARSAL_LOGS/broken.log" >> "$GITHUB_STEP_SUMMARY"
+          log="$REHEARSAL_LOGS/deploy-after-breaks.log"
+          export HIMAWARI_DEPLOY_PROGRAM="$REHEARSAL_LAST_PROGRAM"
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" "$package" > "$log" 2>&1
+          code=$?
+          tail -n 40 "$log"
+          ls -A /opt/himawari/releases
+          [ -z "$(find /opt/himawari/releases -maxdepth 1 -name '.unfinished-*')" ] || failed=1
+          python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed || failed=1
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh rollback > "$REHEARSAL_LOGS/rollback-after-breaks.log" 2>&1 || failed=1
+          tail -n 10 "$REHEARSAL_LOGS/rollback-after-breaks.log"
+          exit "$failed"
       - name: 对照检查清单，少跑一条就不算过；清单也不许悄悄变短
         env:
           OLD: ${{ steps.plan.outputs.old }}
         run: |
           before="$RUNNER_TEMP/checks-before.json"
           git show "$OLD:scripts/delivery-mode/rehearsal/checks.json" > "$before" 2> /dev/null || : > "$before"
-          python3 -I scripts/delivery-mode/rehearsal/check_inventory.py scripts/delivery-mode/rehearsal/checks.json "$REHEARSAL_LOGS" "$before" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I scripts/delivery-mode/rehearsal/check_inventory.py scripts/delivery-mode/rehearsal/checks.json "$HIMAWARI_DEPLOY_PROGRAM" "$REHEARSAL_LOGS" "$before" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
       - name: 当作删掉的账号满了七天，库、文件、电脑、备份全清空，服务重新可用
         if: ${{ needs.scope.outputs.erase == '1' }}

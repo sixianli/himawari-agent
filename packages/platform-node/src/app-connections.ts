@@ -126,9 +126,31 @@ export function isAllowedAppServerUrl(url: URL): boolean {
 
 export interface AppTool {
   readonly name: string;
+  readonly title: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly readOnly: boolean;
+  readonly labels?: AppToolLabels;
+}
+
+export interface AppToolLabels {
+  readonly readOnly: boolean | null;
+  readonly destructive: boolean | null;
+}
+
+export function appToolTitle(tool: {
+  readonly name: string;
+  readonly title?: string | undefined;
+  readonly annotations?: { readonly title?: string | undefined } | undefined;
+}): string {
+  const given = (tool.title ?? tool.annotations?.title ?? "").trim();
+  if (given) return given;
+  const words = tool.name
+    .replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 const FIELD_TITLE_LENGTH = 60;
@@ -178,7 +200,6 @@ export interface AppConnectionDefinition {
   readonly serverUrl: string;
   readonly clientId?: string;
   readonly clientSecret?: string;
-  readonly trustsReadOnlyLabels: boolean;
   readonly titles?: DeviceConnectionTitles;
   readonly websiteUrl?: string;
   readonly signIn?: AppConnectionSignIn;
@@ -194,7 +215,6 @@ export interface AppConnectionApp {
   readonly name: string;
   readonly title: string;
   readonly serverUrl: string;
-  readonly trustsReadOnlyLabels: boolean;
   readonly added: boolean;
 }
 
@@ -218,6 +238,7 @@ interface Pending {
     readonly error: string | null;
     readonly iss: string | null;
   };
+  outcome?: AppConnectionOutcome;
 }
 
 interface SavedGrant {
@@ -253,12 +274,14 @@ export interface ProductionAppConnectionsOptions {
   readonly fetch?: FetchLike;
   readonly serverUrlAllowed?: (url: URL) => boolean;
   readonly onFailure?: (failure: { readonly app: string | null; readonly reason: string }) => void;
+  readonly onToolsListed?: (app: AppConnectionApp, tools: readonly AppTool[]) => void;
 }
 
 export class ProductionAppConnections {
   readonly #options: ProductionAppConnectionsOptions;
   readonly #definitions: ReadonlyMap<string, AppConnectionDefinition>;
   readonly #states = new Map<string, Pending>();
+  readonly #finishing = new Map<string, Promise<AppConnectionOutcome>>();
   readonly #fieldTitles = new Map<string, ReadonlyMap<string, Readonly<Record<string, string>>>>();
   readonly #withoutForms = new Set<string>();
   #writes: Promise<void> = Promise.resolve();
@@ -319,7 +342,6 @@ export class ProductionAppConnections {
       name: definition.name,
       title: definition.title,
       serverUrl: definition.serverUrl,
-      trustsReadOnlyLabels: definition.trustsReadOnlyLabels,
       added,
     };
   }
@@ -489,6 +511,8 @@ export class ProductionAppConnections {
     if (
       pending &&
       pending.reply === undefined &&
+      pending.outcome === undefined &&
+      !this.#finishing.has(input.state as string) &&
       pending.expiresAt > Date.parse(this.#options.now())
     )
       this.#remember(input.state as string, pending, {
@@ -506,17 +530,44 @@ export class ProductionAppConnections {
     readonly state: string;
   }): Promise<AppConnectionOutcome> {
     const pending = this.#states.get(input.state);
+    if (!pending) {
+      this.#options.onFailure?.({ app: null, reason: "state_unknown" });
+      return "expired";
+    }
+    if (pending.deviceId !== input.deviceId) {
+      this.#options.onFailure?.({ app: pending.name, reason: "device_mismatch" });
+      return "failed";
+    }
+    if (pending.outcome !== undefined) return pending.outcome;
+    const started = this.#finishing.get(input.state);
+    if (started) return started;
+    const finishing = this.#finishOnce(input.state, pending);
+    this.#finishing.set(input.state, finishing);
+    try {
+      return await finishing;
+    } finally {
+      this.#finishing.delete(input.state);
+    }
+  }
+
+  async #finishOnce(state: string, pending: Pending): Promise<AppConnectionOutcome> {
+    await this.#writes;
+    await this.#forget(state);
+    const outcome = await this.#finish(state, pending);
+    const { name, deviceId, callbackScheme, expiresAt } = pending;
+    this.#states.set(state, { name, deviceId, callbackScheme, expiresAt, outcome });
+    await this.#persist(state);
+    return outcome;
+  }
+
+  async #finish(state: string, pending: Pending): Promise<AppConnectionOutcome> {
     const fail = (
       reason: string,
       outcome: Exclude<AppConnectionOutcome, "connected" | "denied"> = "failed",
     ): AppConnectionOutcome => {
-      this.#options.onFailure?.({ app: pending?.name ?? null, reason });
+      this.#options.onFailure?.({ app: pending.name, reason });
       return outcome;
     };
-    if (!pending) return fail("state_unknown", "expired");
-    if (pending.deviceId !== input.deviceId) return fail("device_mismatch");
-    this.#states.delete(input.state);
-    await this.#forget(input.state);
     const reply = pending.reply;
     if (!reply) return fail("no_callback_received", "expired");
     if (pending.expiresAt <= Date.parse(this.#options.now()))
@@ -529,7 +580,7 @@ export class ProductionAppConnections {
     const { definition } = resolved;
     let granted: SavedGrant | undefined;
     const provider = this.#provider(definition, await this.#client(definition), {
-      state: input.state,
+      state,
       pending,
       saveTokens: (tokens) => {
         granted = { tokens, ...(pending.discovery ? { discovery: pending.discovery } : {}) };
@@ -723,9 +774,14 @@ export class ProductionAppConnections {
         titles.set(tool.name, schemaTitles([tool.inputSchema, tool.outputSchema]));
         found.push({
           name: tool.name,
+          title: appToolTitle(tool),
           description: tool.description ?? "",
           inputSchema: tool.inputSchema as Readonly<Record<string, unknown>>,
           readOnly: tool.annotations?.readOnlyHint === true,
+          labels: {
+            readOnly: tool.annotations?.readOnlyHint ?? null,
+            destructive: tool.annotations?.destructiveHint ?? null,
+          },
         });
       }
       cursor = listed.nextCursor;
@@ -741,7 +797,10 @@ export class ProductionAppConnections {
     const client = await this.open(name);
     if (!client) return undefined;
     try {
-      return await this.#listTools(name, client);
+      const tools = await this.#listTools(name, client);
+      const app = await this.definition(name);
+      if (app) this.#options.onToolsListed?.(app, tools);
+      return tools;
     } finally {
       await client.close();
     }
@@ -818,7 +877,6 @@ export class ProductionAppConnections {
       name: app.name,
       title: app.title,
       serverUrl: app.serverUrl,
-      trustsReadOnlyLabels: false,
     };
   }
 

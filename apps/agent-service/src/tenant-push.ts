@@ -1,10 +1,11 @@
 import path from "node:path";
-import type {
-  AgentId,
-  OwnerId,
-  ProactiveSealPort,
-  ProactiveStorePort,
-  ProductAuthorityFence,
+import {
+  type AgentId,
+  type OwnerId,
+  type ProactiveSealPort,
+  type ProactiveStorePort,
+  type ProductAuthorityFence,
+  ThreadCommandService,
 } from "@himawari-agent/application";
 import {
   APPLE_PUSH_SECRET_PURPOSE,
@@ -16,6 +17,7 @@ import {
 import type { MacPlacement } from "./mac-placement.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
+import { ProductionOwnerNotices } from "./production-owner-notices.js";
 import type { ProductionPerceptionExtraction } from "./production-perception-extraction.js";
 import type { ProductionPhone } from "./production-phone.js";
 import type { ProductionProactive } from "./production-proactive.js";
@@ -61,11 +63,55 @@ export async function startPush(
     perceptionExtraction,
   }: PushNeeds,
 ) {
-  const { configuration, repository, payloads, protector, errorOutput, clock, parts, lifecycle } =
-    tenant;
+  const {
+    configuration,
+    repository,
+    payloads,
+    protector,
+    errorOutput,
+    clock,
+    parts,
+    lifecycle,
+    ownerTimeZone,
+    authorityLifecycle,
+  } = tenant;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let applePush: ProductionApplePush | undefined;
   let pushOutbox: ProductionPushOutbox | undefined;
+  const ownerNotices = new ProductionOwnerNotices({
+    ownerId: configuration.ownerId,
+    agentId: configuration.agentId,
+    stateRoot: configuration.stateRoot,
+    threads: repository.threadRepository(),
+    commands: new ThreadCommandService({
+      repository: repository.threadRepository(),
+      clock: { now: () => clock.now() },
+      authority: () => authorityLifecycle.authorityFence(),
+    }),
+    payloads,
+    protector,
+    clock: { now: () => clock.now() },
+    locale: async () =>
+      (
+        await repository.ownerPreferences().read({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+        })
+      ).locale ?? "zh-CN",
+    timeZone: ownerTimeZone,
+    onUnreadable: (noticeId) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "owner-notice.unreadable",
+        noticeId,
+      }),
+    onFailure: (error) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "owner-notice.not_posted",
+        code: stableErrorCode(error),
+      }),
+  });
   if (configuration.runPolicy?.applePush) {
     const pushRepository = repository;
     const messageUrgency = async (messageId: string) =>
@@ -145,7 +191,8 @@ export async function startPush(
           if (!subthreads) return { matters: [] };
           return subthreads.backgroundWork();
         },
-        publicOrigin: configuration.publicOrigin,
+        phoneRequests: parts.phoneRequests,
+        keepNotice: (notice) => ownerNotices.keep(notice),
         now: () => clock.now(),
         onDelivery: pushDelivered,
         onFailure: (error) =>
@@ -193,5 +240,6 @@ export async function startPush(
   });
   lifecycle.register({ name: "apple-push-sender", close: () => applePushSender?.close() });
   lifecycle.register({ name: "push-outbox", close: () => pushOutbox?.stop() });
-  return { applePush, pushOutbox };
+  lifecycle.register({ name: "owner-notices", close: () => ownerNotices.stop() });
+  return { applePush, pushOutbox, ownerNotices };
 }

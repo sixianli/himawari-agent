@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   type AgentId,
+  DEVICE_ACTION_OPEN_STATES,
   type OwnerId,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ToolActionRegistry,
@@ -16,6 +17,7 @@ import type { OwnerAllowances } from "./owner-allowances.js";
 import type { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
 import { BROWSER_DOWNLOADS_DIRECTORY } from "./production-browser-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import { productionDeviceAccessAsks } from "./production-device-access-asks.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { ProductionDeviceActionFiles } from "./production-device-action-files.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
@@ -74,6 +76,25 @@ export function startDeviceWork(
     now: () => new Date(clock.now()),
   });
   const deviceActionStore = repository.deviceActions();
+  const requestScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+  parts.phoneRequests.watch("vault_approval", async () =>
+    (await repository.vault().listPendingRequests({ ...requestScope, now: clock.now() })).map(
+      ({ id }) => id,
+    ),
+  );
+  parts.phoneRequests.watch("vault_code", async () =>
+    vault.pendingCodes(requestScope).map(({ id }) => id),
+  );
+  parts.phoneRequests.watch("device_action", async () =>
+    (
+      await deviceActionStore.list({
+        ...requestScope,
+        deviceId: null,
+        states: DEVICE_ACTION_OPEN_STATES,
+        limit: 200,
+      })
+    ).map(({ id }) => id),
+  );
   const perceptionConfiguration = () =>
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
   const deviceActionFiles = new ProductionDeviceActionFiles({
@@ -124,6 +145,17 @@ export function startDeviceWork(
   });
   const deviceActions = createProductionDeviceActions({
     lateReads: deviceLateReads,
+    access: productionDeviceAccessAsks({
+      ownerScope,
+      registry: toolActions,
+      locale: async () =>
+        (await repository.ownerPreferences().read(perceptionScope)).locale ?? "zh-CN",
+      deviceName: async (deviceId) =>
+        (await repository.pairedDevices().listDevices(perceptionScope)).find(
+          ({ id }) => id === deviceId,
+        )?.name ?? deviceId,
+      wanted: (record) => deviceLateReads.wantedByOwner(record),
+    }),
     scope: perceptionScope,
     store: deviceActionStore,
     files: deviceActionFiles,

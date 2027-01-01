@@ -171,7 +171,7 @@ public enum DemoChatFixtures {
         ]
     }
 
-    private static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
+    static func message(_ id: String, _ sequence: Int, role: String, runId: String? = nil, at date: Date, options: [String: Any]? = nil, chosenFrom: [String: String]? = nil) -> [String: Any] {
         var object: [String: Any] = [
             "messageId": id, "sequence": sequence, "role": role, "contentRef": "text:\(id)",
             "status": "committed", "committedAt": iso(date),
@@ -346,7 +346,7 @@ public enum DemoChatFixtures {
         return records
     }
 
-    private static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
+    static func osaka(messages: [[String: Any]], runs: [DemoRun], texts: [String: String]) -> DemoChatState {
         var state = DemoChatState()
         let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50))
         state.threads = [decode(base)]
@@ -648,6 +648,19 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func deletingFiles() -> DemoChatState {
+        let start = todayAt(18, 2)
+        let runId = "run:own:demo-covers"
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: runId, at: start),
+                message("m2", 2, role: "agent", runId: runId, at: start.addingTimeInterval(20)),
+            ],
+            runs: [.done(runId, for: "m1")],
+            texts: ["text:m1": "旧封面不要了，清一下", "text:m2": "找到两张旧封面，你看一眼再删。"]
+        )
+    }
+
     static let lineRunId = "run:line:demo-mail"
 
     public static func fromLine() -> DemoChatState {
@@ -695,6 +708,14 @@ public enum DemoChatFixtures {
             messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: todayAt(18, 2))],
             runs: [.waiting(bookingRunId, for: "m1", status: "awaiting_approval")],
             texts: ["text:m1": "帮我在天气网站弄个免费的账号，以后你查天气用"]
+        )
+    }
+
+    public static func appPage() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: todayAt(18, 2))],
+            runs: [.waiting(bookingRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": "把周末要买的东西记成一页，放进笔记里的那个清单"]
         )
     }
 

@@ -8,6 +8,8 @@ side_units="${HIMAWARI_OPS_SIDE_UNITS:-magpie.service}"
 node_bin="${HIMAWARI_OPS_NODE:-/opt/himawari/node/bin/node}"
 database="${HIMAWARI_OPS_DATABASE:-/var/lib/himawari/state/data/product.sqlite}"
 config="${HIMAWARI_OPS_CONFIG:-/etc/himawari/config.json}"
+config_directory="$(dirname "$config")"
+config="$(readlink -e "$config" || printf '%s' "$config")"
 public_key="${HIMAWARI_OPS_PUBLIC_KEY:-}"
 lock_file="${HIMAWARI_OPS_LOCK:-}"
 systemctl_bin="${HIMAWARI_OPS_SYSTEMCTL:-systemctl}"
@@ -71,6 +73,14 @@ refuse() {
   exit "${3:-64}"
 }
 
+serving_release() {
+  if [[ -L "$install_root/current" ]]; then
+    readlink -e "$install_root/current"
+  else
+    grep -oE "$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}" "$unit_path" 2> /dev/null | head -1
+  fi
+}
+
 start_time_in_utc() {
   [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || return 1
   if [[ "$1" == *Z ]]; then
@@ -87,8 +97,7 @@ if [[ "$action" == masking-gap ]]; then
   rules_at="${rules_at//[[:space:]]/}"
   [[ "$rules_at" =~ ^[0-9a-f]{40}$ ]] || refuse MASKING_GAP_AT_INVALID "masking-gap needs at: the full commit whose masking rules to compare with" 64
   git -C "$mirror" merge-base --is-ancestor "$rules_at" main 2> /dev/null || refuse MASKING_GAP_AT_INVALID "that commit is not on main" 64
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   modules="$(find "${serving:-$install_root/none}" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/sensitive-capture' 2> /dev/null | head -1)"
   [[ -n "$modules" ]] || refuse MASKING_GAP_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
   modules="${modules%/@himawari-agent/sensitive-capture}"
@@ -106,8 +115,7 @@ if [[ "$action" == masking-gap ]]; then
 fi
 if [[ "$action" == typed-secret-count ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
-  typed_release_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  typed_serving="$(grep -oE "$typed_release_pattern" "$unit_path" 2> /dev/null | head -1)"
+  typed_serving="$(serving_release)"
   typed_modules="$(find "${typed_serving:-$install_root/none}" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/platform-node' 2> /dev/null | head -1)"
   [[ -n "$typed_modules" ]] || refuse TYPED_SECRET_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
   typed_staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse TYPED_SECRET_STAGING_FAILED "the service account could not make a temporary directory" 70
@@ -136,8 +144,7 @@ fi
 if [[ "$action" == sight-probe ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   [[ -x "$node_bin" && -r "$config" ]] || refuse SIGHT_PROBE_UNAVAILABLE "$node_bin or $config is missing" 70
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   sight_words="$(find "${serving:-$install_root/none}" -maxdepth 8 -path '*/node_modules/@himawari-agent/prompt-catalog/dist/index.js' 2> /dev/null | head -1)"
   [[ -n "$sight_words" ]] || refuse SIGHT_PROBE_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
   work="$(mktemp -d)"
@@ -151,8 +158,7 @@ if [[ "$action" == sight-probe ]]; then
 fi
 if [[ "$action" == last-request-probe ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   asking_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
   [[ -n "$serving" && -n "$asking_program" && -e "$(dirname "$asking_program")/ask-last-again.js" ]] \
     || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} cannot ask the last request again yet; wait for the deploy that carries it" 70
@@ -181,7 +187,7 @@ JS
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == push-history || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, backup-prove, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, push-history, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == cloud-voice-probe || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == voice-front-install || "$action" == picture-maker-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == day-review || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == backup-restore-drill || "$action" == backup-prove || "$action" == backup-cloudflare-install || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == judge-keys || "$action" == connection-trial || "$action" == gateway-models || "$action" == magpie-update || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == memory-changes || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == developer-numbers || "$action" == db-size || "$action" == disk-use || "$action" == model-wait || "$action" == chat-apps || "$action" == app-tools || "$action" == push-history || "$action" == voice-calls || "$action" == recall-use || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == real-jobs || "$action" == memory-corrections || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, voice-front-install, picture-maker-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, day-review, draft-layer-probe, deploy-host, backup-status, backup-run, backup-restore-drill, backup-prove, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, judge-keys, connection-trial, gateway-models, magpie-update, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, memory-changes, developer-facts, developer-pages, owed-things, tool-context, developer-numbers, db-size, disk-use, model-wait, chat-apps, app-tools, push-history, voice-calls, recall-use, speech-probe, eval-record, eval-record-key, real-jobs, memory-corrections, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -502,6 +508,19 @@ sys.exit(1) if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) else 
   exit 0
 fi
 
+if [[ "$action" == picture-maker-install ]]; then
+  IFS= read -r -t 10 picture_key || true
+  [[ "$picture_key" =~ ^[A-Za-z0-9._|=+/:-]{20,512}$ ]] || refuse PICTURE_MAKER_KEY_INVALID "standard input is not one key of a drawing service" 70
+  secret_dir="$state_root/state/secrets"
+  [[ -d "$secret_dir" && ! -L "$secret_dir" ]] || refuse PICTURE_MAKER_SECRETS_MISSING "$secret_dir is not a directory" 70
+  incoming="$(mktemp "$secret_dir/.picture-maker.XXXXXX")" || refuse PICTURE_MAKER_INSTALL_FAILED "no new file in $secret_dir" 70
+  trap 'rm -f "$incoming"' EXIT
+  printf '%s' "$picture_key" > "$incoming" && chmod 600 "$incoming" && "$chown_bin" "$service_account:$service_account" "$incoming" && mv -f "$incoming" "$secret_dir/picture-maker.v1" || refuse PICTURE_MAKER_INSTALL_FAILED "the key could not be written to $secret_dir" 70
+  echo "OPS_PICTURE_MAKER_INSTALLED secret=picture-maker.v1 bytes=$(stat -c %s "$secret_dir/picture-maker.v1") mode=$(stat -c %a "$secret_dir/picture-maker.v1")"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == phone-line-install || "$action" == phone-line-status ]]; then
   phone_line="$(mktemp -d)"
   trap 'rm -rf "$phone_line"' EXIT
@@ -552,7 +571,7 @@ fi
 if [[ "$action" == testflight-daily-status ]]; then
   "$systemctl_bin" list-timers 'himawari-testflight-daily-*.timer' --no-pager 2>&1 | sed 's/^/OPS_TESTFLIGHT_DAILY_TIMER /'
   echo "OPS_TESTFLIGHT_DAILY_PUSH $("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
-  for name in trigger verify nightly audit; do
+  for name in trigger verify follow-up nightly audit; do
     "$journalctl_bin" -u "himawari-testflight-daily-$name.service" -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | sed "s/^/OPS_TESTFLIGHT_DAILY_LOG $name /" || true
   done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -572,8 +591,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
       trace_choice=(--since "$trace_since")
     fi
   fi
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse EVAL_CHATS_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
   [[ -n "$serving_path" ]] || refuse EVAL_CHATS_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH" 70
@@ -622,8 +640,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-thi
 fi
 
 if [[ "$action" == push-test ]]; then
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse PUSH_TEST_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
   [[ -n "$serving_path" ]] || refuse PUSH_TEST_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH" 70
@@ -1108,8 +1125,7 @@ try_connections() {
 
 if [[ "$action" == connection-trial ]]; then
   [[ -x "$node_bin" && -r "$config" ]] || refuse CONNECTION_TRIAL_UNAVAILABLE "$node_bin or $config is missing" 70
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
   trial_program="$(find "$serving" -maxdepth 7 -path '*/node_modules/@himawari-agent/agent-service/dist/main.js' 2> /dev/null | head -1)"
   [[ -n "$serving" && -n "$trial_program" && -e "$(dirname "$trial_program")/try-connections.js" ]] \
@@ -1444,8 +1460,7 @@ load_sealed_list() {
   [[ "$(wc -c < "$work/in")" -le "$eval_record_limit" ]] || refuse "${prefix}_TOO_LARGE" "more than $eval_record_limit bytes on standard input" 65
   git -C "$mirror" show main:scripts/operations/real-jobs-transport.mjs > "$work/transport.mjs" 2> /dev/null && [[ -s "$work/transport.mjs" ]] \
     || refuse "${prefix}_SCRIPT_MISSING" "main in $mirror has no scripts/operations/real-jobs-transport.mjs" 70
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse "${prefix}_RELEASE_UNKNOWN" "$unit_path names no release with bin/himawari under $install_root/releases" 70
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
   admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
@@ -1660,9 +1675,8 @@ computers_probe() {
     fi
   done
   rm -f "$reach_big"
-  local probe_runtime="" candidate serving releases_pattern
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  local probe_runtime="" candidate serving
+  serving="$(serving_release)"
   if [[ -n "$serving" ]]; then
     candidate="$(find "$serving" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/agent-service' 2> /dev/null | head -1)"
     [[ -n "$candidate" ]] && probe_runtime="${candidate%/node_modules/@himawari-agent/agent-service}"
@@ -2329,11 +2343,10 @@ if [[ "$action" == project-computers-probe ]]; then
 fi
 
 project_github_probe() {
-  local releases_pattern serving modules
+  local serving modules
   [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   [[ -n "$serving" && -d "$serving" ]] || refuse PROJECT_GITHUB_RELEASE_UNKNOWN "$unit_path names no release under $install_root/releases" 70
   modules="$(find "$serving/" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent' 2> /dev/null | head -1)"
   [[ -n "$modules" ]] || refuse PROJECT_GITHUB_RELEASE_INCOMPLETE "the serving release ${serving##*/} has no node_modules/@himawari-agent" 70
@@ -3038,8 +3051,6 @@ PY
 }
 
 deploy_host_report() {
-  local config_directory
-  config_directory="$(dirname "$config")"
   echo "OPS_DEPLOY_ACCOUNT $(id "$service_account" 2>&1 | cut -c1-200)"
   echo "OPS_DEPLOY_SYSTEM kernel=$(uname -r) machine=$(uname -m) os=$( (. /etc/os-release 2>/dev/null; echo "${ID:-unknown}-${VERSION_ID:-unknown}") ) systemd=$("$systemctl_bin" --version 2>/dev/null | head -1 | awk '{print $2}') node=$("$node_bin" --version 2>/dev/null || echo unavailable)"
   local key
@@ -4122,8 +4133,8 @@ const hits = recent.reduce((sum, errand) => sum + errand.hits, 0);
 const slowest = Math.max(0, ...recent.map((errand) => errand.slowestTapMs));
 const proven = taps >= enough.taps && hits / taps >= enough.hits / enough.taps && slowest <= enough.slowest_tap_ms;
 console.log(`OPS_PHONE_ERRANDS ${JSON.stringify({ kept: errands.length, recent: recent.length, taps, hits, slowest_tap_ms: slowest, proven_on_the_phone: proven })}`);
-for (const { at, end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals } of errands.slice(-20))
-  console.log(`OPS_PHONE_ERRAND ${JSON.stringify({ at, end, app: appVersion, board: boardVersion, looks, taps, hits, unheard, slowest_tap_ms: slowestTapMs, slowest_look_ms: slowestLookMs, longest_gap_ms: longestPictureGapMs, refusals })}`);
+for (const { at, end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why = null, fault = null } of errands.slice(-20))
+  console.log(`OPS_PHONE_ERRAND ${JSON.stringify({ at, end, app: appVersion, board: boardVersion, looks, taps, hits, unheard, slowest_tap_ms: slowestTapMs, slowest_look_ms: slowestLookMs, longest_gap_ms: longestPictureGapMs, refusals, why, fault })}`);
 JS
   ) || echo "OPS_PHONE_ERRANDS failed"
 }
@@ -4305,8 +4316,7 @@ if [[ "$action" == developer-facts ]]; then
 fi
 
 if [[ "$action" == developer-pages ]]; then
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving="$(serving_release)"
   [[ -n "$serving" && -d "$serving" ]] || refuse DEVELOPER_PAGES_RELEASE_UNKNOWN "$unit_path names no release under $install_root/releases" 70
   modules="$(find "$serving/" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent' 2> /dev/null | head -1)"
   [[ -n "$modules" ]] || refuse DEVELOPER_PAGES_RELEASE_INCOMPLETE "the serving release ${serving##*/} has no node_modules/@himawari-agent" 70
@@ -4522,6 +4532,39 @@ JS
   ) 2>&1
 }
 
+app_tools_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_APP_TOOLS unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const report = (name, prefix, fields) => {
+  const rows = database
+    .prepare("SELECT value_json FROM product_state_records WHERE substr(key, 1, ?) = ?")
+    .all(prefix.length, prefix)
+    .map(({ value_json }) => JSON.parse(value_json))
+    .map((value) => Object.fromEntries(fields.map((field) => [field, value[field] ?? null])))
+    .map((value) => JSON.stringify(value))
+    .sort();
+  console.log(`OPS_APP_TOOLS ${name} rows=${rows.length}`);
+  for (const row of rows) console.log(`OPS_APP_TOOLS ${name} ${row}`);
+};
+report("listed", "app-tools-listed:", ["app", "labels"]);
+report("read", "app-tool-reading:", ["app", "label", "reading", "tool", "confidence"]);
+report("agreed", "app-tool-agreed:", ["app", "tool"]);
+report("words", "app-tool-words:", ["app", "tool", "words"]);
+JS
+  ) 2>&1
+}
+
+if [[ "$action" == app-tools ]]; then
+  app_tools_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
 if [[ "$action" == chat-apps ]]; then
   chat_apps_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -4602,9 +4645,8 @@ if [[ "$action" == voice-calls ]]; then
 fi
 
 speech_probe() {
-  local serving releases_pattern speech
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  local serving speech
+  serving="$(serving_release)"
   [[ -n "$serving" ]] || refuse SPEECH_PROBE_RELEASE_UNKNOWN "$unit_path names no release under $install_root/releases" 70
   speech="$(find "$serving" -maxdepth 8 -type d -path '*/node_modules/@himawari-agent/platform-node/dist/speech' 2> /dev/null | head -1)"
   [[ -n "$speech" ]] || refuse SPEECH_PROBE_NOT_IN_RELEASE "$serving has no platform-node/dist/speech" 70

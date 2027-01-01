@@ -1,3 +1,4 @@
+import { THINKING_TOKENS } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { measuredQuestion, sittingOf } from "../../scripts/evals/exam-sitting.ts";
 import { type Examinee, openExaminee } from "../../scripts/evals/examinee.ts";
@@ -5,7 +6,7 @@ import { type Examinee, openExaminee } from "../../scripts/evals/examinee.ts";
 const THINKS_ALWAYS = "claude-2/claude-sonnet-5-6";
 const CAN_STOP_THINKING = "claude-2/claude-haiku-5-5";
 
-const LIMITS = { maxOutputTokens: 1024, reasoningOutputTokens: 1024, requestTimeoutMs: 60_000 };
+const LIMITS = { maxOutputTokens: 1024, requestTimeoutMs: 60_000 };
 
 const open: Examinee[] = [];
 
@@ -102,7 +103,7 @@ describe("考试时的答题人", () => {
       headers: { "x-api-key": "loopback-fixture-key" },
       body: {
         model: THINKS_ALWAYS,
-        max_tokens: 1024,
+        max_tokens: 1024 + THINKING_TOKENS,
         thinking: { type: "adaptive" },
         output_config: { effort: "low" },
       },
@@ -157,7 +158,7 @@ describe("考试时的答题人", () => {
       model: CAN_STOP_THINKING,
       answers: [() => refused(529), () => answer("写到一半", "max_tokens")],
     });
-    expect(await examinee.ask("起个标题", LIMITS)).toMatchObject({ text: "", usd: 0.01024 });
+    expect(await examinee.ask("起个标题", LIMITS)).toMatchObject({ text: "", usd: 0.0512 });
     expect(asked).toHaveLength(2);
   });
 

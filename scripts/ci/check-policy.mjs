@@ -353,9 +353,10 @@ export function validateWorkflow(policy, source, toolchain) {
           JSON.stringify(
             Object.fromEntries(Object.entries(member).sort(([a], [b]) => a.localeCompare(b))),
           );
+        const startedFrom = ({ key, runner, node }) => canonical({ key, runner, node });
         assert(
-          sameSet(matrix.include.map(canonical), check.members.map(canonical)),
-          `Matrix members differ: ${check.id}`,
+          sameSet(matrix.include.map(canonical), check.members.map(startedFrom)),
+          `Matrix members differ: ${check.id} must list only key, runner and node of each member`,
         );
       } else
         assert(

@@ -5,6 +5,7 @@
 "kind.heartRate" = "心拍数";
 "kind.restingHeartRate" = "安静時心拍数";
 "kind.heartRateVariabilitySDNN" = "心拍変動";
+"kind.heartRateVariabilityRMSSD" = "心拍変動（RMSSD）";
 "kind.oxygenSaturation" = "血中酸素";
 "kind.respiratoryRate" = "呼吸数";
 "kind.bodyMass" = "体重";
@@ -133,6 +134,7 @@
 "kind.handwashingEvent" = "手洗い";
 "kind.toothbrushingEvent" = "歯磨き";
 "kind.bleedingAfterPregnancy" = "妊娠後の出血";
+"kind.bleedingAfterMenopause" = "閉経後の出血";
 "kind.bleedingDuringPregnancy" = "妊娠中の出血";
 "kind.cervicalMucusQuality" = "頸管粘液の状態";
 "kind.contraceptive" = "避妊";
@@ -140,6 +142,7 @@
 "kind.intermenstrualBleeding" = "不正出血";
 "kind.irregularMenstrualCycles" = "不規則な月経";
 "kind.lactation" = "授乳";
+"kind.menopausalState" = "更年期の状態";
 "kind.menstrualFlow" = "月経";
 "kind.ovulationTestResult" = "排卵検査の結果";
 "kind.persistentIntermenstrualBleeding" = "持続的な不正出血";
@@ -218,6 +221,8 @@
 "value.indeterminate" = "判定不能";
 "value.luteinizingHormoneSurge" = "黄体形成ホルモンの上昇";
 "value.estrogenSurge" = "エストロゲンの上昇";
+"value.menopause" = "閉経";
+"value.perimenopause" = "閉経周辺期";
 "value.present" = "あり";
 "value.mild" = "軽度";
 "value.moderate" = "中程度";
@@ -315,6 +320,8 @@
 "workout.swimBikeRun" = "マルチスポーツ";
 "workout.transition" = "トランジション";
 "workout.underwaterDiving" = "ダイビング";
+"workout.rest" = "休憩";
+"workout.group" = "グループ";
 "workout.other" = "その他のワークアウト";
 "unit.count" = "%@ 回";
 "unit.steps" = "%@ 歩";

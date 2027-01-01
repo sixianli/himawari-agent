@@ -85,8 +85,11 @@ def fetch(settings, target, available, at_least_days_old, clock):
     info = json.loads((bundle / "backup-info.json").read_text(encoding="utf-8"))
     put_databases_back(root, bundle, info)
     if newest != snapshot:
-        kept = [part for path in (str(Path(settings["config"]).parent), backup.secret_directory(settings)) for part in ("--include", path)]
+        configuration = backup.replica_root(settings) / backup.CONFIGURATION
+        inside(root, configuration).unlink(missing_ok=True)
+        kept = [part for path in (str(Path(settings["config"]).parent), str(configuration), backup.secret_directory(settings)) for part in ("--include", path)]
         backup.restic(newest_repository, ["restore", newest, "--target", str(root), "--no-lock", *kept])
+    following.owned_by_service(settings, backup.put_configuration_back(settings, root, bundle), 0o600)
     database = inside(root, backup.database_path(settings))
     os.replace(bundle / backup.REPLICA_DATABASE, database)
     followed = root / ".followed"
@@ -275,6 +278,7 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
             backup.note_restore_drill(settings, {"state": "running", "at": backup.iso_now(clock)})
             done = drill(settings, clock, output)
             backup.note_restore_drill(settings, {"state": "passed", "at": backup.iso_now(clock), "oldCopyToo": done["oldest"] is not None})
+            backup.restored_again(settings, {"copy": backup.LOCKED_TAG}, clock, errors)
         return 0
     except (BackupError, OSError, ValueError, KeyError, sqlite3.Error) as error:
         print("RESTORE_FAILED " + str(error), file=errors)

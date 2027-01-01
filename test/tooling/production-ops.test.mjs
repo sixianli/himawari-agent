@@ -2200,6 +2200,12 @@ db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:
     });
     expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
     expect(good.all).not.toContain("dact_1");
+    expect(good.all).toContain('"refusals":{"moved":1},"why":null,"fault":null}');
+    expect(
+      says([
+        { ...errand(0, 0, 0), end: "boardGone", why: "notPaired", fault: "CBATTErrorDomain 15" },
+      ]).all,
+    ).toContain('"why":"notPaired","fault":"CBATTErrorDomain 15"}');
     expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 50, 4001)]).sum.proven_on_the_phone).toBe(false);
@@ -3157,6 +3163,39 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(readFileSync(path.join(secrets, "voice-front-host.v1"), "utf8")).toBe(key);
   });
 
+  it("[ADR-0445] puts the key of the drawing service among the service's secrets and never prints it", () => {
+    const directory = temporary();
+    const stateRoot = path.join(directory, "state-root");
+    const secrets = path.join(stateRoot, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const chown = path.join(directory, "chown");
+    writeFileSync(
+      chown,
+      `#!/bin/bash\necho "$1" > ${JSON.stringify(path.join(directory, "owner"))}\n`,
+    );
+    chmodSync(chown, 0o755);
+    const settings = { HIMAWARI_OPS_STATE_ROOT: stateRoot, HIMAWARI_OPS_CHOWN: chown };
+    const key = `LLM|1234567890|${"aB3x".repeat(6)}`;
+    const { child } = run("picture-maker-install", directory, settings, `${key}\n`);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      `OPS_PICTURE_MAKER_INSTALLED secret=picture-maker.v1 bytes=${key.length} mode=600`,
+    );
+    expect(child.stdout).not.toContain("aB3x");
+    expect(readFileSync(path.join(secrets, "picture-maker.v1"), "utf8")).toBe(key);
+    expect(readFileSync(path.join(directory, "owner"), "utf8")).toBe(
+      "himawari-prod:himawari-prod\n",
+    );
+
+    const wrong = run("picture-maker-install", directory, settings, "hunter2 hunter2\n").child;
+    expect(wrong.status).toBe(70);
+    expect(wrong.stderr).toContain("OPS_REFUSED PICTURE_MAKER_KEY_INVALID");
+    expect(`${wrong.stdout}${wrong.stderr}`).not.toContain("hunter2");
+    expect(readFileSync(path.join(secrets, "picture-maker.v1"), "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["picture-maker.v1"]);
+  });
+
   it("[ADR-0402] asks the phone line program from main how it is doing", () => {
     const directory = temporary();
     const { child } = run("phone-line-status", directory, {
@@ -3256,46 +3295,57 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(existsSync(path.join(root, "etc/himawari-testflight-daily"))).toBe(false);
   });
 
-  it("sends the test push with the serving release as the service account and prints only counts", () => {
-    const directory = temporary();
-    const install = path.join(directory, "opt");
-    const release = path.join(install, "releases", "2026-11-29-81d94d42");
-    mkdirSync(path.join(release, "bin"), { recursive: true });
-    const cli = path.join(release, "bin", "himawari");
-    writeFileSync(
-      cli,
-      `#!/bin/bash\necho "cli PATH=$PATH $*" >> ${JSON.stringify(path.join(directory, "calls"))}\necho '{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":[]}'\n`,
-    );
-    chmodSync(cli, 0o755);
-    const unit = path.join(directory, "himawari-prod.service");
-    writeFileSync(
-      unit,
-      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
-    );
-    const runuser = path.join(directory, "runuser");
-    writeFileSync(
-      runuser,
-      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
-    );
-    chmodSync(runuser, 0o755);
-    const { child } = run("push-test", directory, {
-      HIMAWARI_OPS_INSTALL_ROOT: install,
-      HIMAWARI_OPS_UNIT_PATH: unit,
-      HIMAWARI_OPS_RUNUSER: runuser,
-      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
-      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
-    });
-    expect(child.stderr).toBe("");
-    expect(child.status).toBe(0);
-    expect(child.stdout).toMatch(
-      /^OPS_PUSH_TEST \{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":\[\]\}$/m,
-    );
-    const calls = readFileSync(path.join(directory, "calls"), "utf8");
-    expect(calls).toContain("runuser -u himawari-prod");
-    expect(calls).toContain(
-      "cli PATH=/opt/himawari/node/bin:/usr/bin push test --config /etc/himawari/config.json --secret-dir /var/lib/himawari/state/secrets",
-    );
-  });
+  it.each([
+    ["the unit names", (release) => release],
+    ["[ADR 0447] the pointer names", (_release, install) => path.join(install, "current")],
+  ])(
+    "sends the test push with the release %s as the service account and prints only counts",
+    (_, named) => {
+      const directory = temporary();
+      const install = path.join(directory, "opt");
+      const release = path.join(install, "releases", "2026-11-29-81d94d42");
+      const configuration = path.join(release, "config.json");
+      const configured = path.join(directory, "config.json");
+      symlinkSync(configuration, configured);
+      mkdirSync(path.join(release, "bin"), { recursive: true });
+      const cli = path.join(release, "bin", "himawari");
+      writeFileSync(
+        cli,
+        `#!/bin/bash\necho "cli PATH=$PATH $*" >> ${JSON.stringify(path.join(directory, "calls"))}\necho '{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":[]}'\n`,
+      );
+      chmodSync(cli, 0o755);
+      const unit = path.join(directory, "himawari-prod.service");
+      writeFileSync(
+        unit,
+        `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=node --prefix ${named(release, install)}\n`,
+      );
+      writeFileSync(configuration, "{}");
+      if (named(release, install) !== release) symlinkSync(release, named(release, install));
+      const runuser = path.join(directory, "runuser");
+      writeFileSync(
+        runuser,
+        `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+      );
+      chmodSync(runuser, 0o755);
+      const { child } = run("push-test", directory, {
+        HIMAWARI_OPS_INSTALL_ROOT: install,
+        HIMAWARI_OPS_UNIT_PATH: unit,
+        HIMAWARI_OPS_RUNUSER: runuser,
+        HIMAWARI_OPS_CONFIG: configured,
+        HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+      });
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(child.stdout).toMatch(
+        /^OPS_PUSH_TEST \{"outputSchemaVersion":1,"command":"push.test","registrations":1,"sent":1,"failures":\[\]\}$/m,
+      );
+      const calls = readFileSync(path.join(directory, "calls"), "utf8");
+      expect(calls).toContain("runuser -u himawari-prod");
+      expect(calls).toContain(
+        `cli PATH=/opt/himawari/node/bin:/usr/bin push test --config ${configuration} --secret-dir /var/lib/himawari/state/secrets`,
+      );
+    },
+  );
 
   it("eval-chats exports chats read-only as the service account and prints them only sealed to the eval key", () => {
     const directory = temporary();
@@ -5425,6 +5475,17 @@ if "--wait-seconds" in sys.argv and tries < 3:
       directory,
       'import time\ntime.sleep(4)\nprint("BACKUP_PASSED {}")',
     );
+    const ownProcesses = path.join(directory, "own-processes");
+    mkdirSync(ownProcesses);
+    writeFileSync(
+      path.join(ownProcesses, "ps"),
+      `#!/bin/bash\nPATH=\${PATH#*:}\nps "$@" | grep -F ${JSON.stringify(directory)}\n`,
+      { mode: 0o755 },
+    );
+    const backupOfAnotherTest = spawn("sleep", ["30"], {
+      argv0: "restic --repo another-test backup",
+      stdio: "ignore",
+    });
     const { child } = run("backup-run", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -5435,7 +5496,13 @@ if "--wait-seconds" in sys.argv and tries < 3:
       HIMAWARI_OPS_DATABASE: database,
       HIMAWARI_OPS_STATE_ROOT: directory,
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+      PATH: `${ownProcesses}:${process.env.PATH}`,
     });
+    const stillRunning = spawnSync("ps", ["-o", "args=", "-p", String(backupOfAnotherTest.pid)], {
+      encoding: "utf8",
+    });
+    backupOfAnotherTest.kill();
+    expect(stillRunning.stdout).toContain("restic --repo another-test backup");
     expect(child.status, child.stderr).toBe(0);
     expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
       [],

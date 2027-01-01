@@ -89,9 +89,10 @@ extension DeviceAPI: DeviceActionTransport {
         let semanticSnapshotHash: String
         let recentAuthenticationRef = "device"
         let purchase: PendingApproval.Purchase?
+        let keptFiles: [String]
 
         enum CodingKeys: String, CodingKey {
-            case approvalRequestId, expectedRevision, decision, semanticSnapshotHash, editedPayloadRef, recentAuthenticationRef, purchase
+            case approvalRequestId, expectedRevision, decision, semanticSnapshotHash, editedPayloadRef, recentAuthenticationRef, purchase, keptFiles
         }
 
         func encode(to encoder: Encoder) throws {
@@ -103,6 +104,7 @@ extension DeviceAPI: DeviceActionTransport {
             try container.encodeNil(forKey: .editedPayloadRef)
             try container.encode(recentAuthenticationRef, forKey: .recentAuthenticationRef)
             try container.encodeIfPresent(purchase, forKey: .purchase)
+            if !keptFiles.isEmpty { try container.encode(keptFiles, forKey: .keptFiles) }
         }
     }
 
@@ -110,27 +112,6 @@ extension DeviceAPI: DeviceActionTransport {
         let identifier = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let envelope = GatewayEnvelope(type: type, messageId: "device-\(identifier)", idempotencyKey: command ? "device-\(identifier)" : nil, risk: risk, payload: payload)
         return try await http.send(DeviceRequest(method: "POST", path: "gateway", body: try JSONEncoder().encode(envelope), nonce: nonce, confirmSigner: confirm, confirmReason: reason, idleTimeout: idleTimeout))
-    }
-
-    static let answerIdleTimeout: TimeInterval = 12
-    static let answerTries = 3
-
-    private func untilHeard(_ answer: () async throws -> Void) async throws {
-        for attempt in 1... {
-            let round = http.connectionRound
-            do {
-                return try await answer()
-            } catch let error as URLError where Self.mayHaveBeenLost(error) && attempt < Self.answerTries && !Task.isCancelled {
-                http.leaveConnections(of: round)
-            }
-        }
-    }
-
-    static func mayHaveBeenLost(_ error: URLError) -> Bool {
-        switch error.code {
-        case .timedOut, .networkConnectionLost, .cannotConnectToHost: true
-        default: false
-        }
     }
 
     public func approvals(status: ApprovalStatus) async throws -> [PendingApproval] {
@@ -178,7 +159,7 @@ extension DeviceAPI: DeviceActionTransport {
         return try decode(Snapshot.self, try await gatewayCall("memory.rules.read", [String: String]())).payload.allowanceDays
     }
 
-    public func respond(to approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor = .once, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws -> ApprovalResponse {
+    public func respond(to approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor = .once, days: Int? = nil, keptFiles: [String] = [], confirm: DeviceKeySigner?, reason: String?) async throws -> ApprovalResponse {
         guard let confirm else { throw DeviceAPIError.server(status: 403, code: "CONFIRM_REQUIRED") }
         let approved = answer == .approved
         let allowance = approved && allowFor != .once && approval.allowanceChoices(days: days).contains(allowFor) ? allowFor : nil
@@ -188,16 +169,15 @@ extension DeviceAPI: DeviceActionTransport {
             expectedRevision: approval.revision,
             decision: answer.rawValue,
             semanticSnapshotHash: approval.semanticSnapshotHash,
-            purchase: approval.display?.purchase
+            purchase: approval.display?.purchase,
+            keptFiles: approved ? keptFiles : []
         )
         do {
-            try await untilHeard {
-                if approved && (approval.recentAuthenticationRequired || allowance != nil) {
-                    let challenge = try await issueConfirmChallenge()
-                    _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload, nonce: challenge, confirm: signer, reason: reason, idleTimeout: Self.answerIdleTimeout)
-                } else {
-                    _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload, idleTimeout: Self.answerIdleTimeout)
-                }
+            if approved && (approval.recentAuthenticationRequired || allowance != nil) {
+                let challenge = try await issueConfirmChallenge()
+                _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload, nonce: challenge, confirm: signer, reason: reason, idleTimeout: DeviceHTTPClient.heardIdleTimeout)
+            } else {
+                _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload, idleTimeout: DeviceHTTPClient.heardIdleTimeout)
             }
         } catch let DeviceAPIError.server(status, _, _) where status == 409 {
             return .changed

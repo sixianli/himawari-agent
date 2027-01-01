@@ -1,0 +1,35 @@
+[Unit]
+Description=Himawari production service
+After=network.target
+StartLimitIntervalSec=60s
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=himawari-prod
+Group=himawari-prod
+UMask=0022
+WorkingDirectory=/var/lib/himawari/state
+Environment=PATH=/opt/himawari/node/bin:/usr/bin:/bin
+Environment=HOME=/var/lib/himawari/state
+Environment=LANG=C.UTF-8
+UnsetEnvironment=TMPDIR
+RuntimeDirectory=himawari
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ExecStart=/opt/himawari/node/bin/node --no-global-search-paths /opt/himawari/current/deploy/pair-supervisor.mjs --prefix /opt/himawari/current --config /opt/himawari/current/config.json --handover-file /etc/himawari/handover.json
+Restart=on-failure
+RestartSec=10s
+KillMode=mixed
+KillSignal=SIGTERM
+SendSIGKILL=yes
+TimeoutStopSec=35s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=himawari-prod
+
+[Install]
+WantedBy=multi-user.target

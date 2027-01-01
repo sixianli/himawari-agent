@@ -27,6 +27,15 @@ function recovery({ items }: FileChangeCard): string {
     : `${gone}\n其余的删了也能找回：在“做过的事”里点撤回。`;
 }
 
+function deletionTitle({ items, changedSince }: FileChangeCard): string {
+  const only = items.length === 1 ? fileName(items[0]?.path ?? "") : null;
+  return [
+    changedSince ? "刚才没删：文件在你点同意前又被改过。" : "",
+    items.some(({ outsideRun }) => outsideRun) ? "不是你让做的，是一封邮件或通知引起的。" : "",
+    only === null ? `要删掉这 ${items.length} 个文件吗？` : `要删掉 ${only} 吗？`,
+  ].join("");
+}
+
 export function fileChangeApprovalDisplay(card: FileChangeCard): ApprovalDisplayInput {
   const { items, kind } = card;
   const names = items.length === 1 ? fileName(items[0]?.path ?? "") : `${items.length} 个文件`;
@@ -42,7 +51,7 @@ export function fileChangeApprovalDisplay(card: FileChangeCard): ApprovalDisplay
       ? "你同意了才真的删；不同意就保持原样。"
       : "改动先放在草稿里，你同意了才收进这个文件；不同意就保持原样。";
   return {
-    displayTitle: kind === "deleted" ? `Himawari 想删掉 ${names}` : `Himawari 想改 ${names}`,
+    displayTitle: kind === "deleted" ? deletionTitle(card) : `Himawari 想改 ${names}`,
     bodyPreview: approvalBodyPreview(
       [
         ...(kind === "deleted" ? [recovery(card)] : []),
@@ -51,6 +60,7 @@ export function fileChangeApprovalDisplay(card: FileChangeCard): ApprovalDisplay
       ].join("\n"),
       APPROVAL_DISPLAY_BODY_MAX_CHARACTERS - 1,
     ),
+    bodyQuotes: true,
     origin: null,
   };
 }

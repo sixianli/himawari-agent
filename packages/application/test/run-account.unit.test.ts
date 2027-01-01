@@ -106,6 +106,24 @@ describe("[I-261223-74o2] the account of one run: what was said and what is stil
     expect(accountOf(...messages, reply(3, [call("b")]), result("b")).mustTellFirst).toBe(true);
   });
 
+  it("[I-270102-p4lj] knows a held step was never asked again when the run only said so, and forgets it once it is asked again or another step follows", () => {
+    const held = [
+      reply(1, [call("a")]),
+      result("a"),
+      reply(2, [call("stop-1")]),
+      result("stop-1", RESULTS_NOT_TOLD),
+    ];
+    const said = reply(3, [text("等你接手。")], "stop");
+    expect(accountOf(...held, said).heldStepDropped).toBe(true);
+    expect(accountOf(...held, reply(3, [text("等你接手。"), call("stop-2")])).heldStepDropped).toBe(
+      false,
+    );
+    expect(accountOf(...held, reply(3, [call("b")]), result("b"), said).heldStepDropped).toBe(
+      false,
+    );
+    expect(accountOf(reply(1, [call("a")]), result("a"), said).heldStepDropped).toBe(false);
+  });
+
   it("lets every stop in one reply share the one reminder", () => {
     const account = accountOf(
       reply(1, [call("a")]),

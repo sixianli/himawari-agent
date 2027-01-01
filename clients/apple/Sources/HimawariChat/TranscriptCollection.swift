@@ -573,6 +573,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         guard let view else { return }
         pinned = !holding && latestOffset(in: view) - view.contentOffset.y <= 1
         PickedRange.rested()
+        DrawingStage.shared.rested()
     }
 
     private func contentSizeChanged() {

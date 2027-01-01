@@ -120,24 +120,62 @@ extension M {
     static var heldViewChanges: String { text("看改动", ja: "変更を見る", en: "View Changes") }
     static var heldOpenCurrent: String { text("打开现在的文件", ja: "今のファイルを開く", en: "Open Current File") }
 
-    static func heldWholeFile(_ lines: Int) -> String {
-        text("\u{2212}\(lines) 行（会整份删掉）", ja: "\u{2212}\(lines) 行（ファイルごと削除）", en: "\u{2212}\(lines) lines (whole file deleted)")
+    static var heldKeepAll: String { text("不删", ja: "削除しない", en: "Keep") }
+    static var heldNonePicked: String { text("没选", ja: "未選択", en: "None Selected") }
+    static var heldKept: String { text("留下", ja: "残す", en: "Keeping") }
+
+    static func heldDelete(_ count: Int) -> String {
+        text("删掉 \(count) 个", ja: "\(count) 件を削除", en: "Delete \(count)")
     }
 
-    static func heldWholeFileSpoken(_ lines: Int) -> String {
-        text("会整份删掉，共 \(lines) 行", ja: "ファイルごと削除、\(lines) 行", en: "Deletes the whole file, \(lines) lines")
+    static func heldDeleteFile(_ name: String) -> String {
+        text("删掉 \(name)", ja: "\(name) を削除", en: "Delete \(name)")
+    }
+
+    static func heldView(_ name: String) -> String {
+        text("看 \(name)", ja: "\(name) を見る", en: "View \(name)")
+    }
+
+    static func heldFrom(_ file: OwnerFile) -> String {
+        let day = SystemDate.day(file.createdAt)
+        return switch file.origin {
+        case .generated: text("\(day)做的", ja: "\(day)に作成", en: "Made \(day)")
+        case .uploaded: text("\(day)发来的", ja: "\(day)に受信", en: "Sent \(day)")
+        }
+    }
+
+    static func heldRecovery(_ recovery: HeldDeletion.Recovery) -> String {
+        let all = text("删了也能找回：在“做过的事”里点撤回。", ja: "削除しても「やったこと」の取り消しで元に戻せます。", en: "You can get them back: undo it in Things Done.")
+        switch recovery {
+        case .all: return all
+        case .none(let names): return heldLost(names)
+        case .some(let names):
+            return heldLost(names) + text("其余的删了也能找回：在“做过的事”里点撤回。", ja: "ほかは「やったこと」の取り消しで元に戻せます。", en: " You can get the others back: undo it in Things Done.")
+        }
+    }
+
+    private static func heldLost(_ names: [String]) -> String {
+        let list = names.joined(separator: text("、", ja: "、", en: ", "))
+        return text("没有存副本，删了找不回：\(list)。", ja: "コピーがないため元に戻せません：\(list)。", en: "No copy is kept, so this can't be undone: \(list).")
     }
 
     static func heldState(_ change: HeldFileChange) -> String {
-        switch (change.state, change.change) {
-        case ("pending", .deleted): text("还没删，你同意了才删", ja: "まだ削除していません。同意すると削除します", en: "Not deleted yet. It happens only if you agree")
-        case ("pending", .modified): text("还没改，你同意了才改", ja: "まだ変更していません。同意すると変更します", en: "Not changed yet. It happens only if you agree")
-        case ("applied", .deleted): text("你同意了，已经删掉", ja: "同意により削除しました", en: "Deleted after you agreed")
-        case ("applied", .modified): text("你同意了，已经改好", ja: "同意により変更しました", en: "Changed after you agreed")
-        case ("changed", _): text("文件后来被改过，这次改动没收进", ja: "その後ファイルが変わったため、この変更は反映していません", en: "The file changed since, so this change wasn't applied")
-        case ("replaced", _): text("有更新的改动替代了它", ja: "新しい変更に置き換わりました", en: "Replaced by a newer change")
-        case ("expired", _): text("过期没答，文件没动", ja: "期限切れのため、ファイルはそのままです", en: "Expired without an answer. The file wasn't touched")
+        switch change.state {
+        case "pending": text("还没改，你同意了才改", ja: "まだ変更していません。同意すると変更します", en: "Not changed yet. It happens only if you agree")
+        case "applied": text("你同意了，已经改好", ja: "同意により変更しました", en: "Changed after you agreed")
+        case "changed": text("文件后来被改过，这次改动没收进", ja: "その後ファイルが変わったため、この変更は反映していません", en: "The file changed since, so this change wasn't applied")
+        case "replaced": text("有更新的改动替代了它", ja: "新しい変更に置き換わりました", en: "Replaced by a newer change")
+        case "expired": text("过期没答，文件没动", ja: "期限切れのため、ファイルはそのままです", en: "Expired without an answer. The file wasn't touched")
         default: text("你没同意，文件没动", ja: "同意しなかったため、ファイルはそのままです", en: "You didn't agree. The file wasn't touched")
+        }
+    }
+
+    static func heldFileState(_ file: HeldFile) -> String {
+        switch file.state {
+        case "pending": text("还没答", ja: "未回答", en: "Not answered yet")
+        case "applied": text("删掉了", ja: "削除しました", en: "Deleted")
+        case "changed": text("后来被改过，没删", ja: "その後変更されたため、削除していません", en: "Changed since, so it wasn't deleted")
+        default: text("没删", ja: "削除していません", en: "Not deleted")
         }
     }
 

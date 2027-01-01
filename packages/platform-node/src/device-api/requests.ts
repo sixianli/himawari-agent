@@ -19,6 +19,7 @@ import {
   SHARE_BESIDE_FILE_BYTES,
 } from "./ports.js";
 import { DEVICE_UPLOAD_GRANT_HEADER, SEQUENCE_SEGMENT } from "./support.js";
+import { repeatToldAnswers } from "./told-answers.js";
 
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 
@@ -150,6 +151,8 @@ const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "services/logo", signed: true },
   { method: "GET", path: "looks", signed: true },
   { method: "POST", path: "looks/choose", signed: true },
+  { method: "POST", path: "looks/make", signed: true },
+  { method: "POST", path: "looks/delete", signed: true },
   { method: "GET", path: "looks/pictures/{digest}", signed: true },
 ] as const);
 
@@ -166,6 +169,8 @@ const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
     "u",
   ),
 }));
+
+const TWICE_THE_BODY_PATHS = new Set(["looks/make"]);
 
 const BASE64_CARRYING_PATHS = new Set([
   "attachments",
@@ -186,6 +191,7 @@ export function handleDeviceRequests(device: FastifyInstance, options: DeviceApi
     const path = requestPath(request).slice(DEVICE_API_PREFIX.length + 1);
     if (path === DEVICE_SHARE_PATH)
       return options.configuration().limits["device.upload.file_bytes"] + SHARE_BESIDE_FILE_BYTES;
+    if (TWICE_THE_BODY_PATHS.has(path)) return limit * 2;
     return BASE64_CARRYING_PATHS.has(path) ? limit * ESCAPED_SLASH_CHARACTERS : limit;
   };
   const bodyLimit = (request: FastifyRequest) =>
@@ -271,11 +277,20 @@ export function handleDeviceRequests(device: FastifyInstance, options: DeviceApi
       body,
     };
   };
-  const authenticate = (request: FastifyRequest) =>
-    options.devices.authenticate({
+  const toldAnswers = repeatToldAnswers(device, {
+    stillAllowed: async (request) => {
+      const claimed = claimedDeviceId(header(request, "signature-input"));
+      if (claimed !== undefined) await options.devices.authenticateStored(claimed);
+    },
+  });
+  const authenticate = async (request: FastifyRequest) => {
+    const authenticated = await options.devices.authenticate({
       request: signed(request),
       expectedAuthority: options.publicOrigin.host,
     });
+    toldAnswers.recognised(request);
+    return authenticated;
+  };
   const json = (request: FastifyRequest): Record<string, unknown> => {
     const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
     const type = header(request, "content-type")?.split(";", 1)[0]?.trim().toLowerCase();

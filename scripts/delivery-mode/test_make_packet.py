@@ -1240,6 +1240,27 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertIsNone(json.loads(TWELFTH['TARGET_RUNTIME_DIRECTORY_JSON']))
 
+    def test_adr_0447_the_folder_deploy_builds_the_same_production_configuration_as_the_packet(self):
+        sys.path.insert(0, str(HERE.parent / 'deploy'))
+        self.addCleanup(sys.path.remove, str(HERE.parent / 'deploy'))
+        configuration = packet_maker.load_program(HERE.parent / 'deploy' / 'configuration.py')
+        original = json.loads((HERE / 'packet-template/maintenance/production-shape-config-template.json').read_text())
+        original['runPolicy']['publicFetch'] = {'maximumBytes': 102400}
+        original['memory']['minimumSimilarity'] = 0.6
+        for section, names in packet_maker.RETIRED_CONFIGURATION.items():
+            holder = original
+            for step in section.split('.'):
+                holder = holder.setdefault(step, {})
+            holder.update({name: 'retired' for name in names})
+        self.addCleanup(setattr, packet_maker, 'target_schema', packet_maker.target_schema)
+        packet_maker.target_schema = lambda commit: TWELFTH['TARGET_SCHEMA']
+        parameters = packet_maker.base_parameters({**INSTANCE, 'host': {'address': '127.0.0.1'}}, 'a' * 40, 'a' * 40, '2026-10-26', {'LABEL': 'twelfth'})
+        targets = {key: value for key, value in parameters.items() if key.startswith('TARGET_')}
+        packet = self.render(**targets, ORIGINAL_PUBLIC_FETCH_BYTES=102400, ORIGINAL_CONTEXT_WINDOW=1000000, ORIGINAL_MAX_TOKENS=32768)
+        built = configuration.build(original, INSTANCE, json.loads(targets['TARGET_RUNTIME_DIRECTORY_JSON']))
+        self.assertEqual(built, static_root_configuration(packet)(original))
+        self.assertNotEqual(built, original)
+
     def test_p3_1_an_approved_embedding_switch_replaces_only_the_embedding_and_its_dimensions(self):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
         packet = self.render(TARGET_EMBEDDING_JSON=packet_maker.embedding_target(target))
@@ -1468,10 +1489,10 @@ class DerivedExpectationsTest(RenderedPacket):
                 packet_maker.run_policy_target(None, judgments=candidate)
 
     def test_a_judgment_kind_added_to_the_service_is_accepted_without_touching_the_packet_maker(self):
-        declared = packet_maker.JUDGMENT_KINDS_SOURCE.read_text()
+        declared = packet_maker.CONFIG_TARGETS.JUDGMENT_KINDS_SOURCE.read_text()
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory, 'judgment.ts')
-            with unittest.mock.patch.object(packet_maker, 'JUDGMENT_KINDS_SOURCE', source):
+            with unittest.mock.patch.object(packet_maker.CONFIG_TARGETS, 'JUDGMENT_KINDS_SOURCE', source):
                 source.write_text(declared.replace('  "importDuplicate",\n', '  "importDuplicate",\n  "newKind",\n'))
                 target = {'newKind': self.JUDGMENT_SETTINGS}
                 self.assertEqual(packet_maker.judgments_target(target), target)
@@ -1547,6 +1568,31 @@ class DerivedExpectationsTest(RenderedPacket):
         calling = {**copy.deepcopy(original), 'voiceCall': self.VOICE_CALL_TARGET}
         self.assertEqual(static_root_configuration(packet)(calling)['voiceCall'], self.VOICE_CALL_SEEING_TARGET)
         self.assert_maintenance_fixtures_pass(packet)
+
+    PICTURE_MAKER_TARGET = {'company': 'Meta', 'baseUrl': 'https://api.meta.ai/v1', 'secret': {'ref': 'picture-maker', 'version': 'v1'}, 'model': 'muse-image-2.0', 'size': '1024x1024', 'timeoutMs': 120000, 'usdMicrosPerPicture': 10000, 'mostUsdCentsAMonth': 200}
+    LOOKED_AT = {'lookAllowed': {'modelRef': 'magpie:jev/jev-1.16', 'minConfidence': 800, 'timeoutMs': 15000}}
+
+    def test_a_picture_maker_target_adds_the_company_and_only_the_name_of_its_key(self):
+        picture_maker, secrets = packet_maker.picture_maker_target(self.PICTURE_MAKER_TARGET, self.LOOKED_AT)
+        expected = {**{key: value for key, value in self.PICTURE_MAKER_TARGET.items() if key != 'secret'}, 'secretRef': 'picture-maker'}
+        self.assertEqual(picture_maker, expected)
+        self.assertEqual(secrets, [{'ref': 'picture-maker', 'version': 'v1', 'purpose': 'picture-maker', 'scope': 'agent'}])
+        self.assertEqual(json.loads(packet_maker.secret_references_target(None, picture_maker=self.PICTURE_MAKER_TARGET, judgments=self.LOOKED_AT)), secrets)
+        packet = self.render(TARGET_PICTURE_MAKER_JSON=json.dumps(picture_maker), TARGET_SECRET_REFERENCES_JSON=json.dumps(secrets))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        configuration = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(configuration['pictureMaker'], expected)
+        self.assertIn(secrets[0], configuration['secretReferences'])
+        self.assert_maintenance_fixtures_pass(packet)
+        self.assertNotIn('pictureMaker', static_root_configuration(self.render())(copy.deepcopy(original)))
+
+    def test_a_picture_maker_target_that_is_wrong_or_not_looked_at_is_refused(self):
+        self.assertEqual(packet_maker.picture_maker_target(None), (None, []))
+        for change in ({'company': ''}, {'baseUrl': 'http://api.meta.ai/v1'}, {'size': '1024x768'}, {'timeoutMs': 999}, {'usdMicrosPerPicture': -1}, {'mostUsdCentsAMonth': True}, {'secret': {'ref': 'picture-maker'}}, {'key': 'sk'}):
+            with self.subTest(change=change), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PICTURE_MAKER_TARGET_INVALID'):
+                packet_maker.picture_maker_target({**self.PICTURE_MAKER_TARGET, **change}, self.LOOKED_AT)
+        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PICTURE_MAKER_NOT_LOOKED_AT'):
+            packet_maker.picture_maker_target(self.PICTURE_MAKER_TARGET, {})
 
     def test_a_voice_call_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.voice_call_target(None), 'null')
@@ -1630,7 +1676,7 @@ class DerivedExpectationsTest(RenderedPacket):
             if model and provider and dims:
                 name = {'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
                 found[(name, model.group(1))] = tuple(int(value) for value in dims.group(1).split(','))
-        self.assertEqual(found, packet_maker.EMBEDDING_PROFILES)
+        self.assertEqual(found, packet_maker.CONFIG_TARGETS.EMBEDDING_PROFILES)
 
 
 class TemplateNeutralityTest(unittest.TestCase):

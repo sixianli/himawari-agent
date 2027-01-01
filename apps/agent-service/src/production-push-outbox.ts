@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ApprovalRequest,
   type GovernedApprovalRequest,
   herWordsPushKey,
   isModelVisible,
+  isOverSystemNotice,
   type MemoryReminder,
   type MemoryReminderStorePort,
   type MessageUrgency,
@@ -13,15 +13,18 @@ import {
   PUSH_RULE_PROTECTED_CLASSES,
   PushGate,
   type PushGateDecision,
-  pushClassOf,
-  type RuleRecord,
-  type RuntimeRequest,
+  type PushLanding,
   type PushLocale,
   type PushOutboxItem,
   type PushOutboxStorePort,
+  pushClassOf,
+  type RuleRecord,
+  type RuntimeRequest,
 } from "@himawari-agent/application";
 import { approvalHandsOver } from "@himawari-agent/application/action-intent-snapshot";
 import type { NotificationPlacement } from "./mac-placement.js";
+import { plainChatText } from "./production-chat-app-text.js";
+import { pushTopic } from "./push-topic.js";
 
 const DEFAULT_INTERVAL_MS = 10_000;
 const PRESENCE_WINDOW_MS = 45_000;
@@ -46,6 +49,7 @@ export const PUSH_TEXT = {
     reminder: "Himawari 提醒",
     privateReminder: "你有一条私密提醒",
     approval: "等你审批",
+    approvalExpired: "已过期，没有做",
     handOver: "需要你来一下",
     risk: { low: "低风险", medium: "中风险", high: "高风险", critical: "极高风险" },
     herWords: "Himawari",
@@ -62,6 +66,7 @@ export const PUSH_TEXT = {
     reminder: "Himawari reminder",
     privateReminder: "You have a private reminder",
     approval: "Waiting for your approval",
+    approvalExpired: "Expired, not done",
     handOver: "Himawari needs you for a moment",
     risk: { low: "Low risk", medium: "Medium risk", high: "High risk", critical: "Critical risk" },
     herWords: "Himawari",
@@ -78,6 +83,7 @@ export const PUSH_TEXT = {
     reminder: "Himawari リマインダー",
     privateReminder: "非公開のリマインダーがあります",
     approval: "承認待ち",
+    approvalExpired: "期限切れのため、実行していません",
     handOver: "少し代わってほしい",
     risk: { low: "低リスク", medium: "中リスク", high: "高リスク", critical: "最高リスク" },
     herWords: "Himawari",
@@ -141,15 +147,13 @@ export class PushPresence {
 export interface PushNotification {
   readonly title: string;
   readonly body: string;
-  readonly navigate: string;
+  readonly landing: PushLanding;
   readonly lang: PushLocale;
   readonly tag: string;
   readonly badge: number;
 }
 
-export function pushTopic(sourceKey: string): string {
-  return createHash("sha256").update(sourceKey).digest().subarray(0, 24).toString("base64url");
-}
+export { pushTopic };
 
 export function clip(text: string, bytes: number): string {
   if (Buffer.byteLength(text, "utf8") <= bytes) return text;
@@ -161,12 +165,25 @@ export function clip(text: string, bytes: number): string {
   return `${result}…`;
 }
 
+export type PushWords = Omit<PushNotification, "badge" | "tag">;
+
 export type PushContent =
   | { readonly expired: true }
+  | { readonly expired: false; readonly build: (locale: PushLocale) => PushWords };
+
+export type ShownFate =
+  | { readonly now: "waiting" }
+  | { readonly now: "handled" }
   | {
-      readonly expired: false;
-      readonly build: (locale: PushLocale) => Omit<PushNotification, "badge" | "tag">;
+      readonly now: "expired";
+      readonly since: string;
+      readonly build: (locale: PushLocale) => PushWords;
     };
+
+const STILL_WAITING: ShownFate = Object.freeze({ now: "waiting" });
+const HANDLED: ShownFate = Object.freeze({ now: "handled" });
+
+export type PushRoute = "phone" | "later" | "mac";
 
 export interface PushCompanionChannel {
   deliver(input: {
@@ -177,9 +194,16 @@ export interface PushCompanionChannel {
     readonly accountLocale: PushLocale | null;
     readonly visible: boolean;
     readonly content: (item: PushOutboxItem) => Promise<PushContent>;
-    readonly deferred: (item: PushOutboxItem) => Promise<boolean>;
+    readonly route: (item: PushOutboxItem) => Promise<PushRoute>;
+    readonly placedBefore: (item: PushOutboxItem) => void;
     readonly batch: number;
   }): Promise<void>;
+  conclude(input: {
+    readonly now: string;
+    readonly accountLocale: PushLocale | null;
+    readonly fate: (item: PushOutboxItem) => Promise<ShownFate>;
+  }): Promise<void>;
+  settledRequests(notificationIds: readonly string[]): Promise<readonly string[]>;
   maintain(input: {
     readonly now: string;
     readonly approvals: readonly ApprovalRequest[];
@@ -201,6 +225,7 @@ export interface ProductionPushOutboxOptions {
   readonly memories: Pick<ProductMemoryStatePort, "readMany">;
   readonly readMemoryText: (memory: ProductMemoryRecord) => Promise<string | undefined>;
   readonly listApprovals: () => Promise<readonly ApprovalRequest[]>;
+  readonly readApproval: (approvalRequestId: string) => Promise<ApprovalRequest | undefined>;
   readonly awaitingCount: () => Promise<number | undefined>;
   readonly proactive?: ProactivePushSource;
   readonly readLocale?: () => Promise<PushLocale | null>;
@@ -217,7 +242,7 @@ export interface ProductionPushOutboxOptions {
       }
     | undefined
   >;
-  readonly publicOrigin: string;
+  readonly projectOfThread: (threadId: string) => Promise<string | null>;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
   readonly timeZone: OwnerTimeZoneReader;
   readonly readPushRules?: () => Promise<readonly RuleRecord[]>;
@@ -235,7 +260,6 @@ export interface ProactivePushSource {
   markEnqueued(pushId: string, now: string): Promise<void>;
   content(pushId: string): Promise<
     | {
-        readonly insightId: string;
         readonly result: "act" | "know" | "check";
         readonly text: string;
         readonly dueAt: string | null;
@@ -248,6 +272,12 @@ export interface ProactivePushSource {
 type Content = PushContent;
 
 const SETTLED_LOOKUP_LIMIT = 500;
+
+function approvalBody(approval: ApprovalRequest, title: string | null): string | null {
+  const { display } = approval as GovernedApprovalRequest;
+  if (display?.handOver) return display.bodyPreview ?? title;
+  return display?.displayTitle ?? title;
+}
 
 export class ProductionPushOutbox {
   readonly #options: ProductionPushOutboxOptions;
@@ -305,6 +335,7 @@ export class ProductionPushOutbox {
       return counted;
     };
     await this.#deliver(now, approvals, badge);
+    await this.#conclude(now, approvals);
     await this.#options.companion?.maintain({
       now,
       approvals,
@@ -441,11 +472,11 @@ export class ProductionPushOutbox {
       MAX_BATCH,
       SEND_BATCH + ROWS_PER_HELD_ITEM * (this.#options.placement?.heldCount() ?? 0),
     );
-    const gate = async (item: PushOutboxItem): Promise<boolean> => {
-      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return true;
-      if (visible) return false;
-      if (await this.#deferred(item, now, gated, decisions)) return true;
-      return !visible && (await this.#place(item, contentOf, accountLocale));
+    const route = async (item: PushOutboxItem): Promise<PushRoute> => {
+      if (this.#options.placement?.holds(pushTopic(item.sourceKey))) return "mac";
+      if (visible) return "phone";
+      if (await this.#deferred(item, now, gated, decisions)) return "later";
+      return (await this.#place(item, contentOf, accountLocale)) ? "mac" : "phone";
     };
     await this.#options.companion
       ?.deliver({
@@ -456,10 +487,62 @@ export class ProductionPushOutbox {
         accountLocale,
         visible,
         content: contentOf,
-        deferred: gate,
+        route,
+        placedBefore: (item) =>
+          this.#options.placement?.adopt(pushTopic(item.sourceKey), Date.parse(item.expiresAt)),
         batch,
       })
       .catch(this.#options.onFailure);
+  }
+
+  async #conclude(now: string, approvals: readonly ApprovalRequest[]): Promise<void> {
+    const { companion, readLocale, onFailure } = this.#options;
+    if (!companion) return;
+    const fates = new Map<string, Promise<ShownFate>>();
+    await companion
+      .conclude({
+        now,
+        accountLocale: (await readLocale?.()) ?? null,
+        fate: (item) => {
+          const known = fates.get(item.sourceKey) ?? this.#fate(item, approvals, now);
+          fates.set(item.sourceKey, known);
+          return known;
+        },
+      })
+      .catch(onFailure);
+  }
+
+  async #fate(
+    item: PushOutboxItem,
+    approvals: readonly ApprovalRequest[],
+    now: string,
+  ): Promise<ShownFate> {
+    const pushClass = pushClassOf(item);
+    if (pushClass === "scheduled_reminder")
+      return (await this.#options.reminders.read(item.sourceRef))?.status === "scheduled"
+        ? STILL_WAITING
+        : HANDLED;
+    if (pushClass === "mail_reminder")
+      return (await this.#content(item, approvals, now)).expired ? HANDLED : STILL_WAITING;
+    if (pushClass !== "approval") return STILL_WAITING;
+    if (approvals.some(({ id }) => id === item.sourceRef)) return STILL_WAITING;
+    const approval = await this.#options.readApproval(item.sourceRef);
+    if (!approval) return HANDLED;
+    const ranOut = Date.parse(approval.expiresAt) <= Date.parse(now);
+    if (approval.status === "pending" && !ranOut) return STILL_WAITING;
+    if (!ranOut || approval.status === "approved" || approval.status === "denied") return HANDLED;
+    const title = await this.#title(item.threadId);
+    if (title === undefined) return HANDLED;
+    return {
+      now: "expired",
+      since: approval.expiresAt,
+      build: (locale) => ({
+        title: PUSH_TEXT[locale].approvalExpired,
+        body: approvalBody(approval, title) ?? PUSH_TEXT[locale].untitled,
+        landing: { to: "approval", approvalRequestId: approval.id },
+        lang: locale,
+      }),
+    };
   }
 
   async #place(
@@ -498,7 +581,10 @@ export class ProductionPushOutbox {
     const since = new Date(Date.parse(now) - PUSH_TOTAL_LIFE_MS).toISOString();
     const recent = await store.listRecent({ ownerId, agentId, since, limit: SETTLED_LOOKUP_LIMIT });
     const approvals = await this.#options.listApprovals();
-    const settled: string[] = [];
+    const settled = [
+      ...ids.filter(isOverSystemNotice),
+      ...((await this.#options.companion?.settledRequests(ids)) ?? []),
+    ];
     for (const item of recent) {
       const id = pushTopic(item.sourceKey);
       if (!wanted.has(id)) continue;
@@ -583,23 +669,26 @@ export class ProductionPushOutbox {
     approvals: readonly ApprovalRequest[],
     now: string,
   ): Promise<Content> {
-    const origin = this.#options.publicOrigin;
-    const threadUrl = (threadId: string | null) =>
-      threadId ? `${origin}/threads/${encodeURIComponent(threadId)}` : `${origin}/`;
     if (pushClassOf(item) === "her_words") {
       const message = item.threadId
         ? await this.#options.readMessage(item.threadId, item.sourceRef)
         : undefined;
       if (!message || message.internal === true) return { expired: true };
       const hidden = !isModelVisible(message.dataClassification);
-      const text = hidden ? undefined : (await message.readText())?.trim();
-      if (!hidden && !text) return { expired: true };
+      const said = hidden ? undefined : (await message.readText())?.trim();
+      if (!hidden && !said) return { expired: true };
+      const text = plainChatText(said ?? "");
+      const landing: PushLanding = {
+        to: "message",
+        messageId: item.sourceRef,
+        ...(await this.#whereabouts(item.threadId as string)),
+      };
       return {
         expired: false,
         build: (locale) => ({
           title: PUSH_TEXT[locale].herWords,
-          body: hidden ? PUSH_TEXT[locale].privateMessage : (text as string),
-          navigate: threadUrl(item.threadId),
+          body: hidden ? PUSH_TEXT[locale].privateMessage : text || PUSH_TEXT[locale].untitled,
+          landing,
           lang: locale,
         }),
       };
@@ -618,7 +707,7 @@ export class ProductionPushOutbox {
           return {
             title: mail.result === "check" ? text.mailCheck : text.mailAct,
             body: lines.join("\n"),
-            navigate: `${origin}/?reminder=${encodeURIComponent(mail.insightId)}`,
+            landing: { to: "tasks" },
             lang: locale,
           };
         },
@@ -650,7 +739,7 @@ export class ProductionPushOutbox {
           body: hidden
             ? PUSH_TEXT[locale].privateReminder
             : `${text}\n${this.#formatTime(reminder.dueAt, locale)}`,
-          navigate: `${origin}/memory`,
+          landing: { to: "tasks" },
           lang: locale,
         }),
       };
@@ -662,41 +751,27 @@ export class ProductionPushOutbox {
       if (title === undefined) return { expired: true };
       const risk =
         "finalRisk" in approval ? (approval as { finalRisk: RiskLevel }).finalRisk : undefined;
-      const handOver = (approval as GovernedApprovalRequest).display;
-      if (handOver?.handOver)
-        return {
-          expired: false,
-          build: (locale) => ({
-            title: PUSH_TEXT[locale].handOver,
-            body: handOver.bodyPreview ?? title ?? PUSH_TEXT[locale].untitled,
-            navigate: threadUrl(item.threadId),
-            lang: locale,
-          }),
-        };
-      if (approvalHandsOver(handOver))
-        return {
-          expired: false,
-          build: (locale) => ({
-            title: PUSH_TEXT[locale].handOver,
-            body: handOver?.displayTitle ?? title ?? PUSH_TEXT[locale].untitled,
-            navigate: threadUrl(item.threadId),
-            lang: locale,
-          }),
-        };
+      const { display } = approval as GovernedApprovalRequest;
+      const handsOver = approvalHandsOver(display);
       return {
         expired: false,
         build: (locale) => ({
-          title: risk
-            ? `${PUSH_TEXT[locale].approval} · ${PUSH_TEXT[locale].risk[risk]}`
-            : PUSH_TEXT[locale].approval,
-          body: title ?? PUSH_TEXT[locale].untitled,
-          navigate: threadUrl(item.threadId),
+          title: handsOver
+            ? PUSH_TEXT[locale].handOver
+            : risk
+              ? `${PUSH_TEXT[locale].approval} · ${PUSH_TEXT[locale].risk[risk]}`
+              : PUSH_TEXT[locale].approval,
+          body: approvalBody(approval, title) ?? PUSH_TEXT[locale].untitled,
+          landing: { to: "approval", approvalRequestId: approval.id },
           lang: locale,
         }),
       };
     }
     const title = await this.#title(item.threadId);
     if (title === undefined) return { expired: true };
+    const landing: PushLanding = item.threadId
+      ? { to: "run", runId: item.sourceRef, ...(await this.#whereabouts(item.threadId)) }
+      : { to: "tasks" };
     const unconfirmed = item.sourceKey.endsWith(":failed:unconfirmed");
     const failed = unconfirmed || item.sourceKey.endsWith(":failed");
     return {
@@ -708,10 +783,17 @@ export class ProductionPushOutbox {
             ? PUSH_TEXT[locale].failed
             : PUSH_TEXT[locale].completed,
         body: title ?? PUSH_TEXT[locale].untitled,
-        navigate: threadUrl(item.threadId),
+        landing,
         lang: locale,
       }),
     };
+  }
+
+  async #whereabouts(
+    threadId: string,
+  ): Promise<{ readonly threadId: string; readonly projectId?: string }> {
+    const projectId = await this.#options.projectOfThread(threadId);
+    return { threadId, ...(projectId === null ? {} : { projectId }) };
   }
 
   async #title(threadId: string | null): Promise<string | null | undefined> {

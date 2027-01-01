@@ -14,6 +14,7 @@ public final class CapturedPicture: LivePicture, @unchecked Sendable {
     public static let longestSide = 1568
     static let heaviestBytes = 900_000
     private static let qualities = [0.75, 0.55, 0.35]
+    private static let lane = PictureLane("captured-picture")
     private static let languages = ["zh-Hans", "zh-Hant", "ja-JP", "en-US"]
 
     public let takenAt: Date
@@ -54,14 +55,14 @@ public final class CapturedPicture: LivePicture, @unchecked Sendable {
     }
 
     public func readWords() async throws -> [PictureLine] {
-        try await Task.detached(priority: .userInitiated) { [self] in
+        try await Self.lane.run { [self] in
             let words = VNRecognizeTextRequest()
             words.recognitionLevel = .accurate
             words.usesLanguageCorrection = false
             let known = try words.supportedRecognitionLanguages()
             words.recognitionLanguages = Self.languages.filter(known.contains)
             let codes = VNDetectBarcodesRequest()
-            try VNImageRequestHandler(cgImage: image, options: [:]).perform([words, codes])
+            try Self.lane.look(with: VNImageRequestHandler(cgImage: image, options: [:]), for: [words, codes])
             let written = (words.results ?? []).compactMap { found in
                 found.topCandidates(1).first.flatMap { line($0.string, in: found.boundingBox) }
             }
@@ -69,7 +70,7 @@ public final class CapturedPicture: LivePicture, @unchecked Sendable {
                 found.payloadStringValue.flatMap { line($0, in: found.boundingBox) }
             }
             return written + coded
-        }.value
+        }
     }
 
     public func jpeg(covering areas: [PictureArea]) throws -> Data {

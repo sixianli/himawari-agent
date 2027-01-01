@@ -39,6 +39,7 @@ export class AuxiliaryModelRuntime {
   failing = false;
   answer = "答案";
   calls = 0;
+  tokensNeeded = 0;
   getModel(providerId: string, modelId: string): unknown {
     const value = this.models.get(`${providerId}:${modelId}`);
     return value ? { ...(value as Record<string, unknown>), provider: providerId } : undefined;
@@ -51,6 +52,7 @@ export class AuxiliaryModelRuntime {
   stream(model: { readonly id: string }, _context: unknown, options: Record<string, unknown>) {
     const failing = this.failing;
     const answer = this.answer;
+    const cutShort = Number(options["maxTokens"]) < this.tokensNeeded;
     this.calls += 1;
     return (async function* () {
       if (failing) throw new Error("PROVIDER_DOWN");
@@ -86,11 +88,11 @@ export class AuxiliaryModelRuntime {
         type: "done",
         message: {
           role: "assistant",
-          content: [{ type: "text", text: answer }],
+          content: cutShort ? [] : [{ type: "text", text: answer }],
           api: "openai-completions",
           provider: "magpie",
           model: model.id,
-          stopReason: "stop",
+          stopReason: cutShort ? "length" : "stop",
           timestamp: Date.now(),
           usage: {
             input: 30,
@@ -110,12 +112,16 @@ export function auxiliaryModelComposition(input: {
   readonly ownerId: CompositionOptions["ownerId"];
   readonly agentId: CompositionOptions["agentId"];
   readonly modelRef: string;
+  readonly reasoning?: boolean;
   readonly adapters?: ReturnType<typeof createReferenceAdapterSet>;
   readonly payloads?: PayloadStorePort;
 }) {
   const adapters = input.adapters ?? createReferenceAdapterSet();
   const runtime = new AuxiliaryModelRuntime();
-  const descriptor = auxiliaryModelDescriptor(input.modelRef);
+  const descriptor = {
+    ...auxiliaryModelDescriptor(input.modelRef),
+    reasoning: input.reasoning === true,
+  };
   const fetch = modelFetch(descriptor.model);
   const composition = createProductionModelComposition({
     egress: testModelEgress(),

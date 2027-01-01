@@ -3,7 +3,35 @@ import {
   APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type ApprovalDisplayInput,
   approvalBodyPreview,
+  type CardLocale,
+  cardLocaleOf,
+  type JsonObject,
+  type OwnerPreferenceLocale,
+  type ProductConfiguration,
+  rawCardProblem,
+  type ToolActionRow,
 } from "@himawari-agent/application";
+import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { PRODUCTION_TOOL_ACTION_ROWS } from "./production-tool-actions.js";
+
+export const ownerLocaleReader =
+  (
+    repository: Pick<SqliteProductStateRepository, "ownerPreferences">,
+    { ownerId, agentId }: Pick<ProductConfiguration, "ownerId" | "agentId">,
+  ) =>
+  async (): Promise<OwnerPreferenceLocale | null> =>
+    (await repository.ownerPreferences().read({ ownerId, agentId })).locale;
+
+const TITLE_CHARACTERS = 120;
+
+export function plainActionTitle(
+  row: Pick<ToolActionRow, "detail">,
+  args: JsonObject,
+  locale: CardLocale,
+): string {
+  const title = approvalBodyPreview(row.detail(args, locale), TITLE_CHARACTERS);
+  return title === null || rawCardProblem(title) ? row.detail({}, locale) : title;
+}
 
 export interface ApprovalDisplayRequest {
   readonly threadId: string;
@@ -58,6 +86,7 @@ export function toolApprovalBodyText(
 
 export function createApprovalDisplayBuilder(options: {
   readonly threadTitle?: (threadId: string) => Promise<string | null>;
+  readonly readLocale?: () => Promise<OwnerPreferenceLocale | null>;
   readonly maximumCharacters?: number;
 }): ApprovalDisplayBuilder {
   const maximum = Math.min(
@@ -66,6 +95,8 @@ export function createApprovalDisplayBuilder(options: {
   );
   return (request) => async () => {
     const body = toolApprovalBodyText(request.tool, request.arguments);
+    const locale = cardLocaleOf(await options.readLocale?.().catch(() => null));
+    const row = PRODUCTION_TOOL_ACTION_ROWS.find(({ tool }) => tool === request.tool);
     let title: string | null = null;
     try {
       title = options.threadTitle ? await options.threadTitle(request.threadId) : null;
@@ -73,11 +104,12 @@ export function createApprovalDisplayBuilder(options: {
       title = null;
     }
     return {
-      displayTitle: null,
+      displayTitle: row?.detail({}, locale) ?? null,
       bodyPreview: body === null ? null : approvalBodyPreview(body, maximum),
+      bodyQuotes: true,
       origin: {
         threadId: request.threadId,
-        threadTitle: title === null ? null : (approvalBodyPreview(title, 120) ?? null),
+        threadTitle: title === null ? null : (approvalBodyPreview(title, TITLE_CHARACTERS) ?? null),
       },
     };
   };

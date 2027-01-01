@@ -173,8 +173,11 @@ class ExpectTest(unittest.TestCase):
             shutil.copytree(REPO / 'scripts', root / 'new/scripts')
             instance = json.loads(INSTANCE.read_text())
             instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            instance['configTargets']['judgments']['lookAllowed'] = {'modelRef': 'magpie:jev/jev-1.16', 'minConfidence': 800, 'timeoutMs': 15000}
+            instance['configTargets']['pictureMaker'] = {'company': 'Meta', 'baseUrl': 'https://api.meta.ai/v1', 'secret': {'ref': 'picture-maker', 'version': 'v1'}, 'model': 'muse-image-2.0', 'size': '1024x1024', 'timeoutMs': 120000, 'usdMicrosPerPicture': 10000, 'mostUsdCentsAMonth': 200}
             (root / 'new/scripts/delivery-mode/instances/andy-production.json').write_text(json.dumps(instance))
             del instance['configTargets']['projectsGithub']
+            del instance['configTargets']['pictureMaker']
             old = root / 'old.json'
             old.write_text(json.dumps(instance))
             seed = root / 'seed'
@@ -183,6 +186,7 @@ class ExpectTest(unittest.TestCase):
             self.assertNotIn('projects-github', [reference['ref'] for reference in config['secretReferences']])
             key = seed / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
             self.assertIn('modulus', key_facts(key))
+            self.assertTrue((key.parent / 'picture-maker.v1').read_text())
 
     def test_the_magpie_catalog_lists_every_magpie_model_of_the_seed(self):
         import socket
@@ -358,9 +362,9 @@ class CheckInventoryTest(unittest.TestCase):
         for name, text in files.items():
             (self.root / 'logs' / name).write_text(text)
 
-    def check(self, before=None):
+    def check(self, before=None, way='packet'):
         (self.root / 'checks.json').write_text(json.dumps(self.inventory, ensure_ascii=False))
-        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), str(self.root / 'logs')]
+        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), way, str(self.root / 'logs')]
         if before is not None:
             (self.root / 'before.json').write_text(before)
             command.append(str(self.root / 'before.json'))
@@ -392,6 +396,13 @@ class CheckInventoryTest(unittest.TestCase):
         self.inventory['retired'] = [{'id': dropped['id'], 'why': '这个入口已经删了'}]
         self.assertEqual(self.check(before)[0], 0)
 
+    def test_adr_0447_a_check_of_one_way_to_deploy_is_not_asked_of_the_other(self):
+        self.inventory['checks'].append({'id': 'pointer', 'log': 'deploy.log', 'what': '换了指向', 'line': '^POINTER ', 'way': 'folder'})
+        self.assertEqual(self.check(), (0, 'REHEARSAL_CHECKS_PRESENT 2/2\n'))
+        self.assertIn('REHEARSAL_CHECK_MISSING pointer ', self.check(way='folder')[1])
+        self.logs({'deploy.log': 'PROBE down=0 a\nPROBE down=0 b\nPOINTER new\n'})
+        self.assertEqual(self.check(way='folder'), (0, 'REHEARSAL_CHECKS_PRESENT 3/3\n'))
+
     def test_an_old_release_from_before_the_list_is_not_compared(self):
         self.assertEqual(self.check('')[0], 0)
 
@@ -401,6 +412,7 @@ class CheckInventoryTest(unittest.TestCase):
         for check in checks:
             re.compile(check['line'])
             self.assertTrue(check['what'].strip() and check['log'].endswith('.log'), check['id'])
+            self.assertTrue(check.get('way') in (None, 'folder') or (check['way'] == 'packet' and check['why'].strip()), check['id'])
 
 
 class SameContentCommitTest(unittest.TestCase):

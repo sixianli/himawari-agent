@@ -5,6 +5,7 @@
 "kind.heartRate" = "心率";
 "kind.restingHeartRate" = "静息心率";
 "kind.heartRateVariabilitySDNN" = "心率变异性";
+"kind.heartRateVariabilityRMSSD" = "心率变异性（RMSSD）";
 "kind.oxygenSaturation" = "血氧";
 "kind.respiratoryRate" = "呼吸频率";
 "kind.bodyMass" = "体重";
@@ -133,6 +134,7 @@
 "kind.handwashingEvent" = "洗手";
 "kind.toothbrushingEvent" = "刷牙";
 "kind.bleedingAfterPregnancy" = "孕后出血";
+"kind.bleedingAfterMenopause" = "绝经后出血";
 "kind.bleedingDuringPregnancy" = "孕期出血";
 "kind.cervicalMucusQuality" = "宫颈粘液";
 "kind.contraceptive" = "避孕措施";
@@ -140,6 +142,7 @@
 "kind.intermenstrualBleeding" = "点滴出血";
 "kind.irregularMenstrualCycles" = "月经不规律";
 "kind.lactation" = "哺乳";
+"kind.menopausalState" = "绝经状态";
 "kind.menstrualFlow" = "月经";
 "kind.ovulationTestResult" = "排卵测试结果";
 "kind.persistentIntermenstrualBleeding" = "持续点滴出血";
@@ -218,6 +221,8 @@
 "value.indeterminate" = "无法判断";
 "value.luteinizingHormoneSurge" = "促黄体激素激增";
 "value.estrogenSurge" = "雌激素激增";
+"value.menopause" = "绝经";
+"value.perimenopause" = "围绝经期";
 "value.present" = "有";
 "value.mild" = "轻微";
 "value.moderate" = "中等";
@@ -315,6 +320,8 @@
 "workout.swimBikeRun" = "多项运动";
 "workout.transition" = "项目转换";
 "workout.underwaterDiving" = "潜水";
+"workout.rest" = "休息";
+"workout.group" = "组合锻炼";
 "workout.other" = "其他锻炼";
 "unit.count" = "%@ 次";
 "unit.steps" = "%@ 步";

@@ -3,15 +3,19 @@ import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
+import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import {
   buildDeviceTestRequest,
   type DeviceTestKeyPair,
   generateDeviceTestKeyPair,
   SoftwarePasskey,
+  type VaultPhonePendingRequest,
+  VaultTestPhone,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WebSocket } from "ws";
 import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
+import { HUMAN_BOX_AT, HUMAN_SUBMIT_AT, SIGN_UP_SITE_HOST } from "../fixtures/sign-up-site.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
@@ -68,7 +72,11 @@ import {
   SENT,
   SHOP_NAME,
   SHOP_TOTAL,
+  SIGN_UP_LEFT,
+  SIGN_UP_READY,
+  SIGN_UP_REQUEST,
   SIGNED_IN_FROM_APP,
+  SIGNED_UP,
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
   SPLIT_TITLE,
@@ -946,6 +954,61 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     }
   });
 
+  it("the memory page reads, counts, deletes and pauses on the real memory service", async () => {
+    type Memory = { memoryId: string; revision: number; status: string; category: string };
+    const overview = () =>
+      device.read<{ memories: Memory[]; capturePaused: boolean }>("v2", "memory.overview.read");
+    const topics = async () =>
+      new Set(
+        (await overview()).memories
+          .filter(({ status }) => status === "active")
+          .map(({ category }) => category),
+      );
+    const upTo = (count: number) =>
+      control<{ memories: number }>("POST", `/memories?upTo=${count}`);
+    expect((await overview()).memories).toEqual([]);
+    expect(await upTo(5)).toEqual({ status: 200, body: { memories: 5 } });
+    expect((await topics()).size).toBe(5);
+    const health = (await overview()).memories.find(({ category }) => category === "health");
+    await device.command(
+      "memory.mutate",
+      {
+        action: "delete",
+        memoryId: health?.memoryId,
+        expectedRevision: health?.revision,
+        contentRef: null,
+        historyId: null,
+      },
+      "low",
+    );
+    const kept = (await overview()).memories.find(({ memoryId }) => memoryId === health?.memoryId);
+    expect(kept?.status).toBe("trashed");
+    expect(await topics()).not.toContain("health");
+    expect((await upTo(200)).body).toEqual({ memories: 200 });
+    expect(await topics()).toEqual(new Set(MEMORY_CATEGORY_NAMES));
+    for (const capturePaused of [true, false]) {
+      await device.command("memory.settings.set", { capturePaused }, "low");
+      expect((await overview()).capturePaused).toBe(capturePaused);
+    }
+  });
+
+  it("[I-270101-37gt] a system notice is in the main chat under the id its push points to", async () => {
+    await device.send(threadId, "before the notice");
+    await runOf("before the notice", (status) => status === "completed");
+    const notice = await control<{ body: string; push: string }>("POST", "/notice");
+    const { landing } = (JSON.parse(notice.body.push) as { himawari: { landing: unknown } })
+      .himawari;
+    const listed = await control<{ messages: { role: string; text: string }[] }>(
+      "GET",
+      "/messages",
+    );
+    expect(landing).toMatchObject({ to: "message" });
+    expect(listed.body.messages.at(-1)).toMatchObject({
+      role: "system",
+      text: expect.stringContaining(notice.body.body),
+    });
+  });
+
   it("waits for the owner's yes, then runs the same tool call and finishes with the sent answer", async () => {
     const text = `${APPROVAL_REQUEST} yes`;
     await device.send(threadId, text);
@@ -1576,6 +1639,82 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(
       signedOut.json<{ sites: { host: string }[] }>().sites.map((site) => site.host),
     ).not.toContain(host);
+  }, 240_000);
+
+  it("[I-270102-p4lj] Himawari registers under its own name: one yes, a password made on the phone, the owner's one box and last tap, then the mailed code — and neither secret reaches the model", async () => {
+    await holdThePhone();
+    const text = `${SIGN_UP_REQUEST} 正向`;
+    await device.send(threadId, text);
+    const asking = await runOf(text, () => true);
+    const asked = await pendingFor(asking.run.runId);
+    const newLogin = asked.display?.card?.newLogin;
+    expect(newLogin).toEqual({
+      name: SIGN_UP_SITE_HOST,
+      username: expect.stringMatching(/@mail\.example$/u),
+    });
+    expect(asked.display?.card?.rows.map(({ label }) => label)).toContain("最后一步");
+    await device.approve(asked);
+
+    const phone = new VaultTestPhone();
+    const made = ["Kept", randomUUID().slice(0, 12)].join("-");
+    const waiting = async () =>
+      (await device.get("vault")).json<{ pending: VaultPhonePendingRequest[] }>().pending;
+    await expect.poll(async () => (await waiting()).length, { timeout: 60_000 }).toBe(1);
+    const [request] = (await waiting()) as [VaultPhonePendingRequest];
+    const change = phone.createFor(request, made);
+    const approval = await phone.approval({ request, deviceId: device.deviceId });
+    expect((await device.confirmed("vault/approve", { ...approval, change })).status).toBe(200);
+
+    const left = await runOf(text, (status) => status === "completed");
+    expect(answerOf(left).text).toContain(SIGN_UP_LEFT);
+    const signUps = async () =>
+      (
+        await control<{
+          joined: { email: string; password: string }[];
+          confirmed: string[];
+          codes: string[];
+        }>("GET", "/sign-ups")
+      ).body;
+    expect((await signUps()).joined).toEqual([]);
+
+    const card = await pendingFor(left.run.runId);
+    const socket = device.browserLive(
+      threadId,
+      `card=${encodeURIComponent(card.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
+    );
+    const next = liveInbox(socket);
+    await next("ready");
+    const tap = ({ x, y }: { x: number; y: number }) =>
+      socket.send(
+        JSON.stringify({
+          type: "tap",
+          x: x / PHONE.width,
+          y: y / PHONE.height,
+        }),
+      );
+    socket.send(JSON.stringify({ type: "control", mode: "takeover" }));
+    await next("control", (message) => message["mode"] === "takeover");
+    tap(HUMAN_BOX_AT);
+    await next("focus", (message) => message["editable"] === true);
+    socket.send(JSON.stringify({ type: "text", text: "6" }));
+    tap(HUMAN_SUBMIT_AT);
+    await expect.poll(async () => (await signUps()).joined.length, { timeout: 30_000 }).toBe(1);
+    socket.send(JSON.stringify({ type: "control", mode: "view" }));
+    await next("control", (message) => message["mode"] === "view");
+    socket.close();
+    await device.approve(card);
+
+    await saidAbout(text, `${SIGNED_UP}${SIGN_UP_READY}`);
+    const { joined, confirmed, codes } = await signUps();
+    expect(joined).toMatchObject([{ email: newLogin?.username, password: made, terms: true }]);
+    expect(confirmed).toEqual([newLogin?.username]);
+    for (const secret of [made, codes.at(-1) as string]) {
+      const { body } = await control<{ places: string[] }>(
+        "GET",
+        `/traces?text=${encodeURIComponent(secret)}`,
+      );
+      expect(body.places).not.toContain("model");
+    }
   }, 240_000);
 
   it("[ADR-0409] a password typed into the card is nowhere in what the model got, the chat, the stored files, the notifications or the logs", async () => {

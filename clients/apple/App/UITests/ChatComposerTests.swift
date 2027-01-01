@@ -605,21 +605,21 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertEqual(note.label, "顺手改了 3 个文件", "the line says undone while two files are still changed")
     }
 
-    func testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved() {
+    func testAHeldChangeShowsItsCardUnderThatRoundWithTheLinesThatWouldChange() {
         let app = DemoApp.launch("next-19-chat-held-file")
         let link = app.buttons["approval.heldFile.changes"]
-        XCTAssertTrue(link.waitForExistence(timeout: 10), "a deletion held for your answer shows no card in the chat")
-        XCTAssertTrue(app.waitFor(5) { link.label.contains("会整份删掉，共 10 行") }, "the card does not say the whole file goes: \(link.label)")
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "a change held for your answer shows no card in the chat")
+        XCTAssertTrue(app.waitFor(5) { link.label.contains("加了 1 行，删了 1 行") }, "the card does not say how much would change: \(link.label)")
         XCTAssertEqual(app.buttons.matching(identifier: "approval.heldFile.changes").count, 1, "a round you asked for also shows a held-file card")
-        XCTAssertTrue(app.staticTexts["Himawari 想删掉 plants-vs-zombies.html"].exists, "the card does not name the file")
-        XCTAssertTrue(app.buttons["同意删除"].exists && app.buttons["不要"].exists, "the card does not offer to delete or keep the file")
+        XCTAssertTrue(app.staticTexts["Himawari 想改 plants-vs-zombies.html"].exists, "the card does not name the file")
+        XCTAssertFalse(app.buttons["approval.deletion.delete"].exists, "a change to a file is asked as a deletion")
         XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a held file change offers to allow it from now on")
-        attachScreenshot("held deletion card", app: app)
+        attachScreenshot("held change card", app: app)
         link.tap()
         let line = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "删掉第 4 行：<title>植物大战僵尸</title>")).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 10), "the held change page does not show the lines that would go")
-        XCTAssertTrue(app.staticTexts["还没删，你同意了才删"].exists || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "还没删，你同意了才删")).firstMatch.exists, "the page does not say nothing was deleted yet")
-        attachScreenshot("held deletion changes", app: app)
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the held change page does not show the line that would go")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "还没改，你同意了才改")).firstMatch.exists, "the page does not say nothing was changed yet")
+        attachScreenshot("held change lines", app: app)
         app.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(app.waitFor(5) { !line.exists }, "closing the changes did not return to the chat")
     }
@@ -650,9 +650,33 @@ final class ChatComposerTests: XCTestCase {
         }
         let terms = app.descendants(matching: .any)["approval.link"].firstMatch
         XCTAssertTrue(terms.exists, "the terms on the card are not a link")
+        XCTAssertTrue(said("weather.example.com").exists, "the card does not say which site the link opens")
+        XCTAssertFalse(said("weather.example.com/terms").exists, "the card prints the whole address")
         XCTAssertTrue(DemoApp.isFingerSized(terms.frame.height), "the terms link is too small to tap")
         XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
         attachScreenshot("sign-up card", app: app)
+    }
+
+    func testAnAppCardSaysWhatIsDoneToWhatAndOffersToOpenOnlyAThingWithNoKnownName() {
+        let app = DemoApp.launch("next-33-chat-app-card")
+        XCTAssertTrue(app.staticTexts["在 Notion 里新建页面"].waitForExistence(timeout: 10), "a change in a connected app shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["一个数据库", "周末采购", "点了 10 秒后才做，这段时间能撤回。", "www.notion.so"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        let open = app.descendants(matching: .any)["approval.link"].firstMatch
+        XCTAssertTrue(open.exists && open.label.contains("在 Notion 里打开"), "a thing with no known name cannot be opened from the card")
+        XCTAssertTrue(DemoApp.isFingerSized(open.frame.height), "the open link is too small to tap")
+        for inside in ["77aa11bb", "app_action"] { XCTAssertFalse(said(inside).exists, "the card shows \(inside)") }
+        attachScreenshot("app card with a page to open", app: app)
+        app.terminate()
+
+        let named = DemoApp.launch("next-33-chat-app-card-named")
+        XCTAssertTrue(named.staticTexts["在 Notion 里新建页面"].waitForExistence(timeout: 10), "a change in a connected app shows no card in the chat")
+        XCTAssertTrue(named.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "旅行清单")).firstMatch.exists, "the card does not call the database by its name")
+        XCTAssertTrue(named.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "点了 10 秒后才做，这段时间能撤回。")).firstMatch.exists, "the card cuts off what the tap does")
+        XCTAssertFalse(named.descendants(matching: .any)["approval.link"].exists, "a thing already called by its name still offers to be opened")
+        attachScreenshot("app card with the real name", app: named)
     }
 
     func testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage() {

@@ -180,6 +180,7 @@ public final class ConnectionsStore {
         guard let gateway, let callbackScheme, connecting == nil else { return .failed }
         connecting = name
         defer { connecting = nil }
+        let before = connection(named: name)?.connectedAt
         let outcome = await ConnectionAuthorization.run(
             gateway: gateway,
             connection: name,
@@ -188,7 +189,8 @@ public final class ConnectionsStore {
             signIn: signIn
         )
         await load()
-        return outcome
+        guard outcome == .unheard, let now = connection(named: name), now.status == "connected", now.connectedAt != before else { return outcome }
+        return .connected
     }
 
     public func disconnect(_ name: String) async throws {

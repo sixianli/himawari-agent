@@ -254,7 +254,7 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
         private static func hasItsOwnPress(_ view: UIView?) -> Bool {
             var current = view
             while let view = current {
-                if view is AnswerCodeView || view is PickingTextView { return true }
+                if view is AnswerCodeView || view is PickingTextView || (view as? AnswerDrawingView)?.keepsPresses == true { return true }
                 current = view.superview
             }
             return false
@@ -360,7 +360,7 @@ private struct MessageLiftMenu: View {
                             .truncationMode(.tail)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(entry.destructive ? Color.hmDanger : Color.hmText)
+                    .foregroundStyle(entry.destructive ? Color.hmDangerOnGlass : Color.hmText)
                 }
                 .buttonStyle(MessageLiftRowStyle(row: row))
                 .accessibilityLabel(Text(entry.title))

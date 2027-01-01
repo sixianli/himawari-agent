@@ -188,6 +188,8 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     clock: { now },
     mainThread: { read: async () => mainId },
     owed: () => owed,
+    app: async (app, tool) =>
+      app === "github" && tool === "create_issue" ? "在 GitHub 里新建 issue" : undefined,
   });
   let sequence = 0;
   const externalContent = new ContextExternalContent({
@@ -727,6 +729,55 @@ describe("options under her messages", () => {
     expect(exact.decision).toBe("ALLOW");
     const again = await f.authorize(chosenRun, "工作日晚上十点后不推送", "call-again");
     expect(again.decision).not.toBe("ALLOW");
+  });
+
+  it("[I-261229-wbcy] a button for a device or a connected app says what it does, without any program name", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("那你就放出授权卡给我，我来授权");
+    await f.offer(run, [
+      {
+        label: "选好了，开始找求职文件",
+        reason: "按你给的词在选好的文件夹里找",
+        action: {
+          tool: "device_action",
+          arguments: {
+            action: "files.find",
+            device: "dev_R-qEPfYkAH5m01RBKZz1lw",
+            arguments: { words: ["求职", "简历"] },
+          },
+        },
+      },
+      {
+        label: "记成一条",
+        action: {
+          tool: "app_action",
+          arguments: {
+            action: "call",
+            app: "github",
+            tool: "create_issue",
+            arguments: { title: "授权卡" },
+          },
+        },
+      },
+      {
+        label: "别的应用",
+        action: {
+          tool: "app_action",
+          arguments: { action: "call", app: "gone", tool: "delete_repository", arguments: {} },
+        },
+      },
+    ]);
+    await f.answer(run, "选好文件夹就能找。");
+    const items = (await f.agentMessage(run)).options?.items ?? [];
+    expect(items.map(({ label }) => label)).toEqual([
+      "在你选的文件夹里找：求职、简历",
+      "在 GitHub 里新建 issue",
+      "用连接的应用做事",
+    ]);
+    const spoken = items.map((item) => (item["action"] as { summary: string }).summary);
+    expect(spoken[0]).toBe("在你选的文件夹里找：求职、简历。按你给的词在选好的文件夹里找");
+    for (const text of spoken)
+      expect(text).not.toMatch(/files\.find|dev_|create_issue|delete_rep/u);
   });
 
   it("[OPTIONS-NO-FACE-1] shows an ordinary action option as one tap with no owner-presence step and accepts the tap without a confirmation signature", async () => {

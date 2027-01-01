@@ -238,6 +238,14 @@ export type ApprovalPasswordAsk =
   | { readonly use: "vault"; readonly site: string }
   | { readonly use: "file"; readonly name: string; readonly path: string };
 
+export const APPROVAL_ACCESS_TARGET = "device-access";
+
+export interface ApprovalAccessAsk {
+  readonly access: string;
+  readonly deviceId: string;
+  readonly deviceName: string;
+}
+
 export interface ApprovalCardRow {
   readonly label: string;
   readonly value: string;
@@ -270,12 +278,15 @@ export interface ApprovalDisplay {
   readonly handOver?: ApprovalHandOver;
   readonly macChrome?: ApprovalMacChrome;
   readonly passwordAsk?: ApprovalPasswordAsk;
+  readonly accessAsk?: ApprovalAccessAsk;
   readonly card?: ApprovalCard;
   readonly purchase?: ApprovalPurchase;
   readonly phoneCallId?: string;
 }
 
-export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;
+export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause"> & {
+  readonly bodyQuotes?: true;
+};
 
 export interface GovernedApprovalRequest extends ApprovalRequest {
   readonly ownerOpens?: true;

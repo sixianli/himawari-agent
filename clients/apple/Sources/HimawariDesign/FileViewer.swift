@@ -278,15 +278,6 @@ public extension View {
 
 
 struct LocalWebView: UIViewRepresentable {
-    static let ensureViewport = """
-    if (!document.querySelector('meta[name=viewport]')) {
-      var meta = document.createElement('meta');
-      meta.name = 'viewport';
-      meta.content = 'width=device-width, initial-scale=1';
-      document.head.appendChild(meta);
-    }
-    """
-
     let url: URL
     var find: FileFindHandle?
     var findID = ""
@@ -299,7 +290,7 @@ struct LocalWebView: UIViewRepresentable {
         configuration.defaultWebpagePreferences.preferredContentMode = .mobile
         configuration.allowsInlineMediaPlayback = true
         configuration.userContentController.addUserScript(
-            WKUserScript(source: Self.ensureViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+            WKUserScript(source: PageScripts.ensureViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
@@ -344,7 +335,7 @@ public enum HTMLSnapshot {
             configuration.defaultWebpagePreferences.allowsContentJavaScript = true
             configuration.defaultWebpagePreferences.preferredContentMode = .mobile
             configuration.userContentController.addUserScript(
-                WKUserScript(source: LocalWebView.ensureViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+                WKUserScript(source: PageScripts.ensureViewport, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
             )
             let page = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
             page.navigationDelegate = self

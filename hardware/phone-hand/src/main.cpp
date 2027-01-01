@@ -264,6 +264,7 @@ static void appearAs(uint8_t mark) {
   uint8_t address[6];
   esp_read_mac(address, ESP_MAC_BT);
   address[0] ^= mark;
+  address[1] ^= hand::REPORT_MAP_VERSION;
   address[5] |= 0xC0;
   NimBLEDevice::setOwnAddr(address);
   NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM);
@@ -277,6 +278,29 @@ static void forgetOlderPairing() {
     kept.putUInt("map", hand::REPORT_MAP_VERSION);
   }
   kept.end();
+}
+
+static int noteLink(ble_gap_event* event, void*) {
+  switch (event->type) {
+    case BLE_GAP_EVENT_CONNECT:
+      Serial.printf("link connected status=%d\n", event->connect.status);
+      break;
+    case BLE_GAP_EVENT_DISCONNECT:
+      Serial.printf("link gone reason=%d\n", event->disconnect.reason);
+      break;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+      Serial.printf("link encrypted status=%d bonds=%d\n", event->enc_change.status, NimBLEDevice::getNumBonds());
+      break;
+    case BLE_GAP_EVENT_REPEAT_PAIRING:
+      Serial.println("link paired again");
+      break;
+    case BLE_GAP_EVENT_SUBSCRIBE:
+      Serial.printf("link listens handle=%d on=%d\n", event->subscribe.attr_handle, event->subscribe.cur_notify);
+      break;
+    default:
+      break;
+  }
+  return 0;
 }
 
 static void beginResting() {
@@ -307,6 +331,7 @@ void setup() {
   const bool workAsked = esp_reset_reason() == ESP_RST_SW && requested == WORK_REQUEST;
   requested = 0;
   NimBLEDevice::init("Himawari Hand");
+  NimBLEDevice::setCustomGapHandler(noteLink);
   forgetOlderPairing();
   pairing = NimBLEDevice::getNumBonds() == 0;
   resting = !workAsked && !pairing;
@@ -355,12 +380,18 @@ void setup() {
 static uint32_t wireLines = 0;
 static uint32_t reportedAt = 0;
 
+static int offers(const char* service) {
+  const NimBLEUUID wanted(service);
+  return ble_gatts_find_svc(wanted.getBase(), nullptr) == 0 ? 1 : 0;
+}
+
 static void reportState() {
   if (millis() - reportedAt < 1000) return;
   reportedAt = millis();
-  Serial.printf("alive up=%lu resting=%d bonds=%d encrypted=%d app=%d lines=%lu\n",
+  Serial.printf("alive up=%lu resting=%d bonds=%d encrypted=%d app=%d lines=%lu finger=%d orders=%d wake=%d\n",
                 static_cast<unsigned long>(millis() / 1000), resting ? 1 : 0, NimBLEDevice::getNumBonds(),
-                encrypted ? 1 : 0, appListening ? 1 : 0, static_cast<unsigned long>(wireLines));
+                encrypted ? 1 : 0, appListening ? 1 : 0, static_cast<unsigned long>(wireLines),
+                offers("1812"), offers(COMMAND_SERVICE), offers(WAKE_SERVICE));
 }
 
 static void readWire() {

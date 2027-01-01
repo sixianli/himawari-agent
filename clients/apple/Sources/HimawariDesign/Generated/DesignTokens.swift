@@ -29,6 +29,7 @@ public enum DesignTokens {
         public static let chartTools = PaletteToken(light: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1), dark: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1))
         public static let chartWait = PaletteToken(light: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1), dark: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1))
         public static let danger = PaletteToken(light: RGBA(red: 215 / 255, green: 0 / 255, blue: 21 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 105 / 255, blue: 97 / 255, alpha: 1))
+        public static let dangerOnGlass = PaletteToken(light: RGBA(red: 215 / 255, green: 0 / 255, blue: 21 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 168 / 255, blue: 163 / 255, alpha: 1))
         public static let diffAddedLine = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 0.12), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 0.14))
         public static let diffAddedWord = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 0.28), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 0.32))
         public static let diffRemovedLine = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 0.1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 0.14))
@@ -630,6 +631,11 @@ public enum DesignTokens {
         public static let copiedToastPaddingVertical: CGFloat = 7
         #endif
         public static let copiedToastSeconds: CGFloat = 1.2
+        public static let drawingFade: CGFloat = 44
+        public static let drawingRadius: CGFloat = 16
+        public static let drawingStart: CGFloat = 0.7
+        public static let drawingTallest: CGFloat = 2
+        public static let drawingZoomGlyph: CGFloat = 16
         public static let edgeHaloRing: CGFloat = 16
         public static let edgeJump: CGFloat = 44
         public static let edgeJumpGap: CGFloat = 8

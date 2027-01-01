@@ -16,18 +16,18 @@ const directory = () => ({
     connections: {
       list: async () => [{ name: "directory", title: "Directory", status: "connected" }],
       definition: async (name: string) =>
-        name === "directory"
-          ? { name: "directory", title: "Directory", trustsReadOnlyLabels: true }
-          : undefined,
+        name === "directory" ? { name: "directory", title: "Directory" } : undefined,
       tools: async () => [
         {
           name: "find_address",
+          title: "Find address",
           description: "Find an address",
           readOnly: true,
           inputSchema: { type: "object", properties: {} },
         },
         {
           name: "save_address",
+          title: "Save address",
           description: "Save an address",
           readOnly: false,
           inputSchema: { type: "object", properties: {} },

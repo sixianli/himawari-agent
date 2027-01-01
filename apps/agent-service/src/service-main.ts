@@ -29,6 +29,7 @@ import { type ClosedAccountRuntime, startClosedAccountRuntime } from "./closed-a
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { heardInCalls, LiveCalls, ownerWordsIn } from "./live-calls.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
+import { PhoneRequests } from "./phone-requests.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionLocalEmbeddingRuntime } from "./production-memory-composition.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
@@ -278,16 +279,21 @@ export async function runAgentService(
   }
 }
 
-export async function startTenantRuntime(
-  input: StartTenantRuntimeInput,
-): Promise<TenantRuntimeHandle> {
-  const { output, errorOutput, sources } = input;
-  const parts: TenantParts = {
+function startingParts(): TenantParts {
+  return {
+    phoneRequests: new PhoneRequests(),
     modelCatalogEntries: [],
     generationDescriptors: [],
     authorityLost: false,
     authorityLossError: undefined,
   };
+}
+
+export async function startTenantRuntime(
+  input: StartTenantRuntimeInput,
+): Promise<TenantRuntimeHandle> {
+  const { output, errorOutput, sources } = input;
+  const parts = startingParts();
   const modelCatalog = new ProductionModelCatalog({
     initial: { ...input.connectedModels, configuration: input.configuration },
     apply: async (next) => {

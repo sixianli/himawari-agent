@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
@@ -12,11 +12,13 @@ import {
   fixedTimeZone,
   OpeningLine,
   OWNER_TELL_TOOL_NAME,
+  type OwnerNoticeWords,
   type OwnerScreenBook,
   RunAccountReader,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
+  type VaultService,
 } from "@himawari-agent/application";
 import { createThreadId } from "@himawari-agent/domain";
 import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
@@ -34,6 +36,11 @@ import {
   ManualClock,
   testModelEgress,
 } from "@himawari-agent/testing";
+import {
+  alertPayload,
+  SERVER_OUTAGE_PUSH_KIND,
+  SERVER_OUTAGE_TEXT,
+} from "../../apps/admin-cli/src/outage-push-command.ts";
 import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import {
@@ -69,10 +76,12 @@ import {
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { OWED_UPDATE_TOOL, ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import {
   ownerWordsDependencies,
   readRunRequest,
 } from "../../apps/agent-service/src/production-owner-intent.ts";
+import { ProductionOwnerNotices } from "../../apps/agent-service/src/production-owner-notices.ts";
 import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
@@ -95,6 +104,7 @@ import {
   ownerId,
   protectPayload,
 } from "../fixtures/device-api-harness.ts";
+import { SIGN_UP_SITE, SIGN_UP_SITE_HOST } from "../fixtures/sign-up-site.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
@@ -123,6 +133,9 @@ import {
   CART_HOST,
   CART_PAGE_URL,
   CART_REQUEST,
+  DRAW_REQUEST,
+  DRAWN_CAPTION,
+  drawingNameFor,
   ERRAND_BROKEN,
   ERRAND_DONE,
   ERRAND_FOUND,
@@ -189,11 +202,17 @@ import {
   SHOP_PURCHASE,
   SHOP_TOTAL,
   SHOP_URL,
+  SIGN_UP_CARD,
+  SIGN_UP_LEFT,
+  SIGN_UP_READY,
+  SIGN_UP_REQUEST,
   SIGNED_IN_FROM_APP,
+  SIGNED_UP,
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
   SPLIT_TITLE,
   STOP_REQUEST,
+  signUpEvent,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
@@ -203,6 +222,7 @@ import {
   WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { E2eMemories } from "./memories.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
 import { answerFromPicture, needsToLook, StagedCalls } from "./staged-calls.ts";
@@ -495,6 +515,15 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
         activityIcon: "file-pencil",
       },
     };
+  if (owner.startsWith(DRAW_REQUEST))
+    return {
+      name: FILE_TOOL,
+      input: {
+        name: drawingNameFor(owner),
+        activity: WRITE_FILE_ACTIVITY,
+        activityIcon: "file-pencil",
+      },
+    };
   return null;
 }
 
@@ -599,6 +628,7 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
   if (owner.startsWith(REBOOK_REQUEST)) return bookingCalls(results, REBOOK_CARD);
   if (owner.startsWith(FILL_REQUEST)) return fillCalls(results);
   if (owner.startsWith(PAY_REQUEST)) return payCalls(results);
+  if (owner.startsWith(SIGN_UP_REQUEST)) return signUpCalls(owner, results);
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
     name: BROWSER_TOOL,
@@ -710,6 +740,52 @@ function fillCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
       input: { action: "fill", entries: [{ ref: box, text: OWNER_EMAIL }], card: FILL_CARD },
     },
   ];
+}
+
+let signUpAsked: string | null = null;
+let signUpMail = "";
+
+function signUpCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
+  signUpAsked = owner;
+  const open = {
+    name: BROWSER_TOOL,
+    input: { action: "open", account: "himawari", url: `${SIGN_UP_SITE}/signup` },
+  };
+  const page = contentText(results[0]?.content);
+  const ref = (pattern: RegExp) => refOf(page, pattern);
+  if (!page) return [open];
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: {
+        action: "sign_up",
+        ref: ref(/^button "Sign up"/u),
+        fields: {
+          username: ref(/^textbox "Email"/u),
+          password: ref(/^textbox "Password"/u),
+          password_again: ref(/^textbox "Retype Password"/u),
+        },
+        entries: [{ ref: ref(/^checkbox "I have read/u), checked: true }],
+        accepts: [ref(/^link "T&C's"/u)],
+        card: SIGN_UP_CARD,
+      },
+    },
+  ];
+}
+
+function signUpFinish(
+  results: readonly { content?: unknown; isError?: boolean }[],
+): ScriptedCall | null {
+  if (results.some(({ isError }) => isError)) return null;
+  if (results.length === 0) return { name: BROWSER_TOOL, input: { action: "read" } };
+  const box = refOf(contentText(results[0]?.content), /^textbox "Verification code"/u);
+  return results.length === 1 && box
+    ? {
+        name: BROWSER_TOOL,
+        input: { action: "mail_code", mail: signUpMail, number: 1, ref: box, submit: true },
+      }
+    : null;
 }
 
 let appSignInLogin: { username: string; password: string } | null = null;
@@ -857,7 +933,9 @@ function nextToolCall(context: unknown): ScriptedCall | null {
     return results.some((result) => result.isError && !sparedAsRefusedLately(result))
       ? null
       : (refusingSiteCalls(moved, owner, results)[results.length] ?? null);
-  const event = handOverEvent(owner);
+  const event = handOverEvent(owner) ?? signUpEvent(owner, signUpAsked);
+  if (event?.answered === "handed_back" && event.asked === signUpAsked)
+    return signUpFinish(results);
   if (event)
     return event.answered === "handed_back" && results.length === 0
       ? { name: BROWSER_TOOL, input: { action: "read" } }
@@ -881,9 +959,15 @@ function finalAnswer(context: unknown): string {
     return refusingSiteAnswer(owner, contentText(results.at(-1)?.content));
   if (macChromeCalls(owner, results).length > 0)
     return `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`;
-  const event = handOverEvent(owner);
-  if (event) return handOverEventAnswer(event, contentText(results[0]?.content));
+  const event = handOverEvent(owner) ?? signUpEvent(owner, signUpAsked);
+  if (event)
+    return handOverEventAnswer(
+      event,
+      contentText((event.asked === signUpAsked ? results.at(-1) : results[0])?.content),
+    );
   const tool = toolOutcomeSinceOwner(context);
+  if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
+    return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
   return handOverCalls(owner, results).length > 0
     ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
     : e2eAnswer(owner, tool);
@@ -1275,6 +1359,8 @@ export async function startE2eBackend(
   const waiting: LeftHandOvers["waiting"] = async (threadId) =>
     (await left?.waiting(threadId)) ?? [];
   let screens: Pick<OwnerScreenBook, "current"> | undefined;
+  let ownMailbox: ProductionOwnMailbox | undefined;
+  let vault: VaultService | undefined;
   const purchases = purchaseRecords({
     configuration: { ownerId, agentId },
     state: {
@@ -1299,8 +1385,20 @@ export async function startE2eBackend(
     },
     { current: () => screens?.current() },
     { again: async (approvalId) => owedThings?.again(approvalId) },
+    {
+      mailbox: () => ownMailbox,
+      deliver: async (to, raw) => {
+        await ownMailbox?.accept({ to, raw });
+        signUpMail = (await ownMailbox?.listed("received", null, 1))?.mails[0]?.id ?? "";
+      },
+      vault: () => {
+        if (!vault) throw new Error("VAULT_UNAVAILABLE");
+        return vault;
+      },
+    },
   );
   let subthreads: ProductionSubthreads | undefined;
+  let memories: E2eMemories | undefined;
   const staged = new StagedCalls(root, note);
   const h = await harness({
     voice: (parts) => staged.voice(parts, origin, live, () => stoppable?.loop.wakeup()),
@@ -1368,6 +1466,10 @@ export async function startE2eBackend(
     browserOnMac: (session) => browser.tools.onMac(session),
     browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
+    memoryControl: (parts) => {
+      memories = new E2eMemories(parts);
+      return memories.control;
+    },
     actionControl: ({ repository }) => {
       const scope = { ownerId, agentId };
       const ledger = repository.actionLedger();
@@ -1441,6 +1543,20 @@ export async function startE2eBackend(
     },
   });
   screens = h.screens;
+  vault = h.vault;
+  ownMailbox = new ProductionOwnMailbox({
+    scope: { ownerId, agentId },
+    address: { name: "himawari", domain: "mail.example" },
+    store: h.repository.ownMailbox(),
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock: { now: () => clock.now() },
+    newId: () => randomUUID(),
+    randomName: () => `h${randomBytes(6).toString("hex")}`,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    ownerAddresses: async () => [],
+  });
+  await ownMailbox.prepare();
   staged.attach(h);
   const arrivals = new Map<string, { text: string; steps: { at: number; length: number }[] }>();
   live.subscribe((event) => {
@@ -1656,6 +1772,24 @@ export async function startE2eBackend(
     setupCode: () => issueSetupCode(h),
     note,
   });
+  const ownerNotices = new ProductionOwnerNotices({
+    ownerId,
+    agentId,
+    stateRoot: h.stateRoot,
+    threads: h.repository.threadRepository(),
+    commands: new ThreadCommandService({
+      repository: h.repository.threadRepository(),
+      clock: h.clock,
+      authority: () => authority,
+    }),
+    payloads: h.repository.payloadStore(ownerId, agentId),
+    protector: h.protector,
+    clock: h.clock,
+    locale: async () => "zh-CN",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    onUnreadable: (noticeId) => failures.push(new Error(`OWNER_NOTICE_UNREADABLE ${noticeId}`)),
+    onFailure: (error) => failures.push(error),
+  });
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -1694,6 +1828,8 @@ export async function startE2eBackend(
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
           fileBody: FILE_BODY,
+          drawRequest: DRAW_REQUEST,
+          drawnCaption: DRAWN_CAPTION,
           browseRequest: BROWSE_REQUEST,
           browseActivity: BROWSE_ACTIVITY,
           handOverRequest: HAND_OVER_REQUEST,
@@ -1729,6 +1865,11 @@ export async function startE2eBackend(
           paidEntry: PAID_ENTRY,
           shopName: SHOP_NAME,
           shopTotal: SHOP_TOTAL,
+          signUpRequest: SIGN_UP_REQUEST,
+          signUpCard: SIGN_UP_CARD.title,
+          signUpLeft: SIGN_UP_LEFT,
+          signUpHost: SIGN_UP_SITE_HOST,
+          signedUp: `${SIGNED_UP}${SIGN_UP_READY}`,
           fillRequest: FILL_REQUEST,
           filled: FILLED,
           notFilled: NOT_FILLED,
@@ -1811,6 +1952,8 @@ export async function startE2eBackend(
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
+      if (memories && request.method === "POST" && url.pathname === "/memories")
+        return reply(200, { memories: await memories.upTo(Number(url.searchParams.get("upTo"))) });
       if (request.method === "POST" && url.pathname === "/owner-name") {
         const {
           revision,
@@ -1826,6 +1969,59 @@ export async function startE2eBackend(
           now: clock.now(),
         });
         return reply(200, { name: saved.name });
+      }
+      if (route === "POST /notice") {
+        const words = {
+          title: "备份可能恢复不出来",
+          body: `用备份试着恢复，没有成功 ${randomUUID().slice(0, 6)}`,
+        };
+        const landing = await ownerNotices.keep({
+          kind: "backup_alert",
+          occurrence: words.body,
+          at: clock.now(),
+          words: () => words,
+        });
+        return reply(200, {
+          body: words.body,
+          push: JSON.stringify({
+            himawari: { v: 1, kind: "backup_alert", landing, actions: [] },
+          }),
+        });
+      }
+      if (route === "POST /outage") {
+        const words = SERVER_OUTAGE_TEXT["zh-CN"];
+        const push = async (state: "down" | "up", said: OwnerNoticeWords) =>
+          alertPayload(
+            {
+              kind: SERVER_OUTAGE_PUSH_KIND,
+              collapseId: "server-outage",
+              state,
+              urgent: state === "down",
+              reason: state === "down" ? "waiting_for_it" : "settled",
+              words: () => said,
+            },
+            "zh-CN",
+            await ownerNotices.keep({
+              kind: SERVER_OUTAGE_PUSH_KIND,
+              occurrence: `${state}:${randomUUID()}`,
+              at: clock.now(),
+              words: () => said,
+            }),
+          );
+        return reply(200, {
+          downTitle: words.downTitle,
+          upTitle: words.upTitle,
+          changes: JSON.stringify([
+            {
+              afterSeconds: 2,
+              push: await push("down", { title: words.downTitle, body: words.downBody }),
+            },
+            {
+              afterSeconds: 75,
+              push: await push("up", { title: words.upTitle, body: words.upBody(12) }),
+            },
+          ]),
+        });
       }
       if (route === "GET /look")
         return reply(200, {
@@ -1855,6 +2051,10 @@ export async function startE2eBackend(
           ),
         });
       if (route === "GET /orders") return reply(200, { orders: browser.orders() });
+      if (route === "GET /sign-ups") {
+        const { joined, confirmed, sent } = browser.signUps();
+        return reply(200, { joined, confirmed, codes: sent.map(({ code }) => code) });
+      }
       if (route === "GET /files") return reply(200, { written: tools.written() });
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });

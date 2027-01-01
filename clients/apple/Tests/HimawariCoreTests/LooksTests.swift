@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import HimawariCore
 
-private final class LooksServer: LookSource, @unchecked Sendable {
+final class LooksServer: LookSource, @unchecked Sendable {
     private let lock = NSLock()
     private var current = "sunflower"
     private(set) var asked: [String] = []
@@ -10,6 +10,13 @@ private final class LooksServer: LookSource, @unchecked Sendable {
     var refuses = false
     var offline = false
     var lacks: Set<String> = []
+    var making: LookMaking?
+    var drawingFails: DeviceAPIError?
+    var drawingTakes = Duration.zero
+    let drawing = AsyncStream.makeStream(of: Void.self)
+    private(set) var sent: [Data] = []
+    private(set) var deleted: [String] = []
+    private var made: [HimawariLook] = []
 
     static func picture(_ look: String, _ picture: LookPicture) -> Data { Data("\(look) \(picture.rawValue)".utf8) }
     static func digest(_ data: Data) -> String { Hashing.sha256(data).map { String(format: "%02x", $0) }.joined() }
@@ -21,7 +28,30 @@ private final class LooksServer: LookSource, @unchecked Sendable {
 
     static let all = ["sunflower", "cat", "robot"].map(look)
 
-    private var answer: LooksAnswer { LooksAnswer(current: current, firstMeeting: chosen.isEmpty, looks: Self.all) }
+    static let mug = HimawariLook(id: "mug", name: ["en": "mug"], pictures: look("mug").pictures, madeAt: "2027-01-01T00:00:00.000Z")
+
+    private var answer: LooksAnswer { LooksAnswer(current: current, firstMeeting: chosen.isEmpty, looks: Self.all + made, making: making) }
+
+    func make(lookFrom thing: Data) async throws -> FreshLook {
+        let (wait, fails) = lock.withLock {
+            sent.append(thing)
+            return (drawingTakes, drawingFails)
+        }
+        drawing.continuation.yield()
+        try await Task.sleep(for: wait)
+        if let fails { throw fails }
+        return FreshLook(look: Self.mug, frame: LookFrame(left: -0.1, top: -0.2, side: 1.2))
+    }
+
+    func delete(look: String) async throws -> LooksAnswer {
+        try lock.withLock {
+            if offline { throw URLError(.notConnectedToInternet) }
+            deleted.append(look)
+            made.removeAll { $0.id == look }
+            if current == look { current = "sunflower" }
+            return answer
+        }
+    }
 
     func looks() async throws -> LooksAnswer {
         try lock.withLock {
@@ -36,6 +66,7 @@ private final class LooksServer: LookSource, @unchecked Sendable {
             if refuses { throw URLError(.badServerResponse) }
             chosen.append(look)
             current = look
+            if look == Self.mug.id, made.isEmpty { made = [Self.mug] }
             return answer
         }
     }
@@ -43,7 +74,7 @@ private final class LooksServer: LookSource, @unchecked Sendable {
     func lookPicture(_ digest: String) async throws -> Data {
         try lock.withLock {
             asked.append(digest)
-            for look in Self.all {
+            for look in Self.all + [Self.mug] {
                 for picture in LookPicture.allCases {
                     let data = Self.picture(look.id, picture)
                     if Self.digest(data) == digest {
@@ -166,6 +197,23 @@ struct LooksTests {
         looks.forget()
         #expect(looks.shown == .sunflower && looks.listed == nil)
         #expect(shelf.shown() == .sunflower)
+    }
+
+    @Test func aLookYouMadeIsReallyDeletedAndTheSunflowerComesBack() async throws {
+        server.making = LookMaking(company: "Meta")
+        let looks = connected()
+        await looks.refresh()
+        let living = try await looks.bringToLife(Data("thing".utf8))
+        #expect(await looks.choose(living.look))
+        #expect(looks.shown.id == "mug" && looks.listed?.looks.last?.isMine == true)
+        #expect(await looks.remove(LooksServer.look("cat")) == false, "a ready-made look can be deleted")
+        server.offline = true
+        #expect(await looks.remove(living.look) == false)
+        #expect(looks.couldNotChange && looks.shown.id == "mug")
+        server.offline = false
+        #expect(await looks.remove(living.look))
+        #expect(server.deleted == ["mug"] && looks.shown == .sunflower)
+        #expect(looks.picture(of: living.look) == nil && shelf.shown() == .sunflower)
     }
 
     @Test func namesFollowTheLanguageOfTheApp() {

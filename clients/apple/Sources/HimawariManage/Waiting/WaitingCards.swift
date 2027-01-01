@@ -106,12 +106,14 @@ struct ConsentHeading: View {
                 .hmType(DesignTokens.TypeScale.navTitle)
                 .foregroundStyle(Color.hmText)
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(Color.hmMuted)
                     .lineLimit(opens && !wholeLines && !textSize.isAccessibilitySize ? 2 : nil)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

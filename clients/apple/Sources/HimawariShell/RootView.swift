@@ -187,8 +187,9 @@ struct MainShell: View {
         .onDisappear { NotificationRouter.shared.mainChatOnScreen = false }
         .onChange(of: herOpen) { _, open in NotificationRouter.shared.mainChatOnScreen = !open }
         .onChange(of: chat.revealRequest) { _, request in
-            if request != nil { herSheet = nil }
+            if let request, request.threadId == mainThreadId { herSheet = nil }
         }
+        .task(id: PushedPlaceKey(place: NotificationRouter.shared.pushed, mainThreadId: mainThreadId)) { await goWhereThePushPoints() }
         .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
             guard let asked else { return }
             NotificationRouter.shared.opening = nil
@@ -211,6 +212,26 @@ struct MainShell: View {
         }
         #endif
     }
+
+    private var mainThreadId: String? { fixedThreadId ?? lookup.threadId }
+
+    #if os(iOS)
+    private func goWhereThePushPoints() async {
+        guard let place = NotificationRouter.shared.pushed, let mainThreadId else { return }
+        let threadId = place.threadId ?? mainThreadId
+        if threadId == mainThreadId {
+            herSheet = nil
+        } else if let projectId = place.projectId {
+            openHer(.project(projectId))
+        } else {
+            NotificationRouter.shared.pushed = nil
+            openHer(.tasks)
+            return
+        }
+        await chat.bringUp(place.words, in: threadId)
+        if NotificationRouter.shared.pushed == place { NotificationRouter.shared.pushed = nil }
+    }
+    #endif
 
     private var doors: MainChatDoors {
         MainChatDoors(

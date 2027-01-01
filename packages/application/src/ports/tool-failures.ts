@@ -184,6 +184,10 @@ const BROWSER_FAILURES = {
     title: "网页开在你的 Mac 上，交不了云端的文件",
     meaning: "两台电脑的文件不通。",
   },
+  BROWSER_SIGN_UP_REFUSED: {
+    title: "没有注册",
+    meaning: "这一步看起来会收钱，或者卡上有要紧的事没写清。",
+  },
   BROWSER_OWN_ACCOUNT_WANTED: {
     title: "这一页不是 Himawari 自己的账号",
     meaning: "注册和收验证码只能用在 Himawari 自己的账号上。",

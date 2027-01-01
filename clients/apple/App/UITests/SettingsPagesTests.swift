@@ -139,6 +139,12 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.textFields["网址"].firstMatch.waitForExistence(timeout: 10), "adding by URL opens no form")
     }
 
+    func testALostAnswerIsNotCalledAFailedConnection() throws {
+        let app = DemoApp.launch("next-28-her-app-unheard")
+        XCTAssertTrue(app.alerts["还不知道 Notion 接没接上"].waitForExistence(timeout: 10), "a lost answer does not say that the outcome is unknown")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "没连上")).firstMatch.exists, "a lost answer is called a failed connection")
+    }
+
     func testAnAppThatNeedsItsOwnClientShowsTheCallbackAndWaitsForTheID() throws {
         let app = DemoApp.launch("next-20-her-app-client")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://himawari.example/api/connections/v1/callback")).firstMatch.waitForExistence(timeout: 10), "the page shows no callback address")
@@ -1751,9 +1757,20 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(untouched.buttons[settings].exists)
     }
 
-    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize() throws {
-        let scenes = try SourceText.cases(of: "ManageDemoScreen", in: "Sources/HimawariManage/ManageDemo.swift")
-        XCTAssertGreaterThan(scenes.count, 10, "found only \(scenes.count) settings pages in ManageDemo.swift")
+    private static let scrollParts = 5
+    private static let pagesOneTestHasTimeFor = 60
+
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart1() throws { try scrollSettingsPages(part: 0) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart2() throws { try scrollSettingsPages(part: 1) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart3() throws { try scrollSettingsPages(part: 2) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart4() throws { try scrollSettingsPages(part: 3) }
+    func testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSizePart5() throws { try scrollSettingsPages(part: 4) }
+
+    private func scrollSettingsPages(part: Int) throws {
+        let all = try SourceText.cases(of: "ManageDemoScreen", in: "Sources/HimawariManage/ManageDemo.swift")
+        XCTAssertGreaterThan(all.count, 10, "found only \(all.count) settings pages in ManageDemo.swift")
+        let scenes = all.enumerated().filter { $0.offset % Self.scrollParts == part }.map(\.element)
+        XCTAssertLessThanOrEqual(scenes.count, Self.pagesOneTestHasTimeFor, "one test cannot open \(scenes.count) pages before its Mac's time is up: add a part")
         for scene in scenes {
             let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
             Thread.sleep(forTimeInterval: 1)
@@ -1840,17 +1857,76 @@ final class SettingsPagesTests: XCTestCase {
         app.terminate()
         let plain = DemoApp.launch("05-memory")
         XCTAssertTrue(plain.navigationBars.firstMatch.waitForExistence(timeout: 10), "the memory page did not show")
-        for _ in 0..<4 { plain.swipeUp() }
-        XCTAssertTrue(plain.descendants(matching: .any)["记住新的事"].firstMatch.exists, "the memory page does not end with its settings")
+        XCTAssertTrue(plain.buttons["memory.trash"].firstMatch.waitForExistence(timeout: 10), "the memory page has no trash row")
         XCTAssertFalse(plain.buttons["最近的整理"].firstMatch.exists, "a memory page without batches shows a recent tidy-ups row")
+    }
+
+    func testTheMemoryPageListsOnlyTopicsThatHoldSomethingUnderTheSwitchAndEachOpensItsMemoriesNewestFirst() {
+        let app = DemoApp.launch("05-memory")
+        let topic = { (category: String) in app.buttons["memory.topic.\(category)"].firstMatch }
+        XCTAssertTrue(topic("rule").waitForExistence(timeout: 10), "the memory page does not list its topics")
+        let remembering = app.switches["记住新的事"].firstMatch
+        let trash = app.buttons["memory.trash"].firstMatch
+        XCTAssertEqual(remembering.value as? String, "1", "the switch is off although memory is on")
+        let shown = [remembering, topic("rule"), topic("preference"), topic("project"), topic("health"), trash]
+        XCTAssertEqual(shown.map(\.exists), shown.map { _ in true }, "a row of the memory page is missing")
+        let tops = shown.map(\.frame.minY)
+        XCTAssertEqual(tops, tops.sorted(), "the switch, the topics and the trash are not in that order")
+        XCTAssertTrue(topic("preference").label.contains("3 条"), "the topic does not say how many memories it holds: \(topic("preference").label)")
+        XCTAssertFalse(topic("goal").exists, "a topic without memories has a row")
+        XCTAssertFalse(app.staticTexts["坐新干线喜欢靠窗"].exists, "a memory is listed before its topic is opened")
+        attachScreenshot("memory topics", app: app)
+        topic("preference").tap()
+        XCTAssertTrue(app.navigationBars["喜好"].waitForExistence(timeout: 5), "the topic did not open its own page")
+        let memory = { (text: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(memory("从家走到车站").waitForExistence(timeout: 5), "the topic does not list its memories")
+        XCTAssertLessThan(memory("从家走到车站").frame.minY, memory("坐新干线喜欢靠窗").frame.minY, "a newer memory comes after an older one")
+        XCTAssertFalse(memory("对花生过敏").exists, "a memory of another topic is listed")
+        memory("坐新干线喜欢靠窗").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memory-detail-text"].firstMatch.waitForExistence(timeout: 5), "the memory did not open")
+        app.terminate()
+
+        let paused = DemoApp.launch("next-22-memory-paused")
+        let off = paused.switches["记住新的事"].firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 10), "the switch is missing when nothing is remembered")
+        XCTAssertEqual(off.value as? String, "0", "the switch does not show that memory is off")
+        XCTAssertTrue(paused.staticTexts["还没有记住的事"].exists, "an empty memory page does not say it is empty")
+        XCTAssertFalse(paused.buttons["memory.trash"].exists, "an empty trash has a row")
+        XCTAssertFalse(paused.buttons["最近的整理"].exists, "a memory page without tidy-ups has a tidy-ups row")
+        attachScreenshot("memory off and empty", app: paused)
+    }
+
+    func testSearchingTheMemoryPageLooksThroughEveryTopicAndOpensTheMemoryItself() {
+        let app = DemoApp.launch("05-memory")
+        XCTAssertTrue(app.buttons["memory.topic.rule"].firstMatch.waitForExistence(timeout: 10), "the memory page does not list its topics")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "the first page of memory has no search field")
+        search.tap()
+        search.typeText("过敏")
+        let found = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "对花生过敏")).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 10), "searching does not find a memory inside a topic")
+        XCTAssertFalse(app.buttons["memory.topic.rule"].exists, "the topics are still listed among the results")
+        attachScreenshot("memory search", app: app)
+        found.tap()
+        let text = app.descendants(matching: .any)["memory-detail-text"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "a result does not open its memory")
+        XCTAssertFalse(app.navigationBars["身体"].exists, "a result opens its topic instead of the memory")
     }
 
     func testEachMemorySaysWhereItCameFromAndOnlyTheOwnersWordsSayYouSaid() {
         let app = DemoApp.launch("next-22-memory-sources")
         let row = { (text: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let identity = app.buttons["memory.topic.identity"].firstMatch
+        XCTAssertTrue(identity.waitForExistence(timeout: 10), "the memory page did not show")
+        identity.tap()
         XCTAssertTrue(row("对花生过敏").waitForExistence(timeout: 10), "the memory page did not show")
         XCTAssertTrue(row("对花生过敏").label.contains("你说的"), "the owner's own words are not marked as said by the owner")
         XCTAssertTrue(row("住在东京北区").label.contains("你给的文件"), "a memory from a file does not say so")
+        app.navigationBars.buttons.firstMatch.tap()
+        let preference = app.buttons["memory.topic.preference"].firstMatch
+        XCTAssertTrue(preference.waitForExistence(timeout: 5), "going back did not show the topics")
+        preference.tap()
+        XCTAssertTrue(row("去大阪的航班").waitForExistence(timeout: 5), "the memory from a mail is not under its topic")
         XCTAssertTrue(row("去大阪的航班").label.contains("来自邮件"), "a memory from a mail does not say so")
         XCTAssertFalse(row("去大阪的航班").label.contains("你说的"), "a memory from a mail is shown as said by the owner")
         app.terminate()
@@ -2350,6 +2426,9 @@ final class SettingsPagesTests: XCTestCase {
         let typed = field.value as? String ?? ""
         XCTAssertTrue(typed.contains(added), "typing did not reach the text field")
         app.navigationBars.buttons.firstMatch.tap()
+        let topic = app.buttons["memory.topic.preference"].firstMatch
+        XCTAssertTrue(topic.waitForExistence(timeout: 5), "going back did not show the memory page")
+        topic.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", original)).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "going back did not show the memory with its own text")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", added)).firstMatch.exists, "the memory itself changed although nothing was saved")

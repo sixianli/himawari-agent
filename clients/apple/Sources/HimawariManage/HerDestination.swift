@@ -2,11 +2,36 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+struct HerSteps {
+    private let held: Binding<[HerPage.Page]>
+
+    init(_ held: Binding<[HerPage.Page]>) {
+        self.held = held
+    }
+
+    var pages: [HerPage.Page] {
+        get { held.wrappedValue }
+        nonmutating set { held.wrappedValue = newValue }
+    }
+}
+
 struct HerDestination: View {
     let page: HerPage.Page
     let workspace: HerWorkspace
     let doors: HerDoors
-    @Binding var path: [HerPage.Page]
+    private let steps: HerSteps
+
+    init(page: HerPage.Page, workspace: HerWorkspace, doors: HerDoors, path: Binding<[HerPage.Page]>) {
+        self.page = page
+        self.workspace = workspace
+        self.doors = doors
+        steps = HerSteps(path)
+    }
+
+    private var path: [HerPage.Page] {
+        get { steps.pages }
+        nonmutating set { steps.pages = newValue }
+    }
 
     var body: some View {
         content

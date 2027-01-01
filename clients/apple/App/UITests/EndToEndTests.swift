@@ -423,6 +423,79 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.shows(sent) || app.texts(containing: "\(answers.opening)“\(text)”").firstMatch.exists, "nothing of the new exchange is on screen")
     }
 
+    func testTappingASystemNotificationLeadsToTheLineInTheChatThatSaysTheSame() async throws {
+        let question = "notice \(UUID().uuidString.prefix(6))"
+        send(question)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: question) }, "no finished answer for \"\(question)\"")
+        let notice = try await backend.systemNotice()
+        let total = try await backend.seedMainThread(messages: 60)
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_LOCAL_NOTIFICATION"] = notice.push
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let newest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "seed \(total)")).firstMatch
+        XCTAssertTrue(app.waitFor(60) { app.shows(newest) }, "the newest message is not on screen after opening")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", notice.body)).firstMatch
+        XCTAssertFalse(app.shows(line), "the notice is on screen before its notification was tapped, so this test proves nothing")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+        let page = app.collectionViews.buttons["tasks.past"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the tasks page did not open")
+
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "e2e-notification-tap")).firstMatch
+        XCTAssertTrue(app.waitFor(30) { banner.exists }, "the notification banner never appeared")
+        banner.tap()
+
+        XCTAssertTrue(app.waitFor(20) { app.shows(line) }, "tapping the notification did not bring up the line it is about")
+        XCTAssertFalse(page.exists, "the tasks page still covers the chat")
+        attachScreenshot("the line the notification is about", app: app)
+    }
+
+    func testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother() async throws {
+        let outage = try await backend.serverOutage()
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_NOTICE_CHANGES"] = outage.changes
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+
+        func entries(_ title: String) -> XCUIElementQuery {
+            springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
+        }
+        XCTAssertTrue(app.waitFor(30) { entries(outage.downTitle).firstMatch.exists }, "the notice that the server is down never appeared")
+        XCTAssertTrue(app.waitFor(30) { !entries(outage.downTitle).firstMatch.exists }, "the banner never went away by itself")
+        XCTAssertTrue(openNotificationList(springboard) { entries(outage.downTitle).firstMatch.exists }, "the notice is not in the list")
+        try await Task.sleep(for: .seconds(2))
+        let whileDown = entries(outage.downTitle).count
+        attachScreenshot("the server is down", app: springboard)
+
+        XCTAssertTrue(app.waitFor(120) { entries(outage.upTitle).firstMatch.exists }, "the notice never said the server is back")
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the same notice once the server is back", app: springboard)
+        XCTAssertEqual(entries(outage.downTitle).count, 0, "the old notice still says the server is down")
+        XCTAssertEqual(entries(outage.upTitle).count, whileDown, "the recovery is not the same one entry")
+    }
+
+    private func openNotificationList(_ springboard: XCUIApplication, isOpen: () -> Bool) -> Bool {
+        for _ in 0..<3 {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0)).press(
+                forDuration: 0.1,
+                thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+            )
+            if app.waitFor(5, isOpen) { return true }
+        }
+        return false
+    }
+
     func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
@@ -598,6 +671,86 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(5) { (search.value as? String)?.contains("e2e") == true },
             "the memory search field did not take typing"
         )
+    }
+
+    func testTheMemoryPageStaysAsLongWithTwoHundredMemoriesAndEveryRowStillLeadsSomewhere() async throws {
+        let few = 5, some = 56, many = 200
+        openHimawariPage()
+        openMemoryPage()
+        let remembering = app.switches[AppStrings.manage("rememberNew")].firstMatch
+        XCTAssertTrue(remembering.waitForExistence(timeout: 10), "the memory page has no switch when nothing is remembered")
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("nothingRemembered")].exists, "an empty memory page does not say it is empty")
+        XCTAssertFalse(app.buttons["memory.trash"].exists, "an empty trash has a row")
+        attachScreenshot("memory page with nothing remembered", app: app)
+
+        let first = try await reopenMemoryPage(remembering: few)
+        XCTAssertEqual(first.count, few, "five memories of five topics are not five rows")
+        attachScreenshot("memory page with a few memories", app: app)
+        topicRow("health").tap()
+        let health = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第 4 条")).firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 10), "the topic does not list its memory")
+        health.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memory-detail-text"].firstMatch.waitForExistence(timeout: 10), "the memory did not open")
+        let delete = app.buttons[AppStrings.manage("delete")].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "the memory has no delete button")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("topicEmpty")].waitForExistence(timeout: 15), "the topic does not say it is empty once its only memory is gone")
+        app.navigationBars.buttons.firstMatch.tap()
+        let trash = app.buttons["memory.trash"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 10), "the deleted memory did not reach the trash")
+        XCTAssertFalse(topicRow("health").exists, "a topic without memories still has a row")
+
+        let withSome = try await reopenMemoryPage(remembering: some)
+        attachScreenshot("memory page with 56 memories", app: app)
+        let withMany = try await reopenMemoryPage(remembering: many)
+        attachScreenshot("memory page with 200 memories", app: app)
+        XCTAssertEqual(withSome.count, 10, "not every topic that holds a memory has a row")
+        XCTAssertEqual(withSome, withMany, "the first page moves as memories are added")
+
+        XCTAssertTrue(app.waitFor(10) { trash.exists || { app.swipeUp(); return trash.exists }() }, "the trash cannot be reached under ten topics")
+        trash.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("trashTitle")].waitForExistence(timeout: 10), "the trash did not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { remembering.exists || { app.swipeDown(); return remembering.exists }() }, "the switch is gone after coming back")
+        setRemembering(remembering, to: "0")
+        attachScreenshot("memory page with remembering off", app: app)
+        _ = try await reopenMemoryPage(remembering: many)
+        XCTAssertEqual(remembering.value as? String, "0", "the server did not keep the switch off")
+        setRemembering(remembering, to: "1")
+    }
+
+    private func setRemembering(_ remembering: XCUIElement, to wanted: String) {
+        XCTAssertTrue(DemoApp.flip(remembering, to: wanted, patience: 10), "tapping the switch did not turn it to \(wanted)")
+    }
+
+    private func topicRow(_ category: String) -> XCUIElement {
+        app.buttons["memory.topic.\(category)"].firstMatch
+    }
+
+    private func reopenMemoryPage(remembering count: Int) async throws -> [CGRect] {
+        let kept = try await backend.remember(upTo: count)
+        XCTAssertEqual(kept, count, "the server holds another number of memories")
+        app.navigationBars[AppStrings.manage("memoryTitle")].buttons.firstMatch.tap()
+        openMemoryPage()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.topic."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), "the memory page lists no topics")
+        XCTAssertTrue(app.waitFor(10) { rows.count == min(count, 10) }, "the topics on the page do not match what the server holds")
+        return try rows.allElementsBoundByIndex.map { try $0.snapshot().frame }
+    }
+
+    private func openHimawariPage() {
+        let title = AppStrings.text("chat.herPage")
+        app.buttons[title].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "the Himawari page did not open")
+    }
+
+    private func openMemoryPage() {
+        let row = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no memory row")
+        row.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("memoryTitle")].waitForExistence(timeout: 10), "the memory page did not open")
     }
 
     func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
@@ -953,6 +1106,72 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(30) { !signOut.exists }, "signing out did not take the site off the passwords page")
     }
 
+    func testHimawariRegistersUnderItsOwnNameWithOneYesAPasswordMadeHereAndTheOwnersLastTap() async throws {
+        executionTimeAllowance = 600
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.signUpRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(text)
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", "注册")).firstMatch
+        XCTAssertTrue(app.waitFor(90) { reveal(agree) }, "no card before registering on the website")
+        XCTAssertTrue(app.texts(containing: answers.signUpCard).firstMatch.exists, "the card does not say what is being registered")
+        XCTAssertTrue(app.texts(containing: "请你过完网页的验证，再点提交").firstMatch.exists, "the card does not say the last step is the owner's")
+        attachScreenshot("the registration card", app: app)
+        agree.tap()
+        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
+        XCTAssertTrue(app.waitFor(120) { reveal(takeOver) }, "after one yes the phone made no password, or the page never came back to the owner for the last step")
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish with the last step left for the owner")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.signUpLeft), "the answer does not say the last step is the owner's")
+        let waiting = try await backend.signUps()
+        XCTAssertEqual(waiting.joined.count, 0, "the form was sent before the owner did their part")
+        attachScreenshot("only the last step left for the owner", app: app)
+        XCTAssertTrue(reveal(takeOver), "the hand-over card cannot be tapped")
+        takeOver.tap()
+        let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
+        guard app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch.waitForExistence(timeout: 60), page.waitForExistence(timeout: 60) else {
+            return XCTFail("tapping the card did not open the live browser in the owner's control")
+        }
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the filled form in the live browser", app: app)
+        let top = page.coordinate(withNormalizedOffset: .zero)
+        top.withOffset(CGVector(dx: 200, dy: 30)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "tapping the page's question did not bring up the keyboard")
+        let keyboard = app.keyboards.firstMatch
+        let digits = keyboard.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'more' OR label IN %@", ["123", "numbers", "数字", "数字键盘"])).firstMatch
+        XCTAssertTrue(digits.waitForExistence(timeout: 10), "the keyboard has no key for digits: \(keyboard.debugDescription)")
+        digits.tap()
+        let six = keyboard.descendants(matching: .any).matching(NSPredicate(format: "label == '6'")).firstMatch
+        XCTAssertTrue(six.waitForExistence(timeout: 10), "the keyboard did not switch to digits: \(keyboard.debugDescription)")
+        six.tap()
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the question answered by the owner", app: app)
+        top.withOffset(CGVector(dx: 200, dy: 110)).tap()
+        var sent = waiting
+        for _ in 0..<30 where sent.joined.isEmpty {
+            try await Task.sleep(for: .seconds(1))
+            sent = try await backend.signUps()
+        }
+        let account = try XCTUnwrap(sent.joined.first, "the owner's last tap did not send the form")
+        XCTAssertFalse(account.password.isEmpty, "the form went out without the password made on the phone")
+        attachScreenshot("the page after the owner's last tap", app: app)
+        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
+        guard giveBack.waitForExistence(timeout: 10) else { return XCTFail("no give-back button while the owner is in control") }
+        giveBack.tap()
+        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { laterAnswer(to: text, saying: answers.signedUp).exists }, "after giving the page back Himawari did not finish with the mailed code")
+        attachScreenshot("registered with the mailed code", app: app)
+        let done = try await backend.signUps()
+        XCTAssertEqual(done.confirmed, [account.email], "the website did not confirm the address")
+        for secret in [account.password] + done.codes {
+            XCTAssertFalse(app.texts(containing: secret).firstMatch.exists, "the password or the mailed code reached the chat")
+        }
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) && !$0.byRule }
+        XCTAssertEqual(approvals.map(\.status), ["approved", "approved"], "registering asked for more than one yes and one last step")
+        openPasswords()
+        XCTAssertTrue(app.texts(containing: answers.signUpHost).firstMatch.waitForExistence(timeout: 20), "the new login is not in the vault")
+        attachScreenshot("the new login in the vault", app: app)
+    }
+
     private func laterAnswer(to text: String, saying said: String) -> XCUIElement {
         app.texts(containing: "\(said)（\(text)）").firstMatch
     }
@@ -1071,6 +1290,33 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
         dismissKeyboard()
         XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
+    }
+
+    func testAPictureHimawariDrewPlaysInsideItsAnswerAndOnlyAFileItHandedOverIsACard() async throws {
+        let tag = String(UUID().uuidString.prefix(6))
+        let text = "\(answers.drawRequest) \(tag)"
+        send(text)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "no finished answer for \"\(text)\"")
+        dismissKeyboard()
+        let bar = app.sliders["端到端滑块"].firstMatch
+        XCTAssertTrue(app.waitFor(40) { bar.exists }, "the page Himawari wrote is not drawn inside its answer")
+        XCTAssertTrue(app.staticTexts["还没拖"].exists, "the picture does not show its first state")
+        XCTAssertTrue(app.descendants(matching: .any)[answers.drawnCaption].firstMatch.exists, "the picture has no name for VoiceOver")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "chat.file.", "e2e-\(tag).html"))
+        XCTAssertEqual(cards.count, 0, "the drawn page is shown a second time as a card")
+        attachScreenshot("picture drawn in the answer", app: app)
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(app.staticTexts["拖动了"].waitForExistence(timeout: 5), "dragging inside the picture changed nothing")
+        XCTAssertFalse(app.staticTexts["连上网了"].exists, "the picture reached the server")
+        attachScreenshot("picture after dragging", app: app)
+
+        let handed = String(UUID().uuidString.prefix(6))
+        let plain = "\(answers.fileRequest) \(handed)"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        dismissKeyboard()
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "chat.file.", "e2e-\(handed).txt")).firstMatch
+        XCTAssertTrue(app.waitFor(30) { reveal(card) }, "a file that was only handed over has no card")
     }
 
     func testABigFileIsSentWholeAndTheServerKeepsEveryByte() async throws {

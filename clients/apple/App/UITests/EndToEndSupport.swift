@@ -28,6 +28,8 @@ struct EndToEndBackend: Sendable {
         let notSent: String
         let fileRequest: String
         let fileBody: String
+        let drawRequest: String
+        let drawnCaption: String
         let browseRequest: String
         let browseActivity: String
         let handOverRequest: String
@@ -61,6 +63,11 @@ struct EndToEndBackend: Sendable {
         let paidEntry: String
         let shopName: String
         let shopTotal: String
+        let signUpRequest: String
+        let signUpCard: String
+        let signUpLeft: String
+        let signUpHost: String
+        let signedUp: String
         let fillRequest: String
         let filled: String
         let notFilled: String
@@ -77,6 +84,17 @@ struct EndToEndBackend: Sendable {
     struct Login: Decodable, Sendable {
         let username: String
         let password: String
+    }
+
+    struct SignUps: Decodable, Sendable {
+        struct Joined: Decodable, Sendable {
+            let email: String
+            let password: String
+        }
+
+        let joined: [Joined]
+        let confirmed: [String]
+        let codes: [String]
     }
 
     struct Approval: Decodable, Sendable {
@@ -151,6 +169,12 @@ struct EndToEndBackend: Sendable {
         return try JSONDecoder().decode(Indexed.self, from: data).indexed
     }
 
+    func remember(upTo count: Int) async throws -> Int {
+        struct Kept: Decodable { let memories: Int }
+        let kept: Kept = try await call("POST", "memories", query: [URLQueryItem(name: "upTo", value: String(count))], timeout: 120)
+        return kept.memories
+    }
+
     func attachedEarlierConversations() async throws -> [String] {
         struct Attached: Decodable { let texts: [String] }
         let attached: Attached = try await call("GET", "attached")
@@ -161,6 +185,10 @@ struct EndToEndBackend: Sendable {
         struct Listed: Decodable { let approvals: [Approval] }
         let listed: Listed = try await call("GET", "approvals")
         return listed.approvals
+    }
+
+    func signUps() async throws -> SignUps {
+        try await call("GET", "sign-ups")
     }
 
     func orders() async throws -> [String] {
@@ -197,6 +225,25 @@ struct EndToEndBackend: Sendable {
         struct Chosen: Decodable { let look: String? }
         let chosen: Chosen = try await call("GET", "look")
         return chosen.look
+    }
+
+    struct Notice: Decodable, Sendable {
+        let body: String
+        let push: String
+    }
+
+    func systemNotice() async throws -> Notice {
+        try await call("POST", "notice")
+    }
+
+    struct Outage: Decodable {
+        let downTitle: String
+        let upTitle: String
+        let changes: String
+    }
+
+    func serverOutage() async throws -> Outage {
+        try await call("POST", "outage")
     }
 
     func goOffline() async throws {

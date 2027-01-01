@@ -60,7 +60,7 @@ struct AgentGrantSheet: View {
                     .listRowBackground(Color.clear)
                     Button(role: .destructive, action: deny) {
                         Text(M.agentGrantDeny)
-                            .foregroundStyle(Color.hmDanger)
+                            .foregroundStyle(Color.hmDangerOnGlass)
                             .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
                     }
                     .buttonStyle(.glass)
