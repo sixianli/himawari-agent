@@ -71,10 +71,10 @@ const {
   releaseHistoryReader,
 } = await load("agent-service", "production-developer-control.js");
 const { developerScreenSnapshotPayloadSchema } = await load("gateway-contracts", "index.js");
-const operations = new SqliteDeveloperMetricsOperations(database, (code, message) => {
+const { operations } = new SqliteDeveloperMetricsOperations(database, (code, message) => {
   throw Object.assign(new Error(message), { code });
 });
-const read = (operation) => async (input) => operations.execute(operation, input);
+const read = (operation) => async (input) => operations[operation](input);
 const timeZone = { current: () => TIME_ZONE };
 const { cacheAlert, dailySpendBudgetMicros, developerJudgement } = config.runPolicy ?? {};
 const control = new ProductionDeveloperControl({
