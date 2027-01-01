@@ -56,6 +56,14 @@ describe("虚拟通行密钥验证器编不进正式版", () => {
     expect(outsideDebug("#if DEBUG && os(iOS)\nVirtualPasskeys()\n#endif\n")).toEqual([]);
   });
 
+  it("摆好的镜头、屏幕和麦克风挪出 #if DEBUG 也失败，真的用户永远看不到录像", () => {
+    const file = "clients/apple/Sources/HimawariShell/SightCamera.swift";
+    const source = read(file);
+    expect(checkSources([{ file, source }])).toEqual([]);
+    const bare = source.replace(/^ *#(if DEBUG|endif)\n/gmu, "");
+    expect(checkSources([{ file, source: bare }]).length).toBeGreaterThan(0);
+  });
+
   it("只在测试目标里用不受限制，测试目标不进安装包", () => {
     expect(
       checkSources([

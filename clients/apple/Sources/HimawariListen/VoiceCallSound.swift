@@ -5,7 +5,15 @@ import HimawariCore
 import HimawariListenEngine
 import Synchronization
 
-final class VoiceCallSound: VoiceCallSpeaker, @unchecked Sendable {
+protocol VoiceCallHearing: VoiceCallSpeaker {
+    func start() async throws
+    func close() async
+    func mute(_ muted: Bool)
+    func levels() -> [Double]
+    func ring(_ sound: Data) async
+}
+
+final class VoiceCallSound: VoiceCallHearing, @unchecked Sendable {
     private struct Rig {
         let engine: AVAudioEngine
         let player: AVAudioPlayerNode
