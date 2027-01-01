@@ -199,7 +199,12 @@ export class SqliteExecutionContext {
 
   async close(): Promise<void> {
     if (this.exited) return;
-    await this.request("close", {});
+    try {
+      await this.request("close", {});
+    } catch (error) {
+      await this.worker.terminate();
+      throw error;
+    }
   }
 
   private lookForStuckWrite(): void {
