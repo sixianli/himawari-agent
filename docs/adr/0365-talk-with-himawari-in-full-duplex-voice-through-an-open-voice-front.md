@@ -103,12 +103,12 @@ verified_at: "d983b739"
 | --- | --- | --- | --- |
 | 1 | 已做 | 改由主对话自己接：`test/integration/device-voice-call.test.ts`「[ADR-0428-D1] every sentence goes to the main conversation, and the phone reads what it writes」 |  |
 | 2 | 已做 | 不再租显卡：`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0428] reads the voice call setting without a key or a judge, and leaves voice calls off without it」 |  |
-| 3 | 没做 | 两边说的话记成主对话的文字、没说出口的不算，iPhone 的通话条、锁屏和灵动岛都在 main；差：ADR 0428 上线后在真手机上打通一次，由语音线程做 | 2027-01-12 |
+| 3 | 没做 | 两边说的话记成主对话的文字、没说出口的不算，iPhone 的通话条、锁屏和灵动岛都在 main；差：ADR 0428 上线后在真手机上打通一次，由语音线程做；Andy 2027-01-01 说语音先搁置，到期日顺延，他重新提起时再做 | 2027-03-31 |
 | 4 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D5] 你一开口它就停，念到哪记到哪」 |  |
-| 5 | 没做 | 3 分钟没人说话就结束在 main；点下去马上能说改由手机自己听写、自己念，不用等接通；差：真手机打通一次，由语音线程做 | 2027-01-12 |
+| 5 | 没做 | 3 分钟没人说话就结束在 main；点下去马上能说改由手机自己听写、自己念，不用等接通；差：真手机打通一次，由语音线程做；Andy 2027-01-01 说语音先搁置，到期日顺延，他重新提起时再做 | 2027-03-31 |
 | 6 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[ADR-0428-D1] hands a sentence of a call to the main conversation like a typed one, marked only as spoken in a call」 |  |
 | 7 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0428-D6] 等你同意时说一次，不同的事各说一次」 |  |
-| 8 | 没做 | 回声消除在 main，声音只留在手机里、只送文字；差：真手机打通一次，由语音线程做 | 2027-01-12 |
+| 8 | 没做 | 回声消除在 main，声音只留在手机里、只送文字；差：真手机打通一次，由语音线程做；Andy 2027-01-01 说语音先搁置，到期日顺延，他重新提起时再做 | 2027-03-31 |
 | 9 | 已做 | 用量页去掉这一项：不再出现「voiceUsage」 |  |
 | 10 | 已做 | 门槛改成 ADR 0428 的考试和真机验收：`npm run check:eval-suites` |  |
 

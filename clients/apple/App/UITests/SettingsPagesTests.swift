@@ -1743,7 +1743,10 @@ final class SettingsPagesTests: XCTestCase {
                 app.terminate()
                 continue
             }
-            let target = app.staticTexts.matching(NSPredicate(format: "label == %@", last.label)).firstMatch
+            let named = NSPredicate(format: "label == %@", last.label)
+            let words = app.staticTexts.matching(named).firstMatch
+            let field = [app.secureTextFields, app.textFields].map { $0.matching(named).firstMatch }.first(where: \.exists)
+            let target = field ?? words
             let reached = last.frame.height > window.height
                 ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
                 : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)

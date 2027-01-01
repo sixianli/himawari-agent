@@ -149,6 +149,7 @@ export class ProductionInbox {
     readonly externalContent?: boolean;
     readonly threadId?: string | null;
     readonly subthreadId?: string | null;
+    readonly wake?: boolean;
   }): Promise<InboxSubmitResult> {
     if (
       typeof input.sourceKind !== "string" ||
@@ -213,6 +214,7 @@ export class ProductionInbox {
       readonly externalContent?: boolean;
       readonly threadId?: string | null;
       readonly subthreadId?: string | null;
+      readonly wake?: boolean;
     };
     readonly source: InboxSource;
     readonly summary: string;
@@ -260,7 +262,7 @@ export class ProductionInbox {
       throw error;
     }
     if (outcome.outcome === "queued") {
-      this.#announce();
+      if (input.wake !== false) this.#announce();
       return { accepted: true, entryId: id, duplicate: false };
     }
     if (wrote) await this.#discardUnreferenced(summaryRef);
