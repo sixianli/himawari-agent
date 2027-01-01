@@ -181,7 +181,7 @@ export async function answeredCall(
   });
   const { h, threadId, liveCalls } = server;
   const seen = async (runId: string, messageIds: readonly string[]) => {
-    const picture = liveCalls.pictureOf(messageIds);
+    const picture = await liveCalls.pictureSaidWith(runId, messageIds);
     if (picture) await options.externalContent?.mark(runId as never, CALL_PICTURE_ORIGIN);
     return picture;
   };

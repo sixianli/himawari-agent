@@ -144,7 +144,7 @@ import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { examCandidates, readEarlierCandidates, writeExamCandidates } from "./exam-candidates.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
-import { heardInCalls, LiveCalls } from "./live-calls.js";
+import { heardInCalls, LiveCalls, ownerWordsIn } from "./live-calls.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
@@ -980,13 +980,13 @@ export async function startTenantRuntime(
   let vault: VaultService | undefined;
   let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
-  const liveCalls = new LiveCalls((runId) =>
-    heardInCalls(
-      requireValue(repository).threadRepository(),
-      { ownerId: configuration.ownerId, agentId: configuration.agentId },
-      runId,
-    ),
-  );
+  const ownerOfCalls = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+  const liveCalls = new LiveCalls({
+    heardInCalls: (runId) =>
+      heardInCalls(requireValue(repository).threadRepository(), ownerOfCalls, runId),
+    ownerWordsIn: (threadId, runId) =>
+      ownerWordsIn(requireValue(repository).threadRepository(), ownerOfCalls, threadId, runId),
+  });
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
@@ -2931,7 +2931,7 @@ export async function startTenantRuntime(
             }),
         skills: skills.tools,
         pictureSaidWith: async (runId, messageIds) => {
-          const picture = liveCalls.pictureOf(messageIds);
+          const picture = await liveCalls.pictureSaidWith(runId, messageIds);
           if (picture) await externalContent.mark(runId as never, CALL_PICTURE_ORIGIN);
           return picture;
         },
@@ -5759,6 +5759,13 @@ export async function startTenantRuntime(
           runs?.loop.wakeup();
         },
         voiceEar: { open: () => speech.listen() },
+        onVoiceSight: (callId, tally) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "voice_call.sight",
+            callId,
+            ...tally,
+          }),
         onVoicePhoneCondition: (callId, condition) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

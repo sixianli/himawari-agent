@@ -3679,6 +3679,11 @@
     "changedIn": "ADR 0428 决定 17",
     "reason": "看画面改成主对话的一个工具，由它决定要不要看一眼，看到的只以文字回来"
   },
+  "tool-result.view-on-its-way": {
+    "sha256": "fe529718cea1b4c01bbe6e32b3b7e94b2d1148da9bf906291c804a81b6eed414",
+    "changedIn": "ADR 0401 决定 5",
+    "reason": "镜头开着、图还没传到时，以前回“用户没有打开”，它就跟着说错；改成照实说还没传到"
+  },
   "tool-results.acceptance-invalid": {
     "sha256": "18272de86f1ea5e3fdf78992785ff4e50cb7b8763d1fd0771e249f6c30d05ea2",
     "changedIn": "ADR 0368",

@@ -8,6 +8,14 @@ export interface CallViewOptions {
 
 const STILL_ON_THE_WAY_MS = 3_000;
 
+export type CallSight = "off" | "on_its_way" | "shown";
+
+export interface CallSightTally {
+  readonly pictures: number;
+  readonly wordsWithPicture: number;
+  readonly wordsWithoutPicture: number;
+}
+
 interface Kept {
   readonly picture: CallPicture;
   readonly arrivedAt: number;
@@ -18,6 +26,9 @@ export class CallView {
   #kept: Kept[] = [];
   #confirmedAt = Number.NEGATIVE_INFINITY;
   #turnedOffUntil = Number.NEGATIVE_INFINITY;
+  #open = false;
+  #tally: CallSightTally = { pictures: 0, wordsWithPicture: 0, wordsWithoutPicture: 0 };
+  readonly #waiting = new Set<() => void>();
   readonly #words = new Map<string, Kept | null>();
   #looked: CallPicture | null = null;
   #read: { readonly takenAtMs: number; readonly words: string } | null = null;
@@ -27,7 +38,36 @@ export class CallView {
   }
 
   read(takenAtMs: number, words: string): void {
-    if (this.#options.now() >= this.#turnedOffUntil) this.#read = { takenAtMs, words };
+    if (this.#options.now() < this.#turnedOffUntil) return;
+    this.#open = true;
+    this.#read = { takenAtMs, words };
+  }
+
+  opened(): void {
+    this.#turnedOffUntil = Number.NEGATIVE_INFINITY;
+    this.#open = true;
+  }
+
+  tally(): CallSightTally {
+    return this.#tally;
+  }
+
+  state(): CallSight {
+    if (this.latest(1).length > 0) return "shown";
+    return this.#open ? "on_its_way" : "off";
+  }
+
+  arrived(withinMs: number): Promise<void> {
+    if (this.state() !== "on_its_way") return Promise.resolve();
+    return new Promise((resolve) => {
+      const over = () => {
+        clearTimeout(tooLate);
+        this.#waiting.delete(over);
+        resolve();
+      };
+      const tooLate = setTimeout(over, withinMs);
+      this.#waiting.add(over);
+    });
   }
 
   show(shown: CallPicture): void {
@@ -43,6 +83,9 @@ export class CallView {
     this.#kept.push({ picture, arrivedAt });
     this.#kept = this.#kept.slice(-this.#options.keepPictures);
     this.#confirmedAt = arrivedAt;
+    this.#open = true;
+    this.#count("pictures");
+    this.#stopWaiting();
   }
 
   unchanged(): void {
@@ -52,13 +95,13 @@ export class CallView {
 
   close(): void {
     this.#turnedOffUntil = Number.NEGATIVE_INFINITY;
-    this.#forget();
+    this.#shut();
   }
 
   turnOff(): boolean {
     const shown = this.latest(1).length > 0;
     this.#turnedOffUntil = this.#options.now() + STILL_ON_THE_WAY_MS;
-    this.#forget();
+    this.#shut();
     return shown;
   }
 
@@ -74,8 +117,11 @@ export class CallView {
   wentWith(messageIds: readonly string[]): CallPicture | undefined {
     this.#dropOld();
     const last = messageIds.findLast((id) => this.#words.has(id));
-    if (last === undefined) return undefined;
-    return this.#lookedAt(this.#words.get(last)?.picture ?? this.latest(1)[0]);
+    const went = last === undefined ? undefined : this.#words.get(last);
+    const picture = went?.picture ?? this.latest(1)[0];
+    if (picture) this.#count("wordsWithPicture");
+    else if (this.#open) this.#count("wordsWithoutPicture");
+    return this.#lookedAt(picture);
   }
 
   look(): CallPicture | undefined {
@@ -90,6 +136,20 @@ export class CallView {
   #lookedAt(picture: CallPicture | undefined): CallPicture | undefined {
     if (picture) this.#looked = picture;
     return picture;
+  }
+
+  #count(what: keyof CallSightTally): void {
+    this.#tally = { ...this.#tally, [what]: this.#tally[what] + 1 };
+  }
+
+  #shut(): void {
+    this.#open = false;
+    this.#forget();
+    this.#stopWaiting();
+  }
+
+  #stopWaiting(): void {
+    for (const over of [...this.#waiting]) over();
   }
 
   #forget(): void {

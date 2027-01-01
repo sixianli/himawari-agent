@@ -6,6 +6,7 @@ import type {
 import { fetch as publicFetch } from "undici";
 import {
   isSharp,
+  KEPT_BYTES_MAXIMUM,
   lookAt,
   looksAlike,
   PICTURE_BYTES_MAXIMUM,
@@ -15,7 +16,7 @@ import {
   pictureInDataUri,
   SHARP_SIDE,
 } from "./app-picture.js";
-import { boundedBody, readWebsiteIcons } from "./app-website-icons.js";
+import { boundedBody, readPhoneAppIcon, readWebsiteIcons } from "./app-website-icons.js";
 import { createPublicWebDispatcher } from "./public-web-egress.js";
 
 export { readWebManifestIcons } from "./app-website-icons.js";
@@ -36,6 +37,7 @@ export interface AppProfileReading {
   readonly icons: readonly AppIcon[];
   readonly canChange: boolean | null;
   readonly websites?: readonly AppWebsite[];
+  readonly names?: readonly string[];
 }
 
 export type AppIconFetch = (url: URL, signal: AbortSignal) => Promise<Response>;
@@ -120,8 +122,8 @@ async function bestPicture(
 }
 
 function shown({ file, look }: Seen): string | null {
-  if (file.type === "image/svg+xml")
-    return look && pictureInDataUri(look.drawn) ? look.drawn : null;
+  if (file.type === "image/svg+xml" || file.bytes.length > KEPT_BYTES_MAXIMUM || look?.tile)
+    return look?.drawn ?? null;
   return `data:${file.type};base64,${file.bytes.toString("base64")}`;
 }
 
@@ -158,7 +160,7 @@ async function websiteMark(
     if (!file || !isSharp(file)) continue;
     const seen: Seen = { file, look: await lookAt(file) };
     if (declared && seen.look && looksAlike(declared, seen.look)) return sharpMark(seen, undefined);
-    if (file.type !== "image/svg+xml" || seen.look) first ??= seen;
+    if (shown(seen) !== null) first ??= seen;
   }
   return website.own ? sharpMark(first, undefined) : NO_MARK;
 }
@@ -167,6 +169,7 @@ export async function readAppMark(
   icons: readonly AppIcon[],
   fetchIcon: AppIconFetch,
   websites: readonly AppWebsite[] = [],
+  names: readonly string[] = [],
 ): Promise<Mark> {
   const themed = (theme: string) => icons.filter((icon) => icon.theme === theme);
   const plain = icons.filter(({ theme }) => theme !== "light" && theme !== "dark");
@@ -183,6 +186,11 @@ export async function readAppMark(
   for (const website of websites) {
     const found = await websiteMark(website, look, fetchIcon);
     if (found.light !== null) return found;
+  }
+  for (const { url, own } of websites) {
+    const icon = own ? await readPhoneAppIcon(url, names, fetchIcon) : undefined;
+    const file = icon && (await readPicture(icon, fetchIcon));
+    if (file && isSharp(file)) return sharpMark(await see(file), undefined);
   }
   return NO_MARK;
 }
@@ -253,7 +261,7 @@ export class AppConnectionProfiles {
     const { scope, store, fetchIcon, now } = this.#options;
     const reading = await read(fetchIcon);
     if (!reading) return;
-    const mark = await readAppMark(reading.icons, fetchIcon, reading.websites);
+    const mark = await readAppMark(reading.icons, fetchIcon, reading.websites, reading.names);
     await store.saveProfile({
       ...scope,
       profile: { name, canChange: reading.canChange, ...mark, readAt: now() },

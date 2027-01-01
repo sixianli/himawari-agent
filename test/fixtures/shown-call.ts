@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { VoicePhoneMessage } from "@himawari-agent/application";
 import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application/runtime-port";
+import { createThreadId } from "@himawari-agent/domain";
 import { vi } from "vitest";
 import {
   ProductionViewLook,
@@ -16,7 +18,7 @@ import {
   viewLookDescriptor,
 } from "../../apps/agent-service/src/production-view-look.ts";
 import { answeredCall } from "./answered-call.ts";
-import { send, signedRequest } from "./device-api-harness.ts";
+import { agentId, ownerId, send, signedRequest } from "./device-api-harness.ts";
 import { until } from "./voice-call-server.ts";
 
 type Replies = Parameters<typeof answeredCall>[0];
@@ -111,7 +113,27 @@ export async function callThatShows(
   };
   const answers = (words: string) =>
     call.phone.hears("saying", ({ text }) => text.includes(words)).then(() => call.requests.at(-1));
-  return { call, viewLook, shows, answers, written, marked };
+  const sends = async (text: string) => {
+    const thread = await call.h.repository
+      .threadRepository()
+      .read(ownerId, agentId, createThreadId(call.threadId));
+    const { statusCode, body } = await send(
+      call.h,
+      signedRequest(call.h, call.client, {
+        method: "POST",
+        path: "/api/device/v1/messages",
+        body: JSON.stringify({
+          messageId: randomUUID(),
+          threadId: call.threadId,
+          expectedRevision: thread?.revision ?? 0,
+          text,
+          spoken: true,
+        }),
+      }),
+    );
+    if (statusCode >= 300) throw new Error(`MESSAGE_NOT_TAKEN ${statusCode} ${body}`);
+  };
+  return { call, viewLook, shows, sends, answers, written, marked };
 }
 
 export interface ShownQuestion {

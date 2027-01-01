@@ -70,20 +70,12 @@ package final class VoiceCallTranscript: @unchecked Sendable {
     }
 
     package func settle(throughMs: Int) {
-        settle(throughMs, answers: true)
-    }
-
-    package func endWords(throughMs: Int) {
-        settle(throughMs, answers: false)
-    }
-
-    private func settle(_ throughMs: Int, answers: Bool) {
         lock.withLock {
             settling = Task { [previous = settling, making] in
                 await previous?.value
                 await making?.value
                 await settled(throughMs)
-                if answers { tell(.settled(throughMs: throughMs)) }
+                tell(.settled(throughMs: throughMs))
             }
         }
     }
