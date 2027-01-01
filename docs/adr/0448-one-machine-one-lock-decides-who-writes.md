@@ -11,7 +11,7 @@ superseded_by: ""
 amends: "docs/adr/0296-foundational-architecture-principles.md, docs/adr/0333-background-memory-work-runs-on-its-own-lease-not-on-a-chat-turn.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2027-01-01"
 covers: "apps/agent-service/src/production-authority-lifecycle.ts, packages/persistence-sqlite/src/state-root-lock.ts, packages/persistence-sqlite/src/sqlite-authority-transfer.ts, packages/application/src/services/carried-run-authority.ts, apps/admin-cli/src/index.ts"
-implementation: not_started
+implementation: in_progress
 verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 ---
 
@@ -95,8 +95,8 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 第一步 | 2027-01-15 |
-| 2 | 没做 | 第一步 | 2027-01-15 |
+| 1 | 已做 | `packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts`「lets the next process in as soon as the one before it was killed」；`packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts`「keeps everyone out while the holder is paused」 | — |
+| 2 | 已做 | `packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts`「lets go of the state root only after every connection to the database is closed, even when one refuses to close」 | — |
 | 3 | 没做 | 第二步 | 2027-01-15 |
 | 4 | 没做 | 第二步 | 2027-01-15 |
 | 5 | 没做 | 第二步 | 2027-01-15 |

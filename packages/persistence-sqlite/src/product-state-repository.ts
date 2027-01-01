@@ -1009,24 +1009,27 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     await this.promoting?.catch(() => undefined);
     const live = this.live;
     if (!live) return;
-    try {
-      await this.checkpointInFlight;
-      await live.checkpointContext.close();
-      await Promise.all(this.readStarts);
-      await Promise.all(this.readContexts.map((read) => read.close()));
-      await live.context.close();
-    } finally {
+    const failures: unknown[] = [];
+    const settled = async (step: () => Promise<unknown> | undefined) => {
       try {
-        while (this.extraReadThreads > 0) {
-          this.extraReadThreads -= 1;
-          try {
-            this.extraReadThreadBudget?.release();
-          } catch {}
-        }
-      } finally {
-        await live.lock.release();
+        await step();
+      } catch (error) {
+        failures.push(error);
       }
+    };
+    await settled(() => this.checkpointInFlight);
+    await settled(() => live.checkpointContext.close());
+    await settled(() => Promise.all(this.readStarts));
+    await Promise.all(this.readContexts.map((read) => settled(() => read.close())));
+    await settled(() => live.context.close());
+    while (this.extraReadThreads > 0) {
+      this.extraReadThreads -= 1;
+      try {
+        this.extraReadThreadBudget?.release();
+      } catch {}
     }
+    await live.lock.release();
+    if (failures.length > 0) throw failures[0];
   }
 
   get readWorkerCount(): number {
