@@ -41,10 +41,8 @@ if [ "$loads" = all ]; then loads="$all_loads"; fi
 mkdir -p "$out"
 
 bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")"
-runtime="$(xcrun simctl list runtimes available | grep -E '^iOS ' | tail -1 | sed -E 's/.* - (com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+).*/\1/')"
-[ -n "$runtime" ] || { echo "SCROLL_BENCH_FAILED no iOS simulator runtime" >&2; exit 1; }
-device_type="$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9]+-Pro\)' | tr -d ')' | sort -t- -k2 -n | tail -1)"
-[ -n "$device_type" ] || device_type="$(xcrun simctl list devicetypes | grep -Eo 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[^)]+' | tail -1)"
+read -r device_type runtime <<< "$("$root/scripts/newest-iphone.sh" model)"
+[ -n "$runtime" ] || { echo "SCROLL_BENCH_FAILED no iPhone simulator" >&2; exit 1; }
 udid="$(xcrun simctl create "Himawari Scroll Bench" "$device_type" "$runtime")"
 cleanup() {
   xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true

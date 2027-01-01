@@ -57,6 +57,7 @@ public enum HealthCatalog {
         HealthKind("heartRate", identifier: "HKQuantityTypeIdentifierHeartRate", shape: .quantity),
         HealthKind("heartRateRecoveryOneMinute", identifier: "HKQuantityTypeIdentifierHeartRateRecoveryOneMinute", shape: .quantity),
         HealthKind("heartRateVariabilitySDNN", identifier: "HKQuantityTypeIdentifierHeartRateVariabilitySDNN", shape: .quantity),
+        HealthKind("heartRateVariabilityRMSSD", identifier: "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD", shape: .quantity),
         HealthKind("peripheralPerfusionIndex", identifier: "HKQuantityTypeIdentifierPeripheralPerfusionIndex", shape: .quantity),
         HealthKind("restingHeartRate", identifier: "HKQuantityTypeIdentifierRestingHeartRate", shape: .quantity),
         HealthKind("vo2Max", identifier: "HKQuantityTypeIdentifierVO2Max", shape: .quantity),
@@ -142,6 +143,7 @@ public enum HealthCatalog {
         HealthKind("appleWalkingSteadinessEvent", identifier: "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent", shape: .category("HKCategoryValueAppleWalkingSteadinessEvent")),
         HealthKind("handwashingEvent", identifier: "HKCategoryTypeIdentifierHandwashingEvent", shape: .category("HKCategoryValue")),
         HealthKind("toothbrushingEvent", identifier: "HKCategoryTypeIdentifierToothbrushingEvent", shape: .category("HKCategoryValue")),
+        HealthKind("bleedingAfterMenopause", identifier: "HKCategoryTypeIdentifierBleedingAfterMenopause", shape: .category("HKCategoryValueVaginalBleeding")),
         HealthKind("bleedingAfterPregnancy", identifier: "HKCategoryTypeIdentifierBleedingAfterPregnancy", shape: .category("HKCategoryValueVaginalBleeding")),
         HealthKind("bleedingDuringPregnancy", identifier: "HKCategoryTypeIdentifierBleedingDuringPregnancy", shape: .category("HKCategoryValueVaginalBleeding")),
         HealthKind("cervicalMucusQuality", identifier: "HKCategoryTypeIdentifierCervicalMucusQuality", shape: .category("HKCategoryValueCervicalMucusQuality")),
@@ -150,6 +152,7 @@ public enum HealthCatalog {
         HealthKind("intermenstrualBleeding", identifier: "HKCategoryTypeIdentifierIntermenstrualBleeding", shape: .category("HKCategoryValue")),
         HealthKind("irregularMenstrualCycles", identifier: "HKCategoryTypeIdentifierIrregularMenstrualCycles", shape: .category("HKCategoryValue")),
         HealthKind("lactation", identifier: "HKCategoryTypeIdentifierLactation", shape: .category("HKCategoryValue")),
+        HealthKind("menopausalState", identifier: "HKCategoryTypeIdentifierMenopausalState", shape: .category("HKCategoryValueMenopausalState")),
         HealthKind("menstrualFlow", identifier: "HKCategoryTypeIdentifierMenstrualFlow", shape: .category("HKCategoryValueVaginalBleeding")),
         HealthKind("ovulationTestResult", identifier: "HKCategoryTypeIdentifierOvulationTestResult", shape: .category("HKCategoryValueOvulationTestResult")),
         HealthKind("persistentIntermenstrualBleeding", identifier: "HKCategoryTypeIdentifierPersistentIntermenstrualBleeding", shape: .category("HKCategoryValue")),
@@ -253,6 +256,11 @@ public enum HealthCatalog {
         ],
         "HKCategoryValueLowCardioFitnessEvent": [
             1: "lowFitness",
+        ],
+        "HKCategoryValueMenopausalState": [
+            1: "menopause",
+            2: "perimenopause",
+            3: "none",
         ],
         "HKCategoryValueOvulationTestResult": [
             1: "negative",
@@ -382,6 +390,8 @@ public enum HealthCatalog {
         82: "swimBikeRun",
         83: "transition",
         84: "underwaterDiving",
+        2998: "rest",
+        2999: "group",
         3000: "other",
     ]
 
