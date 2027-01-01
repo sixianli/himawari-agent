@@ -167,8 +167,20 @@ function thinkingAt(model: Model<Api>, level: ModelThinkingLevel): Record<string
   };
 }
 
+function saysWhichLevelsItTakes({ thinkingLevelMap }: Model<Api>): boolean {
+  return Object.entries(thinkingLevelMap ?? {}).some(
+    ([level, sent]) => level !== "off" && typeof sent === "string",
+  );
+}
+
+function leastLevelToAskFor(model: Model<Api>): ModelThinkingLevel {
+  return model.api === "anthropic-messages" || saysWhichLevelsItTakes(model)
+    ? leastThinkingLevel(model)
+    : "off";
+}
+
 export function leastThinking(model: Model<Api>): Record<string, unknown> {
-  return thinkingAt(model, model.api === "anthropic-messages" ? leastThinkingLevel(model) : "off");
+  return thinkingAt(model, leastLevelToAskFor(model));
 }
 
 const NO_THINKING_SETTINGS = Object.freeze({
@@ -182,10 +194,9 @@ export function leastThinkingWithin(
   model: Model<Api>,
   answerTokens: number,
 ): Record<string, unknown> & { readonly maxTokens: number } {
-  const least = leastThinking(model);
-  const thinks = least["thinkingEnabled"] === true;
+  const thinks = leastLevelToAskFor(model) !== "off";
   return {
-    ...least,
+    ...leastThinking(model),
     maxTokens: Math.min(answerTokens + (thinks ? THINKING_TOKENS : 0), model.maxTokens),
   };
 }

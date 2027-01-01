@@ -120,6 +120,7 @@ export * from "./tool-action-registry.js";
 export * from "./trace-redaction.js";
 export * from "./vault-contract.js";
 export * from "./vault-service.js";
+export * from "./view-watch-judgment.js";
 export * from "./voice-answer-reader.js";
 export * from "./voice-call.js";
 export * from "./voice-command.js";

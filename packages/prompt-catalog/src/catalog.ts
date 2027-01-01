@@ -36,16 +36,7 @@ import * as toolsEntries from "./tools.js";
 import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
 
-function isPromptEntry(value: unknown): value is PromptEntry {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { id?: unknown }).id === "string" &&
-    Array.isArray((value as { segments?: unknown }).segments)
-  );
-}
-
-const ENTRY_MODULES: readonly Readonly<Record<string, unknown>>[] = [
+const ENTRY_FILES: readonly object[] = [
   acceptanceEntries,
   activityEntries,
   appsEntries,
@@ -84,9 +75,18 @@ const ENTRY_MODULES: readonly Readonly<Record<string, unknown>>[] = [
   viewEntries,
 ];
 
+function isPromptEntry(value: unknown): value is PromptEntry {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === "string" &&
+    Array.isArray((value as { segments?: unknown }).segments)
+  );
+}
+
 export function promptCatalogEntries(): readonly PromptEntry[] {
   return Object.freeze(
-    ENTRY_MODULES.flatMap((module): unknown[] => Object.values(module))
+    ENTRY_FILES.flatMap((file): unknown[] => Object.values(file))
       .filter(isPromptEntry)
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
   );

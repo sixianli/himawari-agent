@@ -1,4 +1,8 @@
-import { normalizeContext, type SimpleStreamOptions } from "@earendil-works/pi-ai";
+import {
+  getSupportedThinkingLevels,
+  normalizeContext,
+  type SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +11,7 @@ import {
   type ConfiguredPiModelDescriptor,
   getPiModelPresentation,
 } from "../src/index.js";
+import { leastThinkingWithin, THINKING_TOKENS } from "../src/pi-model-transport.js";
 
 const SECRET = "fixture-provider-value";
 
@@ -18,7 +23,7 @@ afterEach(async () => {
 
 interface CatalogModel {
   readonly model: string;
-  readonly thinkingLevels: readonly string[];
+  readonly thinkingLevels?: readonly string[];
   readonly nativeApi?: "anthropic-messages";
 }
 
@@ -120,6 +125,36 @@ describe("the reasoning strengths a model offers are the ones it really takes", 
     expect(await offered(listed)).toEqual(["off", "low", "high"]);
     expect((await sent(listed, "off")).reasoning_effort).toBe("none");
     expect((await sent(listed, "high")).reasoning_effort).toBe("high");
+  });
+
+  const askedForLeast = async (listed: CatalogModel) => {
+    const least = leastThinkingWithin((await bind(listed)).model, 200);
+    const onPayload = least["onPayload"] as (payload: unknown) => SentStrength;
+    return { maxTokens: least.maxTokens, effort: onPayload({}).reasoning_effort };
+  };
+
+  it("[I-261217-6bjw] asks every plan model on Chat Completions for the least it really takes, with room to think first when it cannot stop", async () => {
+    const cannotStop = getBuiltinModels("opencode-go").filter(
+      (model) =>
+        model.reasoning &&
+        model.api !== "anthropic-messages" &&
+        !getSupportedThinkingLevels(model).includes("off"),
+    );
+    expect(cannotStop.length).toBeGreaterThan(0);
+    for (const model of cannotStop) {
+      const thinkingLevels = getSupportedThinkingLevels(model);
+      const asked = await askedForLeast({ model: `opencode-go/${model.id}`, thinkingLevels });
+      expect(asked, model.id).toEqual({
+        effort: thinkingLevels[0],
+        maxTokens: 200 + THINKING_TOKENS,
+      });
+    }
+  });
+
+  it("[I-261217-6bjw] REVERSE: still tells a model that can stop thinking, or never said which levels it takes, to stop, and leaves no extra room", async () => {
+    const listed = { ...GROUP, thinkingLevels: ["off", "low", "high"] };
+    expect(await askedForLeast(listed)).toEqual({ effort: "none", maxTokens: 200 });
+    expect(await askedForLeast({ model: GROUP.model })).toEqual({ effort: "none", maxTokens: 200 });
   });
 
   it("REVERSE: keeps off for a Claude model that can stop thinking and leaves it out for one that cannot", async () => {
