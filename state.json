@@ -805,10 +805,52 @@
         "units": [
           "audit:6/15"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53072702174",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:6/15",
+            "state": "failed",
+            "scenes": [
+              "next-22-her-skill-trial"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-16-done-actions-empty": 44,
+              "next-16-done-action-undo": 60,
+              "next-16-done-action-try": 55,
+              "next-16-done-action-sent": 56,
+              "next-16-done-action-changed": 32,
+              "next-16-done-action-batch": 56,
+              "next-16-done-action-memory": 31,
+              "next-18-done-action-file": 132,
+              "next-20-her-skills": 35,
+              "next-20-her-skill": 70,
+              "next-20-her-skill-bundled": 41,
+              "next-20-her-skill-versions": 31,
+              "next-20-her-skill-changes": 52,
+              "next-22-her-skill-trial": 118,
+              "next-22-her-skill-trial-work": 59,
+              "next-23-her-skill-import": 53,
+              "next-23-her-skill-package": 34,
+              "next-26-her-soul": 57,
+              "next-26-her-soul-too-long": 64,
+              "next-26-her-soul-proposal": 63,
+              "next-26-her-soul-versions": 42,
+              "next-26-her-soul-version": 37,
+              "next-26-chat-soul-changed": 50,
+              "next-26-chat-soul-older": 44,
+              "next-20-chat-skill-saved": 61,
+              "next-21-chat-skill-offers": 70,
+              "next-21-chat-skill-named": 58,
+              "next-21-chat-skill-sent": 59,
+              "next-18-her-file-versions": 49,
+              "next-18-her-file-changes": 113
+            }
+          }
+        ],
         "scenes": [
           "next-16-done-actions-empty",
           "next-16-done-action-undo",
@@ -3468,7 +3510,8 @@
     "53061704564",
     "53066324407",
     "53069506670",
-    "53076036132"
+    "53076036132",
+    "53072702174"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
