@@ -10,6 +10,7 @@ struct SkillPages: View {
     let back: () -> Void
 
     var body: some View {
+        let _ = PageBuilds.add("SkillPages body \(page)")
         switch page {
         case .skills: SkillsPage(store: store, talk: talk, openImport: { open(.skillImport) })
         case .skill(let name): SkillDetailPage(store: store, name: name, talk: talk, back: back)
@@ -35,6 +36,7 @@ struct SkillsPage: View {
     @State private var picking = false
 
     var body: some View {
+        let _ = PageBuilds.add("SkillsPage body")
         GroupedPage(M.skillsTitle) {
             section(M.skillsYours, store.own)
             section(M.skillsBundled, store.bundled)
@@ -114,7 +116,7 @@ struct SkillDetailPage: View {
 
     var body: some View {
         let detail = store.details[name]
-        GroupedPage(store.skill(name)?.title ?? M.skillsTitle) {
+        GroupedPage(store.skill(name)?.title ?? "detail without title") {
             if let skill = store.skill(name) {
                 SkillSections(store: store, skill: skill, talk: talk, now: now, changeFailed: $changeFailed)
                 changeSection(skill, detail)

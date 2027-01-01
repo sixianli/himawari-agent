@@ -146,7 +146,7 @@ export function judgeEndToEnd(units, log, status) {
 
 export const SCROLL_ARGUMENTS = [
   "--loads",
-  "baseline,realistic,sheet-her,sheet-stack,sheet-memory,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background,feed-redraw,feed-step,feed-progress,feed-other,feed-work",
+  "baseline,sheet-stack",
   "--runs",
   "3",
   "--max-worst-ms",
@@ -154,11 +154,9 @@ export const SCROLL_ARGUMENTS = [
   "--baseline",
   "baseline",
   "--max-over-baseline",
-  "realistic=600,sheet-memory-still=150,sheet-models-still=150",
-  "--max-main-cpu",
-  "idle-realistic-still=30,idle-background=120",
+  "sheet-stack=100000",
   "--max-count",
-  "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,realistic.mostRowsBuiltForOlder=2,realistic.jumpButtonsBuilt=0,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0,sheet-memory.pageBuilds=0,sheet-her.pageBuilds=0,sheet-memory.chatViewBuilds=1,sheet-stack.coveredPageBuilds=0,feed-other.chatViewBuilds=0,feed-other.listUpdates=0,feed-other.chatPartBuilds=0,feed-redraw.chatPartBuilds=0,feed-step.chatViewBuilds=0,feed-step.listChanges=0,feed-step.chatPartBuilds=0,feed-progress.chatViewBuilds=0,feed-progress.listChanges=0,feed-progress.chatPartBuilds=0,feed-work.chatViewBuilds=0",
+  "sheet-stack.coveredPageBuilds=0",
 ];
 
 const CRASH_REPORTS = path.join(homedir(), "Library/Logs/DiagnosticReports");

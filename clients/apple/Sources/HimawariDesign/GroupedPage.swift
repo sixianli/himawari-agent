@@ -40,7 +40,7 @@ public enum PageBuilds {
     public private(set) static var total = 0
     public private(set) static var byTitle: [String: Int] = [:]
 
-    static func add(_ title: String) {
+    public static func add(_ title: String) {
         total += 1
         byTitle[title, default: 0] += 1
     }
