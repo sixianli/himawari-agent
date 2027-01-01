@@ -225,7 +225,8 @@ def stop_sandbox(settings):
 def drill(settings, clock, output):
     work = Path(settings["workRoot"]) / backup.RESTORE_DRILL
     shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(mode=0o711, parents=True)
+    work.mkdir(parents=True)
+    work.chmod(0o711)
     old_enough = backup.locked_plan(settings)["lockDays"] - backup.DAYS_IN_ONE_REPOSITORY
     try:
         available = snapshots(settings, clock)
