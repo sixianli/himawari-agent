@@ -3,8 +3,23 @@
   "audit": null,
   "audited": {},
   "version": 1,
-  "rounds": [],
-  "seconds": {},
+  "rounds": [
+    {
+      "sha": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
+      "base": null,
+      "state": "green",
+      "at": "2027-01-01T07:28:28.487Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/53105380936",
+      "startedAt": "2027-01-01T07:06:04.070Z",
+      "units": 1,
+      "red": [],
+      "flaky": [],
+      "unrun": 0
+    }
+  ],
+  "seconds": {
+    "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn": 43.248
+  },
   "broken": [],
   "flaky": [],
   "incidents": [],
@@ -13,66 +28,5 @@
     "53104541030",
     "53105380936"
   ],
-  "current": {
-    "base": null,
-    "head": "5fdb55b6b144f58ea29f2cf38f9896857effd7c9",
-    "units": [
-      "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn"
-    ],
-    "known": [],
-    "id": "53104541030",
-    "nightly": true,
-    "at": "2027-01-01T07:06:04.070Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "53104541030",
-      "53105380936"
-    ],
-    "tasks": [
-      {
-        "id": "build-1",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "done",
-        "run": "53104541030",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "build",
-            "state": "passed"
-          }
-        ]
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn"
-        ],
-        "state": "done",
-        "run": "53105380936",
-        "failures": 0,
-        "results": [
-          {
-            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
-            "state": "passed",
-            "seconds": 43.248
-          }
-        ]
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "53105380936",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  }
+  "current": null
 }
