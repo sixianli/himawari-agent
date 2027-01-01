@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53104541030"
+    "53104541030",
+    "53105380936"
   ],
   "current": {
     "base": null,
@@ -51,6 +52,21 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn"
         ],
+        "state": "done",
+        "run": "53105380936",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
+            "state": "passed",
+            "seconds": 43.248
+          }
+        ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
         "state": "running",
         "run": "53105380936",
         "failures": 0,
