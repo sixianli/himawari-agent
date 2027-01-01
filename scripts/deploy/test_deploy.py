@@ -233,6 +233,7 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(json.loads((self.old / 'config.json').read_text()), self.original)
         self.assertEqual(self.host.config.resolve(), new / 'config.json')
         self.assertIn('/opt/himawari/current/deploy/pair-supervisor.mjs', self.host.unit_path.read_text())
+        self.assertEqual((self.host.own / 'production/release-commits' / new.name).read_text().strip(), self.commits['new'])
         kept = self.host.own / 'before-folders'
         self.assertEqual(json.loads((kept / 'config.json').read_text()), self.original)
         self.assertIn('/operations/pair-supervisor.mjs', (kept / self.host.unit).read_text())
@@ -380,6 +381,11 @@ class DeployTest(unittest.TestCase):
                 self.assertEqual(self.deploy(), status)
                 self.assertEqual(self.folders(), [OLD_NAME])
                 self.assertEqual(self.host.timers, set(deploy.BACKUP_TIMERS))
+
+    def test_a_door_that_does_not_answer_is_said_in_the_words_the_deploy_record_reads(self):
+        self.host.answers_at = lambda address: False
+        self.assertEqual(self.deploy(), 5)
+        self.assertRegex(self.said.getvalue(), re.compile('^CI_DEPLOY_NOT_READY', re.M))
 
     def test_a_browser_that_did_worse_twice_goes_back(self):
         self.host.walks = [3, 0, 3]

@@ -331,6 +331,11 @@ class Deployment:
     def run_folder(self, name):
         return self.host.own / 'runs' / name
 
+    def remember_commit(self, name):
+        commits = self.host.own / 'production' / 'release-commits'
+        commits.mkdir(parents=True, exist_ok=True)
+        release.write(commits / name, self.commit + '\n', 0o644)
+
     def begin_run(self, name):
         runs = self.host.own / 'runs'
         self.run_folder(name).mkdir(parents=True)
@@ -578,8 +583,10 @@ class Deployment:
         if not self.ready_through_the_door():
             self.probe_noticed_nothing()
             self.keep_computers_running()
-            stop('NOT_READY', self.host.unit + ' is not active or /health/ready did not answer through the door within 120 seconds', 5)
+            warn('CI_DEPLOY_NOT_READY: ' + self.host.unit + ' is not active or /health/ready did not answer through the door within 120 seconds')
+            return 5
         say('CI_DEPLOY_READY ' + self.commit)
+        self.remember_commit(name)
         unnoticed = self.probe_noticed_nothing()
         with timed('computers'):
             self.ensure_computers()
