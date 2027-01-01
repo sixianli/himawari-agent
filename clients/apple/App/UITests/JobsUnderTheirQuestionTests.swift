@@ -123,7 +123,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
     }
 
     func testTouchProbeNew() throws {
-        let app = DemoApp.launch("next-31-chat-busy")
+        let app = DemoApp.launch("next-27-chat-real-length")
         let puck = app.buttons[SourceText.zh(module, "chat.herPage")].firstMatch
         let done = app.navigationBars.buttons["完成"].firstMatch
         XCTAssertTrue(puck.waitForExistence(timeout: 10), "the chat has no avatar")
@@ -148,7 +148,7 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
     }
 
     func testTouchProbeOld() throws {
-        let app = DemoApp.launch("next-31-chat-busy", arguments: ["-OldTouch", "YES"])
+        let app = DemoApp.launch("next-27-chat-real-length", arguments: ["-OldTouch", "YES"])
         let puck = app.buttons[SourceText.zh(module, "chat.herPage")].firstMatch
         let done = app.navigationBars.buttons["完成"].firstMatch
         XCTAssertTrue(puck.waitForExistence(timeout: 10), "the chat has no avatar")
