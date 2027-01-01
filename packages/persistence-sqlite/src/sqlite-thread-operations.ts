@@ -1933,7 +1933,7 @@ export class SqliteThreadOperations {
       )
       .all({ runId, ownerId, agentId }) as (Omit<
       FoldedOwnerMessage,
-      "viaPhoneVoice" | "viaTalk" | "viaCall" | "chatApp"
+      "viaPhoneVoice" | "viaTalk" | "viaCall" | "aloud" | "chatApp"
     > & {
       sourceProofRef: string | null;
     })[];
@@ -2725,7 +2725,7 @@ export class SqliteThreadOperations {
       .get(input.runId, input.ownerId, input.agentId) as
       | (Omit<
           RunExecutionSource,
-          "viaPhoneVoice" | "viaTalk" | "viaCall" | "chatApp" | "retryOf"
+          "viaPhoneVoice" | "viaTalk" | "viaCall" | "aloud" | "chatApp" | "retryOf"
         > & {
           modelSelectionJson: string | null;
           sourceProofRef: string;

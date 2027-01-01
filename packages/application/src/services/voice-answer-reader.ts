@@ -45,13 +45,19 @@ function after(words: string, said: string): number | null {
   return at;
 }
 
+function withoutQuotedLines(text: string): string {
+  return text.replace(/^[ \t]{0,3}>.*(?:\n|$)/gmu, "");
+}
+
 export class VoiceAnswerReader {
   readonly #restIsWritten: string;
+  readonly #quotedIsWritten: string | null;
   readonly #parts: Part[] = [];
   #endsIn: Part | null = null;
 
-  constructor(restIsWritten: string) {
+  constructor(restIsWritten: string, quotedIsWritten: string | null = null) {
     this.#restIsWritten = restIsWritten;
+    this.#quotedIsWritten = quotedIsWritten;
   }
 
   get begun(): boolean {
@@ -62,17 +68,18 @@ export class VoiceAnswerReader {
     return this.#endsIn?.stopped ?? false;
   }
 
-  writing(partId: string, soFar: string, over: boolean): string {
+  writing(partId: string, written: string, over: boolean): string {
+    const soFar = this.#aloud(written);
     const part = this.#part(partId);
     const changed = !soFar.startsWith(part.raw.slice(0, part.read));
     part.raw = soFar;
     if (part.stopped || part.full || changed) return "";
     const end = endOfSentences(soFar, part.read, over);
-    const written = soFar.slice(part.read, end);
-    const words = plainSpokenText(written);
+    const sentences = soFar.slice(part.read, end);
+    const words = plainSpokenText(sentences);
     if (saidLetters(words) === "") return "";
     part.read = end;
-    return this.#clip(part, written.endsWith("\n") ? `${words}\n` : words);
+    return this.#clip(part, sentences.endsWith("\n") ? `${words}\n` : words);
   }
 
   stop(partId?: string): void {
@@ -80,7 +87,9 @@ export class VoiceAnswerReader {
   }
 
   written(answer: string): { readonly partId: string; readonly text: string } {
-    const words = plainSpokenText(answer);
+    const aloud = plainSpokenText(this.#aloud(answer));
+    const onlyQuoted = saidLetters(aloud) === "" && saidLetters(answer) !== "" && !this.begun;
+    const words = onlyQuoted ? (this.#quotedIsWritten ?? aloud) : aloud;
     let at = 0;
     let last: Part | null = null;
     for (const part of this.#parts) {
@@ -96,6 +105,10 @@ export class VoiceAnswerReader {
     const rest = goesOn ? plainSpokenText(newest.raw) : words.slice(at);
     const read = part.stopped || part.full || saidLetters(rest) === "";
     return { partId: part.id, text: read ? "" : this.#clip(part, rest) };
+  }
+
+  #aloud(text: string): string {
+    return this.#quotedIsWritten === null ? text : withoutQuotedLines(text);
   }
 
   #part(id: string): Part {
