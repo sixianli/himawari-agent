@@ -5162,7 +5162,7 @@ esac
     const journalctl = path.join(directory, "journalctl-with-backup");
     writeFileSync(
       journalctl,
-      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\nTEXT\n`,
+      `#!/bin/bash\ncat <<'TEXT'\nBACKUP_NOT_COVERED {"count": 2, "paths": ["/home/secret dinner.txt"]}\nBACKUP_PASSED ${JSON.stringify(summary)}\nRESTORE_DRILL_PASSED ${JSON.stringify(restored)}\n{"level":"ERROR","msg":"monitor error","error":"cannot write http://u:secretword@127.0.0.1:9/a: 423"}\nTEXT\n`,
     );
     chmodSync(journalctl, 0o755);
     const { child } = run("backup-status", directory, {
@@ -5200,6 +5200,10 @@ esac
     );
     expect(child.stdout).not.toContain("f".repeat(64));
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).toMatch(
+      /OPS_BACKUP_FOLLOW_TROUBLES lastHour=1 last=.*monitor error.*cannot write address 423/,
+    );
+    expect(child.stdout).not.toContain("secretword");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
     );

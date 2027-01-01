@@ -2545,6 +2545,10 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-restore-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL|RESTORE)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import re, sys
+troubles = [line for line in sys.stdin if line.startswith("BACKUP_FOLLOW_") or "\"level\":\"ERROR\"" in line or "\"level\":\"WARN\"" in line]
+last = re.sub(r"https?://\S+", "address", troubles[-1]) if troubles else "none"
+print("OPS_BACKUP_FOLLOW_TROUBLES lastHour=%d last=%s" % (len(troubles), re.sub(r"[^A-Za-z0-9 :/._=-]", "", last)[:400]))'
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:

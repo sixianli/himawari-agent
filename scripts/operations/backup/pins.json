@@ -8,13 +8,13 @@
     }
   },
   "litestream": {
-    "version": "0.5.21-himawari.1",
+    "version": "0.5.21-himawari.2",
     "upstream": "0.5.21",
     "toolchain": "go1.26.12",
     "url": "https://github.com/sixianli/himawari-agent/releases/download/litestream-{version}/litestream-{version}-linux-{arch}",
     "sha256": {
-      "amd64": "fc7ec09b410a7e296ab4464aeac1e2c90a1d444c61cdbfaabe8b0579e3b13092",
-      "arm64": "51ea8ca84de6f36644deadc486cae3a1a4ceaebf188033b23df06b082a345871"
+      "amd64": "0c2ad255f6071e8aaa785954f24214995a3f3bc311321f56525bfb605b5bb5e9",
+      "arm64": "66d841a8be5e26072f45cf3478f5ea55ec62050f9d706ebaca3f68f01970996b"
     }
   },
   "restic": {
