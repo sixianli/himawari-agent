@@ -229,6 +229,7 @@ export class ProductionProactive {
       inbox: {
         submit: (input) =>
           this.#inbox ? this.#inbox.submit(input) : Promise.resolve({ accepted: false }),
+        wake: () => this.#inbox?.wake(),
       },
       perCheckMs: options.configuration.perCheckMs,
       timeZone: options.timeZone,
