@@ -6411,7 +6411,8 @@
       "53164676054",
       "53167130601",
       "53182337308",
-      "53182339969"
+      "53182339969",
+      "53192225547"
     ],
     "tasks": [
       {
@@ -6798,8 +6799,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testNoDaysAreOfferedWhenThereIsNoChat",
           "ui:HimawariUITests/SettingsPagesTests/testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53192225547",
         "failures": 0,
         "results": null
       },
