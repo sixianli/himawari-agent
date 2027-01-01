@@ -203,14 +203,14 @@ async def pairs_and_is_a_finger(phone, board):
 
 
 async def rests_and_wakes(phone, board):
-    await board.says("resting=1 bonds=1")
+    await board.says("resting=1 bonds=1 .* finger=0 orders=0 wake=1$")
     await phone.join(RESTING, board)
     await phone.place(WAKE).write_value(b"wake", with_response=True)
     await board.says("^restart$")
 
 
 async def is_known_again(phone, board, before):
-    await board.says("resting=0 bonds=1")
+    await board.says("resting=0 bonds=1 .* finger=1 orders=1 wake=0$")
     hold("it has the same address", await phone.join(HAND, board) == before)
     await asyncio.wait_for(phone.link.encrypt(), 10)
     await board.says(r"^link encrypted status=0 bonds=1$")

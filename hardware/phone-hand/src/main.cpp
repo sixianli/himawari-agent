@@ -380,12 +380,18 @@ void setup() {
 static uint32_t wireLines = 0;
 static uint32_t reportedAt = 0;
 
+static int offers(const char* service) {
+  const NimBLEUUID wanted(service);
+  return ble_gatts_find_svc(wanted.getBase(), nullptr) == 0 ? 1 : 0;
+}
+
 static void reportState() {
   if (millis() - reportedAt < 1000) return;
   reportedAt = millis();
-  Serial.printf("alive up=%lu resting=%d bonds=%d encrypted=%d app=%d lines=%lu\n",
+  Serial.printf("alive up=%lu resting=%d bonds=%d encrypted=%d app=%d lines=%lu finger=%d orders=%d wake=%d\n",
                 static_cast<unsigned long>(millis() / 1000), resting ? 1 : 0, NimBLEDevice::getNumBonds(),
-                encrypted ? 1 : 0, appListening ? 1 : 0, static_cast<unsigned long>(wireLines));
+                encrypted ? 1 : 0, appListening ? 1 : 0, static_cast<unsigned long>(wireLines),
+                offers("1812"), offers(COMMAND_SERVICE), offers(WAKE_SERVICE));
 }
 
 static void readWire() {

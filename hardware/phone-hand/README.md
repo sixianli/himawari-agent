@@ -12,7 +12,7 @@ App 写一行字，前面是编号，编号必须一次比一次大；板子回�
 
 | 写 | 做什么 |
 | --- | --- |
-| `1 ping` | 什么都不做，回 `1 ok finger-2`，后面是程序版本 |
+| `1 ping` | 什么都不做，回 `1 ok finger-3`，后面是程序版本 |
 | `2 tap 5000 5000` | 点一下 |
 | `3 hold 5000 5000 800` | 按住这么多毫秒，最长 3000 |
 | `4 swipe 9000 5000 1000 5000 300` | 从一处滑到另一处，最后是毫秒 |
@@ -54,4 +54,4 @@ python hardware/phone-hand/virtual/phone.py /tmp/board/board
 
 它替不了真手机的几件事：iPhone 换蓝牙地址以后还认不认得、手指点得准不准、录屏和点的位置对不对得上。
 
-板子插着 USB 时会把连接的经过写出来：`link connected`（手机连上了）、`link encrypted`（配对成不成、记住了几台手机）、`link listens`（手机开始收哪一项）、`link gone`（断开，后面是原因编号）。
+板子插着 USB 时每秒写一行 `alive`，末尾的 `finger`、`orders`、`wake` 是蓝牙库里现在真的启动了哪几项（1 是启动了）：干活时应是 `1 1 0`，休息时应是 `0 0 1`。连接的经过也会写出来：`link connected`（手机连上了）、`link encrypted`（配对成不成、记住了几台手机）、`link listens`（手机开始收哪一项）、`link gone`（断开，后面是原因编号）。
