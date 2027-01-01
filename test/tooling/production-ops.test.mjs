@@ -2200,6 +2200,12 @@ db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:
     });
     expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
     expect(good.all).not.toContain("dact_1");
+    expect(good.all).toContain('"refusals":{"moved":1},"why":null,"fault":null}');
+    expect(
+      says([
+        { ...errand(0, 0, 0), end: "boardGone", why: "notPaired", fault: "CBATTErrorDomain 15" },
+      ]).all,
+    ).toContain('"why":"notPaired","fault":"CBATTErrorDomain 15"}');
     expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 50, 4001)]).sum.proven_on_the_phone).toBe(false);

@@ -3,14 +3,6 @@
 import Foundation
 import HimawariCore
 
-enum PhoneHandProblem: String, Error {
-    case bluetoothOff
-    case bluetoothNotAllowed
-    case notFound
-    case oldProgram
-    case leftWhileConnecting
-}
-
 @MainActor
 final class PhoneHandBoard: NSObject, PhoneHand {
     private static let name = "Himawari Hand"
@@ -31,6 +23,7 @@ final class PhoneHandBoard: NSObject, PhoneHand {
 
     var gone: (@MainActor () -> Void)?
     private(set) var version: String?
+    private(set) var trouble: PhoneHandTrouble?
     private var central: CBCentralManager?
     private var board: CBPeripheral?
     private var sleeper: CBPeripheral?
@@ -44,7 +37,7 @@ final class PhoneHandBoard: NSObject, PhoneHand {
     func connect() async throws {
         tasks = [Task { [weak self] in
             try? await Task.sleep(for: Self.findsWithin)
-            if !Task.isCancelled { self?.fail(.notFound) }
+            if !Task.isCancelled, let self { fail(trouble ?? PhoneHandTrouble(board == nil ? .notFound : .noReply)) }
         }, Task { [weak self] in
             while !Task.isCancelled {
                 self?.takeIfConnected()
@@ -57,8 +50,9 @@ final class PhoneHandBoard: NSObject, PhoneHand {
             central = CBCentralManager(delegate: self, queue: .main)
         }
         let answer = await send("ping", within: Self.pairsWithin)
-        guard let said = answer.first else { throw PhoneHandProblem.notFound }
-        guard said == "ok" else { throw PhoneHandProblem.oldProgram }
+        guard let said = answer.first else { throw trouble ?? PhoneHandTrouble(.noReply) }
+        guard said == "ok" else { throw PhoneHandTrouble(.oldProgram) }
+        trouble = nil
         version = answer.dropFirst().joined(separator: " ")
         stopTasks()
         tasks = [Task { [weak self] in
@@ -79,7 +73,9 @@ final class PhoneHandBoard: NSObject, PhoneHand {
         case "ok": return .done
         case "failed": return .failed
         case "refused": return .refused
-        default: return .silent
+        default:
+            trouble = trouble ?? PhoneHandTrouble(.noReply)
+            return .silent
         }
     }
 
@@ -88,7 +84,7 @@ final class PhoneHandBoard: NSObject, PhoneHand {
     func leave() {
         gone = nil
         stopTasks()
-        fail(.leftWhileConnecting)
+        fail(PhoneHandTrouble(.leftWhileConnecting))
         silence()
         write("rest")
         central?.stopScan()
@@ -132,8 +128,8 @@ final class PhoneHandBoard: NSObject, PhoneHand {
         for number in Array(waiting.keys) { finish(number, with: []) }
     }
 
-    private func fail(_ problem: PhoneHandProblem) {
-        ready?.resume(throwing: problem)
+    private func fail(_ trouble: PhoneHandTrouble) {
+        ready?.resume(throwing: trouble)
         ready = nil
     }
 
@@ -167,9 +163,9 @@ extension PhoneHandBoard: @preconcurrency CBCentralManagerDelegate {
             if board == nil {
                 central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
             }
-        case .poweredOff: fail(.bluetoothOff)
-        case .unauthorized: fail(.bluetoothNotAllowed)
-        case .unsupported: fail(.notFound)
+        case .poweredOff: fail(PhoneHandTrouble(.bluetoothOff))
+        case .unauthorized: fail(PhoneHandTrouble(.bluetoothNotAllowed))
+        case .unsupported: fail(PhoneHandTrouble(.notFound))
         default: break
         }
     }
@@ -184,17 +180,18 @@ extension PhoneHandBoard: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        lost(peripheral)
+        lost(peripheral, error)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
-        lost(peripheral)
+        lost(peripheral, error)
     }
 
-    private func lost(_ peripheral: CBPeripheral) {
+    private func lost(_ peripheral: CBPeripheral, _ error: (any Error)?) {
         if peripheral === sleeper {
             sleeper = nil
         } else if peripheral === board {
+            if trouble?.problem != .notPaired { trouble = PhoneHandTrouble(error, otherwise: .dropped) }
             board = nil
             orderPlace = nil
             silence()
@@ -211,7 +208,7 @@ extension PhoneHandBoard: @preconcurrency CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         let resting = peripheral === sleeper
         guard let service = peripheral.services?.first(where: { $0.uuid == (resting ? Self.restingService : Self.service) }) else {
-            if resting { central?.cancelPeripheralConnection(peripheral) } else { fail(.oldProgram) }
+            if resting { central?.cancelPeripheralConnection(peripheral) } else { fail(PhoneHandTrouble(error, otherwise: .noCommands)) }
             return
         }
         peripheral.discoverCharacteristics(resting ? [Self.wake] : [Self.orders, Self.replies], for: service)
@@ -229,7 +226,7 @@ extension PhoneHandBoard: @preconcurrency CBPeripheralDelegate {
             return
         }
         guard let place = places.first(where: { $0.uuid == Self.orders }), let answers = places.first(where: { $0.uuid == Self.replies }) else {
-            fail(.oldProgram)
+            fail(PhoneHandTrouble(error, otherwise: .noCommands))
             return
         }
         orderPlace = place
@@ -237,9 +234,15 @@ extension PhoneHandBoard: @preconcurrency CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?) {
-        guard error == nil else { return fail(.oldProgram) }
+        guard error == nil else { return fail(PhoneHandTrouble(error, otherwise: .noCommands)) }
         ready?.resume()
         ready = nil
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: (any Error)?) {
+        guard let error, peripheral === board else { return }
+        trouble = PhoneHandTrouble(error, otherwise: .noReply)
+        silence()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
