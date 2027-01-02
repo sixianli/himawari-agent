@@ -5667,7 +5667,8 @@
     "53295767712",
     "53295488476",
     "53301110577",
-    "53299923803"
+    "53299923803",
+    "53303129689"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -6908,9 +6909,9 @@
           "ui:HimawariUITests/SettingsPagesTests/testTheMacMessagesPageSaysItsStateAndDeletingTheServerCopyRemovesIt",
           "ui:HimawariUITests/PhoneCallTests/testTheLockScreenCardNamesTheShopAndTheTimeAndOnlyHangsUpACallThatIsStillOn"
         ],
-        "state": "running",
-        "run": "53303129689",
-        "failures": 0,
+        "state": "waiting",
+        "run": null,
+        "failures": 1,
         "results": null
       },
       {
