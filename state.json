@@ -476,10 +476,70 @@
         "units": [
           "audit:1/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53218372277",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:1/12",
+            "state": "passed",
+            "scenes": [],
+            "unfinished": [],
+            "left": [
+              "next-17-chat-live-tokens",
+              "next-17-chat-arrivals",
+              "next-17-chat-fruits",
+              "next-17-chat-long-answer",
+              "next-17-chat-quoted-words",
+              "next-22-chat-mixed-words",
+              "next-31-chat-mixed-quotes",
+              "next-18-chat-file-changes",
+              "next-18-chat-attachments-2"
+            ],
+            "seconds": {
+              "next-15-her-calendar-intro": 84,
+              "next-15-her-calendar-unread": 40,
+              "next-15-her-photos": 36,
+              "next-15-her-phone-folders": 62,
+              "next-15-her-phone-folder": 35,
+              "next-15-her-mac-messages": 49,
+              "next-15-her-mac-folders": 52,
+              "next-15-her-reminders": 39,
+              "next-3-her-devices": 58,
+              "next-3-her-notifications": 37,
+              "next-3-her-allowances": 72,
+              "next-3-her-allowances-empty": 60,
+              "next-3-her-allowance": 54,
+              "next-4-memory-versions": 61,
+              "next-4-memory-trash": 34,
+              "next-13-memory-tidy-ups": 40,
+              "next-13-memory-batch": 64,
+              "next-22-memory-sources": 60,
+              "next-22-memory-from-file": 37,
+              "next-22-memory-from-mail": 37,
+              "next-22-memory-file": 59,
+              "next-22-memory-recheck": 50,
+              "next-13-chat-memory-notice": 46,
+              "next-21-chat-owed": 62,
+              "next-27-chat-real-length": 50,
+              "next-21-her-owed": 54,
+              "next-21-her-owed-ready": 50,
+              "next-21-her-owed-thing": 58,
+              "next-21-her-owed-thing-ready": 38,
+              "next-21-her-owed-past": 35,
+              "next-21-her-with-owed": 95,
+              "next-30-chat-waiting": 65,
+              "next-30-her-owed-waiting": 38,
+              "next-19-chat-project-done": 47,
+              "next-19-chat-project-lacking": 46,
+              "next-19-chat-project-working": 46,
+              "next-16-chat-held": 44,
+              "next-17-chat-live": 45,
+              "next-17-chat-live-slow": 69,
+              "next-17-chat-live-long": 67
+            }
+          }
+        ],
         "scenes": [
           "next-15-her-calendar-intro",
           "next-15-her-calendar-unread",
@@ -6041,7 +6101,8 @@
     "53208597966",
     "53206521243",
     "53210483087",
-    "53218369828"
+    "53218369828",
+    "53218372277"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
