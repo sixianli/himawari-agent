@@ -6,6 +6,41 @@ public protocol PhoneErrandServer: Sendable {
     func keepPhoneErrandNumbers(_ actionId: String, _ numbers: PhoneErrandNumbers) async throws
 }
 
+public struct PhoneErrandStartNumbers: Encodable, Sendable, Equatable {
+    public let touches: Int
+    public let offBy: Int?
+    public let homes: Int
+    public let left: Bool
+    public let turns: Int
+    public let pictures: Int
+    public let mostChanged: Int?
+
+    init(_ start: PhoneErrandStart) {
+        touches = start.touches
+        offBy = start.offBy.map { Int($0.rounded()) }
+        homes = start.homes
+        left = start.left
+        turns = start.turns
+        pictures = start.pictures
+        mostChanged = start.mostChanged.map { Int(($0 * 1000).rounded()) }
+    }
+
+    private enum Key: String, CodingKey {
+        case touches, offBy, homes, left, turns, pictures, mostChanged
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: Key.self)
+        try values.encode(touches, forKey: .touches)
+        try values.encode(offBy, forKey: .offBy)
+        try values.encode(homes, forKey: .homes)
+        try values.encode(left, forKey: .left)
+        try values.encode(turns, forKey: .turns)
+        try values.encode(pictures, forKey: .pictures)
+        try values.encode(mostChanged, forKey: .mostChanged)
+    }
+}
+
 public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let end: String
     public let appVersion: String
@@ -19,9 +54,11 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let longestPictureGapMs: Int
     public let refusals: [String: Int]
     public let trouble: PhoneHandTrouble?
+    public let start: PhoneErrandStartNumbers
 
     public init(_ report: PhoneLookUpReport, appVersion: String, boardVersion: String?, trouble: PhoneHandTrouble? = nil) {
         self.trouble = trouble
+        start = PhoneErrandStartNumbers(report.tally.start)
         end = report.end.rawValue
         self.appVersion = appVersion
         self.boardVersion = boardVersion
@@ -38,7 +75,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     private static func milliseconds(_ seconds: TimeInterval) -> Int { Int((max(0, seconds) * 1000).rounded()) }
 
     private enum Key: String, CodingKey {
-        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault
+        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -56,6 +93,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
         try values.encode(refusals, forKey: .refusals)
         try values.encodeIfPresent(trouble?.problem.rawValue, forKey: .why)
         try values.encodeIfPresent(trouble?.fault, forKey: .fault)
+        try values.encode(start, forKey: .start)
     }
 }
 

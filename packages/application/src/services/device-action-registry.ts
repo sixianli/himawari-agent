@@ -35,6 +35,7 @@ import {
   PHONE_ERRAND_APP_CHARACTERS,
   PHONE_ERRAND_GOAL_CHARACTERS,
   PHONE_ERRAND_MINUTES_AT_MOST,
+  phoneErrandTold,
 } from "./phone-errand.js";
 
 export const HEALTH_READ_STEPS = ["total", "day", "hour", "sample"] as const;
@@ -154,6 +155,9 @@ export interface DeviceActionRegistration {
   readonly asksEachTime?: (args: DeviceActionArguments) => boolean;
   readonly asksFirst?: DeviceActionFirstUse;
   readonly takesMinutes?: string;
+  readonly tells?: (
+    evidence: Readonly<Record<string, unknown>>,
+  ) => Readonly<Record<string, unknown>>;
   readonly recipients: ((args: DeviceActionArguments) => readonly string[]) | null;
   readonly resultOrigin: "owner" | "external";
   readonly readBack: DeviceActionReadBack;
@@ -814,6 +818,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         ),
     },
     takesMinutes: "minutes",
+    tells: phoneErrandTold,
     recipients: null,
     resultOrigin: "external",
     readBack: "none",

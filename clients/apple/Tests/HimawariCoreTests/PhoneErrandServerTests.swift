@@ -88,6 +88,10 @@ private actor Server: PhoneErrandServer {
         let without = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(fine)) as? [String: Any])
         #expect(without["why"] == nil)
         #expect(without["fault"] == nil)
+        let start = try #require(without["start"] as? [String: Any])
+        #expect(Set(start.keys) == ["touches", "offBy", "homes", "left", "turns", "pictures", "mostChanged"])
+        #expect(start["offBy"] is NSNull)
+        #expect(start["left"] as? Bool == false)
     }
 
     @Test func coveredWordsNeverTravelWithThePicture() async throws {

@@ -45,6 +45,19 @@ public protocol PhoneTime: Sendable {
     func pause(_ seconds: TimeInterval) async
 }
 
+public enum HimawariWindowPlace: Sendable, Equatable {
+    case inFront
+    case covered
+    case away
+}
+
+public protocol HimawariWindow: Sendable {
+    var place: HimawariWindowPlace { get async }
+    func startFeeling() async
+    func felt() async -> [ScreenSpot]
+    func stopFeeling() async
+}
+
 public enum PhoneErrandEnd: String, Sendable, Equatable {
     case finished
     case ownerStopped
@@ -54,7 +67,10 @@ public enum PhoneErrandEnd: String, Sendable, Equatable {
     case recordingStopped
     case notShared
     case boardGone
-    case handNotFelt
+    case touchNotFelt
+    case handOffAim
+    case homeIgnored
+    case turnNotSeen
     case noEffect
     case typedWrong
     case noPictures
@@ -93,13 +109,26 @@ public struct PhoneStepsOutcome: Sendable {
     public let picture: PhonePicture
 }
 
+public struct PhoneErrandStart: Sendable, Equatable {
+    public fileprivate(set) var touches = 0
+    public fileprivate(set) var offBy: Double?
+    public fileprivate(set) var homes = 0
+    public fileprivate(set) var left = false
+    public fileprivate(set) var turns = 0
+    public fileprivate(set) var pictures = 0
+    public fileprivate(set) var mostChanged: Double?
+}
+
 public struct PhoneErrandTally: Sendable, Equatable {
+    public fileprivate(set) var start = PhoneErrandStart()
     public fileprivate(set) var taps = 0
     public fileprivate(set) var hits = 0
     public fileprivate(set) var refusals: [PhoneRefusal: Int] = [:]
     public fileprivate(set) var unheard = 0
     public fileprivate(set) var slowest: TimeInterval = 0
     public fileprivate(set) var longestPictureGap: TimeInterval = 0
+
+    public init() {}
 }
 
 public struct PhoneErrandOver: Error, Sendable, Equatable {
@@ -120,11 +149,17 @@ public actor PhoneErrand {
     static let settlesWithin: TimeInterval = 3
     static let newerPictureWithin: TimeInterval = 0.6
     static let ineffectiveInARow = 3
+    static let feltWithin: TimeInterval = 1
+    static let uncoveredWithin: TimeInterval = 5
+    static let leavesWithin: TimeInterval = 2
+    static let homesAtMost = 3
+    static let feelingSpots = [ScreenSpot(x: 0.5, y: 0.4), ScreenSpot(x: 0.3, y: 0.6), ScreenSpot(x: 0.7, y: 0.6)]
     static let glance: TimeInterval = 0.05
     static let longestTypedBytes = 160
     static let mostTypedParts = 5
 
     private let hand: any PhoneHand
+    private let window: any HimawariWindow
     private let time: any PhoneTime
     private let face: ScreenFace
     private var watch: ScreenWatch
@@ -140,8 +175,9 @@ public actor PhoneErrand {
     private var ineffective = 0
     public private(set) var tally = PhoneErrandTally()
 
-    public init(hand: any PhoneHand, face: ScreenFace, time: any PhoneTime) {
+    public init(hand: any PhoneHand, window: any HimawariWindow, face: ScreenFace, time: any PhoneTime) {
         self.hand = hand
+        self.window = window
         self.face = face
         self.time = time
         watch = ScreenWatch(face: face)
@@ -153,6 +189,7 @@ public actor PhoneErrand {
         guard over == nil else { return }
         let before = watch.confirmedAt
         watch.see(frame)
+        if !ready { tally.start.pictures += 1 }
         noteGap(since: before)
         if watchingOwner, watch.someoneDragged { await stop(.ownerTouched) }
     }
@@ -193,23 +230,86 @@ public actor PhoneErrand {
         try await learn(result)
     }
 
+    public func feel() async throws {
+        try stillOn()
+        guard !ready, !moving else { throw PhoneErrandBusy() }
+        moving = true
+        defer { moving = false }
+        await window.startFeeling()
+        let end = await feelTheHand()
+        await window.stopFeeling()
+        if let end { throw await ended(end) }
+        try stillOn()
+    }
+
+    private func feelTheHand() async -> PhoneErrandEnd? {
+        var heard = false
+        for spot in Self.feelingSpots {
+            guard await waited(Self.uncoveredWithin, until: { await $0.place == .inFront }) else { return .notShared }
+            tally.start.touches += 1
+            switch await hand.carryOut(.tap(spot)) {
+            case .refused: return .boardGone
+            case .done: heard = true
+            case .failed, .silent: break
+            }
+            guard let offBy = await nearestTouch(to: spot) else { continue }
+            tally.start.offBy = min(offBy, tally.start.offBy ?? .infinity)
+            if offBy <= ScreenFace.finger / 2 { return nil }
+        }
+        if tally.start.offBy != nil { return .handOffAim }
+        return heard ? .touchNotFelt : .boardGone
+    }
+
+    private func nearestTouch(to spot: ScreenSpot) async -> Double? {
+        let asked = time.now
+        var nearest: Double?
+        while over == nil, time.now - asked < Self.feltWithin {
+            nearest = await window.felt().map { face.distance(from: $0, to: spot) }.min()
+            if let nearest, nearest <= ScreenFace.finger / 2 { return nearest }
+            await time.pause(Self.glance)
+        }
+        return nearest
+    }
+
     public func begin() async throws -> PhonePicture {
         try stillOn()
         guard !ready, !moving else { throw PhoneErrandBusy() }
         moving = true
         defer { moving = false }
-        guard try await send(.home) != .refused else { throw await ended(.boardGone) }
+        try await goHome()
         try await settle(afterMoving: true)
         for _ in 0 ..< 2 {
             guard let home = watch.newest?.shades else { throw await ended(.noPictures) }
-            guard home.isUpright else { throw await ended(.handNotFelt) }
+            guard home.isUpright else { throw await ended(.turnNotSeen) }
             let turned = try await turnPage(from: 0.85, to: 0.15, awayFrom: home)
             guard turned, let next = watch.newest?.shades else { continue }
             guard try await turnPage(from: 0.15, to: 0.85, awayFrom: next) else { continue }
             ready = true
             return try show()
         }
-        throw await ended(.handNotFelt)
+        throw await ended(.turnNotSeen)
+    }
+
+    private func goHome() async throws {
+        _ = await waited(Self.uncoveredWithin) { await $0.place != .covered }
+        for _ in 0 ..< Self.homesAtMost {
+            tally.start.homes += 1
+            guard try await send(.home) != .refused else { throw await ended(.boardGone) }
+            tally.start.left = await waited(Self.leavesWithin) { await $0.place == .away }
+            try stillOn()
+            if tally.start.left { return }
+        }
+        throw await ended(.homeIgnored)
+    }
+
+    private func waited(_ limit: TimeInterval, until holds: @Sendable (any HimawariWindow) async -> Bool) async -> Bool {
+        let asked = time.now
+        while over == nil {
+            if await holds(window) { return true }
+            guard time.now - asked < limit else { return false }
+            await time.pause(Self.glance)
+        }
+        return false
     }
 
     public func look(after result: LastStepResult? = nil) async throws -> PhonePicture {
@@ -337,6 +437,8 @@ public actor PhoneErrand {
             throw await ended(.boardGone)
         }
         try await settle(afterMoving: true)
+        tally.start.turns += 1
+        tally.start.mostChanged = max(tally.start.mostChanged ?? 0, watch.changedShare(since: before))
         return watch.looksDifferent(from: before)
     }
 
@@ -397,6 +499,6 @@ public actor PhoneErrand {
 
     private func stillReady() throws {
         try stillOn()
-        guard ready else { throw PhoneErrandOver(end: .handNotFelt) }
+        guard ready else { throw PhoneErrandOver(end: .touchNotFelt) }
     }
 }

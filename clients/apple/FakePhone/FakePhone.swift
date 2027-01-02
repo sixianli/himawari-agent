@@ -57,9 +57,21 @@ struct PhoneManners {
     var ignoresTaps = false
     var field = false
     var garblesText = false
+    var sheetLasts: TimeInterval = 0
+    var ignoresHome = false
+    var aimsOff = 0.0
 }
 
-final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
+extension HandOrder {
+    var isTouch: Bool {
+        switch self {
+        case .tap, .hold, .swipe: true
+        case .type, .enter, .home: false
+        }
+    }
+}
+
+final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable {
     static let width = 393
     static let height = 852
     static let top = 59.0
@@ -86,6 +98,11 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
     var popsAfterTyping = false
     var fingerScroll: (began: TimeInterval, speed: Double)?
     private var onHome = false
+    private var inHimawari = true
+    private let sheetUntil: TimeInterval
+    private var feeling = false
+    private var touchedHere: [ScreenSpot] = []
+    private(set) var homePresses = 0
     private var opening: TimeInterval?
     private var homePage = 0
     private var slidingFrom: (scene: Scene, began: TimeInterval)?
@@ -101,6 +118,7 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
     init(_ manners: PhoneManners = PhoneManners(), seed: UInt64 = 7) {
         self.manners = manners
         dice = Dice(seed: seed)
+        sheetUntil = 1000 + manners.sheetLasts
         homes = (0 ..< 2).map { Self.home(page: $0) }
         scene = Self.scene(1, look: .list, dice: &dice, field: manners.field)
     }
@@ -131,7 +149,16 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
 
     func openApp() {
         onHome = false
+        inHimawari = false
     }
+
+    var place: HimawariWindowPlace {
+        get async { !inHimawari ? .away : now < sheetUntil ? .covered : .inFront }
+    }
+
+    func startFeeling() async { feeling = true }
+    func felt() async -> [ScreenSpot] { touchedHere }
+    func stopFeeling() async { feeling = false }
 
     func nextScene() {
         sceneCount += 1
@@ -141,8 +168,10 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
     func carryOut(_ order: HandOrder) async -> HandReply {
         await pause(0.08)
         if manners.dropsOrders { return .silent }
-        guard manners.zoomOn else { return .done }
+        if !manners.zoomOn, order.isTouch { return .done }
         switch order {
+        case let .tap(spot) where feeling && inHimawari:
+            touchedHere.append(ScreenSpot(x: spot.x + manners.aimsOff, y: spot.y))
         case let .tap(spot):
             touches += 1
             press(spot.x * Double(Self.width), spot.y * Double(Self.height))
@@ -157,8 +186,12 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
             typed += manners.garblesText ? String(text.dropLast()) + "?" : text
             if popsAfterTyping { alert = true }
         case .home:
-            onHome = true
-            homePage = 0
+            homePresses += 1
+            if !manners.ignoresHome, now >= sheetUntil {
+                onHome = true
+                inHimawari = false
+                homePage = 0
+            }
         case .enter:
             break
         }
@@ -196,7 +229,8 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
         let show = manners.slideshow ? Int(now / 2) : 0
         let scrolled = fingerScroll.map { Int((now - $0.began) * $0.speed) } ?? 0
         let caret = manners.field && Int(now * 2) % 2 == 0
-        let key = "\(onHome) \(homePage) \(page) \(scene.number) \(slide) \(turn) \(show) \(scrolled) \(alert) \(banner) \(call) \(sideways) \(caret) \(typed.count) \(changesLate)"
+        let sweep = inHimawari ? Int(now * 20) % 32 : 0
+        let key = "\(sweep) \(onHome) \(homePage) \(page) \(scene.number) \(slide) \(turn) \(show) \(scrolled) \(alert) \(banner) \(call) \(sideways) \(caret) \(typed.count) \(changesLate)"
         if let drawn, drawn.key == key { return drawn.shades }
         var pixels: [UInt8]
         if onHome {
@@ -207,6 +241,7 @@ final class FakePhone: PhoneHand, PhoneTime, @unchecked Sendable {
             pixels = scrolled > 0 ? Self.scrolled(scene.base, by: scrolled) : scene.base
             if manners.advert { Self.pattern(&pixels, Self.advertPlace, seed: UInt64(turn)) }
             if manners.slideshow { Self.pattern(&pixels, Self.advertPlace, seed: UInt64(show)) }
+            if inHimawari { Self.fill(&pixels, Place(x: 20 + Double(sweep) * 10, y: 600, width: 40, height: 16), 120) }
             if changesLate { Self.pattern(&pixels, Place(x: 16, y: 300, width: 361, height: 120), seed: 99) }
             if manners.field {
                 Self.pattern(&pixels, Place(x: 30, y: 210, width: min(330, Double(typed.count) * 14), height: 20), seed: 5)

@@ -1,6 +1,7 @@
 import { fixedTimeZone } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
+import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import {
   type PerceptionToolResult,
   ProductionPerceptionTools,
@@ -61,6 +62,15 @@ const NUMBERS = {
   refusals: { oldPicture: 1 },
 };
 const TROUBLE = { why: "notPaired", fault: "CBATTErrorDomain 15" };
+const START = {
+  touches: 1,
+  offBy: 2,
+  homes: 1,
+  left: true,
+  turns: 2,
+  pictures: 48,
+  mostChanged: 310,
+};
 
 async function setup(eye: PhoneErrandEye) {
   const h = await harness({ phoneEye: eye });
@@ -134,7 +144,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
           (
             await devicePost(h, client, "actions/phone-errand/numbers", {
               actionId,
-              numbers: { ...NUMBERS, ...TROUBLE },
+              numbers: { ...NUMBERS, ...TROUBLE, start: START },
             })
           ).status,
         ).toBe(200);
@@ -159,7 +169,9 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     );
     expect(seen[0]?.tail).toContain("1 [200,263] 通用\n2 [200,888] 登出");
     const kept = await h.repository.readScopedState(ownerId, agentId, PHONE_ERRAND_NUMBERS_KEY);
-    expect(kept?.value["errands"]).toEqual([expect.objectContaining({ ...NUMBERS, ...TROUBLE })]);
+    expect(kept?.value["errands"]).toEqual([
+      expect.objectContaining({ ...NUMBERS, ...TROUBLE, start: START }),
+    ]);
     expect(JSON.stringify(kept)).not.toContain("设置");
     await device.close();
     await h.repository.close();
@@ -207,7 +219,9 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
       };
     });
     expect((await lookUp(ERRAND)).value).toMatchObject({
-      evidence: { done: { stopped: "would_change" } },
+      evidence: {
+        done: { stopped: "再往下就会改动东西，只看只查时不做", words: "要登出才看得到" },
+      },
     });
     await device.close();
     await h.repository.close();
@@ -232,7 +246,13 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
         expect((await devicePost(h, client, "actions/phone-errand/step", body)).status).toBe(
           status,
         );
-      for (const wrong of [{ hits: 9 }, { why: "" }, { fault: { code: 15 } }])
+      for (const wrong of [
+        { hits: 9 },
+        { why: "" },
+        { fault: { code: 15 } },
+        { start: { ...START, homes: -1 } },
+        { start: { ...START, screen: "设置" } },
+      ])
         expect(
           (
             await devicePost(h, client, "actions/phone-errand/numbers", {
@@ -260,5 +280,39 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     expect(looks).toBe(0);
     await device.close();
     await h.repository.close();
+  });
+
+  it("手机晚回来说没办成，送进对话的也是平常的话，没有内部名", async () => {
+    const submitted: string[] = [];
+    const reads = new ProductionDeviceLateReads({
+      runs: { read: async () => ({ threadId: null, sourceType: "user_message" }) } as never,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      onFailure: (error) => {
+        throw error;
+      },
+    });
+    reads.attach({
+      inbox: {
+        submit: async (event) => {
+          submitted.push(event.summary);
+          return { accepted: true } as never;
+        },
+      },
+      mainThread: { read: async () => undefined },
+    });
+    await reads.arrived({
+      record: {
+        id: "dact_1",
+        runId: "run-1",
+        action: "phone_apps.look_up",
+        state: "succeeded",
+        createdAt: "2027-01-02T02:54:06.000Z",
+      } as never,
+      evidence: { done: { stopped: "homeIgnored", steps: [] } },
+      reason: null,
+    });
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toContain("手机都没退回去");
+    expect(submitted[0]).not.toContain("homeIgnored");
   });
 });
