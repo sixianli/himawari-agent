@@ -14,6 +14,7 @@ import {
   type SignInDeviceResult,
 } from "@himawari-agent/application";
 import { normalizeDeviceName } from "@himawari-agent/gateway-contracts";
+import { DEVICE_ID_RANDOM_BYTES, deviceIdFrom } from "@himawari-agent/sensitive-capture";
 import {
   type AuthenticationResponseJSON,
   generateAuthenticationOptions,
@@ -569,7 +570,7 @@ export class DeviceSignInService {
   #newDevice(device: DeviceFields) {
     return {
       ...device,
-      id: `dev_${this.#random(16).toString("base64url")}`,
+      id: deviceIdFrom(this.#random(DEVICE_ID_RANDOM_BYTES)),
       webDeviceId: `device:${this.#random(16).toString("hex")}`,
       webSessionId: `session:${this.#random(16).toString("hex")}`,
       webAuthenticationRef: sha256Ref(this.#random(32).toString("base64url")),

@@ -381,7 +381,7 @@ export const threadSummaryV3Schema = object({
   updatedAt: timestamp,
 });
 
-export const MESSAGE_OPTION_LAUNCHES = ["connect_gmail", "delete_chats"] as const;
+export const MESSAGE_OPTION_LAUNCHES = ["delete_chats"] as const;
 
 export const messageOptionsV3Schema = object({
   setId: machineString,

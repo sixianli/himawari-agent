@@ -36,6 +36,7 @@ import {
   TOOL_PERCEPTION_READ_KINDS,
   TOOL_PERCEPTION_READ_QUERY,
   TOOL_PERCEPTION_READ_TO,
+  TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF,
   TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE,
   TOOL_RESULT_DEVICE_ACTION_DESCRIBE,
   TOOL_RESULT_DEVICE_ACTION_EXPIRED,
@@ -52,6 +53,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS,
   TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER,
   TOOL_RESULT_FILES_CHANGED_SINCE,
+  TOOL_RESULT_FILES_FOLDER_GONE,
   TOOL_RESULT_FILES_LOCKED,
   TOOL_RESULT_FILES_NAME_TAKEN,
   TOOL_RESULT_FILES_NO_FOLDER,
@@ -203,6 +205,7 @@ export interface DeviceActionOutcome {
   readonly state: DeviceActionState;
   readonly awaitingDevice?: boolean;
   readonly waitingAccess?: string;
+  readonly card?: string;
   readonly reason?: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
   readonly brought?: DeviceActionBrought;
@@ -665,7 +668,7 @@ export class ProductionPerceptionTools {
       (await this.#options.store.readSettings(this.#options.scope)).disabledSenses.includes(
         definition.readsSense,
       );
-    if (!target.access && (await senseIsOff())) return switchedOff(target.id, definition);
+    if (!target.access && (await senseIsOff())) return switchedOff(target, definition);
     if (definition.confirm) await hooks.holdInTrial();
     const request: DeviceActionRequest = {
       invocation,
@@ -685,13 +688,20 @@ export class ProductionPerceptionTools {
           done: false,
           state: "waiting_access",
           device: target.id,
+          ...(outcome.card === undefined ? {} : { card: outcome.card }),
           note: renderPrompt(TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS, {
             name: outcome.waitingAccess,
           }),
         },
       };
-    if (["succeeded", ...FALLBACK_STATES].includes(outcome.state) && (await senseIsOff()))
-      return switchedOff(target.id, definition);
+    const explained =
+      outcome.state === "failed" && target.access !== undefined && target.access !== null;
+    if (
+      !explained &&
+      ["succeeded", ...FALLBACK_STATES].includes(outcome.state) &&
+      (await senseIsOff())
+    )
+      return switchedOff(target, definition);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
     if (outcome.state === "succeeded" && definition.outsideContent)
@@ -706,6 +716,7 @@ export class ProductionPerceptionTools {
         done: outcome.state === "succeeded",
         state: outcome.state,
         device: target.id,
+        ...(outcome.card === undefined ? {} : { card: outcome.card }),
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
         note: deviceActionNote(outcome.state, outcome.awaitingDevice),
@@ -742,7 +753,7 @@ export class ProductionPerceptionTools {
     outcome: DeviceActionOutcome,
     hooks: PerceptionToolHooks,
   ): Promise<PerceptionToolResult> {
-    const refused = outcome.reason === undefined ? undefined : MESSAGE_REASONS.get(outcome.reason);
+    const refused = knownReason(MESSAGE_REASONS, request.device, outcome.reason);
     const head = {
       done: outcome.state === "succeeded",
       device: request.device.id,
@@ -855,7 +866,7 @@ export class ProductionPerceptionTools {
     outcome: DeviceActionOutcome,
     hooks: PerceptionToolHooks,
   ): Promise<PerceptionToolResult> {
-    const known = outcome.reason === undefined ? undefined : FILE_REASONS.get(outcome.reason);
+    const known = knownReason(FILE_REASONS, request.device, outcome.reason);
     const notes = [known?.note ?? deviceActionNote(outcome.state, outcome.awaitingDevice)];
     const succeeded = outcome.state === "succeeded";
     const done = outcome.evidence?.["done"] as Readonly<Record<string, unknown>> | undefined;
@@ -888,7 +899,7 @@ export class ProductionPerceptionTools {
     hooks: PerceptionToolHooks,
   ): Promise<PerceptionToolResult> {
     const device = request.device.id;
-    if (outcome.reason === PHOTOS_SWITCHED_OFF) return switchedOff(device, request.action);
+    if (outcome.reason === PHOTOS_SWITCHED_OFF) return switchedOff(request.device, request.action);
     const notes: string[] = [];
     if (outcome.reason === PHOTOS_LOCKED) notes.push(TOOL_RESULT_PHOTOS_LOCKED.text);
     else notes.push(deviceActionNote(outcome.state, outcome.awaitingDevice));
@@ -951,7 +962,7 @@ export class ProductionPerceptionTools {
       toDay: day(request.arguments["to"]),
     });
     if (outcome.reason === HEALTH_SWITCHED_OFF || (outcome.state !== "failed" && !switchedOn))
-      return switchedOff(request.device.id, request.action);
+      return switchedOff(request.device, request.action);
     const reason = unreadableReason(outcome);
     const head = {
       done: false,
@@ -995,17 +1006,41 @@ export class ProductionPerceptionTools {
 
 const MESSAGES_FIND = "messages.find";
 const MESSAGE_CHARACTERS = 600;
-const MESSAGE_REASONS: ReadonlyMap<string, { readonly note: string; readonly state: string }> =
-  new Map([
-    [
-      "MESSAGES_SWITCHED_OFF",
-      { note: TOOL_RESULT_MESSAGES_SWITCHED_OFF.text, state: "switched_off" },
-    ],
-    [
-      "MESSAGES_NOT_ALLOWED",
-      { note: TOOL_RESULT_MESSAGES_NOT_ALLOWED.text, state: "mac_unreadable" },
-    ],
-  ]);
+interface KnownReason {
+  readonly note: string;
+  readonly state?: string;
+  readonly withCards?: string;
+}
+const MESSAGE_REASONS: ReadonlyMap<string, KnownReason> = new Map([
+  [
+    "MESSAGES_SWITCHED_OFF",
+    {
+      note: TOOL_RESULT_MESSAGES_SWITCHED_OFF.text,
+      state: "switched_off",
+      withCards: TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text,
+    },
+  ],
+  [
+    "MESSAGES_NOT_ALLOWED",
+    {
+      note: TOOL_RESULT_MESSAGES_NOT_ALLOWED.text,
+      state: "mac_unreadable",
+      withCards: TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text,
+    },
+  ],
+]);
+
+function knownReason(
+  reasons: ReadonlyMap<string, KnownReason>,
+  device: DeviceActionRequest["device"],
+  reason: string | undefined,
+): Omit<KnownReason, "withCards"> | undefined {
+  const known = reason === undefined ? undefined : reasons.get(reason);
+  if (!known) return undefined;
+  const { withCards, ...olderApp } = known;
+  return device.access && withCards ? { ...olderApp, note: withCards } : olderApp;
+}
+
 const COMPARED_DIGITS = 9;
 
 const textsOf = (value: unknown): readonly string[] =>
@@ -1022,17 +1057,36 @@ function addressKey(value: string): string | null {
 }
 
 const FILE_ACTIONS = "files.";
-const FILE_REASONS: ReadonlyMap<string, { readonly note: string; readonly state?: string }> =
-  new Map([
-    ["FILES_SWITCHED_OFF", { note: TOOL_RESULT_FILES_SWITCHED_OFF.text, state: "switched_off" }],
-    ["FILES_LOCKED", { note: TOOL_RESULT_FILES_LOCKED.text, state: "phone_unreadable" }],
-    ["FILES_UNREACHABLE", { note: TOOL_RESULT_FILES_UNREACHABLE.text, state: "phone_unreadable" }],
-    ["FILES_NO_FOLDER", { note: TOOL_RESULT_FILES_NO_FOLDER.text }],
-    ["FILES_VIEW_ONLY", { note: TOOL_RESULT_FILES_VIEW_ONLY.text }],
-    ["FILES_NAME_TAKEN", { note: TOOL_RESULT_FILES_NAME_TAKEN.text }],
-    ["FILES_CHANGED_SINCE", { note: TOOL_RESULT_FILES_CHANGED_SINCE.text }],
-    ["FILES_NOT_FETCHED", { note: TOOL_RESULT_FILES_NOT_FETCHED.text }],
-  ]);
+const FILE_REASONS: ReadonlyMap<string, KnownReason> = new Map<string, KnownReason>([
+  [
+    "FILES_SWITCHED_OFF",
+    {
+      note: TOOL_RESULT_FILES_SWITCHED_OFF.text,
+      state: "switched_off",
+      withCards: TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text,
+    },
+  ],
+  ["FILES_LOCKED", { note: TOOL_RESULT_FILES_LOCKED.text, state: "phone_unreadable" }],
+  [
+    "FILES_UNREACHABLE",
+    {
+      note: TOOL_RESULT_FILES_UNREACHABLE.text,
+      state: "phone_unreadable",
+      withCards: TOOL_RESULT_FILES_FOLDER_GONE.text,
+    },
+  ],
+  [
+    "FILES_NO_FOLDER",
+    {
+      note: TOOL_RESULT_FILES_NO_FOLDER.text,
+      withCards: TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text,
+    },
+  ],
+  ["FILES_VIEW_ONLY", { note: TOOL_RESULT_FILES_VIEW_ONLY.text }],
+  ["FILES_NAME_TAKEN", { note: TOOL_RESULT_FILES_NAME_TAKEN.text }],
+  ["FILES_CHANGED_SINCE", { note: TOOL_RESULT_FILES_CHANGED_SINCE.text }],
+  ["FILES_NOT_FETCHED", { note: TOOL_RESULT_FILES_NOT_FETCHED.text }],
+]);
 const HEALTH_LOCKED = "HEALTH_LOCKED";
 const HEALTH_SWITCHED_OFF = "HEALTH_SWITCHED_OFF";
 const PHOTOS_NOT_ALL_SEARCHED = ["placeNotFound", "unknownScenes", "withoutPlace"] as const;
@@ -1073,17 +1127,18 @@ function photosAsked({ arguments: { asked, words, scenes, near } }: DeviceAction
 }
 
 function switchedOff(
-  device: string,
+  { id, access }: DeviceActionRequest["device"],
   { answersWithoutDevice }: DeviceActionDefinition,
 ): PerceptionToolResult {
+  const olderApp = answersWithoutDevice
+    ? TOOL_RESULT_HEALTH_SWITCHED_OFF.text
+    : TOOL_RESULT_PHOTOS_SWITCHED_OFF.text;
   return {
     value: {
       done: false,
       state: "switched_off",
-      device,
-      note: answersWithoutDevice
-        ? TOOL_RESULT_HEALTH_SWITCHED_OFF.text
-        : TOOL_RESULT_PHOTOS_SWITCHED_OFF.text,
+      device: id,
+      note: access ? TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text : olderApp,
     },
   };
 }

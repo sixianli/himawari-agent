@@ -1,12 +1,6 @@
 调用点：apps/agent-service/src/production-message-options.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
-== options.launch.connect-gmail-label ==
-用途：发信缺 Gmail 发信权限时，程序挂在消息下的按钮上的字，主人点了在 App 里走 Gmail 授权
-位置：last-user-message　输出：free-text
-----
-授权发邮件
-
 == options.launch.delete-chats-label ==
 用途：用户说要删聊天时，挂在回答下的按钮上的字，点了打开删除单子
 位置：last-user-message　输出：free-text

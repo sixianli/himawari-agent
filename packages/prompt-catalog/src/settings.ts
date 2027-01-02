@@ -116,7 +116,7 @@ export const TOOL_RESULT_SETTINGS_NO_SESSION = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "只有用户自己发来的消息才能改设置，这次运行不是，没有改。需要的话请用户自己说一声或到设置页改。",
+  text: "只有用户自己发来的消息才能改设置，这次运行不是，没有改。用户要改的话，请用户在对话里说一声。",
 });
 
 export const TOOL_RESULT_SETTINGS_REJECTED = fixedPrompt({

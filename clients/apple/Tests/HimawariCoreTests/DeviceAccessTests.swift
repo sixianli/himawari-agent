@@ -147,7 +147,7 @@ private actor Server: DeviceActionTransport {
         await executor.run()
         #expect(await server.reports.count == 2)
         #expect(await server.reports.last?.needs == nil)
-        #expect(await server.reports.last?.reason == "系统里没允许 Himawari 使用日历，可以在设置里打开")
+        #expect(await server.reports.last?.reason == "系统里没允许 Himawari 使用日历")
     }
 
     @Test func refusingInTheSystemWindowJustNowIsNotAskedAgainForThatAction() async {

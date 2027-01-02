@@ -35,7 +35,6 @@ public struct ChatView: View {
     @Environment(\.chatTryAgain) private var startAgain
     @Environment(\.chatPlaceWords) private var placeWords
     @Environment(\.chatChooseOption) private var chooseOption
-    @Environment(\.chatLaunchOption) private var launchOption
     @Environment(\.chatAwaitingOwner) private var awaitingOwner
     @Environment(\.chatOwedReady) private var owedReady
     @Environment(\.chatApprovalCard) private var approvalCard
@@ -1299,18 +1298,15 @@ public struct ChatView: View {
     }
 
     private func choose(for message: ThreadMessage) -> (@MainActor (MessageOptions.Item) async throws -> Void)? {
-        guard chooseOption != nil || launchOption != nil || roundDeletion != nil else { return nil }
+        guard chooseOption != nil || roundDeletion != nil else { return nil }
         let threadId = threadId
         let chooseOption = chooseOption
-        let launchOption = launchOption
         return { item in
             do {
                 if let offered = item.chatDeletion {
                     inputFocused = false
                     askingToDelete = .offered(OfferedDeletionPick(offered: offered, under: message))
-                } else if let launch = item.launch {
-                    try await launchOption?(launch)
-                } else {
+                } else if item.launch == nil {
                     try await chooseOption?(threadId, message, item)
                 }
             } catch {

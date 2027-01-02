@@ -68,7 +68,10 @@ public final class DeviceActionsModel {
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm))
         waiting = WaitingStore(gateway: gateway)
         abilityStore = AbilitiesStore(gateway: gateway) { api.http.currentCredentials?.deviceId }
-        access = AccessAsks(store: store) { api.http.currentCredentials?.deviceId }
+        access = AccessAsks(
+            store: store,
+            signIns: AccessSignIns(connections: ConnectionsStore(gateway: gateway), gmail: GmailStore(gateway: gateway))
+        ) { api.http.currentCredentials?.deviceId }
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
@@ -143,6 +146,7 @@ public final class DeviceActionsModel {
         await readPending(api)
         _ = await (waitingRead, abilitiesRead, permissionsRead, daysRead)
         await settleGiven()
+        await settleConnectedElsewhere()
     }
 
     private func readPending(_ api: DeviceAPI) async {

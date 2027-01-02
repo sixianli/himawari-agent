@@ -20,7 +20,9 @@ import type { ProductionBrowserFiles } from "./production-browser-files.js";
 import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { ProductionChatDays } from "./production-chat-days.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import { ProductionConnectAsks } from "./production-connect-asks.js";
 import type { ProductionConversationTools } from "./production-conversation-tools.js";
+import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import type { ProductionFileReadServices } from "./production-file-read-workflow.js";
 import type { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionMailRead } from "./production-mail-read.js";
@@ -49,6 +51,7 @@ import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import type { ProductionViewLook } from "./production-view-look.js";
+import type { CancelRun } from "./production-waiting-cards.js";
 import { startAppCallWords } from "./tenant-app-wording.js";
 import { outwardToolOptions } from "./tenant-run-outward-tools.js";
 import type { TenantContext } from "./tenant-runtime-parts.js";
@@ -80,6 +83,7 @@ export interface RunToolsNeeds {
   readonly computer: ProductionComputerTools | undefined;
   readonly ownerAddresses: () => Promise<readonly string[]>;
   readonly messageOptions: ProductionMessageOptions;
+  readonly deviceLateReads: Pick<ProductionDeviceLateReads, "wantedByOwner">;
   readonly chatDeletions: ChatDeletionStorePort;
   readonly chatDays: ProductionChatDays;
   readonly conversationTools: ProductionConversationTools | undefined;
@@ -103,6 +107,20 @@ export interface RunToolsNeeds {
   readonly workspaceNetwork: CodingNetworkFacts | undefined;
   readonly fileReadServices: ProductionFileReadServices;
   readonly artifacts: RunPayloadArtifactPort;
+  readonly stopRun: CancelRun;
+}
+
+function connectAsksOf(
+  { repository, parts }: TenantContext,
+  { perceptionScope, deviceLateReads }: Pick<RunToolsNeeds, "perceptionScope" | "deviceLateReads">,
+): ProductionConnectAsks {
+  return new ProductionConnectAsks({
+    wanted: (runId) => deviceLateReads.wantedByOwner(runId),
+    devices: () => repository.pairedDevices().listDevices(perceptionScope),
+    locale: async () =>
+      (await repository.ownerPreferences().read(perceptionScope)).locale ?? "zh-CN",
+    gmailStatus: async () => (await parts.proactive?.connection())?.status,
+  });
 }
 
 export function startRunTools(
@@ -132,6 +150,7 @@ export function startRunTools(
     computer,
     ownerAddresses,
     messageOptions,
+    deviceLateReads,
     chatDeletions,
     chatDays,
     conversationTools,
@@ -153,6 +172,7 @@ export function startRunTools(
     workspaceNetwork,
     fileReadServices,
     artifacts,
+    stopRun,
   }: RunToolsNeeds,
 ) {
   const {
@@ -173,6 +193,7 @@ export function startRunTools(
     chatDeletions,
     chatDays,
     messageOptions,
+    stopRun,
   });
   const { appEffects, appWording } = startAppCallWords(tenant, {
     judge,
@@ -221,6 +242,7 @@ export function startRunTools(
       async (runId, mailIds) => parts.ownMailbox?.opened(runId, mailIds),
     ),
     ...outwardTools,
+    connectAsks: connectAsksOf(tenant, { perceptionScope, deviceLateReads }),
     messageOptions,
 
     ...(conversationTools ? { conversations: conversationTools } : {}),

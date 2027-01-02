@@ -204,6 +204,7 @@ export interface DeviceActionStorePort {
     input: PairedDeviceScope & {
       readonly id: string;
       readonly approved: boolean;
+      readonly withdrawn?: true;
       readonly ownerPresent: boolean;
       readonly now: string;
       readonly accessExpiresAt?: string;

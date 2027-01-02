@@ -1,3 +1,4 @@
+import { DEVICE_ID_RANDOM_BYTES, deviceIdFrom } from "@himawari-agent/sensitive-capture";
 import { describe, expect, it } from "vitest";
 import { ModelEgress, type ModelEgressContext } from "../src/runtime-port.js";
 
@@ -187,6 +188,45 @@ describe("[I-261224-jhvy] a label and its password in different messages", () =>
     const { path, content } = JSON.parse(JSON.parse(raw).messages.at(-1).content);
     expect(path).toBe("wifi");
     expect(content).toMatch(PLACEHOLDER);
+  });
+
+  const IPHONE = deviceIdFrom(Buffer.alloc(DEVICE_ID_RANDOM_BYTES, 0x5b));
+  const lookUp = { action: "phone_apps.look_up", goal: "更新 App，要输密码或付款就停下来" };
+  const phoneTurn = [
+    turn("帮我更新手机上的 App"),
+    calls(called("call_1", lookUp)),
+    result("call_1", { device: IPHONE, done: { found: [], photoId: "A1B2C3D4-0001/L0/001" } }),
+  ];
+
+  it("[I-270101-n1m8] the phone's own id after talk of passwords reaches the model as it is, then and later", async () => {
+    const egress = egressWith();
+    expect(JSON.parse(await chat(phoneTurn, egress)).messages).toEqual(phoneTurn);
+    const later = [
+      ...phoneTurn,
+      turn("去相册里找身份证"),
+      calls(called("call_2", { action: "photos.find", device: IPHONE })),
+    ];
+    expect(JSON.parse(await chat(later, egress)).messages).toEqual(later);
+  });
+
+  it("[I-270101-n1m8] the phone's own id reaches the model even when an earlier version took it for a password", async () => {
+    const messages = [turn("去相册里找身份证"), result("call_1", { device: IPHONE })];
+    const everySeen = { size: 1, has: () => true } as unknown as ReadonlySet<string>;
+    const raw = await chat(
+      messages,
+      egressWith(async () => everySeen),
+    );
+    expect(raw).toContain(IPHONE);
+  });
+
+  it("[I-270101-n1m8] REVERSE: a password printed beside the phone's id is still masked", async () => {
+    const raw = await chat([
+      turn("查一下"),
+      calls(called("call_1", { action: "code", path: "wifi-password.txt" })),
+      result("call_1", { device: IPHONE, content: PASSWORD }),
+    ]);
+    expect(raw).toContain(IPHONE);
+    expect(raw).not.toContain(PASSWORD);
   });
 
   it("sends the same bytes for earlier messages as the conversation grows", async () => {

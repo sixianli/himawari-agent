@@ -391,6 +391,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  approval_withdraw: entry("list-check", "cards.drop", {
+    "zh-CN": "收掉用不着的卡",
+    en: "Removing a card no longer needed",
+    ja: "不要になったカードを片付ける",
+  }),
   online_computer: {
     ...entry(
       "world",

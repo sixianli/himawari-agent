@@ -16,6 +16,7 @@ import { ContextExternalContent } from "../../apps/agent-service/src/context-ext
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { announcingHolds } from "../../apps/agent-service/src/production-action-control.js";
+import { ProductionConnectAsks } from "../../apps/agent-service/src/production-connect-asks.js";
 import { productionMailAttachmentFiles } from "../../apps/agent-service/src/production-mail-attachments.js";
 import {
   MAIL_SEND_CAPABILITY_REF,
@@ -49,7 +50,7 @@ interface HoldOptions {
 }
 
 async function setup(
-  outcome: MailSendOutcome = {
+  outcome: MailSendOutcome | (() => MailSendOutcome) = {
     kind: "sent",
     messageId: "m-1",
     threadId: "t-1",
@@ -61,7 +62,7 @@ async function setup(
   trialFiles: Readonly<Record<string, Uint8Array>> | undefined = undefined,
 ) {
   const sent: ProactiveMailOutgoing[] = [];
-  const launches: string[] = [];
+  const asking = { wanted: true, drawsTheCard: true };
   const resource = await openRepository();
   const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
   database
@@ -194,7 +195,7 @@ async function setup(
           },
           async sendMail(mail) {
             sent.push(mail);
-            return outcome;
+            return typeof outcome === "function" ? outcome() : outcome;
           },
         }),
         withFiles
@@ -212,11 +213,13 @@ async function setup(
       messageOptions: {
         offer: async () => ({}),
         recordProposalOutcome: async () => ({}),
-        offerLaunch: async (_call, launch) => {
-          launches.push(launch);
-          return true;
-        },
       },
+      connectAsks: new ProductionConnectAsks({
+        wanted: async () => asking.wanted,
+        devices: async () => [{ access: asking.drawsTheCard ? [] : null }],
+        locale: async () => "zh-CN",
+        gmailStatus: async () => "needs_reconnect",
+      }),
       ownerScope,
       ledger: repository.actionLedger(),
       externalContent,
@@ -298,6 +301,7 @@ async function setup(
   };
   return {
     sent,
+    asking,
     addFile,
     inThread,
     get tools() {
@@ -310,7 +314,6 @@ async function setup(
     allowances,
     answer,
     advance,
-    launches,
     entries,
     withdraw,
     clock,
@@ -392,16 +395,72 @@ it("[MAIL-2][reverse] a no from the owner sends nothing, and bad input never rea
   expect(s.sent).toEqual([]);
 });
 
-it("[MAIL-3] a read-only Gmail grant comes back as needs_permission after the yes, so Himawari can tell the owner to reconnect", async () => {
-  const s = await setup({ kind: "needs_permission" });
-  const send = s.call("call:scope", letter);
+const needsPermission = { kind: "needs_permission" } as const;
+
+it("[ADR-0449] a read-only Gmail grant brings up the connect card, and the letter goes out by itself once it is connected", async () => {
+  let granted = false;
+  const s = await setup(() =>
+    granted
+      ? { kind: "sent", messageId: "m-1", threadId: "t-1", account: "andy@gmail.com" }
+      : needsPermission,
+  );
+  const { send } = await approvedSend(s, "call:scope");
   expect((await s.tools.execute(send)).outcome).toBe("awaiting_approval");
-  await s.answer((await s.approvals())[0], true);
+  const card = (await s.approvals()).find(({ status }) => status === "pending");
+  expect(card?.display).toMatchObject({
+    displayTitle: "要你允许用 Gmail 发信",
+    bodyPreview: "用来发：给 tanaka@example.com 的信“見積もりの件”。登录在 Google 自己的页面上做。",
+    accessAsk: { access: "mail:gmail.send", deviceId: null },
+    card: { confirm: "连接 Gmail", decline: "先不给" },
+  });
+  expect(card?.answerGoesTo).toBeUndefined();
+  granted = true;
+  await s.answer(card, true);
   s.advance(1_000);
   const done = await s.tools.execute(send);
-  expect(done.outcome).toBe("succeeded");
-  expect(parsed(done)).toEqual({ status: "needs_permission", authorizeButtonShown: true });
-  expect(s.launches).toEqual(["connect_gmail"]);
+  expect(parsed(done)).toMatchObject({ status: "sent", messageId: "m-1" });
+  expect((await s.approvals()).filter(({ status }) => status === "pending")).toEqual([]);
+});
+
+it("[ADR-0449] tapping connect without getting connected is told as it is, and a no is asked only once in that round", async () => {
+  const s = await setup(needsPermission);
+  const { send } = await approvedSend(s, "call:still");
+  expect((await s.tools.execute(send)).outcome).toBe("awaiting_approval");
+  const pending = async () => (await s.approvals()).find(({ status }) => status === "pending");
+  await s.answer(await pending(), true);
+  s.advance(1_000);
+  expect(parsed(await s.tools.execute(send))).toEqual({
+    status: "needs_permission",
+    note: expect.stringContaining("用户点过连接"),
+  });
+  const again = (await approvedSend(s, "call:no")).send;
+  expect((await s.tools.execute(again)).outcome).toBe("awaiting_approval");
+  await s.answer(await pending(), false);
+  s.advance(1_000);
+  const declined = {
+    status: "needs_permission",
+    note: expect.stringContaining("用户现在不连接“Gmail”"),
+  };
+  expect(parsed(await s.tools.execute(again))).toEqual(declined);
+  const third = (await approvedSend(s, "call:third")).send;
+  expect(parsed(await s.tools.execute(third))).toEqual(declined);
+  expect(await pending()).toBeUndefined();
+});
+
+it("[ADR-0449][reverse] his own idea and an app that cannot draw the card bring up no connect card", async () => {
+  for (const [asking, said] of [
+    [{ wanted: false, drawsTheCard: true }, "这件事是你自己想到的"],
+    [{ wanted: true, drawsTheCard: false }, "请用户更新 App"],
+  ] as const) {
+    const s = await setup(needsPermission);
+    Object.assign(s.asking, asking);
+    const { send } = await approvedSend(s, "call:quiet");
+    expect(parsed(await s.tools.execute(send))).toEqual({
+      status: "needs_permission",
+      note: expect.stringContaining(said),
+    });
+    expect((await s.approvals()).filter(({ status }) => status === "pending")).toEqual([]);
+  }
 });
 
 async function approvedSend(s: Awaited<ReturnType<typeof setup>>, toolCallId: string) {

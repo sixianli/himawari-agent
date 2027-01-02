@@ -23,7 +23,7 @@ struct MacApprovalsPage: View {
         let handled = handled
         ListAndDetail(waitingIds + handled.map(Self.shown), selection: $selection) {
             Section {
-                ForEach(model.pending) { approval in
+                ForEach(model.cards) { approval in
                     row(.approval(approval.id), approval.title, approval.display?.origin?.threadTitle ?? model.source(of: approval))
                 }
                 ForEach(waiting.agents) { agent in
@@ -53,7 +53,7 @@ struct MacApprovalsPage: View {
     }
 
     private var waitingIds: [Shown] {
-        model.pending.map { .approval($0.id) } + waiting.agents.map { .agent($0.id) } + waiting.projects.map { .project($0.id) }
+        model.cards.map { .approval($0.id) } + waiting.agents.map { .agent($0.id) } + waiting.projects.map { .project($0.id) }
     }
 
     private func row(_ id: Shown, _ title: String, _ detail: String?) -> some View {

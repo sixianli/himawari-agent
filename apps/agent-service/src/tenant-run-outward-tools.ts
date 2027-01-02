@@ -1,5 +1,6 @@
 import type { ChatDeletionStorePort } from "@himawari-agent/application";
 import { sendFromEveryMailbox } from "./mailboxes.js";
+import { ProductionApprovalWithdraw } from "./production-approval-withdraw.js";
 import type { ProductionChatDays } from "./production-chat-days.js";
 import { ProductionChatDeletionOffer } from "./production-chat-deletion-offer.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
@@ -8,6 +9,7 @@ import { ProductionMailSend } from "./production-mail-send.js";
 import type { ProductionMessageOptions } from "./production-message-options.js";
 import type { ProductionRuntimeTools } from "./production-runtime-tools.js";
 import type { ProductionTrials } from "./production-trials.js";
+import type { CancelRun } from "./production-waiting-cards.js";
 import type { TenantContext } from "./tenant-runtime-parts.js";
 
 export interface OutwardToolOptionsNeeds {
@@ -17,6 +19,7 @@ export interface OutwardToolOptionsNeeds {
   readonly chatDeletions: ChatDeletionStorePort;
   readonly chatDays: ProductionChatDays;
   readonly messageOptions: ProductionMessageOptions;
+  readonly stopRun: CancelRun;
 }
 
 export function outwardToolOptions(
@@ -28,6 +31,7 @@ export function outwardToolOptions(
     chatDeletions,
     chatDays,
     messageOptions,
+    stopRun,
   }: OutwardToolOptionsNeeds,
 ) {
   const { parts, configuration, repository, payloads, protector, ownerTimeZone, clock } = tenant;
@@ -54,6 +58,16 @@ export function outwardToolOptions(
       }),
       ownerAddresses,
     ),
+    approvalWithdraw: new ProductionApprovalWithdraw({
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      approvals: repository.authorizationStore(),
+      sources: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
+      runs: repository.runLifecycle(configuration.ownerId, configuration.agentId),
+      clock,
+      cancelRun: stopRun,
+      deviceActions: () => parts.deviceActions?.service,
+    }),
     chatDeletionOffer: new ProductionChatDeletionOffer({
       configuration: { ownerId: configuration.ownerId, agentId: configuration.agentId },
       threads: repository.threadRepository(),

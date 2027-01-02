@@ -1,4 +1,5 @@
 import { jsonDocuments } from "./json-text.js";
+import { isOwnId, namesIdentifier } from "./own-ids.js";
 
 export const PASSWORD_ASCII_KEYWORDS = "PIN\\s?码|PIN\\s?碼|password|passwd|pwd";
 export const PASSWORD_NON_ASCII_KEYWORDS =
@@ -76,7 +77,7 @@ export function passwordLabelOnly(text: string): "word" | "phrase" | "open" | un
 export function isSecretShaped(token: string, shortest = SHORTEST_SHAPED_SECRET): boolean {
   if (token.length < shortest || token.length > LONGEST_SECRET) return false;
   if (!PRINTABLE_ASCII.test(token) || token.startsWith(PLACEHOLDER_START)) return false;
-  if (NOT_A_PASSWORD_VALUE.test(token) || EMAIL_ADDRESS.test(token)) return false;
+  if (NOT_A_PASSWORD_VALUE.test(token) || EMAIL_ADDRESS.test(token) || isOwnId(token)) return false;
   if (!LETTER.test(token) && !DIGIT.test(token)) return false;
   return (LETTER.test(token) && DIGIT.test(token)) || PASSWORD_SYMBOL.test(token);
 }
@@ -172,7 +173,9 @@ function printedLines(text: string): readonly string[] {
   const outside = [0, ...documents.map(({ end }) => end)].map((from, index) =>
     text.slice(from, documents[index]?.start),
   );
-  const inside = documents.flatMap(({ strings }) => strings.map(({ value }) => value));
+  const inside = documents.flatMap(({ strings }) =>
+    strings.filter(({ key }) => !namesIdentifier(key)).map(({ value }) => value),
+  );
   return [...outside, ...inside].flatMap((part) => part.split("\n"));
 }
 

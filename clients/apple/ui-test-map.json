@@ -366,7 +366,7 @@
     {
       "feature": "缺权限时在聊天里点一下就给（ADR 0449）",
       "scenes": ["next-33-chat-access-cards"],
-      "checks": "四张卡各写要什么、用来做什么，按钮是“继续”“选文件夹”“去设置打开”，在 Mac 上才能给的那张写“在 我的 MacBook 上点一下”、没有按钮；没有“允许”“同意”“先不给”。整条路连真服务器、点真的系统窗口：点允许，那句话下面自动接着做，卡收成一行“已允许”，再问一次不出卡；点不允许收成“没有允许”，再要就是“去设置打开”，在设置里打开后回来自动接着做；文件夹取消了卡还在，选了就接着找；Himawari 自己想到的事不出卡",
+      "checks": "五张卡各写要什么、用来做什么，按钮是“继续”“选文件夹”“去设置打开”“连接 Notion”，在 Mac 上才能给的那张写“在 我的 MacBook 上点一下”、没有按钮；没有“允许”“同意”“先不给”。整条路连真服务器、点真的系统窗口：点允许，那句话下面自动接着做，卡收成一行“已允许”，再问一次不出卡；点不允许收成“没有允许”，再要就是“去设置打开”，在设置里打开后回来自动接着做；文件夹取消了卡还在，选了就接着找；Himawari 自己想到的事不出卡",
       "tests": [
         "HimawariUITests/AccessCardSceneTests/testEachCardSaysWhatItIsForAndItsButtonSaysWhatHappensNext",
         "HimawariUITests/EndToEndTests/testAllowingOnTheAccessCardDoesTheWaitingThingByItselfAndTheNextTimeThereIsNoCard",

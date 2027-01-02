@@ -425,7 +425,7 @@ struct WaitingAnswers: View {
     @Environment(\.heldFileStore) private var heldFiles
 
     var body: some View {
-        ForEach(model.pending) { approval in
+        ForEach(model.cards) { approval in
             if approval.display?.accessAsk != nil {
                 AccessCard(model: model, approval: approval)
             } else if approval.display?.passwordAsk != nil {
@@ -519,7 +519,7 @@ public struct InlineApprovalCard: View {
 
     public var body: some View {
         Group {
-            let waiting = model.pending.filter { $0.intent.runId == runId }
+            let waiting = model.cards.filter { $0.intent.runId == runId }
             let given = model.access.lines(in: runId)
             let notices = model.noticesWithoutRequest(in: runId)
             if !waiting.isEmpty || (!given.isEmpty && notices.isEmpty) {
@@ -707,7 +707,7 @@ public struct ApprovalDetailView: View {
                 } else if waits, approval.deletesFiles, let heldFiles {
                     HeldDeletionAnswers(model: model, approval: approval, store: heldFiles, answered: back)
                 } else if waits, approval.display?.accessAsk != nil {
-                    AccessButton(model: model, approval: approval)
+                    AccessAnswers(model: model, approval: approval)
                 } else if waits {
                     if picksAllowance, !typeSize.isAccessibilitySize { allowance }
                     if let name = model.systemAsksFirst(approval) { SystemAsksNext(name: name) }
