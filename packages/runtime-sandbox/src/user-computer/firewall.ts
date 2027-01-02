@@ -16,7 +16,7 @@ export interface ComputerFirewall {
 const SUBNET = /^[0-9]{1,3}(\.[0-9]{1,3}){3}\/[0-9]{1,2}$/;
 const ADDRESS = /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/;
 
-function specification(rule: ComputerFirewallRule): readonly string[] {
+function specification(rule: ComputerFirewallRule, comment: string): readonly string[] {
   if (!SUBNET.test(rule.subnet) || !ADDRESS.test(rule.gateway))
     throw new Error(`FIREWALL_RULE_INVALID: ${rule.subnet} ${rule.gateway}`);
   if (!Number.isInteger(rule.port) || rule.port < 1 || rule.port > 65535)
@@ -34,7 +34,7 @@ function specification(rule: ComputerFirewallRule): readonly string[] {
     "-m",
     "comment",
     "--comment",
-    FIREWALL_COMMENT,
+    comment,
     "-j",
     "ACCEPT",
   ];
@@ -43,6 +43,7 @@ function specification(rule: ComputerFirewallRule): readonly string[] {
 export function iptablesFirewall(
   executable = "iptables",
   run: DockerCommand = dockerCli(executable, ["-w", "5"]),
+  comment: string = FIREWALL_COMMENT,
 ): ComputerFirewall {
   const call = async (args: readonly string[]) => {
     const result = await run(args, { timeoutMs: 15_000, maxOutputBytes: 1024 * 1024 });
@@ -52,7 +53,7 @@ export function iptablesFirewall(
   };
   return {
     async allow(rule) {
-      const spec = specification(rule);
+      const spec = specification(rule, comment);
       await call(["-I", ...spec.slice(0, 1), "1", ...spec.slice(1)]);
       let released = false;
       return async () => {
@@ -64,7 +65,7 @@ export function iptablesFirewall(
     async purge() {
       const listed = await call(["-S", "INPUT"]);
       for (const line of listed.stdout.split("\n")) {
-        if (!line.startsWith("-A INPUT ") || !line.includes(` ${FIREWALL_COMMENT} `)) continue;
+        if (!line.startsWith("-A INPUT ") || !line.includes(` ${comment} `)) continue;
         await call(["-D", ...line.slice("-A ".length).split(" ")]).catch(() => undefined);
       }
     },

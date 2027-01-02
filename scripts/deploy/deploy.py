@@ -22,6 +22,8 @@ import configuration
 import handover
 import release
 
+WALK_DID_WORSE = 3
+BESIDE_OPENS, BESIDE_SAME_TROUBLE, BESIDE_OPENS_NOTHING = 0, 1, 3
 SHIPPED = ('deploy.py', 'release.py', 'handover.py', 'configuration.py', 'config_targets.py', 'load-configuration.mjs', 'copy-check.mjs', 'himawari-prod.service')
 SHIPPED_FROM_THE_PACKET = {'pair-supervisor.mjs': 'systemd/pair-supervisor.mjs', 'computer-check.mjs': 'acceptance/S6-computer-check.mjs'}
 BACKUP_TIMERS = ('himawari-backup.timer', 'himawari-backup-drill.timer')
@@ -515,23 +517,33 @@ class Deployment:
         if walked == 1:
             warn('CI_DEPLOY_BROWSER_SITES_FAILED: some sites did not pass, and none of them passed before this release either; the daily walk reports them')
             return
-        if walked != 3:
+        if walked != WALK_DID_WORSE:
             stop('BROWSER_NOT_CHECKED', 'the release runs, but the browser walk itself stopped with ' + str(walked), 10)
-        if self.browser_unchanged:
-            warn('CI_DEPLOY_BROWSER_UNCHANGED: this release runs the same browser as the one before it, so the same sites are walked once more')
-            if self.walk_browser('--same-questions') not in (0, 1):
-                stop('BROWSER_BROKEN', 'the release runs with the same browser as before, but that browser did worse twice on sites it used to open', 10)
-            return
-        self.browser_goes_back()
-        earlier = self.walk_browser('--same-questions')
-        self.ensure_computers()
-        if earlier not in (0, 1):
-            stop('BROWSER_BROKEN', 'the release runs, but the browser does not pass, and neither does the one before it on the same sites', 10)
+        warn('CI_DEPLOY_BROWSER_ASKED_AGAIN: some sites that used to pass did not, so the same sites are walked once more')
         if self.walk_browser('--same-questions') in (0, 1):
             warn('CI_DEPLOY_BROWSER_SITE_RECOVERED: the browser of this release opened the same sites when it was asked again, so it keeps running')
             return
+        before = self.walk_beside('before', release.previous(self.host.releases))
+        if before == BESIDE_SAME_TROUBLE:
+            warn('CI_DEPLOY_BROWSER_SITE_CHANGED: the release before this one does not pass on those sites either, so this release did not break them and it keeps running; the daily walk reports them')
+            return
+        if before == BESIDE_OPENS_NOTHING:
+            stop('BROWSER_BROKEN', 'the release runs, but the browser is of no use, and neither is the one before it', 10)
+        if before == BESIDE_OPENS and self.walk_beside('now', self.host.serving().folder) == BESIDE_OPENS:
+            warn('CI_DEPLOY_BROWSER_SITE_RECOVERED: the browser of this release opened the same sites from the same fresh start as the one before it, so it keeps running')
+            return
+        compared = 'than the one before it on the same sites' if before == BESIDE_OPENS else 'on sites that used to pass, and the release before it could not be asked (' + str(before) + ')'
+        if self.browser_unchanged:
+            stop('BROWSER_BROKEN', 'the release runs, but its browser did worse twice ' + compared, 10)
         self.browser_goes_back()
-        stop('BROWSER_WENT_BACK', 'the release runs, but its browser did worse twice than the one before on the same sites, so the browser before it is running again', 10)
+        stop('BROWSER_WENT_BACK', 'the release runs, but its browser did worse twice ' + compared + ', so the browser before it is running again', 10)
+
+    def walk_beside(self, whose, folder):
+        if folder is None:
+            return None
+        earlier = ['--earlier-image'] if whose == 'before' and not self.browser_unchanged else []
+        say('CI_DEPLOY_BROWSER_BESIDE ' + whose + ' ' + str(folder))
+        return self.host.run(self.script('operations/browser-walk-beside.sh', whose, '--release', folder, *earlier))
 
     def browser_goes_back(self):
         status, output = self.install_computers('go-back')

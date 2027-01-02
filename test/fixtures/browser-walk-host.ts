@@ -6,6 +6,7 @@ const REPOSITORY = path.resolve(import.meta.dirname, "../..");
 const NEEDED = [
   "scripts/operations/browser-walk.sh",
   "scripts/operations/browser-walk.mjs",
+  "scripts/operations/browser-walk-beside.mjs",
   "scripts/operations/browser-walk",
   "scripts/operations/eval-export.pub.pem",
   "packages/testing/src/device-test-client.ts",

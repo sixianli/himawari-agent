@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { FIREWALL_COMMENT } from "./firewall.ts";
 
 export interface ProjectComputersConfig {
   readonly image: UserComputerConfig["image"];
@@ -31,6 +32,7 @@ export interface UserComputerConfig {
   readonly runtime: string;
   readonly image: { readonly reference: string | null; readonly digest: string };
   readonly stateDirectory: string;
+  readonly firewallComment?: string;
   readonly socket: { readonly path: string; readonly groupId: number | null };
   readonly disk: {
     readonly mode: "loop" | "directory";
@@ -167,8 +169,8 @@ function parseProjects(value: unknown): ProjectComputersConfig | null {
 
 export function parseUserComputerConfig(input: unknown): UserComputerConfig {
   const known =
-    input && typeof input === "object" && !Array.isArray(input) && !("projects" in input)
-      ? { ...input, projects: null }
+    input && typeof input === "object" && !Array.isArray(input)
+      ? { projects: null, firewallComment: FIREWALL_COMMENT, ...input }
       : input;
   const root = record(known, "config", [
     "schemaVersion",
@@ -176,6 +178,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     "runtime",
     "image",
     "stateDirectory",
+    "firewallComment",
     "socket",
     "disk",
     "resources",
@@ -208,6 +211,8 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
   const runtime = text(root["runtime"], "runtime");
   if (!/^[a-z][a-z0-9._-]*$/.test(runtime)) fail("runtime");
   if (disk["mode"] !== "loop" && disk["mode"] !== "directory") fail("disk.mode");
+  const firewallComment = text(root["firewallComment"], "firewallComment");
+  if (!/^himawari-computers-[a-z]+$/.test(firewallComment)) fail("firewallComment");
   const host = docker["host"];
   if (host !== null && typeof host !== "string") fail("docker.host");
   const groupId = socket["groupId"];
@@ -236,6 +241,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     runtime,
     image: lockedImage(root["image"], "image"),
     stateDirectory: absolute(root["stateDirectory"], "stateDirectory"),
+    firewallComment,
     socket: Object.freeze({
       path: absolute(socket["path"], "socket.path"),
       groupId: groupId as number | null,
