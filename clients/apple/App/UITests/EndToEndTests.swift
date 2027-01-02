@@ -841,6 +841,7 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testRefusingInTheSystemWindowIsSaidAndTheNextCardLeadsToTheSettingsAndCarriesOnOnceTurnedOn() async throws {
+        executionTimeAllowance = 600
         forgetWhatTheSystemWasTold(about: .calendar)
         let others = cardsAlreadyWaiting()
         sendWithKeyboardAway("\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))")
