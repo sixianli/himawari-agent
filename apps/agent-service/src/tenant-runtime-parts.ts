@@ -17,6 +17,7 @@ import type { getPiModelPresentation } from "@himawari-agent/runtime-pi";
 import type { AppCallWording } from "./app-call-wording.js";
 import type { BrowserWarmth } from "./browser-warmth.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
+import type { PhoneRequests } from "./phone-requests.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
 import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { createProductionDeviceActions } from "./production-device-actions.js";
@@ -110,6 +111,7 @@ export interface TenantContext {
 }
 
 export interface TenantParts {
+  readonly phoneRequests: PhoneRequests;
   modelCatalogEntries: ModelCatalogEntry[];
   generationDescriptors: readonly ProductionGenerationDescriptor[];
   failed: boolean;

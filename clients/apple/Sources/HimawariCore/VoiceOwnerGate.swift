@@ -79,6 +79,8 @@ public struct VoiceOwnerGate: Sendable {
         self.limits = limits
     }
 
+    public var hearsSomeone: Bool { speaking != nil }
+
     public mutating func take(_ samples: [Float]) -> [Step] {
         var steps: [Step] = []
         rest += samples

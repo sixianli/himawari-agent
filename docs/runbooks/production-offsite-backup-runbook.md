@@ -37,7 +37,7 @@ date: "2026-12-13"
 - 安装时用 `--extra-path` 加进来的目录。
 - 不含保险箱总钥匙：它只在 Andy 的 iPhone 和 iCloud 钥匙串里（ADR 0288 第 2 条），服务器和备份里都没有。
 
-每次上传完，备份程序把备份里的文件清单和服务器上的真实目录逐个对照。既不在备份里、又没登记的，打印 `BACKUP_NOT_COVERED` 并推送到 Andy 的 iPhone，同一批只推一次；这次备份本身仍算成功。`npm run check:backup-sources` 在合并前拦四种错：登记没写原因、建它的代码已经不在了、同一处登记两次、把密钥或电脑文件这类必须备的挡在外面。
+每次上传完，备份程序把备份里的文件清单和服务器上的真实目录逐个对照。既不在备份里、又没登记的，打印 `BACKUP_NOT_COVERED` 并在主对话留一行（不上锁屏，ADR 0452），同一批只说一次；这次备份本身仍算成功。`npm run check:backup-sources` 在合并前拦四种错：登记没写原因、建它的代码已经不在了、同一处登记两次、把密钥或电脑文件这类必须备的挡在外面。
 
 副本目录（`/var/lib/himawari-backup/replica`，路径每次相同）和上面那些目录用 restic（一个成熟的开源备份程序，自带加密、去重和按小时/日/周保留）加密后，经 rclone（一个对接各家对象存储的开源程序）上传到 Oracle 对象存储的一个桶里。restic 按内容切块，没变的块不再上传，所以每次只传两次备份之间真正变了的数据（本机 300 MB 的库改几十行后一次备份上传约 2 MB、用时 1.6 秒）。东京机用“实例主体”身份（Oracle 给云主机的免密钥身份）写这个桶，服务器上不放 Oracle 密码。
 
@@ -48,8 +48,8 @@ date: "2026-12-13"
 | `himawari-backup.timer` | 每小时 20 分左右 | 更新副本、核对、上传、对照有没有漏（`hourly` 快照）；一次失败不推送，由检查定时器在连续失败时推送 |
 | `himawari-backup-maintain.timer` | 每天 04:40 左右 | 按保留规则删旧快照并 `restic prune` 清掉没人用的数据块 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新备份一份并上传，再从对象存储下载回来，对下载的库跑 `PRAGMA integrity_check`（完整检查）、逐表核对行数和备份时记下的一致，确认密钥目录、配置和小数据库的副本都在，最后抽查 10% 的仓库数据 |
-| `himawari-restore-drill.timer` | 每周三 05:20 左右 | 接上 Cloudflare 后才跑。只用 Cloudflare 上的两份备份取回一整套，在单独隔开、不能联网、看不到服务器其他东西的地方把 Himawari 启动起来，登录进去读最近的聊天、记忆、一个附件，再读一个电脑文件；有满 21 天的上锁份时，用旧的再来一遍。没过就推送到 Andy 的 iPhone。取回走的是[取回手册](get-everything-back-runbook.md)的同一个命令 |
-| `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就推送到 Andy 的 iPhone；没好之前不重复推，有了新备份在主对话补一行 |
+| `himawari-restore-drill.timer` | 每周三 05:20 左右 | 接上 Cloudflare 后才跑。只用 Cloudflare 上的两份备份取回一整套，在单独隔开、不能联网、看不到服务器其他东西的地方把 Himawari 启动起来，登录进去读最近的聊天、记忆、一个附件，再读一个电脑文件；有满 21 天的上锁份时，用旧的再来一遍。恢复不出来就推送到 Andy 的 iPhone，下次试成了那条原地变成“已恢复”；中途被打断只在主对话留一行。取回走的是[取回手册](get-everything-back-runbook.md)的同一个命令 |
+| `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就在主对话留一行；上锁份和跟写份也都没有这 3 小时内的新备份时，才推送到 Andy 的 iPhone。没好之前不重复说，有了新备份再补一行，锁屏那条原地变成“已恢复” |
 | `himawari-backup-deletions.path` | 删除名单一变就跑（systemd 盯着那个文件） | 单独上传最新的删除名单；每次备份之后也会补传一次没传上的 |
 | 上线前 | 每次真正上线之前（`scripts/deploy/deploy.py`） | 备份一份 `pre-deploy` 快照；失败就不上线。备份之前先停掉 `himawari-backup.timer` 和 `himawari-backup-drill.timer`（打印 `CI_DEPLOY_BACKUP_TIMERS_PAUSED`，停不掉就以 `BACKUP_TIMERS_NOT_PAUSED` 拒绝上线），上线脚本退出时不论成功、失败还是退回都再打开它们：定时备份要是在上线迁移库时拿着库，迁移后的检查和退回都会失败（事故 I-261213-2367）。碰到定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
 
@@ -71,7 +71,7 @@ Oracle 账号没了，或者有人进了服务器把备份也删了，还有这�
 - 每个文件传上去就锁 28 天，到期才自动删。锁由 Cloudflare 执行，服务器上的钥匙删不掉、也改不了锁。
 - restic 会反复用旧数据块，一个仓库用太久，新备份会依赖快到期的旧块。所以每周换一个新仓库：桶里有 `0`～`7` 八个位置，`0`～`5` 按周轮流，`6`、`7` 备用（例如删账号后换了密码，这一周的位置打不开时）。每份备份至少 21 天完整可用，最多 30 天消失。
 - restic 自己的占用标记（`locks/`）不上锁，不然它清不掉标记，备份超过约 22 分钟会被它自己取消。
-- 超过 30 小时没有新的上锁份，推送到 Andy 的 iPhone。
+- 超过 30 小时没有新的上锁份，在主对话留一行，不上锁屏。
 
 桶名、天数、位置个数都在 `scripts/operations/backup/cloudflare-storage.json`。服务器上的钥匙在 `/etc/himawari-backup/rclone-cloudflare.conf`，没有这个文件时上锁份不跑。
 
@@ -85,7 +85,7 @@ Oracle 账号没了，或者有人进了服务器把备份也删了，还有这�
 - 文件先以 `unfinished-` 开头的名字传到最上层，传完整了才改名放到正式位置，断在一半的文件不会混进来。
 - 它不跟写入抢数据库：不许强行清空写入日志（`npm run check:database-log` 拦），存整份时也不挡住聊天写入。后一条靠我们给 Litestream 加的一处小修改，见[更新](#update)。
 - 上线和退回停 `himawari-backup.timer` 时，它跟着停；定时器打开时跟着开。退回换了数据库文件，它认得出来，会重新存一份整的再接着跟。
-- 每分钟查一次进度（`himawari-follow-check.timer`）：这次启动已满 5 分钟还落后超过 5 分钟，或者停着加刚启动合起来超过 1 小时，推送到 Andy 的 iPhone，并在主对话留一行。上线会让它停几分钟，重新启动后先给它 5 分钟追上。反复落后又追上算同一件事，只推一条；追上后又连续落后超过 1 小时，再推一条。连续一个整份重传周期（24 小时）不落后才算好，主对话补一行“恢复正常了”，不推送。连不上 Cloudflare 时聊天照常，恢复后自己补传。
+- 每分钟查一次进度（`himawari-follow-check.timer`）：这次启动已满 5 分钟还落后超过 5 分钟，或者停着加刚启动合起来超过 1 小时，在主对话留一行，不上锁屏（ADR 0452）。上线会让它停几分钟，重新启动后先给它 5 分钟追上。反复落后又追上算同一件事，只说一次；追上后又连续落后超过 1 小时，再说一次。连续一个整份重传周期（24 小时）不落后才算好，主对话补一行“恢复正常了”，不推送。连不上 Cloudflare 时聊天照常，恢复后自己补传。
 
 各个时间都在 `scripts/operations/backup/cloudflare-storage.json` 的 `follow`。没有 Cloudflare 钥匙时服务不启动。
 
@@ -235,7 +235,13 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 
 结果在 systemd 日志（`journalctl -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check`）里。日志里只有快照号、字节数和行数，没有密码或数据内容。
 
-出问题时推送到 Andy 的 iPhone，走和服务器宕机提醒同一条推送路（`apps/admin-cli/src/backup-push-command.ts`，命令 `himawari push backup`，用正在服务的版本以服务账号运行）：上线前或手动备份失败（`BACKUP_FAILED`）、恢复演练失败（`DRILL_FAILED`）、读不到快照列表、有文件既没备份也没登记，以及每 3 小时的检查（`himawari-backup check --max-age-hours 3`，定时器 `himawari-backup-check.timer`）发现超过 3 小时没有成功的备份。每小时的定时备份失败一次不推送，免得偶发的网络抖动每小时吵一次；连续失败超过 3 小时由检查推送。推送里只有错误码，例如 `BACKUP_REPOSITORY_UNREACHABLE`，不含报错原文。推送本身失败时日志打印 `BACKUP_ALERT_FAILED`，备份的退出码不变。服务器整个停了的情况由心跳的宕机推送负责，这里不管。每次上线前 `ci-deploy.sh` 运行 `install-backup.sh refresh`，把备份程序和定时器换成这次上线的版本。安装时给了 Healthchecks.io（一个“定时没收到报平安就发邮件”的网站）地址的，失败时也推到那里。
+出问题时怎么告诉 Andy（[ADR 0452](../adr/0452-settled-notices-leave-the-lock-screen.md)），走和服务器宕机提醒同一条路（`apps/admin-cli/src/backup-push-command.ts`，命令 `himawari push backup`，用正在服务的版本以服务账号运行）：
+
+- 推送到 iPhone 的只有两种，都是数据真的可能丢：所有备份里最新的一份也超过 3 小时（日志 `BACKUP_NOTHING_NEW`；清单读不到时按上次读到的最新一份算，记在工作目录的 `newest-copies.json`），或者试着恢复却恢复不出来。好了以后锁屏那条原地变成“已恢复”，不响。
+- 只在主对话留一行的：上线前、手动或演练前的那次备份失败（`BACKUP_FAILED`、`DRILL_FAILED`）、演练中途断了或连不上存储、读不到快照列表、有文件既没备份也没登记、某一份落后但别的份还新。
+- 每小时的定时备份失败一次不说，连续超过 3 小时由检查说（`himawari-backup check --max-age-hours 3`，定时器 `himawari-backup-check.timer`）。
+
+给 Andy 看的字里没有错误码和内部名字，错误码只在服务器日志里。这条路本身失败时日志打印 `BACKUP_ALERT_FAILED`，备份的退出码不变，下次检查再试。服务器整个停了的情况由心跳的宕机推送负责，这里不管。每次上线前 `ci-deploy.sh` 运行 `install-backup.sh refresh`，把备份程序和定时器换成这次上线的版本。安装时给了 Healthchecks.io（一个“定时没收到报平安就发邮件”的网站）地址的，失败时也推到那里。
 
 <a id="rollback"></a>
 ## Rollback

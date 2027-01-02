@@ -76,15 +76,15 @@ it("[OUTAGE-1] tells each active iPhone the server is down, then replaces it wit
   expect(downAlerts[0]?.json).toMatchObject({
     aps: {
       alert: {
-        title: "Himawari 服务器没有响应",
-        body: "健康检查已连续 5 次没有通过，恢复后会再通知你",
+        title: "Himawari 现在用不了",
+        body: "服务器没有响应，现在发消息会失败。先等一等就行，好了这条会自己变成“已恢复”",
       },
       "interruption-level": "time-sensitive",
     },
-    himawari: { kind: "server_outage", state: "down" },
+    himawari: { kind: "server_outage", state: "down", reason: "waiting_for_it" },
   });
   expect(downAlerts[1]?.json).toMatchObject({
-    aps: { alert: { title: "Himawari's server is not responding" } },
+    aps: { alert: { title: "Himawari can't be used right now" } },
   });
 
   const up = await event(paths.root, {
@@ -111,11 +111,14 @@ it("[OUTAGE-1] tells each active iPhone the server is down, then replaces it wit
   expect(upAlert?.headers["apns-collapse-id"]).toBe("server-outage");
   expect(upAlert?.json).toMatchObject({
     aps: {
-      alert: { title: "Himawari 服务器已恢复", body: "从第一次检查失败到恢复，约 12 分钟" },
-      "interruption-level": "active",
+      alert: { title: "Himawari 已恢复", body: "刚才约 12 分钟用不了，现在可以照常用" },
+      "interruption-level": "passive",
     },
-    himawari: { state: "up" },
+    himawari: { state: "up", reason: "settled" },
   });
+  expect(upAlert?.headers["apns-priority"]).toBe("5");
+  expect((downAlerts[0]?.json as { aps: object }).aps).toHaveProperty("sound", "default");
+  expect((upAlert?.json as { aps: object }).aps).not.toHaveProperty("sound");
 });
 
 it("[OUTAGE-2] reports a retryable failure so systemd tries again, and sends nothing for a broken event", async () => {
@@ -278,125 +281,91 @@ function backupArguments(paths: { configPath: string; secrets: string }, eventFi
   ];
 }
 
-it("[BACKUP-ALERT-1] tells each active iPhone a backup, a drill or the snapshot check failed, or that backups went stale", async () => {
+const BACKUP_AT = "2026-11-29T18:45:00.000Z";
+const YESTERDAY = "2026-11-28T19:35:00.000Z";
+
+async function backupAlerts() {
   const apns: ApnsStub = await startApnsStub();
   closers.push(() => apns.close());
   const paths = await deployment({ applePush: true });
   await writeFile(path.join(paths.secrets, "apple-push-key.v1"), apns.signingKeyPem, {
     mode: 0o600,
   });
-  const at = "2026-11-29T18:45:00.000Z";
-  const failed = await event(paths.root, {
-    schemaVersion: 1,
-    state: "failed",
-    job: "backup",
-    reason: "pre-deploy",
-    code: "BACKUP_REPOSITORY_UNREACHABLE",
-    at,
-  });
-  expect(await runBackupPush(backupArguments(paths, failed), { origins: apns.origins })).toEqual({
-    outputSchemaVersion: 1,
-    command: "push.backup",
-    state: "failed",
-    registrations: 2,
-    sent: 2,
-    failures: [],
-  });
-  const [chinese, english] = apns.ofType("alert");
-  expect(chinese?.headers).toMatchObject({
-    "apns-topic": TOPIC,
-    "apns-collapse-id": "backup-alert",
-    "apns-expiration": String(Date.parse(at) / 1_000 + 86_400),
-  });
-  expect(chinese?.json).toMatchObject({
-    aps: {
-      alert: {
-        title: "Himawari 备份没有成功",
-        body: "上线前备份失败（BACKUP_REPOSITORY_UNREACHABLE）。服务器上的数据不受影响，下一次备份会再试",
-      },
-      "interruption-level": "active",
-    },
-    himawari: { kind: "backup_alert", state: "failed" },
-  });
-  expect(english?.json).toMatchObject({
-    aps: { alert: { title: "Himawari's backup did not finish" } },
-  });
+  return async (value: object) => {
+    const before = apns.ofType("alert").length;
+    const file = await event(paths.root, { schemaVersion: 1, at: BACKUP_AT, ...value });
+    await runBackupPush(backupArguments(paths, file), { origins: apns.origins });
+    return apns
+      .ofType("alert")
+      .slice(before)
+      .map(({ headers, json }) => {
+        const { aps, himawari } = json as {
+          aps: { alert: { title: string; body: string }; sound?: string };
+          himawari: { kind: string; reason: string };
+        };
+        return {
+          ...aps.alert,
+          rings: aps.sound !== undefined,
+          level: (aps as Record<string, unknown>)["interruption-level"],
+          reason: himawari.reason,
+          same: headers["apns-collapse-id"],
+        };
+      });
+  };
+}
 
-  const drill = await event(paths.root, {
-    schemaVersion: 1,
-    state: "failed",
-    job: "drill",
-    code: "DRILL_ROWS_MISMATCH",
-    at,
+it("[ADR-0452-D3] rings each active iPhone only when data could really be lost: nothing new anywhere, or a backup that does not restore", async () => {
+  const send = await backupAlerts();
+  const nothingNew = { state: "stale", copy: "every", lastSuccessAt: YESTERDAY };
+  const [chinese, english] = await send(nothingNew);
+  expect(chinese).toEqual({
+    title: "很久没有新的备份了",
+    body: "最近一份是 23 小时前的。数据都还在，但服务器要是现在坏了，那之后的内容会丢。需要你安排修好备份",
+    rings: true,
+    level: "active",
+    reason: "needs_you",
+    same: "backup-every",
   });
-  await runBackupPush(backupArguments(paths, drill), { origins: apns.origins });
-  expect(apns.ofType("alert")[2]?.json).toMatchObject({
-    aps: { alert: { title: "Himawari 恢复演练没有通过" } },
-  });
+  expect(english?.title).toBe("No new backup for a long time");
+  expect((await send({ ...nothingNew, lastSuccessAt: null }))[0]?.body).toContain("一份备份都没有");
+  expect(
+    (await send({ state: "failed", job: "drill", copy: "locked", code: "DRILL_ROWS_MISMATCH" }))[0],
+  ).toMatchObject({ title: "备份可能恢复不出来", rings: true, same: "backup-drill-locked" });
+});
 
-  const stale = await event(paths.root, {
-    schemaVersion: 1,
-    state: "stale",
-    lastSuccessAt: "2026-11-28T03:35:00.000Z",
-    at: "2026-11-29T03:00:00.000Z",
+it("[ADR-0452-D4] changes the same notification in place, without a sound, once the data is safe again", async () => {
+  const send = await backupAlerts();
+  const over = { state: "recovered", since: YESTERDAY };
+  expect((await send({ ...over, copy: "every" }))[0]).toEqual({
+    title: "备份已恢复",
+    body: "又有新的备份了，不用做什么",
+    rings: false,
+    level: "passive",
+    reason: "settled",
+    same: "backup-every",
   });
-  await runBackupPush(backupArguments(paths, stale), { origins: apns.origins });
-  expect(apns.ofType("alert")[4]?.json).toMatchObject({
-    aps: { alert: { title: "Himawari 很久没有备份了", body: "已经 23 小时没有成功的备份" } },
-    himawari: { state: "stale" },
+  expect((await send({ ...over, job: "drill", copy: "locked" }))[0]).toMatchObject({
+    title: "备份已恢复",
+    rings: false,
+    same: "backup-drill-locked",
   });
+});
 
-  const locked = await event(paths.root, {
-    schemaVersion: 1,
-    state: "stale",
-    copy: "locked",
-    lastSuccessAt: "2026-11-28T03:35:00.000Z",
-    at: "2026-11-29T03:00:00.000Z",
-  });
-  await runBackupPush(backupArguments(paths, locked), { origins: apns.origins });
-  expect(apns.ofType("alert")[6]?.json).toMatchObject({
-    aps: { alert: { body: "Cloudflare 上锁的那份：已经 23 小时没有成功的备份" } },
-  });
-
-  const behind = await event(paths.root, {
-    schemaVersion: 1,
-    state: "stale",
-    copy: "follow",
-    lastSuccessAt: "2026-11-29T02:53:00.000Z",
-    at: "2026-11-29T03:00:00.000Z",
-  });
-  await runBackupPush(backupArguments(paths, behind), { origins: apns.origins });
-  expect(apns.ofType("alert")[8]?.json).toMatchObject({
-    aps: {
-      alert: {
-        title: "Himawari 的跟写备份落后了",
-        body: "Cloudflare 跟写的那份已经 7 分钟没跟上。聊天不受影响，连上后会自己补齐，其他备份照常",
-      },
-    },
-  });
-
-  const never = await event(paths.root, {
-    schemaVersion: 1,
-    state: "stale",
-    lastSuccessAt: null,
-    at,
-  });
-  await runBackupPush(backupArguments(paths, never), { origins: apns.origins });
-  expect(apns.ofType("alert")[10]?.json).toMatchObject({
-    aps: { alert: { body: "还没有一次成功的备份" } },
-  });
-
-  const uncovered = await event(paths.root, { schemaVersion: 1, state: "uncovered", count: 3, at });
-  await runBackupPush(backupArguments(paths, uncovered), { origins: apns.origins });
-  expect(apns.ofType("alert")[12]?.json).toMatchObject({
-    aps: {
-      alert: {
-        title: "Himawari 有文件没备份",
-        body: "3 个文件既没进备份，也没登记为不用备，需要检查。其他数据已经备好",
-      },
-    },
-    himawari: { kind: "backup_alert", state: "uncovered" },
-  });
+it("[ADR-0452-D2] [reverse] a backup matter that needs nothing from the owner never reaches the phone", async () => {
+  const send = await backupAlerts();
+  for (const matter of [
+    { state: "failed", job: "backup", reason: "pre-deploy", code: "BACKUP_PASSWORD_WRONG" },
+    { state: "failed", job: "backup", reason: "drill", code: "BACKUP_PASSWORD_WRONG" },
+    { state: "failed", job: "drill", unfinished: true, code: "RESTORE_DRILL_CUT_OFF" },
+    { state: "failed", job: "check", code: "BACKUP_COMMAND_FAILED" },
+    { state: "stale", lastSuccessAt: YESTERDAY },
+    { state: "stale", copy: "locked", lastSuccessAt: YESTERDAY },
+    { state: "stale", copy: "follow", lastSuccessAt: "2026-11-29T18:38:00.000Z" },
+    { state: "uncovered", count: 3 },
+    { state: "recovered", since: YESTERDAY },
+    { state: "recovered", copy: "follow", since: YESTERDAY, steadyHours: 24 },
+  ])
+    expect(await send(matter), JSON.stringify(matter)).toEqual([]);
 });
 
 it("[BACKUP-ALERT-2] sends nothing for a broken backup event and says when Apple push is not configured", async () => {
@@ -495,21 +464,27 @@ it("[TESTFLIGHT-ALERT-1] tells each active iPhone when today's TestFlight build 
   expect(chinese?.json).toMatchObject({
     aps: {
       alert: {
-        title: "今天的 TestFlight 包还没准备好",
-        body: "07:50 查到今天没有出包，已重新触发，约 80 分钟后再查",
+        title: "今天的 App 新版还没好",
+        body: "到 07:50 还没开始做，已经重新开始，大约 80 分钟后好。你先用现在这版，好了这条会自己变",
       },
     },
     himawari: { kind: "testflight_alert", state: "failed" },
   });
   expect(english?.json).toMatchObject({
-    aps: { alert: { title: "Today's TestFlight build is not ready" } },
+    aps: { alert: { title: "Today's new app version is not ready" } },
   });
   for (const [code, body] of [
-    ["TESTFLIGHT_DAILY_STILL_RUNNING", "07:50 还在出包，可能赶不上 08:30"],
-    ["TESTFLIGHT_DAILY_RUN_FAILED", "今天的出包失败了，需要看一下运行记录"],
+    [
+      "TESTFLIGHT_DAILY_STILL_RUNNING",
+      "到 07:50 还在做，08:30 前可能装不上。你先用现在这版，好了这条会自己变",
+    ],
+    [
+      "TESTFLIGHT_DAILY_RUN_FAILED",
+      "今天的新版没做成，要修好才能装。你先用现在这版，好了这条会自己变",
+    ],
     [
       "TESTFLIGHT_DAILY_DISPATCH_REFUSED_401",
-      "出包的定时检查报错（TESTFLIGHT_DAILY_DISPATCH_REFUSED_401），需要看一下",
+      "没查到今天的新版做到哪了。你先用现在这版，好了这条会自己变",
     ],
   ] as const) {
     const before = apns.ofType("alert").length;
@@ -522,6 +497,18 @@ it("[TESTFLIGHT-ALERT-1] tells each active iPhone when today's TestFlight build 
     );
     expect(apns.ofType("alert")[before]?.json).toMatchObject({ aps: { alert: { body } } });
   }
+
+  const before = apns.ofType("alert").length;
+  await runTestflightPush(
+    testflightArguments(paths, await event(paths.root, { schemaVersion: 1, state: "ready", at })),
+    { origins: apns.origins },
+  );
+  const ready = apns.ofType("alert")[before];
+  expect(ready?.headers["apns-collapse-id"]).toBe("testflight-alert");
+  expect(ready?.json).toMatchObject({
+    aps: { alert: { title: "今天的 App 新版好了" }, "interruption-level": "passive" },
+  });
+  expect((ready?.json as { aps: object }).aps).not.toHaveProperty("sound");
 });
 
 it("[TESTFLIGHT-ALERT-2] sends nothing for a broken TestFlight event and says when Apple push is not configured", async () => {
@@ -568,7 +555,7 @@ it("[TESTFLIGHT-ALERT-2] sends nothing for a broken TestFlight event and says wh
   });
 });
 
-it("[MAGPIE-ALERT] says that a new Magpie was not taken or could not be looked for, and sends nothing for any other event", async () => {
+it("[MAGPIE-ALERT] [ADR-0452-D2] a model relay that was not upgraded never reaches the phone, and any other event is refused", async () => {
   const apns: ApnsStub = await startApnsStub();
   closers.push(() => apns.close());
   const paths = await deployment({ applePush: true });
@@ -583,11 +570,8 @@ it("[MAGPIE-ALERT] says that a new Magpie was not taken or could not be looked f
     );
     return runMagpiePush(["push", "magpie", ...arguments_.slice(2)], { origins: apns.origins });
   };
-  expect(await send("MAGPIE_VERSION_REFUSED")).toMatchObject({ command: "push.magpie", sent: 2 });
-  expect(await send("MAGPIE_CHECK_FAILED")).toMatchObject({ sent: 2 });
-  const titles = JSON.stringify(apns.ofType("alert").map(({ json }) => json));
-  expect(titles).toContain("Magpie 新版没换上");
-  expect(titles).toContain("Magpie 自动升级没查成");
+  expect(await send("MAGPIE_VERSION_REFUSED")).toMatchObject({ command: "push.magpie", sent: 0 });
+  expect(await send("MAGPIE_CHECK_FAILED")).toMatchObject({ sent: 0 });
   await expect(send("ANYTHING_ELSE")).rejects.toThrow("PUSH_MAGPIE_EVENT_INVALID");
-  expect(apns.ofType("alert")).toHaveLength(4);
+  expect(apns.ofType("alert")).toHaveLength(0);
 });

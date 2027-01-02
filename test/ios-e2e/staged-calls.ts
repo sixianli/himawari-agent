@@ -19,7 +19,7 @@ import {
   type harness,
   ownerId,
 } from "../fixtures/device-api-harness.ts";
-import { NOTHING_SHOWN, STILL_ON_ITS_WAY, sawInPicture } from "./answers.ts";
+import { LONG_TALK, NOTHING_SHOWN, STILL_ON_ITS_WAY, sawInPicture } from "./answers.ts";
 
 type VoiceParts = Parameters<NonNullable<NonNullable<Parameters<typeof harness>[0]>["voice"]>>[0];
 
@@ -97,7 +97,14 @@ function pictureAfterTheQuestion(context: unknown): Buffer | null {
 
 export const needsToLook = (context: unknown): boolean => pictureAfterTheQuestion(context) === null;
 
+let nextAnswerIsLong = false;
+
 export function answerFromPicture(context: unknown, looked: string): string {
+  const long = nextAnswerIsLong ? LONG_TALK : "";
+  return `${whatTheCallShows(context, looked)}${long}`;
+}
+
+function whatTheCallShows(context: unknown, looked: string): string {
   const picture = pictureAfterTheQuestion(context);
   if (picture) return sawInPicture(whatIsShown(picture));
   return looked.includes(TOOL_RESULT_VIEW_NOT_SHOWN.text) ? NOTHING_SHOWN : STILL_ON_ITS_WAY;
@@ -223,8 +230,9 @@ export class StagedCalls {
     return { says: sawInPicture(shown.says) };
   }
 
-  async say(question: string): Promise<void> {
+  async say(question: string, getsLongAnswer: boolean): Promise<void> {
     if (!(question in sources.questions)) throw new Error("IOS_E2E_UNKNOWN_STAGED_QUESTION");
+    nextAnswerIsLong = getsLongAnswer;
     const next = path.join(this.folder, "said.next");
     await writeFile(next, await spoken(question));
     await rename(next, path.join(this.folder, "said.pcm"));

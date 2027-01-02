@@ -418,6 +418,7 @@
 "voice.status.thinking" = "Thinking";
 "voice.status.doing" = "Doing: %@";
 "voice.status.speaking" = "Talking, cut in any time";
+"voice.status.speaking.only" = "Talking";
 "voice.status.working" = "Working on it";
 "voice.status.asking" = "Needs your OK, say it or tap";
 "voice.status.muted" = "Muted";

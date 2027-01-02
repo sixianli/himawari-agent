@@ -455,6 +455,47 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("the line the notification is about", app: app)
     }
 
+    func testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother() async throws {
+        let outage = try await backend.serverOutage()
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_NOTICE_CHANGES"] = outage.changes
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+
+        func entries(_ title: String) -> XCUIElementQuery {
+            springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
+        }
+        XCTAssertTrue(app.waitFor(30) { entries(outage.downTitle).firstMatch.exists }, "the notice that the server is down never appeared")
+        XCTAssertTrue(app.waitFor(30) { !entries(outage.downTitle).firstMatch.exists }, "the banner never went away by itself")
+        XCTAssertTrue(openNotificationList(springboard) { entries(outage.downTitle).firstMatch.exists }, "the notice is not in the list")
+        try await Task.sleep(for: .seconds(2))
+        let whileDown = entries(outage.downTitle).count
+        attachScreenshot("the server is down", app: springboard)
+
+        XCTAssertTrue(app.waitFor(120) { entries(outage.upTitle).firstMatch.exists }, "the notice never said the server is back")
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the same notice once the server is back", app: springboard)
+        XCTAssertEqual(entries(outage.downTitle).count, 0, "the old notice still says the server is down")
+        XCTAssertEqual(entries(outage.upTitle).count, whileDown, "the recovery is not the same one entry")
+    }
+
+    private func openNotificationList(_ springboard: XCUIApplication, isOpen: () -> Bool) -> Bool {
+        for _ in 0..<3 {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0)).press(
+                forDuration: 0.1,
+                thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+            )
+            if app.waitFor(5, isOpen) { return true }
+        }
+        return false
+    }
+
     func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
@@ -630,6 +671,86 @@ final class EndToEndTests: XCTestCase {
             app.waitFor(5) { (search.value as? String)?.contains("e2e") == true },
             "the memory search field did not take typing"
         )
+    }
+
+    func testTheMemoryPageStaysAsLongWithTwoHundredMemoriesAndEveryRowStillLeadsSomewhere() async throws {
+        let few = 5, some = 56, many = 200
+        openHimawariPage()
+        openMemoryPage()
+        let remembering = app.switches[AppStrings.manage("rememberNew")].firstMatch
+        XCTAssertTrue(remembering.waitForExistence(timeout: 10), "the memory page has no switch when nothing is remembered")
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("nothingRemembered")].exists, "an empty memory page does not say it is empty")
+        XCTAssertFalse(app.buttons["memory.trash"].exists, "an empty trash has a row")
+        attachScreenshot("memory page with nothing remembered", app: app)
+
+        let first = try await reopenMemoryPage(remembering: few)
+        XCTAssertEqual(first.count, few, "five memories of five topics are not five rows")
+        attachScreenshot("memory page with a few memories", app: app)
+        topicRow("health").tap()
+        let health = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第 4 条")).firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 10), "the topic does not list its memory")
+        health.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memory-detail-text"].firstMatch.waitForExistence(timeout: 10), "the memory did not open")
+        let delete = app.buttons[AppStrings.manage("delete")].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "the memory has no delete button")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("topicEmpty")].waitForExistence(timeout: 15), "the topic does not say it is empty once its only memory is gone")
+        app.navigationBars.buttons.firstMatch.tap()
+        let trash = app.buttons["memory.trash"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 10), "the deleted memory did not reach the trash")
+        XCTAssertFalse(topicRow("health").exists, "a topic without memories still has a row")
+
+        let withSome = try await reopenMemoryPage(remembering: some)
+        attachScreenshot("memory page with 56 memories", app: app)
+        let withMany = try await reopenMemoryPage(remembering: many)
+        attachScreenshot("memory page with 200 memories", app: app)
+        XCTAssertEqual(withSome.count, 10, "not every topic that holds a memory has a row")
+        XCTAssertEqual(withSome, withMany, "the first page moves as memories are added")
+
+        XCTAssertTrue(app.waitFor(10) { trash.exists || { app.swipeUp(); return trash.exists }() }, "the trash cannot be reached under ten topics")
+        trash.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("trashTitle")].waitForExistence(timeout: 10), "the trash did not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { remembering.exists || { app.swipeDown(); return remembering.exists }() }, "the switch is gone after coming back")
+        setRemembering(remembering, to: "0")
+        attachScreenshot("memory page with remembering off", app: app)
+        _ = try await reopenMemoryPage(remembering: many)
+        XCTAssertEqual(remembering.value as? String, "0", "the server did not keep the switch off")
+        setRemembering(remembering, to: "1")
+    }
+
+    private func setRemembering(_ remembering: XCUIElement, to wanted: String) {
+        XCTAssertTrue(DemoApp.flip(remembering, to: wanted, patience: 10), "tapping the switch did not turn it to \(wanted)")
+    }
+
+    private func topicRow(_ category: String) -> XCUIElement {
+        app.buttons["memory.topic.\(category)"].firstMatch
+    }
+
+    private func reopenMemoryPage(remembering count: Int) async throws -> [CGRect] {
+        let kept = try await backend.remember(upTo: count)
+        XCTAssertEqual(kept, count, "the server holds another number of memories")
+        app.navigationBars[AppStrings.manage("memoryTitle")].buttons.firstMatch.tap()
+        openMemoryPage()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.topic."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), "the memory page lists no topics")
+        XCTAssertTrue(app.waitFor(10) { rows.count == min(count, 10) }, "the topics on the page do not match what the server holds")
+        return try rows.allElementsBoundByIndex.map { try $0.snapshot().frame }
+    }
+
+    private func openHimawariPage() {
+        let title = AppStrings.text("chat.herPage")
+        app.buttons[title].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "the Himawari page did not open")
+    }
+
+    private func openMemoryPage() {
+        let row = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no memory row")
+        row.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("memoryTitle")].waitForExistence(timeout: 10), "the memory page did not open")
     }
 
     func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
@@ -1128,6 +1249,11 @@ final class EndToEndTests: XCTestCase {
         try await call.goThrough { answer, expected, moment in
             XCTAssertEqual(answer, expected ?? self.answers.nothingShown, "\(moment), the answer did not come from what was shown")
         }
+    }
+
+    func testHimawariStopsAndAnswersWhenTheOwnerSpeaksWhileItIsTalkingAndNotForItsOwnVoice() async throws {
+        executionTimeAllowance = 420
+        try await StagedCall(test: self, app: app, backend: backend, origin: origin).cutIn()
     }
 
     func testAFileHimawariWroteOpensFromItsAnswer() async throws {

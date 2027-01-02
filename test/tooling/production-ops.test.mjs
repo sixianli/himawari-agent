@@ -5472,6 +5472,17 @@ if "--wait-seconds" in sys.argv and tries < 3:
       directory,
       'import time\ntime.sleep(4)\nprint("BACKUP_PASSED {}")',
     );
+    const ownProcesses = path.join(directory, "own-processes");
+    mkdirSync(ownProcesses);
+    writeFileSync(
+      path.join(ownProcesses, "ps"),
+      `#!/bin/bash\nPATH=\${PATH#*:}\nps "$@" | grep -F ${JSON.stringify(directory)}\n`,
+      { mode: 0o755 },
+    );
+    const backupOfAnotherTest = spawn("sleep", ["30"], {
+      argv0: "restic --repo another-test backup",
+      stdio: "ignore",
+    });
     const { child } = run("backup-run", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -5482,7 +5493,13 @@ if "--wait-seconds" in sys.argv and tries < 3:
       HIMAWARI_OPS_DATABASE: database,
       HIMAWARI_OPS_STATE_ROOT: directory,
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+      PATH: `${ownProcesses}:${process.env.PATH}`,
     });
+    const stillRunning = spawnSync("ps", ["-o", "args=", "-p", String(backupOfAnotherTest.pid)], {
+      encoding: "utf8",
+    });
+    backupOfAnotherTest.kill();
+    expect(stillRunning.stdout).toContain("restic --repo another-test backup");
     expect(child.status, child.stderr).toBe(0);
     expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
       [],

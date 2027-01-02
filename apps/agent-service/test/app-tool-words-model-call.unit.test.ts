@@ -6,12 +6,17 @@ const OWNER = "owner-words";
 const AGENT = "agent-words";
 const WORDS = '{"action":{"zh":"新建页面","ja":"ページを作る","en":"Create a page"}}';
 
-async function ask() {
+const THOUGHT_BEFORE_ANSWERING = 3_000;
+const WORDS_AT_THEIR_LONGEST = 900;
+
+async function ask(thinking = 0) {
   const { composition, runtime, descriptor } = auxiliaryModelComposition({
     ownerId: OWNER as never,
     agentId: AGENT as never,
     modelRef: "model-words",
+    reasoning: thinking > 0,
   });
+  if (thinking > 0) runtime.tokensNeeded = thinking + WORDS_AT_THEIR_LONGEST;
   runtime.answer = WORDS;
   const permit: ModelInvocationPermit = {
     assertActive: vi.fn(async () => {}),
@@ -50,5 +55,9 @@ describe("[ADR-0450] the model call that says what an app's tool does", () => {
     expect(begin).toHaveBeenCalledWith(
       expect.objectContaining({ logicalSlot: "app-tool-words:1" }),
     );
+  });
+
+  it("[I-35] leaves a model that thinks first enough room to finish the words", async () => {
+    await expect(ask(THOUGHT_BEFORE_ANSWERING)).resolves.toMatchObject({ answer: WORDS });
   });
 });

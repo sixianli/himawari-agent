@@ -4,6 +4,7 @@ import Observation
 public enum VoiceGearNews: Sendable, Equatable {
     case muted(Bool)
     case deaf(Bool)
+    case canCutIn(Bool)
     case lost
 }
 
@@ -71,6 +72,7 @@ public final class VoiceConversation {
     public private(set) var now: VoiceCallNow = .listening
     public private(set) var muted = false
     public private(set) var deaf = false
+    public private(set) var canCutIn = true
     public private(set) var startedAt: Date?
     public private(set) var canShow = false
     public let sight: CallSight?
@@ -164,6 +166,7 @@ public final class VoiceConversation {
         answered = false
         muted = false
         deaf = false
+        canCutIn = true
         captions = VoiceCaptions()
         notice = nil
         startedAt = Date()
@@ -263,6 +266,8 @@ public final class VoiceConversation {
             self.muted = muted
         case let .deaf(deaf):
             self.deaf = deaf
+        case let .canCutIn(canCutIn):
+            self.canCutIn = canCutIn
         case .lost:
             lose(.lost, call: started)
         }

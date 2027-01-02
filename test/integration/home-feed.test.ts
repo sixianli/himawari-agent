@@ -525,6 +525,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
           ? new TextDecoder().decode(await protector.unprotect({ ...scope, payload }))
           : undefined;
       },
+      readApproval: (id) => repository.authorizationStore().getApproval(id),
       listApprovals,
       awaitingCount: () => waiting.count(),
       runThread,

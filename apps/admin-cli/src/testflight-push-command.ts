@@ -12,45 +12,54 @@ const LIFETIME_SECONDS = 12 * 3_600;
 const CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
 const EVENT_FILE_MAXIMUM_BYTES = 1_024;
 
-export type TestflightAlertEvent = {
-  readonly state: "failed";
-  readonly code: string;
-  readonly at: string;
-};
+export type TestflightAlertEvent =
+  | { readonly state: "failed"; readonly code: string; readonly at: string }
+  | { readonly state: "ready"; readonly at: string };
 
 type Reason = "retried" | "running" | "failed" | "other";
 
 const TEXT = {
   "zh-CN": {
-    title: "今天的 TestFlight 包还没准备好",
-    body: (reason: Reason, code: string) =>
-      ({
-        retried: "07:50 查到今天没有出包，已重新触发，约 80 分钟后再查",
-        running: "07:50 还在出包，可能赶不上 08:30",
-        failed: "今天的出包失败了，需要看一下运行记录",
-        other: `出包的定时检查报错（${code}），需要看一下`,
-      })[reason],
+    title: "今天的 App 新版还没好",
+    body: {
+      retried:
+        "到 07:50 还没开始做，已经重新开始，大约 80 分钟后好。你先用现在这版，好了这条会自己变",
+      running: "到 07:50 还在做，08:30 前可能装不上。你先用现在这版，好了这条会自己变",
+      failed: "今天的新版没做成，要修好才能装。你先用现在这版，好了这条会自己变",
+      other: "没查到今天的新版做到哪了。你先用现在这版，好了这条会自己变",
+    },
+    readyTitle: "今天的 App 新版好了",
+    readyBody: "过一会儿打开 TestFlight 就能装",
   },
   en: {
-    title: "Today's TestFlight build is not ready",
-    body: (reason: Reason, code: string) =>
-      ({
-        retried:
-          "At 07:50 there was no build today. It was started again and will take about 80 minutes.",
-        running: "The build is still running at 07:50 and may miss 08:30.",
-        failed: "Today's build failed. The run needs a look.",
-        other: `The daily build check reported ${code}.`,
-      })[reason],
+    title: "Today's new app version is not ready",
+    body: {
+      retried:
+        "It had not started by 07:50, so it was started again and takes about 80 minutes. Keep using the current version; this notification will change when it's ready.",
+      running:
+        "It was still being made at 07:50 and may miss 08:30. Keep using the current version; this notification will change when it's ready.",
+      failed:
+        "Today's version could not be made and needs a fix. Keep using the current version; this notification will change when it's ready.",
+      other:
+        "It's not clear how far today's version is. Keep using the current version; this notification will change when it's ready.",
+    },
+    readyTitle: "Today's new app version is ready",
+    readyBody: "You can install it from TestFlight in a little while.",
   },
   ja: {
-    title: "今日の TestFlight ビルドがまだ準備できていません",
-    body: (reason: Reason, code: string) =>
-      ({
-        retried: "07:50 の時点でビルドがありませんでした。再実行しました（約 80 分かかります）",
-        running: "07:50 の時点でまだビルド中です。8:30 に間に合わない可能性があります",
-        failed: "今日のビルドが失敗しました。実行記録の確認が必要です",
-        other: `毎日のビルド確認でエラーが出ました（${code}）`,
-      })[reason],
+    title: "今日の新しいアプリはまだ準備できていません",
+    body: {
+      retried:
+        "07:50 の時点で始まっていなかったため、やり直しています（約 80 分）。今のバージョンをお使いください。できるとこの通知が変わります",
+      running:
+        "07:50 の時点でまだ作成中で、8:30 に間に合わない可能性があります。今のバージョンをお使いください。できるとこの通知が変わります",
+      failed:
+        "今日の新しいアプリは作れず、修正が必要です。今のバージョンをお使いください。できるとこの通知が変わります",
+      other:
+        "今日の新しいアプリの進み具合を確認できません。今のバージョンをお使いください。できるとこの通知が変わります",
+    },
+    readyTitle: "今日の新しいアプリができました",
+    readyBody: "しばらくすると TestFlight からインストールできます",
   },
 } as const satisfies Record<PushLocale, unknown>;
 
@@ -72,15 +81,10 @@ export function parseTestflightAlertEvent(text: string): TestflightAlertEvent {
     invalid();
   }
   const event = value as Record<string, unknown> | null;
-  if (
-    !event ||
-    typeof event !== "object" ||
-    event["schemaVersion"] !== 1 ||
-    event["state"] !== "failed" ||
-    typeof event["code"] !== "string" ||
-    !CODE.test(event["code"]) ||
-    !isoTime(event["at"])
-  )
+  if (!event || typeof event !== "object" || event["schemaVersion"] !== 1 || !isoTime(event["at"]))
+    invalid();
+  if (event["state"] === "ready") return Object.freeze({ state: "ready", at: event["at"] });
+  if (event["state"] !== "failed" || typeof event["code"] !== "string" || !CODE.test(event["code"]))
     invalid();
   return Object.freeze({
     state: "failed",
@@ -98,7 +102,9 @@ function reasonOf(code: string): Reason {
 
 function testflightAlertWords(event: TestflightAlertEvent, locale: PushLocale): OwnerNoticeWords {
   const text = TEXT[locale];
-  return { title: text.title, body: text.body(reasonOf(event.code), event.code) };
+  return event.state === "ready"
+    ? { title: text.readyTitle, body: text.readyBody }
+    : { title: text.title, body: text.body[reasonOf(event.code)] };
 }
 
 export async function runTestflightPush(
@@ -118,9 +124,10 @@ export async function runTestflightPush(
     collapseId: COLLAPSE_ID,
     expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
     kind: TESTFLIGHT_ALERT_PUSH_KIND,
-    occurrence: `${event.code}:${event.at}`,
+    occurrence: `${event.state === "ready" ? "ready" : event.code}:${event.at}`,
     at: event.at,
     state: event.state,
+    reach: event.state === "ready" ? "settled" : "waiting_for_it",
     words: (locale) => testflightAlertWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });

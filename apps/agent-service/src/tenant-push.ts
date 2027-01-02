@@ -186,6 +186,7 @@ export async function startPush(
           if (!subthreads) return { matters: [] };
           return subthreads.backgroundWork();
         },
+        phoneRequests: parts.phoneRequests,
         keepNotice: (notice) => ownerNotices.keep(notice),
         now: () => clock.now(),
         onDelivery: pushDelivered,

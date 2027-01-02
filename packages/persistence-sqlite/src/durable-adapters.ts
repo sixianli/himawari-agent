@@ -1351,6 +1351,8 @@ export class SqliteDurableAdapters {
       markRegistration: (input) => this.context.write("applePush.markRegistration", input),
       routeOutbox: (input) => this.context.write("applePush.routeOutbox", input),
       listDue: (input) => this.context.read("applePush.listDue", input),
+      listShown: (input) => this.context.read("applePush.listShown", input),
+      concludeShown: (input) => this.context.write("applePush.concludeShown", input),
       recordAttempt: (input) => this.context.write("applePush.recordAttempt", input),
       issueActionTokens: (input) => this.context.write("applePush.issueActionTokens", input),
       readActionToken: (input) => this.context.read("applePush.readActionToken", input),

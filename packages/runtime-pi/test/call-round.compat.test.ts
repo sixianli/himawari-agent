@@ -212,3 +212,13 @@ it("[ADR-0439-D2] 反向：判断说不是，照旧由主对话答；挂断之�
   expect(await c.says(inCall("m2", "他退下了吗"))).toBe("你说的是谁？");
   expect(c.hungUp).toEqual(["run-1"]);
 });
+
+it("[ADR-0428-D13] 说插不了话时，发给模型的规矩写明随时能插话、没听到就承认，不能说成要等念完", async () => {
+  const c = await conversation([{ text: "刚才没听到，你再说一遍。" }]);
+  await c.says(inCall("m1", "你说话的时候我怎么插不了话"));
+
+  const asked = JSON.stringify(c.sent()[0]);
+  expect(asked).toContain("你说话的时候用户随时可以开口打断");
+  expect(asked).toContain("没有“要等你念完才能说”的规矩，不要这样告诉用户");
+  expect(asked).toContain("承认没听到，请用户再说一遍，不编原因");
+});

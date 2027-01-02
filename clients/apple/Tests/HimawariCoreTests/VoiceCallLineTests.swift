@@ -176,6 +176,23 @@ private final class MinuteHand: @unchecked Sendable {
     }
 }
 
+private final class HeldClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date(timeIntervalSince1970: 1_800_000_000)
+
+    var now: Date { lock.withLock { time } }
+
+    func pass(_ seconds: TimeInterval) async {
+        lock.withLock { time += seconds }
+        try? await Task.sleep(for: .milliseconds(4))
+    }
+
+    func wait(_ seconds: TimeInterval) async {
+        let until = now + seconds
+        while now < until, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+    }
+}
+
 private struct Rig {
     let exchange: Exchange
     let speaker = CountingSpeaker()
@@ -288,6 +305,35 @@ private struct Rig {
         for await seconds in waits {
             #expect(seconds == VoiceCallPatience().holdSeconds)
             break
+        }
+        try await until { !rig.speaker.isPaused }
+    }
+
+    @Test func speechStaysHeldForAsLongAsSomeoneSpeaksEvenBeforeAnyWordIsWritten() async throws {
+        let clock = HeldClock()
+        let rig = Rig(voice: WrittenVoice(holds: true), now: { clock.now }, pause: { await clock.wait($0) })
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
+        channel.tell(#"{"type":"saying","reply":1,"text":"大阪周六多云。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
+        let quiet = VoicePCM.data([Float](repeating: 0.0005, count: 1_600))
+        let voice = VoicePCM.data((0 ..< 1_600).map { 0.1 * sin(Float($0) * 0.2) })
+        for _ in 0 ..< 5 { await rig.line.take(.sound(quiet)) }
+        await rig.line.take(.holdOn)
+        for _ in 0 ..< 40 {
+            await rig.line.take(.sound(voice))
+            await clock.pass(0.1)
+        }
+        #expect(rig.speaker.isPaused)
+        for _ in 0 ..< 30 {
+            await rig.line.take(.sound(quiet))
+            await clock.pass(0.1)
+        }
+        try await until { !rig.speaker.isPaused }
+        await rig.line.take(.holdOn)
+        for _ in 0 ..< 130 {
+            await rig.line.take(.sound(voice))
+            await clock.pass(0.1)
         }
         try await until { !rig.speaker.isPaused }
     }

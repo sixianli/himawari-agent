@@ -12,6 +12,7 @@ import {
   fixedTimeZone,
   OpeningLine,
   OWNER_TELL_TOOL_NAME,
+  type OwnerNoticeWords,
   type OwnerScreenBook,
   RunAccountReader,
   type RunExecutionSourcePort,
@@ -35,6 +36,11 @@ import {
   ManualClock,
   testModelEgress,
 } from "@himawari-agent/testing";
+import {
+  alertPayload,
+  SERVER_OUTAGE_PUSH_KIND,
+  SERVER_OUTAGE_TEXT,
+} from "../../apps/admin-cli/src/outage-push-command.ts";
 import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import {
@@ -216,6 +222,7 @@ import {
   WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { E2eMemories } from "./memories.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
 import { answerFromPicture, needsToLook, StagedCalls } from "./staged-calls.ts";
@@ -1388,6 +1395,7 @@ export async function startE2eBackend(
     },
   );
   let subthreads: ProductionSubthreads | undefined;
+  let memories: E2eMemories | undefined;
   const staged = new StagedCalls(root, note);
   const h = await harness({
     voice: (parts) => staged.voice(parts, origin, live, () => stoppable?.loop.wakeup()),
@@ -1454,6 +1462,10 @@ export async function startE2eBackend(
     browserOnMac: (session) => browser.tools.onMac(session),
     browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
+    memoryControl: (parts) => {
+      memories = new E2eMemories(parts);
+      return memories.control;
+    },
     actionControl: ({ repository }) => {
       const scope = { ownerId, agentId };
       const ledger = repository.actionLedger();
@@ -1870,7 +1882,10 @@ export async function startE2eBackend(
           ),
         );
       if (request.method === "POST" && url.pathname === "/call/say") {
-        await staged.say(url.searchParams.get("question") ?? "");
+        await staged.say(
+          url.searchParams.get("question") ?? "",
+          url.searchParams.get("answer") === "long",
+        );
         return reply(200, { said: true });
       }
       if (route === "POST /mac-chrome/connect") {
@@ -1924,6 +1939,8 @@ export async function startE2eBackend(
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
+      if (memories && request.method === "POST" && url.pathname === "/memories")
+        return reply(200, { memories: await memories.upTo(Number(url.searchParams.get("upTo"))) });
       if (request.method === "POST" && url.pathname === "/owner-name") {
         const {
           revision,
@@ -1942,8 +1959,8 @@ export async function startE2eBackend(
       }
       if (route === "POST /notice") {
         const words = {
-          title: "Himawari 的跟写备份落后了",
-          body: `Cloudflare 跟写的那份已经 8 分钟没跟上 ${randomUUID().slice(0, 6)}`,
+          title: "备份可能恢复不出来",
+          body: `用备份试着恢复，没有成功 ${randomUUID().slice(0, 6)}`,
         };
         const landing = await ownerNotices.keep({
           kind: "backup_alert",
@@ -1956,6 +1973,41 @@ export async function startE2eBackend(
           push: JSON.stringify({
             himawari: { v: 1, kind: "backup_alert", landing, actions: [] },
           }),
+        });
+      }
+      if (route === "POST /outage") {
+        const words = SERVER_OUTAGE_TEXT["zh-CN"];
+        const push = async (state: "down" | "up", said: OwnerNoticeWords) =>
+          alertPayload(
+            {
+              kind: SERVER_OUTAGE_PUSH_KIND,
+              collapseId: "server-outage",
+              state,
+              urgent: state === "down",
+              reason: state === "down" ? "waiting_for_it" : "settled",
+              words: () => said,
+            },
+            "zh-CN",
+            await ownerNotices.keep({
+              kind: SERVER_OUTAGE_PUSH_KIND,
+              occurrence: `${state}:${randomUUID()}`,
+              at: clock.now(),
+              words: () => said,
+            }),
+          );
+        return reply(200, {
+          downTitle: words.downTitle,
+          upTitle: words.upTitle,
+          changes: JSON.stringify([
+            {
+              afterSeconds: 2,
+              push: await push("down", { title: words.downTitle, body: words.downBody }),
+            },
+            {
+              afterSeconds: 75,
+              push: await push("up", { title: words.upTitle, body: words.upBody(12) }),
+            },
+          ]),
         });
       }
       if (route === "GET /look")

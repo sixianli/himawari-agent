@@ -169,6 +169,12 @@ struct EndToEndBackend: Sendable {
         return try JSONDecoder().decode(Indexed.self, from: data).indexed
     }
 
+    func remember(upTo count: Int) async throws -> Int {
+        struct Kept: Decodable { let memories: Int }
+        let kept: Kept = try await call("POST", "memories", query: [URLQueryItem(name: "upTo", value: String(count))], timeout: 120)
+        return kept.memories
+    }
+
     func attachedEarlierConversations() async throws -> [String] {
         struct Attached: Decodable { let texts: [String] }
         let attached: Attached = try await call("GET", "attached")
@@ -230,6 +236,16 @@ struct EndToEndBackend: Sendable {
         try await call("POST", "notice")
     }
 
+    struct Outage: Decodable {
+        let downTitle: String
+        let upTitle: String
+        let changes: String
+    }
+
+    func serverOutage() async throws -> Outage {
+        try await call("POST", "outage")
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")
@@ -260,9 +276,30 @@ struct EndToEndBackend: Sendable {
         return staged.says
     }
 
-    func say(_ question: String) async throws {
+    func say(_ question: String, answer: String = "short") async throws {
         struct Said: Decodable { let said: Bool }
-        let _: Said = try await call("POST", "call/say", query: [URLQueryItem(name: "question", value: question)])
+        let _: Said = try await call(
+            "POST", "call/say",
+            query: [URLQueryItem(name: "question", value: question), URLQueryItem(name: "answer", value: answer)]
+        )
+    }
+
+    struct CallReport: Decodable, Sendable {
+        let cutIns: Int
+        let phoneSpokeSeconds: Double
+    }
+
+    struct CallCondition: Decodable, Sendable {
+        let microphone: String
+    }
+
+    func toldByCalls() async throws -> (reports: [CallReport], conditions: [CallCondition]) {
+        struct Told: Decodable {
+            let reports: [CallReport]
+            let conditions: [CallCondition]
+        }
+        let told: Told = try await call("GET", "call")
+        return (told.reports, told.conditions)
     }
 
     func connectMac() async throws {

@@ -3,10 +3,14 @@ import path from "node:path";
 import {
   type ApplePushEnvironment,
   type ApplePushSendResult,
+  interruptionOf,
+  type OwnerNoticeReach,
   type OwnerNoticeWords,
   ownerNoticeMessageId,
   type PushLanding,
   type PushLocale,
+  type PushReason,
+  systemNoticeId,
 } from "@himawari-agent/application";
 import { readActiveAlertRegistrations } from "@himawari-agent/persistence-sqlite";
 import {
@@ -27,25 +31,24 @@ const FAILED_CHECKS_MAXIMUM = 1_000_000;
 
 export const SERVER_OUTAGE_TEXT = {
   "zh-CN": {
-    downTitle: "Himawari 服务器没有响应",
-    downBody: (failedChecks: number) =>
-      `健康检查已连续 ${failedChecks} 次没有通过，恢复后会再通知你`,
-    upTitle: "Himawari 服务器已恢复",
-    upBody: (minutes: number) => `从第一次检查失败到恢复，约 ${minutes} 分钟`,
+    downTitle: "Himawari 现在用不了",
+    downBody: "服务器没有响应，现在发消息会失败。先等一等就行，好了这条会自己变成“已恢复”",
+    upTitle: "Himawari 已恢复",
+    upBody: (minutes: number) => `刚才约 ${minutes} 分钟用不了，现在可以照常用`,
   },
   en: {
-    downTitle: "Himawari's server is not responding",
-    downBody: (failedChecks: number) =>
-      `${failedChecks} health checks in a row have failed. You'll hear again when it recovers.`,
-    upTitle: "Himawari's server is back",
-    upBody: (minutes: number) => `About ${minutes} min from the first failed check to recovery`,
+    downTitle: "Himawari can't be used right now",
+    downBody:
+      "The server is not responding, so messages will fail. Just wait; this notification will change when it's back.",
+    upTitle: "Himawari is back",
+    upBody: (minutes: number) => `It was down for about ${minutes} min. You can use it again.`,
   },
   ja: {
-    downTitle: "Himawari のサーバーが応答していません",
-    downBody: (failedChecks: number) =>
-      `ヘルスチェックが ${failedChecks} 回続けて失敗しました。復旧したらまたお知らせします`,
-    upTitle: "Himawari のサーバーが復旧しました",
-    upBody: (minutes: number) => `最初の失敗から復旧まで約 ${minutes} 分`,
+    downTitle: "Himawari は今使えません",
+    downBody:
+      "サーバーが応答せず、メッセージを送れません。そのままお待ちください。復旧するとこの通知が変わります",
+    upTitle: "Himawari が復旧しました",
+    upBody: (minutes: number) => `約 ${minutes} 分使えませんでしたが、今は使えます`,
   },
 } as const satisfies Record<PushLocale, unknown>;
 
@@ -117,7 +120,7 @@ function serverOutageWords(event: ServerOutageEvent, locale: PushLocale): OwnerN
     Math.round((Date.parse(event.at) - Date.parse(event.since)) / 60_000),
   );
   return event.state === "down"
-    ? { title: text.downTitle, body: text.downBody(event.failedChecks) }
+    ? { title: text.downTitle, body: text.downBody }
     : { title: text.upTitle, body: text.upBody(minutes) };
 }
 
@@ -138,7 +141,7 @@ export interface AlertBroadcast {
   readonly at: string;
   readonly state?: string;
   readonly urgent?: boolean;
-  readonly onlyInChat?: boolean;
+  readonly reach: OwnerNoticeReach;
   readonly words: (locale: PushLocale) => OwnerNoticeWords;
   readonly origins?: Readonly<Record<ApplePushEnvironment, string>>;
 }
@@ -164,22 +167,25 @@ interface AlertDeviceOutcome {
 }
 
 export function alertPayload(
-  broadcast: Pick<AlertBroadcast, "words" | "kind" | "urgent" | "collapseId" | "state">,
+  broadcast: Pick<AlertBroadcast, "words" | "kind" | "urgent" | "collapseId" | "state"> & {
+    readonly reason: PushReason;
+  },
   locale: PushLocale,
   landing: PushLanding,
 ): string {
   return JSON.stringify({
     aps: {
       alert: broadcast.words(locale),
-      sound: "default",
+      ...interruptionOf(broadcast.reason, broadcast.urgent ? "time-sensitive" : "active"),
       "thread-id": broadcast.kind,
-      "interruption-level": broadcast.urgent ? "time-sensitive" : "active",
       category: "himawari.plain",
     },
+    notificationId: systemNoticeId(broadcast.collapseId, broadcast.reason),
     himawari: {
       v: 1,
       tag: broadcast.collapseId,
       kind: broadcast.kind,
+      reason: broadcast.reason,
       ...(broadcast.state === undefined ? {} : { state: broadcast.state }),
       landing,
       actions: [],
@@ -205,7 +211,8 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
     : undefined;
   if (!applePush || !secret) return { skipped: "APPLE_PUSH_NOT_CONFIGURED" };
   const landing = await keepInChat(configuration.stateRoot, broadcast);
-  if (broadcast.onlyInChat)
+  const { reach } = broadcast;
+  if (reach === "chat_only")
     return { registrations: 0, sent: 0, failures: [], retryable: false, devices: [] };
   const registrations = readActiveAlertRegistrations(
     path.join(configuration.stateRoot, "data", "product.sqlite"),
@@ -237,10 +244,10 @@ export async function broadcastAlert(broadcast: AlertBroadcast): Promise<Broadca
         environment: registration.environment,
         topic: registration.topic,
         pushType: "alert",
-        priority: 10,
+        priority: reach === "settled" ? 5 : 10,
         expiresAtSeconds: broadcast.expiresAtSeconds,
         collapseId: broadcast.collapseId,
-        payload: alertPayload(broadcast, registration.locale, landing),
+        payload: alertPayload({ ...broadcast, reason: reach }, registration.locale, landing),
       });
       outcomes.push(outcome);
       devices.push({
@@ -290,6 +297,7 @@ export async function runOutagePush(
     at: event.at,
     state: event.state,
     urgent: event.state === "down",
+    reach: event.state === "down" ? "waiting_for_it" : "settled",
     words: (locale) => serverOutageWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });
@@ -323,6 +331,7 @@ export async function runTestPush(
     kind: TEST_PUSH_KIND,
     occurrence: String(now),
     at: new Date(now).toISOString(),
+    reach: "waiting_for_it",
     words: (locale) => TEST_PUSH_TEXT[locale],
     ...(options.origins ? { origins: options.origins } : {}),
   });

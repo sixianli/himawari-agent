@@ -9,7 +9,7 @@ approved_choice: "并进记忆页，删掉规则页"
 supersedes: ""
 superseded_by: ""
 amends: ""
-amended_by: "docs/adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md"
+amended_by: "docs/adr/0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md, docs/adr/0451-memory-page-lists-topics-first.md"
 date: "2026-12-18"
 covers: "clients/apple/Sources/HimawariManage/Memory/**, clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/Sources/HimawariManage/ManageStrings.swift, apps/agent-service/src/production-memory-control.ts"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
@@ -32,6 +32,8 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 本文的“规则”指 Himawari 程序里一定照做的那种设定（代码里叫 owner rule，存在 `rule_book_rules` 表）；“规矩”是记忆页里已有的一个分组名，放分类为 `rule` 的记忆。“记忆页”是 App 里 个性化 → 记忆 那一页。原型：<https://claude.ai/artifact/KBLKtPQFDxR6msYtZMdvkb（v1，版本 1797555897-3c2c）>。
 
 > 2026-12-22 起有一部分被 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 改掉：规矩只是一条记忆，不再有对应的程序规则，所以[决定](#decision)第 2 条里“规则和它的记忆合成一行”、规则详情页，和第 4、5 条都没有对象了。仍然有效的是：规矩排在记忆页最前面，没有规矩时不出这一组，勿扰时段只在 通知 页。
+>
+> 2027-01-02 起由 [ADR 0451](0451-memory-page-lists-topics-first.md) 改排法：记忆页第一层只列分类，“规矩”是排第一的一行，点进去才看到每条规矩。没有规矩时这一行不出现，这点没变。
 
 <a id="answers"></a>
 

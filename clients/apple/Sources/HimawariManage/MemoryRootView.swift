@@ -20,6 +20,7 @@ public struct MemoryRootView: View {
     @State private var selected: MemoryItem?
     @State private var editing: MemoryItem?
     @State private var actionFailed = false
+    @State private var openTopic: String?
     @State private var trashOpen = false
     @State private var tidyUpsOpen = false
     @State private var openBatch: [String]?
@@ -59,6 +60,9 @@ public struct MemoryRootView: View {
             MemoryEditPage(item: item, store: store) { text in await save(item, text) }
         }
         .alert(M.actionFailed, isPresented: $actionFailed) {}
+        .navigationDestination(item: $openTopic) { category in
+            MemoryTopicPage(store: store, category: category)
+        }
         .navigationDestination(isPresented: $trashOpen) {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
@@ -127,20 +131,42 @@ public struct MemoryRootView: View {
         case .failed:
             EmptyStateView(Text(M.loadFailed)).fillsPage()
         case .loaded:
-            RememberedList(store: store) { selected = $0 }
-            Section {
-                if let overview = store.overview {
+            if let overview = store.overview {
+                Section {
                     ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
                         Text(M.rememberNew).foregroundStyle(Color.hmText)
                     }
                 }
-                if !store.recentBatches.isEmpty || !store.recentRechecks.isEmpty {
-                    MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
+            }
+            topics
+            keeping
+        }
+    }
+
+    @ViewBuilder private var topics: some View {
+        let topics = store.topics
+        if topics.isEmpty {
+            EmptyStateView(Text(M.nothingRemembered)).fillsPage()
+        } else {
+            Section {
+                ForEach(topics) { topic in
+                    MemoryCountRow(title: M.category(topic.category), count: topic.items.count) { openTopic = topic.category }
+                        .accessibilityIdentifier("memory.topic.\(topic.category)")
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private var keeping: some View {
+        let tidied = !store.recentBatches.isEmpty || !store.recentRechecks.isEmpty
+        if tidied || !store.trashed.isEmpty {
+            Section {
                 if !store.trashed.isEmpty {
-                    Button { trashOpen = true } label: {
-                        SettingsRow(icon: nil, title: M.trashTitle, value: M.memoryCount(store.trashed.count), chevron: true)
-                    }
+                    MemoryCountRow(title: M.trashTitle, count: store.trashed.count) { trashOpen = true }
+                        .accessibilityIdentifier("memory.trash")
+                }
+                if tidied {
+                    MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
                 }
             }
         }
@@ -247,24 +273,57 @@ struct MemorySearchList: View {
     }
 }
 
-struct RememberedList: View {
+struct MemoryTopicPage: View {
     let store: MemoryStore
-    let open: (MemoryItem) -> Void
+    let category: String
+    @State private var opened: MemoryItem?
 
     var body: some View {
-        let groups = store.groups(categoryLabel: M.category)
+        GroupedPage(M.category(category)) {
+            switch store.phase {
+            case .loading:
+                LoadingState().fillsPage()
+            case .failed:
+                EmptyStateView(Text(M.loadFailed)).fillsPage()
+            case .loaded:
+                memories(MemoryOrganizer.groups(inTopic: store.topic(category)?.items ?? []))
+            }
+        }
+        .refreshable { await store.load() }
+        .task { if store.overview == nil { await store.load() } }
+        .navigationDestination(item: $opened) { item in
+            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { opened = nil }
+        }
+    }
+
+    @ViewBuilder private func memories(_ groups: [MemoryGroup]) -> some View {
         if groups.isEmpty {
-            EmptyStateView(Text(M.nothingRemembered)).fillsPage()
+            EmptyStateView(Text(M.topicEmpty)).fillsPage()
         }
         ForEach(groups) { group in
             Section {
                 ForEach(group.items) { item in
-                    MemoryRow(text: item.text, detail: M.provenance(store.provenance(item))) { open(item) }
+                    MemoryRow(text: item.text, detail: M.provenance(store.provenance(item))) { opened = item }
                 }
             } header: {
-                Text(group.label).foregroundStyle(Color.hmMuted)
+                if groups.count > 1, !group.label.isEmpty {
+                    Text(group.label).foregroundStyle(Color.hmMuted)
+                }
             }
         }
+    }
+}
+
+struct MemoryCountRow: View {
+    let title: String
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            SettingsRow(icon: nil, title: title, value: M.memoryCount(count), chevron: true)
+        }
+        .rowButton()
     }
 }
 

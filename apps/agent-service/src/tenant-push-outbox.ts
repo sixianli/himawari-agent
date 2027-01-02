@@ -72,6 +72,8 @@ export function createPushOutbox(
         .listApprovals(configuration.ownerId, configuration.agentId, {
           status: "pending",
         }),
+    readApproval: (approvalRequestId) =>
+      pushRepository.authorizationStore().getApproval(approvalRequestId),
     awaitingCount: async () => parts.http?.waiting.count(),
     ...(proactive && proactiveStore && proactiveSeal
       ? {

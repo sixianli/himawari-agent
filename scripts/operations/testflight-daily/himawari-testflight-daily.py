@@ -23,6 +23,7 @@ REF = "main"
 API = "https://api.github.com"
 TOKEN_PATTERN = re.compile(r"(github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})")
 WINDOW_MINUTES = 170
+FOLLOW_UP_HOURS = 16
 DISPATCH_ATTEMPTS = 4
 
 
@@ -84,12 +85,11 @@ def parse_time(text):
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-def todays_runs(token, api, now):
+def recent_runs(token, api, since):
     url = f"{api}/repos/{REPOSITORY}/actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&branch={REF}&per_page=20"
     status, body = call("GET", url, token)
     if status != 200 or not isinstance(body, dict):
         raise DailyError("TESTFLIGHT_DAILY_RUNS_UNREADABLE")
-    since = now - datetime.timedelta(minutes=WINDOW_MINUTES)
     return [run for run in body.get("workflow_runs", []) if parse_time(run["created_at"]) >= since]
 
 
@@ -115,12 +115,16 @@ def start_at_night(mode, token, api, retry_seconds, out, errors):
     return failed
 
 
-def write_alert(state_dir, code, now):
+def alert_path(state_dir):
+    return os.path.join(state_dir, "alert.json")
+
+
+def write_alert(state_dir, now, **what):
     if not state_dir:
         return
     os.makedirs(state_dir, exist_ok=True)
-    event = {"schemaVersion": 1, "state": "failed", "code": code, "at": now.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
-    target = os.path.join(state_dir, "alert.json")
+    event = {"schemaVersion": 1, "at": now.strftime("%Y-%m-%dT%H:%M:%S.000Z"), **what}
+    target = alert_path(state_dir)
     staged = target + ".new"
     with open(staged, "w", encoding="utf-8") as handle:
         json.dump(event, handle, sort_keys=True)
@@ -128,9 +132,29 @@ def write_alert(state_dir, code, now):
     os.replace(staged, target)
 
 
+def told_not_ready_at(state_dir, now):
+    try:
+        with open(alert_path(state_dir), encoding="utf-8") as handle:
+            told = json.load(handle)
+    except FileNotFoundError:
+        return None
+    at = parse_time(told["at"])
+    return at if told["state"] == "failed" and now - at < datetime.timedelta(hours=FOLLOW_UP_HOURS) else None
+
+
+def follow_up(token, api, state_dir, now, out):
+    told_at = told_not_ready_at(state_dir, now)
+    if told_at is None:
+        return
+    runs = recent_runs(token, api, told_at - datetime.timedelta(minutes=WINDOW_MINUTES))
+    if any(run["conclusion"] == "success" for run in runs):
+        write_alert(state_dir, now, state="ready")
+        print("TESTFLIGHT_DAILY_READY_AFTER_ALL", file=out)
+
+
 def main(argv, clock=None, out=sys.stdout, errors=sys.stderr):
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("trigger", "verify", *AT_NIGHT, "check-token"))
+    parser.add_argument("mode", choices=("trigger", "verify", "follow-up", *AT_NIGHT, "check-token"))
     parser.add_argument("--token-file", required=True)
     parser.add_argument("--state-dir")
     parser.add_argument("--api", default=API)
@@ -148,7 +172,10 @@ def main(argv, clock=None, out=sys.stdout, errors=sys.stderr):
             return 0
         if arguments.mode in AT_NIGHT:
             return start_at_night(arguments.mode, token, arguments.api, arguments.retry_seconds, out, errors)
-        code = judge(todays_runs(token, arguments.api, now))
+        if arguments.mode == "follow-up":
+            follow_up(token, arguments.api, arguments.state_dir, now, out)
+            return 0
+        code = judge(recent_runs(token, arguments.api, now - datetime.timedelta(minutes=WINDOW_MINUTES)))
         if code is None:
             print("TESTFLIGHT_DAILY_OK", file=out)
             return 0
@@ -158,12 +185,12 @@ def main(argv, clock=None, out=sys.stdout, errors=sys.stderr):
                 code = "TESTFLIGHT_DAILY_NOT_TRIGGERED_RETRIED"
             except DailyError as error:
                 code = str(error)
-        write_alert(arguments.state_dir, code, now)
+        write_alert(arguments.state_dir, now, state="failed", code=code)
         print(code, file=errors)
         return 1
     except DailyError as error:
-        if arguments.mode not in AT_NIGHT:
-            write_alert(arguments.state_dir, str(error), now)
+        if arguments.mode in ("trigger", "verify"):
+            write_alert(arguments.state_dir, now, state="failed", code=str(error))
         print(str(error), file=errors)
         return 1
 
