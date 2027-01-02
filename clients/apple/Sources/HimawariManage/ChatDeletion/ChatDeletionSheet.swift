@@ -3,6 +3,7 @@ import HimawariDesign
 import SwiftUI
 
 public struct ChatDeletionSheet: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var store: ChatDeletionStore
     private let chooseMore: (() -> Void)?
     private let close: () -> Void
@@ -57,6 +58,9 @@ public struct ChatDeletionSheet: View {
             UnavailableState(M.deletionGone, systemImage: IconName.trash.symbol)
                 .outsideRowCard()
         case .ready(let preview):
+            if typeSize.isAccessibilitySize {
+                Section { whatStays(preview).outsideRowCard() }
+            }
             if !preview.memories.isEmpty || !preview.files.isEmpty {
                 Section {
                     if !preview.memories.isEmpty {
@@ -128,18 +132,22 @@ public struct ChatDeletionSheet: View {
 
     private var bottomBar: some View {
         VStack(spacing: SL.rowGap) {
-            if case .ready(let preview) = store.phase {
-                Text(footer(preview))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, SL.groupLabelPadding)
-                    .accessibilityIdentifier("chat.deletion.footer")
+            if case .ready(let preview) = store.phase, !typeSize.isAccessibilitySize {
+                whatStays(preview)
             }
             buttons
         }
         .scenePadding(.horizontal)
         .padding(.vertical, SL.rowGap)
+    }
+
+    private func whatStays(_ preview: ChatDeletionPreview) -> some View {
+        Text(footer(preview))
+            .hmType(DesignTokens.TypeScale.caption)
+            .foregroundStyle(Color.hmMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SL.groupLabelPadding)
+            .accessibilityIdentifier("chat.deletion.footer")
     }
 
     private var buttons: some View {

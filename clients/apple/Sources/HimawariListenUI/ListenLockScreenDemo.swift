@@ -1,33 +1,5 @@
-import HimawariCore
 import HimawariDesign
 import SwiftUI
-
-public struct ListenIslandCompact: View {
-    private let state: ListenLiveState
-    private let now: Date?
-
-    public init(state: ListenLiveState, now: Date? = nil) {
-        self.state = state
-        self.now = now
-    }
-
-    public var body: some View {
-        HStack {
-            HStack(spacing: 6) {
-                LookMark()
-                    .frame(width: 18, height: 18)
-                Text(L.text(state.phase == .paused ? "live.paused" : "live.listening"))
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            Spacer(minLength: 8)
-            ListenElapsedText(startedAt: state.startedAt, now: now)
-                .font(.rounded(13, weight: .regular))
-                .foregroundStyle(.white.opacity(0.8))
-                .monospacedDigit()
-        }
-        .foregroundStyle(.white)
-    }
-}
 
 public struct LockScreenBackdrop<Content: View>: View {
     private let content: Content
@@ -53,12 +25,13 @@ public struct LockScreenBackdrop<Content: View>: View {
                 startRadius: 0,
                 endRadius: 400
             )
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
+            ScrollView {
                 content
                     .padding(.horizontal, 12)
                     .padding(.bottom, 34)
             }
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
             .padding(.top, 78)
         }
         .ignoresSafeArea()
@@ -87,15 +60,16 @@ public struct LockNotificationCard: View {
                         .frame(width: 24, height: 24)
                         .background(Color(.sRGB, red: 252 / 255, green: 252 / 255, blue: 251 / 255, opacity: 1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(when)
-                        .font(.system(size: 13))
+                        .font(.footnote)
                         .foregroundStyle(Color(.sRGB, red: 214 / 255, green: 215 / 255, blue: 208 / 255, opacity: 1))
                 }
                 if !bodyText.isEmpty {
                     Text(bodyText)
-                        .font(.system(size: 15))
+                        .font(.subheadline)
                         .lineSpacing(15 * 0.45 - 4)
                         .foregroundStyle(Color(.sRGB, red: 236 / 255, green: 236 / 255, blue: 232 / 255, opacity: 1))
                         .padding(.leading, 34)
@@ -106,7 +80,7 @@ public struct LockNotificationCard: View {
                 HStack(spacing: 8) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
                         Text(action)
-                            .font(.system(size: 15, weight: index == actions.count - 1 ? .semibold : .regular))
+                            .font(.subheadline.weight(index == actions.count - 1 ? .semibold : .regular))
                             .foregroundStyle(index == actions.count - 1 ? Color(.sRGB, red: 27 / 255, green: 28 / 255, blue: 25 / 255, opacity: 1) : .white)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(index == actions.count - 1 ? Color.white : Color.white.opacity(0.16), in: Capsule())
@@ -123,17 +97,10 @@ public struct LockNotificationCard: View {
 }
 
 extension View {
-    public func listenIslandPreviewSurface() -> some View {
-        self
-            .frame(width: 198, height: 37)
-            .background(Color.black, in: Capsule())
-    }
-
-    public func listenBannerPreviewSurface() -> some View {
-        self
-            .hmRaised(RoundedRectangle(cornerRadius: 30, style: .continuous), fill: Color.hmGlass, shadow: DesignTokens.Shadows.liftBig)
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.hmGlassLine, lineWidth: 1))
-            .frame(width: 366)
+    public func lockScreenCard() -> some View {
+        background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("lockScreen.card")
     }
 }
 

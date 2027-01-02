@@ -718,6 +718,7 @@ public enum DesignTokens {
         public static let liveActivityButton: CGFloat = 44
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTrailing: CGFloat = 52
+        public static let liveActivityMargin: CGFloat = 14
         public static let liveActivityMark: CGFloat = 40
         public static let liveCalendarWidth: CGFloat = 320
         public static let liveCardPicture: CGFloat = 210

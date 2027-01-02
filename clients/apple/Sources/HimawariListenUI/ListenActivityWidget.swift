@@ -50,21 +50,6 @@ public struct ListenActivityWidget: Widget {
     }
 }
 
-struct ListenStoppedView: View {
-    var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            LookMark()
-                .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
-                .accessibilityHidden(true)
-            Text(L.text("live.stopped"))
-                .font(.headline)
-                .foregroundStyle(Color.hmText)
-            Spacer(minLength: 0)
-        }
-        .padding(DesignTokens.Size.cardPaddingX)
-    }
-}
-
 struct ListenActivityLockView: View {
     let state: ListenLiveState
 

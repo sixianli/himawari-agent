@@ -98,6 +98,17 @@ extension AccessibilityAuditTests {
         XCTAssertTrue(WordGrowth(standard: DrawnWords(tallest: 11, length: 219, ellipses: 1), largest: DrawnWords(tallest: 38.7, length: 760, ellipses: 1)).showsEveryWord, "words written with … were taken for cut")
     }
 
+    func testALineSeenEndingInDotsBothWaysIsProvenCut() {
+        func growth(_ before: DrawnWords, _ after: DrawnWords) -> WordGrowth { WordGrowth(standard: before, largest: after) }
+        let line = growth(DrawnWords(tallest: 11.3, length: 289.7, ellipses: 0), DrawnWords(tallest: 37.3, length: 473, ellipses: 1))
+        let row = growth(DrawnWords(tallest: 11.7, length: 264.3, ellipses: 0), DrawnWords(tallest: 36.7, length: 177.3, ellipses: 1))
+        let whole = growth(DrawnWords(tallest: 11.7, length: 264.3, ellipses: 0), DrawnWords(tallest: 36.7, length: 870, ellipses: 0))
+        XCTAssertTrue(WordGrowth.proveACut([line, row]), "the line under the chat deletion sheet ended in … and passed (run 53226534213)")
+        XCTAssertFalse(WordGrowth.proveACut([line, whole]), "dots seen only one way may be part of the words around it")
+        XCTAssertFalse(WordGrowth.proveACut([line, nil]), "what could not be measured proves nothing")
+        XCTAssertFalse(WordGrowth.proveACut([]), "measuring nothing proves nothing")
+    }
+
     func testWordsInASystemBarGrowOnlyAsFarAsTheBarLetsThem() {
         let growth = WordGrowth(standard: DrawnWords(tallest: 14.3, length: 23.7, ellipses: 0), largest: DrawnWords(tallest: 17.3, length: 28.7, ellipses: 0))
         XCTAssertTrue(growth.showsEveryWord(inSystemBar: true), "the bar's own limit was taken for cut words (run 52519343839)")
@@ -128,6 +139,15 @@ extension AccessibilityAuditTests {
         XCTAssertFalse(Self.saysSomething("·"), "a separator was taken for text that has to grow (run 51481270127, next-8-background)")
         XCTAssertTrue(Self.saysSomething("· 等 2 件"))
         XCTAssertTrue(Self.saysSomething("5.1%"))
+    }
+
+    func testAPageTitleIsNotMeasuredInPlaceOfTheButtonWithTheSameName() {
+        let button = ElementIdentity(type: .button, name: "删除账号")
+        let row = box(at: (16, 467), (370, 52))
+        let title = box(at: (165, 76), (72, 21))
+        let ownWords = box(at: (36, 482), (68, 22))
+        XCTAssertFalse(Self.isTheOnlyOneNamed(button, at: row, among: [(.staticText, title), (.button, row)]), "the title was found first, so nobody scrolled down to the button (run 53239850333)")
+        XCTAssertTrue(Self.isTheOnlyOneNamed(button, at: row, among: [(.button, row), (.staticText, ownWords)]), "the words inside the button are the button's own")
     }
 
     func testOnlyTheTitleAndBackButtonOfASystemBarMayKeepTheirSize() {

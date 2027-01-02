@@ -1662,10 +1662,6 @@ struct ListenDemoScene: View {
     static let clock = Date(timeIntervalSince1970: 1_794_468_600)
     static let listeningSince = clock.addingTimeInterval(-(45 * 60 + 12))
 
-    private var listening: ListenLiveState {
-        ListenLiveState(phase: .listening, startedAt: Self.listeningSince, source: .deviceMicrophone)
-    }
-
     var body: some View {
         switch scene {
         case .listenIntro:
@@ -1688,14 +1684,20 @@ struct ListenDemoScene: View {
             }
             .background(Color.hmBackground)
         case .listenLive:
-            liveToday
+            LockScreenBackdrop {
+                VStack(spacing: DesignTokens.Size.rowGap) {
+                    listeningCard(.listening)
+                    listeningCard(.paused)
+                    ListenStoppedView().lockScreenCard()
+                }
+            }
         case .listenInterrupted:
-            lockScreen(time: Self.clock) {
+            LockScreenBackdrop {
                 let text = ListenNoticeText.of(.pausedTapToContinue, policy: .designed, now: Self.clock)
                 LockNotificationCard(title: text.title, body: text.body, when: ListenText.nowLabel, actions: [ListenNoticeText.continueAction])
             }
         case .listenStopped:
-            lockScreen(time: Self.clock) {
+            LockScreenBackdrop {
                 VStack(spacing: 8) {
                     let limit = ListenNoticeText.of(.stopped(.dailyAudioLimit, resumesAt: Calendar.current.startOfDay(for: Self.clock.addingTimeInterval(86_400))), policy: .designed, now: Self.clock)
                     LockNotificationCard(title: limit.title, body: limit.body, when: ListenText.nowLabel, actions: [])
@@ -1704,7 +1706,7 @@ struct ListenDemoScene: View {
                 }
             }
         case .standbyLockScreen:
-            lockScreen(time: Self.clock) {
+            LockScreenBackdrop {
                 VStack(spacing: DesignTokens.Size.rowGap) {
                     standbyCard(StandbyLiveState(.waiting, call: nil, ears: true))
                     standbyCard(StandbyLiveState(.talking, call: .speaking, ears: true))
@@ -1718,27 +1720,16 @@ struct ListenDemoScene: View {
 
     private func standbyCard(_ state: StandbyLiveState?) -> some View {
         StandbyCard(state: state) { Button(StandbyText.resume) {} }
-            .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
+            .lockScreenCard()
     }
 
-    private var liveToday: some View {
-        ZStack(alignment: .topLeading) {
-            Color.hmBackground.ignoresSafeArea()
-            RadialGradient(colors: [Color.hmGlow, .clear], center: UnitPoint(x: 0, y: 20 / 844), startRadius: 0, endRadius: 340)
-                .ignoresSafeArea()
-            ListenIslandCompact(state: listening, now: Self.clock)
-                .padding(.horizontal, 12)
-                .listenIslandPreviewSurface()
-                .offset(x: 96, y: 11)
-            ListenLockBanner(state: listening, now: Self.clock) { label in Button {} label: { label } } stop: { label in Button {} label: { label } }
-                .listenBannerPreviewSurface()
-                .offset(x: 12, y: 62)
+    private func listeningCard(_ phase: ListenPhase) -> some View {
+        ListenLockBanner(state: ListenLiveState(phase: phase, startedAt: Self.listeningSince, source: .deviceMicrophone), now: Self.clock) { label in
+            Button {} label: { phase == .paused ? Text(ListenNoticeText.continueAction) : label }
+        } stop: { label in
+            Button {} label: { label }
         }
-        .ignoresSafeArea()
-    }
-
-    private func lockScreen<Content: View>(time: Date, @ViewBuilder content: () -> Content) -> some View {
-        LockScreenBackdrop(content: content)
+        .lockScreenCard()
     }
 }
 

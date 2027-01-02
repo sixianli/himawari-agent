@@ -102,9 +102,9 @@ final class AccessibilityAuditTests: XCTestCase {
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
                 if mode.name == "light" {
                     found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, words: words, speakers: speakers, standIns: standIns, standard: standard, systemBars: systemBars, scene: scene) }
-                    let doubtful = found.filter(\.isPlacedTextSize)
+                    let doubtful = found.filter(\.needsARecheck)
                     if !doubtful.isEmpty {
-                        found.removeAll(where: \.isPlacedTextSize)
+                        found.removeAll(where: \.needsARecheck)
                         found += recheckedAtStandardText(doubtful, scene: scene, mode: mode.name)
                     }
                 }
@@ -292,18 +292,20 @@ final class AccessibilityAuditTests: XCTestCase {
     ) -> [AuditFinding] {
         var kept = initial
         var unproven = startUnproven
-        guard isWaiting(kept, unproven: unproven) else { return kept }
-        var previous = placement(in: app)
-        var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
+        guard isWaiting(kept, unproven: unproven), var page = PageNow(app) else { return kept }
+        var previous = page.placement
+        var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), on: page)
         var turnedBack = false
         let isChat = app.collectionViews["chat.transcript"].firstMatch.exists
-        let clear = clearBounds(of: app).clear
+        let clear = page.bounds.clear
+        let start = Date()
+        var drags = 0
         var passes = 0
         var fromSide = false
         var audited = 0
         var skipped = 0
         var looked = false
-        defer { print("A11Y_AUDIT_RECHECK \(scene)|\(mode) audited=\(audited) skipped=\(skipped)") }
+        defer { print("A11Y_AUDIT_RECHECK \(scene)|\(mode) audited=\(audited) skipped=\(skipped) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))") }
         while isWaiting(kept, unproven: unproven) {
             let before = previous
             if looked, passes < maxScrollPasses {
@@ -313,8 +315,11 @@ final class AccessibilityAuditTests: XCTestCase {
                     DemoApp.dragAlmostAScreen(app, within: clear, contentUp: contentUp, fromSide: fromSide, share: recheckStride)
                 }
                 Thread.sleep(forTimeInterval: 0.6)
-                previous = placement(in: app)
+                guard let moved = PageNow(app) else { break }
+                page = moved
+                previous = page.placement
                 passes += 1
+                drags += 1
             }
             if looked, previous == before {
                 guard fromSide else {
@@ -330,10 +335,9 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             let scrolled = looked
             looked = true
-            let bounds = clearBounds(of: app)
             let waitingContrast = Set(kept.filter { $0.key.type == "contrast" }.compactMap(\.identity))
             if !waitingContrast.isEmpty || !unproven.isEmpty {
-                let readable = readableTexts(waitingContrast.union(unproven), in: app, bounds: bounds, scene: scene)
+                let readable = readableTexts(waitingContrast.union(unproven), in: app, on: page, scene: scene)
                 unproven.subtract(readable)
                 kept.removeAll { finding in finding.key.type == "contrast" && (finding.identity.map { readable.contains($0) } ?? false) }
             }
@@ -342,7 +346,7 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             guard scrolled, !types.isEmpty else { continue }
             let waiting = Set(kept.compactMap(\.identity))
-            guard waiting.contains(where: { isFullyOnScreen($0, in: app, bounds: bounds) }) else {
+            guard waiting.contains(where: { page.showsAllOf($0) }) else {
                 skipped += 1
                 continue
             }
@@ -355,7 +359,8 @@ final class AccessibilityAuditTests: XCTestCase {
                 print("A11Y_AUDIT_REVERIFY_UNFINISHED \(scene)|\(mode) \(error.localizedDescription)")
                 break
             }
-            let seen = waiting.filter { isFullyOnScreen($0, in: app, bounds: bounds) }
+            guard let after = PageNow(app) else { break }
+            let seen = waiting.filter { after.showsAllOf($0) }
             kept.removeAll { finding in finding.key.type != "contrast" && (finding.identity.map { seen.contains($0) } ?? false) }
             kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
         }
@@ -367,11 +372,11 @@ final class AccessibilityAuditTests: XCTestCase {
         return kept
     }
 
-    private static func startsUnderTheTopBar(_ wanted: Set<ElementIdentity>, in app: XCUIApplication) -> Bool {
-        let bounds = clearBounds(of: app)
-        let covers = Self.covers(in: app)
-        return texts(in: app).contains { text in
-            (text.frame.minY < bounds.clear.minY || (text.frame.midY < bounds.window.midY && covers?.hide(text.frame) == true)) && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
+    private static func startsUnderTheTopBar(_ wanted: Set<ElementIdentity>, on page: PageNow) -> Bool {
+        let bounds = page.bounds
+        let covers = page.covers
+        return page.texts.contains { text in
+            (text.frame.minY < bounds.clear.minY || (text.frame.midY < bounds.window.midY && covers.hide(text.frame))) && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
         }
     }
 
@@ -442,13 +447,24 @@ final class AccessibilityAuditTests: XCTestCase {
             let proven = !shown.isEmpty && words.isEmpty
             print("A11Y_AUDIT_UNPLACED_TEXT \(key) proven=\(proven) shown=\(shown.count) unproven=\(words.map { word in word + sizes(named: word) }.joined(separator: " | ").prefix(600))")
         }
-        return initial.filter { finding in
-            if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty }
-            guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return true }
+        func isProvenCut(_ identity: ElementIdentity, in outer: CGRect) -> Bool {
+            guard identity.type == .staticText, let standard, let drawn = largest.words[identity] else { return false }
+            let frame = wordsFrame(in: outer, words: words[identity])
+            return WordGrowth.proveACut(WordsMeasure.allCases.map { measure in
+                guard let before = measure.words(in: frame, window: window, of: standard), let after = drawn[measure] else { return nil }
+                return WordGrowth(standard: before, largest: after)
+            })
+        }
+        return initial.compactMap { finding in
+            if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty ? finding : nil }
+            guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return finding }
             let readable = isReadable(identity, in: finding.frame, type: finding.key.type)
             let after = largest.sizes[speakers[identity]?.identity ?? identity].map { "\(Int($0.width))x\(Int($0.height))" } ?? "(gone)"
             print("A11Y_AUDIT_\(readable ? "SCALES" : "NOT_SCALED") \(finding.key) \(finding.element) -> \(after)")
-            return !readable
+            guard !readable else { return nil }
+            var unreadable = finding
+            unreadable.isProvenCut = finding.key.type == "textClipped" && isProvenCut(identity, in: finding.frame)
+            return unreadable
         }
     }
 
@@ -499,9 +515,16 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func standIns(for frames: [ElementIdentity: CGRect], in app: XCUIApplication) -> [ElementIdentity: Speaker] {
         guard !frames.isEmpty, let root = try? app.snapshot() else { return [:] }
         let window = app.windows.firstMatch.frame
-        return Dictionary(uniqueKeysWithValues: frames.map { identity, frame in
-            (identity, speaker(around: frame, saying: identity, in: root, window: window) ?? Speaker(identity: ElementIdentity(type: .any, name: identity.name), frame: frame))
+        return Dictionary(uniqueKeysWithValues: frames.compactMap { identity, frame in
+            if let speaker = speaker(around: frame, saying: identity, in: root, window: window) { return (identity, speaker) }
+            let sameName = nodes(in: root) { ($0.label == identity.name || $0.identifier == identity.name) && $0.frame.intersects(window) }
+            guard isTheOnlyOneNamed(identity, at: frame, among: sameName.map { ($0.elementType, $0.frame) }) else { return nil }
+            return (identity, Speaker(identity: ElementIdentity(type: .any, name: identity.name), frame: frame))
         })
+    }
+
+    static func isTheOnlyOneNamed(_ identity: ElementIdentity, at frame: CGRect, among sameName: [(type: XCUIElement.ElementType, frame: CGRect)]) -> Bool {
+        !sameName.contains { $0.type != identity.type && !$0.frame.intersects(frame) }
     }
 
     private static func speaker(around frame: CGRect, saying words: ElementIdentity? = nil, in root: XCUIElementSnapshot, window: CGRect) -> Speaker? {
@@ -518,7 +541,8 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static func systemBars(of app: XCUIApplication) -> [CGRect] {
-        (app.navigationBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex).filter(\.exists).map(\.frame)
+        guard let root = try? app.snapshot() else { return [] }
+        return nodes(in: root) { $0.elementType == .navigationBar || $0.elementType == .toolbar }.map(\.frame)
     }
 
     private static func shownWords(in app: XCUIApplication) -> [ElementIdentity: CGRect] {
@@ -591,7 +615,7 @@ final class AccessibilityAuditTests: XCTestCase {
         var words: [ElementIdentity: [WordsMeasure: DrawnWords]] = [:]
         var drags = 0
         var cutAtTheEdge = false
-        var bounds = clearBounds(of: app)
+        var bounds: Bounds = (window, window, [])
         var covers: Covers?
         func isWhole(_ frame: CGRect) -> Bool {
             (bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) }) && covers?.hide(frame) != true
@@ -612,7 +636,7 @@ final class AccessibilityAuditTests: XCTestCase {
             found.merge(placed.filter { unmeasured.contains($0.key) && window.intersects($0.value) }.mapValues(\.size)) { first, seen in
                 seen.width * seen.height > first.width * first.height ? seen : first
             }
-            bounds = clearBounds(of: app)
+            bounds = clearBounds(in: root, window: window)
             covers = Covers(in: root, window: window)
             let whole = placed.filter { isWhole($0.value) }
             cutAtTheEdge = placed.values.contains { !isWhole($0) && $0.intersects(bounds.clear) && $0.height < bounds.clear.height }
@@ -653,10 +677,6 @@ final class AccessibilityAuditTests: XCTestCase {
         return (found, letters, words)
     }
 
-    private static func placement(in app: XCUIApplication) -> [String] {
-        (try? app.snapshot()).map { placement(of: $0) } ?? []
-    }
-
     private static func placement(of root: XCUIElementSnapshot) -> [String] {
         var result: [String] = []
         func walk(_ node: XCUIElementSnapshot) {
@@ -688,34 +708,54 @@ final class AccessibilityAuditTests: XCTestCase {
         return onScreen.merging(offScreen) { seen, _ in seen }
     }
 
-    private static func clearBounds(of app: XCUIApplication) -> (window: CGRect, clear: CGRect, bars: [CGRect]) {
-        let window = app.windows.firstMatch.frame
-        var top = window.minY
-        var bottom = window.maxY
-        var bars: [CGRect] = []
-        for bar in app.navigationBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY < window.midY {
-            top = max(top, bar.frame.maxY)
-            bars.append(bar.frame)
+    private static func nodes(in root: XCUIElementSnapshot, where isWanted: (XCUIElementSnapshot) -> Bool) -> [XCUIElementSnapshot] {
+        (isWanted(root) ? [root] : []) + root.children.flatMap { nodes(in: $0, where: isWanted) }
+    }
+
+    private typealias Bounds = (window: CGRect, clear: CGRect, bars: [CGRect])
+
+    @MainActor
+    private struct PageNow {
+        let placement: [String]
+        let bounds: Bounds
+        let covers: Covers
+        let texts: [ShownText]
+        private let root: XCUIElementSnapshot
+
+        init?(_ app: XCUIApplication) {
+            guard let root = try? app.snapshot(), let window = nodes(in: root, where: { $0.elementType == .window }).first else { return nil }
+            self.root = root
+            placement = AccessibilityAuditTests.placement(of: root)
+            bounds = clearBounds(in: root, window: window.frame)
+            covers = Covers(in: root, window: window.frame)
+            texts = AccessibilityAuditTests.texts(in: window)
         }
-        for bar in app.tabBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY > window.midY {
-            bottom = min(bottom, bar.frame.minY)
-            bars.append(bar.frame)
+
+        func showsAllOf(_ identity: ElementIdentity) -> Bool {
+            guard let frame = nodes(in: root, where: { $0.elementType == identity.type && ($0.label == identity.name || $0.identifier == identity.name) }).first?.frame else { return false }
+            return bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) }
         }
-        for keyboard in app.keyboards.allElementsBoundByIndex where keyboard.exists && keyboard.frame.intersects(window) {
-            bottom = min(bottom, keyboard.frame.minY)
-            bars.append(keyboard.frame)
+    }
+
+    private static func clearBounds(in root: XCUIElementSnapshot, window: CGRect) -> Bounds {
+        func frames(_ isWanted: (XCUIElementSnapshot) -> Bool) -> [CGRect] {
+            nodes(in: root) { $0.frame.intersects(window) && isWanted($0) }.map(\.frame)
         }
+        let above = frames { $0.elementType == .navigationBar && $0.frame.minY < window.midY }
+        let below = frames { ($0.elementType == .tabBar || $0.elementType == .toolbar) && $0.frame.minY > window.midY }
+            + frames { $0.elementType == .keyboard }
+        let pinned = frames { $0.identifier.hasPrefix("pinned.") && $0.frame.width >= window.width / 2 }
+        var top = above.map(\.maxY).reduce(window.minY, max)
+        var bottom = below.map(\.minY).reduce(window.maxY, min)
         let middle = (top + bottom) / 2
-        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "pinned."))
-        for bar in pinned.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.width >= window.width / 2 {
-            if bar.frame.minY < middle {
-                top = max(top, bar.frame.maxY)
+        for bar in pinned {
+            if bar.minY < middle {
+                top = max(top, bar.maxY)
             } else {
-                bottom = min(bottom, bar.frame.minY)
+                bottom = min(bottom, bar.minY)
             }
-            bars.append(bar.frame)
         }
-        return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), bars)
+        return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), above + below + pinned)
     }
 
     private static let passingContrast = 4.5
@@ -725,25 +765,23 @@ final class AccessibilityAuditTests: XCTestCase {
         app: XCUIApplication,
         scene: String
     ) -> (kept: [AuditFinding], unproven: Set<ElementIdentity>) {
-        guard found.contains(where: { $0.key.type == "contrast" }), let screen = ShownScreen(app) else { return (found, []) }
-        let window = app.windows.firstMatch.frame
-        let covers = Self.covers(in: app)
+        guard found.contains(where: { $0.key.type == "contrast" }), let screen = ShownScreen(app), let page = PageNow(app) else { return (found, []) }
+        let window = page.bounds.window
         let kept = found.filter { finding in
             guard finding.key.type == "contrast", let identity = finding.identity, window.contains(finding.frame) else { return true }
             if finding.isTurnedOff {
                 print("A11Y_AUDIT_CONTRAST_TURNED_OFF \(finding.key) \(finding.element)")
                 return false
             }
-            guard covers?.hide(finding.frame) != true else { return true }
+            guard !page.covers.hide(finding.frame) else { return true }
             guard let ratio = screen.weakestLetter(in: finding.frame, type: identity.type, spelling: finding.label) else { return true }
             print("A11Y_AUDIT_CONTRAST_MEASURED \(finding.key) \(finding.element) weakest=\(String(format: "%.2f", ratio))")
             return ratio < passingContrast
         }
         guard kept.contains(where: { $0.isUnplacedContrast }) else { return (kept, []) }
-        let visible = texts(in: app).filter { $0.frame.intersects(window) && !isTurnedOff($0, scene: scene) }
-        let bounds = clearBounds(of: app)
+        let visible = page.texts.filter { $0.frame.intersects(window) && !isTurnedOff($0, scene: scene) }
         let names = Set(visible.map { ElementIdentity(type: $0.type, name: $0.label) })
-        let unproven = names.subtracting(readableTexts(names, in: app, bounds: bounds, scene: scene))
+        let unproven = names.subtracting(readableTexts(names, in: app, on: page, scene: scene))
         print("A11Y_AUDIT_CONTRAST_TEXTS \(scene) visible=\(names.count) unproven=\(unproven.count)")
         guard !names.isEmpty, unproven.isEmpty else { return (kept, unproven) }
         return (kept.filter { !$0.isUnplacedContrast }, [])
@@ -784,17 +822,17 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func readableTexts(
         _ wanted: Set<ElementIdentity>,
         in app: XCUIApplication,
-        bounds: (window: CGRect, clear: CGRect, bars: [CGRect]),
+        on page: PageNow,
         scene: String
     ) -> Set<ElementIdentity> {
         guard let screen = ShownScreen(app) else { return [] }
-        let shown = texts(in: app).filter(\.enabled)
-        let covers = Self.covers(in: app)
+        let shown = page.texts.filter(\.enabled)
+        let bounds = page.bounds
         return wanted.filter { identity in
             let whole = shown.filter { text in
                 text.type == identity.type && (text.label == identity.name || text.identifier == identity.name)
                     && (bounds.clear.contains(text.frame) || bounds.bars.contains { $0.contains(text.frame) })
-                    && covers?.hide(text.frame) != true
+                    && !page.covers.hide(text.frame)
             }
             guard !whole.isEmpty else { return false }
             return whole.allSatisfy { text in
@@ -858,14 +896,9 @@ final class AccessibilityAuditTests: XCTestCase {
         }
     }
 
-    private static func covers(in app: XCUIApplication) -> Covers? {
-        (try? app.snapshot()).map { Covers(in: $0, window: app.windows.firstMatch.frame) }
-    }
-
     private static let controlsWithText: Set<XCUIElement.ElementType> = [.button, .link, .textField, .secureTextField, .searchField, .textView, .segmentedControl]
 
-    private static func texts(in app: XCUIApplication) -> [ShownText] {
-        guard let root = try? app.windows.firstMatch.snapshot() else { return [] }
+    private static func texts(in root: XCUIElementSnapshot) -> [ShownText] {
         var found: [ShownText] = []
         @discardableResult
         func walk(_ node: XCUIElementSnapshot) -> Bool {
@@ -892,13 +925,6 @@ final class AccessibilityAuditTests: XCTestCase {
         print("A11Y_AUDIT_CHAT_STATE \(scene) \(when) textViews=\(transcript.textViews.count) headerBottom=\(header.exists ? Int(header.frame.maxY) : -1) lines=\(lines)")
     }
 
-    private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, bounds: (window: CGRect, clear: CGRect, bars: [CGRect])) -> Bool {
-        let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
-        let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
-        guard element.exists else { return false }
-        let frame = element.frame
-        return bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) }
-    }
     private static let midLuminance = 0.5
 
     private static func brightness(of app: XCUIApplication) -> Double {
@@ -1038,6 +1064,7 @@ struct AuditFinding {
     let frame: CGRect
     let type: XCUIAccessibilityAuditType
     let isTurnedOff: Bool
+    var isProvenCut = false
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         frame = issue.element?.frame ?? .zero
@@ -1074,6 +1101,7 @@ struct AuditFinding {
     var isTextSize: Bool { key.type == "dynamicType" || key.type == "textClipped" }
     var isUnplacedTextSize: Bool { identity == nil && isTextSize }
     var isPlacedTextSize: Bool { identity != nil && isTextSize && frame.height > 0 }
+    var needsARecheck: Bool { isPlacedTextSize && !isProvenCut }
 
     var json: [String: String] {
         ["scene": key.scene, "mode": key.mode, "type": key.type, "element": element, "detail": detail]

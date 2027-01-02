@@ -75,7 +75,7 @@ struct DemoVoiceLockScreen: View {
                 } end: { word in
                     Button {} label: { word }
                 }
-                .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
+                .lockScreenCard()
             }
         }
     }
@@ -86,7 +86,7 @@ struct DemoVoiceLockScreen: View {
         } end: { icon in
             Button {} label: { icon }
         }
-        .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
+        .lockScreenCard()
     }
 }
 

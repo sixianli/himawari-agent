@@ -134,4 +134,8 @@ struct WordGrowth {
     }
 
     var cutsNothingShort: Bool { largest.ellipses <= standard.ellipses }
+
+    static func proveACut(_ growths: [WordGrowth?]) -> Bool {
+        !growths.isEmpty && growths.allSatisfy { $0.map { !$0.cutsNothingShort } ?? false }
+    }
 }
