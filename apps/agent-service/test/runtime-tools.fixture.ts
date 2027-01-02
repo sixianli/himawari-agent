@@ -3,11 +3,10 @@ import type {
   PayloadRecord,
   RunPayloadArtifact,
   RuntimeToolInvocation,
-  ServiceStart,
 } from "@himawari-agent/application";
 import { fixedTimeZone } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
-import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
+import { RUN_IDENTITIES } from "@himawari-agent/testing";
 import { vi } from "vitest";
 import {
   ProductionRuntimeTools,
@@ -15,7 +14,6 @@ import {
 } from "../src/production-runtime-tools.js";
 import { outboundContentGate } from "./outbound-content.fixture.js";
 
-const deploymentId = createV02Fixture().scope.authority.deploymentId;
 export const now = "2026-09-06T00:00:00.000Z";
 export const invocation = {
   runId: RUN_IDENTITIES.runId,
@@ -25,7 +23,6 @@ export const invocation = {
   dataClassification: "private",
 } satisfies RuntimeToolInvocation;
 export function runtimeToolFixture() {
-  const start: ServiceStart = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
   const payloads = new Map<string, PayloadRecord>();
   const artifacts = new Map<string, RunPayloadArtifact>();
   let sequence = 0;
@@ -34,7 +31,6 @@ export function runtimeToolFixture() {
     outboundContent: outboundContentGate(),
     ownerId: RUN_IDENTITIES.ownerId,
     agentId: RUN_IDENTITIES.agentId,
-    start: () => start,
     assertRunActive: vi.fn(async () => {}),
     artifacts: {
       lookup: async (input) => artifacts.get(input.operationKey),

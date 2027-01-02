@@ -2625,13 +2625,13 @@ export class SqliteDurableOperations {
     this.database
       .prepare(
         `INSERT INTO job_occurrences (
-          id, job_id, owner_id, agent_id, revision, stable_key, status, deployment_id,
-          authority_epoch, fencing_token, category, data_classification, foreground,
+          id, job_id, owner_id, agent_id, revision, stable_key, status,
+          fencing_token, category, data_classification, foreground,
           parallel_safe, estimated_cost_micros, reserved_cost_micros, spent_cost_micros,
           attempt_count, next_retry_at, deadline_at, run_id, work_lease_id,
           work_lease_holder_id, work_lease_acquired_at, work_lease_expires_at,
           last_error_code, record_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         occurrence.id,
@@ -2641,8 +2641,6 @@ export class SqliteDurableOperations {
         occurrence.revision,
         occurrence.stableKey,
         occurrence.status,
-        start.deploymentId,
-        start.epoch,
         start.startNumber,
         occurrence.category,
         occurrence.dataClassification,
@@ -2669,8 +2667,7 @@ export class SqliteDurableOperations {
     const start = latestServiceStart(this.database, occurrence, this.fail);
     this.database
       .prepare(
-        `UPDATE job_occurrences SET revision = ?, status = ?, deployment_id = ?,
-          authority_epoch = ?, fencing_token = ?, category = ?, data_classification = ?,
+        `UPDATE job_occurrences SET revision = ?, status = ?, fencing_token = ?, category = ?, data_classification = ?,
           foreground = ?, parallel_safe = ?, estimated_cost_micros = ?,
           reserved_cost_micros = ?, spent_cost_micros = ?, attempt_count = ?,
           next_retry_at = ?, deadline_at = ?, run_id = ?, work_lease_id = ?,
@@ -2680,8 +2677,6 @@ export class SqliteDurableOperations {
       .run(
         occurrence.revision,
         occurrence.status,
-        start.deploymentId,
-        start.epoch,
         start.startNumber,
         occurrence.category,
         occurrence.dataClassification,

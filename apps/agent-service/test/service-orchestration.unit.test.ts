@@ -130,7 +130,6 @@ const authority = {
   ownerId: "owner-entry",
   agentId: "agent-entry",
   status: "active",
-  transferId: null,
   authorityEpoch: 1,
   fencingToken: 1,
 };

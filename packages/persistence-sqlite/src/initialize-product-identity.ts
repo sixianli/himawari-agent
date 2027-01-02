@@ -24,7 +24,6 @@ export function initializeProductIdentity(
     status: "active",
     authorityEpoch: 1,
     fencingToken: 1,
-    transferId: null,
   };
   if (!Number.isFinite(Date.parse(input.now))) throw new Error("INITIALIZATION_TIME_INVALID");
   database
@@ -39,7 +38,7 @@ export function initializeProductIdentity(
         .run(authority.agentId, authority.ownerId);
       database
         .prepare(
-          "INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token, transfer_id) VALUES (?, ?, ?, 1, 'active', 1, 1, NULL)",
+          "INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token) VALUES (?, ?, ?, 1, 'active', 1, 1)",
         )
         .run(authority.id, authority.ownerId, authority.agentId);
       database

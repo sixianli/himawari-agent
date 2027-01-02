@@ -606,7 +606,6 @@ export async function installProductPath(options: {
     status: "active",
     authorityEpoch: authority.authorityEpoch,
     fencingToken: authority.fencingToken,
-    transferId: null,
   });
   for (const [name, value] of [
     ["payload-kek.v1", "22".repeat(32)],

@@ -7,13 +7,10 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type CommitStateAndEventsInput, PORT_ERROR_CODES } from "@himawari-agent/application";
 import {
-  activateDeployment,
   createAgentId,
   createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
-  createTransferId,
-  type DeploymentAuthorityState,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -191,38 +188,6 @@ async function integrationRepository(
 }
 
 describe("SQLite product-state transaction boundary", () => {
-  it("persists deployment lifecycle and permanently fences retired deployments", async () => {
-    const paths = await newStateRoot("himawari-sqlite-deployment-");
-    const database = await openMigratedDatabase(paths.databasePath);
-    database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-deployment', 0)").run();
-    database
-      .prepare(
-        "INSERT INTO agents (id, owner_id, revision) VALUES ('agent-deployment', 'owner-deployment', 0)",
-      )
-      .run();
-    database.close();
-    const repository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-    });
-    const port = repository.deploymentAuthorityPort();
-    const inactive: DeploymentAuthorityState = {
-      id: createDeploymentId("deployment-lifecycle"),
-      ownerId: createOwnerId("owner-deployment"),
-      agentId: createAgentId("agent-deployment"),
-      revision: 0,
-      status: "inactive_ready",
-      authorityEpoch: 7,
-      fencingToken: 0,
-      transferId: createTransferId("transfer-deployment"),
-    };
-    expect(await port.save(inactive, 0)).toEqual(inactive);
-    const active = activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 1 });
-    expect(await port.save(active, 0)).toEqual(active);
-    expect(await port.read(active.id)).toEqual(active);
-    await repository.close();
-  });
-
   it("runs synchronous driver work outside the service event loop and serializes writers", async () => {
     const { repository } = await integrationRepository("isolated", {
       stateRoot: "unused",

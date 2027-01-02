@@ -1,10 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import type {
-  OwnerTimeZoneReader,
-  RunArtifactKey,
-  ServiceStart,
-} from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RunArtifactKey } from "@himawari-agent/application";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
@@ -585,13 +581,6 @@ function executionIdentity(invocation: RuntimeToolInvocation) {
   return { ...stable, context };
 }
 
-function identityForEarlierRelease(invocation: RuntimeToolInvocation, start: ServiceStart) {
-  const identity = executionIdentity(invocation);
-  return identity.context
-    ? { ...identity, context: { ...identity.context, authority: start } }
-    : identity;
-}
-
 function appCallTargets(access: AppCallAccess) {
   return [
     { type: "app", ref: access.app },
@@ -971,7 +960,6 @@ export interface ProductionRuntimeToolsOptions {
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
-  readonly start: () => ServiceStart;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
   readonly assertServing?: () => Promise<void>;
   readonly artifacts: RunPayloadArtifactPort;
@@ -2697,7 +2685,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       claimed?.payloadRef ??
       (
         await this.#writeJson(invocation, operationKey, {
-          fingerprint: digest(identityForEarlierRelease(invocation, this.#options.start())),
           callFingerprint,
           [marker]: true,
         })
@@ -3270,7 +3257,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ownerId: this.#options.ownerId,
       agentId: this.#options.agentId,
       now: () => this.#options.clock.now(),
-      start: this.#options.start,
       movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
       answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {

@@ -212,7 +212,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     `owners agents owner_passkeys sign_in_setup_code_attempts
     sign_in_setup_code_uses
     devices product_sessions paired_devices device_request_nonces deployments authority_leases
-    authority_revision authority_transfers grants app_connections
+    authority_revision grants app_connections
     app_connection_apps app_connection_clients chat_app_connections pending_authorizations proactive_connections
     mcp_connections mcp_oauth_clients mcp_oauth_tokens
     mcp_project_approvals vault_items vault_manifests apns_registrations phone_call_activities

@@ -22,7 +22,6 @@ export type DeviceId = Identifier<"DeviceId">;
 export type JobId = Identifier<"JobId">;
 export type OccurrenceId = Identifier<"OccurrenceId">;
 export type BackupId = Identifier<"BackupId">;
-export type TransferId = Identifier<"TransferId">;
 export type HealthSnapshotId = Identifier<"HealthSnapshotId">;
 export type SuggestionId = Identifier<"SuggestionId">;
 export type ReflectionId = Identifier<"ReflectionId">;
@@ -107,10 +106,6 @@ export function createOccurrenceId(value: string): OccurrenceId {
 
 export function createBackupId(value: string): BackupId {
   return createIdentifier(value, "BackupId");
-}
-
-export function createTransferId(value: string): TransferId {
-  return createIdentifier(value, "TransferId");
 }
 
 export function createHealthSnapshotId(value: string): HealthSnapshotId {

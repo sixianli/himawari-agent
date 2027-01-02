@@ -1062,7 +1062,6 @@ describe("state-root lifecycle", () => {
       status: "active" as const,
       authorityEpoch: 2,
       fencingToken: 3,
-      transferId: null,
     });
     await writeAuthorityFile(layout, authority);
     expect((await lstat(layout.authorityFile)).mode & 0o077).toBe(0);

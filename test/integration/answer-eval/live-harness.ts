@@ -500,7 +500,6 @@ function productionToolDescriptors(
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    start: unused,
     assertRunActive: async () => undefined,
     artifacts: unused,
     payloads: unused,

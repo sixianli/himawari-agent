@@ -5,11 +5,10 @@ import type {
   RunExecutionLeaseTransactionGuard,
   StoredRunCheckpoint,
 } from "@himawari-agent/application";
-import type { RunId, ServiceStart } from "@himawari-agent/domain";
-import { createDeploymentId, createRunExecutionLeaseId, createRunId } from "@himawari-agent/domain";
+import type { RunId } from "@himawari-agent/domain";
+import { createRunExecutionLeaseId, createRunId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
-import { latestServiceStart } from "./sqlite-service-start.ts";
 
 interface CheckpointSubject {
   readonly ownerId: string;
@@ -321,32 +320,11 @@ export class SqliteRunCheckpointOperations {
             next.diagnosticCode,
             updatedAt,
             next.suspension ? JSON.stringify(next.suspension) : null,
-            next.handoverPause
-              ? JSON.stringify({
-                  ...next.handoverPause,
-                  authority: this.startForEarlierRelease({ ownerId, agentId }),
-                })
-              : null,
+            next.handoverPause ? JSON.stringify(next.handoverPause) : null,
           );
         return { runId, revision, checkpoint: next };
       })
       .immediate();
-  }
-
-  private startForEarlierRelease(scope: {
-    readonly ownerId: string;
-    readonly agentId: string;
-  }): ServiceStart {
-    const { deploymentId, epoch, startNumber } = latestServiceStart(
-      this.database,
-      scope,
-      this.fail,
-    );
-    return {
-      deploymentId: createDeploymentId(deploymentId),
-      authorityEpoch: epoch,
-      fencingToken: startNumber,
-    };
   }
 
   private read(

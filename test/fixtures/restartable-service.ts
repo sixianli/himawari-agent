@@ -177,7 +177,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
       ...runtimeToolFixture().options,
       ownerId,
       agentId,
-      start: () => start,
       artifacts: repository.runPayloadArtifactPort(ownerId, agentId),
       payloads,
       protector,
