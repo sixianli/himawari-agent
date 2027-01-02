@@ -212,7 +212,6 @@ public actor DeviceActionExecutor {
             blocked: blockedNames.contains(delivery.action),
             permission: await handler.permission.status(),
             permissionName: handler.permission.name,
-            settingsPath: handler.permission.settingsPath,
             now: now()
         )
         var evidence: JSONObject?
@@ -267,7 +266,7 @@ public actor DeviceActionExecutor {
             switch status {
             case .authorized where permission.canGiveMore: return await ask(permission, for: delivery, alreadyGiven: true, because: .permissionNotAsked(permission.name))
             case .notDetermined: return await ask(permission, for: delivery, alreadyGiven: false, because: .permissionNotAsked(permission.name))
-            case .denied: return await ask(permission, for: delivery, alreadyGiven: false, because: .permission(permission.name, settings: permission.settingsPath))
+            case .denied: return await ask(permission, for: delivery, alreadyGiven: false, because: .permission(permission.name))
             case .switchedOff: return await ask(permission, for: delivery, alreadyGiven: false, because: .switchedOff(permission.name))
             case .authorized, .unavailable: break
             }
@@ -289,7 +288,6 @@ public actor DeviceActionExecutor {
             blocked: blocked(delivery.action),
             permission: permission,
             permissionName: handler?.permission.name,
-            settingsPath: handler?.permission.settingsPath,
             now: now()
         ) {
             if let asks = handler?.permission, need(for: asks, after: refusal) != nil {
@@ -451,7 +449,6 @@ public enum DeviceActionGate {
         blocked: Bool,
         permission: DevicePermissionStatus?,
         permissionName: LocalizedLine?,
-        settingsPath: LocalizedLine?,
         now: Date
     ) -> DeviceActionReason? {
         if !implemented { return .notSupported }
@@ -462,7 +459,7 @@ public enum DeviceActionGate {
         case .notDetermined: return .permissionNotAsked(permissionName ?? [:])
         case .unavailable: return .permissionUnavailable(permissionName ?? [:])
         case .switchedOff: return .switchedOff(permissionName ?? [:])
-        case .denied, nil: return .permission(permissionName ?? [:], settings: settingsPath ?? [:])
+        case .denied, nil: return .permission(permissionName ?? [:])
         }
     }
 }

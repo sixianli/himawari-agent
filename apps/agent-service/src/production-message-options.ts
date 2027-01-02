@@ -23,7 +23,6 @@ import {
 import type { MESSAGE_OPTION_LAUNCHES, MessageOptionsV3 } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
-  OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
   OPTION_LAUNCH_DELETE_CHATS_LABEL,
   TOOL_OFFER_OPTIONS,
   TOOL_OFFER_OPTIONS_ANSWER_DONE,
@@ -58,7 +57,6 @@ const BECAUSE_LIMIT = 300;
 type MessageOptionLaunch = (typeof MESSAGE_OPTION_LAUNCHES)[number];
 
 const OPTION_LAUNCH_LABELS: Readonly<Record<MessageOptionLaunch, { readonly text: string }>> = {
-  connect_gmail: OPTION_LAUNCH_CONNECT_GMAIL_LABEL,
   delete_chats: OPTION_LAUNCH_DELETE_CHATS_LABEL,
 };
 
@@ -735,7 +733,10 @@ export class ProductionMessageOptions {
 
   async #set(setId: string): Promise<StoredSet | undefined> {
     const record = await this.#read(`${SET_PREFIX}${setId}`);
-    return record ? (record.value as unknown as StoredSet) : undefined;
+    const set = record ? (record.value as unknown as StoredSet) : undefined;
+    const known = ({ launch }: StoredItem) =>
+      launch === undefined || Object.hasOwn(OPTION_LAUNCH_LABELS, launch);
+    return set?.items.every(known) ? set : undefined;
   }
 
   async #choice(messageId: string): Promise<StoredChoice | undefined> {

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -23,28 +24,34 @@ struct AccessCard: View {
         } extra: {
             EmptyView()
         } answers: {
-            AccessButton(model: model, approval: approval)
+            AccessAnswers(model: model, approval: approval)
         }
-        .modifier(SwipesAway(on: place == .page) { Task { await model.respond(approval, approved: false) } })
     }
 }
 
-private struct SwipesAway: ViewModifier {
-    let on: Bool
-    let drop: () -> Void
+struct AccessAnswers: View {
+    let model: DeviceActionsModel
+    let approval: PendingApproval
 
-    func body(content: Content) -> some View {
-        if on {
-            content
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) { dropButton }
-                .contextMenu { dropButton }
+    var body: some View {
+        if case .onDevice = model.accessPlace(approval) {
+            decline
+                .controlSize(.large)
+                .buttonSizing(.flexible)
         } else {
-            content
+            ButtonPair {
+                AccessButton(model: model, approval: approval)
+            } other: {
+                decline
+            }
         }
     }
 
-    private var dropButton: some View {
-        Button(L.text("access.drop"), action: drop)
+    private var decline: some View {
+        Button(ApprovalWords.decline(approval)) { Task { await model.drop(approval) } }
+            .buttonStyle(.glass)
+            .disabled(model.busy.contains(approval.id) || model.access.asking.contains(approval.id))
+            .accessibilityIdentifier("access.decline")
     }
 }
 
@@ -71,7 +78,9 @@ struct AccessButton: View {
     let model: DeviceActionsModel
     let approval: PendingApproval
     @State private var choosing = false
+    @State private var client: AppClientRequest?
     @Environment(\.openURL) private var openURL
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     var body: some View {
         switch model.accessPlace(approval) {
@@ -79,6 +88,18 @@ struct AccessButton: View {
             EmptyView()
         case .anywhere:
             button(ApprovalWords.confirm(approval), give)
+        case .signIn:
+            button(ApprovalWords.confirm(approval), signIn)
+                .sheet(item: $client) { request in
+                    if let connections = model.access.signIns?.connections {
+                        AppClientPage(store: connections, request: request) { _ in
+                            client = nil
+                            Task { await model.settleConnectedElsewhere() }
+                        }
+                        .systemSheet(Text(approval.title)) { client = nil }
+                        .roomOnMac()
+                    }
+                }
         case .here(.chooseFolder):
             button(L.text("access.chooseFolder")) { choosing = true }
                 .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
@@ -102,6 +123,11 @@ struct AccessButton: View {
         Task { await model.give(approval) }
     }
 
+    private func signIn() {
+        let session = webAuthenticationSession
+        Task { client = await model.signIn(for: approval) { try await session.returnFromSignIn($0, $1) } }
+    }
+
     private func leave(for page: String) {
         guard let url = URL(string: page) else { return }
         model.leavesApp(for: approval)
@@ -111,8 +137,6 @@ struct AccessButton: View {
     private func button(_ label: String, _ act: @escaping () -> Void) -> some View {
         Button(label, action: act)
             .prominentButton()
-            .controlSize(.large)
-            .buttonSizing(.flexible)
             .disabled(model.busy.contains(approval.id) || model.access.asking.contains(approval.id))
             .accessibilityIdentifier("access.give")
     }

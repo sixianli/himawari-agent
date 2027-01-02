@@ -1,0 +1,20 @@
+调用点：apps/agent-service/src/production-approval-withdraw.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.approval-withdraw ==
+用途：approval_withdraw 工具的描述：把一张还在等用户点、但已经用不着的卡收掉
+位置：tools　输出：free-text
+----
+收掉这个对话里一张还在等用户点、但已经用不着的卡（同意卡、要权限的卡、要连接应用的卡、要密码的卡都算）。用户说了不要、不给，你已经换了别的办法、不再需要它，或者那件事已经办好时用：不收，它会一直留在用户的对话、任务页和角标里。card 照抄“还在等用户回答的同意卡片”里那一行开头方括号里的编号，或 device_action 结果里的 card。收掉以后，卡上那件事就不做了；用户还没表态、你也还需要它的不要收。这不是替用户点同意或拒绝，也不能用来绕过同意。
+
+== tools.result.approval-withdraw.done ==
+用途：approval_withdraw 收掉一张卡以后给模型的说明
+位置：tool-result　输出：free-text
+----
+卡已经收掉，用户那边也没有了，卡上那件事不会再做。不用专门告诉用户收了卡，接着办用户要的事。
+
+== tools.result.approval-withdraw.not-waiting ==
+用途：approval_withdraw 没找到那张还在等的卡时给模型的说明
+位置：tool-result　输出：free-text
+----
+这个对话里没有这张还在等的卡：用户可能刚答过，或者编号抄错了。编号照抄“还在等用户回答的同意卡片”里那一行开头方括号里的。

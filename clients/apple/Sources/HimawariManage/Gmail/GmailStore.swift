@@ -63,7 +63,7 @@ public final class GmailStore {
         case needsReconnect(unreadSince: Date?)
     }
 
-    public static let source = "gmail"
+    public nonisolated static let source = "gmail"
     static let callbackHost = "gmail-authorization"
     private static let notReadVerdicts: Set<String> = ["needs_owner", "failed"]
 

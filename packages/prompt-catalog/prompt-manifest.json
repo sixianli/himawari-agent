@@ -15,14 +15,14 @@
     "reason": "把用户原话由程序照抄给验收的人，对不上的照原话算"
   },
   "approval.board.header": {
-    "sha256": "32e8e0076ac5380b7072e8aa6718dc05cdf87715a322d335310874550fadbc8a",
-    "changedIn": "ADR 0383",
-    "reason": "用户改了主意时，新的确认卡能换掉还在等回答的旧卡"
+    "sha256": "1803e37f81b20ee54e01f08a7e8e87c3e455a4c6156c0b220cda7bcd5870408b",
+    "changedIn": "ADR 0449",
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
   },
   "approval.board.line": {
-    "sha256": "9d0159a7113d9a790477d198ba83f1007ce2720bedccd50f436276d791abdfae",
-    "changedIn": "ADR 0299",
-    "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
+    "sha256": "dc7b2a08a4d11c3b0cc22145e752a857d4c09b518b21fd032a0e2a79bfc007ed",
+    "changedIn": "ADR 0449",
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
   },
   "apps.tool-words": {
     "sha256": "a1e79da81d133b5ee670212aa69530972376ee7a258966775d472099eec831b5",
@@ -410,9 +410,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "1d9c511234d72ea1021e825c4bcafa9b0295d40c1e327043509960381fc619f3",
-    "changedIn": "ADR 0443",
-    "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
+    "sha256": "5ece836a621d15c3c115487791e3a8f9337034872ed78fc98631ebc394703d40",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "chat.live-picture": {
     "sha256": "076c61fdcf3b0d3d921d8f185d9829af75317506cc24639f3f9ec1fb69d97a7e",
@@ -1688,11 +1688,6 @@
     "sha256": "cbc9edba651be9f406e145165fb1c66fed00998157c8c80e9925a1d7d74fa1f1",
     "changedIn": "ADR 0376",
     "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
-  },
-  "options.launch.connect-gmail-label": {
-    "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
-    "changedIn": "ADR 0311",
-    "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
   },
   "options.launch.delete-chats-label": {
     "sha256": "034c2f7e68b9668b790663e9f796d0651947d9ffb2795f7677db6f68d2d1657d",
@@ -3985,9 +3980,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.app-action": {
-    "sha256": "58ac21bffcd53f5c39b13d238e0e2416c722a66e2850aeef419d677082b4fecb",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "a3520fa3a034ddb2e189756a28861e4c37c6749a254ec436d2ce58abeab9a879",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.app-action.action": {
     "sha256": "772e77550275331a8716cc8db078c441d23f772171e6f07fbf4da9ccbbfb0eaf",
@@ -4013,6 +4008,11 @@
     "sha256": "45d7ce984bc4797793eb3dbc5aa675c2a27c5c90e3e754f587cbbf14ce3da17b",
     "changedIn": "ADR 0311",
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
+  },
+  "tools.approval-withdraw": {
+    "sha256": "ade28b23ed095e717222261d8344e353b8cc64a40f45d6f4c7d030c0d911361c",
+    "changedIn": "ADR 0449",
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
   },
   "tools.browser": {
     "sha256": "6e868a437abae22d0c968080b3c1ac113abcf7a44e0573135a9df4d07f1d13a4",
@@ -4280,14 +4280,14 @@
     "reason": "网址是图片时直接看原图，read 能看图里的一块，看不清就说看不清用到所有看图场合"
   },
   "tools.mail-read": {
-    "sha256": "ded0d9829ba2574de20b1d6a59d3899aa501728c73b5513c00714e7ac71b655d",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
+    "sha256": "e276696062ba1439bb0d652c87a7986f40dc93f49cacc58392fcf4870d9f2912",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.mail-send": {
-    "sha256": "6d7dffed834dce0cda115231ad5b71b51703131bd5a71fa724c603241171502b",
-    "changedIn": "ADR 0382",
-    "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
+    "sha256": "aee664c18665b5143f689fee2abce4d48b100e0698077e98c07e8a038a2c83cc",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.manage-project": {
     "sha256": "d7e9988a8ad7665fd4116af9bd7b2d7cb562859a0e989c53ac54350180124c08",
@@ -4470,9 +4470,9 @@
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.policy-blocked.reminder": {
-    "sha256": "78c3d67862734d858b4d98ea86c692b815e7a39ddd80767e5f396f4fe6c55669",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "3d36f06443bbc3cddbe3a829f85d00d0fde0643b9abe252bfbfdc7c319f07098",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.policy-blocked.reply-skip-owner-waits": {
     "sha256": "f46c9222dcf81d06d19598cc10ca9077072ea15aa762aa596bdb54c1c5f76812",
@@ -4545,9 +4545,9 @@
     "reason": "通话里用户叫它别说话、或者那句话不是对它说的，也用这个信号，一个字不写"
   },
   "tools.result.app-action.describe": {
-    "sha256": "8526f941a68a5327e9913c2c6adf0183100efc8d47ab89ee6b5aa51f24c0ca26",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "ff95dc8badd3a08b048b6b45ccb40adb4b18b0cfb06aaa5ccc77210f0eecd888",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.result.app-action.failed": {
     "sha256": "7179bf81337f9f6f5ad2c53ca2280f0345cd99f28540859357cd6f900ab30e8f",
@@ -4560,14 +4560,14 @@
     "reason": "改：app_action 加 run（Code Mode），没有应用时改为请主人在“连接”里添加"
   },
   "tools.result.app-action.no-app": {
-    "sha256": "de5a167633a9cc0769897208087d092455cc7d0067ec69912747c124e3f540f4",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "2263631d537e3847e921ae5d24093d5969e815ac7ab6cf89810c52736fab658d",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.result.app-action.not-connected": {
-    "sha256": "e5c8a417f18151fd3ec692d5bbca3121cb64ddebfac5016b1ca60610e71698dd",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "0b53fadbdb27a950c3545497ce3d263bb4cad8cb884820cda30d1060df045d7f",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.result.app-action.result": {
     "sha256": "613b9f1bc91c0b899a6e9c945bea868651aa1facdeed7dad2520725c5cfd80a5",
@@ -4608,6 +4608,21 @@
     "sha256": "56ca3ba7a833898a54240b9ad421ba8375307b29e3b91ca0ffd8c7b441f98e47",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.approval-withdraw.done": {
+    "sha256": "8190185b0e8c40d8f2e1c8b04e9a1c990fe0a5d412763f8bc5ed9652cda0b542",
+    "changedIn": "ADR 0449",
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
+  },
+  "tools.result.approval-withdraw.not-waiting": {
+    "sha256": "b977fde90d5988292ee1a6205a9901f2bea6c2f416a294d354daa40448371e2d",
+    "changedIn": "ADR 0449",
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
+  },
+  "tools.result.approval-withdraw.rejected": {
+    "sha256": "b597f22868a8848392ec10f5fc948e92e293624158da30f3ab72e345607e4217",
+    "changedIn": "ADR 0449",
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
   },
   "tools.result.chat-deletion-offer.rejected": {
     "sha256": "93436f7a87020a6226d21ec8c71e565956b68316f9a66a81d1e8ab9f9045fdd2",
@@ -4665,9 +4680,9 @@
     "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
   },
   "tools.result.device-action.reason.device-policy": {
-    "sha256": "5a0e3e164621a0d12f3db2489fd4e180194964a6fdfbd4016f5b36a7297efa9b",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "a2d7874f1e95980c936e213afa6c03f3199c82a95aba0867c7de1f0612736fc4",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.result.device-action.reason.device-revoked": {
     "sha256": "1b9e45b85dfd8304311feb3755d6842b2559620b99940f4215d95c66df4988c1",
@@ -4700,9 +4715,9 @@
     "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
   },
   "tools.result.device-action.waiting-access": {
-    "sha256": "ec7a2c61ea3c333e5bba6eb5932ef558ba2d8c47084855df6b9b0fbcc9e7049d",
+    "sha256": "e4a4cacbc1e5b5dac8393f8368024ac47ec0da6ae4bd1e826c00b70bf94298ef",
     "changedIn": "ADR 0449",
-    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
+    "reason": "用不着了的卡由 Himawari 自己收掉：等着的卡带上编号，说明什么时候收、怎么收"
   },
   "tools.result.device-action.reason.presence-unproven": {
     "sha256": "26d50102ba4e0dc46c6d9f5cf912f2584b7a0873de8065e512fb2a2ed5c63e02",
@@ -4720,9 +4735,9 @@
     "reason": "设备动作没做成时告诉模型的原因（审批未接上、设备策略、本人未确认、结果未知等）"
   },
   "tools.result.device-action.rejected": {
-    "sha256": "0e0ce8f3be74c3f806f0399b69e5ecd21aa59bd7aedc97e07005a52fc6830c82",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "ad64f78a2deb3e0a29672d60936adec9148b4c715487048d1b5d0ea6410ef665",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.result.device-action.result-unknown": {
     "sha256": "8144d8dfe676228528218135b06edd85f860da3f3a3e1572b1de693024bde0f7",
@@ -5155,9 +5170,9 @@
     "reason": "找不到对应的设置时照实说改不了，不存成规矩，刚弹过同意卡就不许答应以后不弹（12-29 生产上答应了却什么都没存）"
   },
   "tools.result.settings-no-session": {
-    "sha256": "7cd784f07a044afb63bd03e4afdf2afc48f528304d5911fff2043f9c1246fe7e",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d14e178b32f7f9ae2e63a2a49dfbb8c70beb6b3d289ab5e95b2d167f039019f5",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   },
   "tools.result.settings-not-confirmed": {
     "sha256": "741a519cc79dbded76e0932cc37ac0a428c5c634e2b8e319c78f096f847d0ea0",
@@ -5523,5 +5538,35 @@
     "sha256": "ed77c2e8a674ca41d9bde7f4ab5b1b68c387f98be47b6735d13630a2fff685ff",
     "changedIn": "ADR 0449",
     "reason": "缺权限、或用户关掉了某个动作时，授权卡由程序放进对话；Himawari 也能在用户要给权限时把那张卡放出来。"
+  },
+  "tools.result.connect.declined": {
+    "sha256": "56a53ecdb6a383a4a1f7c0ac29a9342b2e2db783c2ce592bafd977832420c862",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
+  },
+  "tools.result.connect.old-app": {
+    "sha256": "c0e700972a6e5caabe6a86682f04743f6d3a20739af4ad57de687e8d50e49002",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
+  },
+  "tools.result.connect.still-missing": {
+    "sha256": "cd99ee09b5f5f49642f6c1c148d2d78b7b8e384bf90614f08095d5c9a82af404",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
+  },
+  "tools.result.connect.unasked": {
+    "sha256": "abf1fc8ff621be04aad5a004b8bb330909c8898883c86112c01705e474cfcf9f",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
+  },
+  "tools.result.device-action.access-off": {
+    "sha256": "64a023d9520febb0a0f6970a159a702e46cb2c2a72c1ca1b64e482e07290ba38",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
+  },
+  "tools.result.files-folder-gone": {
+    "sha256": "39311bcb5bd1928ac8cedf9018694d3844c1e0f69ff2f51055d7eb72a561c1af",
+    "changedIn": "ADR 0449",
+    "reason": "缺授权时在聊天里出卡，不再叫用户自己去设置里找"
   }
 }

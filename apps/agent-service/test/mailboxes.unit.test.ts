@@ -109,9 +109,25 @@ describe("reading the owner's mailboxes together with Himawari's own", () => {
     });
   });
 
-  it("[ADR-0382] without Himawari's own mailbox nothing changes", () => {
+  it("[ADR-0382] without Himawari's own mailbox nothing changes", async () => {
     const gmail = mailbox(GMAIL, "g1");
-    expect(readEveryMailbox(gmail, undefined)).toBe(gmail);
+    const alone = readEveryMailbox(gmail, undefined);
+    expect(await alone?.searchMail("x", 20, signal)).toEqual(found(GMAIL, "g1"));
+    expect(await alone?.searchMail("x", 20, signal, GMAIL)).toEqual(found(GMAIL, "g1"));
     expect(readEveryMailbox(undefined, undefined)).toBeUndefined();
+  });
+
+  it("[ADR-0449] gmail as the account means the owner's own mailbox, connected or not", async () => {
+    const both = readEveryMailbox(mailbox(GMAIL, "g1"), own);
+    expect(await both?.searchMail("x", 20, signal, "gmail")).toEqual(found(GMAIL, "g1"));
+    const gone = mailbox(GMAIL, "g1", { kind: "not_connected" });
+    for (const reader of [
+      readEveryMailbox(gone, own),
+      readEveryMailbox(gone, undefined),
+      readEveryMailbox(undefined, own),
+    ])
+      expect(await reader?.searchMail("x", 20, signal, "gmail")).toEqual({
+        kind: "not_connected",
+      });
   });
 });

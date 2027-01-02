@@ -3,6 +3,7 @@ export * from "./identifiers.js";
 export * from "./machine-secrets.js";
 export * from "./mail-codes.js";
 export * from "./observation.js";
+export * from "./own-ids.js";
 export * from "./picture-secrets.js";
 export * from "./redaction.js";
 export * from "./restoration.js";

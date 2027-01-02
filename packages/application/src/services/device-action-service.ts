@@ -192,6 +192,7 @@ export type DeviceActionRequestOutcome =
       readonly evidence: Readonly<Record<string, unknown>> | null;
       readonly detail: DeviceActionDetail;
       readonly access: DeviceAccessNeed | null;
+      readonly approvalId: string | null;
     };
 
 export interface DeviceActionDelivery {
@@ -564,6 +565,28 @@ export class DeviceActionService {
     }
   }
 
+  async noLongerNeeded(approvalId: string): Promise<void> {
+    const { store, scope } = this.#options;
+    const waiting = await store.list({
+      ...scope,
+      deviceId: null,
+      states: ["waiting_owner"],
+      limit: RECONCILE_BATCH,
+      approvalId,
+    });
+    for (const { id } of waiting) {
+      const dropped = await store.decide({
+        ...scope,
+        id,
+        approved: false,
+        withdrawn: true,
+        ownerPresent: false,
+        now: this.#options.now(),
+      });
+      if (dropped?.state === "rejected") await this.#ledger(dropped);
+    }
+  }
+
   async settle(): Promise<void> {
     await this.reconcile();
     const settled = await this.#options.store.settleDue({
@@ -598,6 +621,7 @@ export class DeviceActionService {
       evidence: plainObject(result?.["evidence"]) ? result["evidence"] : null,
       detail,
       access,
+      approvalId: record.approvalId,
     };
   }
 

@@ -13,15 +13,20 @@ import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import {
   renderPrompt,
+  TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF,
   TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED,
   TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_POLICY,
   TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS,
+  TOOL_RESULT_FILES_FOLDER_GONE,
+  TOOL_RESULT_FILES_NO_FOLDER,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.js";
+import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
+import { ProductionApprovalWithdraw } from "../../apps/agent-service/src/production-approval-withdraw.js";
 import { productionDeviceAccessAsks } from "../../apps/agent-service/src/production-device-access-asks.js";
 import { productionDeviceActionAuthorization } from "../../apps/agent-service/src/production-device-action-authorization.js";
 import {
@@ -273,7 +278,34 @@ async function owner(
     await passOn();
     return reply;
   };
+  const board = (threadId = MAIN) =>
+    new ProductionApprovalBoard({ ownerId, agentId, store, clock }).board(threadId);
+  const cancelled: string[] = [];
+  const withdrawal = new ProductionApprovalWithdraw({
+    ownerId,
+    agentId,
+    approvals: store,
+    sources: repository.runExecutionSource(ownerId, agentId),
+    runs: repository.runLifecycle(ownerId, agentId),
+    clock,
+    cancelRun: async ({ runId }) => {
+      cancelled.push(runId);
+    },
+    deviceActions: () => h.actions.service,
+  });
+  const withdraw = async (card: string, threadId = MAIN) =>
+    withdrawal.run({
+      runId: createRunId("run-later"),
+      toolCallId: "call:withdraw",
+      capabilityRef: "owner.approval.withdraw",
+      arguments: { card },
+      dataClassification: "private",
+      context: { threadId },
+    } as never);
   return {
+    board,
+    withdraw,
+    cancelled,
     h,
     client,
     act,
@@ -380,6 +412,69 @@ describe("[ADR-0449] an action that lacks a permission asks for it in the chat a
         renderPrompt(TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED, { name: "日历" }),
       ),
     );
+    await o.close();
+  });
+
+  it("when Himawari no longer needs the permission, the card goes everywhere, nobody is told the owner refused, and the phone does nothing", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await o.act("run-1", TODAY, "call:read");
+    await o.lacks();
+    const card = await only(o);
+    expect(await o.act("run-1", TODAY, "call:read")).toMatchObject({ card: card.id });
+    expect(await o.board()).toContain(`[${card.id}]`);
+    expect(await o.withdraw(card.id)).toMatchObject({ withdrawn: true });
+    await o.h.actions.service.settle();
+    await o.passOn();
+    expect(await o.cards()).toEqual([]);
+    expect(await o.board()).toBeUndefined();
+    expect(await states(o)).toEqual(["rejected"]);
+    expect((await o.rows())[0]?.reasonCode).toBe("authorization_denied");
+    expect(o.sent).toEqual([]);
+    expect(o.cancelled).toEqual([]);
+    expect(await o.claim()).toEqual([]);
+    expect(await o.withdraw(card.id)).toMatchObject({ withdrawn: false });
+    await o.close();
+  });
+
+  it("a card withdrawn earlier does not stop a later request from asking on a new card", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await o.act("run-1", TODAY);
+    await o.lacks();
+    const first = await only(o);
+    await o.withdraw(first.id);
+    await o.act("run-1", TOMORROW);
+    await o.lacks();
+    expect((await only(o)).id).not.toBe(first.id);
+    await o.close();
+  });
+
+  it("the round that stopped to wait for the withdrawn card is ended too, so nothing stays waiting", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await o.act("run-1", TODAY);
+    await o.lacks();
+    const database = openQualifiedDatabase(path.join(o.h.stateRoot, "product.sqlite"));
+    try {
+      database.prepare("UPDATE runs SET status = 'awaiting_approval' WHERE id = 'run-1'").run();
+    } finally {
+      database.close();
+    }
+    await o.withdraw((await only(o)).id);
+    expect(o.cancelled).toEqual(["run-1"]);
+    await o.close();
+  });
+
+  it("[reverse] a card of another conversation is not withdrawn from this one", async () => {
+    const o = await owner();
+    await round(o.h, "run-1");
+    await o.act("run-1", TODAY);
+    await o.lacks();
+    const card = await only(o);
+    expect(await o.withdraw(card.id, "elsewhere")).toMatchObject({ withdrawn: false });
+    expect((await only(o)).id).toBe(card.id);
+    expect(await states(o)).toEqual(["waiting_owner"]);
     await o.close();
   });
 
@@ -610,6 +705,26 @@ describe("[ADR-0449] what the owner turned off is offered back only when the own
     expect(again).toMatchObject({ state: "switched_off" });
     expect(JSON.stringify(again)).not.toContain("steps");
     await o.close();
+  });
+
+  it("when what it needs went away while it was working, says to start again for the card; an older app keeps its own words", async () => {
+    const said = async (o: Awaited<ReturnType<typeof owner>>, reason: string) => {
+      const read = { action: "files.find", arguments: {} };
+      await o.act("run-1", read, `call:${reason}`);
+      const [delivery] = await o.claim();
+      await o.finish(delivery?.["id"], { outcome: "failed", reason });
+      return (await o.act("run-1", read, `call:${reason}`))["note"];
+    };
+    const o = await owner();
+    await round(o.h, "run-1");
+    expect(await said(o, "FILES_SWITCHED_OFF")).toBe(TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text);
+    expect(await said(o, "FILES_NO_FOLDER")).toBe(TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text);
+    expect(await said(o, "FILES_UNREACHABLE")).toBe(TOOL_RESULT_FILES_FOLDER_GONE.text);
+    await o.close();
+    const older = await owner({ access: undefined });
+    await round(older.h, "run-1");
+    expect(await said(older, "FILES_NO_FOLDER")).toBe(TOOL_RESULT_FILES_NO_FOLDER.text);
+    await older.close();
   });
 
   it("carries on by itself when it is turned on in the settings instead, and takes the card away", async () => {

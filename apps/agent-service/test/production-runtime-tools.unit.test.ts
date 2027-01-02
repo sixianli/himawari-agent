@@ -170,7 +170,6 @@ describe("ProductionRuntimeTools", () => {
         quietRun: () => quiet,
         messageOptions: {
           offer: vi.fn(async () => ({ offered: true })),
-          offerLaunch: vi.fn(),
           recordProposalOutcome: vi.fn(),
         },
       });
@@ -1566,6 +1565,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
   ).toEqual([
     "acceptance_report",
     "app_action",
+    "approval_withdraw",
     "background_job_tell",
     "browser",
     "chat_deletion_offer",
@@ -1634,7 +1634,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     reviews,
     owed: { run: vi.fn() },
     recovery: { run: vi.fn(), observe: vi.fn(), repeats: () => false },
-    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
+    messageOptions: { offer: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {

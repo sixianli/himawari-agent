@@ -161,6 +161,9 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
           ...(outcome.state === "waiting_owner" && outcome.access
             ? { waitingAccess: outcome.access.name["zh-CN"] ?? outcome.access.id }
             : {}),
+          ...(outcome.state === "waiting_owner" && outcome.approvalId !== null
+            ? { card: outcome.approvalId }
+            : {}),
           ...(outcome.reason === null ? {} : { reason: outcome.reason }),
           ...(outcome.evidence === null
             ? {}

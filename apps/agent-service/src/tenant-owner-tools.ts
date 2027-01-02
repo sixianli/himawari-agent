@@ -134,6 +134,7 @@ export async function startOwnerTools(
     ownerAddresses,
     conversationTools: conversationSearch.conversationTools,
     vault: deviceWork.vault,
+    deviceLateReads: deviceWork.deviceLateReads,
   });
   return {
     judging,
