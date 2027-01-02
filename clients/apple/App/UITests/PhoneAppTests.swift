@@ -36,12 +36,13 @@ final class PhoneAppTests: XCTestCase {
         XCTAssertEqual(opened.label, "shown", "the card did not open")
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for (title, name) in [("先别碰", "working"), ("还给你", "done")] {
-            let island = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-            let said = island.waitForExistence(timeout: 20)
+        for (titles, line, name) in [(["先别碰", "Hands off"], "正在找 5 块以下的美式", "working"), (["好了", "Done"], "乙店冰美式", "done")] {
+            let inEitherLanguage = NSCompoundPredicate(orPredicateWithSubpredicates: titles.map { NSPredicate(format: "label CONTAINS %@", $0) })
+            let words = NSCompoundPredicate(andPredicateWithSubpredicates: [inEitherLanguage, NSPredicate(format: "label CONTAINS %@", line)])
+            let said = springboard.descendants(matching: .any).matching(words).firstMatch.waitForExistence(timeout: 20)
             attachScreenshot("phone-app-island-\(name)", app: springboard)
             if !said { print("UI_ISLAND_TREE " + springboard.debugDescription.replacingOccurrences(of: "\n", with: " | ")) }
-            XCTAssertTrue(said, "the island does not say \(title)")
+            XCTAssertTrue(said, "the island does not say \(titles[0]) with \(line)")
         }
     }
 
