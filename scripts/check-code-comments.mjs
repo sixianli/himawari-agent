@@ -195,15 +195,12 @@ export function findComments(path, text = readFileSync(path, "utf8")) {
     .filter((comment) => !(comment.line === 1 && comment.text.startsWith("#!")));
 }
 
-export const FROZEN_COPIES = ["scripts/delivery-mode/packet-template/"];
-
 export function scannedFiles(root) {
   return execFileSync("git", ["ls-files", "-z"], { cwd: root })
     .toString("utf8")
     .split("\0")
     .filter(Boolean)
-    .filter((file) => languageOf(file) !== null)
-    .filter((file) => !FROZEN_COPIES.some((prefix) => file.startsWith(prefix)));
+    .filter((file) => languageOf(file) !== null);
 }
 
 export function commentsIn(root, files = scannedFiles(root)) {

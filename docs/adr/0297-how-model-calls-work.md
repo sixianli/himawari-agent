@@ -102,7 +102,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### 念出来的声音
 
 - 手机要把她的回答念出来时，一句一句调用签名接口 `POST /api/device/v1/speech`（请求体只有 `{"text"}`）。服务端经 Magpie 的原样转发入口 `/v1/magpie/native/{服务方}/…` 调阿里云百炼国际站的 `qwen3-tts-flash`（HTTP 流式，SSE 即服务器一段段推送的事件流），把收到的 PCM 音频（未压缩的原始采样）原样流给手机。不用 WebSocket 版实时接口，因为 Magpie 的原样转发只转 HTTP。
-- 模型、声音、语言、首包等待上限和每句字数上限都写在配置的 `speech` 一节，由 `strict-configuration.ts` 严格校验，并经上线包的 `TARGET_SPEECH_JSON` 写入生产；不写这一节就不开这项功能，接口回 `503 SPEECH_UNAVAILABLE`。
+- 模型、声音、语言、首包等待上限和每句字数上限都写在配置的 `speech` 一节，由 `strict-configuration.ts` 严格校验，上线时从实例文件的 `configTargets.speech` 写进生产配置；不写这一节就不开这项功能，接口回 `503 SPEECH_UNAVAILABLE`。
 - 这条出口不经 `ModelEgress`：发出前用 `redactForExternalText` 检查，只要检出密码或密钥就整句拒绝（`422 SPEECH_SENSITIVE_TEXT`），由手机用系统声音在本机念，原文不出机器。`npm run check:egress-redaction` 只允许 `speech-synthesis.ts` 发这种请求，且必须带这道检查。
 - 首包超过配置的上限回 `504`，服务方拒绝回 `502`；手机遇到任何错误都改用本机声音念这一句。每句的字数、首包毫秒数、流式时长和字节数写进 `speech.synthesized` 日志。
 

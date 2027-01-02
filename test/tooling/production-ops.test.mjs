@@ -2641,17 +2641,18 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
       git("add", ".");
       git("commit", "-q", "-m", file);
     }
-    const ciDeploy = readFileSync(
-      path.resolve(operations, "../delivery-mode/ci-deploy.sh"),
-      "utf8",
+    const asked = spawnSync(
+      "python3",
+      [
+        "-c",
+        "import json, sys; sys.path.insert(0, sys.argv[1]); import deploy; print(json.dumps({name: not deploy.NOT_DEPLOYED.match(name) for name in sys.argv[2:]}))",
+        path.resolve(operations, "../deploy"),
+        ...files,
+      ],
+      { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } },
     );
-    const skipPattern = /grep -v -E '([^']+)'/u.exec(ciDeploy)[1];
-    const serverWouldDeploy = Object.fromEntries(
-      files.map((file) => [
-        file,
-        spawnSync("grep", ["-v", "-E", skipPattern], { input: `${file}\n` }).status === 0,
-      ]),
-    );
+    expect(asked.stderr).toBe("");
+    const serverWouldDeploy = JSON.parse(asked.stdout);
     const runuser = path.join(directory, "runuser");
     writeFileSync(runuser, '#!/bin/bash\nshift 3\nexec "$@"\n');
     chmodSync(runuser, 0o755);
@@ -4693,10 +4694,10 @@ process.exit(${answers} ? 0 : 1);
     const seeded = spawnSync("python3", [
       "-I",
       path.join(delivery, "rehearsal/make-seed.py"),
-      path.join(delivery, "packet-template/maintenance/production-shape-config-template.json"),
+      path.join(delivery, "rehearsal/production-shape-config.json"),
       path.join(delivery, "instances/andy-production.json"),
       path.join(directory, "seed"),
-      path.join(delivery, "make-packet.py"),
+      path.join(operations, "../deploy/config_targets.py"),
     ]);
     expect(seeded.status).toBe(0);
     const usual = JSON.parse(
@@ -5753,24 +5754,21 @@ if "--wait-seconds" in sys.argv and tries < 3:
   it("[I-261229-irsa] names what answered a request that failed while a release was switched, and how soon the next one was fine", () => {
     const directory = temporary();
     const base = path.join(directory, "deploy");
-    const logs = (packet) => {
-      const made = path.join(base, "production", packet, "run-logs");
+    const logs = (name) => {
+      const made = path.join(base, "runs", name);
       mkdirSync(made, { recursive: true });
-      return path.join(made, "handoff-probe-20261229T030221Z.jsonl");
+      return path.join(made, "handoff-probe.jsonl");
     };
     const request = (start, end, rest) => JSON.stringify({ kind: "request", start, end, ...rest });
     writeFileSync(
-      logs("2026-12-29-c58a9db1ed681-change-packet-01"),
+      logs("c58a9db1ed68"),
       [
         request(100, 102.823, { ok: true, status: 200 }),
         request(102.259, 102.781, { ok: false, status: 503 }),
         "cut off",
       ].join("\n"),
     );
-    writeFileSync(
-      logs("2026-12-29-c0d9fac7d91de-change-packet-01"),
-      request(1, 2, { ok: true, status: 200 }),
-    );
+    writeFileSync(logs("c0d9fac7d91d"), request(1, 2, { ok: true, status: 200 }));
     const { child } = run("deploy-host", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_DEPLOY_BASE: base,
@@ -5783,7 +5781,7 @@ if "--wait-seconds" in sys.argv and tries < 3:
       .split("\n")
       .filter((line) => line.startsWith("OPS_DEPLOY_HANDOFF_FAILED"));
     expect(failed).toEqual([
-      "OPS_DEPLOY_HANDOFF_FAILED packet=2026-12-29-c58a9db1ed681-change-packet-01 answer=503 waitedMs=522 nextGoodAnswerAfterMs=42 failed=1 of=2",
+      "OPS_DEPLOY_HANDOFF_FAILED run=c58a9db1ed68 answer=503 waitedMs=522 nextGoodAnswerAfterMs=42 failed=1 of=2",
     ]);
   });
 

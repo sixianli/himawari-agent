@@ -1,5 +1,4 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,11 +11,9 @@ import {
 } from "../../scripts/check-migration-conflicts.mjs";
 import {
   analyzeMigrations,
-  checkAgainstApplied,
-  compareOrders,
   olderReleaseProblems,
-  replayAll,
 } from "../../scripts/migration-conflicts/analyze.mjs";
+import { historyRowProblems } from "../../scripts/migration-conflicts/history-rows.mjs";
 import { nextMigrationId, validName } from "../../scripts/new-migration.mjs";
 
 const base = [
@@ -245,9 +242,10 @@ describe("data, string literals and the production order", () => {
     const seed = entry("0001", "start", "CREATE TABLE t (id INTEGER PRIMARY KEY);");
     const later = entry("20261114000009", "insert_row", "INSERT INTO t VALUES (1);");
     const early = entry("20261114000001", "delete_row", "DELETE FROM t WHERE id = 1;");
-    const problems = compareOrders({
-      entries: [seed, early, later],
-      appliedIds: ["0001", "20261114000009"],
+    const problems = analyzeMigrations({
+      base: [seed, later],
+      added: [early],
+      meta: { 20261114000001: { alters: ["t"] } },
     });
     expect(problems[0]).toMatch(/^ORDER_DEPENDENT/);
   });
@@ -257,7 +255,11 @@ describe("data, string literals and the production order", () => {
     const later = entry("20261114000009", "insert_row", "INSERT INTO t VALUES ('a');");
     const early = entry("20261114000001", "delete_row", "DELETE FROM t WHERE v = 'a';");
     expect(
-      compareOrders({ entries: [seed, early, later], appliedIds: ["0001", "20261114000009"] })[0],
+      analyzeMigrations({
+        base: [seed, later],
+        added: [early],
+        meta: { 20261114000001: { alters: ["t"] } },
+      })[0],
     ).toMatch(/^ORDER_DEPENDENT/);
   });
 
@@ -282,133 +284,11 @@ describe("data, string literals and the production order", () => {
       "copy",
       "CREATE TABLE kinds_copy AS SELECT * FROM kinds;",
     );
-    const entries = [...kinds, first, second];
-    expect(compareOrders({ entries, appliedIds: ["0001", "20261114000009"] })[0]).toMatch(
+    const meta = { 20261114000001: { alters: ["kinds"] } };
+    expect(analyzeMigrations({ base: [...kinds, second], added: [first], meta })[0]).toMatch(
       /^ORDER_DEPENDENT/,
     );
-    expect(compareOrders({ entries, appliedIds: ["0001", "20261114000001"] })).toEqual([]);
-    expect(compareOrders({ entries, appliedIds: ["0001", "99999999999999"] })[0]).toMatch(
-      /^APPLIED_ID_NOT_IN_COMMIT/,
-    );
-  });
-});
-
-describe("checking a commit against what production applied", () => {
-  const seed = entry("0001", "start", "CREATE TABLE t (id INTEGER PRIMARY KEY);");
-  const sha = (text) => createHash("sha256").update(text).digest("hex");
-
-  it("rejects a commit whose already-applied migration was edited", () => {
-    const problems = checkAgainstApplied({
-      entries: [{ ...seed, sql: `${seed.sql} -- edited` }],
-      applied: [{ id: "0001", digest: sha(seed.sql) }],
-    });
-    expect(problems[0]).toMatch(/^APPLIED_MIGRATION_CHANGED/);
-  });
-
-  it("accepts the same bytes and runs the pending migrations through the full analysis", () => {
-    const pendingBad = entry("20261114000001", "alter_t", "ALTER TABLE t ADD COLUMN x TEXT;");
-    expect(
-      checkAgainstApplied({
-        entries: [seed, pendingBad],
-        applied: [{ id: "0001", digest: sha(seed.sql) }],
-      })[0],
-    ).toMatch(/^UNDECLARED_ALTERATION/);
-    expect(
-      checkAgainstApplied({
-        entries: [seed, pendingBad],
-        applied: [{ id: "0001", digest: sha(seed.sql) }],
-        meta: { 20261114000001: { alters: ["t"] } },
-      }),
-    ).toEqual([]);
-  });
-
-  it("treats pending numbered migrations as the approved baseline, not as new ones", () => {
-    const second = entry(
-      "0002",
-      "second",
-      "DROP TABLE t; CREATE TABLE t (id INTEGER, extra TEXT);",
-    );
-    const stamped = entry("20261114000001", "more", "CREATE TABLE more (id INTEGER);");
-    expect(
-      checkAgainstApplied({
-        entries: [seed, second, stamped],
-        applied: [{ id: "0001", digest: sha(seed.sql) }],
-      }),
-    ).toEqual([]);
-  });
-
-  it("lets pending stamped migrations depend on earlier pending ones, as they already do on main", () => {
-    const kinds = entry("20261114000001", "kinds", "CREATE TABLE kinds (kind TEXT PRIMARY KEY);");
-    const useKinds = entry("20261114000002", "use_kinds", "INSERT INTO kinds VALUES ('a');");
-    const applied = [{ id: "0001", digest: sha(seed.sql) }];
-    expect(checkAgainstApplied({ entries: [seed, kinds, useKinds], applied })).toEqual([]);
-    expect(analyzeMigrations({ base: [seed], added: [kinds, useKinds] }).join("\n")).toMatch(
-      /MIGRATION_FAILS 20261114000002_use_kinds\.sql: no such table: kinds/,
-    );
-  });
-
-  it("still rejects a pending migration that fails even after the earlier pending ones", () => {
-    const kinds = entry("20261114000001", "kinds", "CREATE TABLE kinds (kind TEXT PRIMARY KEY);");
-    const broken = entry("20261114000002", "broken", "INSERT INTO missing VALUES ('a');");
-    const applied = [{ id: "0001", digest: sha(seed.sql) }];
-    expect(checkAgainstApplied({ entries: [seed, kinds, broken], applied })[0]).toMatch(
-      /^FULL_REPLAY_FAILS no such table: missing/,
-    );
-  });
-
-  it("reports a failing pending migration as a problem even when a valid one follows it", () => {
-    const kinds = entry("20261114000001", "kinds", "CREATE TABLE kinds (kind TEXT PRIMARY KEY);");
-    const broken = entry("20261114000002", "broken", "INSERT INTO missing VALUES ('a');");
-    const later = entry("20261114000003", "later", "CREATE TABLE later (id INTEGER);");
-    const problems = analyzeMigrations({
-      base: [seed],
-      added: [kinds, broken, later],
-      sequential: true,
-    });
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(
-      /^MIGRATION_FAILS 20261114000002_broken\.sql: no such table: missing/,
-    );
-  });
-
-  it("rejects an applied migration whose name differs from the commit", () => {
-    expect(
-      checkAgainstApplied({
-        entries: [seed],
-        applied: [{ id: "0001", digest: sha(seed.sql), name: "other_name" }],
-      })[0],
-    ).toMatch(/^APPLIED_MIGRATION_RENAMED 0001/);
-    expect(
-      checkAgainstApplied({
-        entries: [seed],
-        applied: [{ id: "0001", digest: sha(seed.sql), name: seed.name }],
-      }),
-    ).toEqual([]);
-  });
-
-  it("rejects an applied entry that carries no digest", () => {
-    expect(checkAgainstApplied({ entries: [seed], applied: [{ id: "0001" }] })[0]).toMatch(
-      /^APPLIED_MIGRATION_DIGEST_MISSING 0001/,
-    );
-    expect(
-      checkAgainstApplied({ entries: [seed], applied: [{ id: "0001", digest: "" }] })[0],
-    ).toMatch(/^APPLIED_MIGRATION_DIGEST_MISSING 0001/);
-  });
-
-  it("rejects an applied id the commit does not have", () => {
-    expect(checkAgainstApplied({ entries: [seed], applied: [{ id: "0002" }] })[0]).toMatch(
-      /^APPLIED_ID_NOT_IN_COMMIT/,
-    );
-  });
-});
-
-describe("full replay", () => {
-  it("passes an ordered set that applies and fails one that does not", () => {
-    const first = entry("0001", "start", "CREATE TABLE t (id INTEGER);");
-    const second = entry("20261114000001", "more", "ALTER TABLE t ADD COLUMN x TEXT;");
-    expect(replayAll([first, second])).toEqual([]);
-    expect(replayAll([second, first])[0]).toMatch(/^FULL_REPLAY_FAILS/);
-    expect(replayAll([first, first])[0]).toMatch(/^DUPLICATE_ID/);
+    expect(analyzeMigrations({ base: [...kinds, first], added: [second], meta })).toEqual([]);
   });
 });
 
@@ -429,11 +309,6 @@ describe("migration generator", () => {
 
 describe("check-migration-conflicts command", () => {
   const script = new URL("../../scripts/check-migration-conflicts.mjs", import.meta.url).pathname;
-
-  it("replays every migration at a real commit", () => {
-    const output = execFileSync("node", [script, "--commit", "HEAD"], { encoding: "utf8" });
-    expect(output).toMatch(/^MIGRATION_CONFLICTS passed commit=HEAD/);
-  });
 
   it("fails instead of comparing against a stale main when the fetch fails", () => {
     const result = spawnSync("node", [script], {
@@ -465,17 +340,6 @@ describe("check-migration-conflicts command", () => {
     });
     expect(result.stderr).not.toMatch(/FETCH_FAILED/);
     expect(result.stdout).toMatch(/^MIGRATION_CONFLICTS passed/);
-  });
-
-  it("fails on a commit that does not exist", () => {
-    const result = spawnSync(
-      "node",
-      [script, "--commit", "0000000000000000000000000000000000000000"],
-      {
-        encoding: "utf8",
-      },
-    );
-    expect(result.status).not.toBe(0);
   });
 });
 
@@ -691,5 +555,89 @@ describe("[I-261129-45rf] the release being replaced keeps working on the migrat
     }
     expect(releaseSourcesMentioning("HEAD", ["no_such_table_anywhere"])).toEqual([]);
     expect(releaseSourcesMentioning("HEAD", [])).toEqual([]);
+  });
+});
+
+describe("history rows the deploy compares", () => {
+  const history = [
+    entry("0001", "start", "CREATE TABLE runs (id TEXT PRIMARY KEY, status TEXT, old TEXT);"),
+  ];
+  const refused = (sql) =>
+    historyRowProblems({
+      base: history,
+      added: [entry("20270103000001", "change", sql)],
+      tables: ["runs"],
+    }).map((problem) => problem.split(":")[0]);
+  const TOUCHED = ["HISTORY_ROWS_TOUCHED 20270103000001_change.sql runs"];
+  const SAVED = "CREATE TEMP TABLE saved_runs AS SELECT rowid AS saved_rowid, * FROM runs;";
+  const REBUILT = "DROP TABLE runs; CREATE TABLE runs (id TEXT PRIMARY KEY, status TEXT);";
+  const BACK =
+    "INSERT INTO runs (rowid, id, status) SELECT saved_rowid, id, status FROM saved_runs;";
+
+  it.each([
+    [
+      "adds a column and fills only it",
+      "ALTER TABLE runs ADD COLUMN seen INTEGER; UPDATE runs SET seen = coalesce(1, 2) WHERE status = 'a;b';",
+    ],
+    ["drops a column", "ALTER TABLE runs DROP COLUMN old;"],
+    ["puts every row back under its number", `${SAVED} ${REBUILT} ${BACK} DROP TABLE saved_runs;`],
+    [
+      "moves the rows to a new table that takes the name",
+      "CREATE TABLE runs_rebuilt (id TEXT PRIMARY KEY, status TEXT); INSERT INTO runs_rebuilt (rowid, id, status) SELECT rowid, id, status FROM runs; DROP TABLE runs; ALTER TABLE runs_rebuilt RENAME TO runs;",
+    ],
+    [
+      "adds an index and a trigger",
+      "CREATE INDEX runs_status ON runs (status); CREATE TRIGGER runs_gone AFTER DELETE ON runs BEGIN UPDATE runs SET status = 'x'; DELETE FROM runs; END;",
+    ],
+    ["changes another table", "CREATE TABLE notes (id TEXT); DELETE FROM notes;"],
+  ])("accepts a migration that %s", (_what, sql) => {
+    expect(refused(sql)).toEqual([]);
+  });
+
+  it.each([
+    ["fills a column that was there already", "UPDATE runs SET status = 'done';"],
+    [
+      "fills an old column beside a new one",
+      "ALTER TABLE runs ADD COLUMN seen INTEGER; UPDATE runs SET seen = 1, status = 'done';",
+    ],
+    ["deletes rows", "DELETE FROM runs WHERE status = 'done';"],
+    ["adds rows", "INSERT INTO runs VALUES ('r', 's', 'o');"],
+    [
+      "gives the rows new numbers",
+      `CREATE TEMP TABLE saved_runs AS SELECT * FROM runs; ${REBUILT} INSERT INTO runs SELECT id, status FROM saved_runs;`,
+    ],
+    [
+      "puts back only some rows",
+      `${SAVED} ${REBUILT} INSERT INTO runs (rowid, id, status) SELECT saved_rowid, id, status FROM saved_runs WHERE status = 'done';`,
+    ],
+    [
+      "swaps two columns",
+      `${SAVED} ${REBUILT} INSERT INTO runs (rowid, id, status) SELECT saved_rowid, status, id FROM saved_runs;`,
+    ],
+    [
+      "leaves out a column the table keeps",
+      `${SAVED} ${REBUILT} INSERT INTO runs (rowid, id) SELECT saved_rowid, id FROM saved_runs;`,
+    ],
+    [
+      "changes the saved rows first",
+      `${SAVED} UPDATE saved_runs SET status = 'x'; ${REBUILT} ${BACK}`,
+    ],
+    ["never puts the rows back", `${SAVED} ${REBUILT}`],
+  ])("I-261210-2nm3 refuses a migration that %s", (_what, sql) => {
+    expect([...new Set(refused(sql))]).toEqual(TOUCHED);
+  });
+
+  it("accepts the rebuild of the model calls that went live with every row number kept", () => {
+    const { legacy, stamped } = loadEntries();
+    const name = "20270102014711_service_start_details_optional.sql";
+    const at = stamped.findIndex(({ file }) => file === name);
+    const problems = (sql) =>
+      historyRowProblems({
+        base: [...legacy, ...stamped.slice(0, at)],
+        added: [{ ...stamped[at], sql }],
+        tables: ["model_invocation_identities"],
+      });
+    expect(problems(stamped[at].sql)).toEqual([]);
+    expect(problems(`${stamped[at].sql} DELETE FROM model_invocation_identities;`)).toHaveLength(1);
   });
 });

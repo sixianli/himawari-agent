@@ -15,16 +15,9 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const comparedTables = [
-  "runs",
-  "threads",
-  "thread_gateway_events",
-  "run_coordination_checkpoints",
-  "model_budget_accounts",
-  "model_budget_allocations",
-  "model_invocation_identities",
-  "run_payload_artifacts",
-];
+const comparedTables = JSON.parse(
+  readFileSync(new URL("./history-tables.json", import.meta.url), "utf8"),
+);
 
 class CopyCheckFailure extends Error {
   constructor(code, detail) {

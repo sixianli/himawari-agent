@@ -259,18 +259,5 @@ class RealDeployTest(unittest.TestCase):
         self.assertNotEqual(0, missing.returncode)
 
 
-class DeployScriptTest(unittest.TestCase):
-    def test_every_deploy_runs_the_probe_around_the_switch_and_reports_it_whether_it_passed_or_failed(self):
-        text = (HERE / 'ci-deploy.sh').read_text()
-        start = text.index('\nhandoff_start\n')
-        self.assertLess(start, text.index('bash "$here/deploy.sh" "$packet"'))
-        failed = text[text.index('if [[ "$deploy_code" -ne 0 ]]; then'):text.index('echo "CI_DEPLOY_READBACK"')]
-        self.assertIn('handoff_finish', failed)
-        ready = text[text.index('echo "CI_DEPLOY_READY $commit"'):]
-        self.assertLess(ready.index('handoff_finish'), ready.index('refuse HANDOFF_GAP_OVER'))
-        not_ready = text[text.rindex('  sleep 5\ndone\n'):text.rindex('echo "CI_DEPLOY_NOT_READY')]
-        self.assertIn('handoff_finish', not_ready)
-
-
 if __name__ == '__main__':
     unittest.main()

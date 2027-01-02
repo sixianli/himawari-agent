@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import {
   isRetiredName,
@@ -19,7 +18,7 @@ const FORBIDDEN = [
   { pattern: /\bwritable_schema\b/i, label: "writable_schema" },
 ];
 
-function withoutComments(sql) {
+export function withoutComments(sql) {
   let output = "";
   let index = 0;
   while (index < sql.length) {
@@ -164,18 +163,21 @@ function cloneFrom(entries) {
   return database;
 }
 
-function snapshotOf(entries) {
-  const database = cloneFrom(entries);
-  const result = snapshot(database);
+export function migratedColumns(base, entry, table) {
+  const database = cloneFrom(base);
+  const names = () => database.pragma(`table_info(${table})`).map(({ name }) => name);
+  const before = names();
+  applyAll(database, [entry]);
+  const after = names();
   database.close();
-  return result;
+  return { before, after };
 }
 
 function tableOf(key) {
   return key.slice(key.indexOf(":") + 1);
 }
 
-export function analyzeMigrations({ base, added, meta = {}, sequential = false }) {
+export function analyzeMigrations({ base, added, meta = {} }) {
   const problems = [];
   const ids = new Set();
   for (const entry of added) {
@@ -201,13 +203,8 @@ export function analyzeMigrations({ base, added, meta = {}, sequential = false }
 
   const touched = new Map();
   const written = new Map();
-  const ordered = sequential
-    ? [...added].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
-    : added;
-  for (const [position, entry] of ordered.entries()) {
-    const stepBase = sequential ? [...base, ...ordered.slice(0, position)] : base;
-    const stepBaseSnapshot = sequential ? snapshotOf(stepBase) : baseSnapshot;
-    const database = cloneFrom(stepBase);
+  for (const entry of added) {
+    const database = cloneFrom(base);
     const rowsBefore = tableRows(database);
     const sqlBefore = new Map(
       database
@@ -220,10 +217,9 @@ export function analyzeMigrations({ base, added, meta = {}, sequential = false }
     } catch (error) {
       problems.push(`MIGRATION_FAILS ${entry.file}: ${error.message}`);
       database.close();
-      if (sequential) break;
       continue;
     }
-    const diff = diffSnapshots(stepBaseSnapshot, snapshot(database));
+    const diff = diffSnapshots(baseSnapshot, snapshot(database));
     const rowsAfter = tableRows(database);
     const sqlAfter = new Map(
       database
@@ -275,8 +271,7 @@ export function analyzeMigrations({ base, added, meta = {}, sequential = false }
   if (problems.length > 0) return problems;
 
   const sorted = [...added].sort((left, right) => (left.id < right.id ? -1 : 1));
-  const pairLimit = sequential ? 0 : sorted.length;
-  for (let i = 0; i < pairLimit; i += 1) {
+  for (let i = 0; i < sorted.length; i += 1) {
     for (let j = i + 1; j < sorted.length; j += 1) {
       const left = sorted[i];
       const right = sorted[j];
@@ -361,98 +356,5 @@ export function olderReleaseProblems({ base, added, meta = {}, sourcesMentioning
   } finally {
     database.close();
   }
-  return problems;
-}
-
-export function compareOrders({ entries, appliedIds }) {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const unknown = appliedIds.filter((id) => !byId.has(id));
-  if (unknown.length > 0) return [`APPLIED_ID_NOT_IN_COMMIT ${unknown.slice(0, 3).join(", ")}`];
-  const applied = appliedIds.map((id) => byId.get(id));
-  const appliedSet = new Set(appliedIds);
-  const pending = entries
-    .filter((entry) => !appliedSet.has(entry.id))
-    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-  const fresh = [...entries].sort((left, right) =>
-    left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
-  );
-  const problems = [];
-  try {
-    const before = cloneFrom(applied);
-    const beforeRows = tableRows(before);
-    const production = cloneFrom([...applied, ...pending]);
-    const afterRows = tableRows(production);
-    const created = [...afterRows.keys()].filter((name) => !beforeRows.has(name));
-    const compared = writtenTables(beforeRows, afterRows, created);
-    const reference = cloneFrom(fresh);
-    if (schemaDump(production, compared) !== schemaDump(reference, compared)) {
-      problems.push(
-        "ORDER_DEPENDENT the production order (existing first, then the pending ones) differs from a fresh database",
-      );
-    }
-    problems.push(...integrityProblems(production, "production order"));
-    before.close();
-    production.close();
-    reference.close();
-  } catch (error) {
-    problems.push(`FULL_REPLAY_FAILS ${error.message}`);
-  }
-  return problems;
-}
-
-export function replayAll(entries) {
-  const problems = [];
-  const seen = new Set();
-  for (const entry of entries) {
-    if (seen.has(entry.id)) problems.push(`DUPLICATE_ID ${entry.id}`);
-    seen.add(entry.id);
-    for (const label of forbiddenOutsideLiterals(entry.sql))
-      problems.push(`FORBIDDEN_STATEMENT ${entry.file} uses ${label}`);
-  }
-  if (problems.length > 0) return problems;
-  try {
-    cloneFrom(entries).close();
-  } catch (error) {
-    problems.push(`FULL_REPLAY_FAILS ${error.message}`);
-  }
-  return problems;
-}
-
-export function checkAgainstApplied({ entries, applied, meta = {} }) {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const problems = [];
-  for (const { id, digest, name } of applied) {
-    const entry = byId.get(id);
-    if (!entry) {
-      problems.push(`APPLIED_ID_NOT_IN_COMMIT ${id}`);
-      continue;
-    }
-    if (!digest) {
-      problems.push(`APPLIED_MIGRATION_DIGEST_MISSING ${id}`);
-      continue;
-    }
-    if (name !== undefined && entry.name !== name) {
-      problems.push(
-        `APPLIED_MIGRATION_RENAMED ${id} was applied as "${name}" but the commit calls it "${entry.name}"`,
-      );
-      continue;
-    }
-    if (createHash("sha256").update(entry.sql).digest("hex") !== digest) {
-      problems.push(
-        `APPLIED_MIGRATION_CHANGED ${entry.file} differs from what the production database applied`,
-      );
-    }
-  }
-  if (problems.length > 0) return problems;
-  const appliedIds = applied.map((item) => item.id);
-  const appliedSet = new Set(appliedIds);
-  problems.push(...compareOrders({ entries, appliedIds }));
-  const pending = entries
-    .filter((entry) => !appliedSet.has(entry.id))
-    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-  const isLegacy = (entry) => /^\d{4}$/.test(entry.id);
-  const base = [...appliedIds.map((id) => byId.get(id)), ...pending.filter(isLegacy)];
-  const added = pending.filter((entry) => !isLegacy(entry));
-  problems.push(...analyzeMigrations({ base, added, meta, sequential: true }));
   return problems;
 }

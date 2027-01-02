@@ -131,10 +131,7 @@ describe("production service lifecycle", () => {
 
   it("[I-261223-a0mi] gives up on a stuck step before the pair supervisor kills the service", async () => {
     const supervisor = await readFile(
-      new URL(
-        "../../../scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
-        import.meta.url,
-      ),
+      new URL("../../../scripts/deploy/pair-supervisor.mjs", import.meta.url),
       "utf8",
     );
     const killedAfterMs = Number(/^const STOP_TIMEOUT_MS = (\d+);$/mu.exec(supervisor)?.[1]);

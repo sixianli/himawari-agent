@@ -1,6 +1,9 @@
+import json
 from pathlib import Path
 import sys
+import types
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -239,6 +242,39 @@ class HandoverTest(unittest.TestCase):
         self.machine.silent_after = 0
         with self.assertRaisesRegex(handover.HandoverFailed, 'NEW_RELEASE_UNHEALTHY_WITHOUT_A_WARM_OLD_RELEASE'):
             self.perform()
+
+
+class FailureEventsTest(unittest.TestCase):
+    TAG = '[I-120]'
+
+    def failures(self, *messages):
+        started = [{'component': 'pair-supervisor', 'event': 'pair.next_started', 'requestId': 'r1', 'generation': 'new'}, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'generation': 'new', 'name': 'agent', 'pid': 201}]
+        return handover.generation_view([({'_PID': '201', '__REALTIME_TIMESTAMP': '1'}, message) for message in [*started, *messages]], 'r1')['failures']
+
+    def test_work_the_service_tries_again_by_itself_does_not_fail_the_handover(self):
+        for event in ('memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'):
+            self.assertEqual(self.failures({'component': AGENT, 'event': event, 'code': 'LATER'}, {'component': AGENT, 'event': 'service.ready'}), [], event)
+
+    def test_fatal_and_unlisted_events_fail_the_handover_and_are_named_without_their_text(self):
+        events = ['future.sync_retryable', 'service.failed', 'future.place_lost', 'future.prewarm.failed']
+        self.assertEqual([failure['event'] for failure in self.failures(*[{'component': AGENT, 'event': event} for event in events])], events)
+        self.assertEqual(self.failures({'component': AGENT, 'event': 'future.sync_failed', 'code': 'LATER', 'retryInMs': '1000', 'text': 'owner said hello'}), [{'component': AGENT, 'event': 'future.sync_failed', 'code': 'LATER'}])
+
+
+class MachineTest(unittest.TestCase):
+    TAG = '[I-261212-tkzw]'
+
+    def answered(self, output, ask):
+        with unittest.mock.patch.object(handover.subprocess, 'run', return_value=types.SimpleNamespace(stdout=output)):
+            return ask(handover.Machine('himawari-prod.service', '/etc/himawari/handover.json'))
+
+    def test_a_journal_line_journald_stored_as_bytes_is_skipped_instead_of_crashing_the_handover(self):
+        lines = [{'MESSAGE': list('Skipping pci_bus_id\x1b[m'.encode())}, {'MESSAGE': 'plain text'}, {}, {'MESSAGE': '[1]'}, {'MESSAGE': '{"event":"service.ready"}'}]
+        entries = self.answered(''.join(json.dumps(line) + '\n' for line in lines), lambda machine: machine.journal(5.0))
+        self.assertEqual([message for _, message in entries], [{'event': 'service.ready'}])
+
+    def test_I261212_a_property_systemd_leaves_out_reads_as_empty(self):
+        self.assertEqual(self.answered('ActiveState=active\nMainPID=4242\n', lambda machine: machine.show()), {'ActiveState': 'active', 'MainPID': '4242', 'InvocationID': ''})
 
 
 if __name__ == '__main__':

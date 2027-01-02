@@ -782,7 +782,7 @@ Andy 让 Agent 写一个贪吃蛇游戏，做到第 16 步时回答突然只剩�
 
 **相关 ADR/PR**
 
-[ADR 0074](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0074-claude-runs-production-deployments.md)、[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md)；[PR #27](https://github.com/sixianli/himawari-agent/pull/27)、[PR #29](https://github.com/sixianli/himawari-agent/pull/29)；[lessons：复制上一次操作包时留下旧文件和旧文件名](lessons.md#copied-packet-stale-names)、[lessons：操作包里写死的摘要和文件清单没跟着内容更新](lessons.md#stale-packet-pins)。
+[ADR 0074](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0074-claude-runs-production-deployments.md)、[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md)；[PR #27](https://github.com/sixianli/himawari-agent/pull/27)、[PR #29](https://github.com/sixianli/himawari-agent/pull/29)；[lessons：复制上一次操作包时留下旧文件和旧文件名](https://github.com/sixianli/himawari-agent/blob/df23db950a/docs/lessons.md#copied-packet-stale-names)、[lessons：操作包里写死的摘要和文件清单没跟着内容更新](https://github.com/sixianli/himawari-agent/blob/df23db950a/docs/lessons.md#stale-packet-pins)。
 
 **面试 30 秒版**
 
@@ -1284,7 +1284,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 
 **背景与现象**
 
-2026-10-26 第十一次上线（代码 `aa563155`）的验收读回首页返回 200 就结束了。约 16 分钟后 Andy 报告：已经打开的页面在服务重启后，审批卡一直停在“正在加载权威状态”，设置里“允许联网搜索”勾不上，之前给过的搜索许可也失效了（出处：[lessons：上线验收只查了首页 200 没真点网页](lessons.md#release-without-browser-walkthrough)）。Andy 决定不退回旧版本，要求把这一版修好再上。
+2026-10-26 第十一次上线（代码 `aa563155`）的验收读回首页返回 200 就结束了。约 16 分钟后 Andy 报告：已经打开的页面在服务重启后，审批卡一直停在“正在加载权威状态”，设置里“允许联网搜索”勾不上，之前给过的搜索许可也失效了（出处：[lessons：上线验收只查了首页 200 没真点网页](https://github.com/sixianli/himawari-agent/blob/df23db950a/docs/lessons.md#release-without-browser-walkthrough)）。Andy 决定不退回旧版本，要求把这一版修好再上。
 
 修复版作为第十二次上线。第一次尝试在停服之后失败，自动回退也失败，服务停了约 15 分钟，由 Claude 手动回退到第十一版。第二次尝试通过，停服约 11 分钟。
 
@@ -1299,16 +1299,16 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 
 第十二次第一次尝试失败，也有两个原因：
 
-3. **切换脚本带着上一版的预期。** 操作包（上线用的整套固定脚本和输入）是复制第十一次的再改。停服后切换版本前，`systemd/S7-switch-start-readback.py` 要核对生产机的原配置，它仍要求原配置的读网页上限是 32768（第十一次之前的值），于是报 `TWELFTH_SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED`，新版本没有启动。“新配置应该长什么样”在操作包里写了两遍：维护脚本 `maintenance/maintenance-common.mjs` 那份改了并有测试，S7 的 Python 那份没改，也没有测试运行它。
-4. **回退脚本拼错了步骤名。** `scripts/delivery-mode/rollback.py` 按数据库版本号拼出 S3_COPY56、S9_RAW_RESTORE56 这样的步骤名，而操作包里这些步骤一直叫 `S3_COPY51`、`S9_RAW_RESTORE51`、`S9_RAW_CONTROL51`。回退找不到 s3_copy56-result.json 停下了。它的测试只用数据库第 51 版的操作包跑过，名字恰好对上。
+3. **切换脚本带着上一版的预期。** 操作包（上线用的整套固定脚本和输入）是复制第十一次的再改。停服后切换版本前，当时的 S7 切换脚本（Python）要核对生产机的原配置，它仍要求原配置的读网页上限是 32768（第十一次之前的值），于是报“原配置变了”，新版本没有启动。“新配置应该长什么样”在操作包里写了两遍：Node 写的维护脚本那份改了并有测试，S7 的 Python 那份没改，也没有测试运行它。
+4. **回退脚本拼错了步骤名。** [scripts/delivery-mode/rollback.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/rollback.py) 按数据库版本号拼出 S3_COPY56、S9_RAW_RESTORE56 这样的步骤名，而操作包里这些步骤一直叫 `S3_COPY51`、[S9_RAW_RESTORE51](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py)、[S9_RAW_CONTROL51](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py)。回退找不到 s3_copy56-result.json 停下了。它的测试只用数据库第 51 版的操作包跑过，名字恰好对上。
 
 **我们的方案**
 
 1. 页面收到 403 `PORT_NOT_AUTHORITATIVE` 时重新读一次服务配置；部署、轮次或编号变了，就换一个新的接口客户端，审批卡和搜索开关重新加载（提交 `470b6d30`）。
 2. 搜索许可的摘要只覆盖模型和数据接收方，读网页上限这类参数变了不影响许可（`470b6d30`）。旧摘要对不上新摘要，所以 Andy 上线后要重新勾一次“允许联网搜索”。
-3. 上线门槛：`scripts/delivery-mode/deploy.sh` 先运行 当时的走查门槛脚本（2026-11-30 已删）。操作包里没有这个安装包在真实浏览器里的验收结果（首页、搜索开关、新闻搜索、长回答、记忆页、服务重启后已打开的页面，共 6 项），就以退出码 5 停下，不碰生产机（`856a2cee`）。
-4. 切换脚本：改正核对函数，并在操作包里加 `systemd/verify-switch-config-fixtures.py`，每次出包都运行。它要求 S7 算出的新配置和维护脚本算出的逐字节相同，并要求 7 种旧值或缺项都被拒绝。
-5. 回退脚本：改用操作包里固定的步骤名；`scripts/delivery-mode/test_rollback.py` 要求回退要跑的步骤都在操作包的步骤表里，恢复点报告名和 `deploy.sh` 实际跑的那个 S3 步骤对应（`2135359c`）。
+3. 上线门槛：[scripts/delivery-mode/deploy.sh](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/deploy.sh) 先运行 当时的走查门槛脚本（2026-11-30 已删）。操作包里没有这个安装包在真实浏览器里的验收结果（首页、搜索开关、新闻搜索、长回答、记忆页、服务重启后已打开的页面，共 6 项），就以退出码 5 停下，不碰生产机（`856a2cee`）。
+4. 切换脚本：改正核对函数，并在操作包里加一份切换配置的夹具检查，每次出包都运行。它要求 S7 算出的新配置和维护脚本算出的逐字节相同，并要求 7 种旧值或缺项都被拒绝。
+5. 回退脚本：改用操作包里固定的步骤名；[scripts/delivery-mode/test_rollback.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_rollback.py) 要求回退要跑的步骤都在操作包的步骤表里，恢复点报告名和 `deploy.sh` 实际跑的那个 S3 步骤对应（`2135359c`）。
 6. 失败时先恢复服务：用改好的回退脚本副本手动回退，数据库用停服后立刻做的副本恢复，服务回到第十一版之后再查原因。
 
 **方案讨论与备选**
@@ -1321,7 +1321,7 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 | 再写一条“复制操作包要逐个核对”的提醒 | 不用写代码 | 同类错误在第十次上线时已经第三次出现，书面提醒没挡住；[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md) 要求加硬约束 |
 | 出包时按参数自动生成整套脚本 | 从根上消除复制残留 | 改动大，交给单独的线程做 |
 
-放弃了什么：S7 和维护脚本仍各有一份“新配置的样子”，只是靠测试保证两份一致；出包检查在 `.ci-output/`（不进仓库），`deploy.sh` 不强制要求跑过它。停服后的验收（`S6_ACCEPTANCE`）仍然在停服期间跑，约占 7 分钟。
+放弃了什么：S7 和维护脚本仍各有一份“新配置的样子”，只是靠测试保证两份一致；出包检查在 `.ci-output/`（不进仓库），`deploy.sh` 不强制要求跑过它。停服后的验收（[S6_ACCEPTANCE](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py)）仍然在停服期间跑，约占 7 分钟。
 
 **业界主流做法**
 
@@ -1337,13 +1337,13 @@ lessons 共 25 条；第十次上线中“复制操作包留旧名”达到第�
 
 - 网页验收对第十一版 `aa563155` 重现了问题（服务重启后，设置里的开关等 60 秒仍勾不上），对修好的 `470b6d30` 六项全部通过（Hermes `pp15-old-accept/`、`pp15-new-accept/`，记录在 lessons）。
 - 第十二次第一次尝试：11:04:26 UTC 停服，11:15:35 S7 切换失败，自动回退失败，11:19:43 手动回退完成，停服约 15 分钟（`.ci-output/production/twelfth-attempt1-20261026/run-logs/`）。
-- 第二次尝试：12:07:25 UTC 停服，12:18:14 新版本服务启动，停服约 11 分钟；其中停服后的验收 `S6_ACCEPTANCE` 占 6 分 45 秒（12:07:54 到 12:14:39）（操作包 `run-logs/deploy-20261026T120047Z.log`）。上线后读回：服务在运行、首页返回 200、前端目录指向第十二版、模型上下文 1000000、输出上限 32768，服务日志没有警告。
-- 两道新检查：第一次尝试的 S7 脚本让出包检查报错并以 1 退出，改好的通过 9 项；旧的 `rollback.py` 让回退测试失败，改好的通过 13 项（Hermes `himawari-tests/twelfth/`、`news-latency/evidence/ck19/`）。
+- 第二次尝试：12:07:25 UTC 停服，12:18:14 新版本服务启动，停服约 11 分钟；其中停服后的验收 [S6_ACCEPTANCE](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py) 占 6 分 45 秒（12:07:54 到 12:14:39）（操作包 `run-logs/deploy-20261026T120047Z.log`）。上线后读回：服务在运行、首页返回 200、前端目录指向第十二版、模型上下文 1000000、输出上限 32768，服务日志没有警告。
+- 两道新检查：第一次尝试的 S7 脚本让出包检查报错并以 1 退出，改好的通过 9 项；旧的 [rollback.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/rollback.py) 让回退测试失败，改好的通过 13 项（Hermes `himawari-tests/twelfth/`、`news-latency/evidence/ck19/`）。
 - Andy 试用后的搜索耗时：未测量，待补。
 
 **相关 ADR/PR**
 
-[ADR 0071](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0071-replaceable-web-search-and-fetch-providers.md)、[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md)、[ADR 0074](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0074-claude-runs-production-deployments.md)；[PR #38](https://github.com/sixianli/himawari-agent/pull/38)（提交 `470b6d30`、`856a2cee`、`2135359c`）；[lessons：上线验收只查了首页 200 没真点网页](lessons.md#release-without-browser-walkthrough)、[lessons：复制上一次操作包时留下旧文件和旧文件名](lessons.md#copied-packet-stale-names)；相关：[案例 11](#case-tenth-deploy)、[案例 12](#case-static-root)、[案例 19](#case-sandbox-lost-race)。
+[ADR 0071](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0071-replaceable-web-search-and-fetch-providers.md)、[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md)、[ADR 0074](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0074-claude-runs-production-deployments.md)；[PR #38](https://github.com/sixianli/himawari-agent/pull/38)（提交 `470b6d30`、`856a2cee`、`2135359c`）；[lessons：上线验收只查了首页 200 没真点网页](https://github.com/sixianli/himawari-agent/blob/df23db950a/docs/lessons.md#release-without-browser-walkthrough)、[lessons：复制上一次操作包时留下旧文件和旧文件名](https://github.com/sixianli/himawari-agent/blob/df23db950a/docs/lessons.md#copied-packet-stale-names)；相关：[案例 11](#case-tenth-deploy)、[案例 12](#case-static-root)、[案例 19](#case-sandbox-lost-race)。
 
 **面试 30 秒版**
 
@@ -1629,26 +1629,28 @@ Andy 选了“过程记录不等落盘”。现在只有过程记录（执行过
 
 ## 案例 25：上线操作包从“复制上一次再手改”改成“按参数生成”
 
+后续：这套按参数生成的操作包用到 2027-01-02，之后整套删掉，换成“一个版本一个文件夹，试过再换指向”（[ADR 0447](adr/0447-deploy-is-one-folder-and-one-pointer.md#decisions)）。下面写的是当时的做法。
+
 **背景与现象**
 
-Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本、输入和材料，由 `scripts/delivery-mode/deploy.sh` 按步骤执行，停服、换版本、失败就自动回退。到 2026-10-26，每次的操作包都是复制上一次的再手改“第几次”、版本目录、数据库版本号、配置预期和材料摘要，生成工具放在 Mac 和 Hermes（测试机）上被 git 忽略的 `.ci-output/` 里。
+Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本、输入和材料，由 [scripts/delivery-mode/deploy.sh](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/deploy.sh) 按步骤执行，停服、换版本、失败就自动回退。到 2026-10-26，每次的操作包都是复制上一次的再手改“第几次”、版本目录、数据库版本号、配置预期和材料摘要，生成工具放在 Mac 和 Hermes（测试机）上被 git 忽略的 `.ci-output/` 里。
 
 后果是同一类错误反复在停服之后才暴露：第十次上线读错旧文件名 s7-catalog-after51.json，停服约 17 分钟后回退；第十二次上线切换脚本带着上一版的配置预期、回退脚本又拼错步骤名，停服约 15 分钟（[案例 20](#case-eleventh-twelfth-deploy)）。同时出包要 49 分钟到 1 小时，第十二次成功那次停服约 11 分钟。Andy 的原话：“这个时间也太长了吧？还能加快吗？因为我希望的是快速迭代上线验证。”
 
 **根因**
 
 1. **要变的值散在 146 个文件里，靠人记得改。** 一次上线要变的值只有十几个，但它们被抄进很多脚本。上一次的值看起来和这一次一样合理，复制后没有任何东西机械地对照“这一次应该是什么”。代码证据：第十二次的 S7 切换脚本里，原配置读网页上限 32768 是从第十一次抄来的，而维护脚本里同一个预期已经改成 102400。
-2. **之前的硬约束都是“复制之后再查”。** 每次出事后加一道检查（文件摘要表、交接文件名、切换配置夹具），只能拦已经想到的那类旧值，而且检查本身也在 `.ci-output/` 里靠复制带到下一次。把操作包搬进仓库时又找到一处没被任何检查发现的旧副本：包里的 `workspace-lifecycle-audit.mjs` 只认到数据库第 56 版，代码已改成认 57 版（提交 `bfa6162`），第十三次升库时会在停服后失败。
-3. **慢在冻结和停服后的验收。** 冻结（读生产状态、算绑定）离上线很远，中间服务一重启配置指纹就变，只能整套重做；停服后的验收 `S6_ACCEPTANCE` 占了 11 分钟停服里的 6 分 45 秒。
+2. **之前的硬约束都是“复制之后再查”。** 每次出事后加一道检查（文件摘要表、交接文件名、切换配置夹具），只能拦已经想到的那类旧值，而且检查本身也在 `.ci-output/` 里靠复制带到下一次。把操作包搬进仓库时又找到一处没被任何检查发现的旧副本：包里的 [workspace-lifecycle-audit.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/fixtures/twelfth-frozen-sha256.json) 只认到数据库第 56 版，代码已改成认 57 版（提交 `bfa6162`），第十三次升库时会在停服后失败。
+3. **慢在冻结和停服后的验收。** 冻结（读生产状态、算绑定）离上线很远，中间服务一重启配置指纹就变，只能整套重做；停服后的验收 [S6_ACCEPTANCE](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py) 占了 11 分钟停服里的 6 分 45 秒。
 
 **我们的方案**
 
-1. **模板加参数。** 第十二次冻结的操作包改写成模板 `scripts/delivery-mode/packet-template/`，每个随上线变化的值换成 `__PKT_名字__` 占位，文件名里的也一样；生成器 `scripts/delivery-mode/make-packet.py` 渲染时缺参数或留下占位都拒绝。
+1. **模板加参数。** 第十二次冻结的操作包改写成一套模板，每个随上线变化的值换成 `__PKT_名字__` 占位，文件名里的也一样；生成器 [make-packet.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/make-packet.py) 渲染时缺参数或留下占位都拒绝。
 2. **只让人决定该人决定的事。** 输入只有提交（默认 `origin/main`）和实例文件（主机和这次要设的模型上限、读网页上限）。“第几次”、旧版本目录、原配置的值从生产机只读读出；数据库版本从生产读回和提交里的迁移文件推出；材料摘要从 Hermes 上对这个提交的构建算出；包里带的仓库文件副本按这个提交刷新。
 3. **数据库升级变成模板的通用能力。** 代码版本更高时，生成器从 `migration-engine.ts` 取出要补的迁移，`S7_CONFIG_APPLY` 用新版本的 `himawari db migrate` 升库，并核对历史、能力目录、授权和回执内容不变。迁移如果改写这些要保留的表，出包时就拒绝。出包检查里加一项：用这个提交装出来的命令，把一个真实的旧版本数据库升到新版本。
 4. **检查前移到出包，上线只认生成器出的包。** 16 项操作包检查（升库时 17 项）在 Hermes 上并行跑，不过就不出包，结果写进 `packet-checks.json`；`deploy.sh` 发现包里没有生成器的记录，以退出码 6 停下，生产机上什么都不动。
-5. **冻结紧挨上线，停服前核对。** 出包最后一步冻结，过时了用 `make-packet.py freeze` 约一分钟重冻；上线前检查在停服前对比配置摘要、服务单元摘要和授权轮次、编号，变了就不停服并提示重冻。
-6. **验收挪到停服之前。** 步骤顺序改成 `S1_INSTALL → S6_ACCEPTANCE → S2_STOP`，验收失败时旧版本照常服务。
+5. **冻结紧挨上线，停服前核对。** 出包最后一步冻结，过时了用生成器的 freeze 命令约一分钟重冻；上线前检查在停服前对比配置摘要、服务单元摘要和授权轮次、编号，变了就不停服并提示重冻。
+6. **验收挪到停服之前。** 步骤顺序改成 [S1_INSTALL → S6_ACCEPTANCE → S2_STOP](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py)，验收失败时旧版本照常服务。
 
 这件事和 Pi（Himawari 依赖的开源 Agent 框架）无关，全部是 Himawari 自己的上线流程。
 
@@ -1677,20 +1679,20 @@ Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本
 
 **结果数据**
 
-- 用第十二次的参数生成：除 21 个有意改动的文件外，与第十二次冻结的操作包逐字节相同；生成器单元测试 18 项通过（`scripts/delivery-mode/test_make_packet.py`，云端容器，约 1.7 秒）。
-- 复现第十二次事故：把读网页上限换回手抄值 32768 生成时，S7 核对函数报 `TWELFTH_SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED`；按生产读出的值生成时通过（同一测试文件）。
+- 用第十二次的参数生成：除 21 个有意改动的文件外，与第十二次冻结的操作包逐字节相同；生成器单元测试 18 项通过（[scripts/delivery-mode/test_make_packet.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_make_packet.py)，云端容器，约 1.7 秒）。
+- 复现第十二次事故：把读网页上限换回手抄值 32768 生成时，S7 核对函数报“原配置变了”；按生产读出的值生成时通过（同一测试文件）。
 - 第十三次要升的 56 → 57：生成的操作包 17 项检查全部通过，其中真实升库一项 6 个用例都通过，17 项共 34 秒（云端 4 核容器，提交 `4ca2d24c` 的构建）；不升库的第十二次参数 16 项全部通过。
-- 上线脚本：没有生成器记录、检查没全过或提交对不上、升库却没跑升库检查时，`deploy.sh` 都以 6 退出且一个上线步骤都没跑；冻结后配置、服务单元或授权编号变了，停服前拒绝（`scripts/delivery-mode/test_deploy.py`，21 项通过）。
-- 整次出包时间：6 分 26 秒（385.7 秒），原来约 49 分钟到 1 小时，目标 15–20 分钟。来源：2026-10-26 第六次 Mac 只出包演练的 `PACKET_STEP` 输出（提交 `500817f`，数据库 56 → 57，包已冻结，没有上线）。分步：读生产 14.8 秒，S0 读回到 22.3 秒，Hermes 构建约 4 分 19 秒（到 284.9 秒），取回材料到 320.8 秒，渲染到 321.5 秒，17 项检查到 371.6 秒，网页验收和检查并行、到 372.5 秒已完成，冻结到 385.7 秒。最大的一块是 Hermes 构建。
+- 上线脚本：没有生成器记录、检查没全过或提交对不上、升库却没跑升库检查时，`deploy.sh` 都以 6 退出且一个上线步骤都没跑；冻结后配置、服务单元或授权编号变了，停服前拒绝（[scripts/delivery-mode/test_deploy.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_deploy.py)，21 项通过）。
+- 整次出包时间：6 分 26 秒（385.7 秒），原来约 49 分钟到 1 小时，目标 15–20 分钟。来源：2026-10-26 第六次 Mac 只出包演练的 [PACKET_STEP](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/make-packet.py) 输出（提交 `500817f`，数据库 56 → 57，包已冻结，没有上线）。分步：读生产 14.8 秒，S0 读回到 22.3 秒，Hermes 构建约 4 分 19 秒（到 284.9 秒），取回材料到 320.8 秒，渲染到 321.5 秒，17 项检查到 371.6 秒，网页验收和检查并行、到 372.5 秒已完成，冻结到 385.7 秒。最大的一块是 Hermes 构建。
 - 停服时间：第十三次真正上线（2026-10-26，包 `2026-10-26-thirteenth-change-packet-05`，提交 `d39e7a9`）实测 4 分 28 秒：23:24:26.6Z 服务停止，23:28:54.4Z 新版本报告就绪，和推算的约 4 分钟相符（来源：生产服务日志）。
 - 第十三次上线各步耗时（`deploy.sh` 的 `DEPLOY_STEP_START` 时间）：上线前检查 2 秒，传包 4 分 01 秒，安装 2 分 11 秒，验收 7 分 50 秒，以上都在停服前；停服 10 秒，复制数据库 20 秒，发布材料 3 秒，确定绑定 8 秒，签名 21 秒，运行保护 35 秒，读回 14 秒，查数据库状态 6 秒，写配置并升库 15 秒，升级能力目录 38 秒，切换启动 2 分 17 秒，最后读回约 10 秒。出包 414.8 秒，上线全程约 19 分钟。
 - 第十三次第一次上线停在验收：上线前检查只要求空闲不少于包大小的 2 倍（当时 11.17 GB 通过），装完新版本后根分区只剩 8.19 GB，验收要 10 GiB。服务没停；Andy 同意删掉第一到第九版的旧临时目录（17.6 GB）后第二次成功。改进记在 [BL-20261027-001](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261027-001-deploy-preflight-root-free-after-install.md)、[BL-20261027-002](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/backlog/BL-20261027-002-prune-production-release-leftovers.md)。
 - 演练本身挡住的问题：前五次演练都在出包阶段失败，生产一次都没停：上传目录不在 Hermes 包装脚本允许的范围、上传前目录还没建、升库检查用了测试机上过期的构建（只认 51 个迁移）、Hermes 登录默认文件权限 `umask 002` 让检查自己建的目录被判不安全、网页验收缺锁定版本的 Python 和 `fd` 工具、验收测试还在找改版前记忆页的文字。每一处都先在云端复现、加测试再修，后两类的前置条件改成出包第一步约 10 秒内检查。
-- 检查耗时：Hermes 上 17 项检查从约 469 秒降到约 50 秒。最慢的 `verify-raw-copy-fixtures.mjs` 从 457.7 秒降到 22.5 秒，原因是它的临时目录原来在 Hermes 的 `/data` 盘上，复制时每个文件都要落盘同步；改到 `/tmp` 后变快（第五、六次演练的逐项秒数）。同一项在云端容器里只要 2.9 秒。
+- 检查耗时：Hermes 上 17 项检查从约 469 秒降到约 50 秒。最慢的 [verify-raw-copy-fixtures.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/fixtures/twelfth-frozen-sha256.json) 从 457.7 秒降到 22.5 秒，原因是它的临时目录原来在 Hermes 的 `/data` 盘上，复制时每个文件都要落盘同步；改到 `/tmp` 后变快（第五、六次演练的逐项秒数）。同一项在云端容器里只要 2.9 秒。
 
 **后续（2026-10-27）：模板里写死的迁移序号让第十四版出包停在 16/17**
 
-- 现象：给第十四版（提交 `4af85d1`，数据库 57 → 58）出包时，17 项检查只过了 16 项。失败的是维护夹具检查 `maintenance/verify-fixtures.mjs`：用例 “deployment retired” 预期报 [DB_DEPLOYMENT_NOT_ACTIVE](https://github.com/sixianli/himawari-agent/blob/1ba3d45cf358f5c3a16017ed1cdcdc30cff1121e/scripts/delivery-mode/packet-template/maintenance/verify-fixtures.mjs)，实际报 [DB_LEDGER_INVALID](https://github.com/sixianli/himawari-agent/blob/1ba3d45cf358f5c3a16017ed1cdcdc30cff1121e/scripts/delivery-mode/packet-template/maintenance/verify-fixtures.mjs)（迁移记录表无效）。来源：PR #53 说明和第十四版上线线程。
+- 现象：给第十四版（提交 `4af85d1`，数据库 57 → 58）出包时，17 项检查只过了 16 项。失败的是维护夹具检查：用例 “deployment retired” 预期报 [DB_DEPLOYMENT_NOT_ACTIVE](https://github.com/sixianli/himawari-agent/blob/1ba3d45cf358f5c3a16017ed1cdcdc30cff1121e/scripts/delivery-mode/packet-template/maintenance/verify-fixtures.mjs)，实际报 [DB_LEDGER_INVALID](https://github.com/sixianli/himawari-agent/blob/1ba3d45cf358f5c3a16017ed1cdcdc30cff1121e/scripts/delivery-mode/packet-template/maintenance/verify-fixtures.mjs)（迁移记录表无效）。来源：PR #53 说明和第十四版上线线程。
 - 根因：前一个用例 “ledger gap”（迁移记录缺号）把迁移记录第 10 行的序号改成 57 造出缺号，再把 57 改回 10 复原。这个 57 是模板从第十二次（数据库 56）抄来的写死数字，当时 57 还不存在。生产库升到 57 版以后，“改回”那一步把真的第 57 行也改成了 10，记录表此后一直是坏的，后面的用例都先撞上这个错误。这和本案例的根因是同一类：上一次合理的值被原样带到下一次，模板没有让它跟着数据库版本变。
 - 修复：用一个永远不会出现的序号 1000000 造缺号（提交 `ec49a24`，[PR #53](https://github.com/sixianli/himawari-agent/pull/53)）。检查在出包阶段就拦住了它，生产没有停服。
 - 教训：模板里凡是会和“当前数据库版本”撞上的数字，要么换成 `__PKT_*__` 参数，要么用不可能出现的值；夹具“改了再改回”时，改回的条件必须只命中自己改过的那一行。
@@ -1703,7 +1705,7 @@ Himawari 单机部署，每次上线用一个操作包：约 146 个固定脚本
 
 **相关 ADR/PR**
 
-[ADR 0086](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0086-generate-release-packets-from-parameters.md)、[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md)、[ADR 0074](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0074-claude-runs-production-deployments.md)、[ADR 0083](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0083-isolated-instance-per-person-with-owner-entry.md)；[PR #42](https://github.com/sixianli/himawari-agent/pull/42)；[lessons：复制上一次操作包时留下旧文件和旧文件名](lessons.md#copied-packet-stale-names)；相关：[案例 11](#case-tenth-deploy)、[案例 20](#case-eleventh-twelfth-deploy)。
+[ADR 0086](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0086-generate-release-packets-from-parameters.md)、[ADR 0060](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0060-hard-constraint-on-third-repeat.md)、[ADR 0074](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0074-claude-runs-production-deployments.md)、[ADR 0083](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0083-isolated-instance-per-person-with-owner-entry.md)；[PR #42](https://github.com/sixianli/himawari-agent/pull/42)；[lessons：复制上一次操作包时留下旧文件和旧文件名](https://github.com/sixianli/himawari-agent/blob/df23db950a/docs/lessons.md#copied-packet-stale-names)；相关：[案例 11](#case-tenth-deploy)、[案例 20](#case-eleventh-twelfth-deploy)。
 
 **面试 30 秒版**
 
@@ -1939,14 +1941,14 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **背景与现象**
 
-2026-10-27（本案例时间都是日本时间 JST）第十四次上线，包 `2026-10-27-fourteenth-change-packet-02`（提交 `662016b8`）。停服前的步骤都通过了，09:36:07 停服，之后的切换步骤也都通过，09:38:15 开始的 `S6_READ`（停服后读服务实际运行情况的验收步骤）失败，报 COMPLETE_CALLER_HOST_SDK_MEASUREMENTS_REQUIRED，上线脚本自动回滚到第十三版，停服 3 分 05 秒。用户这段时间看到的是服务暂停，回滚后一切照旧。
+2026-10-27（本案例时间都是日本时间 JST）第十四次上线，包 `2026-10-27-fourteenth-change-packet-02`（提交 `662016b8`）。停服前的步骤都通过了，09:36:07 停服，之后的切换步骤也都通过，09:38:15 开始的 [S6_READ](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py)（停服后读服务实际运行情况的验收步骤）失败，报 COMPLETE_CALLER_HOST_SDK_MEASUREMENTS_REQUIRED，上线脚本自动回滚到第十三版，停服 3 分 05 秒。用户这段时间看到的是服务暂停，回滚后一切照旧。
 
 **根因**
 
-1. `S6_READ` 的探针 `run-service-probe.py` 会真的跑一次工具，并要求三方各留一份计时记录：调用方（agent-service）、Job Host（任务宿主，替每个沙箱任务单独起的子进程）和 SDK 线程。记录由 `observe.mjs` 在进程 `exit` 事件里写。这次缺的是 Job Host 那份。
+1. [S6_READ](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py) 的探针 [run-service-probe.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/fixtures/twelfth-frozen-sha256.json) 会真的跑一次工具，并要求三方各留一份计时记录：调用方（agent-service）、Job Host（任务宿主，替每个沙箱任务单独起的子进程）和 SDK 线程。记录由 [observe.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/fixtures/twelfth-frozen-sha256.json) 在进程 `exit` 事件里写。这次缺的是 Job Host 那份。
 2. Job Host 交回最终结果后会调用 `process.disconnect()` 关掉和调用方之间的通道，再自己退出。调用方（[packages/runtime-sandbox/src/job-host.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/runtime-sandbox/src/job-host.ts)）却在收到结果后仍按 250 毫秒发心跳。通道刚关、调用方还没收到 `disconnect` 事件的那一小段时间里，心跳发送失败，失败回调调用 `force()`，`force()` 用 `SIGKILL` 杀掉 Job Host 整个进程组。
 3. 被 `SIGKILL` 杀掉的进程不会触发 `exit` 事件，所以 Job Host 的计时记录没写出来，验收判失败。工具结果在被杀之前已经交回，用户看到的回答不受影响；问题是正常结束的任务被强杀了。
-4. 确认方法：在 Hermes 测试机上写了一个单元测试，模拟“交回结果、通道关闭、之后心跳发送报错”，断言不出现 `SIGKILL`。修复前这个测试失败（`expected "kill" to not be called with arguments: [ -12345, 'SIGKILL' ]`），修复后通过。这个时序在第十三版就存在，第十三版的 `S6_READ` 通过只是没撞上（推断，没有复现第十三版当时的时序）。
+4. 确认方法：在 Hermes 测试机上写了一个单元测试，模拟“交回结果、通道关闭、之后心跳发送报错”，断言不出现 `SIGKILL`。修复前这个测试失败（`expected "kill" to not be called with arguments: [ -12345, 'SIGKILL' ]`），修复后通过。这个时序在第十三版就存在，第十三版的 [S6_READ](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/steps/verify-steps.py) 通过只是没撞上（推断，没有复现第十三版当时的时序）。
 
 **我们的方案**
 
@@ -1984,8 +1986,8 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **后续：同一次上线，被上一次的残留又卡了两回**
 
-- 第二次失败在 S6_READ。这一步用 `systemd-run` 起一个临时服务单元（systemd 管理的一次性进程，名字固定为 `himawari-fourteenth-read-20261026.service`），去读新版本。第一次失败后，这个临时单元停在“失败”状态，没有被清掉。脚本要求这个名字从没用过，所以报 UNIQUE_UNRUN_PROBE_TARGET_REQUIRED。这个检查在停服之后才跑，于是白停了一次服。处理办法：先保存这个单元的状态和日志，再执行 `systemctl reset-failed` 清掉它。同时给上线前检查（`deploy-preflight.py`，在停服前跑的只读核对）加了三项：上线包里各步要用的临时单元名都没被占用；新版本目录、操作目录、证据目录、传输目录都还不存在；根分区空闲不少于 10 GiB 加上两倍包的大小。
-- 第三次第一回被拦在传包这一步。出包工具重新冻结包时（把包里每个文件的大小和摘要写进 `freeze-manifest.json`，上线前逐个核对），把 `run-logs/` 目录下上一次的上线日志也写进了清单；上线脚本核对时却按约定跳过这个目录，两边对不上，于是报 FOURTEENTH_PACKET_FROZEN_MEMBER_SET_CHANGED。这时还没停服，服务没受影响。处理办法：冻结时同样跳过 `run-logs/`，并加了一个测试：包里放一份旧日志，再冻结，确认它不进清单。这个测试修复前失败、修复后通过。
+- 第二次失败在 S6_READ。这一步用 `systemd-run` 起一个临时服务单元（systemd 管理的一次性进程，名字固定为 `himawari-fourteenth-read-20261026.service`），去读新版本。第一次失败后，这个临时单元停在“失败”状态，没有被清掉。脚本要求这个名字从没用过，所以报 UNIQUE_UNRUN_PROBE_TARGET_REQUIRED。这个检查在停服之后才跑，于是白停了一次服。处理办法：先保存这个单元的状态和日志，再执行 `systemctl reset-failed` 清掉它。同时给上线前检查（[deploy-preflight.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/deploy-preflight.py)，在停服前跑的只读核对）加了三项：上线包里各步要用的临时单元名都没被占用；新版本目录、操作目录、证据目录、传输目录都还不存在；根分区空闲不少于 10 GiB 加上两倍包的大小。
+- 第三次第一回被拦在传包这一步。出包工具重新冻结包时（把包里每个文件的大小和摘要写进 [freeze-manifest.json](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/make-packet.py)，上线前逐个核对），把 `run-logs/` 目录下上一次的上线日志也写进了清单；上线脚本核对时却按约定跳过这个目录，两边对不上，于是报 FOURTEENTH_PACKET_FROZEN_MEMBER_SET_CHANGED。这时还没停服，服务没受影响。处理办法：冻结时同样跳过 `run-logs/`，并加了一个测试：包里放一份旧日志，再冻结，确认它不进清单。这个测试修复前失败、修复后通过。
 
 **相关 ADR/PR**
 
@@ -3182,7 +3184,7 @@ agent 和 worker 同时启动，worker 先写出自己的启动记录，再等 a
 Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0107-every-incident-gets-an-automatic-gate.md)：每个事故落成一道自动检查才算关闭，只写文档不算；同一错误第三次出现时必须已有硬门槛挡住第四次。
 
 1. **一张能被脚本核对的清单。** [docs/incidents-and-gates.md](incidents-and-gates.md) 每条写日期、现象、根因、次数、门槛文件和状态，回填了 10 条历史事故。`scripts/check-incident-gates.mjs` 进了 `npm run check`：标“已落门槛”的必须写出仓库里真实存在的门槛文件，次数到 3 的不能是“缺门槛”。
-2. **启动时间门槛。** 切换后的启动读回 `S7-startup-readback.mjs` 从 systemd 日志算出“worker 启动到两边都报就绪”的时间，超过 30 秒就判失败、按已有流程回退；出包时 `make-packet.py` 读出该提交里 worker 的等待时间，要求“30 秒上限 + 15 秒余量”不超过它，否则拒绝出包。这样碰巧起来的慢启动也会被拦住，等待时间和启动时间不会再悄悄错开。
+2. **启动时间门槛。** 切换后的启动读回 [S7-startup-readback.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs) 从 systemd 日志算出“worker 启动到两边都报就绪”的时间，超过 30 秒就判失败、按已有流程回退；出包时 `make-packet.py` 读出该提交里 worker 的等待时间，要求“30 秒上限 + 15 秒余量”不超过它，否则拒绝出包。这样碰巧起来的慢启动也会被拦住，等待时间和启动时间不会再悄悄错开。
 3. **走查定位的唯一来源和契约测试。** 走查用到的定位集中到 release-walkthrough-ui.ts（网页走查，2026-12-02 已删）；release-walkthrough.unit.test.ts（网页走查，2026-12-02 已删） 用真实网页组件（只把网络换成假数据）按走查的顺序点一遍，并检查走查代码不再自己写定位。约 3 秒，云端线程也能跑。
 
 **方案讨论与备选**
@@ -3203,7 +3205,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 **结果数据**
 
 - 走查契约测试：用 #80 之前的旧定位重现，三处都失败（开关找成复选框、不先展开折叠的过程、去设置里找记忆）；换回共享定位后通过，约 3 秒（本线程本机运行）。
-- 启动门槛：对 29.35 秒、35 秒、55 秒的启动都报 [STARTUP_READY_TOO_SLOW](https://github.com/sixianli/himawari-agent/blob/4c01b5c60a69cfaabd1a56dc000524e2a6eb9dbb/scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs)，9 秒的启动通过（`scripts/delivery-mode/test_make_packet.py`）。
+- 启动门槛：对 29.35 秒、35 秒、55 秒的启动都报 [STARTUP_READY_TOO_SLOW](https://github.com/sixianli/himawari-agent/blob/4c01b5c60a69cfaabd1a56dc000524e2a6eb9dbb/scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs)，9 秒的启动通过（[scripts/delivery-mode/test_make_packet.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_make_packet.py)）。
 - 清单：回填 10 条事故，7 条已落门槛，1 条缺门槛（第十六版命令全被拒，缺“模型跑一条命令”的走查项），1 条等 Andy 决定，1 条原因在仓库外。2026-10-29 发布走查加上“模型跑一条命令”（`accept-run-command`）并列为上线必过项后，这条也改为已落门槛：用第十六版安装包重跑走查，这一项报 `PI_SHELL_EFFECT_SCOPE_INCOMPLETE` 失败，第十八版 7 项全过。
 - 上线后真实启动时间：未测量，第十九版上线后按日志补。
 
@@ -4037,7 +4039,7 @@ Andy 先要一个“隐私最好、价格最低”的方案。调研比较了 12
 
 1. 用只读诊断脚本把那一轮（运行 `fee9ac00`）按步骤拆开：模型约 23 秒，工具约 23 秒，前后准备约 4 秒。多出的约 30 秒、约 3,300 个输出 token（占这一轮输出的 77%）花在三轮多余的步骤上：先探测有没有 python-docx，发现没有，再手写一段 7.5 KB 的脚本拼 Word 的内部 XML，最后补字体。
 2. 在生产机上逐个检查：pandoc、LibreOffice、python-docx、openpyxl、python-pptx、pypdf、reportlab 全都没有装。模型也不知道这一点，只能每次先试。
-3. PDF 难看还有第二层原因：沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 `cloud-seal.mjs` 的 [readOnlyToolchainPaths](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-control.ts)），字体目录 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都不在里面。所以就算装了字体，沙箱里的命令也读不到。骑行那轮“找不到字体”很可能就是这个原因，但没有逐条核对那一轮的命令。
+3. PDF 难看还有第二层原因：沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 [cloud-seal.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/fixtures/twelfth-frozen-sha256.json) 的 [readOnlyToolchainPaths](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-control.ts)），字体目录 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都不在里面。所以就算装了字体，沙箱里的命令也读不到。骑行那轮“找不到字体”很可能就是这个原因，但没有逐条核对那一轮的命令。
 4. 预览为空是另一个问题：网页不能预览 Office 文件。这个由预览线程的 PR #106 解决，本案例不展开。
 
 **我们的方案**
@@ -4217,7 +4219,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 - 首字探测（生产机，每组 5 次短请求，`model-latency-20261029T1537Z.txt`）：路由组 3.0 秒、直指 Go 2.5 秒、CodeBuddy 1.1 秒。
 - 门槛自证：去掉适配层的回调后，`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts` 的新测试失败（`expected +0 to be 1`），恢复后通过；去掉向量请求的 3 秒上限后，`apps/agent-service/test/production-model-composition.unit.test.ts` 的新测试失败，恢复后通过。
 - 路由改顺序后（10-30 01:04 日本时间，生产机每组 5 次短请求，项目共享目录 `model-latency-after-codebuddy-first-20261029T1605Z.txt`）：5 次全由 CodeBuddy 回答，首字节 3.26 秒（冷）、0.97、1.13、1.07、0.93 秒，中位数 1.07 秒（改前路由组 3.0 秒）。真实大小的请求未测量。
-- 防退化门槛（事故 I-30）：上线前网页走查记下“简单问题”和“执行命令”两个场景的 `answerMs`，当时的走查门槛脚本（2026-11-30 已删） 超过 4 秒 / 12 秒或没有计时就拒绝出包和上线；`scripts/delivery-mode/test_deploy.py` 的新测试在没有这段检查时失败（`AssertionError: Tuples differ: (0, 'passed') != (5, 'no-browser-acceptance')`），加上后 32 条全过。第一版上限是 20 秒 / 60 秒，10-30 按第二十版走查实测（简单问题 1,223 毫秒、执行命令 5,721 毫秒，项目协调转述 Mac 线程读到的 walkthrough.json）收紧为 4 秒 / 12 秒。
+- 防退化门槛（事故 I-30）：上线前网页走查记下“简单问题”和“执行命令”两个场景的 `answerMs`，当时的走查门槛脚本（2026-11-30 已删） 超过 4 秒 / 12 秒或没有计时就拒绝出包和上线；[scripts/delivery-mode/test_deploy.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_deploy.py) 的新测试在没有这段检查时失败（`AssertionError: Tuples differ: (0, 'passed') != (5, 'no-browser-acceptance')`），加上后 32 条全过。第一版上限是 20 秒 / 60 秒，10-30 按第二十版走查实测（简单问题 1,223 毫秒、执行命令 5,721 毫秒，项目协调转述 Mac 线程读到的 walkthrough.json）收紧为 4 秒 / 12 秒。
 - 上线后的节省（2026-10-30 后续，第二十版 10:55 日本时间上线）：11:06–11:16 由 Mac 线程用 Andy 的浏览器在真实网页发了 15 条，三句话各 5 次，每次新开对话；第十九版的基线是 10-29 23:46 起 Andy 自己发的 13 轮，问题不完全相同，所以只按"只调一次模型的简单问题"和"用沙箱工具的轮次"两类比较。原始数据在项目共享目录：result-20261029T1530Z.json、result-v20-20261030T0205Z.json、`journal-v20-20261030T0205Z.txt`、browser-v20-20261030T0205Z.jsonl。服务端数字取自 speed-profile.mjs：
 
   | 指标（中位数） | 第十九版 | 第二十版 |
@@ -4289,7 +4291,7 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 **结果数据**
 
 - 新检查在未修的 S6 上失败，指出 S7 和 S9 读的 cgroupReadback；修后通过，S6 总是写的字段从 17 个变成 18 个。
-- `scripts/delivery-mode/test_make_packet.py` 的 ServiceReadReportContractTest 3 条测试通过，其中一条把修好的写法改回“有路径才写”，检查失败。
+- [scripts/delivery-mode/test_make_packet.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_make_packet.py) 的 ServiceReadReportContractTest 3 条测试通过，其中一条把修好的写法改回“有路径才写”，检查失败。
 - 重新上线的结果：未测量，等 Andy 同意后重新出包上线。
 
 **相关 ADR/PR**
@@ -4331,10 +4333,10 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **我们的方案**
 
-- `deploy.sh` 在上线前检查之前、上线成功之后、失败但旧版本仍在服务之后，各调用一次 `release-cleanup.py`。自动回退也失败时不清，现场留给诊断。
-- 远端脚本 `release-cleanup-remote.py` 只看生产机当时的状态：从 systemd 单元读出正在服务的版本，从它的绑定文件读出回退目标版本。版本目录只留这两版；`/var/tmp` 里的上线临时目录全删，只留正在服务那一版的操作包（回退要用）；旧证据目录里超过 10 MiB 的文件（数据库恢复点）删掉，正在服务那一版的证据整个保留。删之前把 1 MiB 以下的报告和日志复制到 `/var/lib/himawari/release-cleanup/<时间>/`，并写清单。
+- `deploy.sh` 在上线前检查之前、上线成功之后、失败但旧版本仍在服务之后，各调用一次 [release-cleanup.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/release-cleanup.py)。自动回退也失败时不清，现场留给诊断。
+- 远端脚本 [release-cleanup-remote.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/release-cleanup-remote.py) 只看生产机当时的状态：从 systemd 单元读出正在服务的版本，从它的绑定文件读出回退目标版本。版本目录只留这两版；`/var/tmp` 里的上线临时目录全删，只留正在服务那一版的操作包（回退要用）；旧证据目录里超过 10 MiB 的文件（数据库恢复点）删掉，正在服务那一版的证据整个保留。删之前把 1 MiB 以下的报告和日志复制到 `/var/lib/himawari/release-cleanup/<时间>/`，并写清单。
 - 宁可少删：单元或配置提到的、进程正在用的、数据库里出现的版本目录都保留并写明原因；读不出正在服务的版本、发现上线步骤在跑、服务不是 active 时一个都不删。
-- 上线前检查从正在服务那一版的 `s1-result.json` 读出上次安装实际占用，预计本次占用 = 包大小 + 上次占用 × 1.2，要求装完还剩 10 GiB + 1 GiB，否则在任何步骤之前停下，并打印预计装完还剩多少。
+- 上线前检查从正在服务那一版的 [s1-result.json](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/deploy-preflight.py) 读出上次安装实际占用，预计本次占用 = 包大小 + 上次占用 × 1.2，要求装完还剩 10 GiB + 1 GiB，否则在任何步骤之前停下，并打印预计装完还剩多少。
 
 **业界主流/最佳实践**
 
@@ -4347,12 +4349,12 @@ OpenAI 的“流式”Himawari 早已做到，但第一个字本身就要 5 秒�
 
 **结果数据**
 
-- 清理规则测试 `scripts/delivery-mode/test_release_cleanup.py` 11 条通过；`test_deploy.py` 新增的 10 条（三种结束路径都清、自动回退失败不清、按实测预估空间）在去掉本次 `deploy.sh` 和 `deploy-preflight.py` 修改时 7 条失败、2 条报错。
+- 清理规则测试 [scripts/delivery-mode/test_release_cleanup.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/test_release_cleanup.py) 11 条通过；`test_deploy.py` 新增的 10 条（三种结束路径都清、自动回退失败不清、按实测预估空间）在去掉本次 `deploy.sh` 和 [deploy-preflight.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/deploy-preflight.py) 修改时 7 条失败、2 条报错。
 - 生产机上的实际释放量和每版 4 GB 的构成：未测量，只读分账脚本已备好（`/mnt/project-files/disk-accounting/run-on-production.sh`），等第二十版上线后运行；清理在生产机的第一次实际运行等下一次上线。
 - 2026-10-30 后续，第一次在生产机实跑（第二十版上线，10:30–10:56 JST，main `e9d30b2`）：上线前那次清理删掉 44 项（旧版本、`/var/tmp` 副本、失败的操作目录），并修剪了旧证据里的 221 个大文件，根分区空闲从 21.2 GB 升到 60.2 GB，释放 38.99 GB。修剪掉的大文件中，32 份是各版升级前的数据库副本（3.81 GiB），约 8 GiB 是可重建的依赖包、源码包和 Python 包副本。上线后那次清理又释放 3.14 GB，结束时空闲 59.6 GB。`/var/tmp` 最后只剩 `himawari-twentieth-20261030/packet`。上线后清理一行行列出的删除项，拆开了“每版约 4 GB”的构成：验证源码检出 1.60 GB、安装材料 0.41 GB、上传包 0.42 GB、操作包副本 0.42 GB、验收临时文件 0.02 GB，新版本目录约 0.5 GB，升级前数据库副本 0.27 GB。也就是说，大头是上线时留下的临时副本，不是装好的版本本身。有 7 个旧版本因为被数据库或 `/etc/himawari` 提到而按规则留下，正在只读核查这些引用是不是已经过时。Andy 选择保留最近 3 份数据库副本，因为正式备份还没做（[ADR 0120 补充决定](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0120-release-cleanup-on-every-deploy-and-space-preflight.md#database-copies)）。不过他选择时这次清理已经执行完，当时生产机上的 33 份副本已全部删除，新规则从下一次上线开始生效。
 - 2026-10-30 后续，核查“被提到就不删”留下的 7 个旧版本：第一、八、十版只出现在 `/etc/himawari` 里 4 份旧配置备份中；用 SQL 查数据库现有的行，没有一行提到第五、七、十一、十八版。原来按字节扫整个数据库文件，扫到了已删除的行留在空闲页里的旧内容，属于误判。现在改成只看现行配置，数据库按 SQL 查现有的行，并把查到的表和列写进保留原因。同一个 PR 里，出包结束时（不论成功失败）会删掉 Hermes 上这次出包的可重建副本，以及 Mac 临时目录里的 `packet-work-*`。教训：只按字节扫描来判断“还在用”，会把已删除的旧内容也算进去；判断是否在用，要用数据本身的读取方式（SQL）去查。
 - 2026-10-30 后续：清理写在上线脚本里，只有运行的脚本是新的才会生效。Mac 上的主工作区停在旧分支，从那里运行就会用没有清理的旧脚本，而且什么提示都没有。现在 `make-packet.py` 和 `deploy.sh` 启动时都会检查：自己所在的检出是否包含要上线的提交，不包含就停下，生产机一点不碰（[ADR 0120](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0120-release-cleanup-on-every-deploy-and-space-preflight.md#current-scripts)）。建议 Andy 把 Mac 主工作区切回 `main`，或者以后只从 `origin/main` 的临时检出运行；选哪种由他定。教训：修复要生效，前提是运行的就是修好的代码；这一点要交给脚本自己检查，不能靠人记得。
-- 2026-10-31 后续，第二十二版上线后核对（数据来自 `/mnt/project-files/r22-cleanup-report-before.json`、r22-cleanup-report-after.json、`r22-db-copies.txt`）：上线前清理可回收 0 字节，说明 7 个误留旧版在第二十一版上线时已清掉；上线后清理删 6 项、修剪 1 项，释放 3,409,551,360 字节，根盘空闲从 57.0 GB 回到 60.4 GB；证据目录里的数据库副本正好 3 份。同时发现清理没碰 `state/data/pre-migration-*`（11 份，约 2.0 GB，由 `apps/admin-cli/src/index.ts` 升级时创建）和 `state/.raw-restore-*-original`（5 份，约 1.0 GB，由 `raw-copy-recovery.mjs` 恢复时创建），仓库里没有任何代码在创建之后读它们。Andy 选“各留最近 3 份”，ADR 0120 加了补充决定；按当时清单可再释放约 1.25 GB（该数字由清单估算，未实测）。
+- 2026-10-31 后续，第二十二版上线后核对（数据来自 `/mnt/project-files/r22-cleanup-report-before.json`、r22-cleanup-report-after.json、`r22-db-copies.txt`）：上线前清理可回收 0 字节，说明 7 个误留旧版在第二十一版上线时已清掉；上线后清理删 6 项、修剪 1 项，释放 3,409,551,360 字节，根盘空闲从 57.0 GB 回到 60.4 GB；证据目录里的数据库副本正好 3 份。同时发现清理没碰 `state/data/pre-migration-*`（11 份，约 2.0 GB，由 `apps/admin-cli/src/index.ts` 升级时创建）和 `state/.raw-restore-*-original`（5 份，约 1.0 GB，由 [raw-copy-recovery.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/fixtures/twelfth-frozen-sha256.json) 恢复时创建），仓库里没有任何代码在创建之后读它们。Andy 选“各留最近 3 份”，ADR 0120 加了补充决定；按当时清单可再释放约 1.25 GB（该数字由清单估算，未实测）。
 - 2026-10-31 后续：清理没看 `/tmp`。S6 验收的草稿目录 `/tmp/h` 加 4 个字符，通过时删、失败时按设计保留，I-33 的清理只看 `/opt/himawari/releases` 和 `/var/tmp`，失败现场没有上限，生产机 `/tmp` 里累积了 23 个、约 5.4 GB（数字来自 Mac 线程导出的 `/tmp` 列表和协调者转述，未逐个相加）。改为上线脚本清理 `/tmp` 下这类目录只留最新 N 份（成功后 0，其余 1），预检超过 1 个就在停服前停下，见 [ADR 0135](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0135-failure-scenes-in-tmp-capped-at-one.md) 和 [事故 I-47](incidents-and-gates.md#incidents)。
 
 **相关 ADR/PR**
@@ -5087,7 +5089,7 @@ B 与 Anthropic 的做法同类，省约一半调用费，但这次数据里把�
 
 **根因（先核对前提，而不是直接动手）**
 
-方案第 10 条是“未核实”的前提：执行进程崩溃时，主服务现在能不能发现。读 `scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs` 的结论是：能。看守脚本同时启动执行进程和主服务，任何一个 `exit` 或 `error`，立刻把两个都停掉（`stop(1, "worker_exit")`），由 systemd 重启整个服务，重启后未结束的命令被标成“上次启动遗留，状态未知”，不重跑。所以崩溃已有兜底，心跳只补“活着但卡住”这一种。我没有找到这种卡住在生产上真的发生过的证据，已请生产线程只读查日志和数据库，结果见“结果数据”。
+方案第 10 条是“未核实”的前提：执行进程崩溃时，主服务现在能不能发现。读 [scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs) 的结论是：能。看守脚本同时启动执行进程和主服务，任何一个 `exit` 或 `error`，立刻把两个都停掉（`stop(1, "worker_exit")`），由 systemd 重启整个服务，重启后未结束的命令被标成“上次启动遗留，状态未知”，不重跑。所以崩溃已有兜底，心跳只补“活着但卡住”这一种。我没有找到这种卡住在生产上真的发生过的证据，已请生产线程只读查日志和数据库，结果见“结果数据”。
 
 **方案讨论与备选**
 

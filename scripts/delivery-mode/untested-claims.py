@@ -16,7 +16,7 @@ def message_problems(message):
     if any(not value.strip() for value in claims):
         problems.append(('UNTESTED_CLAIM_EMPTY', 'Untested-critical-path: must say which path is untested'))
     if not claims and any(PHRASE.match(line) for line in message.splitlines()):
-        problems.append(('UNTESTED_CLAIM_NOT_STRUCTURED', 'the message says something is not tested or not explained; write it as an "Untested-critical-path: <what>" line so make-packet.py can require proof before a release'))
+        problems.append(('UNTESTED_CLAIM_NOT_STRUCTURED', 'the message says something is not tested or not explained; write it as an "Untested-critical-path: <what>" line so the deploy can require proof before a release'))
     return problems
 
 

@@ -29,8 +29,8 @@
       "path": "/var/lib/himawari/state/.raw-restore-*-original",
       "reason": "这是整个数据库的旧副本，当前的数据库每次都会备份；把旧副本也备出去，删掉的聊天会在备份里多留很久，超过答应的 30 天。",
       "madeBy": {
-        "file": "scripts/delivery-mode/release-cleanup-remote.py",
-        "text": "raw-restore-"
+        "file": "scripts/operations/backup/himawari-backup.py",
+        "text": ".raw-restore-*-original"
       }
     },
     {
@@ -45,24 +45,24 @@
       "path": "/var/lib/himawari/*-evidence*",
       "reason": "每次上线时的检查记录，里面有整个数据库的旧副本；上线结果在 GitHub 上也有。",
       "madeBy": {
-        "file": "scripts/delivery-mode/release-cleanup-remote.py",
-        "text": "-evidence"
+        "file": "scripts/operations/backup/himawari-backup.py",
+        "text": "*-evidence*"
       }
     },
     {
       "path": "/var/lib/himawari/release-cleanup",
-      "reason": "清理旧上线记录时留下的归档，内容来自上面那些检查记录。",
+      "reason": "旧上线做法清理上线记录时留下的归档，内容来自上面那些检查记录；新做法不再建它，删掉它的事记在 ADR 0447 实现对照第 7 条。",
       "madeBy": {
-        "file": "scripts/delivery-mode/release-cleanup.py",
-        "text": "/release-cleanup"
+        "file": "docs/adr/0447-deploy-is-one-folder-and-one-pointer.md",
+        "text": "/var/lib/himawari/release-cleanup"
       }
     },
     {
       "path": "/var/lib/himawari/qualification",
-      "reason": "上线前试装用的假数据，每次上线都会重新生成。",
+      "reason": "旧上线做法试装用的假数据；新做法不再建它，删掉它的事记在 ADR 0447 实现对照第 7 条。",
       "madeBy": {
-        "file": "scripts/delivery-mode/release-cleanup.py",
-        "text": "newQualificationEvidenceRoot"
+        "file": "docs/adr/0447-deploy-is-one-folder-and-one-pointer.md",
+        "text": "/var/lib/himawari/qualification"
       }
     },
     {

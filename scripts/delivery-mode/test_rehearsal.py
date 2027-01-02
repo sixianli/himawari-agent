@@ -21,7 +21,8 @@ def load(name, filename):
 
 
 expect = load('rehearsal_expect', 'expect.py')
-TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.json'
+TEMPLATE = REHEARSAL / 'production-shape-config.json'
+TARGETS_PROGRAM = REPO / 'scripts/deploy/config_targets.py'
 INSTANCE = HERE / 'instances/andy-production.json'
 
 
@@ -88,7 +89,7 @@ class SeedTest(unittest.TestCase):
 
 
 class ExpectTest(unittest.TestCase):
-    def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
+    def test_the_seed_carries_the_public_fetch_route_every_deploy_reads(self):
         for coding in ({'hostId': 'himawari-prod-host'}, {'hostId': 'himawari-prod-host', 'workerInstanceId': 'execution-worker:himawari-prod-deployment'}):
             with self.subTest(coding=coding), tempfile.TemporaryDirectory() as directory:
                 template = Path(directory) / 'template.json'
@@ -105,7 +106,7 @@ class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_what_earlier_deploys_added_to_the_run_policy(self):
         with tempfile.TemporaryDirectory() as directory:
             seed = Path(directory) / 'seed'
-            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed), str(TARGETS_PROGRAM)], check=True, capture_output=True)
             config = json.loads((seed / 'etc/himawari/config.json').read_text())
             self.assertTrue(config['runPolicy']['userComputers']['socketPath'].startswith('/'))
             speech_model = json.loads(INSTANCE.read_text())['configTargets']['speech']['magpieModelRef']
@@ -129,7 +130,7 @@ class ExpectTest(unittest.TestCase):
                 shutil.copytree(REPO / part, old / part, ignore=shutil.ignore_patterns('node_modules', 'dist', '__pycache__'))
             delivery = old / 'scripts/delivery-mode'
             seed = Path(directory) / 'seed'
-            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(delivery / 'packet-template/maintenance/production-shape-config-template.json'), str(delivery / 'instances/andy-production.json'), str(seed), str(delivery / 'make-packet.py')], capture_output=True, text=True)
+            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(delivery / 'rehearsal/production-shape-config.json'), str(delivery / 'instances/andy-production.json'), str(seed), str(old / 'scripts/deploy/config_targets.py')], capture_output=True, text=True)
             self.assertEqual(made.returncode, 0, made.stderr)
             self.assertIn('recallPick', json.loads((seed / 'etc/himawari/config.json').read_text())['runPolicy']['judgments'])
 
@@ -141,13 +142,13 @@ class ExpectTest(unittest.TestCase):
             template = root / 'template.json'
             template.write_text(json.dumps(stale))
             seed = root / 'seed'
-            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True, text=True)
+            made = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(INSTANCE), str(seed), str(TARGETS_PROGRAM)], check=True, capture_output=True, text=True)
             config = json.loads((seed / 'etc/himawari/config.json').read_text())
             self.assertNotIn('ownerIntentCheck', config['runPolicy'])
             self.assertEqual(config['runPolicy']['coding']['hostId'], stale['runPolicy']['coding']['hostId'])
             self.assertIn('REHEARSAL_SEED_RETIRED runPolicy.ownerIntentCheck\n', made.stdout)
 
-    def test_the_seed_passes_an_earlier_packet_only_the_targets_it_knew(self):
+    def test_the_seed_passes_an_earlier_release_only_the_targets_it_knew(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             earlier = root / 'make-packet.py'
@@ -161,7 +162,7 @@ class ExpectTest(unittest.TestCase):
             config = json.loads((seed / 'etc/himawari/config.json').read_text())
             self.assertEqual(config['runPolicy']['kept'], instance['configTargets']['appConnections'])
             again = root / 'again'
-            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(again), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(again), str(TARGETS_PROGRAM)], check=True, capture_output=True)
             config = json.loads((again / 'etc/himawari/config.json').read_text())
             self.assertEqual(config['runPolicy']['projectsGithub'], {'secretRef': 'projects-github', 'appId': '7'})
             key = again / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
@@ -181,7 +182,7 @@ class ExpectTest(unittest.TestCase):
             old = root / 'old.json'
             old.write_text(json.dumps(instance))
             seed = root / 'seed'
-            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(old), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(old), str(seed), str(TARGETS_PROGRAM)], check=True, capture_output=True)
             config = json.loads((seed / 'etc/himawari/config.json').read_text())
             self.assertNotIn('projects-github', [reference['ref'] for reference in config['secretReferences']])
             key = seed / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
@@ -363,9 +364,9 @@ class CheckInventoryTest(unittest.TestCase):
         for name, text in files.items():
             (self.root / 'logs' / name).write_text(text)
 
-    def check(self, before=None, way='packet'):
+    def check(self, before=None):
         (self.root / 'checks.json').write_text(json.dumps(self.inventory, ensure_ascii=False))
-        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), way, str(self.root / 'logs')]
+        command = ['/usr/bin/python3', '-I', str(REHEARSAL / 'check_inventory.py'), str(self.root / 'checks.json'), str(self.root / 'logs')]
         if before is not None:
             (self.root / 'before.json').write_text(before)
             command.append(str(self.root / 'before.json'))
@@ -397,23 +398,18 @@ class CheckInventoryTest(unittest.TestCase):
         self.inventory['retired'] = [{'id': dropped['id'], 'why': '这个入口已经删了'}]
         self.assertEqual(self.check(before)[0], 0)
 
-    def test_adr_0447_a_check_of_one_way_to_deploy_is_not_asked_of_the_other(self):
-        self.inventory['checks'].append({'id': 'pointer', 'log': 'deploy.log', 'what': '换了指向', 'line': '^POINTER ', 'way': 'folder'})
-        self.assertEqual(self.check(), (0, 'REHEARSAL_CHECKS_PRESENT 2/2\n'))
-        self.assertIn('REHEARSAL_CHECK_MISSING pointer ', self.check(way='folder')[1])
-        self.logs({'deploy.log': 'PROBE down=0 a\nPROBE down=0 b\nPOINTER new\n'})
-        self.assertEqual(self.check(way='folder'), (0, 'REHEARSAL_CHECKS_PRESENT 3/3\n'))
-
     def test_an_old_release_from_before_the_list_is_not_compared(self):
         self.assertEqual(self.check('')[0], 0)
 
     def test_the_real_list_names_each_check_once_and_in_plain_words(self):
-        checks = json.loads((REHEARSAL / 'checks.json').read_text())['checks']
+        inventory = json.loads((REHEARSAL / 'checks.json').read_text())
+        checks = inventory['checks']
         self.assertEqual(len({check['id'] for check in checks}), len(checks))
         for check in checks:
             re.compile(check['line'])
             self.assertTrue(check['what'].strip() and check['log'].endswith('.log'), check['id'])
-            self.assertTrue(check.get('way') in (None, 'folder') or (check['way'] == 'packet' and check['why'].strip()), check['id'])
+        gone = {check['id'] for check in inventory['retired'] if check['why'].strip()}
+        self.assertEqual((len(gone), gone & {check['id'] for check in checks}), (len(inventory['retired']), set()))
 
 
 class SameContentCommitTest(unittest.TestCase):

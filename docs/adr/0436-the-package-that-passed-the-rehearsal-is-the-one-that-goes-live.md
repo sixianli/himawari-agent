@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md, docs/adr/0298-where-tools-run.md"
 date: "2026-12-31"
-covers: ".github/workflows/deploy-rehearsal.yml, .github/workflows/deploy-production.yml, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/rehearsal/**, scripts/delivery-mode/release-package/**, scripts/delivery-mode/fetch-package.mjs, .github/workflows/release-package.yml, .github/actions/release-package/**, scripts/install/**, scripts/operations/computers/install-computers.sh"
+covers: ".github/workflows/deploy-rehearsal.yml, .github/workflows/deploy-production.yml, scripts/deploy/release.py, scripts/delivery-mode/rehearsal/**, scripts/delivery-mode/release-package/**, scripts/delivery-mode/fetch-package.mjs, .github/workflows/release-package.yml, .github/actions/release-package/**, scripts/install/**, scripts/operations/computers/install-computers.sh"
 verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 ---
 
@@ -71,7 +71,7 @@ verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 | 8 | 在 GitHub 机器上从取代码到编译完约 2 分钟 | 同一次运行：132 秒，含第 6 条那 25 秒 |
 | 9 | 做好的电脑镜像取回来约 70 秒，从头做约 110 秒，演练里和别的事抢机器时约 170 秒 | 同一次运行：压缩后 1.38 GB，下载 13 秒、装入 55 秒；从头做 28＋55＋25 秒 |
 | 10 | 上线时已经会找“内容一模一样、通过了检查的候选” | `scripts/delivery-mode/tested-commit.mjs` 按 git 内容编号（`tree_id`）比对，不看提交号 |
-| 11 | 上线脚本已经支持在别的机器上编译 | `scripts/delivery-mode/make-packet.py` 的 `builder_parameters`：`separate = builder_hostname != discovered['HOSTNAME']` |
+| 11 | 上线脚本已经支持在别的机器上编译 | [scripts/delivery-mode/make-packet.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/make-packet.py) 的 `builder_parameters`：`separate = builder_hostname != discovered['HOSTNAME']` |
 | 12 | 不花钱 | GitHub 官方：公开仓库用标准机器 “is free”（<https://docs.github.com/en/billing/concepts/product-billing/github-actions>）；“Container image storage and bandwidth for the Container registry is currently free”，改收费会提前至少一个月通知（<https://docs.github.com/en/billing/concepts/product-billing/github-packages>） |
 
 <a id="decisions"></a>
@@ -93,10 +93,10 @@ verified_at: 4d16add744024d4a2060d3b6c304d026800de760
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `scripts/delivery-mode/test_collect_dependencies.py`「test_one_build_makes_one_package_that_says_which_content_it_holds_and_which_checks_passed」；`test/tooling/merge-queue.test.mjs`「[ADR-0436] 不演练的候选也只做一份安装包，做成了才合；要演练的候选由演练自己做，不做两份」 | |
-| 2 | 已做 | `test/tooling/fetch-package.test.mjs`「提交号不同、内容相同的候选演练过，就取它那份，并核对是谁从哪个提交做的」；`test/tooling/fetch-package.test.mjs`「来历对不上就停下」；`scripts/delivery-mode/test_deploy.py`「test_a_package_built_from_a_merge_queue_candidate_must_hold_exactly_what_main_holds」 | |
+| 2 | 已做 | `test/tooling/fetch-package.test.mjs`「提交号不同、内容相同的候选演练过，就取它那份，并核对是谁从哪个提交做的」；`test/tooling/fetch-package.test.mjs`「来历对不上就停下」；`scripts/delivery-mode/test_collect_dependencies.py`「test_a_package_of_other_content_is_refused」 | |
 | 3 | 已做 | `test/tooling/fetch-package.test.mjs`「演练装旧版时，在别的分支上做的同内容的包也能用」 | |
 | 4 | 已做 | `scripts/delivery-mode/test_collect_dependencies.py`「test_the_computer_images_are_made_once_and_made_again_only_when_their_content_changes」；`test/tooling/install-computers.test.mjs`「[ADR-0436] ensure 按安装包写明的校验值取镜像，不在这台机器上做」 | |
-| 5 | 没做 | 不再编译已经做到：`scripts/delivery-mode/test_make_packet.py`「test_the_checks_use_the_program_inside_the_package_and_every_check_is_named」。还差删掉生产机上只用来编译的旧文件，上线满一周没有问题后再删 | 2027-01-14 |
+| 5 | 没做 | 不再编译已经做到：`scripts/deploy/test_release.py`「test_a_first_install_takes_the_program_every_release_carries」。还差删掉生产机上只用来编译的旧文件，上线满一周没有问题后再删 | 2027-01-14 |
 | 6 | 已做 | `scripts/delivery-mode/test_rehearsal.py`「test_a_check_that_left_no_result_line_fails_and_is_named」；`scripts/delivery-mode/test_rehearsal.py`「test_a_check_the_old_release_had_cannot_vanish_without_a_reason」 | |
 | 7 | 已做 | `test/tooling/fetch-package.test.mjs`「包过了保存期就重做，重做失败就停下并给出链接」 | |
 

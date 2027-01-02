@@ -46,12 +46,10 @@ passed source-clean
 /usr/bin/python3 -I "$here/git_modes.py" . || fail GIT_MODES_GATE_FAILED 6
 passed git-modes
 
-sed -e "s/__PKT_COMMIT__/$revision/" -e "s/__PKT_NODE_ARCH__/$arch/" "$here/../packet-template/acceptance/helpers/collect-installer-dependencies.mjs" > "$out/collect-installer-dependencies.mjs"
-! grep -q "__PKT_" "$out/collect-installer-dependencies.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
 set -m
 (
   trap 'exit 143' TERM
-  node "$out/collect-installer-dependencies.mjs" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.log" 2>&1
+  node "$here/collect-installer-dependencies.mjs" --commit "$revision" --source-root "$source" --modules-root "$source/node_modules" --output "$out/installer-dependencies" --npm-cli "$tools/npm/package/bin/npm-cli.js" > "$out/collect.log" 2>&1
 ) &
 collecting=$!
 bash "$here/computer-images.sh" "$out/materials/computer-images.json" > "$out/images.log" 2>&1 &
@@ -95,7 +93,7 @@ verify_artifact_sha=$(module_sha scripts/ci/verify-artifact.mjs)
 source_inputs_sha=$(module_sha scripts/ci/source-inputs.mjs)
 [[ "$verify_artifact_sha" =~ ^[0-9a-f]{64}$ && "$source_inputs_sha" =~ ^[0-9a-f]{64}$ ]] || fail MODULE_HASH_UNAVAILABLE 2
 sed -e "s/__EXPECTED_DIGEST__/$digest/" -e "s/__REVISION__/$revision/" -e "s|__BUILDER_SOURCE__|$source|g" -e "s|__BUILDER_EVIDENCE_ROOT__|$out/capture|g" -e "s|__BUILDER_HOME__|$HOME|g" -e "s/__BUILDER_UID__/$(id -u)/g" -e "s/__BUILDER_ARCH__/$arch/g" -e "s/__BUILDER_HOSTNAME__/$(hostname)/g" -e "s/__BUILDER_VERIFY_ARTIFACT_SHA256__/$verify_artifact_sha/g" -e "s/__BUILDER_SOURCE_INPUTS_SHA256__/$source_inputs_sha/g" "$here/capture-build-source-inputs.template.mjs" > "$capture/capture-build-source-inputs.mjs"
-! grep -q "__REVISION__\|__EXPECTED_DIGEST__\|__BUILDER_\|__PKT_" "$capture/capture-build-source-inputs.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
+! grep -q "__REVISION__\|__EXPECTED_DIGEST__\|__BUILDER_" "$capture/capture-build-source-inputs.mjs" || fail HELPER_PLACEHOLDER_LEFT 2
 (cd / && node "$capture/capture-build-source-inputs.mjs" > "$capture/capture.stdout" 2> "$capture/capture.stderr") || {
   /usr/bin/python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("error"))' "$capture/capture.stdout" || tail -n 20 "$capture/capture.stderr"
   fail CAPTURE_FAILED 3

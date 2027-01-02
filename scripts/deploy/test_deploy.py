@@ -21,7 +21,7 @@ import test_configuration
 import test_handover
 import test_release
 
-NEEDED = ('scripts/deploy', 'scripts/delivery-mode/instances', 'scripts/delivery-mode/packet-template/systemd', 'scripts/delivery-mode/packet-template/acceptance', 'scripts/delivery-mode/deploy-preflight.py', 'scripts/delivery-mode/deploy-target-paths.py', 'scripts/delivery-mode/embedding-artifact-check.py', 'scripts/delivery-mode/untested-claims.py', 'scripts/operations/computers/settings.json')
+NEEDED = ('scripts/deploy', 'scripts/delivery-mode/instances', 'scripts/delivery-mode/host-system.py', 'scripts/delivery-mode/embedding-artifact-check.py', 'scripts/delivery-mode/untested-claims.py', 'scripts/operations/computers/settings.json')
 OLD_NAME = '2026-12-31-0lder0ne'
 CHECKS = json.loads((REPO / 'scripts/delivery-mode/rehearsal/checks.json').read_text())['checks']
 SAID_BY_THE_PROGRAM = ('backup-timers-paused', 'backup-timers-resumed', 'room-before-deploy', 'preflight-root', 'preflight-hostname', 'preflight-service', 'preflight-opt-free', 'preflight-state-free', 'preflight-room-after', 'preflight-kernel', 'preflight-embedding', 'preflight-targets', 'step-install', 'step-computer-check', 'step-copy-check', 'step-handover', 'deploy-passed', 'new-release-ready', 'room-after-deploy')
@@ -241,42 +241,8 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(json.loads((kept / 'config.json').read_text()), self.original)
         self.assertIn('/operations/pair-supervisor.mjs', (kept / self.host.unit).read_text())
         self.assertEqual(json.loads((new / 'config.json').read_text())['runtimeDirectory'], str(self.host.runtimes / new.name))
-        for name in (*deploy.SHIPPED, *deploy.SHIPPED_FROM_THE_PACKET, 'instance.json'):
+        for name in (*deploy.SHIPPED, 'instance.json'):
             self.assertTrue((new / 'deploy' / name).is_file(), name)
-
-    def leave_folders(self):
-        self.said = io.StringIO()
-        with contextlib.redirect_stdout(self.said), contextlib.redirect_stderr(self.said):
-            return deploy.leave_folders(self.host)
-
-    def test_the_old_way_of_deploying_finds_the_running_release_again_after_leaving_the_folders(self):
-        self.deploy()
-        new = self.host.serving().folder
-        written = (new / 'config.json').read_text()
-        self.assertEqual(self.leave_folders(), 0, self.said.getvalue())
-        serving = self.host.serving()
-        self.assertEqual((serving.folder, serving.config, serving.pointed), (new, self.host.config, False))
-        self.assertFalse(self.host.config.is_symlink())
-        self.assertEqual(self.host.config.read_text(), written)
-        found = re.search(r'^ExecStart=\S+ --no-global-search-paths (/opt/himawari/operations/[a-z][a-z0-9]*-[0-9]{8})/pair-supervisor\.mjs --prefix (\S+) --config /etc/himawari/config\.json --handover-file ', self.host.unit_path.read_text().replace(str(self.root), ''), re.M)
-        self.assertEqual(found.group(2), '/opt/himawari/releases/' + new.name)
-        self.assertEqual((self.root / found.group(1)[1:] / 'pair-supervisor.mjs').read_text(), (new / 'deploy/pair-supervisor.mjs').read_text())
-        self.assertNotIn('systemctl restart himawari-prod.service', self.host.commands)
-        self.assertEqual(self.host.commands[-1], 'systemctl daemon-reload')
-
-    def test_deploying_into_folders_works_again_after_leaving_them(self):
-        self.deploy()
-        first = self.host.serving().folder
-        self.leave_folders()
-        self.assertEqual(self.deploy('newer', 'new'), 0, self.said.getvalue())
-        self.assert_serves(self.host.serving().folder)
-        self.assertTrue(self.host.serving().pointed)
-        self.assertEqual(release.previous(self.host.releases), first)
-
-    def test_there_is_nothing_to_leave_before_the_first_folder_deploy(self):
-        unit = self.host.unit_path.read_text()
-        self.assertEqual(self.leave_folders(), 0)
-        self.assertEqual((self.host.unit_path.read_text(), self.host.commands), (unit, []))
 
     def test_it_says_every_line_the_rehearsal_looks_for(self):
         self.deploy()
@@ -418,6 +384,24 @@ class DeployTest(unittest.TestCase):
                 self.assertEqual(self.deploy(), status)
                 self.assertEqual(self.folders(), [OLD_NAME])
                 self.assertEqual(self.host.timers, set(deploy.BACKUP_TIMERS))
+
+    def test_too_little_room_stops_before_anything_changes_unless_the_deploy_is_forced(self):
+        self.host.free_bytes = lambda: (12 << 30) - 1
+        self.assertEqual(self.deploy(), 11)
+        self.assertIn('CI_DEPLOY_REFUSED ROOM_TOO_SMALL', self.said.getvalue())
+        self.assertEqual(self.folders(), [OLD_NAME])
+        self.assertEqual(self.deploy(force=True), 0, self.said.getvalue())
+
+    def test_an_untested_path_nobody_proved_stops_the_deploy(self):
+        self.git('checkout', '-q', '-b', 'claimed', self.commits['new'])
+        self.addCleanup(self.git, 'checkout', '-q', 'main')
+        (self.repo / 'apps/f.ts').write_text('f')
+        self.git('add', '-A')
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '-m', 'one\n\nUntested-critical-path: starting after a power cut')
+        self.commits['claimed'] = self.git('rev-parse', 'HEAD')
+        self.assertEqual(self.deploy('claimed'), 3)
+        self.assertIn('CI_DEPLOY_REFUSED UNTESTED_CLAIMS', self.said.getvalue())
+        self.assertEqual(self.folders(), [OLD_NAME])
 
     def test_a_door_that_does_not_answer_is_said_in_the_words_the_deploy_record_reads(self):
         self.host.answers_at = lambda address: False

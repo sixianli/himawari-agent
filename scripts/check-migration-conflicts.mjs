@@ -1,19 +1,21 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  analyzeMigrations,
   LEGACY_FILE,
   META_FILE,
-  TIMESTAMP_FILE,
-  analyzeMigrations,
-  checkAgainstApplied,
   olderReleaseProblems,
-  replayAll,
+  TIMESTAMP_FILE,
 } from "./migration-conflicts/analyze.mjs";
+import { historyRowProblems } from "./migration-conflicts/history-rows.mjs";
 
 const LEGACY_MIGRATION_COUNT = 95;
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const historyTables = JSON.parse(
+  readFileSync(join(root, "scripts/deploy/history-tables.json"), "utf8"),
+);
 const directory = join(root, "packages/persistence-sqlite/src/migrations");
 
 function git(args) {
@@ -147,58 +149,6 @@ export function loadMeta(entries) {
   return meta;
 }
 
-export function loadMetaFromCommit(commit, entries) {
-  const prefix = "packages/persistence-sqlite/src/migrations/";
-  const meta = {};
-  for (const entry of entries) {
-    try {
-      meta[entry.id] = JSON.parse(
-        execFileSync("git", ["show", `${commit}:${prefix}${entry.id}_${entry.name}.meta.json`], {
-          cwd: root,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-        }),
-      );
-    } catch {}
-  }
-  return meta;
-}
-
-export function loadEntriesFromCommit(commit) {
-  const prefix = "packages/persistence-sqlite/src/migrations/";
-  const names = git(["ls-tree", "--name-only", commit, prefix])
-    .split("\n")
-    .map((line) => line.split("/").pop());
-  const read = (file) =>
-    execFileSync("git", ["show", `${commit}:${prefix}${file}`], {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 1 << 28,
-    });
-  const toEntry = (file) => {
-    const match = TIMESTAMP_FILE.exec(file);
-    return {
-      file,
-      id: match ? match[1] : file.slice(0, 4),
-      name: match ? match[2] : file.slice(5, -4),
-      sql: read(file),
-    };
-  };
-  return {
-    legacy: names
-      .filter((name) => LEGACY_FILE.test(name))
-      .sort()
-      .map(toEntry),
-    stamped: names
-      .filter((name) => TIMESTAMP_FILE.test(name))
-      .sort()
-      .map(toEntry),
-    unknown: names.filter(
-      (name) => !LEGACY_FILE.test(name) && !TIMESTAMP_FILE.test(name) && !META_FILE.test(name),
-    ),
-  };
-}
-
 export function releaseSourcesMentioning(ref, names, repository = root) {
   if (names.length === 0) return [];
   const run = (args) =>
@@ -229,41 +179,6 @@ export function releaseSourcesMentioning(ref, names, repository = root) {
 }
 
 function main() {
-  const commitFlag = process.argv.indexOf("--commit");
-  if (commitFlag !== -1) {
-    const { legacy, stamped, unknown } = loadEntriesFromCommit(process.argv[commitFlag + 1]);
-    const problems = unknown.map((name) => `UNRECOGNIZED_FILE ${name}`);
-    if (legacy.length !== LEGACY_MIGRATION_COUNT)
-      problems.push(
-        `LEGACY_SET_CHANGED expected ${LEGACY_MIGRATION_COUNT} numbered files, found ${legacy.length}`,
-      );
-    problems.push(...replayAll([...legacy, ...stamped]));
-    const appliedFlag = process.argv.indexOf("--applied");
-    if (appliedFlag !== -1) {
-      const applied = process.argv[appliedFlag + 1]
-        .split(",")
-        .filter(Boolean)
-        .map((item) => {
-          const [id, digest, name] = item.split(":");
-          return { id, digest, name };
-        });
-      problems.push(
-        ...checkAgainstApplied({
-          entries: [...legacy, ...stamped],
-          applied,
-          meta: loadMetaFromCommit(process.argv[commitFlag + 1], stamped),
-        }),
-      );
-    }
-    if (problems.length > 0) {
-      for (const problem of problems) console.error(`MIGRATION_CONFLICT ${problem}`);
-      process.exit(1);
-    }
-    console.log(
-      `MIGRATION_CONFLICTS passed commit=${process.argv[commitFlag + 1]} migrations=${legacy.length + stamped.length}`,
-    );
-    return;
-  }
   const { legacy, stamped, unknown } = loadEntries();
   const problems = unknown.map((name) => `UNRECOGNIZED_FILE ${name}`);
   if (legacy.length !== LEGACY_MIGRATION_COUNT)
@@ -279,6 +194,7 @@ function main() {
   problems.push(...analyzeMigrations({ base, added, meta }));
   if (problems.length === 0)
     problems.push(
+      ...historyRowProblems({ base, added, tables: historyTables }),
       ...olderReleaseProblems({
         base,
         added,

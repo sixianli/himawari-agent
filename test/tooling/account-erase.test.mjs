@@ -558,10 +558,8 @@ describe("清空程序的安装和设置", () => {
     expect(source("packages/runtime-sandbox/src/user-computer/manager.ts")).toContain(
       `const LABEL = "${shipped.computers.label}";`,
     );
-    expect(
-      source("scripts/delivery-mode/packet-template/inputs/workspace-grant-binding.py"),
-    ).toContain(
-      `'subdirectories': [${shipped.workspaceSubdirectories.map((name) => `'${name}'`).join(", ")}]`,
+    expect(source("scripts/delivery-mode/rehearsal/rehearse.sh")).toContain(
+      `for subdirectory in ${shipped.workspaceSubdirectories.join(" ")}; do`,
     );
     expect(source("scripts/install/deploy-entry/himawari-deploy-entry")).toContain(
       `:-${path.dirname(shipped.lockFile)}}`,

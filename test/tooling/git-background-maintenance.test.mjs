@@ -7,7 +7,6 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { isolatedEnvironment } from "../../scripts/ci/install-tools.mjs";
 
 const SCANNED = /^(?:test\/|scripts\/|packages\/[^/]+\/test\/|apps\/[^/]+\/test\/)/u;
-const FROZEN_ON_PRODUCTION_HOST = /^scripts\/delivery-mode\/packet-template\//u;
 const SOURCE = /\.(?:mjs|cjs|js|ts|mts|py|sh)$/u;
 const OWN_GLOBAL_CONFIG = /GIT_CONFIG_GLOBAL/u;
 const STARTS_MAINTENANCE =
@@ -43,8 +42,7 @@ describe("测试和 CI 脚本里的临时仓库不让 git 在后台做自动维�
       execFileSync("git", ["ls-files", "-z"], { cwd: repositoryRoot, encoding: "utf8" }),
     )
       .split("\0")
-      .filter((file) => SCANNED.test(file) && SOURCE.test(file))
-      .filter((file) => !FROZEN_ON_PRODUCTION_HOST.test(file));
+      .filter((file) => SCANNED.test(file) && SOURCE.test(file));
     const offenders = files.filter((file) =>
       needsOwnMaintenanceSwitch(readFileSync(path.join(repositoryRoot, file), "utf8")),
     );

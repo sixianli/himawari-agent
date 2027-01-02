@@ -5,7 +5,7 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 date: "2026-11-26"
-covers: "scripts/install/first-install.sh, .github/workflows/release-package.yml, scripts/operations/install-deploy-key.sh, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/admin-cli/src/sign-in-command.ts"
+covers: "scripts/install/first-install.sh, .github/workflows/release-package.yml, scripts/operations/install-deploy-key.sh, scripts/deploy/pair-supervisor.mjs, apps/admin-cli/src/sign-in-command.ts"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ---
 
@@ -43,7 +43,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 - `.github/workflows/release-package.yml`：在 GitHub 上编译，做出安装包 `release-package.tar`。
 - `scripts/install/first-install.sh`：装软件包、建账号、核对并安装这份包、写配置、初始化数据库、搬密钥、写 systemd 单元并启动。
 - `scripts/operations/install-deploy-key.sh`：建 `himawari-deploy` 账号和上线入口，把上线钥匙放进 GitHub 的 `production` 环境。
-- `scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs`：服务单元实际运行的成对启动程序。
+- `scripts/deploy/pair-supervisor.mjs`：服务单元实际运行的成对启动程序。
 
 <a id="safety-and-preconditions"></a>
 

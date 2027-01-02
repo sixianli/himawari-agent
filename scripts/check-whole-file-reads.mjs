@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,11 +9,7 @@ export const ALLOWLIST_PATH = "scripts/whole-file-reads-allowed.json";
 export const SCOPES = [
   "packages/persistence-sqlite/src/",
   "apps/admin-cli/src/",
-  "scripts/delivery-mode/packet-template/maintenance/",
-  "scripts/delivery-mode/packet-template/s0-db/",
-  "scripts/delivery-mode/packet-template/systemd/",
-  "scripts/delivery-mode/rollback-remote.py",
-  "scripts/delivery-mode/release-cleanup-remote.py",
+  "scripts/deploy/",
   "scripts/operations/",
   "scripts/disk-hygiene/",
 ];

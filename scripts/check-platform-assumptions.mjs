@@ -56,7 +56,7 @@ export const PLATFORM_ASSUMPTIONS = Object.freeze({
   x86_64: /x86_64/gi,
   amd64: /amd64/gi,
   "fixed-hostname":
-    /hostname\(\)\s*[!=]==?\s*["'](?!__PKT_)[^"'\n]+["']|[eE]qual\(\s*(?:[\w.]*\.)?(?:get)?hostname\(\)\s*,\s*["'](?!__PKT_)[^"'\n]+["']|\$\(hostname(?:\s+-\w+)?\)"?\s*(?:!?==?|-eq|-ne)\s*["']?(?!__PKT_)[^\s"']/g,
+    /hostname\(\)\s*[!=]==?\s*["'][^"'\n]+["']|[eE]qual\(\s*(?:[\w.]*\.)?(?:get)?hostname\(\)\s*,\s*["'][^"'\n]+["']|\$\(hostname(?:\s+-\w+)?\)"?\s*(?:!?==?|-eq|-ne)\s*["']?[^\s"']/g,
   "python-3.12.10-archive": /python-3\.12\.10\.tar\.gz/g,
 });
 

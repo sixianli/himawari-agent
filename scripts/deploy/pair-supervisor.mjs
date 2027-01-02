@@ -75,8 +75,7 @@ async function stopGeneration(target) {
 }
 
 function killGeneration(target) {
-  for (const child of target.children.values())
-    if (!child.settled) child.process.kill("SIGKILL");
+  for (const child of target.children.values()) if (!child.settled) child.process.kill("SIGKILL");
 }
 
 function stop(exitCode, reason) {
@@ -121,12 +120,7 @@ function childEnded(target, name) {
 function startChild(target, name, entry) {
   const childProcess = spawn(
     path.join(target.prefix, "bin", entry),
-    [
-      "--config",
-      target.config,
-      "--profile",
-      "production",
-    ],
+    ["--config", target.config, "--profile", "production"],
     {
       env: target.standby ? { ...process.env, HIMAWARI_AGENT_STANDBY: "1" } : process.env,
       stdio: ["ignore", "inherit", "inherit"],

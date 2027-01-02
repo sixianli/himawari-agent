@@ -1604,18 +1604,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   }, 600_000);
 
   const deployCheck = async (runtimeRoot: string) => {
-    const template = await readFile(
-      path.resolve("scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs"),
-      "utf8",
-    );
-    const script = path.join(root, "S6-computer-check.mjs");
-    await writeFile(
-      script,
-      template
-        .replaceAll("__PKT_LABEL_UPPER__", "QUALIFICATION")
-        .replaceAll("__PKT_LABEL__", `qualification${run}`)
-        .replaceAll("__PKT_DATE__", "2026-12-12"),
-    );
+    const script = path.resolve("scripts/deploy/computer-check.mjs");
     const configPath = path.join(root, "config.json");
     await writeFile(configPath, JSON.stringify({ runPolicy: { userComputers: { socketPath } } }));
     const { spawn } = await import("node:child_process");
@@ -1630,7 +1619,8 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     });
     const status = await new Promise<number | null>((resolve) => child.once("close", resolve));
     const last = stdout.trim().split("\n").at(-1);
-    if (!last) throw new Error(`S6 电脑检查没有输出报告，退出码 ${status}：${stderr.slice(-2000)}`);
+    if (!last)
+      throw new Error(`上线的电脑检查没有输出报告，退出码 ${status}：${stderr.slice(-2000)}`);
     const report = JSON.parse(last) as {
       readonly passed?: boolean;
       readonly failure?: string;
@@ -1662,7 +1652,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     await mkdir(empty, { recursive: true });
     const { status, report } = await deployCheck(empty);
     expect(status).toBe(1);
-    expect(report.failure).toBe("QUALIFICATION_COMPUTER_CHECK_NEW_RUNNER_MISSING");
+    expect(report.failure).toBe("COMPUTER_CHECK_NEW_RUNNER_MISSING");
   }, 120_000);
 
   it("反向：另一个主人的电脑里读不到这个主人的文件", async () => {

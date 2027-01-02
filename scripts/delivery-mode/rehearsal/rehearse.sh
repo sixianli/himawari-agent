@@ -89,22 +89,14 @@ wait_ready() {
 }
 
 grant_existing_workspace() {
-  local checkout="$1" plan_file plan grant_id root host_id state_root release expires
-  plan_file="$checkout/scripts/delivery-mode/packet-template/inputs/workspace-grant-binding.py"
-  if [[ ! -f "$plan_file" ]]; then
-    echo "REHEARSAL_WORKSPACE_GRANT_NOT_EXPECTED: the deploy packet reads no existing workspace grant"
-    return 0
-  fi
+  local grant_id=directory:himawari-prod-workspace-20261015 root=/var/lib/himawari/workspace host_id state_root release expires
   step workspace-grant
-  plan="$(python3 -I -c 'import ast,json,sys; tree=ast.parse(open(sys.argv[1]).read()); print(json.dumps(next(ast.literal_eval(node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "PLAN")))' "$plan_file")" || refuse WORKSPACE_GRANT_FAILED "no PLAN in $plan_file"
-  grant_id="$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["grantId"])' "$plan")"
-  root="$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["canonicalPath"])' "$plan")"
   host_id="$(config_value runPolicy coding hostId)"
   state_root="$(config_value stateRoot)"
   release="$(systemctl show -p ExecStart --value himawari-prod.service | grep -oE "$release_pattern" | head -n 1)"
   expires="$(date -u -d '+90 days' +%Y-%m-%dT%H:%M:%S.000Z)"
   install -d -o himawari-prod -g himawari-prod -m 0700 "$root"
-  for subdirectory in $(python3 -I -c 'import json,sys; print(" ".join(json.loads(sys.argv[1])["subdirectories"]))' "$plan"); do
+  for subdirectory in files repos; do
     install -d -o himawari-prod -g himawari-prod -m 0700 "$root/$subdirectory"
   done
   systemctl stop himawari-prod.service
@@ -211,6 +203,14 @@ backups_during() {
   return "$code"
 }
 
+where_that_release_keeps() {
+  local place
+  for place in "${@:2}"; do
+    [[ ! -e "$1/$place" ]] || { echo "$1/$place"; return 0; }
+  done
+  refuse OLD_RELEASE_WITHOUT "$2"
+}
+
 [[ "$(id -u)" -eq 0 ]] || refuse NEEDS_ROOT "run as root" 77
 cd / || exit 70
 [[ "$#" -ge 1 ]] || usage
@@ -248,18 +248,6 @@ running_release() {
 
 deploy_as_github_does() {
   SSH_ORIGINAL_COMMAND="deploy $1 - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 < "$2"
-}
-
-go_back() {
-  local running packet
-  if [[ -L /opt/himawari/current ]]; then
-    /usr/bin/python3 -I /opt/himawari/current/deploy/deploy.py go-back
-    return
-  fi
-  running="$(running_release)"
-  packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name "${running##*/}-change-packet-*" | sort | tail -1)"
-  [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
-  PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet"
 }
 
 wait_for_line() {
@@ -402,7 +390,6 @@ leave_checkouts_of_the_last_deploy() {
 
 leave_check_computer_on_deleted_release() {
   local check="$1" release="$2"
-  [[ -f "$check" ]] || { echo "REHEARSAL_OLD_CHECK_ABSENT: this release has no computer check to leave a check computer behind"; return 0; }
   local gone="${release%-*}-rehearsalgone"
   rm -rf "$gone"
   cp -a "$release" "$gone"
@@ -445,7 +432,9 @@ case "$mode" in
     step seed
     seed="$base/seed"
     rm -rf "$seed"
-    python3 -I "$here/make-seed.py" "$scripts/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json" "$scripts/scripts/delivery-mode/instances/andy-production.json" "$seed" "$scripts/scripts/delivery-mode/make-packet.py" || refuse SEED_FAILED "$seed"
+    shape="$(where_that_release_keeps "$scripts" scripts/delivery-mode/rehearsal/production-shape-config.json scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json)" || exit 2
+    targets_program="$(where_that_release_keeps "$scripts" scripts/deploy/config_targets.py scripts/delivery-mode/make-packet.py)" || exit 2
+    python3 -I "$here/make-seed.py" "$shape" "$scripts/scripts/delivery-mode/instances/andy-production.json" "$seed" "$targets_program" || refuse SEED_FAILED "$seed"
     step magpie-catalog
     systemctl stop himawari-rehearsal-magpie.service 2>/dev/null || true
     install -m 0644 "$here/magpie-catalog.py" "$base/magpie-catalog.py"
@@ -472,7 +461,7 @@ case "$mode" in
         refuse FIRST_INSTALL_FAILED "$old"
       fi
     fi
-    grant_existing_workspace "$checkout"
+    grant_existing_workspace
     if [[ -z "$old_package" ]]; then
       prepare_computers_meanwhile "$installed_from" &
       preparing=$!
@@ -503,7 +492,8 @@ case "$mode" in
     release="$(running_release)" || refuse RELEASE_UNREADABLE "$unit_path"
     bash "$installed_from/scripts/operations/computers/install-computers.sh" ensure --release "$release" "${computer_images[@]}" || refuse COMPUTERS_FAILED "$release"
     step old-state
-    leave_check_computer_on_deleted_release "$installed_from/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs" "$release"
+    check="$(where_that_release_keeps "$installed_from" scripts/deploy/computer-check.mjs scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs)" || exit 2
+    leave_check_computer_on_deleted_release "$check" "$release"
     echo "REHEARSAL_HOST_READY commit=$old release=$release"
     ;;
   deploy)
@@ -565,7 +555,7 @@ case "$mode" in
     marks="$(mktemp -d)"
     began="$(date +%s)"
     : > "$marks/window"
-    go_back 2>&1 | mark_window "$marks/window" '^ROLLBACK_REMOTE_RESULT ' '^ROLLBACK_(PASSED|FALLBACK_START)' | tee "$marks/output"
+    /usr/bin/python3 -I /opt/himawari/current/deploy/deploy.py go-back 2>&1 | mark_window "$marks/window" '^ROLLBACK_REMOTE_RESULT ' '^ROLLBACK_(PASSED|FALLBACK_START)' | tee "$marks/output"
     code="${PIPESTATUS[0]}"
     backups_during ROLLBACK "$marks/output" "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"

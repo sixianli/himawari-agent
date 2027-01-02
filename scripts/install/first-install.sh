@@ -109,7 +109,7 @@ if [[ ! -d "$prefix/lib" ]]; then
 fi
 operations=$install_root/operations/first-install
 mkdir -p "$operations"
-install -m 0644 "$source_dir/scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs" "$operations/pair-supervisor.mjs"
+install -m 0644 "$source_dir/scripts/deploy/pair-supervisor.mjs" "$operations/pair-supervisor.mjs"
 
 step config
 mkdir -p "$state_parent"

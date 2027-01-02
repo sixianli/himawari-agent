@@ -6,7 +6,6 @@
       "!!**/dist",
       "!!.ci-output",
       "!!.agents/tasks",
-      "!!scripts/delivery-mode/packet-template",
       "!!clients/apple/Sources/HimawariListenEngine/SpeakerModels",
       "!!scripts/delivery-mode/release-package/capture-build-source-inputs.template.mjs"
     ]

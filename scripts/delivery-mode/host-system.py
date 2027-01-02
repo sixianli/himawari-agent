@@ -1,16 +1,61 @@
-import importlib.util
 import json
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-
-
-def preflight():
-    spec = importlib.util.spec_from_file_location('deploy_preflight', HERE / 'deploy-preflight.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+GRUB_CONFIG = '/boot/grub/grub.cfg'
+GRUB_ENVIRONMENT = '/boot/grub/grubenv'
+BOOT_DIRECTORY = '/boot'
+READ_NEXT_BOOT_KERNEL = (
+    'import pathlib, re, shlex, sys\n'
+    'def menu(text):\n'
+    '    root = []\n'
+    '    stack = [("menu", root)]\n'
+    '    for raw in text.splitlines():\n'
+    '        line = raw.strip()\n'
+    '        if line.startswith(("menuentry ", "submenu ")) and line.endswith("{"):\n'
+    '            words = shlex.split(line[:-1])\n'
+    '            marks = [index for index, word in enumerate(words[:-1]) if word in ("$menuentry_id_option", "--id")]\n'
+    '            node = {"title": words[1], "id": words[marks[0] + 1] if marks else "", "children": [] if words[0] == "submenu" else None, "kernel": ""}\n'
+    '            if stack[-1][0] == "menu":\n'
+    '                stack[-1][1].append(node)\n'
+    '            stack.append(("menu", node["children"]) if node["children"] is not None else ("entry", node))\n'
+    '        elif line.endswith("{"):\n'
+    '            stack.append(("other", None))\n'
+    '        elif line == "}" and len(stack) > 1:\n'
+    '            stack.pop()\n'
+    '        elif stack[-1][0] == "entry":\n'
+    '            found = re.match(r"linux(?:efi)?\\s+\\S*/vmlinuz-(\\S+)", line)\n'
+    '            if found:\n'
+    '                stack[-1][1]["kernel"] = found.group(1)\n'
+    '    return root\n'
+    'def resolve(entries, target):\n'
+    '    node = None\n'
+    '    for part in target.split(">"):\n'
+    '        if node is not None:\n'
+    '            if node["children"] is None:\n'
+    '                return ""\n'
+    '            entries = node["children"]\n'
+    '        node = (entries[int(part)] if int(part) < len(entries) else None) if part.isdigit() else next((entry for entry in entries if part in (entry["id"], entry["title"])), None)\n'
+    '        if node is None:\n'
+    '            return ""\n'
+    '    return node["kernel"]\n'
+    'def installed(kernel):\n'
+    '    return kernel if kernel and (pathlib.Path(sys.argv[3]) / ("vmlinuz-" + kernel)).is_file() else ""\n'
+    'try:\n'
+    '    config = pathlib.Path(sys.argv[1]).read_text()\n'
+    '    environment = dict(line.split("=", 1) for line in pathlib.Path(sys.argv[2]).read_text(errors="replace").splitlines() if "=" in line and not line.startswith("#"))\n'
+    '    lines = [" ".join(line.split()) for line in config.splitlines()]\n'
+    '    defaults = [line for line in lines if line.startswith("set default=")]\n'
+    '    standard = defaults == [\'set default="${next_entry}"\', \'set default="${saved_entry}"\'] and \'if [ "${next_entry}" ] ; then\' in lines and lines.index(\'if [ "${next_entry}" ] ; then\') + 1 == lines.index(defaults[0]) and lines[lines.index(defaults[1]) - 1] == "else"\n'
+    '    entries = menu(config) if standard else []\n'
+    '    saved = installed(resolve(entries, environment["saved_entry"])) if environment.get("saved_entry") else ""\n'
+    '    once = environment.get("next_entry", "")\n'
+    '    following = installed(resolve(entries, once)) if once else saved\n'
+    '    print("nextBootKernel=" + (following if saved else ""))\n'
+    '    print("savedBootKernel=" + saved)\n'
+    'except Exception:\n'
+    '    print("nextBootKernel=")\n'
+    '    print("savedBootKernel=")\n'
+)
 
 
 REMOTE = r'''
@@ -88,10 +133,9 @@ if __name__ == '__main__':
 
 
 def remote_program():
-    module = preflight()
     settings = {
-        'bootReader': module.READ_NEXT_BOOT_KERNEL,
-        'bootPaths': [module.GRUB_CONFIG, module.GRUB_ENVIRONMENT, module.BOOT_DIRECTORY],
+        'bootReader': READ_NEXT_BOOT_KERNEL,
+        'bootPaths': [GRUB_CONFIG, GRUB_ENVIRONMENT, BOOT_DIRECTORY],
     }
     return 'import json\nSETTINGS = ' + json.dumps(json.dumps(settings)) + '\n' + REMOTE
 

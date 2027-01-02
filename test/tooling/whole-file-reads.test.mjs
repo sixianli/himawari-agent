@@ -5,7 +5,7 @@ import { ALLOWLIST_PATH, check, inScope, SCOPES } from "../../scripts/check-whol
 
 const RECOVERY_POINT = "packages/persistence-sqlite/src/sqlite-recovery-point.ts";
 const MIGRATION_ENGINE = "packages/persistence-sqlite/src/migration-engine.ts";
-const MAINTENANCE = "scripts/delivery-mode/packet-template/maintenance/maintenance-common.mjs";
+const MAINTENANCE = "scripts/deploy/copy-check.mjs";
 
 function run(sources, allowlist = {}) {
   return check(Object.keys(sources), (file) => sources[file], allowlist);
@@ -57,11 +57,11 @@ describe("whole-file reads of files that grow", () => {
     expect(
       run({
         "scripts/operations/backup/example.mjs": "const bytes = await handle.readFile();",
-        "scripts/delivery-mode/rollback-remote.py": "data = Path(database).read_bytes()",
+        "scripts/deploy/handover.py": "data = Path(database).read_bytes()",
       }),
     ).toEqual([
       "WHOLE_FILE_READ scripts/operations/backup/example.mjs:1 readFile()",
-      "WHOLE_FILE_READ scripts/delivery-mode/rollback-remote.py:1 data = Path(database).read_bytes()",
+      "WHOLE_FILE_READ scripts/deploy/handover.py:1 data = Path(database).read_bytes()",
     ]);
   });
 
@@ -89,9 +89,7 @@ describe("whole-file reads of files that grow", () => {
   });
 
   it("leaves tests and fixture checkers out of scope", () => {
-    expect(inScope("scripts/delivery-mode/packet-template/maintenance/verify-fixtures.mjs")).toBe(
-      false,
-    );
+    expect(inScope("scripts/deploy/test_deploy.py")).toBe(false);
     expect(inScope("packages/persistence-sqlite/src/sqlite-recovery-point.ts")).toBe(true);
   });
 

@@ -57,6 +57,14 @@ class ConfigurationTest(unittest.TestCase):
         self.assertIn({'ref': 'picture-maker', 'version': 'v1', 'purpose': 'picture-maker', 'scope': 'agent'}, built['secretReferences'])
         self.assertNotIn('pictureMaker', self.build(pictureMaker=None))
 
+    def test_a_section_the_instance_file_sets_is_replaced_whole_and_one_it_leaves_out_stays(self):
+        original = {**serving(), 'voiceCall': {'host': {'app': 'rented'}, 'quietSeconds': 60}}
+        original['runPolicy']['mailbox'] = {'name': 'kept'}
+        built = self.build(original, mailbox=None, embedding=None)
+        self.assertEqual(built['voiceCall'], TARGETS['voiceCall'])
+        self.assertEqual(built['runPolicy']['mailbox'], {'name': 'kept'})
+        self.assertEqual((built['modelDescriptors'][1], built['memory']['dimensions']), (original['modelDescriptors'][1], 4096))
+
     def test_keys_a_release_no_longer_knows_are_dropped(self):
         original = serving()
         for section, names in config_targets.RETIRED_CONFIGURATION.items():

@@ -51,14 +51,14 @@ describe("deploy attempt record", () => {
     });
   });
 
-  it("names the refusal and says production was not touched when the packet could not be built", () => {
-    const log = `${opened}CI_DEPLOY_REFUSED PREPARE_FAILED: make-packet.py prepare did not produce a packet\n`;
+  it("names the refusal and says production was not touched when the package could not be used", () => {
+    const log = `${opened}CI_DEPLOY_REFUSED PACKAGE_INVALID: the package is not for this commit\n`;
 
     const record = attemptRecord({ run: run("failure"), log });
 
     expect(record).toMatchObject({
       outcome: "failed",
-      reason: "PREPARE_FAILED",
+      reason: "PACKAGE_INVALID",
       production: "unchanged",
       commit: target,
     });

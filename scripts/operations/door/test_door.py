@@ -91,32 +91,11 @@ class SettingsTest(unittest.TestCase):
         self.assertNotIn('__', text)
 
     def test_the_service_unit_keeps_the_socket_directory_private_and_alive_across_restarts(self):
-        text = (REPO / 'scripts/delivery-mode/packet-template/systemd/himawari-prod.service.draft').read_text()
+        text = (REPO / 'scripts/deploy/himawari-prod.service').read_text()
         socket_directory = Path(instance()['door']['socket']).parent
         self.assertEqual('/run', str(socket_directory.parent))
         self.assertIn('RuntimeDirectory=' + socket_directory.name + '\n', text)
         self.assertIn('RuntimeDirectoryMode=0700\n', text)
-        self.assertIn('RuntimeDirectoryPreserve=yes\n', text)
-
-
-class DeployOrderTest(unittest.TestCase):
-    def test_a_deploy_installs_the_door_before_it_changes_anything_and_opens_it_before_reading_the_new_release_back(self):
-        text = (REPO / 'scripts/delivery-mode/ci-deploy.sh').read_text()
-        install = text.index('door install ||')
-        self.assertLess(install, text.index('\nhandoff_start\n'))
-        self.assertLess(install, text.index('bash "$here/deploy.sh" "$packet"'))
-        opened = text.index('door start ||')
-        self.assertLess(text.index('bash "$here/deploy.sh" "$packet"'), opened)
-        self.assertLess(opened, text.index('echo "CI_DEPLOY_READBACK"'))
-        self.assertIn('http://$door_listen/health/ready', text)
-        self.assertNotIn('8400', text)
-        self.assertIn('--connect-host "$door_host" --port "$door_port"', text)
-
-    def test_a_new_machine_puts_the_door_in_front_of_a_release_that_listens_on_the_socket(self):
-        text = (REPO / 'scripts/install/first-install.sh').read_text()
-        self.assertIn('door/door.py" install', text)
-        self.assertIn('door/door.py" start', text)
-        self.assertIn('RuntimeDirectory=himawari\n', text)
         self.assertIn('RuntimeDirectoryPreserve=yes\n', text)
 
 

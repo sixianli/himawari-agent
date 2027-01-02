@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,7 +16,6 @@ const entry = path.resolve(
   import.meta.dirname,
   "../../scripts/install/deploy-entry/himawari-deploy-entry",
 );
-const shim = path.resolve(import.meta.dirname, "../../scripts/install/deploy-entry/shim");
 const directories = [];
 
 function temporary() {
@@ -42,7 +40,7 @@ function source({ packaged = true } = {}) {
   mkdirSync(path.join(repo, "scripts/delivery-mode"), { recursive: true });
   writeFileSync(
     path.join(repo, "scripts/delivery-mode/ci-deploy.sh"),
-    '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST skipShadow=$HIMAWARI_DEPLOY_SKIP_SHADOW rehearseOnly=$HIMAWARI_DEPLOY_REHEARSE_ONLY path=$PATH"\necho "STDIN $(cat)"\n',
+    '#!/bin/bash\necho "STUB commit=$HIMAWARI_DEPLOY_COMMIT since=$HIMAWARI_DEPLOY_SINCE force=$HIMAWARI_DEPLOY_FORCE host=$HIMAWARI_PACKET_HOST"\necho "STDIN $(cat)"\n',
   );
   if (packaged) {
     mkdirSync(path.join(repo, "scripts/delivery-mode/release-package"));
@@ -365,56 +363,10 @@ describe("himawari-deploy-entry", () => {
     );
   });
 
-  it("[I-120] hands ci-deploy.sh no shadow or rehearsal switches", () => {
-    const { repo, main } = source();
-    const child = runEntry(`deploy ${main} - 0`, repo);
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      `STUB commit=${main} since= force=0 host=127.0.0.1 skipShadow= rehearseOnly= path=`,
-    );
-  });
-
   it("checks out a main commit and runs its own ci-deploy.sh against the local machine", () => {
     const { repo, main } = source();
     const child = runEntry(`deploy ${main} - 1`, repo);
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(`STUB commit=${main} since= force=1 host=127.0.0.1`);
-    expect(child.stdout).toContain(shim);
-  });
-});
-
-describe("local ssh and scp shims", () => {
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME };
-
-  it("runs the remote command locally and passes standard input through", () => {
-    const child = spawnSync(
-      path.join(shim, "ssh"),
-      ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "root@127.0.0.1", "cat && echo done"],
-      { input: "hello\n", encoding: "utf8", env },
-    );
-    expect(child.stdout).toBe("hello\ndone\n");
-  });
-
-  it("copies a file to the destination path", () => {
-    const directory = temporary();
-    const from = path.join(directory, "from.txt");
-    const to = path.join(directory, "to file.txt");
-    writeFileSync(from, "payload");
-    const child = spawnSync(
-      path.join(shim, "scp"),
-      ["-q", "-o", "BatchMode=yes", from, `root@127.0.0.1:${to}`],
-      { encoding: "utf8", env },
-    );
-    expect(child.status).toBe(0);
-    expect(readFileSync(to, "utf8")).toBe("payload");
-    chmodSync(from, 0o600);
-  });
-
-  it("refuses an account name that is not a plain login", () => {
-    const child = spawnSync(path.join(shim, "ssh"), ["a;b@127.0.0.1", "id"], {
-      encoding: "utf8",
-      env,
-    });
-    expect(child.status).toBe(255);
   });
 });

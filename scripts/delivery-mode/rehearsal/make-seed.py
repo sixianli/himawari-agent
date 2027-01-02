@@ -86,8 +86,8 @@ def with_targets_it_knows(build, targets):
     return json.loads(build(**{name: targets.get(TARGETS_BY_PARAMETER[name]) for name in inspect.signature(build).parameters if name in TARGETS_BY_PARAMETER}))
 
 
-def packet_maker(path):
-    spec = importlib.util.spec_from_file_location('packet_maker', path)
+def loaded(path):
+    spec = importlib.util.spec_from_file_location('targets_program', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -96,11 +96,11 @@ def packet_maker(path):
 def secrets_installed_before_this_deploy():
     delivery = Path(__file__).resolve().parents[1]
     targets = json.loads((delivery / 'instances/andy-production.json').read_text())['configTargets']
-    return with_targets_it_knows(packet_maker(delivery / 'make-packet.py').secret_references_target, targets)
+    return with_targets_it_knows(loaded(delivery.parent / 'deploy/config_targets.py').secret_references_target, targets)
 
 
-def with_earlier_deploy_targets(config, targets, make_packet):
-    module = packet_maker(make_packet)
+def with_earlier_deploy_targets(config, targets, targets_program):
+    module = loaded(targets_program)
     additions = with_targets_it_knows(module.run_policy_target, targets)
     config.setdefault('runPolicy', {}).update(additions)
     references = with_targets_it_knows(module.secret_references_target, targets)
@@ -109,9 +109,9 @@ def with_earlier_deploy_targets(config, targets, make_packet):
     return sorted(additions)
 
 
-def without_what_earlier_deploys_retired(config, make_packet):
+def without_what_earlier_deploys_retired(config, targets_program):
     dropped = []
-    for section, names in getattr(packet_maker(make_packet), 'RETIRED_CONFIGURATION', {}).items():
+    for section, names in getattr(loaded(targets_program), 'RETIRED_CONFIGURATION', {}).items():
         holder = config
         for step in section.split('.'):
             holder = holder.get(step) if isinstance(holder, dict) else None
@@ -133,7 +133,7 @@ def with_door(config, instance):
 
 def main():
     if len(sys.argv) not in (4, 5):
-        raise SystemExit('usage: make-seed.py <config template> <deploy instance> <seed directory> [make-packet.py of the installed commit]')
+        raise SystemExit('usage: make-seed.py <config template> <deploy instance> <seed directory> [the program of the installed commit that knows its configuration targets]')
     template, instance, seed = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     config = json.loads(template.read_text())
     deploy_instance = json.loads(instance.read_text())
