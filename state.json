@@ -6629,7 +6629,8 @@
     "53284449446",
     "53284168509",
     "53290542331",
-    "53292238182"
+    "53292238182",
+    "53292236325"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -7333,10 +7334,146 @@
           "ui:HimawariUITests/PhoneAppTests/testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn",
           "ui:HimawariUITests/VoiceCallTests/testACallThatCannotSeeOffersNoCamera"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53292236325",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTheFiveKindsOfDayInLightDarkAndTheLargestText",
+            "state": "passed",
+            "seconds": 263.881
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testTheOnlineComputerConsentCardsSayWhereAndOfferTheirOwnButtons",
+            "state": "passed",
+            "seconds": 35.23
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testCancellingTheCardKeepsItWaitingAndAChangedPageOffersToTakeOver",
+            "state": "passed",
+            "seconds": 43.434
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall",
+            "state": "passed",
+            "seconds": 35.256
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed",
+            "state": "passed",
+            "seconds": 35.237
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheStepLeavesWaitingOpensTheLoginForm",
+            "state": "passed",
+            "seconds": 35.325
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheOpeningAndTheLastStepStayOnTheRowAndTheOpeningIsInNoBubble",
+            "state": "passed",
+            "seconds": 34.57
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing",
+            "state": "passed",
+            "seconds": 28.576
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEachMemorySaysWhereItCameFromAndOnlyTheOwnersWordsSayYouSaid",
+            "state": "passed",
+            "seconds": 30.297
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
+            "state": "passed",
+            "seconds": 36.279
+          },
+          {
+            "unit": "ui:HimawariUITests/AccessCardSceneTests/testEachCardSaysWhatItIsForAndItsButtonSaysWhatHappensNext",
+            "state": "passed",
+            "seconds": 63.654
+          },
+          {
+            "unit": "ui:HimawariUITests/LooksTests/testAPhotoWithAFaceIsNotSentAndSaysWhy",
+            "state": "passed",
+            "seconds": 19.971
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheMemoryPageListsOnlyTopicsThatHoldSomethingUnderTheSwitchAndEachOpensItsMemoriesNewestFirst",
+            "state": "passed",
+            "seconds": 29.079
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testASavedPasswordOpensTheNextFileWithoutTyping",
+            "state": "passed",
+            "seconds": 23.732
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testChangingTheWordsLetsGoAndSendAnywaySendsThemAsWritten",
+            "state": "passed",
+            "seconds": 28.433
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testSavingAPasswordFirstAlreadyNamesTheSiteAndNotNowTakesTheCardAway",
+            "state": "passed",
+            "seconds": 23.907
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted",
+            "state": "passed",
+            "seconds": 21.835
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
+            "state": "passed",
+            "seconds": 19.794
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage",
+            "state": "passed",
+            "seconds": 18.015
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testAnErasedAccountSaysSoAndAnOrdinarySignInPageDoesNot",
+            "state": "passed",
+            "seconds": 21.183
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testTappingADayAsksBeforeDeletingItAndCancelKeepsIt",
+            "state": "passed",
+            "seconds": 15.66
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+            "state": "passed",
+            "seconds": 16.521
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAnAnswerAsLongAsARealOneKeepsItsTwoRemindersApartAndTheLineAboutTheFileReadable",
+            "state": "passed",
+            "seconds": 13.174
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheLocationPageShowsTheMapAndEveryPlaceOfTheDayOnceWithTheLocalTime",
+            "state": "passed",
+            "seconds": 18.199
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles",
+            "state": "passed",
+            "seconds": 15.83
+          },
+          {
+            "unit": "ui:HimawariUITests/PhoneAppTests/testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn",
+            "state": "passed",
+            "seconds": 11.081
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testACallThatCannotSeeOffersNoCamera",
+            "state": "passed",
+            "seconds": 9.627
+          }
+        ]
       },
       {
         "id": "part-4",
