@@ -767,8 +767,11 @@ final class AccessibilityAuditTests: XCTestCase {
 
         func weakestLetter(in frame: CGRect, type: XCUIElement.ElementType, spelling name: String) -> Double? {
             guard let ratio = pixels.weakestMark(in: frame, ignoringEdges: type != .staticText) else { return nil }
-            guard ratio < passingContrast, type != .staticText, let lines = SeenWords.lines(spelling: name, in: frame, among: words) else { return ratio }
-            guard let letters = pixels.weakestMark(inEveryOneOf: lines) else { return ratio }
+            guard ratio < passingContrast else { return ratio }
+            guard let lines = SeenWords.lines(spelling: name, in: frame, among: words), let letters = pixels.weakestMark(inEveryOneOf: lines) else {
+                print("A11Y_AUDIT_CONTRAST_WORDS_NOT_SEEN \(name.prefix(30)) @\(frame) seen=\(words.filter { $0.frame.intersects(frame) })")
+                return ratio
+            }
             print("A11Y_AUDIT_CONTRAST_OF_WORDS \(name.prefix(30)) @\(frame) withPicture=\(String(format: "%.2f", ratio)) words=\(String(format: "%.2f", letters))")
             return letters
         }
