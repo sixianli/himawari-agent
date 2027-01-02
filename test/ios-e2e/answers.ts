@@ -39,6 +39,9 @@ fetch("/api/device/v1/gateway").then(() => { document.getElementById("net").text
 </script></body></html>`;
 export const WRITE_FILE_ACTIVITY = "在写文件";
 export const FILE_BODY = "这是 Himawari 在端到端测试里写的文件。";
+export const ACCESS_ADD_REQUEST = "请加到日历里";
+export const ACCESS_READ_REQUEST = "请看看日历";
+export const ACCESS_FOLDER_REQUEST = "请在文件夹里找合同";
 export const WHAT_IS_THIS = /什[么麼][东東]西/u;
 export const NOTHING_SHOWN = "我现在看不见画面。";
 export const LONG_TALK = Array.from(

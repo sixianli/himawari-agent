@@ -1046,7 +1046,12 @@ export class ProductionApplePush implements PushCompanionChannel {
       if (route === "mac" && !placedBefore)
         await this.#record(entry, now, "pending", PLACED_ON_MAC);
       if (route !== "phone") continue;
-      if (input.visible) {
+      const onlyOn = input.answeredOnlyOn(item);
+      if (onlyOn !== null && onlyOn !== entry.registration.deviceId) {
+        await this.#record(entry, now, "suppressed", "PUSH_ANSWERED_ELSEWHERE");
+        continue;
+      }
+      if (input.visible(item)) {
         await this.#record(entry, now, "suppressed", null);
         continue;
       }

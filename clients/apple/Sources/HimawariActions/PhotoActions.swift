@@ -4,10 +4,14 @@ import HimawariCore
 import HimawariPhotos
 
 public struct PhotoPermission: DevicePermission {
+    let isOn: @Sendable () -> Bool?
+    let turnOn: @Sendable () async -> Void
+
     public var id: String { "photos" }
     public var name: LocalizedLine { line("照片", "Photos", "写真") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
     public var shownToOwner: Bool { false }
+    public var ask: LocalizedLine { line("想看一下你的照片", "Wants to look at your photos", "写真を見せてください") }
     public var purpose: LocalizedLine {
         line("你问到拍过、截过的东西时，Himawari 当场在这台 iPhone 的照片里找，只取回挑中的。",
              "When you ask about something you photographed or captured, Himawari looks through Photos on this iPhone right then and brings back only what it picks.",
@@ -15,7 +19,9 @@ public struct PhotoPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
-        switch PhotoLibrary.authorization() {
+        let library = PhotoLibrary.authorization()
+        if isOn() == false, library != .denied { return .switchedOff }
+        return switch library {
         case .allowed, .limited: .authorized
         case .notAsked: .notDetermined
         case .restricted, .unavailable: .unavailable
@@ -24,7 +30,7 @@ public struct PhotoPermission: DevicePermission {
     }
 
     public func request() async -> DevicePermissionStatus {
-        _ = await PhotoLibrary.requestAuthorization()
+        if isOn() == false { await turnOn() } else { _ = await PhotoLibrary.requestAuthorization() }
         return await status()
     }
 }
@@ -36,12 +42,13 @@ public final class PhotoActions: DeviceActionHandler, @unchecked Sendable {
 
     public let names = ["photos.find", "photos.open"]
     public let readOnly: Set<String> = ["photos.find", "photos.open"]
-    public let permission: DevicePermission = PhotoPermission()
+    public let permission: DevicePermission
     private let isOn: @Sendable () -> Bool?
     private let finder: PhotoFinder
 
-    public init(isOn: @escaping @Sendable () -> Bool?, finder: PhotoFinder) {
+    public init(isOn: @escaping @Sendable () -> Bool?, turnOn: @escaping @Sendable () async -> Void, finder: PhotoFinder) {
         self.isOn = isOn
+        permission = PhotoPermission(isOn: isOn, turnOn: turnOn)
         self.finder = finder
     }
 

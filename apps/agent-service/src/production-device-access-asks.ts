@@ -6,7 +6,6 @@ import {
   approvalBodyPreview,
   type DeviceAccessNeed,
   type DeviceActionAccessPort,
-  type DeviceActionRecord,
   type GovernedApprovalRequest,
   type ToolActionRegistry,
 } from "@himawari-agent/application";
@@ -21,12 +20,18 @@ import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 const WORDING: Readonly<
   Record<
     DeviceActionApprovalLocale,
-    { readonly uses: string; readonly and: string; readonly go: string; readonly no: string }
+    {
+      readonly uses: string;
+      readonly and: string;
+      readonly go: string;
+      readonly turnOn: string;
+      readonly no: string;
+    }
   >
 > = Object.freeze({
-  "zh-CN": { uses: "用来：", and: "；", go: "继续", no: "先不给" },
-  en: { uses: "Used to: ", and: "; ", go: "Continue", no: "Not now" },
-  ja: { uses: "使いみち：", and: "；", go: "続ける", no: "今はしない" },
+  "zh-CN": { uses: "用来：", and: "；", go: "继续", turnOn: "打开", no: "先不给" },
+  en: { uses: "Used to: ", and: "; ", go: "Continue", turnOn: "Turn on", no: "Not now" },
+  ja: { uses: "使いみち：", and: "；", go: "続ける", turnOn: "オンにする", no: "今はしない" },
 });
 
 const identity = async (_key: string, value: unknown) => value;
@@ -36,7 +41,7 @@ export interface ProductionDeviceAccessAsksOptions {
   readonly registry: ToolActionRegistry;
   readonly locale: () => Promise<DeviceActionApprovalLocale>;
   readonly deviceName: (deviceId: string) => Promise<string>;
-  readonly wanted: (record: DeviceActionRecord) => Promise<boolean>;
+  readonly wanted: (runId: string) => Promise<boolean>;
 }
 
 export function asksForAccess(approval: ApprovalRequest): boolean {
@@ -47,7 +52,7 @@ export function deviceAccessDisplay(
   locale: DeviceActionApprovalLocale,
   need: DeviceAccessNeed,
   uses: readonly Readonly<Record<string, string>>[],
-  device: { readonly id: string; readonly name: string },
+  device: { readonly id: string | null; readonly name: string },
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
   const wanted = uses.flatMap((use) => use[locale]?.trim() || []);
@@ -64,7 +69,13 @@ export function deviceAccessDisplay(
           ),
     origin: null,
     accessAsk: { access: need.id, deviceId: device.id, deviceName: device.name },
-    card: { rows: [], warnings: [], fields: [], confirm: wording.go, decline: wording.no },
+    card: {
+      rows: [],
+      warnings: [],
+      fields: [],
+      confirm: device.id === null ? wording.turnOn : wording.go,
+      decline: wording.no,
+    },
   };
 }
 
@@ -74,9 +85,9 @@ export function productionDeviceAccessAsks(
   return {
     wanted: options.wanted,
     withdraw: (approvalId) => options.ownerScope.withdrawCard(approvalId),
-    ask: async ({ record, need, uses, approvalId }) => {
+    ask: async ({ record, need, settledOn, uses, approvalId }) => {
       const display = deviceAccessDisplay(await options.locale(), need, uses, {
-        id: record.deviceId,
+        id: settledOn === "device" ? record.deviceId : null,
         name: await options.deviceName(record.deviceId),
       });
       const targets = [

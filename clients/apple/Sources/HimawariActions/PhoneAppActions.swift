@@ -13,6 +13,7 @@ public struct PhoneHandPermission: DevicePermission {
     public var id: String { "phone-hand" }
     public var name: LocalizedLine { line("蓝牙", "Bluetooth", "Bluetooth") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
+    public var ask: LocalizedLine { line("想连一下那块小板子", "Wants to connect to the small board", "小さなボードに接続させてください") }
     public var purpose: LocalizedLine {
         line("要在别的 App 里替你看或查东西时，Himawari 用蓝牙叫醒那块小板子，由它点这台 iPhone。平时不连。",
              "To look something up in another app, Himawari wakes the small board over Bluetooth, and the board taps this iPhone. It stays disconnected otherwise.",

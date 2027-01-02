@@ -9,6 +9,7 @@ public struct LocationPermission: DevicePermission {
     public var name: LocalizedLine { line("位置", "Location", "位置情報") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
     public var shownToOwner: Bool { false }
+    public var ask: LocalizedLine { line("想知道你现在在哪", "Wants to know where you are", "今いる場所を教えてください") }
     public var purpose: LocalizedLine {
         line("你问“我现在在哪”“附近有什么”时，Himawari 用这台 iPhone 现场定一次位。",
              "When you ask where you are or what's nearby, Himawari locates this iPhone once.",
@@ -20,7 +21,8 @@ public struct LocationPermission: DevicePermission {
     }
 
     public func request() async -> DevicePermissionStatus {
-        await status()
+        await LocationAsk().answer()
+        return await status()
     }
 
     static func map(_ status: CLAuthorizationStatus) -> DevicePermissionStatus {
@@ -30,6 +32,27 @@ public struct LocationPermission: DevicePermission {
         case .restricted: .unavailable
         default: .denied
         }
+    }
+}
+
+@MainActor
+private final class LocationAsk: NSObject, @preconcurrency CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    func answer() async {
+        guard manager.authorizationStatus == .notDetermined else { return }
+        await withCheckedContinuation { continuation in
+            waiting = continuation
+            manager.delegate = self
+            manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager.authorizationStatus != .notDetermined else { return }
+        waiting?.resume()
+        waiting = nil
     }
 }
 

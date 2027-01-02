@@ -218,6 +218,7 @@ export interface ProductionPerceptionToolsOptions {
   readonly configuration: () => PerceptionConfiguration;
   readonly actions?: () => readonly DeviceActionDefinition[];
   readonly offered?: (device: PairedDevice) => Promise<readonly string[]>;
+  readonly turnedOff?: (device: PairedDevice) => Promise<readonly string[]>;
   readonly perform?: (request: DeviceActionRequest) => Promise<DeviceActionOutcome>;
   readonly handOver?: (bytes: Uint8Array) => Promise<string>;
   readonly acceptsImages?: (modelRef: string) => Promise<boolean>;
@@ -579,8 +580,13 @@ export class ProductionPerceptionTools {
         target.id,
         this.#options.offered ? await this.#options.offered(target) : target.supportedActions,
       );
+    const turnedOff = new Map<string, readonly string[]>();
+    for (const target of devices)
+      turnedOff.set(target.id, [...((await this.#options.turnedOff?.(target)) ?? [])].sort());
     const offered = (target: PairedDevice) =>
-      registry.filter(({ name }) => (allowed.get(target.id) ?? []).includes(name));
+      registry.filter(({ name }) =>
+        [...(allowed.get(target.id) ?? []), ...(turnedOff.get(target.id) ?? [])].includes(name),
+      );
     if (action === DEVICE_ACTION_DESCRIBE) {
       if (devices.length === 0)
         return {
@@ -594,6 +600,7 @@ export class ProductionPerceptionTools {
             name: target.name,
             kind: target.kind,
             actions: offered(target).map(({ name }) => name),
+            ...(turnedOff.get(target.id)?.length ? { turnedOff: turnedOff.get(target.id) } : {}),
             ...(target.access
               ? {
                   access: target.access.map(({ id, name, state }) => ({
@@ -651,10 +658,12 @@ export class ProductionPerceptionTools {
         "DEVICE_ACTION_UNAVAILABLE",
         TOOL_RESULT_DEVICE_ACTION_UNAVAILABLE.text,
       );
-    if (definition.readsSense !== undefined) {
-      const { disabledSenses } = await this.#options.store.readSettings(this.#options.scope);
-      if (disabledSenses.includes(definition.readsSense)) return switchedOff(target.id, definition);
-    }
+    const senseIsOff = async () =>
+      definition.readsSense !== undefined &&
+      (await this.#options.store.readSettings(this.#options.scope)).disabledSenses.includes(
+        definition.readsSense,
+      );
+    if (!target.access && (await senseIsOff())) return switchedOff(target.id, definition);
     if (definition.confirm) await hooks.holdInTrial();
     const request: DeviceActionRequest = {
       invocation,
@@ -678,6 +687,8 @@ export class ProductionPerceptionTools {
           }),
         },
       };
+    if (["succeeded", ...FALLBACK_STATES].includes(outcome.state) && (await senseIsOff()))
+      return switchedOff(target.id, definition);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
     if (outcome.state === "succeeded" && definition.outsideContent)
