@@ -130,7 +130,7 @@ struct LiftsOnLongPress: ViewModifier {
             .animation(pressAnimation, value: pressing)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-            .gesture(MessageLiftPress(isBesideTheBubble: isBesideTheBubble, pressing: press, ready: ready, lift: lift))
+            .gesture(MessageLiftPress(isBesideTheBubble: isBesideTheBubble, bubble: { frame }, pressing: press, ready: ready, lift: lift))
     }
 
     private func isBesideTheBubble(_ touch: CGPoint) -> Bool {
@@ -209,6 +209,7 @@ final class LiftPressRecognizer: UILongPressGestureRecognizer {
 
 struct MessageLiftPress: UIGestureRecognizerRepresentable {
     let isBesideTheBubble: (CGPoint) -> Bool
+    let bubble: () -> CGRect
     let pressing: (Bool) -> Void
     let ready: () -> Void
     let lift: () -> Void
@@ -225,11 +226,13 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
         press.cancelsTouchesInView = false
         press.delegate = context.coordinator
         context.coordinator.isBesideTheBubble = isBesideTheBubble
+        context.coordinator.bubble = bubble
         return press
     }
 
     func updateUIGestureRecognizer(_ recognizer: LiftPressRecognizer, context: Context) {
         context.coordinator.isBesideTheBubble = isBesideTheBubble
+        context.coordinator.bubble = bubble
         recognizer.pressing = pressing
         recognizer.ready = ready
     }
@@ -240,9 +243,15 @@ struct MessageLiftPress: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var isBesideTheBubble: (CGPoint) -> Bool = { _ in false }
+        var bubble: () -> CGRect = { .zero }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            if Self.hasItsOwnPress(touch.view) || isBesideTheBubble(touch.location(in: nil)) { return false }
+            let ownPress = Self.hasItsOwnPress(touch.view)
+            let beside = isBesideTheBubble(touch.location(in: nil))
+            #if DEBUG
+            LiftTiming.shared.touched(touch, beside: beside, ownPress: ownPress, bubble: bubble())
+            #endif
+            if ownPress || beside { return false }
             Haptics.shared.prepare(.messageLifted)
             return true
         }

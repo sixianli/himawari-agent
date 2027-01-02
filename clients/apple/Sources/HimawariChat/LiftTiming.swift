@@ -13,9 +13,11 @@ final class LiftTiming: NSObject {
     private static let watched: CFTimeInterval = 0.6
 
     static let movedIdentifier = "chat.lift.moved"
+    static let touchesIdentifier = "chat.lift.touches"
 
     private(set) var openings: [String] = []
     private(set) var moves = 0
+    private(set) var touches: [String] = []
     @ObservationIgnored private var wasReady = false
     @ObservationIgnored private var began: CFTimeInterval?
     @ObservationIgnored private var lastFrame: CFTimeInterval = 0
@@ -41,6 +43,14 @@ final class LiftTiming: NSObject {
 
     func movedAway() {
         if Self.enabled { moves += 1 }
+    }
+
+    func touched(_ touch: UITouch, beside: Bool, ownPress: Bool, bubble: CGRect) {
+        guard Self.enabled else { return }
+        let place = touch.location(in: nil)
+        let late = Int(((ProcessInfo.processInfo.systemUptime - touch.timestamp) * 1000).rounded())
+        let taken = beside ? "beside" : ownPress ? "own-press" : "taken"
+        touches.append("\(taken) late_ms=\(late) at=\(Int(place.x)),\(Int(place.y)) bubble=\(Int(bubble.minX))...\(Int(bubble.maxX))")
     }
 
     func chatRebuilt() {
@@ -73,6 +83,11 @@ struct LiftTimingProbe: View {
                 .accessibilityElement()
                 .accessibilityIdentifier(LiftTiming.movedIdentifier)
                 .accessibilityValue(String(LiftTiming.shared.moves))
+            Color.clear
+                .frame(width: .zero, height: .zero)
+                .accessibilityElement()
+                .accessibilityIdentifier(LiftTiming.touchesIdentifier)
+                .accessibilityValue(LiftTiming.shared.touches.joined(separator: "\n"))
         }
     }
 }

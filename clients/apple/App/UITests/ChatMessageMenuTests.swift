@@ -427,6 +427,22 @@ final class ChatMessageMenuTests: XCTestCase {
         return seconds
     }
 
+    func testZZFirstPressProbe() {
+        var missed = 0
+        for round in 0..<14 {
+            let app = DemoApp.launch("04-chat", arguments: ["-himawari.lift.timing", "1"])
+            let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+            XCTAssertTrue(target.waitForExistence(timeout: 10))
+            let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
+            let seconds = DemoApp.singlePressSeconds(target, for: 0.6, until: copy, patience: 2)
+            let touches = app.descendants(matching: .any)["chat.lift.touches"].firstMatch
+            print("FIRST_PRESS round=\(round) seconds=\(seconds.map { String($0) } ?? "missed") target=\(target.exists ? "\(target.frame)" : "-") touches=\(touches.exists ? "\(touches.value ?? "-")" : "no-probe")")
+            if seconds == nil { missed += 1 }
+            app.terminate()
+        }
+        print("FIRST_PRESS missed=\(missed)")
+    }
+
     func testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd() {
         let app = DemoApp.launch("next-17-chat-long-answer")
         let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第30站")).firstMatch
