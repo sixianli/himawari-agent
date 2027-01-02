@@ -6,9 +6,7 @@ import type {
   RunExecutionLease,
   RunExecutionLeaseReceipt,
 } from "@himawari-agent/application";
-import {
-  claimFromRunExecutionLease,
-} from "@himawari-agent/application";
+import { claimFromRunExecutionLease } from "@himawari-agent/application";
 import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 import type { RunRoom } from "../src/production-background-room.js";

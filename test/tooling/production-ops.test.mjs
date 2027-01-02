@@ -2720,10 +2720,7 @@ checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
     );
     expect(seeded.status).toBe(0);
     const journal = path.join(directory, "journal");
-    writeFileSync(
-      journal,
-      `#!/bin/bash\necho 'should-not-print'\n`,
-    );
+    writeFileSync(journal, `#!/bin/bash\necho 'should-not-print'\n`);
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
