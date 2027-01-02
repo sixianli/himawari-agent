@@ -6469,7 +6469,8 @@
     "53267912456",
     "53268451134",
     "53273431887",
-    "53273122158"
+    "53273122158",
+    "53276428731"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -9596,10 +9597,66 @@
           "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
           "e2e:HimawariUITests/EndToEndTests/testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53276428731",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "passed",
+            "seconds": 170.879
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+            "state": "passed",
+            "seconds": 132.208
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
+            "state": "passed",
+            "seconds": 126.023
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+            "state": "passed",
+            "seconds": 126.255
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingAPhotoMovesTheChatUpOnceAndNeverBackDown",
+            "state": "passed",
+            "seconds": 69.942
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAStopButtonShowsWhileAnsweringAndStopsTheAnswer",
+            "state": "passed",
+            "seconds": 75.863
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+            "state": "passed",
+            "seconds": 85.743
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+            "state": "passed",
+            "seconds": 50.607
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish",
+            "state": "passed",
+            "seconds": 54.626
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testStaysConnectedWhileIdle",
+            "state": "passed",
+            "seconds": 48.784
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testChoosingALookReachesTheServerAndStaysAfterTheAppStartsAgain",
+            "state": "passed",
+            "seconds": 55.023
+          }
+        ]
       },
       {
         "id": "part-20",
