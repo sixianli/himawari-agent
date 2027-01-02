@@ -1,0 +1,27 @@
+{
+  "alters": [
+    "authority_transfers",
+    "authority_leases",
+    "run_execution_leases",
+    "model_invocation_identities",
+    "command_results",
+    "job_occurrences"
+  ],
+  "rebuilds": [
+    "authority_leases",
+    "run_execution_leases",
+    "model_invocation_identities",
+    "command_results",
+    "job_occurrences"
+  ],
+  "removes": [
+    "abandoned",
+    "activated",
+    "exported_verified",
+    "exporting",
+    "importing",
+    "inactive_ready",
+    "proposed"
+  ],
+  "retires": ["authority_transfers"]
+}

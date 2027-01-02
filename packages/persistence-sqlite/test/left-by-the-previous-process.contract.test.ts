@@ -233,17 +233,11 @@ describe("[ADR-0448] a new start takes over at once what a killed process had in
       await repository.close();
     }
     expect(read("SELECT fencing_token AS start FROM deployments")).toEqual({ start: 4 });
-  });
-
-  it("leaves no hold that a version from before would have to wait for", async () => {
-    const { repository } = await startAgain();
-    await repository.startService({ ownerId: OWNER, agentId: AGENT, deploymentId: DEPLOYMENT });
-    await repository.close();
     expect(
       read(
-        "SELECT released_at AS releasedAt, expires_at AS expiresAt FROM authority_leases WHERE fencing_token = 3",
+        "SELECT holder_id, expires_at, released_at FROM authority_leases WHERE fencing_token = 4",
       ),
-    ).toEqual({ releasedAt: STARTED_AT, expiresAt: STARTED_AT });
+    ).toEqual({ holder_id: null, expires_at: null, released_at: null });
   });
 
   it("refuses to start on a database that belongs to another deployment", async () => {

@@ -35,9 +35,10 @@ nonisolated func box(_ place: Place) -> ScreenBox {
 
 nonisolated func started(_ manners: PhoneManners = PhoneManners(), seed: UInt64 = 7) async throws -> (FakePhone, PhoneErrand, PhonePicture) {
     let phone = FakePhone(manners, seed: seed)
-    let errand = PhoneErrand(hand: phone, face: FakePhone.face, time: phone)
+    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     await phone.pause(0.5)
+    try await errand.feel()
     _ = try await errand.begin()
     phone.openApp()
     await phone.pause(1)
@@ -87,6 +88,19 @@ nonisolated func ends(_ expected: PhoneErrandEnd, _ work: @Sendable () async thr
         return "停了：\(over.end.rawValue)"
     }
     throw Wrong(words: "该停却没停")
+}
+
+nonisolated func neverStarts(_ expected: PhoneErrandEnd, _ manners: PhoneManners) async throws -> (String, PhoneErrandStart) {
+    let phone = FakePhone(manners)
+    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    phone.errand = errand
+    await phone.pause(0.5)
+    let words = try await ends(expected) {
+        try await errand.feel()
+        _ = try await errand.begin()
+    }
+    try check(phone.touches == 0 && phone.letGo == 1, "没停干净")
+    return (words, await errand.tally.start)
 }
 
 let everyday: [(String, PhoneManners, ClosedRange<Double>)] = [
@@ -177,16 +191,42 @@ cases += [
         manners.advert = true
         return try await refuses([.targetChanged], manners: manners, target: { _ in spot(FakePhone.advertPlace) }) { _ in }
     }),
-    Case("不该点：Zoom 没开", {
+    Case("不该点：手机不理手指", {
         var manners = PhoneManners()
         manners.zoomOn = false
-        let phone = FakePhone(manners)
-        let errand = PhoneErrand(hand: phone, face: FakePhone.face, time: phone)
-        phone.errand = errand
-        await phone.pause(0.5)
-        let words = try await ends(.handNotFelt) { _ = try await errand.begin() }
-        try check(phone.touches == 0 && phone.letGo == 1, "没停干净")
+        let (words, start) = try await neverStarts(.touchNotFelt, manners)
+        try check(start.touches == 3 && start.offBy == nil && start.homes == 0, "\(start)")
         return words
+    }),
+    Case("不该点：板子一直不回话", {
+        var manners = PhoneManners()
+        manners.dropsOrders = true
+        let (words, start) = try await neverStarts(.boardGone, manners)
+        try check(start.touches == 3 && start.homes == 0, "\(start)")
+        return words
+    }),
+    Case("不该点：手指点偏了", {
+        var manners = PhoneManners()
+        manners.aimsOff = 0.1
+        let (words, start) = try await neverStarts(.handOffAim, manners)
+        try check((start.offBy ?? 0).rounded() == 39 && start.homes == 0, "\(start)")
+        return words
+    }),
+    Case("不该点：回不了主屏幕", {
+        var manners = PhoneManners()
+        manners.ignoresHome = true
+        let (words, start) = try await neverStarts(.homeIgnored, manners)
+        try check(start.offBy == 0 && start.homes == 3 && !start.left && start.turns == 0, "\(start)")
+        return words
+    }),
+    Case("该成：系统的共享屏幕窗口还没收走", {
+        var manners = PhoneManners()
+        manners.sheetLasts = 1
+        let (phone, errand, _) = try await started(manners)
+        let start = await errand.tally.start
+        try check(phone.homePresses == 1 && start.homes == 1 && start.left && start.turns == 2, "\(start)")
+        try check((start.mostChanged ?? 0) > 0.05 && start.pictures > 10, "\(start)")
+        return "窗口收走以后才回主屏幕，按一次就成"
     }),
     Case("该停：手指在划", {
         let (phone, errand, _) = try await started()
@@ -275,7 +315,7 @@ final class FakeEyes: PhoneEyes, @unchecked Sendable {
 
 nonisolated func lookUp(_ manners: PhoneManners = PhoneManners(), minutes: Double = 5, _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
     let phone = FakePhone(manners)
-    let errand = PhoneErrand(hand: phone, face: FakePhone.face, time: phone)
+    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     await phone.pause(0.5)
     let eyes = FakeEyes(phone, decide)

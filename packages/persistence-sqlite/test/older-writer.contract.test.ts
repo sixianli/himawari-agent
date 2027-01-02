@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { DeploymentAuthorityState } from "@himawari-agent/domain";
+import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -429,24 +429,26 @@ describe("[I-261129-45rf] an older release on a newer database", () => {
       database
         .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
         .run("agent:older-release", "owner:older-release");
+      database
+        .prepare(
+          "INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token) VALUES (?, ?, ?, 1, 'active', 1, 1)",
+        )
+        .run("deployment:older-release", "owner:older-release", "agent:older-release");
     } finally {
       database.close();
     }
     const repository = await SqliteProductStateRepository.open({ stateRoot, databasePath });
     try {
-      const deployment = {
-        id: "deployment:older-release",
-        ownerId: "owner:older-release",
-        agentId: "agent:older-release",
-        revision: 0,
-        status: "inactive_ready",
-        authorityEpoch: 1,
-        fencingToken: 0,
-        transferId: null,
-      } as never as DeploymentAuthorityState;
-      const deployments = repository.deploymentAuthorityPort();
-      await deployments.save(deployment, 0);
-      expect(await deployments.read(deployment.id)).toEqual(deployment);
+      const deploymentId = createDeploymentId("deployment:older-release");
+      await repository.startService({
+        ownerId: createOwnerId("owner:older-release"),
+        agentId: createAgentId("agent:older-release"),
+        deploymentId,
+      });
+      expect(await repository.deploymentAuthorityPort().read(deploymentId)).toMatchObject({
+        revision: 2,
+        status: "active",
+      });
     } finally {
       await repository.close();
     }

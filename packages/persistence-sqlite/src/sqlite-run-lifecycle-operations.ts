@@ -269,8 +269,8 @@ export function writeRunReceiptInTransaction(
   database
     .prepare(`INSERT INTO command_results
       (id, owner_id, agent_id, idempotency_key, command_type, command_fingerprint,
-        deployment_id, authority_epoch, fencing_token, result_ref, state_key, state_revision, committed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        fencing_token, result_ref, state_key, state_revision, committed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(
       `run-command:${identity}`,
       input["ownerId"],
@@ -278,8 +278,6 @@ export function writeRunReceiptInTransaction(
       input["idempotencyKey"],
       commandType(input),
       fingerprint(input),
-      start.deploymentId,
-      start.epoch,
       start.startNumber,
       stateKey,
       stateKey,

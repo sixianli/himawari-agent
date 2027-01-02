@@ -11,7 +11,6 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolSettledResult,
   runtimeToolAuthorizationResult,
-  type ServiceStart,
   type ThreadArtifactSource,
   WEB_FETCH_MAXIMUM_OFFSET,
   webProviderEgress,
@@ -73,19 +72,13 @@ function stableCall(call: RuntimeToolInvocation) {
   const { executionLease: _lease, continuationRef: _continuation, ...context } = call.context;
   return { ...callAsFingerprinted(call), context };
 }
-function readableByEarlierRelease<Request extends { readonly call: ReturnType<typeof stableCall> }>(
-  request: Request,
-  start: ServiceStart,
+function withoutStart<Request extends { readonly call: ReturnType<typeof stableCall> }>(
+  saved: Request & { readonly authorityFence?: unknown },
 ) {
-  return {
-    ...request,
-    call: { ...request.call, context: { ...request.call.context, authority: start } },
-    authorityFence: start.fencingToken,
+  const { authorityFence: _fence, ...request } = saved;
+  const { authority: _start, ...context } = request.call.context as typeof request.call.context & {
+    readonly authority?: unknown;
   };
-}
-function withoutStart(frozen: ReturnType<typeof readableByEarlierRelease>) {
-  const { authorityFence: _fence, ...request } = frozen;
-  const { authority: _start, ...context } = request.call.context;
   return { ...request, call: { ...request.call, context } };
 }
 const failed = (code: ToolFailureCode): RuntimeToolSettledResult => ({
@@ -253,8 +246,7 @@ export async function executeProductionCodingRequest(
     requestedAt: now,
     expiresAt,
   };
-  const frozen = (await ctx.save("context", readableByEarlierRelease(proposed, ctx.start())))
-    .value as ReturnType<typeof readableByEarlierRelease<typeof proposed>>;
+  const frozen = (await ctx.save("context", proposed)).value as typeof proposed;
   if (
     hash({ ...proposed, requestedAt: frozen.requestedAt, expiresAt: frozen.expiresAt }) !==
     hash(withoutStart(frozen))

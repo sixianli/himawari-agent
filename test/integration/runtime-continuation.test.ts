@@ -1,8 +1,4 @@
-import {
-  RuntimeContinuationService,
-  type RuntimeRequest,
-  type ServiceStart,
-} from "@himawari-agent/application";
+import { RuntimeContinuationService, type RuntimeRequest } from "@himawari-agent/application";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,9 +22,6 @@ const request = {
   }),
 } as unknown as RuntimeRequest;
 
-const startedAs = (fencingToken: number): ServiceStart =>
-  ({ deploymentId: "deployment-continuation", authorityEpoch: 1, fencingToken }) as ServiceStart;
-
 function fixture() {
   const adapters = createReferenceAdapterSet({
     scope: { ownerId: request.ownerId, agentId: request.agentId },
@@ -41,7 +34,6 @@ function fixture() {
     clock: { now: () => "2026-09-07T10:00:00.000Z" },
     ids: adapters.ids,
     assertActive,
-    start: () => startedAs(1),
   };
   return { dependencies, assertActive, service: new RuntimeContinuationService(dependencies) };
 }
@@ -101,26 +93,21 @@ describe("protected runtime continuation boundary", () => {
   });
 });
 
-it.each([0, 1, 3])(
-  "[ADR 0448] continues the same task after %i restarts and preserves every semantic input",
-  async (restarts) => {
-    const f = fixture();
-    const snapshot = { originalBatch: true };
-    const ref = await f.service.save(request, snapshot);
-    const service = new RuntimeContinuationService({
-      ...f.dependencies,
-      start: () => startedAs(1 + restarts),
-    });
-    const resumed = { ...request, continuationRef: ref };
-    expect(await service.load(resumed, ref)).toEqual(snapshot);
-    for (const mutation of [
-      { budget: { cost: 2000 } },
-      { contextEnvelopeRef: "another-context" },
-      { modelRef: "another-model" },
-    ]) {
-      await expect(service.load({ ...resumed, ...mutation }, ref)).rejects.toThrow(
-        "RUNTIME_CONTINUATION_CONTEXT_CHANGED",
-      );
-    }
-  },
-);
+it("[ADR 0448] continues a task saved by an earlier release that also wrote down its service start, and preserves every semantic input", async () => {
+  const f = fixture();
+  const snapshot = { originalBatch: true };
+  const authority = { deploymentId: "deployment-continuation", authorityEpoch: 1, fencingToken: 7 };
+  const savedEarlier = { ...request, authority };
+  const ref = await f.service.save(savedEarlier, snapshot);
+  const resumed = { ...request, continuationRef: ref };
+  expect(await f.service.load(resumed, ref)).toEqual(snapshot);
+  for (const mutation of [
+    { budget: { cost: 2000 } },
+    { contextEnvelopeRef: "another-context" },
+    { modelRef: "another-model" },
+  ]) {
+    await expect(f.service.load({ ...resumed, ...mutation }, ref)).rejects.toThrow(
+      "RUNTIME_CONTINUATION_CONTEXT_CHANGED",
+    );
+  }
+});

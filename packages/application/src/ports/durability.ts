@@ -35,10 +35,6 @@ export interface PersistenceLifecyclePort {
 
 export interface DeploymentAuthorityStatePort {
   read(deploymentId: DeploymentId): Promise<DeploymentAuthorityState | undefined>;
-  save(
-    deployment: DeploymentAuthorityState,
-    expectedRevision: number,
-  ): Promise<DeploymentAuthorityState>;
 }
 
 export interface BackgroundWorkStatePort {

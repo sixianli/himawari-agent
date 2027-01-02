@@ -2236,12 +2236,20 @@ db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:
     });
     expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
     expect(good.all).not.toContain("dact_1");
-    expect(good.all).toContain('"refusals":{"moved":1},"why":null,"fault":null}');
+    expect(good.all).toContain('"refusals":{"moved":1},"why":null,"fault":null,"start":null}');
     expect(
       says([
-        { ...errand(0, 0, 0), end: "boardGone", why: "notPaired", fault: "CBATTErrorDomain 15" },
+        {
+          ...errand(0, 0, 0),
+          end: "boardGone",
+          why: "notPaired",
+          fault: "CBATTErrorDomain 15",
+          start: { touches: 3, left: false },
+        },
       ]).all,
-    ).toContain('"why":"notPaired","fault":"CBATTErrorDomain 15"}');
+    ).toContain(
+      '"why":"notPaired","fault":"CBATTErrorDomain 15","start":{"touches":3,"left":false}}',
+    );
     expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 50, 4001)]).sum.proven_on_the_phone).toBe(false);
@@ -5220,7 +5228,8 @@ esac
       uploadedBytes: 4096,
       seconds: 12.5,
       listedButNotHere: ["/var/lib/himawari/release-cleanup"],
-      backupId: "secret dinner",
+      backupId: "secret dinner-20261129T184102000Z",
+      steps: { upload: { seconds: 3.2, readMB: 5, writtenMB: 7 } },
     };
     const restored = {
       newest: {
@@ -5286,6 +5295,9 @@ esac
       "OPS_BACKUP_FOLLOW_TROUBLES count=2 first=2027-01-01T09:00:01 last=2027-01-01T09:20:01 said=ERROR monitor error cannot write address 409",
       "OPS_BACKUP_FOLLOW_TROUBLES count=1 first=unknown last=unknown said=BACKUP_FOLLOW_PILED_UP a full copy is smaller",
     ]);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_UPLOAD at=20261129T184102000Z uploadedMB=0 seconds=12.5 steps=upload:3.2s/read5MB/written7MB",
+    );
     expect(child.stdout).not.toContain("secretword");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
@@ -5353,7 +5365,21 @@ esac
       const journalctl = path.join(directory, "journalctl-slow");
       writeFileSync(
         journalctl,
-        `#!/bin/bash\ncat <<'TEXT'\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:01:00.000Z","operation":"secret name","runMs":700}\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:09:00.000Z","runMs":1200}\n{"event":"sqlite.write_stuck","timestamp":"2026-12-31T08:09:00.000Z","waitedMs":600}\nTEXT\n`,
+        `#!/bin/bash
+if [[ "$*" == *_PID=1* ]]; then
+cat <<'TEXT'
+{"__REALTIME_TIMESTAMP":"${Date.UTC(2026, 11, 31, 7, 8, 30)}000","UNIT":"himawari-backup.service","MESSAGE":"Starting himawari-backup.service - Backup..."}
+{"__REALTIME_TIMESTAMP":"${Date.UTC(2026, 11, 31, 7, 9, 10)}000","UNIT":"himawari-backup.service","MESSAGE":"Finished himawari-backup.service - Backup."}
+TEXT
+exit
+fi
+cat <<'TEXT'
+{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:01:00.000Z","operation":"secret name","runMs":700}
+{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:09:00.000Z","operation":"secret name","runMs":1200}
+{"event":"sqlite.write_stuck","timestamp":"2026-12-31T08:09:00.000Z","operation":"runs.append","waitedMs":600}
+{"event":"sqlite.write_stuck","timestamp":"2026-12-31T09:09:00.000Z","operation":"runs.append","waitedMs":1600,"waitingIn":["D jbd2_log x1"],"ioPressure10s":31.5,"dirtyKb":900}
+TEXT
+`,
       );
       chmodSync(journalctl, 0o755);
       const { child } = run("backup-prove", directory, {
@@ -5373,6 +5399,11 @@ esac
     expect(good.child.stdout).toContain(
       "OPS_BACKUP_SLOW_DATABASE hour=2026-12-31T08 over500ms=1 over1000ms=0 stuckWrites=1 longestMs=600",
     );
+    expect(good.child.stdout.match(/OPS_BACKUP_SLOW_OPERATION .*/gu)).toEqual([
+      "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T07:09:00.000Z kind=slow ms=1200 operation=unknown waitingIn=none ioPressure10s=unknown dirtyKb=unknown running=himawari-backup+30s",
+      "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T08:09:00.000Z kind=stuck ms=600 operation=runs.append waitingIn=none ioPressure10s=unknown dirtyKb=unknown running=none",
+      "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T09:09:00.000Z kind=stuck ms=1600 operation=runs.append waitingIn=D-jbd2_log-x1 ioPressure10s=31.5 dirtyKb=900 running=none",
+    ]);
     expect(good.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 4}');
     expect(good.child.stdout).toContain('OPS_BACKUP_SOURCES_PROVED {"newFolderIn": true}');
     expect(good.child.stdout).not.toContain("secret name");

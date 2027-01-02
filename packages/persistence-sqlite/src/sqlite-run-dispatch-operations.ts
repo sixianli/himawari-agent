@@ -526,13 +526,11 @@ export class SqliteRunDispatchOperations {
         const start = this.start();
         this.database
           .prepare(`INSERT INTO run_execution_leases (
-        owner_id,agent_id,run_id,revision,authority_lease_id,deployment_id,authority_epoch,
-        fencing_token,consumer_id,execution_lease_id,claimed_at,initial_expires_at,expires_at,released_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)
+        owner_id,agent_id,run_id,revision,authority_lease_id,consumer_id,execution_lease_id,claimed_at,initial_expires_at,expires_at,released_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,NULL)
         ON CONFLICT(owner_id,agent_id,run_id) DO UPDATE SET
           revision=excluded.revision,authority_lease_id=excluded.authority_lease_id,
-          deployment_id=excluded.deployment_id,authority_epoch=excluded.authority_epoch,
-          fencing_token=excluded.fencing_token,consumer_id=excluded.consumer_id,
+          consumer_id=excluded.consumer_id,
           execution_lease_id=excluded.execution_lease_id,claimed_at=excluded.claimed_at,
           initial_expires_at=excluded.initial_expires_at,expires_at=excluded.expires_at,released_at=NULL`)
           .run(
@@ -541,9 +539,6 @@ export class SqliteRunDispatchOperations {
             runId,
             leaseRevision + 1,
             start.id,
-            start.deploymentId,
-            start.epoch,
-            start.startNumber,
             this.scope.consumerId,
             executionLeaseId,
             at,
@@ -863,16 +858,12 @@ export class SqliteRunDispatchOperations {
       this.database
         .prepare(
           `INSERT INTO run_execution_leases (
-             owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id,
-             authority_epoch, fencing_token, consumer_id, execution_lease_id,
+             owner_id, agent_id, run_id, revision, authority_lease_id, consumer_id, execution_lease_id,
              claimed_at, initial_expires_at, expires_at, released_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
            ON CONFLICT(owner_id, agent_id, run_id) DO UPDATE SET
              revision = excluded.revision,
              authority_lease_id = excluded.authority_lease_id,
-             deployment_id = excluded.deployment_id,
-             authority_epoch = excluded.authority_epoch,
-             fencing_token = excluded.fencing_token,
              consumer_id = excluded.consumer_id,
              execution_lease_id = excluded.execution_lease_id,
              claimed_at = excluded.claimed_at,
@@ -886,9 +877,6 @@ export class SqliteRunDispatchOperations {
           runId,
           revision,
           start.id,
-          start.deploymentId,
-          start.epoch,
-          start.startNumber,
           this.scope.consumerId,
           executionLeaseId,
           claimedAt,
@@ -1236,8 +1224,7 @@ export class SqliteRunDispatchOperations {
   private readLease(runId: string): LeaseRow | undefined {
     const value = this.database
       .prepare(
-        `SELECT owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id,
-          authority_epoch, fencing_token, consumer_id, execution_lease_id,
+        `SELECT owner_id, agent_id, run_id, revision, consumer_id, execution_lease_id,
           claimed_at, initial_expires_at, expires_at, released_at
          FROM run_execution_leases
          WHERE owner_id = ? AND agent_id = ? AND run_id = ?`,
@@ -1250,8 +1237,7 @@ export class SqliteRunDispatchOperations {
   private readLeaseByExecutionId(executionLeaseId: string): LeaseRow | undefined {
     const value = this.database
       .prepare(
-        `SELECT owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id,
-          authority_epoch, fencing_token, consumer_id, execution_lease_id,
+        `SELECT owner_id, agent_id, run_id, revision, consumer_id, execution_lease_id,
           claimed_at, initial_expires_at, expires_at, released_at
          FROM run_execution_leases
          WHERE execution_lease_id = ?`,

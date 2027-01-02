@@ -207,7 +207,6 @@ describe.each(["worker", "direct"] as const)(
             clock: { now: () => NOW },
             ids: { next: () => "protected-tool-checkpoint" },
             assertActive: async () => {},
-            start: () => AUTHORITY.product,
           });
         const snapshot = {
           batch: {

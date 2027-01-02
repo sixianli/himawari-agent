@@ -1,4 +1,3 @@
-import type { ServiceStart } from "@himawari-agent/domain";
 import type {
   ClockPort,
   IdGeneratorPort,
@@ -17,7 +16,6 @@ interface RuntimeContinuationDependencies {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
-  readonly start: () => ServiceStart;
   readonly assertActive: (request: RuntimeRequest) => Promise<void>;
 }
 
@@ -136,6 +134,6 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
       executionLease: _executionLease,
       ...semantic
     } = request;
-    return { ...semantic, authority: this.dependencies.start() };
+    return semantic;
   }
 }

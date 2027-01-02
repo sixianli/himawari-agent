@@ -101,7 +101,11 @@ async function beforeMigration() {
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
     .run(AGENT, OWNER);
-  return { database, directory, migrations };
+  return {
+    database,
+    directory,
+    migrations: migrations.filter(({ sequence }) => sequence <= target.sequence),
+  };
 }
 
 describe("memory batches that gave up without spending reopen once the charged count exists", () => {

@@ -152,8 +152,8 @@ flowchart TD
 | --- | --- | --- | --- |
 | 1 | 没做 | 差：用法说明里写了最后才用、先说大概几分钟，卡上也写几分钟；没有题集证明模型真的照做，考试用的套餐额度 2027-01-24 才恢复，本线程到时补 | 2027-02-03 |
 | 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「coveredWordsNeverTravelWithThePicture」；`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「whenNobodyCanSayWhatToCoverThePictureStaysOnThePhone」 | |
-| 3 | 没做 | 差：App 按画面比例指挥板子写好了，假手机上点中；2027-01-02 板子已装上；第一次真机没连上（事故 [I-270102-v8kq](../incidents/I-270102-v8kq.md)），改好的程序假 iPhone 走得通；差在真机上点中一次，真机未验 | 2027-01-13 |
-| 4 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
+| 3 | 没做 | 差：App 按画面比例指挥板子写好了，假手机上点中；2027-01-02 板子已装上；第一次真机没连上（事故 [I-270102-v8kq](../incidents/I-270102-v8kq.md)），改好的程序假 iPhone 走得通；第二次真机配对成功，但没退回主屏幕就停了（事故 [I-270102-pkvv](../incidents/I-270102-pkvv.md)），现在动手前先在自己的窗口里收一下手指、量落点；差在真机上点中一次，真机未验 | 2027-01-13 |
+| 4 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」（翻页之前还要先量到手指、看到自己退回主屏幕；哪一步没成就说哪一步） | |
 | 5 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
 | 6 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
 | 7 | 没做 | 差：打字、读回核对、不对就停都写好，假手机上过；差在真机上打一次中文，真机未验 | 2027-01-13 |

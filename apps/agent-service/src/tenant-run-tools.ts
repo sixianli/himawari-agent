@@ -292,7 +292,6 @@ export function startRunTools(
     fileRead: fileReadServices,
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
-    start: () => runningService.start,
     assertServing: () => runningService.assertActive(),
     assertRunActive: async (runId) => {
       await runningService.assertActive();

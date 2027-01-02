@@ -2455,7 +2455,49 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("enforces the identity authority and lifecycle SQL checks", async () => {
+    it("[ADR 0448] writes only which start made a row, and leaves empty every repeated detail that is to be dropped", async () => {
+      const state = await identityFixture();
+      try {
+        await state.identity.begin(identityInput(state.claim));
+        await state.resource.repository.backgroundWorkState().createOccurrence(occurrence());
+        await state.resource.repository.close();
+        const database = openQualifiedDatabase(state.resource.databasePath);
+        const only = (sql: string) => database.prepare(sql).all();
+        try {
+          expect(
+            only(
+              `SELECT authority_deployment_id, authority_epoch, authority_fencing_token,
+                 execution_authority_lease_id, execution_authority_fencing_token,
+                 execution_deployment_id, execution_authority_epoch, execution_fencing_token
+               FROM model_invocation_identities`,
+            ),
+          ).toEqual([
+            {
+              authority_deployment_id: null,
+              authority_epoch: null,
+              authority_fencing_token: null,
+              execution_authority_lease_id: null,
+              execution_authority_fencing_token: null,
+              execution_deployment_id: null,
+              execution_authority_epoch: null,
+              execution_fencing_token: null,
+            },
+          ]);
+          expect(
+            only("SELECT deployment_id, authority_epoch, fencing_token FROM run_execution_leases"),
+          ).toEqual([{ deployment_id: null, authority_epoch: null, fencing_token: null }]);
+          expect(only("SELECT deployment_id, authority_epoch FROM job_occurrences")).toEqual([
+            { deployment_id: null, authority_epoch: null },
+          ]);
+        } finally {
+          database.close();
+        }
+      } finally {
+        await state.resource.repository.close();
+      }
+    });
+
+    it("enforces the identity lifecycle SQL checks", async () => {
       const fixtureState = await identityFixture();
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
@@ -2463,21 +2505,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         await fixtureState.resource.repository.close();
         const database = openQualifiedDatabase(fixtureState.resource.databasePath);
         try {
-          database
-            .prepare(
-              `INSERT INTO authority_leases (
-              id, owner_id, agent_id, deployment_id, holder_id, authority_epoch,
-              fencing_token, acquired_at, expires_at, released_at
-            ) VALUES (?, ?, ?, ?, 'second-holder', 1, 2, ?, ?, NULL)`,
-            )
-            .run("lease-model-identity-other", OWNER_ID, AGENT_ID, DEPLOYMENT_ID, NOW, FAR_FUTURE);
-          expect(() =>
-            database
-              .prepare(
-                "UPDATE model_invocation_identities SET authority_lease_id = ? WHERE invocation_id = ?",
-              )
-              .run("lease-model-identity-other", first.identity.invocationId),
-          ).toThrow();
           expect(() =>
             database
               .prepare(
@@ -2509,6 +2536,13 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         "model_budget_allocations",
         "model_invocation_identities",
       ];
+      database.exec(
+        `UPDATE model_invocation_identities SET
+           authority_deployment_id = 'deployment', execution_deployment_id = 'deployment',
+           authority_epoch = 1, execution_authority_epoch = 1,
+           authority_fencing_token = 1, execution_authority_fencing_token = 1,
+           execution_fencing_token = 1, execution_authority_lease_id = authority_lease_id`,
+      );
       const before = tables.map((table) => database.prepare(`SELECT * FROM ${table}`).all());
       const migration = (await loadBundledMigrations()).find(({ sequence }) => sequence === 49);
       if (!migration) throw new Error("MIGRATION_MISSING");

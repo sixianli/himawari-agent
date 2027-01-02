@@ -181,7 +181,7 @@ def startup_ready_budget(instance):
     return seconds * 1000
 
 
-ROW_PRESERVING_REBUILDS = {'0083_model_invocation_owner_lost.sql': ('f268bbd8b8999496d5e2eaa50ad8c62e7e671934511a1439d8da700d94aa8acc', ('model_budget_allocations', 'model_invocation_identities')), '20261214040056_memory_batch_budget.sql': ('aaea72e0114ab6816250fd995a7a53c69e25dbae389474db60acc1e79bd3d581', ('model_budget_accounts',)), '20261217114721_round_title_budget.sql': ('3ee89ffa38fe3b035e0b1794c39a19c7c9f1e3576203d727beec4b61ca44f011', ('model_budget_accounts',))}
+ROW_PRESERVING_REBUILDS = {'0083_model_invocation_owner_lost.sql': ('f268bbd8b8999496d5e2eaa50ad8c62e7e671934511a1439d8da700d94aa8acc', ('model_budget_allocations', 'model_invocation_identities')), '20261214040056_memory_batch_budget.sql': ('aaea72e0114ab6816250fd995a7a53c69e25dbae389474db60acc1e79bd3d581', ('model_budget_accounts',)), '20261217114721_round_title_budget.sql': ('3ee89ffa38fe3b035e0b1794c39a19c7c9f1e3576203d727beec4b61ca44f011', ('model_budget_accounts',)), '20270102014711_service_start_details_optional.sql': ('925de1bcffb9211522a2a40fd6f863ec94c223d19cd6feb5f7fa023f17f7d086', ('model_invocation_identities',))}
 
 
 ADDED_COLUMN_BACKFILLS = {'20261115045512_thread_origin.sql': ('817407da2a5be720c26f6a8689af2508cd85d051a9567525dfe1d80b40fcf060', {'threads': 'origin'}), '20261218071421_run_handover_pause.sql': ('e7381d4445e7db0a6bf457730652ee8d3daa3703561d52ac3a42c8063833a1d1', {'run_coordination_checkpoints': 'handover_pause_json'}), '20261210004401_run_answer_visible.sql': ('b09551ab05af1620912d894c39e1d4760d19716e7cc92ccdb87f4a3cfe51019d', {'runs': 'answer_visible'})}
@@ -213,9 +213,10 @@ def rebuilds_keeping_rows(file_name, sql, touched):
     kept = []
     for table in touched:
         saved = 'saved_' + table
+        keeps_row_numbers = file_name >= '20270101'
         steps = (
-            r'CREATE\s+TEMP\s+TABLE\s+' + saved + r'\s+AS\s+SELECT\s+\*\s+FROM\s+' + table + r'\s*;',
-            r'INSERT\s+INTO\s+' + table + r'\s+SELECT\s+\*\s+FROM\s+' + saved + r'\s*;',
+            r'CREATE\s+TEMP\s+TABLE\s+' + saved + r'\s+AS\s+SELECT\s+' + (r'rowid\s+AS\s+saved_rowid\s*,\s*' if keeps_row_numbers else '') + r'\*\s+FROM\s+' + table + r'\s*;',
+            r'INSERT\s+INTO\s+' + table + (r'\s*\(\s*rowid,\s+([a-z_,\s]+?)\s*\)\s*SELECT\s+saved_rowid,\s+\1' if keeps_row_numbers else r'\s+SELECT\s+\*') + r'\s+FROM\s+' + saved + r'\s*;',
             r'DROP\s+TABLE\s+' + saved + r'\s*;',
         )
         other = re.sub('|'.join(steps), '', sql, flags=re.I)

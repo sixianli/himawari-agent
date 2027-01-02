@@ -105,13 +105,7 @@ import {
 import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { StepResultStorePort } from "@himawari-agent/application/step-results";
-import type {
-  AgentId,
-  DeploymentAuthorityState,
-  DeploymentId,
-  OwnerId,
-  ServiceStart,
-} from "@himawari-agent/domain";
+import type { AgentId, DeploymentId, OwnerId, ServiceStart } from "@himawari-agent/domain";
 import {
   SqliteDurableAdapters,
   type SqliteReliableEventConsumerDeduplicator,
@@ -517,11 +511,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       read: (deploymentId: DeploymentId) =>
         this.readRequest("deployment.read", {
           deploymentId,
-        }),
-      save: (deployment: DeploymentAuthorityState, expectedRevision: number) =>
-        this.writeRequest("deployment.save", {
-          deployment,
-          expectedRevision,
         }),
     });
   }

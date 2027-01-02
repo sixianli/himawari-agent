@@ -79,10 +79,11 @@ struct ScreenWatch {
 
     mutating func forgetDrag() { drag = nil }
 
-    func looksDifferent(from picture: ScreenShades) -> Bool {
-        guard let now = newest?.shades, now.rows == picture.rows else { return true }
-        let changed = changes(from: picture, to: now)
-        return Double(changed) > Double(picture.values.count) * Self.changedShare
+    func looksDifferent(from picture: ScreenShades) -> Bool { changedShare(since: picture) > Self.changedShare }
+
+    func changedShare(since picture: ScreenShades) -> Double {
+        guard let now = newest?.shades, now.rows == picture.rows else { return 1 }
+        return Double(changes(from: picture, to: now)) / Double(picture.values.count)
     }
 
     func somethingChanged(since picture: ScreenShades) -> Bool {

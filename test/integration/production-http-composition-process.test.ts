@@ -996,7 +996,6 @@ async function openInstalledMain(
     status: "active",
     authorityEpoch: authority.authorityEpoch,
     fencingToken: authority.fencingToken,
-    transferId: null,
   });
   const args = ["--config", configurationPath, "--profile", "production"];
   const env = {

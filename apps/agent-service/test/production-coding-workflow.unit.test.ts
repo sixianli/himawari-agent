@@ -82,7 +82,6 @@ function fixture() {
     ownerId: base.options.ownerId,
     agentId: base.options.agentId,
     now: () => now,
-    start: base.options.start,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {
@@ -1934,34 +1933,27 @@ it("[ADR 0391] looks up the saved copy every time, also when the page itself com
   });
 });
 
-it("[ADR 0448] carries a frozen call over any number of restarts and still rejects changed outer tool arguments", async () => {
+it("[ADR 0448] goes on with a call frozen by an earlier release, and still rejects changed outer tool arguments", async () => {
   const f = fixture();
-  const startedAs = (fencingToken: number) => ({
-    ...f.ctx,
-    start: () => ({ ...f.ctx.start(), fencingToken }),
+  await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
+  const frozen = f.values.get("context") as { call: { context: object } };
+  const start = { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 7 };
+  f.values.set("context", {
+    ...frozen,
+    authorityFence: 7,
+    call: { ...frozen.call, context: { ...frozen.call.context, authority: start } },
   });
-  await executeProductionCodingRequest(f.call, "write", f.services, startedAs(1));
-  for (const startNumber of [1, 2, 4])
-    expect(
-      await executeProductionCodingRequest(f.call, "write", f.services, startedAs(startNumber)),
-    ).toMatchObject({ errorCode: "policy_rule_denied" });
+  expect(await executeProductionCodingRequest(f.call, "write", f.services, f.ctx)).toMatchObject({
+    errorCode: "policy_rule_denied",
+  });
   const calls = f.authorize.mock.calls.length;
   expect(
     await executeProductionCodingRequest(
       { ...f.call, arguments: { ...f.call.arguments, content: "changed" } },
       "write",
       f.services,
-      startedAs(4),
+      f.ctx,
     ),
   ).toMatchObject({ errorCode: "CODING_CONTEXT_CHANGED" });
   expect(f.authorize).toHaveBeenCalledTimes(calls);
-});
-
-it("[ADR 0448] keeps the start number in the frozen call, so the release before this one can still pick it up", async () => {
-  const f = fixture();
-  await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
-  expect(f.values.get("context")).toMatchObject({
-    authorityFence: 1,
-    call: { context: { authority: f.ctx.start() } },
-  });
 });

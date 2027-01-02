@@ -1,27 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  activateDeployment,
-  createAgentId,
   createBackupId,
-  createDeploymentId,
   createDeviceId,
   createHealthSnapshotId,
   createJobId,
   createMemoryId,
   createMessageId,
   createOccurrenceId,
-  createOwnerId,
   createSessionId,
-  createTransferId,
-  type DeploymentAuthorityState,
-  DomainError,
   evaluateDeploymentHealth,
 } from "../src/index.ts";
-
-const ownerId = createOwnerId("owner-01");
-const agentId = createAgentId("agent-01");
-const deploymentId = createDeploymentId("deployment-mac-01");
 
 describe("stable product identifiers", () => {
   it("creates product IDs independently from provider and storage identifiers", () => {
@@ -32,32 +21,6 @@ describe("stable product identifiers", () => {
     expect(createOccurrenceId("occurrence-01")).toBe("occurrence-01");
     expect(createMemoryId("memory-01")).toBe("memory-01");
     expect(createBackupId("backup-01")).toBe("backup-01");
-    expect(createTransferId("transfer-01")).toBe("transfer-01");
-  });
-});
-
-describe("deployment authority and fencing", () => {
-  const inactive: DeploymentAuthorityState = {
-    id: deploymentId,
-    ownerId,
-    agentId,
-    revision: 0,
-    status: "inactive_ready",
-    authorityEpoch: 7,
-    fencingToken: 0,
-    transferId: createTransferId("transfer-in-01"),
-  };
-
-  it("activates only with a higher epoch and positive fence", () => {
-    const active = activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 1 });
-
-    expect(active).toMatchObject({ status: "active", authorityEpoch: 8, fencingToken: 1 });
-    expect(() => activateDeployment(inactive, { authorityEpoch: 7, fencingToken: 1 })).toThrow(
-      DomainError,
-    );
-    expect(() => activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 0 })).toThrow(
-      DomainError,
-    );
   });
 });
 

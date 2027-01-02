@@ -470,7 +470,6 @@ export class SqliteModelInvocationOperations {
         "Model budget returned an incompatible allocation",
       );
     }
-    const start = latestServiceStart(this.database, scope, this.fail);
     this.database
       .prepare(
         `INSERT INTO model_invocation_identities (
@@ -478,13 +477,11 @@ export class SqliteModelInvocationOperations {
           model_ref, provider, model, model_version, data_classification, source, ordinal,
           pricing_input, pricing_output, pricing_cache_read, pricing_cache_write,
           pricing_fingerprint, estimated_cost_micros, budget_account_id, budget_operation_key,
-          authority_lease_id, authority_deployment_id, authority_epoch, authority_fencing_token,
-          execution_lease_id, execution_expected_lease_revision, execution_authority_lease_id,
-          execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
-          execution_fencing_token, execution_consumer_id, status, reserved_at,
+          authority_lease_id, execution_lease_id, execution_expected_lease_revision,
+          execution_consumer_id, status, reserved_at,
           started_at, observed_at, settled_at, released_at, actual_cost_micros, reason_code
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?, NULL, NULL, NULL, NULL, NULL, NULL)`,
+          'reserved', ?, NULL, NULL, NULL, NULL, NULL, NULL)`,
       )
       .run(
         scope.ownerId,
@@ -508,17 +505,9 @@ export class SqliteModelInvocationOperations {
         input.estimatedCostMicros,
         allocation.allocation.accountId,
         operationKey,
-        start.id,
-        start.deploymentId,
-        start.epoch,
-        start.startNumber,
+        latestServiceStart(this.database, scope, this.fail).id,
         input.executionLease.executionLeaseId,
         input.executionLease.expectedLeaseRevision,
-        start.id,
-        start.startNumber,
-        start.deploymentId,
-        start.epoch,
-        start.startNumber,
         input.executionLease.consumerId,
         input.reservedAt,
       );

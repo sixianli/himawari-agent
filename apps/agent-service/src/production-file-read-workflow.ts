@@ -5,7 +5,6 @@ import type {
   PermissionDecision,
   RuntimeRequest,
   RuntimeToolInvocation,
-  ServiceStart,
   WebProviderId,
 } from "@himawari-agent/application";
 import { APPROVAL_WAIT_DEFAULT_MS } from "@himawari-agent/application";
@@ -70,7 +69,6 @@ export interface FileReadExecutionContext {
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;
-  readonly start: () => ServiceStart;
   movedToBackground?(): boolean;
   answerNow?(): boolean;
   assertActive(): Promise<void>;

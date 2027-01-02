@@ -141,7 +141,6 @@ beforeAll(async () => {
     status: "active",
     authorityEpoch: 1,
     fencingToken: 1,
-    transferId: null,
   });
   const database = await openMigratedDatabase(path.join(layout.data, "product.sqlite"));
   database

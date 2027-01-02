@@ -18,13 +18,7 @@ import {
   WorkspaceAutoAuthorization,
 } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { codingAuthorizationScope } from "../fixtures/coding-authorization-scope.js";
-import {
-  AGENT_ID,
-  OWNER_ID,
-  SERVICE_START,
-  T1,
-  T2,
-} from "../fixtures/sqlite-capability-invocation-fixture.js";
+import { AGENT_ID, OWNER_ID, T1, T2 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -255,7 +249,6 @@ const writeRunner =
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       now: () => T1,
-      start: () => SERVICE_START,
       assertActive: async () => {},
       load: async (key) => values.get(key),
       save: async (key, value) => {
@@ -367,7 +360,6 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     now: () => now,
-    start: () => SERVICE_START,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {

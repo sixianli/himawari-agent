@@ -140,13 +140,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "retain fence history",
   ),
   entry(
-    "authority_transfers",
-    "AuthorityTransferPort",
-    "proposed to activated or abandoned",
-    "metadata_only",
-    "retain transfer tombstone",
-  ),
-  entry(
     "payloads",
     "PayloadStorePort",
     "active to trashed to deleted_verified",

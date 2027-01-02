@@ -76,10 +76,8 @@ export function startService(
       database
         .prepare(
           `INSERT INTO authority_leases (
-            id, owner_id, agent_id, deployment_id, holder_id, authority_epoch,
-            fencing_token, acquired_at, expires_at, released_at
-          ) VALUES (@id, @ownerId, @agentId, @deploymentId, @id, @epoch,
-            @startNumber, @now, @now, @now)`,
+            id, owner_id, agent_id, deployment_id, authority_epoch, fencing_token, acquired_at
+          ) VALUES (@id, @ownerId, @agentId, @deploymentId, @epoch, @startNumber, @now)`,
         )
         .run({
           ...input,

@@ -55,6 +55,11 @@ beforeEach(async () => {
       "INSERT INTO deployments(id,owner_id,agent_id,revision,status,authority_epoch,fencing_token) VALUES ('deployment','owner','agent',0,'active',1,1)",
     )
     .run();
+  database
+    .prepare(
+      "INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext, content_digest, lifecycle_state, created_at) VALUES ('payload', 'owner', 'agent', 'private', 'sqlite_blob', X'00', 'digest', 'active', '2027-01-02T00:00:00.000Z')",
+    )
+    .run();
   database.close();
   await import("../src/sqlite-worker.ts");
   listener = ipc.on.mock.calls.find(([event]) => event === "message")?.[1];
@@ -91,25 +96,24 @@ async function commitsInLog() {
     if (log.subarray(at + 8, at + 16).equals(salt) && log.readUInt32BE(at + 4) !== 0) commits += 1;
   return commits;
 }
-const ORDER = ["first", "second", "third", "refused"] as const;
-const add = (id: (typeof ORDER)[number], revision = 0) =>
+const add = (id: string, expectedRevision: number | null = null) =>
   [
-    "deployment.save",
+    "scheduler.upsert",
     {
-      deployment: {
+      job: {
         id,
         ownerId: "owner",
         agentId: "agent",
-        revision,
-        status: "inactive_ready",
-        authorityEpoch: 2 + ORDER.indexOf(id),
-        fencingToken: 0,
-        transferId: null,
+        threadId: null,
+        payloadRef: "payload",
+        authorizationRef: "authorization",
+        nextRunAt: "2027-01-02T00:00:00.000Z",
+        status: "active",
       },
-      expectedRevision: 0,
+      expectedRevision,
     },
   ] as const;
-const ADDED = "SELECT id FROM deployments WHERE status = 'inactive_ready' ORDER BY id";
+const ADDED = "SELECT id FROM scheduled_jobs ORDER BY id";
 
 const AUTHORITY_TABLES = [
   "grants",
@@ -185,21 +189,7 @@ describe("SQLite Worker request and failure protocol", () => {
     const holder = new Database(ipc.configuration.databasePath);
     holder.exec("BEGIN IMMEDIATE");
     try {
-      expect(
-        request("deployment.save", {
-          deployment: {
-            id: "deployment",
-            ownerId: "owner",
-            agentId: "agent",
-            revision: 1,
-            status: "active",
-            authorityEpoch: 1,
-            fencingToken: 1,
-            transferId: null,
-          },
-          expectedRevision: 0,
-        }),
-      ).toMatchObject({
+      expect(request(...add("first"))).toMatchObject({
         ok: false,
         error: {
           kind: "application",
@@ -212,9 +202,9 @@ describe("SQLite Worker request and failure protocol", () => {
       holder.exec("ROLLBACK");
       holder.close();
     }
-    expect(request("deployment.read", { deploymentId: "deployment" })).toMatchObject({
+    expect(request("scheduler.read", { jobId: "first" })).toMatchObject({
       ok: true,
-      value: { revision: 0 },
+      value: undefined,
     });
   });
 });
@@ -271,7 +261,7 @@ describe("writes that arrive together", () => {
       error: { code: "PORT_CONFLICT", details: { sqliteCode: "SQLITE_BUSY" } },
     };
     expect(answers).toMatchObject([busy, busy]);
-    expect(request("deployment.read", { deploymentId: "first" })).toMatchObject({
+    expect(request("scheduler.read", { jobId: "first" })).toMatchObject({
       ok: true,
       value: undefined,
     });
@@ -284,8 +274,8 @@ describe("writes that arrive together", () => {
       ["transaction.begin", {}],
       add("second"),
       ["transaction.rollback", {}],
-      ["deployment.read", { deploymentId: "first" }],
-      ["deployment.read", { deploymentId: "second" }],
+      ["scheduler.read", { jobId: "first" }],
+      ["scheduler.read", { jobId: "second" }],
     );
     expect(answers.map(({ ok }) => ok)).toEqual([true, true, true, true, true, true]);
     expect(answers.slice(-2)).toMatchObject([{ value: { id: "first" } }, { value: undefined }]);
