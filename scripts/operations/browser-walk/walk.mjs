@@ -3,7 +3,8 @@ import { oneColour } from "./picture.mjs";
 
 const NOT_YET = new Set(["idle", "opening"]);
 const NO_PAGE = new Set(["failed", "unanswered"]);
-const FIELD = /\[((?:f\d+)?e\d+) (?:textbox|searchbox) /gu;
+const FIELD = /\[((?:f\d+)?e\d+) (?:textbox|searchbox) "[^"]*"(?: \(([^\]]*)\))?\]/gu;
+const TAKES_NO_WORDS = /(?:^|, )(?:number|write as|read-only|disabled)\b/u;
 const LINK = /\[((?:f\d+)?e\d+) link /gu;
 const TRIES_OF_EACH_KIND = 2;
 const RECONNECT_MS = 250;
@@ -11,6 +12,7 @@ const TYPED = "sunflower";
 
 function refs(text, pattern) {
   return [...String(text ?? "").matchAll(pattern)]
+    .filter(([, , state = ""]) => !TAKES_NO_WORDS.test(state.replace(/"[^"]*"/gu, "")))
     .slice(0, TRIES_OF_EACH_KIND)
     .map(([, ref]) => ref);
 }
