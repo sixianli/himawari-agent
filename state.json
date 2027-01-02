@@ -1273,10 +1273,49 @@
         "units": [
           "audit:8/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53278949137",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:8/12",
+            "state": "failed",
+            "scenes": [
+              "next-5-chat-copied",
+              "next-5-chat-json",
+              "next-5-chat-select-text"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-2-chat-options-chosen",
+              "next-2-chat-attach",
+              "next-21-composer-words",
+              "next-21-composer-lines",
+              "next-21-composer-dictating",
+              "next-21-composer-working",
+              "next-21-composer-full",
+              "next-21-composer-kept",
+              "voice-1-entry",
+              "voice-2-connecting",
+              "voice-3-cut",
+              "voice-10-someone-else",
+              "voice-4-working",
+              "voice-5-asking"
+            ],
+            "seconds": {
+              "next-5-chat-rich": 113,
+              "next-5-chat-json": 102,
+              "next-5-chat-select-text": 1006,
+              "next-5-chat-copied": 118,
+              "next-5-chat-sent-times": 67,
+              "next-5-chat-replied": 79,
+              "next-5-chat-replying": 63,
+              "next-2-chat-options": 68,
+              "next-23-chat-options-two-candidates": 76,
+              "next-2-chat-options-unreachable": 67
+            }
+          }
+        ],
         "scenes": [
           "next-5-chat-rich",
           "next-5-chat-json",
@@ -6526,7 +6565,8 @@
     "53273431887",
     "53273122158",
     "53276428731",
-    "53279778799"
+    "53279778799",
+    "53278949137"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
