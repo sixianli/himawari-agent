@@ -8,10 +8,12 @@ struct DemoPhoneAtWork<Page: View>: View {
     private static var saysTheStepFor: Duration { .seconds(8) }
 
     @ViewBuilder let page: Page
+    @State private var opened = "waiting"
 
     var body: some View {
         page
-            .task { _ = await PhoneErrandActivities.begin(app: "示例外卖", PhoneErrandWords.waking, until: .distantFuture, inFront: true) }
+            .background { Text(verbatim: opened).accessibilityIdentifier("errand.card.opened") }
+            .task { opened = await PhoneErrandActivities.begin(app: "示例外卖", PhoneErrandWords.waking, until: .distantFuture, inFront: true).told }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                 let awake = UIApplication.shared.beginBackgroundTask()
                 Task {

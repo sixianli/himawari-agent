@@ -31,12 +31,17 @@ final class PhoneAppTests: XCTestCase {
         let app = DemoApp.launch("next-27-phone-app-at-work")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在找 5 块以下的美式")).firstMatch.waitForExistence(timeout: 15), "the chat does not say the step")
         attachScreenshot("phone-app-at-work", app: app)
+        let opened = app.staticTexts["errand.card.opened"]
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { opened.exists && opened.label != "waiting" }, "nobody knows whether the card opened")
+        XCTAssertEqual(opened.label, "shown", "the card did not open")
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for (title, name) in [("先别碰", "working"), ("还给你", "done"), ("没在看", "resting")] {
             let island = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
-            XCTAssertTrue(island.waitForExistence(timeout: 20), "the island does not say \(title)")
+            let said = island.waitForExistence(timeout: 20)
             attachScreenshot("phone-app-island-\(name)", app: springboard)
+            if !said { print("UI_ISLAND_TREE " + springboard.debugDescription.replacingOccurrences(of: "\n", with: " | ")) }
+            XCTAssertTrue(said, "the island does not say \(title)")
         }
     }
 
