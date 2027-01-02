@@ -21,7 +21,7 @@ struct DemoPhoneLockScreen: View {
         PhoneCallCard(shop: "鮨みなと", state: PhoneCallLiveState(phase: phase, talkingSince: Int(clock.timeIntervalSince1970) - 84), now: clock) { icon in
             Button {} label: { icon }
         }
-        .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
+        .lockScreenCard()
     }
 }
 #endif

@@ -20,7 +20,7 @@ struct DemoPhoneAppLockScreen: View {
         PhoneErrandCard(app: "设置", state: state, now: clock) { word in
             Button {} label: { word }
         }
-        .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
+        .lockScreenCard()
     }
 }
 #endif

@@ -121,7 +121,7 @@ public struct VoiceScreenCard<Stop: View, End: View>: View {
             .tint(Color.hmText)
             .controlSize(.large)
         }
-        .liveActivityCard()
+        .liveActivityCard(largestText: .xxxLarge)
     }
 }
 

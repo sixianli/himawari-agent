@@ -53,7 +53,7 @@ public struct ListenLockBanner: View {
                 }
             }
         }
-        .padding(DesignTokens.Size.cardPaddingX)
+        .liveActivityCard(largestText: .xxxLarge)
     }
 
     private var heading: some View {
@@ -83,5 +83,22 @@ public struct ListenLockBanner: View {
                 ListenElapsedText(startedAt: state.startedAt)
             }
         }
+    }
+}
+
+public struct ListenStoppedView: View {
+    public init() {}
+
+    public var body: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            LookMark()
+                .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
+                .accessibilityHidden(true)
+            Text(L.text("live.stopped"))
+                .font(.headline)
+                .foregroundStyle(Color.hmText)
+            Spacer(minLength: 0)
+        }
+        .liveActivityCard()
     }
 }

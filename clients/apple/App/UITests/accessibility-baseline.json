@@ -24,27 +24,6 @@
     "lasting": true
   },
   {
-    "key": "23-listen-3b|light|dynamicType",
-    "count": 6,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改",
-    "due": "2027-03-15",
-    "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
-  },
-  {
-    "key": "23-listen-3|light|dynamicType",
-    "count": 2,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改",
-    "due": "2027-03-15",
-    "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
-  },
-  {
-    "key": "23-listen-6|light|dynamicType",
-    "count": 8,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改",
-    "due": "2027-03-15",
-    "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
-  },
-  {
     "key": "next-14-her-developer-hang|light|sufficientElementDescription",
     "count": 2,
     "why": "开发者页卡死详情里列的是调用栈原文（libsystem_kernel.dylib、BubbleLayout.place(_:)、BubbleLayout.swift:88），读屏照原样念代码符号是对的，换成别的说法反而丢信息；Apple 审计把代码符号判成“名字读不懂”。见 PR 1265 的审计运行 49148813342",
@@ -72,24 +51,6 @@
     "key": "next-5-chat-rich|light|dynamicType",
     "count": 2,
     "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景 PR 1266 的审计运行 49148640221 报 2 项，全是无元素项",
-    "lasting": true
-  },
-  {
-    "key": "next-5-chat-select-text|dark|contrast",
-    "count": 1,
-    "why": "审计误报，按截图实测：这个字是滚动内容，量的那一刻正压在屏幕边缘的渐隐/玻璃栏下面（跟 Claude iOS 一样内容可以滚到顶栏下面），往回滚就完整露出来。报的是第一条消息 @(105,-26)，一半在屏幕外、剩下的在顶部渐隐里（实测 1.11 是渐隐盖住的颜色，实验运行 49183652802）",
-    "lasting": true
-  },
-  {
-    "key": "voice-7-lock-screen|light|dynamicType",
-    "count": 2,
-    "why": "这一幕是演示用的假锁屏，时间和日期照系统锁屏的样子画，不是 App 自己的界面；真锁屏由系统画，字号和朗读都归系统。2026-12-27 和 12-29 两晚全量审计都是这个数",
-    "lasting": true
-  },
-  {
-    "key": "voice-7-lock-screen|light|elementDetection",
-    "count": 1,
-    "why": "这一幕是演示用的假锁屏，时间和日期照系统锁屏的样子画，不是 App 自己的界面；真锁屏由系统画，字号和朗读都归系统。2026-12-27 和 12-29 两晚全量审计都是这个数",
     "lasting": true
   }
 ]

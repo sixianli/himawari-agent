@@ -44,8 +44,8 @@ extension View {
         leading: DesignTokens.Size.cardPaddingX,
         bottom: DesignTokens.Size.cardPaddingX,
         trailing: DesignTokens.Size.cardPaddingX
-    )) -> some View {
-        padding(insets).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    ), largestText: DynamicTypeSize = .accessibility1) -> some View {
+        padding(insets).dynamicTypeSize(...largestText)
     }
 }
 
