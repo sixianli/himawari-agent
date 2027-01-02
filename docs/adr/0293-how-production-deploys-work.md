@@ -116,8 +116,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 2 | 已做 | `scripts/delivery-mode/test_collect_dependencies.py`「test_one_build_makes_one_package_that_says_which_content_it_holds_and_which_checks_passed」；`scripts/delivery-mode/test_collect_dependencies.py`「test_a_file_changed_on_the_way_is_refused」 | |
 | 3 | 已做 | `scripts/deploy/test_copy_check.py`「test_the_new_release_migrates_a_copy_and_the_running_one_still_opens_it」；`scripts/deploy/test_copy_check.py`「test_a_migration_that_changes_what_was_there_names_the_columns」；`npm run check:migration-conflicts` | |
 | 4 | 已做 | `scripts/deploy/test_deploy.py`「test_the_pre_deploy_backup_ends_and_every_check_passes_before_the_old_release_is_touched」；`scripts/deploy/test_deploy.py`「test_an_untested_path_nobody_proved_stops_the_deploy」 | |
-| 5 | 已做 | `scripts/deploy/test_deploy.py`「test_a_check_that_fails_before_the_handover_leaves_the_old_release_running_and_nothing_behind」；`scripts/deploy/test_deploy.py`「test_a_new_release_that_stops_answering_hands_back」；`test/tooling/deploy-brake.test.mjs`「[I-120] 上一次上线失败时，自动上线不跑」；`test/tooling/deploy-brake.test.mjs`「[I-120] 被取消的上线也算没成功」 | |
-| 6 | 已做 | `npm run check:delivery-handoff`；`npm run check:door` | |
+| 5 | 已做 | `scripts/deploy/test_deploy.py`「test_a_check_that_fails_before_the_handover_leaves_the_old_release_running_and_nothing_behind」；`scripts/deploy/test_deploy.py`「test_a_new_release_that_stops_answering_hands_back」；`scripts/deploy/test_deploy.py`「test_a_browser_that_did_worse_twice_goes_back」；`test/tooling/deploy-brake.test.mjs`「[I-120] 上一次上线失败时，自动上线不跑」；`test/tooling/deploy-brake.test.mjs`「[I-120] 被取消的上线也算没成功」 | |
+| 6 | 已做 | `scripts/deploy/test_deploy.py`「test_what_goes_wrong_after_the_switch_fails_the_deploy_and_keeps_the_new_release」；`npm run check:delivery-handoff`；`npm run check:door` | |
 | 7 | 已做 | `scripts/deploy/test_deploy.py`「test_the_next_deploy_keeps_two_releases_and_removes_the_one_before_them」；`scripts/deploy/test_deploy.py`「test_too_little_room_stops_before_anything_changes_unless_the_deploy_is_forced」 | |
 
 <a id="rejected"></a>

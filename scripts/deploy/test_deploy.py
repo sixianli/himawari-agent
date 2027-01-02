@@ -22,6 +22,7 @@ import test_handover
 import test_release
 
 NEEDED = ('scripts/deploy', 'scripts/delivery-mode/instances', 'scripts/delivery-mode/host-system.py', 'scripts/delivery-mode/embedding-artifact-check.py', 'scripts/delivery-mode/untested-claims.py', 'scripts/operations/computers/settings.json')
+HANDOVER = handover.Handover
 OLD_NAME = '2026-12-31-0lder0ne'
 CHECKS = json.loads((REPO / 'scripts/delivery-mode/rehearsal/checks.json').read_text())['checks']
 SAID_BY_THE_PROGRAM = ('backup-timers-paused', 'backup-timers-resumed', 'room-before-deploy', 'preflight-root', 'preflight-hostname', 'preflight-service', 'preflight-opt-free', 'preflight-state-free', 'preflight-room-after', 'preflight-kernel', 'preflight-embedding', 'preflight-targets', 'step-install', 'step-computer-check', 'step-copy-check', 'step-handover', 'deploy-passed', 'new-release-ready', 'room-after-deploy')
@@ -70,6 +71,7 @@ class Host(deploy.Host):
         self.supervisor = None
         self.spoil = lambda supervisor: None
         self.walks = []
+        self.computers = ''
         self.before_restart = lambda: None
 
     def identity(self):
@@ -102,7 +104,7 @@ class Host(deploy.Host):
         if name.startswith('browser-walk.sh'):
             return self.walks.pop(0) if self.walks else 0, ''
         if name.startswith('install-computers.sh'):
-            return 0, 'COMPUTERS_READY image=x\n'
+            return 0, self.computers + 'COMPUTERS_READY image=x\n'
         if name.startswith('embedding-artifact-check.py'):
             return 0, 'embeddingArtifact=ok\n'
         if 'runningKernel' in name or 'vmlinuz' in name:
@@ -200,8 +202,7 @@ class DeployTest(unittest.TestCase):
         host.running = self.old
         self.patch(deploy.Checks, 'authority', lambda checks: {'status': 'active', 'authorityEpoch': 3, 'fencingToken': self.host.supervisor.fence})
         self.patch(deploy, 'time', Clock())
-        change = handover.Handover
-        self.patch(handover, 'Handover', lambda machine, old, new, budget: change(machine, old, new, budget, machine.pause, machine.now))
+        self.patch(handover, 'Handover', lambda machine, old, new, budget: HANDOVER(machine, old, new, budget, machine.pause, machine.now))
 
     def patch(self, holder, name, value):
         self.addCleanup(setattr, holder, name, getattr(holder, name))
@@ -378,12 +379,45 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.host.timers, set(deploy.BACKUP_TIMERS))
 
     def test_a_failed_backup_or_package_stops_before_anything_changes(self):
-        for command, status in (('package.py', 3), ('systemd-run', 6), ('host-system.py', 3)):
+        self.host.heartbeat_url.parent.mkdir(parents=True, exist_ok=True)
+        self.host.heartbeat_url.write_text('https://heartbeat.example')
+        for command, status, code in (
+            ('package.py', 3, 'PACKAGE_REFUSED'),
+            ('install-account-erase.sh', 3, 'ACCOUNT_ERASE_REFRESH_FAILED'),
+            ('install-heartbeat.sh', 3, 'HEARTBEAT_REFRESH_FAILED'),
+            ('host-system.py', 3, 'HOST_SYSTEM_FAILED'),
+            ('install-backup.sh', 6, 'BACKUP_REFRESH_FAILED'),
+            ('systemctl stop himawari-backup', 6, 'BACKUP_TIMERS_NOT_PAUSED'),
+            ('systemd-run', 6, 'BACKUP_FAILED'),
+            ('python3 -I -c', 3, 'PREFLIGHT_FAILED'),
+            ('embedding-artifact-check.py', 3, 'PREFLIGHT_FAILED'),
+            ('door.py install', 3, 'DOOR_INSTALL_FAILED'),
+        ):
             with self.subTest(command=command):
                 self.host.failing = {command: 1}
-                self.assertEqual(self.deploy(), status)
+                self.assertEqual(self.deploy(), status, self.said.getvalue())
+                self.assertIn('CI_DEPLOY_REFUSED ' + code, self.said.getvalue())
                 self.assertEqual(self.folders(), [OLD_NAME])
                 self.assertEqual(self.host.timers, set(deploy.BACKUP_TIMERS))
+
+    def test_a_running_release_that_no_commit_explains_stops_the_deploy(self):
+        self.assertEqual(self.deploy(since=None), 2)
+        self.assertIn('CI_DEPLOY_REFUSED RUNNING_COMMIT_UNKNOWN', self.said.getvalue())
+        self.assertEqual(self.host.commands, [])
+
+    def test_what_goes_wrong_after_the_switch_fails_the_deploy_and_keeps_the_new_release(self):
+        for command, status, code in (('install-computers.sh ensure', 7, 'COMPUTERS_FAILED'), ('handoff_probe.py report', 9, 'HANDOFF_GAP_OVER')):
+            with self.subTest(command=command):
+                self.setUp()
+                self.host.failing = {command: 1}
+                self.assertEqual(self.deploy(), status)
+                self.assertIn('CI_DEPLOY_REFUSED ' + code, self.said.getvalue())
+                self.assertNotEqual(self.host.serving().folder, self.old)
+
+    def test_too_little_room_for_a_project_computer_is_said_and_does_not_fail_the_deploy(self):
+        self.host.free_bytes = lambda: 13 << 30
+        self.assertEqual(self.deploy(), 0, self.said.getvalue())
+        self.assertRegex(self.said.getvalue(), re.compile('^CI_DEPLOY_ROOM_LOW ', re.M))
 
     def test_too_little_room_stops_before_anything_changes_unless_the_deploy_is_forced(self):
         self.host.free_bytes = lambda: (12 << 30) - 1
@@ -408,11 +442,29 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.deploy(), 5)
         self.assertRegex(self.said.getvalue(), re.compile('^CI_DEPLOY_NOT_READY', re.M))
 
+    def assert_browser(self, unchanged, walks, status, went_back, said):
+        with self.subTest(unchanged=unchanged, walks=walks):
+            self.setUp()
+            self.host.walks, self.host.computers = list(walks), 'COMPUTERS_BROWSER_UNCHANGED\n' if unchanged else ''
+            self.assertEqual(self.deploy(), status, self.said.getvalue())
+            self.assertEqual(self.host.commands.count('install-computers.sh go-back'), went_back)
+            self.assertIn(said, self.said.getvalue())
+            self.assertEqual(self.host.walks, [])
+            self.assertNotEqual(self.host.serving().folder, self.old)
+
     def test_a_browser_that_did_worse_twice_goes_back(self):
-        self.host.walks = [3, 0, 3]
-        self.assertEqual(self.deploy(), 10)
-        self.assertEqual(self.host.commands.count('install-computers.sh go-back'), 2)
-        self.assertIn('BROWSER_WENT_BACK', self.said.getvalue())
+        self.assert_browser(False, [3, 0, 3], 10, 2, 'BROWSER_WENT_BACK')
+        self.assert_browser(False, [3, 0, 7], 10, 2, 'BROWSER_WENT_BACK')
+
+    def test_a_site_that_failed_for_another_reason_does_not_undo_the_browser_or_the_deploy(self):
+        self.assert_browser(False, [1], 0, 0, 'CI_DEPLOY_BROWSER_SITES_FAILED')
+        self.assert_browser(False, [3, 0, 0], 0, 1, 'CI_DEPLOY_BROWSER_SITE_RECOVERED')
+        self.assert_browser(True, [3, 1], 0, 0, 'CI_DEPLOY_BROWSER_UNCHANGED')
+
+    def test_a_browser_nothing_can_replace_fails_the_deploy_and_keeps_running(self):
+        self.assert_browser(True, [3, 3], 10, 0, 'BROWSER_BROKEN')
+        self.assert_browser(False, [3, 3], 10, 1, 'BROWSER_BROKEN')
+        self.assert_browser(False, [7], 10, 0, 'BROWSER_NOT_CHECKED')
 
     def test_going_back_points_to_the_release_before_and_restores_nothing_else(self):
         self.deploy()
