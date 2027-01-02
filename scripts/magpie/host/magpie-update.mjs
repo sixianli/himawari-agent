@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -242,15 +243,24 @@ async function answers(host) {
   return true;
 }
 
-const freePort = () =>
-  new Promise((resolve, reject) => {
+const nobodyListens = (port) =>
+  new Promise((resolve) => {
     const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
   });
+
+async function portTheSystemNeverHandsOut() {
+  const handedOutFrom = Number.parseInt(
+    readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8"),
+    10,
+  );
+  for (let tried = 0; tried < 200; tried += 1) {
+    const port = randomInt(1024, handedOutFrom);
+    if (await nobodyListens(port)) return port;
+  }
+  throw new Refusal("NO_PORT", "no port to rehearse on");
+}
 
 async function rehearse(host, program) {
   const root = mkdtempSync(join(tmpdir(), "magpie-trial-"));
@@ -265,7 +275,7 @@ async function rehearse(host, program) {
     cpSync(program, binary);
     chmodSync(binary, 0o755);
     command(chown, ["-R", `${host.user}:`, root]);
-    const port = await freePort();
+    const port = await portTheSystemNeverHandsOut();
     child = spawn(
       runuser,
       [
