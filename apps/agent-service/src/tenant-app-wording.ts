@@ -1,5 +1,4 @@
 import {
-  type AuthorityFence,
   createProactiveSeal,
   type JudgmentPort,
   type OwnerPreferenceLocale,
@@ -14,7 +13,6 @@ import type { TenantContext } from "./tenant-runtime-parts.js";
 export function startAppCallWords(
   tenant: TenantContext,
   needs: {
-    readonly authority: () => AuthorityFence;
     readonly judge: JudgmentPort | undefined;
     readonly readLocale: () => Promise<OwnerPreferenceLocale | null>;
   },
@@ -23,7 +21,6 @@ export function startAppCallWords(
   const notes = appToolNotes({
     configuration,
     state: repository,
-    authority: needs.authority,
     clock,
   });
   const appEffects = configuredAppToolEffects({ judge: needs.judge, notes });

@@ -202,6 +202,17 @@ export interface ApplePushStorePort {
   listDue(
     input: PairedDeviceScope & { readonly now: string; readonly limit: number },
   ): Promise<readonly ApplePushDue[]>;
+  listShown(
+    input: PairedDeviceScope & { readonly since: string; readonly limit: number },
+  ): Promise<readonly ApplePushDue[]>;
+  concludeShown(
+    input: PairedDeviceScope & {
+      readonly sourceKey: string;
+      readonly registrationId: string;
+      readonly code: string;
+      readonly now: string;
+    },
+  ): Promise<boolean>;
   recordAttempt(
     input: PairedDeviceScope & {
       readonly sourceKey: string;

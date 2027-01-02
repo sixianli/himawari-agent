@@ -35,7 +35,6 @@ import { invocation, now, runtimeToolFixture } from "./runtime-tools.fixture.js"
 
 function fixture() {
   const base = runtimeToolFixture();
-  const authority = base.options.authority();
   const call: RuntimeToolInvocation = {
     ...invocation,
     capabilityRef: "coding.write",
@@ -45,9 +44,6 @@ function fixture() {
       threadId: "thread:test" as NonNullable<RuntimeToolInvocation["context"]>["threadId"],
       modelRef: "model:test",
       executionLease: {
-        ...authority.product,
-        authorityLeaseId: authority.lease.leaseId,
-        authorityFencingToken: 1,
         executionLeaseId: "execution:test" as NonNullable<
           RuntimeToolInvocation["context"]
         >["executionLease"]["executionLeaseId"],
@@ -86,7 +82,7 @@ function fixture() {
     ownerId: base.options.ownerId,
     agentId: base.options.agentId,
     now: () => now,
-    authorityFence: () => 1,
+    start: base.options.start,
     assertActive: async () => {},
     load: async (key) => values.get(key),
     save: async (key, value) => {
@@ -765,7 +761,7 @@ describe("工具在主人自己的电脑里跑", () => {
         assertActive: async () => {
           if (!running) throw new Error("RUN_NOT_ACTIVE");
         },
-        assertAuthority: async () => {
+        assertServing: async () => {
           if (!ours) throw new Error("WORKER_AUTHORITY_WITHDRAWN");
         },
       });
@@ -1938,44 +1934,34 @@ it("[ADR 0391] looks up the saved copy every time, also when the page itself com
   });
 });
 
-it("changes only authority after the run was carried over and still rejects changed outer tool arguments", async () => {
+it("[ADR 0448] carries a frozen call over any number of restarts and still rejects changed outer tool arguments", async () => {
   const f = fixture();
-  await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
-  if (!f.call.context) throw new Error("context missing");
-  const call = {
-    ...f.call,
-    context: {
-      ...f.call.context,
-      continuationRef: "original-batch",
-      executionLease: {
-        ...f.call.context.executionLease,
-        fencingToken: 2,
-        authorityFencingToken: 2,
-      },
-    },
-  };
-  const proof = vi.fn(async () => false);
-  const context = { ...f.ctx, authorityFence: () => 2, canResumeAuthority: proof };
-  expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
-    errorCode: "CODING_CONTEXT_CHANGED",
+  const startedAs = (fencingToken: number) => ({
+    ...f.ctx,
+    start: () => ({ ...f.ctx.start(), fencingToken }),
   });
-  proof.mockResolvedValue(true);
-  expect(await executeProductionCodingRequest(call, "write", f.services, context)).toMatchObject({
-    errorCode: "policy_rule_denied",
-  });
+  await executeProductionCodingRequest(f.call, "write", f.services, startedAs(1));
+  for (const startNumber of [1, 2, 4])
+    expect(
+      await executeProductionCodingRequest(f.call, "write", f.services, startedAs(startNumber)),
+    ).toMatchObject({ errorCode: "policy_rule_denied" });
   const calls = f.authorize.mock.calls.length;
   expect(
     await executeProductionCodingRequest(
-      { ...call, arguments: { ...call.arguments, content: "changed" } },
+      { ...f.call, arguments: { ...f.call.arguments, content: "changed" } },
       "write",
       f.services,
-      context,
+      startedAs(4),
     ),
   ).toMatchObject({ errorCode: "CODING_CONTEXT_CHANGED" });
   expect(f.authorize).toHaveBeenCalledTimes(calls);
-  expect(proof).toHaveBeenCalledWith({
-    deploymentId: f.call.context.executionLease.deploymentId,
-    authorityEpoch: 1,
-    fencingToken: 1,
+});
+
+it("[ADR 0448] keeps the start number in the frozen call, so the release before this one can still pick it up", async () => {
+  const f = fixture();
+  await executeProductionCodingRequest(f.call, "write", f.services, f.ctx);
+  expect(f.values.get("context")).toMatchObject({
+    authorityFence: 1,
+    call: { context: { authority: f.ctx.start() } },
   });
 });

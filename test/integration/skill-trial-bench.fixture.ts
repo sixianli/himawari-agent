@@ -12,13 +12,11 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunId,
   createSessionId,
   createThreadId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -83,14 +81,9 @@ import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 const OWNER_ID = createOwnerId("owner-skill-trials");
 const AGENT_ID = createAgentId("agent-skill-trials");
 const DEPLOYMENT_ID = createDeploymentId("deployment-skill-trials");
-const LEASE_ID = createAuthorityLeaseId("lease-skill-trials");
+const LEASE_ID = "lease-skill-trials";
 const START = "2026-12-22T00:00:00.000Z";
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
-const authority: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
 const bytes = (value: string) => new TextEncoder().encode(value);
 const sha256 = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 
@@ -187,7 +180,6 @@ export async function skillTrialBench(input: {
   const commands = new ThreadCommandService({
     repository: threads,
     clock,
-    authority: () => authority,
   });
   const mainThread = new ProductionMainThread({
     ...scope,
@@ -202,7 +194,6 @@ export async function skillTrialBench(input: {
     configuration: scope,
     state: repository,
     source: runSources,
-    authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }),
     clock,
   });
   const store = repository.subthreads();
@@ -256,7 +247,7 @@ export async function skillTrialBench(input: {
       mainThread,
       threads,
       commands,
-      runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
+      runs: repository.runLifecycle(OWNER_ID, AGENT_ID),
       ledger: repository.decisionLedger(),
       externalContent,
       registry: new InboxRunRegistry(),
@@ -267,7 +258,7 @@ export async function skillTrialBench(input: {
       wakeRuns: () => undefined,
       lookAnywayMs: 5,
       subthreads,
-      checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
+      checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID),
     }),
   });
 

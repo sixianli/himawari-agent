@@ -18,6 +18,7 @@ public enum VoiceCaptured: Sendable, Equatable {
     case heard(VoiceHeard)
     case settled(throughMs: Int)
     case condition(VoiceGearCondition)
+    case called(VoiceHeardBy)
     case holdOn
     case goOn
     case ignored(VoiceIgnored)
@@ -47,8 +48,9 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var answerSeconds: TimeInterval
     public var holdSeconds: TimeInterval
     public var stopSeconds: TimeInterval
+    public var longestHoldSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, holdSeconds: TimeInterval = 3, stopSeconds: TimeInterval = 1) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, holdSeconds: TimeInterval = 2, stopSeconds: TimeInterval = 1, longestHoldSeconds: TimeInterval = 10) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs
@@ -57,6 +59,7 @@ public struct VoiceCallPatience: Sendable, Equatable {
         self.answerSeconds = answerSeconds
         self.holdSeconds = holdSeconds
         self.stopSeconds = stopSeconds
+        self.longestHoldSeconds = longestHoldSeconds
     }
 }
 
@@ -64,6 +67,7 @@ public actor VoiceCallLine {
     public static let micBytesPerMs = 32
     private static let troubleWaitSeconds: TimeInterval = 0.5
     private static let troubleWaits = 10
+    private static let keepsUnconnectedMs = 30_000
     public typealias Connect = @Sendable (_ callId: String) async throws -> VoiceCallChannel
 
     public nonisolated let updates: AsyncStream<VoiceCallUpdate>
@@ -71,6 +75,7 @@ public actor VoiceCallLine {
     private enum Outgoing {
         case frame(VoiceCallFrame)
         case sound(Data)
+        case earlierSound(Data)
     }
 
     private struct Heard {
@@ -105,13 +110,17 @@ public actor VoiceCallLine {
     private var channel: VoiceCallChannel?
     private var outbox: [Outgoing] = []
     private var queuedSoundBytes = 0
+    private var unconnected: [Data] = []
     private var pumping = false
     private var micMs = 0
     private var unkept: [Heard] = []
     private var heardByServer: [VoiceHeard] = []
     private var condition: VoiceGearCondition?
+    private var heardBy: VoiceHeardBy?
     private var reading: Reading?
     private var held: Task<Void, Never>?
+    private var heldSince = Date.distantPast
+    private var voices = VoiceOwnerGate()
     private var claims = 0
     private var redials = false
     private var over = false
@@ -179,6 +188,7 @@ public actor VoiceCallLine {
         switch captured {
         case let .sound(sound):
             sendSound(sound)
+            holdWhileSomeoneSpeaks(sound)
         case let .heard(piece):
             if !heardByServer.contains(where: { $0.fromMs < piece.middleMs && piece.middleMs < $0.toMs }) { publish.yield(.heard(piece)) }
             if piece.isFinal, !piece.text.isEmpty { unkept.append(Heard(piece: piece, sent: false)) }
@@ -189,15 +199,29 @@ public actor VoiceCallLine {
         case let .condition(condition):
             self.condition = condition
             send(.condition(told(condition)))
+        case let .called(heard):
+            called(heard)
         case .holdOn:
             guard reading != nil, held == nil else { return }
             speaker.pause()
+            heldSince = now()
             hold(patience.holdSeconds)
         case .goOn:
             goOn()
         case let .ignored(words):
             publish.yield(.ignored(words))
         }
+    }
+
+    private func called(_ heard: VoiceHeardBy) {
+        guard heard != heardBy else { return }
+        let tookEarsOff = heardBy == .ears
+        heardBy = heard
+        send(.called(heard))
+        guard tookEarsOff, let reply = reading?.reply else { return }
+        stopReading()
+        letGo()
+        send(.played(reply: reply, playedMs: speaker.stop()))
     }
 
     public func showing(_ state: PictureViewState) {
@@ -213,6 +237,12 @@ public actor VoiceCallLine {
     private func told(_ condition: VoiceGearCondition) -> VoiceGearCondition {
         guard claims > 0 else { return condition }
         return VoiceGearCondition(microphone: condition.microphone, words: "\(condition.words)-claimed-\(claims)")
+    }
+
+    private func holdWhileSomeoneSpeaks(_ sound: Data) {
+        for case let .ask(question) in voices.take(VoicePCM.samples(sound)) { _ = voices.judged(question.id, likeness: nil) }
+        guard held != nil, voices.hearsSomeone, now().timeIntervalSince(heldSince) < patience.longestHoldSeconds else { return }
+        hold(patience.holdSeconds)
     }
 
     private func hold(_ seconds: TimeInterval) {
@@ -410,7 +440,9 @@ public actor VoiceCallLine {
     }
 
     private func startOutbox() {
-        outbox = [.frame(.mic(atMs: micMs))] + (condition.map { [.frame(.condition(told($0)))] } ?? []) + unkept.map { .frame(.heard($0.piece)) }
+        let earlier = unconnected
+        unconnected = []
+        outbox = [.frame(.mic(atMs: micMs - Self.milliseconds(earlier)))] + (heardBy.map { [.frame(.called($0))] } ?? []) + (condition.map { [.frame(.condition(told($0)))] } ?? []) + earlier.map { .earlierSound($0) } + unkept.map { .frame(.heard($0.piece)) }
         queuedSoundBytes = 0
         pump()
     }
@@ -428,7 +460,11 @@ public actor VoiceCallLine {
     private func sendSound(_ sound: Data) {
         let startsAt = micMs
         micMs += sound.count / Self.micBytesPerMs
-        guard channel != nil else { return }
+        guard channel != nil else {
+            unconnected.append(sound)
+            while unconnected.count > 1, Self.milliseconds(unconnected) > Self.keepsUnconnectedMs { unconnected.removeFirst() }
+            return
+        }
         if waitingSoundMs > patience.backlogMs {
             outbox.removeAll { if case .sound = $0 { true } else { false } }
             queuedSoundBytes = 0
@@ -437,6 +473,10 @@ public actor VoiceCallLine {
         outbox.append(.sound(sound))
         queuedSoundBytes += sound.count
         pump()
+    }
+
+    private static func milliseconds(_ sounds: [Data]) -> Int {
+        sounds.reduce(0) { $0 + $1.count / micBytesPerMs }
     }
 
     private func pump() {
@@ -461,6 +501,8 @@ public actor VoiceCallLine {
                     }
                 case let .sound(sound):
                     queuedSoundBytes = max(0, queuedSoundBytes - sound.count)
+                    try await channel.send(sound: sound)
+                case let .earlierSound(sound):
                     try await channel.send(sound: sound)
                 }
             } catch {

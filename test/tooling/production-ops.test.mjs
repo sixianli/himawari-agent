@@ -821,6 +821,42 @@ esac
     expect(child.stdout).not.toContain("OPS_SEALED");
   });
 
+  it("[ADR-0426] [ADR-0429] run-timeline lists for seven days which rounds were asked again or had their thinking stopped, without any conversation text", () => {
+    const directory = temporary();
+    const journal = path.join(directory, "journalctl-answer-help");
+    const asked = path.join(directory, "journal-asks");
+    const line = (event, more) =>
+      JSON.stringify({
+        timestamp: "2027-01-01T09:27:03.100Z",
+        component: "agent-service",
+        event,
+        ...more,
+      });
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo "$*" >> ${JSON.stringify(asked)}
+cat <<'LINES'
+${line("model.other_route_asked", { runId: "run:aaa", modelRef: "magpie:secret-dinner" })}
+${line("model.thinking_stopped", { runId: "run:bbb" })}
+${line("model.asked_again_with_recall", { runId: "run:call:ccc" })}
+${line("run.timing", { runId: "run:ddd", note: "secret dinner" })}
+owner said model.thinking_stopped about secret dinner
+LINES
+`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("run-timeline", directory, { HIMAWARI_OPS_JOURNALCTL: journal });
+    expect(child.status).toBe(0);
+    expect(readFileSync(asked, "utf8")).toContain("--since 7 days ago");
+    expect(child.stdout.match(/^OPS_TIMELINE_ANSWER_HELP .*$/gm)).toEqual([
+      "OPS_TIMELINE_ANSWER_HELP at=2027-01-01T09:27:03.100Z what=other_route_asked run=run:aaa",
+      "OPS_TIMELINE_ANSWER_HELP at=2027-01-01T09:27:03.100Z what=thinking_stopped run=run:bbb",
+      "OPS_TIMELINE_ANSWER_HELP at=2027-01-01T09:27:03.100Z what=asked_again_with_recall run=run:call:ccc",
+    ]);
+    expect(child.stdout).not.toMatch(/secret.dinner/);
+  });
+
   it("run-timeline refuses a start time that is not a time with its zone", () => {
     const directory = temporary();
     const { child } = run("run-timeline", directory, {}, "2026-12-07; rm -rf /\n");
@@ -2694,7 +2730,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(existsSync(history)).toBe(false);
   });
 
-  it("says when the service lost authority and why Runs were cut short, without message text", () => {
+  it("says why Runs were cut short, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -2720,10 +2756,7 @@ checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
     );
     expect(seeded.status).toBe(0);
     const journal = path.join(directory, "journal");
-    writeFileSync(
-      journal,
-      `#!/bin/bash\necho '{"timestamp":"2026-12-07T00:36:10.000Z","component":"agent-service","event":"authority.lost","code":"PRODUCTION_AUTHORITY_LOST","msSinceLastRenewal":32100,"leaseDurationMs":30000}'\necho 'should-not-print'\n`,
-    );
+    writeFileSync(journal, `#!/bin/bash\necho 'should-not-print'\n`);
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
@@ -2731,9 +2764,6 @@ checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
       HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100|PRODUCTION_AUTHORITY_LOST;',
-    );
     expect(child.stdout).toContain(
       'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
     );
@@ -5475,6 +5505,17 @@ if "--wait-seconds" in sys.argv and tries < 3:
       directory,
       'import time\ntime.sleep(4)\nprint("BACKUP_PASSED {}")',
     );
+    const ownProcesses = path.join(directory, "own-processes");
+    mkdirSync(ownProcesses);
+    writeFileSync(
+      path.join(ownProcesses, "ps"),
+      `#!/bin/bash\nPATH=\${PATH#*:}\nps "$@" | grep -F ${JSON.stringify(directory)}\n`,
+      { mode: 0o755 },
+    );
+    const backupOfAnotherTest = spawn("sleep", ["30"], {
+      argv0: "restic --repo another-test backup",
+      stdio: "ignore",
+    });
     const { child } = run("backup-run", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -5485,7 +5526,13 @@ if "--wait-seconds" in sys.argv and tries < 3:
       HIMAWARI_OPS_DATABASE: database,
       HIMAWARI_OPS_STATE_ROOT: directory,
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
+      PATH: `${ownProcesses}:${process.env.PATH}`,
     });
+    const stillRunning = spawnSync("ps", ["-o", "args=", "-p", String(backupOfAnotherTest.pid)], {
+      encoding: "utf8",
+    });
+    backupOfAnotherTest.kill();
+    expect(stillRunning.stdout).toContain("restic --repo another-test backup");
     expect(child.status, child.stderr).toBe(0);
     expect(readdirSync(directory).filter((name) => name.startsWith(".ops-fsync-probe"))).toEqual(
       [],

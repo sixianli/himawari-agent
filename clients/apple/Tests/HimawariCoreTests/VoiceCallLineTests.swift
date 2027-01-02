@@ -176,6 +176,39 @@ private final class MinuteHand: @unchecked Sendable {
     }
 }
 
+private actor Door {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for guest in waiting { guest.resume() }
+        waiting = []
+    }
+}
+
+private final class HeldClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date(timeIntervalSince1970: 1_800_000_000)
+
+    var now: Date { lock.withLock { time } }
+
+    func pass(_ seconds: TimeInterval) async {
+        lock.withLock { time += seconds }
+        try? await Task.sleep(for: .milliseconds(4))
+    }
+
+    func wait(_ seconds: TimeInterval) async {
+        let until = now + seconds
+        while now < until, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+    }
+}
+
 private struct Rig {
     let exchange: Exchange
     let speaker = CountingSpeaker()
@@ -215,6 +248,31 @@ private struct Rig {
         await rig.line.take(.settled(throughMs: 1000))
         try await until { channel.sent.count == 4 }
         #expect(channel.sent == [.frame(.mic(atMs: 0)), .sound(32_000), .frame(.heard(words)), .frame(.settled(throughMs: 1000))])
+    }
+
+    @Test func whatWasSaidBeforeTheCallConnectedReachesTheServerFirst() async throws {
+        let connects = Door()
+        let rig = Rig([.failure(URLError(.notConnectedToInternet))], pause: { _ in await connects.wait() })
+        try await until { await rig.updates.all.contains(.reconnecting) }
+        await rig.line.take(.called(.ears))
+        await rig.line.take(.sound(second))
+        await rig.line.take(.sound(Data(count: 16_000)))
+        await connects.open()
+        let channel = try await rig.exchange.channel(0)
+        await rig.line.take(.sound(Data(count: 3_200)))
+        try await until { channel.sent.count == 5 }
+        #expect(channel.sent == [.frame(.mic(atMs: 0)), .frame(.called(.ears)), .sound(32_000), .sound(16_000), .sound(3_200)])
+    }
+
+    @Test func aLongWaitForTheCallKeepsTheLatestHalfMinute() async throws {
+        let connects = Door()
+        let rig = Rig([.failure(URLError(.notConnectedToInternet))], pause: { _ in await connects.wait() })
+        try await until { await rig.updates.all.contains(.reconnecting) }
+        for _ in 0 ..< 40 { await rig.line.take(.sound(second)) }
+        await connects.open()
+        let channel = try await rig.exchange.channel(0)
+        try await until { channel.sent.count == 31 }
+        #expect(channel.sent.first == .frame(.mic(atMs: 10_000)))
     }
 
     @Test func aReplyIsReadSentenceBySentenceAndReportedWhenItHasBeenHeard() async throws {
@@ -292,6 +350,35 @@ private struct Rig {
         try await until { !rig.speaker.isPaused }
     }
 
+    @Test func speechStaysHeldForAsLongAsSomeoneSpeaksEvenBeforeAnyWordIsWritten() async throws {
+        let clock = HeldClock()
+        let rig = Rig(voice: WrittenVoice(holds: true), now: { clock.now }, pause: { await clock.wait($0) })
+        let channel = try await rig.exchange.channel(0)
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
+        channel.tell(#"{"type":"saying","reply":1,"text":"大阪周六多云。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
+        let quiet = VoicePCM.data([Float](repeating: 0.0005, count: 1_600))
+        let voice = VoicePCM.data((0 ..< 1_600).map { 0.1 * sin(Float($0) * 0.2) })
+        for _ in 0 ..< 5 { await rig.line.take(.sound(quiet)) }
+        await rig.line.take(.holdOn)
+        for _ in 0 ..< 40 {
+            await rig.line.take(.sound(voice))
+            await clock.pass(0.1)
+        }
+        #expect(rig.speaker.isPaused)
+        for _ in 0 ..< 30 {
+            await rig.line.take(.sound(quiet))
+            await clock.pass(0.1)
+        }
+        try await until { !rig.speaker.isPaused }
+        await rig.line.take(.holdOn)
+        for _ in 0 ..< 130 {
+            await rig.line.take(.sound(voice))
+            await clock.pass(0.1)
+        }
+        try await until { !rig.speaker.isPaused }
+    }
+
     @Test func howOftenIgnoredWordsWereClaimedIsToldWithTheCondition() async throws {
         let rig = Rig()
         let channel = try await rig.exchange.channel(0)
@@ -325,6 +412,40 @@ private struct Rig {
         first.drop()
         let second = try await rig.exchange.channel(1)
         try await until { second.frames.contains(.condition(condition)) }
+    }
+
+    @Test func aCallStartedByTheNameSaysWhoWasHeardAndSaysItAgainAfterALostConnection() async throws {
+        let rig = Rig()
+        let first = try await rig.exchange.channel(0)
+        await rig.line.take(.called(.ears))
+        await rig.line.take(.called(.ears))
+        try await until { first.frames.contains(.called(.ears)) }
+        #expect(first.frames.filter { $0 == .called(.ears) }.count == 1)
+        #expect(try VoiceCallFrame.called(.maybeOwner).encoded() == #"{"heard":"maybe_owner","type":"called"}"#)
+        first.drop()
+        let second = try await rig.exchange.channel(1)
+        try await until { second.frames.contains(.called(.ears)) }
+    }
+
+    @Test func aCallStartedByHandSaysNothingAboutAName() async throws {
+        let rig = Rig()
+        let channel = try await rig.exchange.channel(0)
+        await rig.line.take(.sound(second))
+        try await until { channel.sent.contains(.sound(32_000)) }
+        #expect(channel.frames.allSatisfy { if case .called = $0 { false } else { true } })
+    }
+
+    @Test func takingTheHeadphonesOffStopsWhatIsBeingReadSoTheRoomDoesNotHearIt() async throws {
+        let rig = Rig(voice: WrittenVoice(holds: true))
+        let channel = try await rig.exchange.channel(0)
+        await rig.line.take(.called(.ears))
+        channel.tell(#"{"type":"speaking","reply":1,"readsMessageId":null}"#)
+        channel.tell(#"{"type":"saying","reply":1,"text":"体检报告里血压偏高。"}"#)
+        try await until { rig.speaker.playedMs == 100 }
+        await rig.line.take(.called(.owner))
+        try await until { channel.frames.contains(.played(reply: 1, playedMs: 100)) }
+        #expect(rig.speaker.stopped == 1)
+        #expect(channel.frames.contains(.called(.owner)))
     }
 
     @Test func theServersOneStateIsReadWithWhatIsBeingDone() {

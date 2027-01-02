@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
+import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import {
   buildDeviceTestRequest,
   type DeviceTestKeyPair,
@@ -16,6 +17,8 @@ import type { WebSocket } from "ws";
 import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import { HUMAN_BOX_AT, HUMAN_SUBMIT_AT, SIGN_UP_SITE_HOST } from "../fixtures/sign-up-site.ts";
 import {
+  ACCESS_ADD_REQUEST,
+  ACCESS_READ_REQUEST,
   ANSWER_ENDING,
   ANSWER_OPENING,
   ANSWER_TOKENS_PER_SECOND,
@@ -92,6 +95,7 @@ import {
   fauxModel,
   startE2eBackend,
 } from "../ios-e2e/backend.ts";
+import { ACCESS_ANSWERS } from "../ios-e2e/device-access.ts";
 
 let backend: E2eBackend;
 let ca: Buffer;
@@ -953,6 +957,44 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     }
   });
 
+  it("the memory page reads, counts, deletes and pauses on the real memory service", async () => {
+    type Memory = { memoryId: string; revision: number; status: string; category: string };
+    const overview = () =>
+      device.read<{ memories: Memory[]; capturePaused: boolean }>("v2", "memory.overview.read");
+    const topics = async () =>
+      new Set(
+        (await overview()).memories
+          .filter(({ status }) => status === "active")
+          .map(({ category }) => category),
+      );
+    const upTo = (count: number) =>
+      control<{ memories: number }>("POST", `/memories?upTo=${count}`);
+    expect((await overview()).memories).toEqual([]);
+    expect(await upTo(5)).toEqual({ status: 200, body: { memories: 5 } });
+    expect((await topics()).size).toBe(5);
+    const health = (await overview()).memories.find(({ category }) => category === "health");
+    await device.command(
+      "memory.mutate",
+      {
+        action: "delete",
+        memoryId: health?.memoryId,
+        expectedRevision: health?.revision,
+        contentRef: null,
+        historyId: null,
+      },
+      "low",
+    );
+    const kept = (await overview()).memories.find(({ memoryId }) => memoryId === health?.memoryId);
+    expect(kept?.status).toBe("trashed");
+    expect(await topics()).not.toContain("health");
+    expect((await upTo(200)).body).toEqual({ memories: 200 });
+    expect(await topics()).toEqual(new Set(MEMORY_CATEGORY_NAMES));
+    for (const capturePaused of [true, false]) {
+      await device.command("memory.settings.set", { capturePaused }, "low");
+      expect((await overview()).capturePaused).toBe(capturePaused);
+    }
+  });
+
   it("[I-270101-37gt] a system notice is in the main chat under the id its push points to", async () => {
     await device.send(threadId, "before the notice");
     await runOf("before the notice", (status) => status === "completed");
@@ -995,6 +1037,68 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).toContain(NOT_SENT);
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
+  }, 120_000);
+
+  it("[ADR-0449] a permission the phone lacks brings a card into the chat; once allowed the same thing is done and said, and the next time there is no card", async () => {
+    const calendar = { "zh-CN": "日历", en: "Calendar", ja: "カレンダー" };
+    await device.post("actions/supported", {
+      actions: ["access.ask", "calendar.create", "calendar.read"],
+      access: [{ id: "calendar", name: calendar, state: "not_asked" }],
+    });
+    const phone = device.stream(() => undefined);
+    expect(await phone.opened).toBe(200);
+    const answering = async (outcome: Record<string, unknown>) => {
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        const claimed = (await device.post("actions/claim", {})).json() as {
+          actions: { id: string; action: string }[];
+        };
+        const [action] = claimed.actions;
+        if (action) {
+          await device.post("actions/result", {
+            id: action.id,
+            readBack: outcome["outcome"] === "succeeded",
+            ...outcome,
+          });
+          return action.action;
+        }
+        await delay(100);
+      }
+      throw new Error("IOS_E2E_NO_DEVICE_ACTION");
+    };
+    const lacks = { outcome: "failed", needs: { id: "calendar", name: calendar, ask: calendar } };
+    const done = { outcome: "succeeded", evidence: { done: { events: [{ title: "看牙" }] } } };
+    const laterSaid = async (words: string) => {
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        const { messages } = await device.thread(threadId);
+        const texts = await device.texts(messages.map((message) => message.contentRef));
+        if (
+          messages.some(({ role, contentRef }) => role === "agent" && texts[contentRef] === words)
+        )
+          return true;
+        await delay(100);
+      }
+      return false;
+    };
+    const text = `${ACCESS_READ_REQUEST} first`;
+    await device.send(threadId, text);
+    expect(await answering(lacks)).toBe("calendar.read");
+    const asked = await runOf(text, (status) => status === "completed");
+    expect(answerOf(asked).text).toContain(ACCESS_ANSWERS.accessWaits);
+    await device.approve(await pendingFor(asked.run.runId));
+    expect(await answering(done)).toBe("calendar.read");
+    expect(await laterSaid(`${ACCESS_ANSWERS.accessRead}看牙。`)).toBe(true);
+    const again = `${ACCESS_READ_REQUEST} again`;
+    await device.send(threadId, again);
+    await answering(done);
+    const direct = await runOf(again, (status) => status === "completed");
+    expect(answerOf(direct).text).toContain(`${ACCESS_ANSWERS.accessRead}看牙。`);
+    const refused = `${ACCESS_ADD_REQUEST} no`;
+    await device.send(threadId, refused);
+    expect(await answering(lacks)).toBe("calendar.create");
+    const waits = await runOf(refused, (status) => status === "completed");
+    await device.approve(await pendingFor(waits.run.runId), "denied");
+    expect(await laterSaid(ACCESS_ANSWERS.accessNotAdded)).toBe(true);
+    phone.close();
   }, 120_000);
 
   async function wordsOnOpening(runId: string) {

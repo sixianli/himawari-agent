@@ -45,7 +45,6 @@ import type { MainModel } from "./main-model.js";
 import type { MemoryModelCall } from "./memory-model-call.js";
 import type { ModelJob } from "./model-jobs.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
-import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import {
   BackgroundRoom,
@@ -103,6 +102,7 @@ import { createRunObservers } from "./run-observers.js";
 import { createRunProjection } from "./run-projection.js";
 import { createTitles } from "./run-titles.js";
 import { createWorkRuntime } from "./run-work-runtime.js";
+import type { RunningService } from "./running-service.js";
 
 export const PROJECT_PI_STOP_GRACE_MS = 15_000;
 export const MINUTE_MS = 60_000;
@@ -191,10 +191,7 @@ export interface ProductionRunCompositionOptions {
     >;
   };
   readonly repository: SqliteProductStateRepository;
-  readonly authority: Pick<
-    ProductionAuthorityLifecycle,
-    "authorityFence" | "authorityLease" | "assertActive" | "isAccepting"
-  >;
+  readonly runningService: RunningService;
   readonly models: PiModelBindingPort;
   readonly modelRegistry: readonly ModelInvocationAdmissionDescriptor[];
   readonly protector: PayloadProtectorPort;
@@ -297,40 +294,35 @@ function liveTrace(
 }
 
 export function createProductionRunComposition(options: ProductionRunCompositionOptions) {
-  const { configuration, repository, authority, clock, ids, protector } = options;
+  const { configuration, repository, runningService, clock, ids, protector } = options;
   const { ownerId, agentId } = configuration;
-  const fence = authority.authorityFence();
-  const lease = authority.authorityLease();
   const timings = new ProductionRunTimings();
   const payloads = repository.payloadStore(ownerId, agentId);
   const running: RunContext = {
     options,
     configuration,
     repository,
-    authority,
+    runningService,
     clock,
     ids,
     protector,
     ownerId,
     agentId,
-    fence,
-    lease,
     timings,
     payloads,
   };
-  const artifacts = timings.methods(
-    repository.runPayloadArtifactPort(ownerId, agentId, { product: fence, lease }),
-    { commit: "payload.commit" },
-  );
-  const dispatch = repository.runDispatch(ownerId, agentId, fence, lease, options.instanceId);
-  const checkpoints = timings.methods(repository.runCheckpointStore(ownerId, agentId, fence), {
+  const artifacts = timings.methods(repository.runPayloadArtifactPort(ownerId, agentId), {
+    commit: "payload.commit",
+  });
+  const dispatch = repository.runDispatch(ownerId, agentId, options.instanceId);
+  const checkpoints = timings.methods(repository.runCheckpointStore(ownerId, agentId), {
     read: "checkpoint.read",
     compareAndSet: "checkpoint.write",
   });
   const admission: ModelInvocationAdmissionResolver = async (scope) => {
     if (scope.ownerId !== ownerId || scope.agentId !== agentId || !scope.executionLease)
       return undefined;
-    await authority.assertActive();
+    await runningService.assertActive();
     return timings.methods(
       new ModelInvocationAdmissionService({
         ownerId,
@@ -339,10 +331,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
         executionLease: scope.executionLease,
         dispatch,
         invocations: options.modelRoute
-          ? options.modelRoute.watch(
-              repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
-            )
-          : repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
+          ? options.modelRoute.watch(repository.modelInvocationIdentityPort(ownerId, agentId))
+          : repository.modelInvocationIdentityPort(ownerId, agentId),
         clock,
         registry: options.modelRegistry,
       }),
@@ -404,11 +394,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       executionLeaseId:
         `${purpose}:${threadId}` as RuntimeRequest["executionLease"]["executionLeaseId"],
       expectedLeaseRevision: 0,
-      authorityLeaseId: lease.leaseId,
-      authorityFencingToken: lease.fencingToken,
-      deploymentId: fence.deploymentId,
-      authorityEpoch: fence.authorityEpoch,
-      fencingToken: fence.fencingToken,
       consumerId: options.instanceId,
     });
   const chat = (): PiAgentRuntimeAdapter => chatRuntime;
@@ -462,15 +447,15 @@ export function createProductionRunComposition(options: ProductionRunComposition
     continuations,
   });
   const memoryCaptureOptions = options.memoryCapture;
-  const memoryBudget = repository.modelBudgetPort(ownerId, agentId, fence, lease);
-  const claimant = () => authority.authorityLease().leaseId;
+  const memoryBudget = repository.modelBudgetPort(ownerId, agentId);
+  const claimant = () => options.instanceId;
   async function memoryBackgroundContext(
     latest: MemoryWorkRequest | undefined,
   ): Promise<MemoryWorkRequest | undefined> {
     if (latest) return latest;
     const modelRef = await memoryCaptureOptions?.background?.fallbackModelRef();
     if (!modelRef) return undefined;
-    const runId = `memory-background:${lease.leaseId}`;
+    const runId = `memory-background:${options.instanceId}`;
     return {
       ownerId,
       agentId,

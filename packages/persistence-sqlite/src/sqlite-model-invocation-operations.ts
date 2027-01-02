@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type {
-  AuthorityFence,
   ModelInvocationBudgetAccount,
   ModelInvocationIdentity,
   ModelInvocationIdentityBeginInput,
@@ -15,14 +14,11 @@ import type {
   ModelInvocationPricing,
   ModelInvocationRecordedUnknownReason,
   ModelInvocationSource,
-  ProductAuthorityFence,
   RunExecutionLeaseClaim,
 } from "@himawari-agent/application";
 import type { StoredClassification } from "@himawari-agent/domain";
 import {
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
@@ -36,6 +32,7 @@ import type {
   SqliteModelBudgetScope,
 } from "./sqlite-model-budget-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
+import { latestServiceStart } from "./sqlite-service-start.ts";
 
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
 const BUDGET_ACCOUNTS = ["run", "thread-title"] as const;
@@ -76,17 +73,8 @@ interface IdentityRow {
   readonly estimatedCostMicros: number;
   readonly budgetAccountId: string;
   readonly budgetOperationKey: string;
-  readonly authorityLeaseId: string;
-  readonly authorityDeploymentId: string;
-  readonly authorityEpoch: number;
-  readonly authorityFencingToken: number;
   readonly executionLeaseId: string;
   readonly executionExpectedLeaseRevision: number;
-  readonly executionAuthorityLeaseId: string;
-  readonly executionAuthorityFencingToken: number;
-  readonly executionDeploymentId: string;
-  readonly executionAuthorityEpoch: number;
-  readonly executionFencingToken: number;
   readonly executionConsumerId: string;
   readonly status: (typeof STATUSES)[number];
   readonly reservedAt: string;
@@ -214,23 +202,6 @@ function pricing(value: unknown, name: string): ModelInvocationPricing {
   });
 }
 
-function parseAuthority(value: unknown): ProductAuthorityFence {
-  const row = record(value, "authority");
-  return Object.freeze({
-    deploymentId: createDeploymentId(machineText(row["deploymentId"], "authority.deploymentId")),
-    authorityEpoch: safeInteger(row["authorityEpoch"], "authority.authorityEpoch", 1),
-    fencingToken: safeInteger(row["fencingToken"], "authority.fencingToken", 1),
-  });
-}
-
-function parseAuthorityLease(value: unknown): AuthorityFence {
-  const row = record(value, "authorityLease");
-  return Object.freeze({
-    leaseId: createAuthorityLeaseId(machineText(row["leaseId"], "authorityLease.leaseId")),
-    fencingToken: safeInteger(row["fencingToken"], "authorityLease.fencingToken", 1),
-  });
-}
-
 function parseExecutionLease(value: unknown): RunExecutionLeaseClaim {
   const row = record(value, "executionLease");
   return Object.freeze({
@@ -241,19 +212,6 @@ function parseExecutionLease(value: unknown): RunExecutionLeaseClaim {
       row["expectedLeaseRevision"],
       "executionLease.expectedLeaseRevision",
     ),
-    authorityLeaseId: createAuthorityLeaseId(
-      machineText(row["authorityLeaseId"], "executionLease.authorityLeaseId"),
-    ),
-    authorityFencingToken: safeInteger(
-      row["authorityFencingToken"],
-      "executionLease.authorityFencingToken",
-      1,
-    ),
-    deploymentId: createDeploymentId(
-      machineText(row["deploymentId"], "executionLease.deploymentId"),
-    ),
-    authorityEpoch: safeInteger(row["authorityEpoch"], "executionLease.authorityEpoch", 1),
-    fencingToken: safeInteger(row["fencingToken"], "executionLease.fencingToken", 1),
     consumerId: machineText(row["consumerId"], "executionLease.consumerId"),
   });
 }
@@ -264,8 +222,6 @@ function parseScope(payload: unknown): SqliteModelBudgetScope {
   return {
     ownerId: createOwnerId(machineText(scope["ownerId"], "ownerId")),
     agentId: createAgentId(machineText(scope["agentId"], "agentId")),
-    authority: parseAuthority(scope["authority"]),
-    authorityLease: parseAuthorityLease(scope["authorityLease"]),
   };
 }
 
@@ -292,8 +248,6 @@ function parseBegin(input: Record<string, unknown>): ParsedBeginInput {
     pricing: pricing(input["pricing"], "pricing"),
     budgetAccount: budgetAccount(input["budgetAccount"]),
     executionLease: parseExecutionLease(input["executionLease"]),
-    authority: parseAuthority(input["authority"]),
-    authorityLease: parseAuthorityLease(input["authorityLease"]),
     reservedAt: instant(input["reservedAt"], "reservedAt"),
   };
 }
@@ -383,11 +337,6 @@ function sameExecutionLease(left: IdentityRow, right: RunExecutionLeaseClaim): b
   return (
     left.executionLeaseId === right.executionLeaseId &&
     left.executionExpectedLeaseRevision === right.expectedLeaseRevision &&
-    left.executionAuthorityLeaseId === right.authorityLeaseId &&
-    left.executionAuthorityFencingToken === right.authorityFencingToken &&
-    left.executionDeploymentId === right.deploymentId &&
-    left.executionAuthorityEpoch === right.authorityEpoch &&
-    left.executionFencingToken === right.fencingToken &&
     left.executionConsumerId === right.consumerId
   );
 }
@@ -409,18 +358,6 @@ function sameFrozenSemantics(row: IdentityRow, input: ParsedBeginInput): boolean
     row.estimatedCostMicros === input.estimatedCostMicros &&
     row.budgetAccountId === `${input.budgetAccount}:${input.runId}`
   );
-}
-
-function sameAuthority(left: ProductAuthorityFence, right: ProductAuthorityFence): boolean {
-  return (
-    left.deploymentId === right.deploymentId &&
-    left.authorityEpoch === right.authorityEpoch &&
-    left.fencingToken === right.fencingToken
-  );
-}
-
-function sameAuthorityLease(left: AuthorityFence, right: AuthorityFence): boolean {
-  return left.leaseId === right.leaseId && left.fencingToken === right.fencingToken;
 }
 
 export class SqliteModelInvocationOperations {
@@ -479,7 +416,6 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ParsedBeginInput,
   ): ModelInvocationIdentityBeginResult {
-    this.assertBeginScope(scope, input);
     this.assertHeldExecutionLease(scope, input.runId, input.executionLease);
     const latest = this.readLatest(scope, input.runId, input.logicalSlot);
     if (latest && !sameFrozenSemantics(latest, input)) {
@@ -534,6 +470,7 @@ export class SqliteModelInvocationOperations {
         "Model budget returned an incompatible allocation",
       );
     }
+    const start = latestServiceStart(this.database, scope, this.fail);
     this.database
       .prepare(
         `INSERT INTO model_invocation_identities (
@@ -571,17 +508,17 @@ export class SqliteModelInvocationOperations {
         input.estimatedCostMicros,
         allocation.allocation.accountId,
         operationKey,
-        input.authorityLease.leaseId,
-        input.authority.deploymentId,
-        input.authority.authorityEpoch,
-        input.authority.fencingToken,
+        start.id,
+        start.deploymentId,
+        start.epoch,
+        start.startNumber,
         input.executionLease.executionLeaseId,
         input.executionLease.expectedLeaseRevision,
-        input.executionLease.authorityLeaseId,
-        input.executionLease.authorityFencingToken,
-        input.executionLease.deploymentId,
-        input.executionLease.authorityEpoch,
-        input.executionLease.fencingToken,
+        start.id,
+        start.startNumber,
+        start.deploymentId,
+        start.epoch,
+        start.startNumber,
         input.executionLease.consumerId,
         input.reservedAt,
       );
@@ -644,7 +581,6 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityTransitionInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "released") return this.toIdentity(row);
@@ -681,7 +617,6 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentitySettlementInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status !== "started" && row.status !== "unknown" && row.status !== "settled") {
@@ -733,7 +668,6 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityRejectedInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "settled" && this.rejected(scope, row)) return this.toIdentity(row);
@@ -782,7 +716,6 @@ export class SqliteModelInvocationOperations {
     scope: SqliteModelBudgetScope,
     input: ModelInvocationIdentityUnknownInput,
   ): ModelInvocationIdentity {
-    this.assertCurrentAuthority(scope);
     const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
     this.assertExecutionLease(row, input.executionLease);
     if (row.status === "unknown") {
@@ -836,7 +769,6 @@ export class SqliteModelInvocationOperations {
         "PORT_INVALID_OPERATION",
         "Orphaned model invocation takeover requires an active SQLite transaction",
       );
-    this.assertCurrentAuthority(scope);
     const rows = this.database
       .prepare(
         `SELECT * FROM model_invocation_identities
@@ -844,7 +776,12 @@ export class SqliteModelInvocationOperations {
            AND status IN ('reserved', 'started') AND authority_lease_id <> ?
          ORDER BY logical_slot, sequence`,
       )
-      .all(scope.ownerId, scope.agentId, runId, scope.authorityLease.leaseId)
+      .all(
+        scope.ownerId,
+        scope.agentId,
+        runId,
+        latestServiceStart(this.database, scope, this.fail).id,
+      )
       .map((value) => this.parseRow(value));
     for (const row of rows) {
       const parent = { kind: this.budgetAccount(row), runId };
@@ -888,25 +825,6 @@ export class SqliteModelInvocationOperations {
     return row ? this.toIdentity(row) : undefined;
   }
 
-  private assertBeginScope(scope: SqliteModelBudgetScope, input: ParsedBeginInput): void {
-    if (
-      !sameAuthority(scope.authority, input.authority) ||
-      !sameAuthorityLease(scope.authorityLease, input.authorityLease) ||
-      !sameAuthority(scope.authority, {
-        deploymentId: input.executionLease.deploymentId,
-        authorityEpoch: input.executionLease.authorityEpoch,
-        fencingToken: input.executionLease.fencingToken,
-      }) ||
-      !sameAuthorityLease(scope.authorityLease, {
-        leaseId: input.executionLease.authorityLeaseId,
-        fencingToken: input.executionLease.authorityFencingToken,
-      }) ||
-      input.executionLease.fencingToken !== input.executionLease.authorityFencingToken
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Model invocation authority is inconsistent");
-    }
-  }
-
   private assertHeldExecutionLease(
     scope: SqliteModelBudgetScope,
     runId: ModelInvocationIdentity["runId"],
@@ -917,8 +835,6 @@ export class SqliteModelInvocationOperations {
       {
         ownerId: scope.ownerId,
         agentId: scope.agentId,
-        authority: scope.authority,
-        authorityLease: scope.authorityLease,
         consumerId: claim.consumerId,
       },
       this.fail,
@@ -933,43 +849,6 @@ export class SqliteModelInvocationOperations {
       .get(runId, scope.ownerId, scope.agentId) as { readonly status: string } | undefined;
     if (!run || !["accepted", "building_context", "running"].includes(run.status)) {
       this.fail("PORT_CONFLICT", "Run is not execution-eligible for a model invocation");
-    }
-  }
-
-  private assertCurrentAuthority(scope: SqliteModelBudgetScope): void {
-    const value = this.database
-      .prepare(
-        `SELECT l.deployment_id AS deploymentId, l.authority_epoch AS authorityEpoch,
-          l.fencing_token AS fencingToken, l.released_at AS releasedAt,
-          d.status, d.authority_epoch AS deploymentEpoch,
-          d.fencing_token AS deploymentToken
-         FROM authority_leases l
-         JOIN deployments d ON d.id = l.deployment_id
-           AND d.owner_id = l.owner_id AND d.agent_id = l.agent_id
-         WHERE l.id = ? AND l.owner_id = ? AND l.agent_id = ?`,
-      )
-      .get(scope.authorityLease.leaseId, scope.ownerId, scope.agentId);
-    if (value === undefined) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Authority lease is outside the model invocation scope");
-    }
-    const row = record(value, "authority row");
-    const deploymentId = text(row["deploymentId"], "deploymentId", 128);
-    const authorityEpoch = safeInteger(row["authorityEpoch"], "authorityEpoch", 1);
-    const fencingToken = safeInteger(row["fencingToken"], "fencingToken", 1);
-    const deploymentEpoch = safeInteger(row["deploymentEpoch"], "deploymentEpoch", 1);
-    const deploymentToken = safeInteger(row["deploymentToken"], "deploymentToken", 1);
-    const releasedAt = row["releasedAt"];
-    if (
-      row["status"] !== "active" ||
-      releasedAt !== null ||
-      deploymentId !== scope.authority.deploymentId ||
-      authorityEpoch !== scope.authority.authorityEpoch ||
-      authorityEpoch !== deploymentEpoch ||
-      fencingToken !== scope.authority.fencingToken ||
-      fencingToken !== scope.authorityLease.fencingToken ||
-      deploymentToken !== scope.authority.fencingToken
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Current product authority is stale");
     }
   }
 
@@ -1064,39 +943,10 @@ export class SqliteModelInvocationOperations {
       estimatedCostMicros: safeInteger(row["estimated_cost_micros"], "estimated_cost_micros"),
       budgetAccountId: text(row["budget_account_id"], "budget_account_id"),
       budgetOperationKey: text(row["budget_operation_key"], "budget_operation_key"),
-      authorityLeaseId: text(row["authority_lease_id"], "authority_lease_id", 128),
-      authorityDeploymentId: text(row["authority_deployment_id"], "authority_deployment_id", 128),
-      authorityEpoch: safeInteger(row["authority_epoch"], "authority_epoch", 1),
-      authorityFencingToken: safeInteger(
-        row["authority_fencing_token"],
-        "authority_fencing_token",
-        1,
-      ),
       executionLeaseId: text(row["execution_lease_id"], "execution_lease_id", 128),
       executionExpectedLeaseRevision: safeInteger(
         row["execution_expected_lease_revision"],
         "execution_expected_lease_revision",
-      ),
-      executionAuthorityLeaseId: text(
-        row["execution_authority_lease_id"],
-        "execution_authority_lease_id",
-        128,
-      ),
-      executionAuthorityFencingToken: safeInteger(
-        row["execution_authority_fencing_token"],
-        "execution_authority_fencing_token",
-        1,
-      ),
-      executionDeploymentId: text(row["execution_deployment_id"], "execution_deployment_id", 128),
-      executionAuthorityEpoch: safeInteger(
-        row["execution_authority_epoch"],
-        "execution_authority_epoch",
-        1,
-      ),
-      executionFencingToken: safeInteger(
-        row["execution_fencing_token"],
-        "execution_fencing_token",
-        1,
       ),
       executionConsumerId: text(row["execution_consumer_id"], "execution_consumer_id", 128),
       status: status as (typeof STATUSES)[number],
@@ -1138,23 +988,9 @@ export class SqliteModelInvocationOperations {
       estimatedCostMicros: row.estimatedCostMicros,
       budgetAccountId: row.budgetAccountId,
       budgetOperationKey: row.budgetOperationKey,
-      authority: Object.freeze({
-        deploymentId: createDeploymentId(row.authorityDeploymentId),
-        authorityEpoch: row.authorityEpoch,
-        fencingToken: row.authorityFencingToken,
-      }),
-      authorityLease: Object.freeze({
-        leaseId: createAuthorityLeaseId(row.authorityLeaseId),
-        fencingToken: row.authorityFencingToken,
-      }),
       executionLease: Object.freeze({
         executionLeaseId: createRunExecutionLeaseId(row.executionLeaseId),
         expectedLeaseRevision: row.executionExpectedLeaseRevision,
-        authorityLeaseId: createAuthorityLeaseId(row.executionAuthorityLeaseId),
-        authorityFencingToken: row.executionAuthorityFencingToken,
-        deploymentId: createDeploymentId(row.executionDeploymentId),
-        authorityEpoch: row.executionAuthorityEpoch,
-        fencingToken: row.executionFencingToken,
         consumerId: row.executionConsumerId,
       }),
       status: row.status as ModelInvocationIdentityStatus,

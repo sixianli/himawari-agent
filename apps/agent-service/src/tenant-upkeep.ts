@@ -16,7 +16,8 @@ export interface UpkeepNeeds {
 }
 
 export function startUpkeep(tenant: TenantContext, { http, health, runs }: UpkeepNeeds) {
-  const { configuration, errorOutput, runtimeTimers, authorityLifecycle, lifecycle } = tenant;
+  const { configuration, errorOutput, repository, runtimeTimers, runningService, lifecycle } =
+    tenant;
   const { perception: prunedPerception } = http;
   const prunePerception = () =>
     void prunedPerception
@@ -36,7 +37,7 @@ export function startUpkeep(tenant: TenantContext, { http, health, runs }: Upkee
     const requestPath = request.url.split("?", 1)[0] ?? "";
     if (requestPath === "/health/ready") {
       try {
-        await authorityLifecycle.assertActive();
+        await repository.deploymentAuthorityPort().read(configuration.deploymentId);
         health?.observe({
           name: "authority",
           required: true,
@@ -54,12 +55,7 @@ export function startUpkeep(tenant: TenantContext, { http, health, runs }: Upkee
       return;
     }
     if (request.url.startsWith("/health/")) return;
-    if (!lifecycle.serving || !authorityLifecycle.isAccepting() || runs?.loop.state !== "running")
+    if (!lifecycle.serving || !runningService.isAccepting() || runs?.loop.state !== "running")
       return reply.code(503).send({ error: "SERVICE_NOT_READY" });
-    try {
-      await authorityLifecycle.assertActive();
-    } catch {
-      return reply.code(503).send({ error: "AUTHORITY_UNAVAILABLE" });
-    }
   });
 }

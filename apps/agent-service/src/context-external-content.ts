@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type {
-  AuthorityFence,
   ClockPort,
   IdempotentAgentCommand,
   ProductConfiguration,
@@ -179,7 +178,6 @@ export class ContextExternalContent {
   readonly #configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly #state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly #source: RunExecutionSourcePort;
-  readonly #authority: () => AuthorityFence;
   readonly #clock: ClockPort;
   readonly #pending = new Map<string, Promise<void>>();
 
@@ -187,13 +185,11 @@ export class ContextExternalContent {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
     readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
     readonly source: RunExecutionSourcePort;
-    readonly authority: () => AuthorityFence;
     readonly clock: ClockPort;
   }) {
     this.#configuration = options.configuration;
     this.#state = options.state;
     this.#source = options.source;
-    this.#authority = options.authority;
     this.#clock = options.clock;
   }
 
@@ -322,7 +318,6 @@ export class ContextExternalContent {
             idempotencyKey:
               `${key}:${record?.revision ?? 0}:${digest(origin)}` as IdempotentAgentCommand["idempotencyKey"],
             commandFingerprint: digest([record?.revision ?? 0, origin]),
-            authority: this.#authority(),
           },
           state: { key, expectedRevision: record?.revision ?? null, value },
           events: [],

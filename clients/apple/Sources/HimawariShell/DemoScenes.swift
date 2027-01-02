@@ -14,6 +14,8 @@ enum DemoScene: String, CaseIterable {
     case main = "next-2-main"
     case memory = "05-memory"
     case memoryWithoutRules = "05-memory-without-rules"
+    case memoryTopic = "next-22-memory-topic"
+    case memoryPaused = "next-22-memory-paused"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
     case deviceAbilities = "19-settings-more-1-abilities"
@@ -85,6 +87,7 @@ enum DemoScene: String, CaseIterable {
     case chatMixedQuotes = "next-31-chat-mixed-quotes"
     case chatDrawings = "next-32-chat-drawings"
     case chatManyDrawings = "next-32-chat-many-drawings"
+    case chatAccessCards = "next-33-chat-access-cards"
     case chatDeleteFiles = "next-32-chat-delete-files"
     case chatDeleteFilesForGood = "next-32-chat-delete-files-for-good"
     case chatFileChanges = "next-18-chat-file-changes"
@@ -406,9 +409,8 @@ enum DemoScene: String, CaseIterable {
     case listenEnroll = "23-listen-2"
     case listenLive = "23-listen-3"
     case listenInterrupted = "23-listen-3b"
-    case listenCalling = "23-listen-4"
-    case listenAsking = "23-listen-5"
     case listenStopped = "23-listen-6"
+    case standbyLockScreen = "23-listen-7-standby"
     case browserOpening = "next-21-browser-opening"
     case browserUnanswered = "next-21-browser-unanswered"
     case browserRefused = "next-21-browser-refused"
@@ -769,6 +771,8 @@ struct DemoSceneView: View {
             DemoMacChromeChat(away: true)
         case .chatMacAppCard:
             DemoMacAppChat()
+        case .chatAccessCards:
+            DemoAccessChat()
         case .chatPhoneAppCard:
             DemoPhoneAppChat()
         case .phoneAppLockScreen:
@@ -1105,11 +1109,11 @@ struct DemoSceneView: View {
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
-        case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
+        case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenStopped, .standbyLockScreen:
             ListenDemoScene(scene: scene)
         case .herPhone, .herPhoneOff, .herPhoneCalls, .herPhoneCallsEmpty, .herPhoneCall, .herPhoneMessage, .herPhoneShops, .herPhoneShopsEmpty, .herPhoneLimit, .herNoPhone:
             EmptyView()
-        case .memory, .memoryWithoutRules, .memoryDetail, .memoryEdit, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsRefused, .herApprovalsUnread, .herAgent, .herAgentMemories, .herCalendar, .herCalendarIntro, .herCalendarUnread, .herReminders, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .memorySources, .memoryFromFile, .memoryFromMail, .memoryFile, .memoryRecheck, .herAbout, .herAboutRecallPickSlow, .herAboutProcessorBusy, .herAboutModelDown, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herProjectPlan, .herProjectPlanEmpty, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage, .herSoul, .herSoulTooLong, .herSoulProposal, .herSoulVersions, .herSoulVersion, .herOwed, .herOwedReady, .herOwedThing, .herOwedThingReady, .herOwedPast, .herWithOwed, .herChatTrash, .herChatTrashEmpty, .herChatTrashRealLength, .herTrashedChat, .herChatDays, .herChatDaysEmpty, .herOwedWaiting, .herDeleteAccount:
+        case .memory, .memoryWithoutRules, .memoryTopic, .memoryPaused, .memoryDetail, .memoryEdit, .deviceAbilities, .her, .herSettings, .herApprovals, .herWaiting, .herApprovalFromPush, .herApprovalsOffline, .herApprovalsRefused, .herApprovalsUnread, .herAgent, .herAgentMemories, .herCalendar, .herCalendarIntro, .herCalendarUnread, .herReminders, .herPersonalization, .herVoice, .herDataAndApps, .herConnectAgent, .herGmail, .herApp, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowance, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .memorySources, .memoryFromFile, .memoryFromMail, .memoryFile, .memoryRecheck, .herAbout, .herAboutRecallPickSlow, .herAboutProcessorBusy, .herAboutModelDown, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herFilesPhotos, .herFilesWorking, .herFileInfo, .herProjects, .herWithProjects, .herProjectDone, .herProjectLacking, .herProjectWorking, .herProjectOutput, .herProjectChanges, .herProjectLines, .herProjectLineAsking, .herProjectLineReady, .herProjectPlan, .herProjectPlanEmpty, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob, .herSkillTrial, .herSkillTrialWork, .herSkillImport, .herSkillPackage, .herSoul, .herSoulTooLong, .herSoulProposal, .herSoulVersions, .herSoulVersion, .herOwed, .herOwedReady, .herOwedThing, .herOwedThingReady, .herOwedPast, .herWithOwed, .herChatTrash, .herChatTrashEmpty, .herChatTrashRealLength, .herTrashedChat, .herChatDays, .herChatDaysEmpty, .herOwedWaiting, .herDeleteAccount:
             EmptyView()
         }
     }
@@ -1520,6 +1524,18 @@ struct DemoMacChromeChat: View {
     }
 }
 
+struct DemoAccessChat: View {
+    @State private var actions = DeviceActionsModel.demoAccess(runIds: DemoChatFixtures.accessRunIds)
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.accessCards()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, actions.runsToShow)
+    }
+}
+
 struct DemoPhoneAppChat: View {
     @State private var actions = DeviceActionsModel.demoPhoneApp()
 
@@ -1693,19 +1709,6 @@ struct ListenDemoScene: View {
                 let text = ListenNoticeText.of(.pausedTapToContinue, policy: .designed, now: Self.clock)
                 LockNotificationCard(title: text.title, body: text.body, when: ListenText.nowLabel, actions: [ListenNoticeText.continueAction])
             }
-        case .listenCalling:
-            lockScreen(time: Self.clock) {
-                ListenCallPanel(
-                    state: ListenLiveState(phase: .calling, startedAt: Self.listeningSince, source: .deviceMicrophone, heard: ListenText.demoRequest, heardTail: ListenText.demoRequestTail),
-                    levels: VoiceLevels.resting
-                )
-            }
-        case .listenAsking:
-            lockScreen(time: Self.clock.addingTimeInterval(60)) {
-                ListenAskPanel(
-                    state: ListenLiveState(phase: .asking, startedAt: Self.listeningSince, source: .deviceMicrophone, heard: ListenText.demoAskHeard, askReason: .speakerUnconfirmed)
-                ) { label in Button {} label: { label } } itsMe: { label in Button {} label: { label } }
-            }
         case .listenStopped:
             lockScreen(time: Self.clock) {
                 VStack(spacing: 8) {
@@ -1715,9 +1718,22 @@ struct ListenDemoScene: View {
                     LockNotificationCard(title: battery.title, body: battery.body, when: Self.clock.addingTimeInterval(-25 * 60).formatted(date: .omitted, time: .shortened), actions: [])
                 }
             }
+        case .standbyLockScreen:
+            lockScreen(time: Self.clock) {
+                VStack(spacing: DesignTokens.Size.rowGap) {
+                    standbyCard(StandbyLiveState(.waiting, call: nil, ears: true))
+                    standbyCard(StandbyLiveState(.talking, call: .speaking, ears: true))
+                    standbyCard(nil)
+                }
+            }
         default:
             EmptyView()
         }
+    }
+
+    private func standbyCard(_ state: StandbyLiveState?) -> some View {
+        StandbyCard(state: state) { Button(StandbyText.resume) {} }
+            .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
     }
 
     private var liveToday: some View {

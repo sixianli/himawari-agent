@@ -105,8 +105,7 @@ describe("[第11批] 客户端能力表", () => {
       "change",
     );
     expect(memory?.tightenOpenKeys).toBeUndefined();
-    const rule = findClientCapability("v2", "memory.rule.respond");
-    expect(rule && requiredClientTier(rule, {})).toBe("change");
+    expect(findClientCapability("v2", "memory.rule.respond")).toBeUndefined();
     const takeBack = findClientCapability("v2", "approval.allowance.revoke");
     expect(takeBack && requiredClientTier(takeBack, { allowanceId: "allowance:a" })).toBe(
       "tighten",

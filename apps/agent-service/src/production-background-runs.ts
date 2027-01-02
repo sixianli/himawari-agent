@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  type AuthorityFence,
   type BackgroundRunRecord,
   type ClockPort,
   claimFromRunExecutionLease,
@@ -48,7 +47,6 @@ export interface ProductionBackgroundRunsOptions {
     readonly text: string;
     readonly dataClassification: DataClassification;
   }) => Promise<void>;
-  readonly authority: () => AuthorityFence;
   readonly assertActive: () => Promise<void>;
   readonly clock: ClockPort;
   readonly onFailure?: (runId: RunId, error: unknown) => void;
@@ -249,9 +247,6 @@ export class ProductionBackgroundRuns {
           runId,
           idempotencyKey:
             `background-finish:${identity}` as FinishBackgroundRunInput["idempotencyKey"],
-          authority: lease
-            ? { leaseId: lease.authorityLeaseId, fencingToken: lease.fencingToken }
-            : this.#options.authority(),
           ...(lease ? { executionLease: claimFromRunExecutionLease(lease) } : {}),
           outcomes: results.map((result) => {
             const outputRef = outputRefs.get(result.taskRef);

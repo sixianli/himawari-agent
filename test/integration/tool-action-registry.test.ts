@@ -65,7 +65,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
@@ -153,7 +152,6 @@ async function setup(
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
     state: repository,
     store,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
     threadTitle: async (threadId) =>
       threadId === "thread-capability-invocation" ? "订酒店\n给大阪那家" : null,
@@ -174,7 +172,6 @@ async function setup(
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: markState,
       source,
-      authority: () => SERVICE_AUTHORITY.lease,
       clock,
     });
     const ownerScope = new OwnerScopeAuthorization({
@@ -183,7 +180,6 @@ async function setup(
       store,
       audit: repository.auditLedger(),
       state: options.ownerScopeState ? options.ownerScopeState(repository) : repository,
-      authority: () => SERVICE_AUTHORITY.lease,
       source,
       registry,
       ledger: repository.actionLedger(),
@@ -207,7 +203,6 @@ async function setup(
                 options.ownerIntent?.words ?? ["请在周三下午三点提醒我改会议"],
               state: repository,
               audit: repository.auditLedger(),
-              authority: () => SERVICE_AUTHORITY.lease,
               clock,
             }),
           }
@@ -490,7 +485,6 @@ it("[ADR-0370] a new revision of a built-in rule renews its standing authorizati
           commandType: "authorization.action_rule.set",
           idempotencyKey: `seed:${JSON.stringify(value)}` as never,
           commandFingerprint: JSON.stringify(value),
-          authority: SERVICE_AUTHORITY.lease,
         },
         state: { key, expectedRevision: revision, value: { ...value, actorId: OWNER_ID } },
         events: [],
@@ -559,7 +553,6 @@ it("[ADR-0257] refuses a built-in tool whose capability is missing from the buil
       store: resource.repository.authorizationStore(),
       audit: resource.repository.auditLedger(),
       state: resource.repository,
-      authority: () => SERVICE_AUTHORITY.lease,
       source: resource.repository.runExecutionSource(OWNER_ID, AGENT_ID),
       registry: new ToolActionRegistry(
         PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool !== "reminder_create"),
@@ -1129,7 +1122,6 @@ it("[ADR-0257] runs an approved call on the facts frozen when it asked, even if 
         commandType: "context.external_content.mark",
         idempotencyKey: "test:clear-marks" as never,
         commandFingerprint: "clear",
-        authority: SERVICE_AUTHORITY.lease,
       },
       state: { key, expectedRevision: marks?.revision ?? null, value: { sources: [] } },
       events: [],
@@ -1167,7 +1159,6 @@ it("[ADR-0257] keeps a conversation's marks for every later run in it, so a new 
         configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
         state: s.repository,
         source: source(runId),
-        authority: () => SERVICE_AUTHORITY.lease,
         clock: s.clock,
       });
     await store("run-before-compaction").mark("run-before-compaction" as never, "web_fetch");
@@ -1183,7 +1174,6 @@ it("[ADR-0257] keeps a conversation's marks for every later run in it, so a new 
         configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
         state: s.repository,
         source: other,
-        authority: () => SERVICE_AUTHORITY.lease,
         clock: s.clock,
       }).read("run-other" as never),
     ).toEqual([]);
@@ -1316,7 +1306,6 @@ it("[ADR-0257] REVERSE: a replayed call whose marks cannot be read or written is
       command: {
         ...{ ownerId: OWNER_ID, agentId: AGENT_ID, commandType: "context.external_content.mark" },
         ...{ idempotencyKey: "test:lost-marks" as never, commandFingerprint: "lost" },
-        authority: SERVICE_AUTHORITY.lease,
       },
       state: { key, expectedRevision: marks?.revision ?? null, value: { sources: [] } },
       ...{ events: [], resultRef: key, committedAt: T1 },
@@ -2315,7 +2304,6 @@ it("[ADR-0285] spending money, credential changes and actions that need the owne
         },
       },
       store: { getApproval: async () => approval(intent) as never },
-      authority: () => SERVICE_AUTHORITY.lease,
       clock: { now: () => T1 },
     });
     await expect(
@@ -2368,7 +2356,6 @@ it("[ADR-0285] a yes whose settings entry could not be written never takes effec
           intentSnapshot: intent,
         }) as never,
     },
-    authority: () => SERVICE_AUTHORITY.lease,
     clock: { now: () => T1 },
   });
   await expect(
@@ -2436,7 +2423,6 @@ it("[ADR-0285] a take-back that lands while the same yes is being saved again le
           intentSnapshot: intent,
         }) as never,
     },
-    authority: () => SERVICE_AUTHORITY.lease,
     clock: { now: () => T1 },
   });
   const id = await allowances.set({

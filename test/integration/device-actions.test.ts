@@ -156,8 +156,17 @@ async function until(condition: () => boolean | Promise<boolean>) {
   throw new Error("condition was not met in time");
 }
 
-async function supports(h: Harness, client: PairedClient, actions: readonly string[]) {
-  const result = await devicePost(h, client, "actions/supported", { actions });
+const SAMPLE_ACCESS = [
+  { id: "x", name: { "zh-CN": "日历", en: "Calendar", ja: "カレンダー" }, state: "allowed" },
+];
+
+async function supports(
+  h: Harness,
+  client: PairedClient,
+  actions: readonly string[],
+  access?: typeof SAMPLE_ACCESS,
+) {
+  const result = await devicePost(h, client, "actions/supported", { actions, access });
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   return result.body["actions"] as string[];
 }
@@ -2865,7 +2874,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
       const h = await harness();
       const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
       const first = listedElsewhere(read);
-      await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
+      await supports(h, client, [...(first ? [first.read.name] : []), read.name], SAMPLE_ACCESS);
       const item = { itemId: "item-1", name: "读到的那一项" };
       const device = await connectDevice(h, client, (delivery) =>
         first && delivery["action"] === first.read.name
@@ -2920,7 +2929,7 @@ describe("[I-130] every device read goes through to the device and back, and wha
       if (read.asksFirst) h.actions.authorization.current = ownerAllows(false);
       const client = await pairAndConfirm(h, undefined, read.deviceKinds[0]);
       const first = listedElsewhere(read);
-      await supports(h, client, [...(first ? [first.read.name] : []), read.name]);
+      await supports(h, client, [...(first ? [first.read.name] : []), read.name], SAMPLE_ACCESS);
       const device = await connectDevice(h, client, (delivery) =>
         first && delivery["action"] === first.read.name
           ? first.answer

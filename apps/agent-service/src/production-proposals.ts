@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
-  type AuthorityFence,
   type ClockPort,
   type IdempotentAgentCommand,
   type JsonObject,
@@ -82,7 +81,6 @@ export interface ProductionProposalsOptions {
   readonly ownerId: string;
   readonly agentId: string;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
   readonly timeZone: OwnerTimeZoneReader;
 }
@@ -348,7 +346,6 @@ export class ProductionProposals {
             idempotencyKey:
               `${key}:${expectedRevision ?? 0}:${digest(value, 16)}` as IdempotentAgentCommand["idempotencyKey"],
             commandFingerprint: digest([expectedRevision, value], 64),
-            authority: this.#options.authority(),
           },
           state: { key, expectedRevision, value },
           events: [],

@@ -1,4 +1,4 @@
-import type { AuthorityLeaseId, ModelBudgetPort } from "@himawari-agent/application";
+import type { ModelBudgetPort } from "@himawari-agent/application";
 import {
   type MemoryModelCall,
   MemoryModelNotChargedError,
@@ -22,7 +22,7 @@ import type { RunContext } from "./run-context.js";
 
 export interface MemoryBackgroundNeeds {
   readonly memoryBudget: ModelBudgetPort;
-  readonly claimant: () => AuthorityLeaseId;
+  readonly claimant: () => string;
   readonly memoryBackgroundContext: (
     latest: MemoryWorkRequest | undefined,
   ) => Promise<MemoryWorkRequest | undefined>;
@@ -32,7 +32,8 @@ export function createMemoryBackground(
   running: RunContext,
   { memoryBudget, claimant, memoryBackgroundContext }: MemoryBackgroundNeeds,
 ) {
-  const { repository, payloads, protector, clock, authority, options, ownerId, agentId } = running;
+  const { repository, payloads, protector, clock, runningService, options, ownerId, agentId } =
+    running;
   const memoryCaptureOptions = options.memoryCapture;
   const memoryBatchStore = repository.memoryChangeBatches();
   async function backgroundMemoryGeneration(
@@ -49,7 +50,7 @@ export function createMemoryBackground(
           ownerId,
           agentId,
           budget: memoryBudget,
-          assertActive: () => authority.assertActive(),
+          assertActive: () => runningService.assertActive(),
           now: () => clock.now(),
         },
         { batchId: call.batchId, claimedBy: claimant() },
@@ -72,7 +73,7 @@ export function createMemoryBackground(
         protector,
         store: memoryBatchStore,
         clock,
-        assertActive: () => authority.assertActive(),
+        assertActive: () => runningService.assertActive(),
         claimant,
         generate: (request, prompt, purpose, call) =>
           backgroundMemoryGeneration(request, prompt, purpose, call),
@@ -94,7 +95,7 @@ export function createMemoryBackground(
           payloads,
           protector,
           clock,
-          assertActive: () => authority.assertActive(),
+          assertActive: () => runningService.assertActive(),
           claimant,
           externalTag: () => options.egress.externalTag(),
           generate: (request, prompt, call) =>
@@ -113,7 +114,7 @@ export function createMemoryBackground(
           payloads,
           protector,
           clock,
-          assertActive: () => authority.assertActive(),
+          assertActive: () => runningService.assertActive(),
           claimant,
           externalTag: () => options.egress.externalTag(),
           generate: (request, prompt, call) =>

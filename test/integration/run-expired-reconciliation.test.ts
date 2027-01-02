@@ -16,7 +16,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T0,
   T1,
   T2,
@@ -48,10 +48,10 @@ function insertModelInvocation(database: Database, model: ExpiryModel) {
   const reasonCode = model.reasonCode ?? null;
   const previousHolder = model.previousHolder ?? "none";
   const current = {
-    id: SERVICE_AUTHORITY.lease.leaseId as string,
-    deploymentId: SERVICE_AUTHORITY.product.deploymentId as string,
-    epoch: SERVICE_AUTHORITY.product.authorityEpoch,
-    token: SERVICE_AUTHORITY.product.fencingToken,
+    id: "lease-capability-invocation",
+    deploymentId: SERVICE_START.deploymentId as string,
+    epoch: SERVICE_START.authorityEpoch,
+    token: SERVICE_START.fencingToken,
   };
   const holder =
     previousHolder === "none"
@@ -189,13 +189,7 @@ describe.each(["worker", "direct"] as const)(
       const opened = await openRepository();
       const repository: SqliteProductStateRepository = opened.repository;
       const database = openQualifiedDatabase(path.join(opened.stateRoot, "product.sqlite"));
-      const scope = [
-        OWNER_ID,
-        AGENT_ID,
-        SERVICE_AUTHORITY.product,
-        SERVICE_AUTHORITY.lease,
-        CONSUMER_ID,
-      ] as const;
+      const scope = [OWNER_ID, AGENT_ID, CONSUMER_ID] as const;
       const protector = new EnvelopePayloadProtector({
         keys: new InMemoryDevelopmentSecretSource({
           "expiry-test@v1": new Uint8Array(32).fill(42),
@@ -213,7 +207,7 @@ describe.each(["worker", "direct"] as const)(
           JSON.stringify({ version: "run-execution-input.v2", deadlineAt: T2 }),
         ),
       });
-      await repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY).commit({
+      await repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID).commit({
         runId: RUN_ID,
         purpose: "context",
         operationKey: "run-execution-input:v1" as RunArtifactKey,
@@ -230,10 +224,10 @@ describe.each(["worker", "direct"] as const)(
           OWNER_ID,
           AGENT_ID,
           RUN_ID,
-          SERVICE_AUTHORITY.lease.leaseId,
-          SERVICE_AUTHORITY.product.deploymentId,
-          SERVICE_AUTHORITY.product.authorityEpoch,
-          SERVICE_AUTHORITY.product.fencingToken,
+          "lease-capability-invocation",
+          SERVICE_START.deploymentId,
+          SERVICE_START.authorityEpoch,
+          SERVICE_START.fencingToken,
           T0,
           T2,
           T2,

@@ -4,12 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { createProactiveSeal, ThreadCommandService } from "@himawari-agent/application";
-import {
-  createAgentId,
-  createDeploymentId,
-  createOwnerId,
-  type ProductAuthorityFence,
-} from "@himawari-agent/domain";
+import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -52,7 +47,6 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const ownerId = createOwnerId("owner-line");
 const agentId = createAgentId("agent-line");
 const deploymentId = createDeploymentId("deployment-line");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const scope = { ownerId, agentId };
 const signal = new AbortController().signal;
 const WEBHOOK = "/api/chat-apps/v1/line/webhook";
@@ -143,7 +137,6 @@ describe("asking Himawari from LINE", () => {
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
       ownerInbox: { queued: () => undefined },
     });
     const mainThread = new ProductionMainThread({

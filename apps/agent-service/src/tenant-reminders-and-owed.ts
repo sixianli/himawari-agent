@@ -35,7 +35,7 @@ export interface RemindersAndOwedNeeds {
   readonly deviceActions: {
     readonly service: DeviceActionService;
     readonly tools: Required<
-      Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "perform">
+      Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "turnedOff" | "perform">
     > &
       Pick<ProductionPerceptionToolsOptions, "handOver">;
   };
@@ -73,7 +73,6 @@ export function startRemindersAndOwed(
     clock,
     ownerTimeZone,
     configuration,
-    authorityLifecycle,
     errorOutput,
     parts,
     lifecycle,
@@ -129,7 +128,6 @@ export function startRemindersAndOwed(
     commands: new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => clock.now() },
-      authority: () => authorityLifecycle.authorityFence(),
     }),
     payloads,
     protector,

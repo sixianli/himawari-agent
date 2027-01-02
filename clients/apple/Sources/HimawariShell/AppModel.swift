@@ -3,8 +3,8 @@ import HimawariChat
 import HimawariCore
 import HimawariActions
 import HimawariDesign
-#if os(iOS)
 import HimawariFiles
+#if os(iOS)
 import HimawariListen
 #endif
 import HimawariListenUI
@@ -48,6 +48,8 @@ public final class AppModel {
     public private(set) var phoneFolders: PhoneFoldersStore?
     @ObservationIgnored public private(set) var macSources: MacSourcesReporter?
     @ObservationIgnored private let findsMessages: @Sendable () -> Bool
+    @ObservationIgnored private let turnOnMessages: @Sendable () async -> Void
+    @ObservationIgnored public var onFoldersChanged: (() -> Void)?
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
     #if os(iOS)
@@ -86,9 +88,9 @@ public final class AppModel {
 
     public static let launched = AppModel()
 
-    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], macApps: MacAppKeeper? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }) {
+    public convenience init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], macApps: MacAppKeeper? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }, turnOnMessages: @escaping @Sendable () async -> Void = {}) {
         Self.logUnknownServerValues(subsystem: bundle.bundleIdentifier ?? "himawari")
-        self.init(bundle: bundle, kind: kind, passkeys: passkeys, alsoDoes: alsoDoes, macApps: macApps, findsMessages: findsMessages, restoring: true)
+        self.init(bundle: bundle, kind: kind, passkeys: passkeys, alsoDoes: alsoDoes, macApps: macApps, findsMessages: findsMessages, turnOnMessages: turnOnMessages, restoring: true)
     }
 
     private static func logUnknownServerValues(subsystem: String) {
@@ -113,11 +115,12 @@ public final class AppModel {
         #endif
     }
 
-    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], macApps: MacAppKeeper? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }, restoring: Bool) {
+    init(bundle: Bundle = .main, kind: DeviceKind = .iphone, passkeys: PasskeyCeremony? = nil, alsoDoes: [DeviceActionHandler] = [], macApps: MacAppKeeper? = nil, findsMessages: @escaping @Sendable () -> Bool = { false }, turnOnMessages: @escaping @Sendable () async -> Void = {}, restoring: Bool) {
         self.kind = kind
         self.alsoDoes = alsoDoes
         self.macApps = macApps
         self.findsMessages = findsMessages
+        self.turnOnMessages = turnOnMessages
         #if DEBUG
         let given: PasskeyCeremony? = passkeys ?? VirtualPasskeys.launched()
         #else
@@ -491,11 +494,20 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(isOn: { switches.isOn($0) }, findsMessages: findsMessages, files: api, lookingInApps: lookingInApps(api: api, store: store)) + alsoDoes,
+                handlers: AppleDeviceActions.handlers(
+                    isOn: { switches.isOn($0) },
+                    turnOn: { [weak self] item in await self?.senses?.turnOn(item) },
+                    findsMessages: findsMessages,
+                    turnOnMessages: turnOnMessages,
+                    files: api,
+                    lookingInApps: lookingInApps(api: api, store: store)
+                ) + alsoDoes,
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store, macApps: macApps)
             self.actions = actions
+            actions.access.folders = DeviceFiles.shared.map(FolderKeeper.init)
+            actions.access.foldersChanged = { [weak self] in self?.onFoldersChanged?() }
             #if os(iOS)
             phoneFolders = DeviceFiles.shared.map { PhoneFoldersStore(keeper: FolderKeeper(files: $0)) }
             #else
@@ -527,7 +539,12 @@ public final class AppModel {
             self.timeZones = timeZones
             self.chat = chat
             #if os(iOS)
-            voiceCalls = VoiceCallHost(api: api, chat: chat)
+            voiceCalls = VoiceCallHost(
+                api: api,
+                chat: chat,
+                mainThread: { MainThreadLookup.remembered(in: store) },
+                allowed: { [weak self] in self?.configuration?.voiceCalls != false }
+            )
             #endif
             let service = LiveSensesService(
                 api: api,

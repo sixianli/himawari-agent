@@ -406,7 +406,37 @@ describe("回答前准备时间的生产门槛", () => {
 
   it("真正的答案另外报，不拿第一句话充数", () => {
     const result = gate(spoken(targets.firstWords.medianMs, { answer: 12_345 }));
-    expect(result.output).toContain("ANSWER_START 要用工具的回答：中位 12345 毫秒");
+    expect(result.output).toContain("ANSWER_START_OK 要用工具的回答：中位 12345 毫秒");
+    expect(result.status).toBe(0);
+  });
+
+  it("[ADR-0390] 第一句话及时、真正的答案却太晚时也红；轮数不够时不判", () => {
+    const { medianMs, answerMedianMs, answerP90Ms } = targets.firstWords;
+    const late = gate(spoken(medianMs, { answer: answerMedianMs + 1 }));
+    expect(late.output).toContain("FIRST_WORDS_OK 第一个字");
+    expect(late.output).toContain("ANSWER_START_SLOW");
+    expect(late.status).toBe(1);
+    const fewVeryLate = gate(
+      spoken(medianMs).map((round, index) =>
+        index % 4 === 0 ? { ...round, answer_ms: answerP90Ms + 1 } : round,
+      ),
+    );
+    expect(fewVeryLate.output).toContain("ANSWER_START_SLOW");
+    expect(fewVeryLate.status).toBe(1);
+    const few = gate(
+      spoken(medianMs, { answer: answerP90Ms * 2, count: targets.minimumRounds - 1 }),
+    );
+    expect(few.output).toContain("ANSWER_START_TOO_FEW");
+    expect(few.status).toBe(0);
+  });
+
+  it("没写真正的答案最晚几点算慢时报错，不当成通过", () => {
+    const result = gate(spoken(targets.firstWords.medianMs), {
+      ...targets,
+      firstWords: { ...targets.firstWords, answerP90Ms: undefined },
+    });
+    expect(result.output).toContain("ANSWER_START_LIMIT_INVALID");
+    expect(result.status).not.toBe(0);
   });
 
   it("每天的工作流用只读的 run-timeline 取数，再交给这道门槛", () => {

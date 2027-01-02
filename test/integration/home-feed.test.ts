@@ -206,8 +206,8 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       };
     };
     const runThread = async (runId: string) =>
-      (await repository.runLifecycle(OWNER_ID, AGENT_ID, AUTHORITY).readRun(createRunId(runId)))
-        ?.run.threadId ?? null;
+      (await repository.runLifecycle(OWNER_ID, AGENT_ID).readRun(createRunId(runId)))?.run
+        .threadId ?? null;
     const listApprovals = () =>
       repository.authorizationStore().listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
     const waiting = new ProductionWaitingControl({
@@ -238,7 +238,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       memory: control,
       listApprovals,
       runThread,
-      runs: repository.runLifecycle(OWNER_ID, AGENT_ID, AUTHORITY),
+      runs: repository.runLifecycle(OWNER_ID, AGENT_ID),
       threadTitle: titled,
       clock,
       onSourceFailure: (source, error) => {
@@ -525,6 +525,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
           ? new TextDecoder().decode(await protector.unprotect({ ...scope, payload }))
           : undefined;
       },
+      readApproval: (id) => repository.authorizationStore().getApproval(id),
       listApprovals,
       awaitingCount: () => waiting.count(),
       runThread,

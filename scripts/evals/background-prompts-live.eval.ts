@@ -51,7 +51,6 @@ const JUDGE_MODEL = process.env["EVAL_JUDGE_MODEL"]?.trim() || OPENCODE_GO_MODEL
 const JUDGE_COST = evalModelCost(process.env, "EVAL_JUDGE_COST");
 const WITHOUT_OWN_EXAM: ModelCallLimits = {
   maxOutputTokens: 4096,
-  reasoningOutputTokens: 4096,
   requestTimeoutMs: 300_000,
 };
 const PROMPT = process.env["EVAL_PROMPT"];

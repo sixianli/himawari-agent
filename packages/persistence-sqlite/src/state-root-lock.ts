@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { hostname } from "node:os";
+import { chmod, chown, lstat, mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import BetterSqlite3 from "better-sqlite3";
 
 export const SQLITE_PERSISTENCE_ERROR_CODES = Object.freeze({
   STATE_ROOT_LOCKED: "SQLITE_STATE_ROOT_LOCKED",
-  STATE_ROOT_LOCK_CORRUPT: "SQLITE_STATE_ROOT_LOCK_CORRUPT",
+  STATE_ROOT_MOVED_AWAY: "SQLITE_STATE_ROOT_MOVED_AWAY",
   WORKER_EXITED: "SQLITE_WORKER_EXITED",
   WORKER_OPERATION_FAILED: "SQLITE_WORKER_OPERATION_FAILED",
   REPOSITORY_CLOSED: "SQLITE_REPOSITORY_CLOSED",
@@ -31,133 +30,72 @@ export class SqlitePersistenceError extends Error {
   }
 }
 
-interface LockOwner {
-  readonly schemaVersion: 1;
-  readonly host: string;
-  readonly pid: number;
-  readonly token: string;
-  readonly acquiredAt: string;
-}
+const SYSTEM_LOCK_FILE = ".himawari-writer.lock";
+const MOVED_AWAY_FILE = ".himawari-moved-away";
 
-function isProcessAlive(pid: number): boolean {
+type SystemLock = InstanceType<typeof BetterSqlite3>;
+
+async function holdSystemLock(stateRoot: string): Promise<SystemLock> {
+  const file = path.join(stateRoot, SYSTEM_LOCK_FILE);
+  const held = new BetterSqlite3(file, { timeout: 0 });
   try {
-    process.kill(pid, 0);
-    return true;
+    await chmod(file, 0o600);
+    if (process.getuid?.() === 0) {
+      const { uid, gid } = await stat(stateRoot);
+      await chown(file, uid, gid);
+    }
+    held.exec("BEGIN EXCLUSIVE");
+    return held;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+    held.close();
+    if ((error as { code?: unknown }).code !== "SQLITE_BUSY") throw error;
+    throw new SqlitePersistenceError(
+      SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED,
+      "The state root is already held by a running process",
+    );
   }
 }
 
-function parseOwner(content: string): LockOwner {
-  let candidate: Partial<LockOwner>;
-  try {
-    candidate = JSON.parse(content) as Partial<LockOwner>;
-  } catch {
+async function refuseWhenMovedAway(stateRoot: string): Promise<void> {
+  const mark = await lstat(path.join(stateRoot, MOVED_AWAY_FILE)).catch(() => undefined);
+  if (mark)
     throw new SqlitePersistenceError(
-      SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCK_CORRUPT,
-      "The state-root lock owner record is not valid JSON",
+      SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_MOVED_AWAY,
+      `Himawari moved to another machine; only if it did not, remove ${MOVED_AWAY_FILE}`,
     );
-  }
-  if (
-    candidate.schemaVersion !== 1 ||
-    typeof candidate.host !== "string" ||
-    typeof candidate.pid !== "number" ||
-    !Number.isInteger(candidate.pid) ||
-    candidate.pid <= 0 ||
-    typeof candidate.token !== "string" ||
-    typeof candidate.acquiredAt !== "string"
-  ) {
-    throw new SqlitePersistenceError(
-      SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCK_CORRUPT,
-      "The state-root lock owner record is invalid",
-    );
-  }
-  return candidate as LockOwner;
 }
 
 export class StateRootLock {
   readonly stateRoot: string;
-  readonly lockPath: string;
-  private readonly owner: LockOwner;
-  private released = false;
+  private readonly held: SystemLock;
 
-  constructor(stateRoot: string, lockPath: string, owner: LockOwner) {
+  constructor(stateRoot: string, held: SystemLock) {
     this.stateRoot = stateRoot;
-    this.lockPath = lockPath;
-    this.owner = owner;
+    this.held = held;
+  }
+
+  async markMovedAway(): Promise<void> {
+    await writeFile(
+      path.join(this.stateRoot, MOVED_AWAY_FILE),
+      `${JSON.stringify({ movedAwayAt: new Date().toISOString() })}\n`,
+      { mode: 0o600, flush: true },
+    );
   }
 
   async release(): Promise<void> {
-    if (this.released) return;
-    const current = parseOwner(await readFile(path.join(this.lockPath, "owner.json"), "utf8"));
-    if (current.token !== this.owner.token) {
-      throw new SqlitePersistenceError(
-        SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED,
-        "The state-root lock is now owned by another process",
-        { ownerPid: String(current.pid), ownerHost: current.host },
-      );
-    }
-    const releasedPath = path.join(this.stateRoot, `.himawari-released-lock-${this.owner.token}`);
-    await rename(this.lockPath, releasedPath);
-    this.released = true;
-    await rm(releasedPath, { recursive: true });
+    if (this.held.open) this.held.close();
   }
 }
 
 export async function acquireStateRootLock(stateRootInput: string): Promise<StateRootLock> {
   const stateRoot = path.resolve(stateRootInput);
   await mkdir(stateRoot, { recursive: true, mode: 0o700 });
-  const lockPath = path.join(stateRoot, ".himawari-state-root.lock");
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const token = randomUUID();
-    const candidatePath = path.join(stateRoot, `.himawari-lock-candidate-${process.pid}-${token}`);
-    const owner: LockOwner = Object.freeze({
-      schemaVersion: 1,
-      host: hostname(),
-      pid: process.pid,
-      token,
-      acquiredAt: new Date().toISOString(),
-    });
-    await mkdir(candidatePath, { mode: 0o700 });
-    try {
-      await writeFile(path.join(candidatePath, "owner.json"), `${JSON.stringify(owner)}\n`, {
-        mode: 0o600,
-      });
-      await rename(candidatePath, lockPath);
-      return new StateRootLock(stateRoot, lockPath, owner);
-    } catch (error) {
-      await rm(candidatePath, { recursive: true });
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "EEXIST" && code !== "ENOTEMPTY") throw error;
-    }
-
-    let current: LockOwner;
-    try {
-      current = parseOwner(await readFile(path.join(lockPath, "owner.json"), "utf8"));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw error;
-    }
-    if (current.host !== hostname() || isProcessAlive(current.pid)) {
-      throw new SqlitePersistenceError(
-        SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED,
-        "The state root is already owned by a live process",
-        { ownerPid: String(current.pid), ownerHost: current.host },
-      );
-    }
-
-    const stalePath = path.join(stateRoot, `.himawari-stale-lock-${current.token}`);
-    try {
-      await rename(lockPath, stalePath);
-      await rm(stalePath, { recursive: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+  const held = await holdSystemLock(stateRoot);
+  try {
+    await refuseWhenMovedAway(stateRoot);
+    return new StateRootLock(stateRoot, held);
+  } catch (error) {
+    held.close();
+    throw error;
   }
-
-  throw new SqlitePersistenceError(
-    SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED,
-    "The state-root lock changed repeatedly during acquisition",
-  );
 }

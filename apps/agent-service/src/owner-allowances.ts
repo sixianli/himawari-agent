@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   APPROVAL_HAND_OVER_TARGET,
   ApplicationPortError,
-  type AuthorityFence,
   type AuthorizationStorePort,
   type ClockPort,
   type DeviceAbilityRef,
@@ -180,7 +179,6 @@ export class OwnerAllowances {
   readonly #configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly #state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly #store: Pick<AuthorizationStorePort, "getApproval">;
-  readonly #authority: () => AuthorityFence;
   readonly #clock: ClockPort;
   readonly #threadTitle: (threadId: string) => Promise<string | null>;
 
@@ -188,14 +186,12 @@ export class OwnerAllowances {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
     readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
     readonly store: Pick<AuthorizationStorePort, "getApproval">;
-    readonly authority: () => AuthorityFence;
     readonly clock: ClockPort;
     readonly threadTitle?: (threadId: string) => Promise<string | null>;
   }) {
     this.#configuration = options.configuration;
     this.#state = options.state;
     this.#store = options.store;
-    this.#authority = options.authority;
     this.#clock = options.clock;
     this.#threadTitle = options.threadTitle ?? (async () => null);
   }
@@ -220,7 +216,6 @@ export class OwnerAllowances {
         idempotencyKey:
           `${key}:${expectedRevision ?? 0}:${digest(value).slice(0, 16)}` as IdempotentAgentCommand["idempotencyKey"],
         commandFingerprint: digest([expectedRevision, value]),
-        authority: this.#authority(),
       },
       state: { key, expectedRevision, value },
       events: [],

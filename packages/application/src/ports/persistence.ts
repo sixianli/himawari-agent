@@ -1,4 +1,4 @@
-import type { AgentId, AuthorityLeaseId, IdempotencyKey, OwnerId } from "@himawari-agent/domain";
+import type { AgentId, IdempotencyKey, OwnerId } from "@himawari-agent/domain";
 import type { JsonObject, PayloadRef } from "./common.js";
 
 export interface StateRecord {
@@ -36,18 +36,12 @@ export interface ReliableEventPort {
   markPublished(eventId: string, publishedAt: string): Promise<ReliableEventRecord>;
 }
 
-export interface AuthorityFence {
-  readonly leaseId: AuthorityLeaseId;
-  readonly fencingToken: number;
-}
-
 export interface IdempotentAgentCommand {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly idempotencyKey: IdempotencyKey;
   readonly commandType: string;
   readonly commandFingerprint: string;
-  readonly authority: AuthorityFence;
 }
 
 export interface CommandResultLookup {

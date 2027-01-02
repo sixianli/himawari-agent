@@ -5,6 +5,7 @@ public final class SoundRing: @unchecked Sendable {
     private let slots: UnsafeMutablePointer<Float>
     private let written = Atomic<Int>(0)
     private let taken = Atomic<Int>(0)
+    private let firstSampleAt = Atomic<UInt64>(0)
 
     public init(capacity: Int) {
         self.capacity = max(1, capacity)
@@ -26,6 +27,18 @@ public final class SoundRing: @unchecked Sendable {
         if first < samples.count { slots.update(from: source + first, count: samples.count - first) }
         written.store(start + samples.count, ordering: .releasing)
         return true
+    }
+
+    @discardableResult
+    public func write(_ samples: UnsafeBufferPointer<Float>, at seconds: Double, rate: Double) -> Bool {
+        firstSampleAt.store((seconds - Double(written.load(ordering: .relaxed)) / rate).bitPattern, ordering: .releasing)
+        return write(samples)
+    }
+
+    public func takeAll(rate: Double) -> (samples: [Float], at: Double) {
+        let start = taken.load(ordering: .relaxed)
+        let samples = takeAll()
+        return (samples, Double(bitPattern: firstSampleAt.load(ordering: .acquiring)) + Double(start) / rate)
     }
 
     public func takeAll() -> [Float] {

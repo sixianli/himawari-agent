@@ -18,7 +18,6 @@ import {
   gatewayV2MessageSchema,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   memorySourceState,
-  RETIRED_OWNER_RULE_ACTIONS,
 } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
@@ -1573,20 +1572,6 @@ describe("memory page, reminders and rules", () => {
     gatewayV2MessageSchema.parse(parsable);
     expect(snapshot.payload).toMatchObject({ rules: [] });
     expect(snapshot.payload).not.toHaveProperty("builtIn");
-  });
-
-  it("[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch", async () => {
-    const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    for (const action of [...RETIRED_OWNER_RULE_ACTIONS, "future_action"])
-      await expect(
-        command(
-          context.control,
-          "memory.rule.respond",
-          { target: "action_preauthorize_owner_data", action },
-          `switch-${action}`,
-        ),
-        action,
-      ).rejects.toThrow("MEMORY_RULE_ACTION_UNSUPPORTED");
   });
 
   it("[P4-1] flags a three-level chain after an edit, leaves an unrelated memory alone and counts what the Owner agreed with", async () => {

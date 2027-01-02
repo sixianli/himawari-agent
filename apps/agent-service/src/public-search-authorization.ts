@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
-  type AuthorityFence,
   type ClockPort,
   type GovernedActionIntent,
   type IdempotentAgentCommand,
@@ -39,7 +38,6 @@ export class PublicSearchAuthorization {
     >;
     clock: ClockPort;
     ids: IdGeneratorPort;
-    authority?: () => AuthorityFence;
   };
   constructor(options: PublicSearchAuthorization["options"]) {
     this.options = options;
@@ -100,7 +98,7 @@ export class PublicSearchAuthorization {
       },
     };
   }
-  async set(command: GatewayV2Command, authority: AuthorityFence) {
+  async set(command: GatewayV2Command) {
     if (command.type !== "search.authorization.set")
       throw new Error("SEARCH_OPERATION_NOT_INSTALLED");
     const { configuration, repository, clock } = this.options;
@@ -133,7 +131,6 @@ export class PublicSearchAuthorization {
           actor: command.actor,
           recipients: [...this.recipients()].sort(),
         }),
-        authority,
       },
       state: {
         key: this.key,
@@ -163,7 +160,6 @@ export class PublicSearchAuthorization {
   }
   private async recordDefault(): Promise<SearchAuthorizationState> {
     const { configuration, repository, clock } = this.options;
-    if (!this.options.authority) return undefined;
     const idempotencyKey = `${this.key}:default`;
     const recipients = [...this.recipients()].sort();
     const result = await repository.commitStateAndEvents({
@@ -173,7 +169,6 @@ export class PublicSearchAuthorization {
         commandType: "search.authorization.default",
         idempotencyKey: idempotencyKey as IdempotentAgentCommand["idempotencyKey"],
         commandFingerprint: digest({ enabled: true, recipients }),
-        authority: this.options.authority(),
       },
       state: {
         key: this.key,

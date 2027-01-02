@@ -27,7 +27,7 @@ private actor WaitingServer: DeviceActionTransport {
         return .recorded(state: "succeeded", replayed: false)
     }
 
-    func reportSupportedActions(_ names: [String]) async throws -> [String] { names }
+    func reportSupportedActions(_ names: [String], access: [DeviceAccess]) async throws -> [String] { names }
 
     func abilities() async throws -> [DeviceAbility] { throw CancellationError() }
 }

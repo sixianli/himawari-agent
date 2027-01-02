@@ -67,9 +67,8 @@ export function createRunExecution(
     clock,
     ownerId,
     agentId,
-    fence,
     options,
-    authority,
+    runningService,
     configuration,
   } = running;
   const titledRuntime = createProductionTitledRuntime({
@@ -86,7 +85,7 @@ export function createRunExecution(
     ...(memoryBackground ? { memoryBackground } : {}),
     beforeCompleted: (request) => recallCitations.recordUsed(request),
   });
-  const runLifecycle = repository.runLifecycle(ownerId, agentId, fence);
+  const runLifecycle = repository.runLifecycle(ownerId, agentId);
   const background = options.backgroundCommands
     ? new ProductionBackgroundRuns({
         ownerId,
@@ -107,8 +106,7 @@ export function createRunExecution(
               createdAt: clock.now(),
             }),
           ),
-        authority: () => authority.authorityLease(),
-        assertActive: () => authority.assertActive(),
+        assertActive: () => runningService.assertActive(),
         clock,
         ...(options.onBackgroundFailure ? { onFailure: options.onBackgroundFailure } : {}),
       })

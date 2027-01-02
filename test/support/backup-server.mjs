@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
+import { quickRestic } from "./quick-restic.mjs";
 
 export const backupDirectory = path.resolve(import.meta.dirname, "../../scripts/operations/backup");
 export const backupProgram = path.join(backupDirectory, "himawari-backup.py");
@@ -81,6 +82,8 @@ export const realRclone = () =>
   pinned("rclone", debian(), 'unzip -q -j archive "*/rclone" -d unpacked');
 export const realLitestream = () =>
   pinned("litestream", debian(), "install -m 0755 archive unpacked/litestream");
+
+export const resticWithCheapKeys = () => quickRestic(realRestic());
 
 export function buildSqliteRsync() {
   const built = spawnSync(

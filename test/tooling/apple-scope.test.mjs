@@ -2,16 +2,16 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   appleBuildRoots,
   appleInputFilter,
-  backendImportsChange,
   changedFiles,
   decideEndToEnd,
   endToEndPlan,
   findPullRequestCovered,
   forPullRequests,
+  openBackendImports,
   pullRequestFiles,
   pullRequestRunCovered,
   pullRequestScope,
@@ -156,6 +156,9 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
 
 describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才占 Mac", () => {
   const workspaces = workspaceRoots(repositoryRoot);
+  const imports = openBackendImports({ root: repositoryRoot });
+  const reaches = imports.reach;
+  afterAll(() => imports.close());
   const realPullRequests = {
     "PR 936 只改运维脚本和它的测试": [
       "scripts/operations/production-ops.sh",
@@ -184,7 +187,7 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
   });
   for (const [name, files] of Object.entries(realPullRequests))
     it(`2026-12-03 排了 Mac 的 ${name}，后端引用不到这些文件，不再跑`, async () => {
-      expect(await decideEndToEnd(files, { workspaces })).toBe(false);
+      expect(await decideEndToEnd(files, { workspaces, reaches })).toBe(false);
     });
   it("2026-12-03 的 PR 972 改了端到端测试后端真会引用的服务端代码，照跑", async () => {
     const files = [
@@ -194,7 +197,7 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
       "packages/application/src/services/attachment-tags.ts",
     ];
     expect(endToEndPlan(files, workspaces)).toBe("graph");
-    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+    expect(await decideEndToEnd(files, { workspaces, reaches })).toBe(true);
   });
   it("2026-12-19 的 PR 1464 改了端到端后台当程序起的浏览器程序，没人 import 它也照跑", async () => {
     const files = [
@@ -203,12 +206,12 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
       "test/integration/browser-live.test.ts",
     ];
     expect(endToEndPlan(files, workspaces)).toBe("graph");
-    expect(await backendImportsChange(files)).toBe(false);
-    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+    expect(await reaches(files)).toBe(false);
+    expect(await decideEndToEnd(files, { workspaces, reaches })).toBe(true);
   });
   it("[ADR-0381] 端到端后台里那台 Mac 用到的设备程序，改了照跑", async () => {
     const files = ["test/fixtures/product-path-device-client.ts"];
-    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+    expect(await decideEndToEnd(files, { workspaces, reaches })).toBe(true);
   });
   it("按路径提到改动文件的代码，只有它本身在端到端引用链上才算", async () => {
     const reached = [];
@@ -236,10 +239,20 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     ).toBe(true);
   });
   it("后端引用链深处的文件也认得出", async () => {
-    expect(await backendImportsChange(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(
+    expect(await reaches(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(true);
+    expect(await reaches(["scripts/operations/production-ops.sh"])).toBe(false);
+  });
+  it("同时问几次各答各的，不会拿别人问的文件来答", async () => {
+    const deep = ["packages/persistence-sqlite/src/state-root-lock.ts"];
+    const unrelated = ["scripts/operations/production-ops.sh"];
+    expect(await Promise.all([reaches(deep), reaches(unrelated), reaches(deep)])).toEqual([
       true,
-    );
-    expect(await backendImportsChange(["scripts/operations/production-ops.sh"])).toBe(false);
+      false,
+      true,
+    ]);
+  });
+  it("没人给现成的引用关系时自己算一遍，用完就关", async () => {
+    expect(await decideEndToEnd(["test/ios-e2e-nowhere.ts"], { workspaces })).toBe(false);
   });
   it("只改文档不跑；根目录配置、端到端测试本身、工作区里的非代码文件一律照跑", () => {
     expect(endToEndPlan(["docs/a.md", "README.md"], workspaces)).toBe("skip");
@@ -254,11 +267,11 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     expect(endToEndPlan(null, workspaces)).toBe("run");
     expect(endToEndPlan(["scripts/x.mjs"], null)).toBe("run");
     expect(
-      await backendImportsChange(["scripts/x.mjs"], {
+      await openBackendImports({
         load: async () => {
           throw new Error("vitest missing");
         },
-      }),
+      }).reach(["scripts/x.mjs"]),
     ).toBe(true);
     expect(await decideEndToEnd(["scripts/x.mjs"], { workspaces, reaches: async () => true })).toBe(
       true,

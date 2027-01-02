@@ -455,6 +455,47 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("the line the notification is about", app: app)
     }
 
+    func testANoticeThatIsOverChangesInPlaceInsteadOfAddingAnother() async throws {
+        let outage = try await backend.serverOutage()
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_NOTICE_CHANGES"] = outage.changes
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open")
+        let tasks = app.buttons["chat.tasks"].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the chat has no tasks button")
+        tasks.tap()
+
+        func entries(_ title: String) -> XCUIElementQuery {
+            springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
+        }
+        XCTAssertTrue(app.waitFor(30) { entries(outage.downTitle).firstMatch.exists }, "the notice that the server is down never appeared")
+        XCTAssertTrue(app.waitFor(30) { !entries(outage.downTitle).firstMatch.exists }, "the banner never went away by itself")
+        XCTAssertTrue(openNotificationList(springboard) { entries(outage.downTitle).firstMatch.exists }, "the notice is not in the list")
+        try await Task.sleep(for: .seconds(2))
+        let whileDown = entries(outage.downTitle).count
+        attachScreenshot("the server is down", app: springboard)
+
+        XCTAssertTrue(app.waitFor(120) { entries(outage.upTitle).firstMatch.exists }, "the notice never said the server is back")
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the same notice once the server is back", app: springboard)
+        XCTAssertEqual(entries(outage.downTitle).count, 0, "the old notice still says the server is down")
+        XCTAssertEqual(entries(outage.upTitle).count, whileDown, "the recovery is not the same one entry")
+    }
+
+    private func openNotificationList(_ springboard: XCUIApplication, isOpen: () -> Bool) -> Bool {
+        for _ in 0..<3 {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0)).press(
+                forDuration: 0.1,
+                thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+            )
+            if app.waitFor(5, isOpen) { return true }
+        }
+        return false
+    }
+
     func testVeryLongConversationJumpingToTheLatestAnswersQuickly() async throws {
         let total = try await backend.seedMainThread(messages: 400)
         app.terminate()
@@ -632,6 +673,86 @@ final class EndToEndTests: XCTestCase {
         )
     }
 
+    func testTheMemoryPageStaysAsLongWithTwoHundredMemoriesAndEveryRowStillLeadsSomewhere() async throws {
+        let few = 5, some = 56, many = 200
+        openHimawariPage()
+        openMemoryPage()
+        let remembering = app.switches[AppStrings.manage("rememberNew")].firstMatch
+        XCTAssertTrue(remembering.waitForExistence(timeout: 10), "the memory page has no switch when nothing is remembered")
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("nothingRemembered")].exists, "an empty memory page does not say it is empty")
+        XCTAssertFalse(app.buttons["memory.trash"].exists, "an empty trash has a row")
+        attachScreenshot("memory page with nothing remembered", app: app)
+
+        let first = try await reopenMemoryPage(remembering: few)
+        XCTAssertEqual(first.count, few, "five memories of five topics are not five rows")
+        attachScreenshot("memory page with a few memories", app: app)
+        topicRow("health").tap()
+        let health = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "第 4 条")).firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 10), "the topic does not list its memory")
+        health.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memory-detail-text"].firstMatch.waitForExistence(timeout: 10), "the memory did not open")
+        let delete = app.buttons[AppStrings.manage("delete")].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "the memory has no delete button")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts[AppStrings.manage("topicEmpty")].waitForExistence(timeout: 15), "the topic does not say it is empty once its only memory is gone")
+        app.navigationBars.buttons.firstMatch.tap()
+        let trash = app.buttons["memory.trash"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 10), "the deleted memory did not reach the trash")
+        XCTAssertFalse(topicRow("health").exists, "a topic without memories still has a row")
+
+        let withSome = try await reopenMemoryPage(remembering: some)
+        attachScreenshot("memory page with 56 memories", app: app)
+        let withMany = try await reopenMemoryPage(remembering: many)
+        attachScreenshot("memory page with 200 memories", app: app)
+        XCTAssertEqual(withSome.count, 10, "not every topic that holds a memory has a row")
+        XCTAssertEqual(withSome, withMany, "the first page moves as memories are added")
+
+        XCTAssertTrue(app.waitFor(10) { trash.exists || { app.swipeUp(); return trash.exists }() }, "the trash cannot be reached under ten topics")
+        trash.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("trashTitle")].waitForExistence(timeout: 10), "the trash did not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { remembering.exists || { app.swipeDown(); return remembering.exists }() }, "the switch is gone after coming back")
+        setRemembering(remembering, to: "0")
+        attachScreenshot("memory page with remembering off", app: app)
+        _ = try await reopenMemoryPage(remembering: many)
+        XCTAssertEqual(remembering.value as? String, "0", "the server did not keep the switch off")
+        setRemembering(remembering, to: "1")
+    }
+
+    private func setRemembering(_ remembering: XCUIElement, to wanted: String) {
+        XCTAssertTrue(DemoApp.flip(remembering, to: wanted, patience: 10), "tapping the switch did not turn it to \(wanted)")
+    }
+
+    private func topicRow(_ category: String) -> XCUIElement {
+        app.buttons["memory.topic.\(category)"].firstMatch
+    }
+
+    private func reopenMemoryPage(remembering count: Int) async throws -> [CGRect] {
+        let kept = try await backend.remember(upTo: count)
+        XCTAssertEqual(kept, count, "the server holds another number of memories")
+        app.navigationBars[AppStrings.manage("memoryTitle")].buttons.firstMatch.tap()
+        openMemoryPage()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.topic."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), "the memory page lists no topics")
+        XCTAssertTrue(app.waitFor(10) { rows.count == min(count, 10) }, "the topics on the page do not match what the server holds")
+        return try rows.allElementsBoundByIndex.map { try $0.snapshot().frame }
+    }
+
+    private func openHimawariPage() {
+        let title = AppStrings.text("chat.herPage")
+        app.buttons[title].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "the Himawari page did not open")
+    }
+
+    private func openMemoryPage() {
+        let row = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no memory row")
+        row.tap()
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("memoryTitle")].waitForExistence(timeout: 10), "the memory page did not open")
+    }
+
     func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
         let text = "\(answers.stopRequest) \(UUID().uuidString.prefix(6))"
         stopsAnswerOnTearDown = true
@@ -694,6 +815,188 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(shownAnswer(to: text).contains(answers.sent), "after declining the answer still says the email was sent")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
+    }
+
+    func testAllowingOnTheAccessCardDoesTheWaitingThingByItselfAndTheNextTimeThereIsNoCard() async throws {
+        forgetWhatTheSystemWasTold(about: .calendar)
+        let tag = String(UUID().uuidString.prefix(6))
+        sendWithKeyboardAway("\(answers.accessAddRequest) \(tag)")
+        XCTAssertTrue(app.waitFor(60) { reveal(accessButton) }, "nothing to tap appeared under the message that needs the calendar")
+        attachScreenshot("the card that asks for the calendar", app: app)
+        accessButton.tap()
+        let allow = SystemAlerts.button(["允许完全访问", "Allow Full Access", "フルアクセスを許可"])
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "the card did not open the system's own window")
+        attachScreenshot("the system window the card opened", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        allow.tap()
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessAdded).firstMatch.exists }, "after allowing, the waiting event was not added by itself: \(outline(of: app))")
+        XCTAssertTrue(app.waitFor(10) { !accessButton.exists && accessLine.exists }, "the answered card did not become one line")
+        attachScreenshot("the card after allowing", app: app)
+
+        let read = "\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))"
+        sendWithKeyboardAway(read)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: read) }, "no finished answer for \"\(read)\"")
+        XCTAssertTrue(shownAnswer(to: read).contains(answers.accessRead), "the calendar was not read although it is allowed")
+        XCTAssertTrue(shownAnswer(to: read).contains(tag), "the event added after allowing is not in the calendar")
+        XCTAssertFalse(accessButton.exists, "an allowed permission was asked for again")
+    }
+
+    func testRefusingInTheSystemWindowIsSaidAndTheNextCardLeadsToTheSettingsAndCarriesOnOnceTurnedOn() async throws {
+        executionTimeAllowance = 600
+        forgetWhatTheSystemWasTold(about: .calendar)
+        let others = cardsAlreadyWaiting()
+        sendWithKeyboardAway("\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))")
+        XCTAssertTrue(app.waitFor(60) { accessButtons.count > others && reveal(accessButton) }, "nothing to tap appeared under the message that needs the calendar")
+        accessButton.tap()
+        let refuse = SystemAlerts.button(["不允许", "Don’t Allow", "Don't Allow", "許可しない"])
+        XCTAssertTrue(refuse.waitForExistence(timeout: 20), "the card did not open the system's own window")
+        refuse.tap()
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessNotRead).firstMatch.exists }, "after refusing, the answer does not say it was not done: \(outline(of: app))")
+        XCTAssertTrue(app.waitFor(10) { accessButtons.count == others && accessLine.exists }, "the refused card did not become one line: \(outline(of: app))")
+        attachScreenshot("the card after refusing", app: app)
+
+        sendWithKeyboardAway("\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))")
+        XCTAssertTrue(app.waitFor(60) { accessButtons.count > others && reveal(accessButton) }, "asking again after a refusal brought no card")
+        XCTAssertTrue(accessButtonSays("access.openSettings"), "the system no longer asks, so the card has to lead to the settings: \(outline(of: app))")
+        attachScreenshot("the card once the system no longer asks", app: app)
+        accessButton.tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "the card did not open the settings")
+        let calendars = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@", "日历", "Calendar", "カレンダー")).firstMatch
+        if !calendars.waitForExistence(timeout: 20) {
+            attachScreenshot("where the settings opened the first time", app: settings)
+            app.activate()
+            XCTAssertTrue(accessButtonSays("access.openSettings"), "the card did not stay after coming back with nothing changed: \(outline(of: app))")
+            accessButton.tap()
+            XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20), "the card did not open the settings again")
+        }
+        if !calendars.waitForExistence(timeout: 20) { followThePathOnTheCard(in: settings) }
+        XCTAssertTrue(calendars.waitForExistence(timeout: 20), "the settings page has no calendar row: \(outline(of: settings))")
+        attachScreenshot("the app's page in the settings", app: settings)
+        calendars.tap()
+        let full = settings.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["完全访问", "Full Access", "フルアクセス"])).firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 20), "the calendar page offers no full access: \(outline(of: settings))")
+        full.tap()
+        let sure = SystemAlerts.button(["允许完全访问", "Allow Full Access", "フルアクセスを許可"])
+        XCTAssertTrue(sure.waitForExistence(timeout: 20), "the settings did not ask whether to really allow it: \(outline(of: settings))")
+        sure.tap()
+        XCTAssertTrue(sure.waitForNonExistence(timeout: 20), "the settings keep asking whether to really allow it")
+        attachScreenshot("full access chosen in the settings", app: settings)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not come back from the settings: app=\(app.state.rawValue) settings=\(settings.state.rawValue)")
+        attachScreenshot("right after coming back from the settings", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        let goesOn = app.waitFor(90) { app.texts(containing: answers.accessRead).firstMatch.exists }
+        attachScreenshot("the chat after the settings", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        XCTAssertTrue(goesOn, "back from the settings the waiting read was not done by itself: app=\(app.state.rawValue) settings=\(settings.state.rawValue) \(outline(of: app))")
+        XCTAssertTrue(app.waitFor(10) { accessButtons.count == others }, "the card stayed after the permission was turned on")
+        attachScreenshot("back from the settings", app: app)
+    }
+
+    func testChoosingAFolderFromTheCardLooksInItAndClosingThePickerKeepsTheCard() async throws {
+        let others = cardsAlreadyWaiting()
+        sendWithKeyboardAway("\(answers.accessFolderRequest) \(UUID().uuidString.prefix(6))")
+        XCTAssertTrue(app.waitFor(60) { accessButtons.count > others && reveal(accessButton) }, "nothing to tap appeared under the message that needs a folder")
+        XCTAssertTrue(accessButtonSays("access.chooseFolder"), "the card does not offer to choose a folder: \(outline(of: app))")
+        attachScreenshot("the card that asks for a folder", app: app)
+        accessButton.tap()
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "キャンセル"])).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 30), "the card did not open the system's folder picker")
+        attachScreenshot("the system's folder picker", app: app)
+        close.tap()
+        XCTAssertTrue(app.waitFor(20) { !close.exists && reveal(accessButton) }, "closing the picker took the card away")
+        XCTAssertFalse(app.texts(containing: answers.accessLooked).firstMatch.exists, "a folder nobody chose was looked in")
+
+        accessButton.tap()
+        openAFolderInThePicker()
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: answers.accessLooked).firstMatch.exists }, "the chosen folder was not looked in by itself")
+        XCTAssertTrue(app.waitFor(10) { accessButtons.count == others && accessLine.exists }, "the answered card did not become one line")
+        attachScreenshot("the card after choosing a folder", app: app)
+    }
+
+    func testWhatHimawariThinksOfItselfNeverBringsUpAnAccessCard() async throws {
+        forgetWhatTheSystemWasTold(about: .calendar)
+        let others = cardsAlreadyWaiting()
+        let known = try await Set(backend.approvals().map(\.id))
+        let own = "\(answers.accessReadRequest) \(UUID().uuidString.prefix(6))"
+        try await backend.startBackgroundRound(saying: own)
+        let deadline = Date().addingTimeInterval(210)
+        while try await backend.backgroundRound(saying: own).state == "running", Date() < deadline {
+            try await Task.sleep(for: .seconds(1))
+        }
+        let state = try await backend.backgroundRound(saying: own).state
+        XCTAssertEqual(state, "finished")
+        let asked = try await backend.approvals().filter { !known.contains($0.id) }
+        XCTAssertEqual(asked.map(\.status), [], "something Himawari thought of itself asked for a permission")
+        XCTAssertFalse(app.waitFor(5, poll: 1) { accessButtons.count > others }, "something Himawari thought of itself asked for a permission")
+        XCTAssertFalse(SystemAlerts.button(["不允许", "Don’t Allow", "Don't Allow", "許可しない"]).exists)
+        attachScreenshot("nothing is asked for what Himawari thought of itself", app: app)
+    }
+
+    private var accessButtons: XCUIElementQuery { app.buttons.matching(identifier: "access.give") }
+
+    private var accessButton: XCUIElement { accessButtons.element(boundBy: max(accessButtons.count - 1, 0)) }
+
+    private func accessButtonSays(_ key: String) -> Bool {
+        let wanted = accessButtons.matching(NSPredicate(format: "label == %@", AppStrings.text(key)))
+        return app.waitFor(20) { wanted.count > 0 && reveal(accessButton) }
+    }
+
+    private var accessLine: XCUIElement { app.descendants(matching: .any).matching(identifier: "access.line").firstMatch }
+
+    private func cardsAlreadyWaiting() -> Int {
+        _ = app.waitFor(5, poll: 1) { accessButtons.count > 0 }
+        return accessButtons.count
+    }
+
+    private func followThePathOnTheCard(in settings: XCUIApplication) {
+        for name in ["Apps", "Himawari"] {
+            let row = settings.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label ==[c] %@ OR label ==[c] %@", name, name == "Apps" ? "App" : name, name == "Apps" ? "アプリ" : name)).firstMatch
+            for _ in 0 ..< 12 where !(row.exists && row.isHittable) { settings.swipeUp() }
+            XCTAssertTrue(row.exists && row.isHittable, "the settings have no row \(name): \(outline(of: settings))")
+            row.tap()
+        }
+    }
+
+    private func openAFolderInThePicker() {
+        let open = app.buttons.matching(NSPredicate(format: "label IN %@", ["打开", "Open", "開く"])).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 30), "the folder picker has no open button: \(outline(of: app))")
+        let browse = app.buttons.matching(NSPredicate(format: "label IN %@", ["浏览", "Browse", "ブラウズ"])).firstMatch
+        if browse.waitForExistence(timeout: 10) { browse.tap() }
+        let phone = app.cells.matching(NSPredicate(format: "identifier CONTAINS 'iPhone' OR label CONTAINS 'iPhone'")).firstMatch
+        _ = app.waitFor(20) { phone.exists || open.isEnabled }
+        attachScreenshot("the places in the folder picker", app: app)
+        if phone.exists, phone.isHittable { phone.tap() }
+        if !app.waitFor(10, { open.isEnabled }) { makeAFolderInThePicker() }
+        attachScreenshot("a folder ready to be chosen", app: app)
+        XCTAssertTrue(app.waitFor(20) { open.isEnabled }, "no folder can be chosen: \(outline(of: app))")
+        open.tap()
+    }
+
+    private func makeAFolderInThePicker() {
+        attachScreenshot("the folder picker before a folder is made", app: app)
+        let more = app.buttons.matching(NSPredicate(format: "label IN %@", ["更多", "More", "その他"])).firstMatch
+        if more.exists { more.tap() }
+        let make = app.buttons.matching(NSPredicate(format: "label IN %@", ["新建文件夹", "New Folder", "新規フォルダ"])).firstMatch
+        XCTAssertTrue(make.waitForExistence(timeout: 20), "the folder picker cannot make a folder: \(outline(of: app))")
+        make.tap()
+        let name = "e2e\(UUID().uuidString.prefix(6))"
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "the new folder asks for no name: \(outline(of: app))")
+        app.typeText("\(name)\n")
+        let made = app.cells.matching(NSPredicate(format: "identifier CONTAINS %@ OR label CONTAINS %@", name, name)).firstMatch
+        XCTAssertTrue(made.waitForExistence(timeout: 20), "the new folder is not listed: \(outline(of: app))")
+        made.tap()
+    }
+
+    private func outline(of app: XCUIApplication) -> String {
+        let named = app.debugDescription.split(separator: "\n").filter { line in ["label:", "identifier:", "value:"].contains { line.contains($0) } }
+        let rows = named.map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "0x[0-9a-f]+, ", with: "", options: .regularExpression) }
+        return String(rows.joined(separator: " ⏎ ").prefix(12000))
+    }
+
+    private func forgetWhatTheSystemWasTold(about permission: XCUIProtectedResource) {
+        app.terminate()
+        app.resetAuthorizationStatus(for: permission)
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open again")
     }
 
     func testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack() async throws {
@@ -1128,6 +1431,24 @@ final class EndToEndTests: XCTestCase {
         try await call.goThrough { answer, expected, moment in
             XCTAssertEqual(answer, expected ?? self.answers.nothingShown, "\(moment), the answer did not come from what was shown")
         }
+    }
+
+    func testCallingHimawariByNameStartsTalkingInTheMainConversationAndOtherWordsDoNot() async throws {
+        executionTimeAllowance = 900
+        let standby = StagedStandby(test: self, app: app, backend: backend, origin: origin)
+        try await standby.turnOn()
+        try await standby.staysQuiet(hearing: "snow-mountain")
+        try await standby.staysQuiet(hearing: "others-chatting")
+        try await standby.wakes(hearing: "himawari-meeting", and: "明天几点开会")
+        try await standby.goesBackToWaiting()
+        try await standby.wakes(hearing: "himawari-rain", and: "下午会下雨吗")
+        try await standby.goesBackToWaiting()
+        try await standby.toldTheServerItsNumbers(woke: 2)
+    }
+
+    func testHimawariStopsAndAnswersWhenTheOwnerSpeaksWhileItIsTalkingAndNotForItsOwnVoice() async throws {
+        executionTimeAllowance = 420
+        try await StagedCall(test: self, app: app, backend: backend, origin: origin).cutIn()
     }
 
     func testAFileHimawariWroteOpensFromItsAnswer() async throws {

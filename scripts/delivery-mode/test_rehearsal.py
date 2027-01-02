@@ -198,9 +198,10 @@ class ExpectTest(unittest.TestCase):
                 {'ref': 'deepseek-primary', 'role': 'primary', 'provider': 'magpie', 'model': 'deepseek/deepseek-v4.1-flash', 'contextWindow': 1000000, 'maxTokens': 32768, 'input': ['text'], 'reasoning': True, 'baseUrl': 'http://127.0.0.1:8317/v1'},
                 {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina'},
             ]}))
-            with socket.socket() as probe:
-                probe.bind(('127.0.0.1', 0))
-                port = probe.getsockname()[1]
+            held = self.enterContext(socket.socket())
+            held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            held.bind(('127.0.0.1', 0))
+            port = held.getsockname()[1]
             server = subprocess.Popen([sys.executable, '-I', str(REHEARSAL / 'magpie-catalog.py'), str(config), str(port)])
             try:
                 for _ in range(50):

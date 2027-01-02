@@ -116,6 +116,12 @@ public enum VoiceCallNews: Sendable, Equatable {
     }
 }
 
+public enum VoiceHeardBy: String, Sendable, Equatable {
+    case ears
+    case owner
+    case maybeOwner = "maybe_owner"
+}
+
 public enum VoiceCallFrame: Sendable, Equatable {
     case mic(atMs: Int)
     case heard(VoiceHeard)
@@ -124,6 +130,7 @@ public enum VoiceCallFrame: Sendable, Equatable {
     case stopped(reply: Int, playedMs: Int)
     case played(reply: Int, playedMs: Int)
     case view(PictureViewState)
+    case called(VoiceHeardBy)
     case end
 
     public static let heardLetters = 4000
@@ -146,6 +153,8 @@ public enum VoiceCallFrame: Sendable, Equatable {
             object = ["type": "played", "reply": reply, "playedMs": max(0, playedMs)]
         case let .view(state):
             object = ["type": "view", "state": state.rawValue]
+        case let .called(heard):
+            object = ["type": "called", "heard": heard.rawValue]
         case .end:
             object = ["type": "end"]
         }

@@ -22,7 +22,6 @@ import {
   type ApprovalHandOver,
   type ApprovalRequest,
   type AuditLedgerPort,
-  type AuthorityFence,
   type AuthorizationStorePort,
   actionGateFacts,
   BUILT_IN_ACTION_RULES,
@@ -174,7 +173,6 @@ export interface OwnerScopeAuthorizationOptions {
   readonly store: AuthorizationStorePort;
   readonly audit: AuditLedgerPort;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-  readonly authority: () => AuthorityFence;
   readonly source: RunExecutionSourcePort;
   readonly registry: ToolActionRegistry;
   readonly clock: ClockPort;
@@ -1066,7 +1064,6 @@ export class OwnerScopeAuthorization {
           commandType: "authorization.action_rule.default",
           idempotencyKey: idempotencyKey as IdempotentAgentCommand["idempotencyKey"],
           commandFingerprint: digest(value),
-          authority: this.#options.authority(),
         },
         state: { key, expectedRevision: record?.revision ?? null, value },
         events: [],
@@ -1111,7 +1108,6 @@ export class OwnerScopeAuthorization {
             commandType: "authorization.action_rule.refused",
             idempotencyKey: key as IdempotentAgentCommand["idempotencyKey"],
             commandFingerprint: digest(value),
-            authority: this.#options.authority(),
           },
           state: { key, expectedRevision: null, value },
           events: [],

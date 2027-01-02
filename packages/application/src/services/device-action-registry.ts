@@ -1,4 +1,5 @@
 import {
+  TOOL_RESULT_DEVICE_ACTION_USAGE_ACCESS_ASK,
   TOOL_RESULT_DEVICE_ACTION_USAGE_ALARM_LIST,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_CHANGE,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_READ,
@@ -174,6 +175,7 @@ export interface DeviceActionRegistration {
   readonly bringsFiles?: boolean;
   readonly sendsFile?: string;
   readonly undoOnly?: boolean;
+  readonly asksAccess?: string;
   readonly abilityTitle?: DeviceActionDetail;
   readonly followsAbility?: string;
   readonly title: DeviceActionDetail;
@@ -712,6 +714,32 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         "读取 Himawari 设的闹钟",
         "Read the alarms Himawari set",
         "Himawari が設定したアラームを読む",
+      ),
+  },
+  {
+    name: "access.ask",
+    schemaVersion: 1,
+    deviceKinds: ["iphone", "mac"],
+    parameters: { access: text(64) },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    asksAccess: "access",
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_ACCESS_ASK.text,
+    title: label("请你给一样权限", "Ask you for access", "アクセスの許可をお願い"),
+    confirmLabel: label("继续", "Continue", "続ける"),
+    declineLabel: label("先不给", "Not now", "今はしない"),
+    detail: () =>
+      label(
+        "在这台设备上请你给一样权限",
+        "Ask you for access on this device",
+        "このデバイスでアクセスの許可をお願いする",
       ),
   },
   {

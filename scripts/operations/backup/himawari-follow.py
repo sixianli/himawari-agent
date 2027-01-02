@@ -42,6 +42,7 @@ PASSED_ON = ("GET", "HEAD", "DELETE", "MKCOL", "PROPFIND", "OPTIONS")
 CHUNK = 1 << 20
 NEVER_FORCE_THE_LOG_EMPTY = -1
 STORE_ANSWERS_WITHIN_SECONDS = 30
+STORE_SOCKET = "store"
 ASK_GIVES_UP_SECONDS = 25
 LAST_UPLOAD_BEFORE_STOPPING = "10s"
 STOPS_WITHIN_SECONDS = 20
@@ -59,19 +60,30 @@ def basic(password):
     return "Basic " + base64.b64encode((USER + ":" + password).encode()).decode()
 
 
+class SocketConnection(http.client.HTTPConnection):
+    def __init__(self, place, timeout):
+        super().__init__("localhost", timeout=timeout)
+        self.place = str(place)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.place)
+
+
 class Store:
-    def __init__(self, settings):
+    def __init__(self, settings, folder):
         plan = backup.follow_plan(settings)
         program = settings.get("rclonePath", "/usr/local/bin/rclone")
         secret = Path(settings["passwordFile"]).read_text(encoding="utf-8").strip()
         obscured = backup.run([program, "obscure", "-"], {"PATH": "/usr/bin:/bin", "HOME": "/root"}, input_text=secret).stdout.strip()
         name = "RCLONE_CONFIG_" + REMOTE.upper()
         entry_word = secrets.token_urlsafe(32)
-        with socket.create_server((LOCAL, 0)) as probe:
-            self.port = probe.getsockname()[1]
+        self.folder = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+        self.place = "/proc/self/fd/" + str(self.folder) + "/" + STORE_SOCKET
         self.headers = {"Authorization": basic(entry_word)}
         self.process = subprocess.Popen(
-            [program, "serve", "webdav", REMOTE + ":", "--addr", LOCAL + ":" + str(self.port), "--contimeout", "15s", "--timeout", "1m", "--log-level", "CRITICAL"],
+            [program, "serve", "webdav", REMOTE + ":", "--addr", "unix://" + STORE_SOCKET, "--contimeout", "15s", "--timeout", "1m", "--log-level", "CRITICAL"],
             env={
                 "PATH": "/usr/local/bin:/usr/bin:/bin",
                 "HOME": "/root",
@@ -82,10 +94,11 @@ class Store:
                 name + "_REMOTE": backup.CLOUDFLARE_REMOTE + ":" + plan["bucket"],
                 name + "_PASSWORD": obscured,
             },
+            cwd=folder,
         )
 
     def ask(self, method, place, body=None, headers=None):
-        connection = http.client.HTTPConnection(LOCAL, self.port, timeout=600)
+        connection = SocketConnection(self.place, timeout=600)
         connection.request(method, place, body, {**(headers or {}), **self.headers})
         return connection.getresponse()
 
@@ -97,7 +110,8 @@ class Store:
                 return
             except OSError:
                 time.sleep(0.1)
-        raise BackupError("BACKUP_FOLLOW_STORE_NOT_STARTED")
+        ended = self.process.poll()
+        raise BackupError("BACKUP_FOLLOW_STORE_NOT_STARTED", "no answer" if ended is None else "exit " + str(ended))
 
     def clear_unfinished(self):
         answer = self.ask("PROPFIND", "/", headers={"Depth": "1"})
@@ -110,7 +124,7 @@ class Store:
 
     def put_whole(self, place, source, size):
         unfinished = UNFINISHED + "-" + secrets.token_hex(16)
-        connection = http.client.HTTPConnection(LOCAL, self.port, timeout=600)
+        connection = SocketConnection(self.place, timeout=600)
         left = size
         try:
             connection.putrequest("PUT", unfinished)
@@ -131,7 +145,7 @@ class Store:
             answer.read()
             if answer.status >= 300:
                 return answer.status
-            moved = self.ask("MOVE", unfinished, headers={"Destination": "http://" + LOCAL + ":" + str(self.port) + place, "Overwrite": "T"})
+            moved = self.ask("MOVE", unfinished, headers={"Destination": "http://localhost" + place, "Overwrite": "T"})
             moved.read()
             return moved.status
         finally:
@@ -139,6 +153,7 @@ class Store:
 
     def stop(self):
         stop(self.process)
+        os.close(self.folder)
 
 
 def whole_files_only(store, entry_word):
@@ -260,7 +275,7 @@ class Follower:
             folder.mkdir(exist_ok=True)
             owned_by_service(settings, folder, 0o700)
         entry_word = secrets.token_urlsafe(32)
-        self.store = Store(settings)
+        self.store = Store(settings, self.scratch)
         self.gate = None
         try:
             self.store.wait()
@@ -340,11 +355,8 @@ class Follower:
         return kept > LOCAL_COPIES_PER_DATABASE_SIZE * max(os.stat(self.database).st_size, CHUNK)
 
     def everything_is_there(self):
-        connection = http.client.HTTPConnection("localhost", timeout=ASK_GIVES_UP_SECONDS + 5)
-        connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        connection.sock.settimeout(ASK_GIVES_UP_SECONDS + 5)
+        connection = SocketConnection(self.scratch / "socket", timeout=ASK_GIVES_UP_SECONDS + 5)
         try:
-            connection.sock.connect(str(self.scratch / "socket"))
             connection.request("POST", "/sync", json.dumps({"path": self.database, "wait": True, "timeout": ASK_GIVES_UP_SECONDS}), {"Content-Type": "application/json"})
             answer = connection.getresponse()
             said = json.loads(answer.read() or b"{}")

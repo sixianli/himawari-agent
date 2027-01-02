@@ -157,7 +157,7 @@ struct HeldDeletionAnswers: View {
             } label: {
                 Text(words(count))
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color.hmDanger)
+                    .foregroundStyle(count == 0 ? Color.hmMuted : Color.hmDangerOnGlass)
             }
             .disabled(count == 0)
             .accessibilityIdentifier("approval.deletion.delete")

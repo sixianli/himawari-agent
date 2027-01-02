@@ -1,12 +1,10 @@
 import type {
   AgentId,
-  AuthorityFence,
   ChatDeletionStorePort,
   JudgmentPort,
   ModelInvocationAdmissionResolver,
   OwnerId,
   OwnerPreferenceLocale,
-  ProductAuthorityFence,
   RunExecutionSourcePort,
   RunPayloadArtifactPort,
   ToolActionRegistry,
@@ -104,11 +102,6 @@ export interface RunToolsNeeds {
   readonly settingsTools: ProductionSettingsTools;
   readonly workspaceNetwork: CodingNetworkFacts | undefined;
   readonly fileReadServices: ProductionFileReadServices;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
-  readonly authority: ProductAuthorityFence;
   readonly artifacts: RunPayloadArtifactPort;
 }
 
@@ -159,8 +152,6 @@ export function startRunTools(
     settingsTools,
     workspaceNetwork,
     fileReadServices,
-    invocationAuthority,
-    authority,
     artifacts,
   }: RunToolsNeeds,
 ) {
@@ -172,7 +163,7 @@ export function startRunTools(
     parts,
     payloads,
     clock,
-    authorityLifecycle,
+    runningService,
     ids,
   } = tenant;
   const outwardTools = outwardToolOptions(tenant, {
@@ -186,7 +177,6 @@ export function startRunTools(
   const { appEffects, appWording } = startAppCallWords(tenant, {
     judge,
     readLocale,
-    authority: () => invocationAuthority().lease,
   });
   const tools = new ProductionRuntimeTools({
     timeZone: ownerTimeZone,
@@ -284,12 +274,12 @@ export function startRunTools(
     fileRead: fileReadServices,
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
-    authority: invocationAuthority,
-    assertAuthority: () => authorityLifecycle.assertActive(),
+    start: () => runningService.start,
+    assertServing: () => runningService.assertActive(),
     assertRunActive: async (runId) => {
-      await authorityLifecycle.assertActive();
+      await runningService.assertActive();
       const run = await repository
-        .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+        .runLifecycle(configuration.ownerId, configuration.agentId)
         .readRun(runId);
       if (!run || !["accepted", "building_context", "running"].includes(run.run.status))
         throw new Error("RUN_NOT_ACTIVE");

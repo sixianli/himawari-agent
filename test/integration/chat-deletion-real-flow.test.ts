@@ -187,7 +187,6 @@ async function deletingBench() {
     const { message } = await new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => AUTHORITY,
     }).admitOwnerMessage({
       ...scope,
       threadId: threadId as never,
@@ -200,11 +199,10 @@ async function deletingBench() {
       resultRef: contentRef as never,
     });
     const runId = message.runId as never;
-    const runs = repository.runLifecycle(scope.ownerId, scope.agentId, AUTHORITY);
+    const runs = repository.runLifecycle(scope.ownerId, scope.agentId);
     await runs.cancelRun({
       ...scope,
       runId,
-      authority: AUTHORITY,
       expectedRevision: (await runs.readRun(runId))?.revision ?? 0,
       idempotencyKey: `stop:${key}` as never,
       commandFingerprint: `stop:${key}`,

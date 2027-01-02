@@ -1703,6 +1703,10 @@ it("catches the page red on glass and words faded below 2:1 (nightly audit of 20
     ["danger-on-glass", 6],
   ]);
   expect(findRedOnGlass(hangUp("hmDangerOnGlass", "glass"), file)).toEqual([]);
+  expect(findRedOnGlass(hangUp("hmDanger", "bordered"), file).map((v) => [v.code, v.line])).toEqual(
+    [["danger-on-glass", 6]],
+  );
+  expect(findRedOnGlass(hangUp("hmDangerOnGlass", "bordered"), file)).toEqual([]);
   expect(findRedOnGlass(hangUp("hmDanger", "plain"), file)).toEqual([]);
   const beside = `        VStack {
             Text(problem)
@@ -1731,9 +1735,20 @@ it("rejects a red that is hard to read on dark glass", () => {
     ).map(({ fg, bg }) => [fg, bg]);
   expect(onGlass("#ff6961")).toEqual([
     ["dangerOnGlass", "glass(#3b3b3b)"],
+    ["dangerOnGlass", "glass(#424144)"],
     ["dangerOnGlass", "glass(#474747)"],
   ]);
   expect(onGlass("#ffa8a3")).toEqual([]);
+});
+
+it("rejects the page red on the grey fill of a bordered button (run 53206521243)", () => {
+  const onGrey = (dangerOnGlass) =>
+    findContrastProblems(
+      { color: { light: { bg: "#ffffff", surface: "#ffffff", dangerOnGlass } } },
+      { ...TEXT_CONTRAST, foregrounds: [], pairs: [] },
+    ).map(({ fg, bg }) => [fg, bg]);
+  expect(onGrey("#d70015")).toEqual([["dangerOnGlass", "glass(#e7e6e9)"]]);
+  expect(onGrey("#c40013")).toEqual([]);
 });
 
 it("catches a file tile squeezed into a smaller frame, which spilled over the edge of the card", () => {

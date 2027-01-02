@@ -23,6 +23,7 @@ struct AlwaysAllowed: DevicePermission {
     var name: LocalizedLine { ["zh-CN": "笔记", "en": "Notes", "ja": "メモ"] }
     var settingsPath: LocalizedLine { ["zh-CN": "设置", "en": "Settings", "ja": "設定"] }
     var purpose: LocalizedLine { name }
+    var ask: LocalizedLine { name }
     func status() async -> DevicePermissionStatus { .authorized }
     func request() async -> DevicePermissionStatus { .authorized }
 }

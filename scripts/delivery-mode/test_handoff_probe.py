@@ -93,12 +93,6 @@ def stop_probe(process):
     process.wait(timeout=30)
 
 
-def free_port():
-    with socket.socket() as holder:
-        holder.bind(('127.0.0.1', 0))
-        return holder.getsockname()[1]
-
-
 class GraceTest(unittest.TestCase):
     def test_the_threshold_is_the_apps_own_grace_before_it_shows_reconnecting(self):
         self.assertEqual(3.0, app_grace())
@@ -162,9 +156,11 @@ class LiveProbeTest(unittest.TestCase):
     def test_nothing_listening_at_all_fails_every_request(self):
         with tempfile.TemporaryDirectory() as work:
             samples = work + '/samples.jsonl'
-            process = start_probe(free_port(), samples)
-            time.sleep(1.0)
-            stop_probe(process)
+            with socket.socket() as held:
+                held.bind(('127.0.0.1', 0))
+                process = start_probe(held.getsockname()[1], samples)
+                time.sleep(1.0)
+                stop_probe(process)
             summary = probe.summarize(probe.read_samples(samples), app_grace())
         self.assertEqual(summary['requests'], summary['failedRequests'])
         self.assertIn('failed-requests', summary['over'])

@@ -19,17 +19,8 @@ export interface RunLogsNeeds {
 }
 
 export async function startRunLogs(tenant: TenantContext, { artifacts, trials }: RunLogsNeeds) {
-  const {
-    configuration,
-    repository,
-    payloads,
-    protector,
-    ids,
-    errorOutput,
-    authorityLifecycle,
-    clock,
-    runtimeTimers,
-  } = tenant;
+  const { configuration, repository, payloads, protector, ids, errorOutput, clock, runtimeTimers } =
+    tenant;
   const converted = await new LegacyRunStorageConversion({
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
@@ -50,7 +41,6 @@ export async function startRunLogs(tenant: TenantContext, { artifacts, trials }:
     clock: productionClock(),
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
-    authority: () => authorityLifecycle.authorityFence(),
   });
   let legacyPurged = false;
   const sweepRunLogs = () =>

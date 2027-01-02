@@ -272,15 +272,6 @@ function hostCodingCall(): RuntimeToolInvocation {
       modelRef: "model:test",
       continuationRef: "payload:continuation" as PayloadRef,
       executionLease: {
-        deploymentId: "deployment:test" as NonNullable<
-          RuntimeToolInvocation["context"]
-        >["executionLease"]["deploymentId"],
-        authorityEpoch: 1,
-        fencingToken: 1,
-        authorityLeaseId: "authority-lease:test" as NonNullable<
-          RuntimeToolInvocation["context"]
-        >["executionLease"]["authorityLeaseId"],
-        authorityFencingToken: 1,
         executionLeaseId: "execution:test" as NonNullable<
           RuntimeToolInvocation["context"]
         >["executionLease"]["executionLeaseId"],
@@ -1160,7 +1151,7 @@ it("[ADR-0369] 换了进程以后，按存下的编号接回还在电脑里跑�
       ...base,
       coding: { ...base.coding, enabledTools: ["read", "bash"] as const },
       backgroundCommands: { waitMs: 10, maximumMs: 1_800_000 },
-      assertAuthority: async () => undefined,
+      assertServing: async () => undefined,
       fileRead: {
         ...base.fileRead,
         computer,
@@ -1236,7 +1227,7 @@ describe("[ADR-0418] the step in hand when the owner speaks", () => {
       ...base,
       coding: { ...base.coding, enabledTools: ["read", "bash", "write"] as const },
       backgroundCommands: { waitMs: 60_000, maximumMs: 1_800_000 },
-      assertAuthority: async () => undefined,
+      assertServing: async () => undefined,
       steering: {
         follow: () => ({}) as never,
         subscribe: (_runId, listener) => {

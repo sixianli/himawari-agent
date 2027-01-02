@@ -175,6 +175,24 @@ class DailyTest(unittest.TestCase):
         ]
         self.assertEqual(self.run_main("verify", runs=runs)[:2], (0, "TESTFLIGHT_DAILY_OK"))
 
+    def test_follow_up_says_ready_once_after_a_notice_that_it_was_not(self):
+        running = [{"created_at": iso(140), "status": "in_progress", "conclusion": None}]
+        done = [{"created_at": iso(140), "status": "completed", "conclusion": "success"}]
+        self.run_main("verify", runs=running)
+        self.assertEqual(self.alert()["state"], "failed")
+        self.run_main("follow-up", runs=running)
+        self.assertEqual(self.alert()["state"], "failed")
+        code, out, _, _ = self.run_main("follow-up", runs=done)
+        self.assertEqual((code, out, self.alert()["state"]), (0, "TESTFLIGHT_DAILY_READY_AFTER_ALL", "ready"))
+        self.assertNotIn("code", self.alert())
+        code, out, _, _ = self.run_main("follow-up", runs=done)
+        self.assertEqual((code, out), (0, ""))
+
+    def test_follow_up_says_nothing_when_the_morning_was_fine_or_github_refuses(self):
+        done = [{"created_at": iso(140), "status": "completed", "conclusion": "success"}]
+        code, out, _, _ = self.run_main("follow-up", runs=done)
+        self.assertEqual((code, out, self.alert()), (0, "", None))
+
     def test_a_token_that_is_not_a_github_token_is_refused_before_any_request(self):
         Path(self.token_file).write_text("not-a-token\n")
         code, _, errors, server = self.run_main("trigger")

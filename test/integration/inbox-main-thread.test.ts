@@ -14,14 +14,12 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createMemoryId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
   createSessionId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import {
@@ -123,7 +121,7 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-inbox-main");
 const AGENT_ID = createAgentId("agent-inbox-main");
 const DEPLOYMENT_ID = createDeploymentId("deployment-inbox-main");
-const LEASE_ID = createAuthorityLeaseId("lease-inbox-main");
+const LEASE_ID = "lease-inbox-main";
 const START = "2026-11-25T00:00:00.000Z";
 const BROKEN_ERRAND = [
   {
@@ -149,11 +147,6 @@ const BROKEN_ERRAND = [
   },
 ];
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
-const authority: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
 
 describe("outside events in the main conversation", () => {
   useSqliteContractExecution("direct");
@@ -217,7 +210,6 @@ describe("outside events in the main conversation", () => {
     const commands = new ThreadCommandService({
       repository: threads,
       clock: { now },
-      authority: () => authority,
     });
     const mainThread = new ProductionMainThread({
       ownerId: OWNER_ID,
@@ -232,7 +224,6 @@ describe("outside events in the main conversation", () => {
       configuration: scope,
       state: repository,
       source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }),
       clock: { now },
     });
     const registry = new InboxRunRegistry();
@@ -267,7 +258,7 @@ describe("outside events in the main conversation", () => {
       protector,
       clock: { now },
     });
-    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID);
     const runLooks = vi.fn(lifecycle.readRun);
     const delivery = new ProductionInboxDelivery({
       changes: repository.storedChanges(),
@@ -329,7 +320,6 @@ describe("outside events in the main conversation", () => {
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       state: repository,
-      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }) as never,
       clock: { now },
     });
     const abilities: Ability[] = [
@@ -378,7 +368,6 @@ describe("outside events in the main conversation", () => {
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       state: repository,
-      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }) as never,
       registry: productionToolActionRegistry(),
       threads,
       commands,
@@ -470,10 +459,7 @@ describe("outside events in the main conversation", () => {
         ...(options.modelOutage ? { model: modelOutage } : {}),
       });
     const worker = newWorker();
-    const identities = repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID, authority, {
-      leaseId: LEASE_ID,
-      fencingToken: 1,
-    });
+    const identities = repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID);
     const callModel = async (
       runId: ReturnType<typeof createRunId>,
       answer: { readonly refused: number } | { readonly costMicros: number },
@@ -483,16 +469,14 @@ describe("outside events in the main conversation", () => {
         "SELECT revision FROM runs WHERE id = ?",
         runId,
       )[0]?.revision;
-      const claimed = await repository
-        .runDispatch(OWNER_ID, AGENT_ID, authority, { leaseId: LEASE_ID, fencingToken: 1 }, "inbox")
-        .claim({
-          runId,
-          expectedRunRevision: revision ?? 0,
-          expectedLeaseRevision: 0,
-          executionLeaseId: createRunExecutionLeaseId(`execution:${runId}`),
-          claimedAt: now(),
-          expiresAt: "2026-11-26T00:00:00.000Z",
-        });
+      const claimed = await repository.runDispatch(OWNER_ID, AGENT_ID, "inbox").claim({
+        runId,
+        expectedRunRevision: revision ?? 0,
+        expectedLeaseRevision: 0,
+        executionLeaseId: createRunExecutionLeaseId(`execution:${runId}`),
+        claimedAt: now(),
+        expiresAt: "2026-11-26T00:00:00.000Z",
+      });
       const executionLease = claimFromRunExecutionLease(claimed);
       for (let ordinal = 1; ordinal <= times; ordinal += 1) {
         if (ordinal > 1) clock.value = new Date(Date.parse(clock.value) + 1000).toISOString();
@@ -509,8 +493,6 @@ describe("outside events in the main conversation", () => {
           estimatedCostMicros: 100,
           pricing: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
           executionLease,
-          authority,
-          authorityLease: { leaseId: LEASE_ID, fencingToken: 1 },
           reservedAt: now(),
         });
         if (begun.disposition !== "fresh") throw new Error("model call was not admitted");

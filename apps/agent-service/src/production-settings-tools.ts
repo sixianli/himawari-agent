@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type {
   ActionUndoPlan,
   AgentId,
-  AuthorityFence,
   IdempotentAgentCommand,
   JsonObject,
   OwnerId,
@@ -547,7 +546,6 @@ export function scopedSettingsChangeRecords(options: {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly state: SettingsScopedState;
-  readonly authority: () => AuthorityFence;
   readonly now: () => string;
 }): SettingsChangeRecords {
   const read = async (changeId: string) =>
@@ -587,7 +585,6 @@ export function scopedSettingsChangeRecords(options: {
             commandType: "settings.chat.change",
             idempotencyKey: record.changeId as IdempotentAgentCommand["idempotencyKey"],
             commandFingerprint: shortDigest([JSON.stringify(canonical(value))]),
-            authority: options.authority(),
           },
           state: { key: record.changeId, expectedRevision: null, value },
           events: [],

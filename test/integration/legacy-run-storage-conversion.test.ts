@@ -5,7 +5,7 @@ import {
   RuntimeHistoryService,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
-import { ManualClock, DeterministicIdGenerator } from "@himawari-agent/testing";
+import { DeterministicIdGenerator, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
 
@@ -69,10 +69,7 @@ function count(turn: Turn, sql: string, ...parameters: unknown[]): number {
 }
 
 function artifacts(turn: Turn) {
-  return turn.repository.runPayloadArtifactPort(turn.ownerId, turn.agentId, {
-    product: turn.authority,
-    lease: turn.lease,
-  });
+  return turn.repository.runPayloadArtifactPort(turn.ownerId, turn.agentId);
 }
 
 function history(turn: Turn) {
@@ -105,7 +102,6 @@ function retention(turn: Turn) {
     clock: new ManualClock("2026-12-07T01:00:00.000Z"),
     ownerId: turn.ownerId,
     agentId: turn.agentId,
-    authority: () => turn.authority,
     pause: async () => undefined,
   });
 }

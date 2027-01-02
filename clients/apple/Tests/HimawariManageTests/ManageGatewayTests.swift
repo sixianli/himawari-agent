@@ -91,7 +91,7 @@ final class ManageGatewayTests: XCTestCase {
     func testChangeAlwaysUsesAFreshChallengeAndConfirmSignature() async throws {
         let recording = transport()
         _ = try await gateway(recording).command(
-            .v2, "memory.rule.respond", payload: [:], options: ManageCommandOptions(confirmReason: "改规则")
+            .v2, "memory.batch.undo", payload: [:], options: ManageCommandOptions(confirmReason: "整批撤回")
         )
         let calls = await recording.calls
         XCTAssertEqual(calls.map(\.path), [ManageGateway.challengePath, ManageGateway.gatewayPath])

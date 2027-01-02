@@ -36,6 +36,15 @@ function appleSide(): AppleSide {
     ))
       for (const name of quoted(list[1] ?? "")) readOnly.add(name);
   }
+  const access =
+    /enum DeviceAccessAction \{\s+public static let name = "([^"]+)"/u.exec(
+      readFileSync(
+        path.join(appleSources, "HimawariCore/DeviceActions/DeviceAccess.swift"),
+        "utf8",
+      ),
+    )?.[1] ?? "";
+  handled.add(access);
+  readOnly.add(access);
   const senses = readFileSync(path.join(appleSources, "HimawariCore/Senses.swift"), "utf8");
   const mirrorBlock =
     /public var mirrorKind: String\? \{([\s\S]*?)\n {4}\}/u.exec(senses)?.[1] ?? "";

@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type { RunPayloadArtifactPurpose } from "./run-payload-artifacts.js";
 
 export interface RunLogArtifactRule {
@@ -11,7 +11,6 @@ export interface RunLogArtifactRule {
 export interface ExpireRunLogsInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
   readonly normalEndedBefore: string;
   readonly problemEndedBefore: string;
   readonly rules: readonly RunLogArtifactRule[];
@@ -38,7 +37,6 @@ export interface RunLogPurgeRule {
 export interface PurgeLegacyRunArtifactsInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
   readonly rules: readonly RunLogPurgeRule[];
   readonly afterRunId: string | null;
   readonly runLimit: number;
@@ -57,7 +55,6 @@ export const THREAD_EVENT_RETENTION_DAYS = 7;
 export interface ExpireThreadEventsInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
   readonly occurredBefore: string;
   readonly eventLimit: number;
 }

@@ -119,6 +119,24 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.phoneApp, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
+    static func demoAccess(runIds: [String]) -> DeviceActionsModel {
+        let asks = DeviceActionsDemo.accessAsks(runIds: runIds)
+        return DeviceActionsModel(
+            pending: asks, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
+            send: { _, answer, _, _, _ in .recorded(status: answer.rawValue) },
+            access: AccessAsks(
+                store: nil,
+                now: [
+                    "calendar": .init(name: "日历", settingsPath: "“设置”App 里的 Himawari", step: .systemAsks, authorized: false),
+                    "files": .init(name: "文件夹", settingsPath: "", step: .chooseFolder, authorized: false),
+                    "location": .init(name: "位置", settingsPath: "“设置”App 里的 Himawari", step: .settings(page: nil), authorized: false),
+                ],
+                lines: runIds.prefix(1).map { AccessLine(id: "demo-allowed", runId: $0, name: "提醒事项", outcome: .allowed) },
+                deviceId: { DeviceActionsDemo.thisDevice }
+            )
+        )
+    }
+
     static func demoMacChrome(away: Bool) -> DeviceActionsModel {
         DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
@@ -136,6 +154,29 @@ public extension DeviceActionsModel {
 }
 
 enum DeviceActionsDemo {
+    static let thisDevice = "dev_demo_phone"
+
+    static func accessAsks(runIds: [String]) -> [PendingApproval] {
+        let asks = [
+            ("calendar", thisDevice, "我的 iPhone", "想看一下你的日历", "用来：看明天上午的日程"),
+            ("files", thisDevice, "我的 iPhone", "选一个文件夹", "用来：在你选的文件夹里找：租房合同"),
+            ("location", thisDevice, "我的 iPhone", "想知道你在哪", "用来：找附近的药店"),
+            ("files", "dev_demo_mac", "我的 MacBook", "选一个文件夹", "用来：在你选的文件夹里找：简历"),
+        ]
+        return zip(runIds, asks).map { runId, ask in
+            let (access, device, deviceName, title, use) = ask
+            let approval: PendingApproval = decode("""
+            {"approvalRequestId":"apr_demo_access_\(runId)","revision":1,"status":"pending","semanticSnapshotHash":"h-access","finalRisk":"low",
+             "recentAuthenticationRequired":false,"requestedAt":"2027-01-02T01:02:00.000Z","expiresAt":"2999-12-31T23:59:59.999Z","decidedAt":null,
+             "display":{"displayTitle":"\(title)","bodyPreview":"\(use)","askedBecause":{"kind":"no_rule_allows"},
+                        "accessAsk":{"access":"\(access)","deviceId":"\(device)","deviceName":"\(deviceName)"},
+                        "card":{"rows":[],"warnings":[],"fields":[],"confirm":"继续","decline":"先不给"}},
+             "intent":{"capabilityRef":"device.action","operation":"run","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
+            """)
+            return approval
+        }
+    }
+
     static func decode<T: Decodable>(_ json: String) -> T {
         do {
             return try JSONDecoder().decode(T.self, from: Data(json.utf8))

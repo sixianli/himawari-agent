@@ -63,6 +63,15 @@ describe("上线演练的路径表", () => {
     });
   });
 
+  it("改谁能写数据库的那把锁、或启动时怎么接手，都要演练新旧交接", () => {
+    for (const file of ["state-root-lock.ts", "sqlite-service-start.ts"])
+      expect(rehearsalScope([`packages/persistence-sqlite/src/${file}`], table)).toEqual({
+        run: true,
+        replay: false,
+        erase: false,
+      });
+  });
+
   it("改了到期清空账号的程序，就在一次性机器上真删一次，再上线一次", () => {
     expect(rehearsalScope(["scripts/operations/account/himawari-account-erase.py"], table)).toEqual(
       { run: true, replay: false, erase: true },

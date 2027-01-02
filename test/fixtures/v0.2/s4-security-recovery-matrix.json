@@ -15,12 +15,12 @@
       "id": "stale_authority",
       "assertions": [
         {
-          "source": "test/integration/sqlite-run-dispatch-lease.test.ts",
-          "selector": "fails closed when the bound product authority is stale"
+          "source": "packages/persistence-sqlite/test/state-root-system-lock.unit.test.ts",
+          "selector": "keeps everyone out while the holder is paused"
         },
         {
           "source": "test/integration/sqlite-run-dispatch-lease.test.ts",
-          "selector": "does not let a new authority or consumer operate an old execution lease"
+          "selector": "does not let a new consumer operate an old execution lease"
         }
       ]
     },

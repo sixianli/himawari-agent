@@ -1,5 +1,4 @@
 import {
-  type AuthorityFence,
   type CacheKeepaliveState,
   type CacheKeepaliveStopReason,
   type CacheKeepaliveStorePort,
@@ -29,17 +28,14 @@ type AgentId = RuntimeRequest["agentId"];
 type ThreadId = NonNullable<RuntimeRequest["threadId"]>;
 type RunId = RuntimeRequest["runId"];
 type ExecutionLease = RuntimeRequest["executionLease"];
-type ProductAuthorityFence = ModelInvocationIdentity["authority"];
-
 export function requestOutsideARun(options: {
   readonly runId: RunId;
   readonly invocationId: string;
   readonly purpose: "cache-keepalive" | "idle-compaction" | "ask-ahead";
   readonly executionLease: ExecutionLease;
-  readonly authority: ReturnType<ProductionCacheKeepaliveOptions["authority"]>;
   readonly now: () => string;
 }): ModelInvocationAdmissionResolver {
-  const { runId, invocationId, purpose, executionLease, authority, now } = options;
+  const { runId, invocationId, purpose, executionLease, now } = options;
   return (scope) => ({
     context: { ownerId: scope.ownerId, agentId: scope.agentId, runId, executionLease },
     begin: async (input) => ({
@@ -63,8 +59,6 @@ export function requestOutsideARun(options: {
         estimatedCostMicros: input.estimatedCostMicros,
         budgetAccountId: purpose,
         budgetOperationKey: runId,
-        authority: authority.fence,
-        authorityLease: authority.lease,
         executionLease,
         status: "reserved",
         reservedAt: now(),
@@ -108,10 +102,6 @@ export interface ProductionCacheKeepaliveOptions {
   readonly now: () => string;
   readonly assertActive: () => Promise<void>;
   readonly executionLease: (threadId: ThreadId) => ExecutionLease;
-  readonly authority: () => {
-    readonly fence: ProductAuthorityFence;
-    readonly lease: AuthorityFence;
-  };
   readonly warm: (input: CacheWarmInput) => Promise<CacheWarmOutcome>;
   readonly idleCompaction: {
     readonly history: (threadId: ThreadId) => Promise<RuntimeHistoryState | undefined>;
@@ -653,7 +643,6 @@ export class ProductionCacheKeepalive {
       invocationId: runId,
       purpose,
       executionLease,
-      authority: this.#options.authority(),
       now: this.#options.now,
     });
     return {

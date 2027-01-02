@@ -165,8 +165,8 @@ export async function attachAnswerSources(
   http: HttpContext,
   { mainThreadInbox, mainThread, inbox, subthreads }: AnswerSourcesNeeds,
 ) {
-  const { repository, ownerId, agentId, authority, options, clock } = http;
-  const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
+  const { repository, ownerId, agentId, options, clock } = http;
+  const approvalRuns = repository.runLifecycle(ownerId, agentId);
   const approvalAnswers = mainThreadInbox
     ? new ProductionApprovalAnswers({
         threadOf: async (runId) => (await approvalRuns.readRun(runId as never))?.run.threadId,

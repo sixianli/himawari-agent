@@ -2,6 +2,7 @@
 import PackageDescription
 
 let coreTargets: [Target] = [
+    .target(name: "HimawariEar", resources: [.copy("EchoModel")], swiftSettings: [.unsafeFlags(["-O"])]),
     .target(
         name: "HimawariCore",
         dependencies: [
@@ -12,6 +13,7 @@ let coreTargets: [Target] = [
         name: "HimawariCoreTests",
         dependencies: [
             "HimawariCore",
+            "HimawariEar",
             .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
         ],
         resources: [.copy("Fixtures")]
@@ -78,6 +80,7 @@ let interfaceTargets: [Target] = [
         name: "HimawariListen",
         dependencies: [
             "HimawariCore",
+            "HimawariEar",
             "HimawariDesign",
             "HimawariChat",
             "HimawariListenUI",

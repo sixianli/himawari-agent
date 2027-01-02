@@ -5,6 +5,16 @@ func line(_ chinese: String, _ english: String, _ japanese: String) -> Localized
     ["zh-CN": chinese, "en": english, "ja": japanese]
 }
 
+enum PrivacyPane {
+    static func settings(_ anchor: String) -> DeviceAccessStep {
+        #if os(macOS)
+        .settings(page: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+        #else
+        .settings(page: nil)
+        #endif
+    }
+}
+
 enum SettingsPath {
     static let app = line("“设置”App 里的 Himawari", "Settings › Himawari", "「設定」アプリの Himawari")
     static let home = line("“设置”App 里的 隐私与安全性 › 家庭", "Settings › Privacy & Security › Home", "「設定」アプリの プライバシーとセキュリティ › ホーム")
@@ -24,6 +34,16 @@ public struct CalendarPermission: DevicePermission {
 
     public var settingsPath: LocalizedLine { SettingsPath.app }
 
+    public var ask: LocalizedLine {
+        entity == .event
+            ? line("想看一下你的日历", "Wants to look at your calendar", "カレンダーを見せてください")
+            : line("想用一下你的提醒事项", "Wants to use your reminders", "リマインダーを使わせてください")
+    }
+
+    public func step(from status: DevicePermissionStatus) -> DeviceAccessStep? {
+        status == .denied ? PrivacyPane.settings(entity == .event ? "Privacy_Calendars" : "Privacy_Reminders") : .usual(from: status)
+    }
+
     public var purpose: LocalizedLine {
         entity == .event
             ? line("你让 Himawari 建、改、删日程时，Himawari 在这台 iPhone 的日历里替你做，做完读回来核对一遍。",
@@ -35,6 +55,10 @@ public struct CalendarPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
+        SystemAnswers.thisLaunch.status(of: id, system: system())
+    }
+
+    private func system() -> DevicePermissionStatus {
         switch EKEventStore.authorizationStatus(for: entity) {
         case .fullAccess: .authorized
         case .notDetermined: .notDetermined
@@ -43,11 +67,14 @@ public struct CalendarPermission: DevicePermission {
         }
     }
 
+    public func statusAfterSettings() async -> DevicePermissionStatus { await request() }
+
     public func request() async -> DevicePermissionStatus {
-        if await status() != .notDetermined { return await status() }
-        let asking = EKEventStore()
-        _ = try? await (entity == .event ? asking.requestFullAccessToEvents() : asking.requestFullAccessToReminders())
-        return await status()
+        await SystemAnswers.thisLaunch.ask(id, system: { system() }) {
+            let asking = EKEventStore()
+            if entity == .event { return try await asking.requestFullAccessToEvents() }
+            return try await asking.requestFullAccessToReminders()
+        }
     }
 }
 #endif
@@ -61,6 +88,12 @@ public struct ContactsPermission: DevicePermission {
     public var id: String { "contacts" }
     public var name: LocalizedLine { line("通讯录", "Contacts", "連絡先") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
+    public var ask: LocalizedLine { line("想看一下你的通讯录", "Wants to look at your contacts", "連絡先を見せてください") }
+
+    public func step(from status: DevicePermissionStatus) -> DeviceAccessStep? {
+        status == .denied ? PrivacyPane.settings("Privacy_Contacts") : .usual(from: status)
+    }
+
     public var purpose: LocalizedLine {
         line("你让 Himawari 改某个联系人的电话、邮箱或公司时，Himawari 在这台 iPhone 的通讯录里替你改，改之前先存一份原样。",
              "When you ask Himawari to change a contact's phone, email or company, it does it in this iPhone's Contacts and saves how it was first.",
@@ -68,6 +101,10 @@ public struct ContactsPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
+        SystemAnswers.thisLaunch.status(of: id, system: Self.system())
+    }
+
+    private static func system() -> DevicePermissionStatus {
         switch CNContactStore.authorizationStatus(for: .contacts) {
         case .authorized, .limited: .authorized
         case .notDetermined: .notDetermined
@@ -76,10 +113,12 @@ public struct ContactsPermission: DevicePermission {
         }
     }
 
+    public func statusAfterSettings() async -> DevicePermissionStatus { await request() }
+
     public func request() async -> DevicePermissionStatus {
-        if await status() != .notDetermined { return await status() }
-        _ = try? await CNContactStore().requestAccess(for: .contacts)
-        return await status()
+        await SystemAnswers.thisLaunch.ask(id, system: { Self.system() }) {
+            try await CNContactStore().requestAccess(for: .contacts)
+        }
     }
 }
 #endif

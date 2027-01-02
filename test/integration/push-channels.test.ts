@@ -10,6 +10,7 @@ import {
   fixedTimeZone,
   herWordsPushKey,
   type MemoryReminder,
+  type OwnerNoticeOccurrence,
   type ProductMemoryRecord,
   type PushGate,
 } from "@himawari-agent/application";
@@ -35,12 +36,14 @@ import {
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAC_PLACEMENT_LIMIT, MacPlacement } from "../../apps/agent-service/src/mac-placement.ts";
+import { PhoneRequests } from "../../apps/agent-service/src/phone-requests.ts";
 import {
   applePushAlertPayload,
   ProductionApplePush,
 } from "../../apps/agent-service/src/production-apple-push.ts";
 import {
   clip,
+  devicePresenceId,
   ProductionPushOutbox,
   PushPresence,
   pushTopic,
@@ -226,6 +229,7 @@ describe("[IOS-4] push channels", () => {
     const approvals: ApprovalRequest[] = [];
     const presence = new PushPresence();
     const failures: unknown[] = [];
+    const noticed: OwnerNoticeOccurrence[] = [];
     const deliveries: { pushType: string; kind: string; code?: string }[] = [];
     const store = repository.pushOutbox();
     const appleStore = repository.applePush();
@@ -235,10 +239,10 @@ describe("[IOS-4] push channels", () => {
       sender: appleSender,
       configuration: () => configuration,
       threadTitle: async () => ({ title: "查下周东京天气" }),
-      keepNotice: async ({ kind, occurrence }) => ({
-        to: "message",
-        messageId: `message:notice:${kind}:${occurrence}`,
-      }),
+      keepNotice: async (notice) => {
+        noticed.push(notice);
+        return { to: "message", messageId: `message:notice:${notice.kind}:${notice.occurrence}` };
+      },
       now: () => clock,
       onDelivery: (outcome) => deliveries.push(outcome),
       onFailure: (error) => failures.push(error),
@@ -270,7 +274,8 @@ describe("[IOS-4] push channels", () => {
           readMany: async ({ memoryIds }) => memories.filter(({ id }) => memoryIds.includes(id)),
         },
         readMemoryText: async (memory) => `text of ${memory.id}`,
-        listApprovals: async () => approvals,
+        listApprovals: async () => approvals.filter(({ status }) => status === "pending"),
+        readApproval: async (id) => approvals.find((approval) => approval.id === id),
         runThread: async () => "thread-1",
         threadTitle: async () => ({ title: "查下周东京天气" }),
         readMessage:
@@ -352,6 +357,7 @@ describe("[IOS-4] push channels", () => {
       restart: outbox,
       presence,
       failures,
+      noticed,
       deliveries,
       approvals,
       reminders,
@@ -388,7 +394,188 @@ describe("[IOS-4] push channels", () => {
     expect(context.failures).toEqual([]);
   });
 
-  it("[memory-background-health] tells the iPhone when background memory upkeep stops, with the owner's local time, and when it is back", async () => {
+  async function shownOnIphone() {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("a1", false);
+    context.reminder("r1");
+    await context.push.tick();
+    expect(context.apns.ofType("alert")).toHaveLength(2);
+    const settle = (id: string, status: string) =>
+      Object.assign(context.approvals.find((approval) => approval.id === id) as object, { status });
+    const read = (request: { json: unknown }) =>
+      request.json as {
+        aps: { alert?: { title: string; body: string }; sound?: string; category?: string };
+        notificationId: string;
+        himawari: { reason: string; landing: unknown };
+      };
+    return {
+      ...context,
+      settle,
+      later: () => context.apns.ofType("alert").slice(2),
+      withdrawn: () => context.apns.ofType("background").map((sent) => read(sent)),
+      read,
+    };
+  }
+
+  it("[ADR-0452-D4] an approval nobody answered in time changes in place to say so, once, without a sound", async () => {
+    const context = await shownOnIphone();
+    context.setClock(at(T0, 3_601));
+    for (const _ of [1, 2, 3]) await context.push.tick();
+    const [expired, ...more] = context.later();
+    if (!expired) throw new Error("NOTHING_SENT");
+    expect(more).toEqual([]);
+    const { aps, himawari } = context.read(expired);
+    expect(expired.headers["apns-collapse-id"]).toBe(pushTopic("approval:a1"));
+    expect(aps.alert).toEqual({ title: "已过期，没有做", body: "查下周东京天气" });
+    expect(aps).toMatchObject({ "interruption-level": "passive", category: "himawari.plain" });
+    expect(aps.sound).toBeUndefined();
+    expect(himawari).toMatchObject({
+      reason: "settled",
+      landing: { to: "approval", approvalRequestId: "a1" },
+    });
+    expect(context.withdrawn()).toEqual([]);
+    expect(context.failures).toEqual([]);
+  });
+
+  it("[ADR-0452-D5] what was handled on another device leaves the iPhone by itself, once", async () => {
+    const context = await shownOnIphone();
+    context.settle("a1", "approved");
+    Object.assign(context.reminders[0] as object, { status: "dismissed" });
+    context.setClock(at(T0, 60));
+    for (const _ of [1, 2]) await context.push.tick();
+    expect(
+      context
+        .withdrawn()
+        .map(({ notificationId }) => notificationId)
+        .sort(),
+    ).toEqual([pushTopic("approval:a1"), pushTopic(`reminder:r1:${T0}`)].sort());
+    for (const { aps } of context.withdrawn()) expect(aps).toEqual({ "content-available": 1 });
+    context.setClock(at(T0, 3_700));
+    await context.push.tick();
+    expect(context.later()).toEqual([]);
+    expect(context.withdrawn()).toHaveLength(2);
+  });
+
+  it("[ADR-0452-D5] [reverse] what still waits for the owner stays and is not sent again, and an approval that ran out long ago is not brought back", async () => {
+    const context = await shownOnIphone();
+    context.setClock(at(T0, 1_800));
+    await context.push.tick();
+    Object.assign(context.reminders[0] as object, { remindAt: at(T0, 86_400) });
+    await context.push.tick();
+    context.setClock(at(T0, 3 * 3_600));
+    await context.push.tick();
+    expect(context.later()).toEqual([]);
+    expect(context.withdrawn()).toEqual([]);
+  });
+
+  it("[ADR-0452-D5] tries again after a minute when Apple cannot take the withdrawal", async () => {
+    const context = await shownOnIphone();
+    context.settle("a1", "denied");
+    const answer = context.apns.respond;
+    context.apns.respond = () => ({ status: 503, reason: "ServiceUnavailable" });
+    await context.push.tick();
+    context.apns.respond = answer;
+    await context.push.tick();
+    expect(context.withdrawn()).toHaveLength(1);
+    context.setClock(at(T0, 61));
+    for (const _ of [1, 2]) await context.push.tick();
+    expect(context.withdrawn()).toHaveLength(2);
+  });
+
+  async function asksOnIphone() {
+    const phoneRequests = new PhoneRequests();
+    const open = { vault_approval: ["v1"], mcp_grant: ["g1"], vault_code: ["c1"] };
+    for (const kind of ["vault_approval", "mcp_grant", "vault_code"] as const)
+      phoneRequests.watch(kind, async () => open[kind]);
+    const context = await setup({}, {}, { phoneRequests });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    const expiresAt = at(T0, 300);
+    await context.applePush.requestVaultApproval({ requestId: "v1", expiresAt });
+    await context.applePush.requestVaultCode({
+      requestId: "c1",
+      origin: "https://shop.example",
+      purpose: "登录",
+      expiresAt,
+    });
+    await context.applePush.requestMcpGrant({
+      id: "g1",
+      clientName: "Claude",
+      clientHost: "claude.ai",
+      expiresAt,
+    });
+    await context.push.tick();
+    const shown = (from = 0) =>
+      context.apns
+        .ofType("alert")
+        .slice(from)
+        .map(
+          ({ json }) =>
+            json as {
+              aps: { alert: { title: string; body: string }; sound?: string };
+              notificationId: string;
+            },
+        );
+    expect(shown()).toHaveLength(3);
+    const gone = () =>
+      context.apns
+        .ofType("background")
+        .map(({ json }) => (json as { notificationId: string }).notificationId);
+    const close = () => {
+      for (const ids of Object.values(open)) ids.length = 0;
+    };
+    return { ...context, shown, gone, close };
+  }
+
+  it("[ADR-0452-D5] a password, a code or an agent answered elsewhere leaves the iPhone, and the App can ask about it on opening", async () => {
+    const context = await asksOnIphone();
+    const ids = context.shown().map(({ notificationId }) => notificationId);
+    expect(await context.push.settled(ids)).toEqual([]);
+    context.close();
+    context.setClock(at(T0, 60));
+    for (const _ of [1, 2]) await context.push.tick();
+    expect(context.gone().sort()).toEqual([...ids].sort());
+    expect(context.shown(3)).toEqual([]);
+    expect([...(await context.push.settled(ids))].sort()).toEqual([...ids].sort());
+    expect(context.failures).toEqual([]);
+  });
+
+  it("[ADR-0452-D4] a password or an agent nobody answered in time says so in place, and a code that ran out just leaves", async () => {
+    const context = await asksOnIphone();
+    context.close();
+    context.setClock(at(T0, 301));
+    for (const _ of [1, 2]) await context.push.tick();
+    expect(context.shown(3).map(({ aps }) => aps.alert)).toEqual([
+      { title: "已过期，没有做", body: "Himawari 请你批准一次使用" },
+      { title: "已过期，没有做", body: "「Claude」想接入 Himawari" },
+    ]);
+    for (const { aps } of context.shown(3)) expect(aps.sound).toBeUndefined();
+    expect(context.gone()).toHaveLength(1);
+  });
+
+  it("[ADR-0452-D5] a system notice that is over is cleared when the App opens, and one that still holds stays", async () => {
+    const context = await setup({}, {}, {});
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 503,
+      quotaExceeded: false,
+    });
+    await context.applePush.announceModelRoute({ state: "up", since: T0, recoveredAt: at(T0, 60) });
+    const [standing, over] = context.apns
+      .ofType("alert")
+      .map(({ json }) => (json as { notificationId: string }).notificationId);
+    expect(await context.push.settled([must(standing), must(over)])).toEqual([over]);
+  });
+
+  it("[memory-background-health] [ADR-0452-D2] background memory upkeep that stops and comes back is said in the chat, with the owner's local time, and never on the phone", async () => {
     const context = await setup({}, {}, {});
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
@@ -398,33 +585,13 @@ describe("[IOS-4] push channels", () => {
       { state: "up", since: T0, recoveredAt: at(T0, 25 * 60) },
       "Asia/Tokyo",
     );
-
-    const alerts = context.apns.ofType("alert");
-    expect(alerts.map((alert) => alert.headers["apns-collapse-id"])).toEqual([
-      "memory-background",
-      "memory-background",
-    ]);
-    expect(
-      alerts.map((alert) => {
-        const json = alert.json as {
-          aps: { alert: { title: string; body: string } };
-          himawari: { kind: string; state: string };
-        };
-        return { ...json.aps.alert, kind: json.himawari.kind, state: json.himawari.state };
-      }),
-    ).toEqual([
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(context.noticed.map(({ words }) => words("zh-CN"))).toEqual([
       {
-        title: "记忆后台整理没在跑",
-        body: "10:00 之后一次都没检查。回答不受影响，但连带修改、做梦和片段总结都停着。恢复后会再通知你",
-        kind: "memory_background",
-        state: "down",
+        title: "整理记忆的活停了",
+        body: "10:00 之后没再整理过。聊天不受影响，你不用做什么；好了会在这里说一声",
       },
-      {
-        title: "记忆后台整理恢复了",
-        body: "停了约 25 分钟，停着时排上的会接着做",
-        kind: "memory_background",
-        state: "up",
-      },
+      { title: "整理记忆的活恢复了", body: "停了约 25 分钟，停着时攒下的会接着做" },
     ]);
     expect(context.failures).toEqual([]);
   });
@@ -442,7 +609,7 @@ describe("[IOS-4] push channels", () => {
     });
     const [alert] = context.apns.ofType("alert");
     expect((alert?.json as { aps: { alert: { body: string } } }).aps.alert.body).toBe(
-      "模型供应商说额度用完了，要去它那里充值或调高花费上限，对话和记忆整理都会失败。恢复后会再通知你",
+      "模型的额度用完了，要你去充值或调高花费上限。好了这条会自己变成“已恢复”",
     );
   });
 
@@ -478,14 +645,14 @@ describe("[IOS-4] push channels", () => {
       }),
     ).toEqual([
       {
-        title: "Himawari 调不通模型了",
-        body: "模型服务拒绝了请求（HTTP 403），多半是密钥失效或套餐到期，对话和记忆整理都会失败。恢复后会再通知你",
+        title: "Himawari 现在回答不了",
+        body: "模型服务不认现在的密钥或套餐，多半要你去续费或换密钥。好了这条会自己变成“已恢复”",
         kind: "model_route",
         state: "down",
       },
       {
-        title: "Himawari 的模型已恢复",
-        body: "从第一次被拒到恢复，约 28 小时",
+        title: "Himawari 已恢复",
+        body: "刚才约 28 小时回答不了，现在可以照常聊",
         kind: "model_route",
         state: "up",
       },
@@ -1336,6 +1503,7 @@ describe("[IOS-4] push channels", () => {
       landing: { to: "message", messageId: "message-1", threadId: "thread-1" },
       tag: "tag-1",
       kind: "reminder",
+      reason: "needs_you",
       badge: 1,
       actions: [],
     });
@@ -1593,6 +1761,83 @@ describe("[IOS-4] push channels", () => {
       event: "notification.deliver",
       data: { id: pushTopic(`reminder:mac:${T0}`), kind: "reminder" },
     });
+  });
+
+  const ACCESS_CARD = {
+    displayTitle: "想看一下你的日历",
+    bodyPreview: "用来：看明天的日程",
+  };
+  const askedOn = (deviceId: string) => ({
+    ...ACCESS_CARD,
+    accessAsk: { access: "calendar", deviceId, deviceName: deviceId },
+  });
+
+  it("[ADR-0449] asked on the Mac for something on the iPhone: the iPhone rings and the Mac in use does not", async () => {
+    const mac = macSetup();
+    const context = await setup({}, { placement: mac.placement });
+    for (const id of [IPHONE, SECOND]) {
+      context.device(id, "iphone");
+      await context.register(id, "alert");
+    }
+    context.approval("calendar", false, askedOn(IPHONE));
+    context.setClock(T0);
+    context.presence.beat(devicePresenceId(SECOND), true, T0);
+    mac.connect("dev_mac");
+    mac.presence.record("dev_mac", Date.parse(T0) - 1_000);
+    await context.push.tick();
+    await context.push.tick();
+    await settle();
+    expect(mac.frames).toEqual([]);
+    const alerts = context.apns.ofType("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "想看一下你的日历" },
+    });
+    expect(alerts[0]?.json["himawari"]).toMatchObject({
+      actions: [],
+      approvalRequestId: "calendar",
+    });
+  });
+
+  it("[ADR-0449] asked from the iPhone for something on the Mac: only that Mac rings, even when nobody used it lately", async () => {
+    const mac = macSetup();
+    const context = await setup({}, { placement: mac.placement });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.approval("messages", false, askedOn("dev_mac"));
+    context.setClock(T0);
+    context.presence.beat(devicePresenceId(IPHONE), true, T0);
+    for (const [id, minutes] of [
+      ["dev_mac", 90],
+      ["dev_other_mac", 1],
+    ] as const) {
+      mac.connect(id);
+      mac.presence.record(id, Date.parse(T0) - minutes * 60_000);
+    }
+    await context.push.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(mac.byDevice.get("dev_other_mac")).toEqual([]);
+    expect(mac.byDevice.get("dev_mac")).toMatchObject([
+      { event: "notification.deliver", data: { id: pushTopic("approval:messages") } },
+    ]);
+  });
+
+  it("[ADR-0449] REVERSE: asked on the very device the owner is looking at, nothing rings", async () => {
+    const mac = macSetup();
+    const context = await setup({}, { placement: mac.placement });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.approval("calendar", false, askedOn(IPHONE));
+    context.setClock(T0);
+    context.presence.beat(devicePresenceId(IPHONE), true, T0);
+    mac.connect("dev_mac");
+    mac.presence.record("dev_mac", Date.parse(T0) - 1_000);
+    await context.push.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(mac.frames).toEqual([]);
   });
 
   it("[IOS-9] REVERSE: sends to the iPhone when the Mac is connected but had no input within the window", async () => {

@@ -1,9 +1,4 @@
-import type {
-  AuthorityFence,
-  DurableMemoryService,
-  OwnerScreenBook,
-  ProductAuthorityFence,
-} from "@himawari-agent/application";
+import type { DurableMemoryService, OwnerScreenBook } from "@himawari-agent/application";
 import type {
   DeviceActionHub,
   DeviceNotificationHub,
@@ -38,9 +33,7 @@ import { startUpkeep } from "./tenant-upkeep.js";
 import type { startWorkspace } from "./tenant-workspace.js";
 
 export interface OwnerServicesNeeds {
-  readonly authority: ProductAuthorityFence;
   readonly liveCalls: LiveCalls;
-  readonly authorityLease: AuthorityFence;
   readonly modelComposition: ProductionConfiguredModelComposition;
   readonly memoryComposition: ProductionMemoryComposition;
   readonly workspace: Awaited<ReturnType<typeof startWorkspace>>;

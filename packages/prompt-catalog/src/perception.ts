@@ -189,7 +189,7 @@ export const TOOL_RESULT_DEVICE_ACTION_DESCRIBE = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要用户确认。只能用这里列出的动作名和设备编号。这份清单会随用户在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。设备下面的 access 是它现在报的每样系统权限：allowed 已允许，not_asked 还没问过用户，denied 用户在系统里拒绝过，off 用户在 App 里关掉了，unknown 系统不告诉有没有允许。没允许的不妨碍你用：照常发起动作，缺权限时授权卡会自动出现在对话里，用户点完系统会接着做；不要先问用户能不能开，也不要叫用户自己去设置里开。",
+  text: "devices 是现在可用的设备，每台列出它支持的动作；actions 是每个动作要的参数和做之前要不要用户确认。只能用这里列出的动作名和设备编号。这份清单会随用户在 iPhone 上授权或收回权限而变化：以前的 describe 结果可能已经过期，没看到想要的动作时先重新 describe 一次，不要凭旧结果说做不到。设备下面的 access 是它现在报的每样系统权限：allowed 已允许，not_asked 还没问过用户，denied 用户在系统里拒绝过，off 用户在 App 里关掉了，unknown 系统不告诉有没有允许。turnedOff 是用户在设置里关掉的动作，用户开口要时才用，自己想到的事不用。没允许的、关掉的都不妨碍你用：照常发起动作，缺权限时授权卡会自动出现在对话里，用户点完系统会接着做；不要先问用户能不能开，也不要叫用户自己去设置里开。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_NO_DEVICE = fixedPrompt({
@@ -370,6 +370,24 @@ export const TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED = templatePrompt({
       "”权限，所以没有做。这件事是你自己想到的，不是用户让你做的，所以系统没有为它请用户授权。不要为这个告诉用户，也不要叫用户去开；没有它也能办的就接着办，办不了就放下。用户以后开口要用到时，授权卡会自动出现。",
     ),
   ],
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_ACCESS_UNKNOWN = fixedPrompt({
+  id: "tools.result.device-action.access-unknown",
+  purpose: "access.ask 的 access 不是这台设备现报的权限时的说明",
+  usedBy: ["packages/application/src/services/device-action-service.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "access 只能照抄 describe 结果里这台设备下面列出的权限编号。先用 describe 看一次再填；没有列出的权限，这台设备上没有，不要猜。",
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_USAGE_ACCESS_ASK = fixedPrompt({
+  id: "tools.result.device-action.usage.access-ask",
+  purpose: "describe 结果里 access.ask 的用法",
+  usedBy: ["packages/application/src/services/device-action-registry.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "只在用户主动说要给你开某样权限，或者想换一个、再加一个文件夹时用：在对话里放一张授权卡，用户点了由系统问。access 照抄 describe 里这台设备的权限编号。要办事时不用先调它，直接发起那件事，缺权限时卡会自动出来。卡上的字由系统写；有没有允许以返回结果为准。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_REASON_PRESENCE_UNPROVEN = fixedPrompt({

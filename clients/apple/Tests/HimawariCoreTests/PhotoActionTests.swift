@@ -15,6 +15,7 @@ private struct PhotosAllowed: DevicePermission {
     let name: LocalizedLine = ["zh-CN": "照片"]
     let settingsPath: LocalizedLine = [:]
     let purpose: LocalizedLine = [:]
+    var ask: LocalizedLine { [:] }
     func status() async -> DevicePermissionStatus { .authorized }
     func request() async -> DevicePermissionStatus { .authorized }
 }
@@ -50,7 +51,7 @@ private actor PhotoServer: DeviceActionTransport {
         return .recorded(state: "succeeded", replayed: false)
     }
 
-    func reportSupportedActions(_ names: [String]) async throws -> [String] { names }
+    func reportSupportedActions(_ names: [String], access: [DeviceAccess]) async throws -> [String] { names }
 
     func abilities() async throws -> [DeviceAbility] {
         guard let choice else { throw URLError(.notConnectedToInternet) }

@@ -21,7 +21,7 @@ export interface OwedNeeds {
   readonly pairedDevices: PairedDeviceStorePort;
   readonly perceptionScope: { ownerId: OwnerId; agentId: AgentId };
   readonly deviceActionTools: Required<
-    Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "perform">
+    Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "turnedOff" | "perform">
   > &
     Pick<ProductionPerceptionToolsOptions, "handOver">;
   readonly computerCommands: (() => ComputerCommands | undefined) | undefined;

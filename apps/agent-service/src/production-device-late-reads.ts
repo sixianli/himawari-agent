@@ -78,10 +78,10 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
     };
   }
 
-  async wantedByOwner(record: DeviceActionRecord): Promise<boolean> {
+  async wantedByOwner(runId: string): Promise<boolean> {
     const target = this.#attached();
-    if (!(await this.#options.runs.read(record.runId as RunExecutionSource["runId"]))) return false;
-    return !(await this.#asked(record, target)).unasked;
+    if (!(await this.#options.runs.read(runId as RunExecutionSource["runId"]))) return false;
+    return !(await this.#asked({ runId }, target)).unasked;
   }
 
   async #quiet(record: DeviceActionRecord): Promise<boolean> {
@@ -100,7 +100,7 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
   }
 
   async #asked(
-    record: DeviceActionRecord,
+    record: Pick<DeviceActionRecord, "runId">,
     target: DeviceLateReadTarget,
   ): Promise<{ readonly unasked: boolean; readonly threadId: string | null }> {
     const run = await this.#options.runs.read(record.runId as RunExecutionSource["runId"]);

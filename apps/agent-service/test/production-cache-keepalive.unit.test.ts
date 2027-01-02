@@ -142,10 +142,6 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
       ids: { next: (namespace) => `${namespace}-${++sequence}` },
       now: () => clock.now,
       assertActive: async () => undefined,
-      authority: () => ({
-        fence: { deploymentId: "deployment-cache" as never, authorityEpoch: 1, fencingToken: 1 },
-        lease: { leaseId: "lease-cache" as never, fencingToken: 1 },
-      }),
       executionLease: (threadId) =>
         Object.freeze({
           executionLeaseId: `cache-keepalive:${threadId}` as never,

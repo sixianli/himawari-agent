@@ -46,7 +46,6 @@ import type {
   AgentId,
   MessageId,
   OwnerId,
-  ProductAuthorityFence,
   ProductThread,
   ProductThreadMessage,
   RecordedClassification,
@@ -79,6 +78,7 @@ import {
   setRunsWaitingForOwnerAside,
 } from "./sqlite-run-set-aside.ts";
 import { noteRunInTheWay, readRoundFacts } from "./sqlite-run-start.ts";
+import { latestServiceStart, type ServiceStartRow } from "./sqlite-service-start.ts";
 import {
   ASKED_OF_JOB_SQL,
   decideOwnerWords,
@@ -228,9 +228,9 @@ export function appendThreadGatewayEventInTransaction(
       input.eventId,
       input.ownerId,
       input.agentId,
-      input.authority.deploymentId,
-      input.authority.authorityEpoch,
-      input.authority.fencingToken,
+      input.start.deploymentId,
+      input.start.epoch,
+      input.start.startNumber,
       input.threadId,
       input.threadRevision,
       input.commandId,
@@ -699,26 +699,6 @@ export class SqliteThreadOperations {
     return receipt;
   }
 
-  private assertAuthority(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ThreadCreateInput["authority"],
-  ): void {
-    const current = this.database
-      .prepare(
-        `SELECT 1 FROM deployments WHERE id = ? AND owner_id = ? AND agent_id = ?
-          AND status = 'active' AND authority_epoch = ? AND fencing_token = ?`,
-      )
-      .get(
-        authority.deploymentId,
-        ownerId,
-        agentId,
-        authority.authorityEpoch,
-        authority.fencingToken,
-      );
-    if (!current) this.fail("PORT_STALE_FENCE", "Thread command authority fence is stale");
-  }
-
   private assertPayload(ownerId: OwnerId, agentId: AgentId, ref: string): void {
     if (
       !this.database
@@ -745,7 +725,7 @@ export class SqliteThreadOperations {
     commandType: string;
     resultRef: string | null;
     committedAt: string;
-    authority: ThreadCreateInput["authority"];
+    start: ServiceStartRow;
   }): void {
     appendThreadGatewayEventInTransaction(this.database, input);
   }
@@ -760,7 +740,6 @@ export class SqliteThreadOperations {
     threadRevision: number;
     resultRef: string;
     committedAt: string;
-    authority: ThreadCreateInput["authority"];
   }): ThreadMutationReceipt {
     const commandId = `thread-command:${input.idempotencyKey}`;
     this.database
@@ -799,6 +778,7 @@ export class SqliteThreadOperations {
       );
     this.appendGatewayEventInTransaction({
       ...input,
+      start: latestServiceStart(this.database, input, this.fail),
       eventId: `thread-event:${input.idempotencyKey}`,
       commandId,
     });
@@ -858,7 +838,6 @@ export class SqliteThreadOperations {
         if (!thread) this.fail("PORT_NOT_FOUND", "Replayed Thread no longer exists");
         return { thread, receipt: replay };
       }
-      this.assertAuthority(input.thread.ownerId, input.thread.agentId, input.authority);
       this.assertPayload(input.thread.ownerId, input.thread.agentId, input.resultRef);
       this.insertThread(input.thread);
       const receipt = this.writeReceipt({
@@ -871,7 +850,6 @@ export class SqliteThreadOperations {
         threadRevision: input.thread.revision,
         resultRef: input.resultRef,
         committedAt: input.thread.createdAt,
-        authority: input.authority,
       });
       return { thread: input.thread, receipt };
     });
@@ -893,7 +871,6 @@ export class SqliteThreadOperations {
         if (!thread) this.fail("PORT_NOT_FOUND", "Replayed Thread no longer exists");
         return { thread, receipt: replay };
       }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
       if (input.thread.titleRef)
         this.assertPayload(input.ownerId, input.agentId, input.thread.titleRef);
@@ -933,7 +910,6 @@ export class SqliteThreadOperations {
         threadRevision: input.thread.revision,
         resultRef: input.resultRef,
         committedAt: input.thread.updatedAt,
-        authority: input.authority,
       });
       return { thread: input.thread, receipt };
     });
@@ -1007,7 +983,6 @@ export class SqliteThreadOperations {
           receipt: replay,
         };
       }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
       if (!this.read(input.ownerId, input.agentId, input.threadId)) {
         this.fail("PORT_NOT_FOUND", `Thread ${input.threadId} not found`);
@@ -1084,7 +1059,6 @@ export class SqliteThreadOperations {
         threadRevision: source.revision,
         resultRef: input.resultRef,
         committedAt: input.resolvedAt,
-        authority: input.authority,
       });
       const stored = this.taskRow(input.taskId);
       if (!stored || stored.threadId === null) {
@@ -1164,7 +1138,6 @@ export class SqliteThreadOperations {
           receipt: replay,
         };
       }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
       if (
         input.mode === "permanent" &&
@@ -1231,7 +1204,6 @@ export class SqliteThreadOperations {
         threadRevision: thread.revision,
         resultRef: input.resultRef,
         committedAt: input.requestedAt,
-        authority: input.authority,
       });
       return {
         thread,
@@ -1299,7 +1271,6 @@ export class SqliteThreadOperations {
         if (!thread || !message) this.fail("PORT_NOT_FOUND", "Replayed agent message is missing");
         return { thread, message, receipt: replay };
       }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.contentRef);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
       const current = this.read(input.ownerId, input.agentId, input.threadId);
@@ -1360,7 +1331,6 @@ export class SqliteThreadOperations {
         threadRevision: nextRevision,
         resultRef: input.resultRef,
         committedAt: input.committedAt,
-        authority: input.authority,
       });
       const thread = this.read(input.ownerId, input.agentId, input.threadId);
       const message = this.readMessage(
@@ -1422,7 +1392,6 @@ export class SqliteThreadOperations {
         input.semanticFingerprint,
       );
       if (replay) return replay;
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.lastWordsRef);
       const current = this.read(input.ownerId, input.agentId, input.threadId);
       const message = this.readMessage(
@@ -1452,7 +1421,7 @@ export class SqliteThreadOperations {
   private reviseForCall(
     input: Pick<
       StopCallReadingInput,
-      "ownerId" | "agentId" | "threadId" | "idempotencyKey" | "semanticFingerprint" | "authority"
+      "ownerId" | "agentId" | "threadId" | "idempotencyKey" | "semanticFingerprint"
     >,
     commandType: string,
     revision: number,
@@ -1478,7 +1447,6 @@ export class SqliteThreadOperations {
       threadRevision: revision + 1,
       resultRef: result.resultRef,
       committedAt: result.at,
-      authority: input.authority,
     });
   }
 
@@ -1523,9 +1491,7 @@ export class SqliteThreadOperations {
     readonly contentRef: string;
     readonly dataClassification: string;
     readonly occurredAt: string;
-    readonly authority: ThreadCreateInput["authority"];
   }): void {
-    this.assertAuthority(input.ownerId, input.agentId, input.authority);
     this.assertPayload(input.ownerId, input.agentId, input.contentRef);
     const parent = this.database
       .prepare(
@@ -1642,7 +1608,6 @@ export class SqliteThreadOperations {
       threadRevision: nextRevision,
       resultRef: input.contentRef,
       committedAt: input.occurredAt,
-      authority: input.authority,
     });
   }
 
@@ -1667,7 +1632,6 @@ export class SqliteThreadOperations {
         if (!thread || !message) this.fail("PORT_NOT_FOUND", "Replayed message state is missing");
         return { thread, message, receipt: replay };
       }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.contentRef);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
       const current = this.read(input.ownerId, input.agentId, input.threadId);
@@ -1825,7 +1789,6 @@ export class SqliteThreadOperations {
         threadRevision: nextRevision,
         resultRef: input.resultRef,
         committedAt: input.occurredAt,
-        authority: input.authority,
       });
       const thread = this.read(input.ownerId, input.agentId, input.threadId);
       const message = this.readMessage(
@@ -2209,7 +2172,6 @@ export class SqliteThreadOperations {
         if (!thread || !message) this.fail("PORT_NOT_FOUND", "Replayed assistant state is missing");
         return { thread, message, receipt: replay };
       }
-      this.assertAuthority(input.ownerId, input.agentId, input.authority);
       this.assertPayload(input.ownerId, input.agentId, input.contentRef);
       this.assertPayload(input.ownerId, input.agentId, input.resultRef);
       const current = this.read(input.ownerId, input.agentId, input.threadId);
@@ -2287,7 +2249,6 @@ export class SqliteThreadOperations {
         threadRevision: nextRevision,
         resultRef: input.resultRef,
         committedAt: input.committedAt,
-        authority: input.authority,
       });
       const thread = this.read(input.ownerId, input.agentId, input.threadId);
       const message = this.readMessage(
@@ -3091,11 +3052,6 @@ export class SqliteThreadOperations {
         ...row,
         ownerId: row.ownerId as OwnerId,
         agentId: row.agentId as AgentId,
-        authority: {
-          deploymentId: row.deploymentId as ProductAuthorityFence["deploymentId"],
-          authorityEpoch: row.authorityEpoch,
-          fencingToken: row.fencingToken,
-        },
         threadId: row.threadId as ThreadId,
       }),
     );

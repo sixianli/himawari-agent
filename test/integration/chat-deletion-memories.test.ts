@@ -202,6 +202,13 @@ beforeEach(async () => {
       .run(AGENT_ID, OWNER_ID);
     connection
       .prepare(
+        `INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch,
+          fencing_token)
+        VALUES ('deployment', ?, ?, 0, 'active', 1, 1)`,
+      )
+      .run(OWNER_ID, AGENT_ID);
+    connection
+      .prepare(
         `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
         VALUES (?, ?, ?, 1, 'open', ?, ?)`,
       )
@@ -560,25 +567,6 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
 });
 
 describe("[ADR-0375-D6] what later rounds kept of a deleted one", () => {
-  beforeEach(() => {
-    sql((connection) => {
-      connection
-        .prepare(
-          `INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch,
-            fencing_token)
-          VALUES ('deployment', ?, ?, 0, 'active', 1, 1)`,
-        )
-        .run(OWNER_ID, AGENT_ID);
-      connection
-        .prepare(
-          `INSERT INTO authority_leases (id, owner_id, agent_id, deployment_id, holder_id,
-            authority_epoch, fencing_token, acquired_at, expires_at)
-          VALUES ('lease', ?, ?, 'deployment', 'holder', 1, 1, ?, '2027-12-22T00:00:00.000Z')`,
-        )
-        .run(OWNER_ID, AGENT_ID, now);
-    });
-  });
-
   const history = () => {
     let next = 0;
     return new RuntimeHistoryService({
@@ -590,10 +578,7 @@ describe("[ADR-0375-D6] what later rounds kept of a deleted one", () => {
           return `${kind}-${rounds}-${next}`;
         },
       },
-      artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
-        product: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
-        lease: { leaseId: "lease", fencingToken: 1 },
-      } as never),
+      artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
       payloads: payloads(),
       protector,
     });

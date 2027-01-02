@@ -1,10 +1,11 @@
 #if os(macOS)
 import SwiftUI
 
-public struct ListAndDetail<ID: Hashable, Rows: View, Detail: View, Nothing: View>: View {
+public struct ListAndDetail<ID: Hashable, Rows: View, Footer: View, Detail: View, Nothing: View>: View {
     private let ids: [ID]
     @Binding private var selection: ID?
     private let rows: Rows
+    private let footer: Footer
     private let detail: (ID) -> Detail
     private let nothing: Nothing
     @FocusState private var listFocused: Bool
@@ -13,12 +14,14 @@ public struct ListAndDetail<ID: Hashable, Rows: View, Detail: View, Nothing: Vie
         _ ids: [ID],
         selection: Binding<ID?>,
         @ViewBuilder rows: () -> Rows,
+        @ViewBuilder footer: () -> Footer,
         @ViewBuilder detail: @escaping (ID) -> Detail,
         @ViewBuilder nothing: () -> Nothing
     ) {
         self.ids = ids
         _selection = selection
         self.rows = rows()
+        self.footer = footer()
         self.detail = detail
         self.nothing = nothing()
     }
@@ -42,9 +45,12 @@ public struct ListAndDetail<ID: Hashable, Rows: View, Detail: View, Nothing: Vie
 
     private func list(_ shown: ID) -> some View {
         ScrollViewReader { reader in
-            SteadyScroll {
-                LazyVStack(alignment: .leading, spacing: DesignTokens.Mac.listRowGap) { rows }
-                    .padding(DesignTokens.Mac.listPadding)
+            VStack(spacing: 0) {
+                SteadyScroll {
+                    LazyVStack(alignment: .leading, spacing: DesignTokens.Mac.listRowGap) { rows }
+                        .padding(DesignTokens.Mac.listPadding)
+                }
+                footer
             }
             .environment(\.listChoice, ListChoice(current: AnyHashable(shown)) { id in
                 guard let id = id.base as? ID else { return }
@@ -62,6 +68,34 @@ public struct ListAndDetail<ID: Hashable, Rows: View, Detail: View, Nothing: Vie
             }
         }
         .frame(width: DesignTokens.Mac.listWidth)
+    }
+}
+
+extension ListAndDetail where Footer == EmptyView {
+    public init(
+        _ ids: [ID],
+        selection: Binding<ID?>,
+        @ViewBuilder rows: () -> Rows,
+        @ViewBuilder detail: @escaping (ID) -> Detail,
+        @ViewBuilder nothing: () -> Nothing
+    ) {
+        self.init(ids, selection: selection, rows: rows, footer: { EmptyView() }, detail: detail, nothing: nothing)
+    }
+}
+
+public struct ListFooter<Rows: View>: View {
+    private let rows: Rows
+
+    public init(@ViewBuilder rows: () -> Rows) {
+        self.rows = rows()
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            VStack(alignment: .leading, spacing: DesignTokens.Mac.listRowGap) { rows }
+                .padding(DesignTokens.Mac.listPadding)
+        }
     }
 }
 
@@ -86,16 +120,19 @@ extension EnvironmentValues {
 
 public struct ListedRow<ID: Hashable, Content: View>: View {
     private let id: ID
+    private let holds: ID?
     private let content: Content
     @Environment(\.listChoice) private var choice
 
-    public init(_ id: ID, @ViewBuilder content: () -> Content) {
+    public init(_ id: ID, holding holds: ID? = nil, @ViewBuilder content: () -> Content) {
         self.id = id
+        self.holds = holds
         self.content = content()
     }
 
     public var body: some View {
-        let selected = choice?.current == AnyHashable(id)
+        let held = [id] + (holds.map { [$0] } ?? [])
+        let selected = choice.map { held.map { AnyHashable($0) }.contains($0.current) } ?? false
         Button { choice?.choose(AnyHashable(id)) } label: {
             content
                 .padding(.vertical, DesignTokens.Mac.listRowPaddingY)

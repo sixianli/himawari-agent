@@ -21,9 +21,9 @@ import {
   RunHandoverPausedError,
 } from "@himawari-agent/application";
 import { LeaseReplacedError, provesLeaseLost } from "./lease-loss.js";
-import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { RunRoom } from "./production-background-room.js";
 import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
+import type { RunningService } from "./running-service.js";
 
 export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
   CONFIGURATION_INVALID: "PRODUCTION_RUN_DISPATCH_CONFIGURATION_INVALID",
@@ -82,7 +82,7 @@ export type ProductionRunInputFactory = (
 export type ProductionRunReconciler = (input: ProductionRunReconciliationInput) => Promise<void>;
 
 export interface ProductionRunDispatcherOptions {
-  readonly authority: Pick<ProductionAuthorityLifecycle, "assertActive" | "isAccepting">;
+  readonly runningService: Pick<RunningService, "assertActive" | "isAccepting">;
   readonly dispatch: RunDispatchPort;
   readonly coordinator: Pick<RunCoordinator, "execute" | "recoverCompleted" | "interruptExecution">;
   readonly input: ProductionRunInputFactory;
@@ -174,10 +174,6 @@ function sameLeaseIdentity(left: RunExecutionLease, right: RunExecutionLease): b
     left.ownerId === right.ownerId &&
     left.agentId === right.agentId &&
     left.runId === right.runId &&
-    left.authorityLeaseId === right.authorityLeaseId &&
-    left.deploymentId === right.deploymentId &&
-    left.authorityEpoch === right.authorityEpoch &&
-    left.fencingToken === right.fencingToken &&
     left.consumerId === right.consumerId &&
     left.executionLeaseId === right.executionLeaseId &&
     left.revision === right.revision
@@ -249,7 +245,7 @@ export class ProductionRunDispatcher {
   }
 
   isAccepting(): boolean {
-    return this.#accepting && this.#options.authority.isAccepting();
+    return this.#accepting && this.#options.runningService.isAccepting();
   }
 
   pump(): Promise<ProductionRunDispatchPumpResult> {
@@ -281,7 +277,7 @@ export class ProductionRunDispatcher {
   private async recoverInternal(limit: number): Promise<number> {
     positiveInteger(limit, "limit");
     if (!this.isAccepting()) return 0;
-    await this.#options.authority.assertActive();
+    await this.#options.runningService.assertActive();
     let reconciled = 0;
     const executingWhenListed = new Set(this.#executing);
     const readPage = () =>
@@ -446,7 +442,7 @@ export class ProductionRunDispatcher {
   }
 
   private async claimAndLaunchInternal(detached: boolean): Promise<ClaimedBatch> {
-    const { authority, background, clock, dispatch, room } = this.#options;
+    const { runningService, background, clock, dispatch, room } = this.#options;
     const checkedAt = clock.now();
     const nothing = (reconciled: number): ClaimedBatch => ({
       checkedAt,
@@ -456,7 +452,7 @@ export class ProductionRunDispatcher {
       launched: [],
     });
     if (!this.isAccepting()) return nothing(0);
-    await authority.assertActive();
+    await runningService.assertActive();
 
     const reconciled = await this.recover();
     await background?.recover(new Set(this.#executing));
@@ -713,7 +709,7 @@ export class ProductionRunDispatcher {
     const interval = setInterval(() => {
       if (stopped || running || failure) return;
       running = (async () => {
-        await this.#options.authority.assertActive();
+        await this.#options.runningService.assertActive();
         const renewedAt = this.#options.clock.now();
         const renewed = await this.#options.dispatch.renew({
           runId: current.runId,
@@ -763,9 +759,7 @@ export class ProductionRunDispatcher {
     if (
       input.ownerId !== candidate.ownerId ||
       input.agentId !== candidate.agentId ||
-      input.runId !== candidate.runId ||
-      input.authority.leaseId !== claim.authorityLeaseId ||
-      input.authority.fencingToken !== claim.authorityFencingToken
+      input.runId !== candidate.runId
     ) {
       throw new ProductionRunDispatchError(
         PRODUCTION_RUN_DISPATCH_ERROR_CODES.INPUT_SCOPE_MISMATCH,
@@ -776,11 +770,6 @@ export class ProductionRunDispatcher {
     if (
       input.executionLease.executionLeaseId !== claim.executionLeaseId ||
       input.executionLease.expectedLeaseRevision !== claim.expectedLeaseRevision ||
-      input.executionLease.authorityLeaseId !== claim.authorityLeaseId ||
-      input.executionLease.authorityFencingToken !== claim.authorityFencingToken ||
-      input.executionLease.deploymentId !== claim.deploymentId ||
-      input.executionLease.authorityEpoch !== claim.authorityEpoch ||
-      input.executionLease.fencingToken !== claim.fencingToken ||
       input.executionLease.consumerId !== claim.consumerId
     ) {
       throw new ProductionRunDispatchError(

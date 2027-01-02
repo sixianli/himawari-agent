@@ -31,7 +31,6 @@ const AGENT_ID = createAgentId("agent-rebuild");
 const TALK = createThreadId("thread-rebuild");
 const SCOPE = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const NOW = "2026-12-22T03:00:00.000Z";
-const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as never;
 const ROUNDS = [
   ["一", "2026-12-18"],
   ["二", "2026-12-18"],
@@ -158,7 +157,6 @@ function remove(...rounds: readonly number[]) {
       emptyPayload: sealed("deleted-content", ""),
       requestedAt: NOW,
       purgeAt: "2026-12-29T03:00:00.000Z",
-      authority: AUTHORITY,
       forgetMemories: true,
       deleteFiles: true,
       memoryCount: 0,
@@ -177,7 +175,6 @@ function putBack(deletionId: string) {
       deletionId,
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: NOW,
     }),
   );
@@ -248,6 +245,13 @@ beforeEach(async () => {
     connection
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
       .run(AGENT_ID, OWNER_ID);
+    connection
+      .prepare(
+        `INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch,
+          fencing_token)
+        VALUES ('deployment', ?, ?, 0, 'active', 1, 1)`,
+      )
+      .run(OWNER_ID, AGENT_ID);
     connection
       .prepare(
         `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)

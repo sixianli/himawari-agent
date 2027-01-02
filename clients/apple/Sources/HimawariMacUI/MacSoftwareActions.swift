@@ -15,6 +15,8 @@ struct MacSoftwarePermission: DevicePermission {
             "ja": "Mac のアプリでの作業を頼むと、Himawari がバックグラウンドでそのウィンドウを読み、クリックや入力をします。アプリごとに初回は確認します。",
         ]
     }
+    var ask: LocalizedLine { name }
+    var refusable: Bool { false }
     var shownToOwner: Bool { false }
 
     func status() async -> DevicePermissionStatus { .authorized }

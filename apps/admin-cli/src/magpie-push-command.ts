@@ -6,7 +6,7 @@ import type {
 } from "@himawari-agent/application";
 import { absoluteOption, broadcastAlert } from "./outage-push-command.js";
 
-export const MAGPIE_ALERT_PUSH_KIND = "magpie_alert";
+export const MAGPIE_ALERT_NOTICE_KIND = "magpie_alert";
 const COLLAPSE_ID = "magpie-alert";
 const LIFETIME_SECONDS = 12 * 3_600;
 const CODES = ["MAGPIE_VERSION_REFUSED", "MAGPIE_CHECK_FAILED"];
@@ -21,32 +21,32 @@ export type MagpieAlertEvent = {
 const TEXT = {
   "zh-CN": {
     refused: {
-      title: "Magpie 新版没换上",
-      body: "新版试过不能用，已经用回原来那版，聊天不受影响。以后有更新的版本会再试",
+      title: "连接模型的程序没换成新版",
+      body: "新版试过不能用，已经退回原来那版。聊天不受影响，你不用做什么；以后有更新的版本会再试",
     },
     unchecked: {
-      title: "Magpie 自动升级没查成",
-      body: "连续 3 天没查成，现在还在用原来那版，聊天不受影响",
+      title: "连接模型的程序没查成新版",
+      body: "连续 3 天没查成，还在用原来那版。聊天不受影响，你不用做什么",
     },
   },
   en: {
     refused: {
-      title: "The new Magpie was not taken",
-      body: "The new version did not work, so the earlier one is still in use. Chat is not affected. A later version will be tried.",
+      title: "The part that connects to models kept its old version",
+      body: "The new version did not work, so the earlier one is back in use. Chat is not affected and there is nothing to do. A later version will be tried.",
     },
     unchecked: {
-      title: "Magpie could not look for a new version",
-      body: "The check failed 3 days in a row. The earlier version is still in use. Chat is not affected.",
+      title: "The part that connects to models couldn't look for a new version",
+      body: "The look failed 3 days in a row. The earlier version is still in use. Chat is not affected and there is nothing to do.",
     },
   },
   ja: {
     refused: {
-      title: "Magpie の新しいバージョンは使いませんでした",
-      body: "試したところ動かなかったため、元のバージョンを使っています。チャットに影響はありません",
+      title: "モデルにつなぐプログラムは元のバージョンのままです",
+      body: "新しいバージョンが動かなかったため、元に戻しました。チャットに影響はなく、操作は不要です",
     },
     unchecked: {
-      title: "Magpie の新しいバージョンを確認できません",
-      body: "3 日続けて確認に失敗しました。元のバージョンを使っています。チャットに影響はありません",
+      title: "モデルにつなぐプログラムの新しいバージョンを確認できません",
+      body: "3 日続けて確認に失敗しました。元のバージョンを使っています。チャットに影響はなく、操作は不要です",
     },
   },
 } as const satisfies Record<PushLocale, unknown>;
@@ -107,10 +107,11 @@ export async function runMagpiePush(
     secretDirectory,
     collapseId: COLLAPSE_ID,
     expiresAtSeconds: Math.floor(Date.parse(event.at) / 1_000) + LIFETIME_SECONDS,
-    kind: MAGPIE_ALERT_PUSH_KIND,
+    kind: MAGPIE_ALERT_NOTICE_KIND,
     occurrence: `${event.code}:${event.at}`,
     at: event.at,
     state: event.state,
+    reach: "chat_only",
     words: (locale) => magpieAlertWords(event, locale),
     ...(options.origins ? { origins: options.origins } : {}),
   });

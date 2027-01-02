@@ -121,7 +121,7 @@ public enum SenseStateRule {
         switch permission {
         case .authorized: return .on
         case .denied, .unavailable: return .systemDenied
-        case .notDetermined: return .off
+        case .notDetermined, .switchedOff: return .off
         }
     }
 

@@ -5,15 +5,11 @@ import type {
   RunExecutionLeaseTransactionGuard,
   StoredRunCheckpoint,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence, RunId } from "@himawari-agent/domain";
-import {
-  createAuthorityLeaseId,
-  createDeploymentId,
-  createRunExecutionLeaseId,
-  createRunId,
-} from "@himawari-agent/domain";
+import type { RunId, ServiceStart } from "@himawari-agent/domain";
+import { createDeploymentId, createRunExecutionLeaseId, createRunId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { latestServiceStart } from "./sqlite-service-start.ts";
 
 interface CheckpointSubject {
   readonly ownerId: string;
@@ -23,7 +19,6 @@ interface CheckpointSubject {
 
 interface CheckpointWrite extends CheckpointSubject {
   readonly expectedRevision: number | null;
-  readonly authority: ProductAuthorityFence;
   readonly updatedAt: string;
   readonly checkpoint: RunCheckpoint;
   readonly executionLease?: RunExecutionLeaseClaim;
@@ -62,9 +57,6 @@ type ExecutionLeaseGuard = Pick<RunExecutionLeaseTransactionGuard, "assertHeldIn
 type ExecutionLeaseGuardFactory = (input: {
   readonly ownerId: string;
   readonly agentId: string;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLeaseId: string;
-  readonly authorityFencingToken: number;
   readonly consumerId: string;
 }) => ExecutionLeaseGuard;
 
@@ -74,21 +66,7 @@ function executionLeaseFromInput(value: unknown): RunExecutionLeaseClaim | undef
   return {
     executionLeaseId: createRunExecutionLeaseId(text(input["executionLeaseId"])),
     expectedLeaseRevision: integer(input["expectedLeaseRevision"]),
-    authorityLeaseId: createAuthorityLeaseId(text(input["authorityLeaseId"])),
-    authorityFencingToken: integer(input["authorityFencingToken"]),
-    deploymentId: createDeploymentId(text(input["deploymentId"])),
-    authorityEpoch: integer(input["authorityEpoch"]),
-    fencingToken: integer(input["fencingToken"]),
     consumerId: text(input["consumerId"]),
-  };
-}
-
-function authorityFromInput(value: unknown): ProductAuthorityFence {
-  const input = record(value);
-  return {
-    deploymentId: createDeploymentId(text(input["deploymentId"])),
-    authorityEpoch: integer(input["authorityEpoch"]),
-    fencingToken: integer(input["fencingToken"]),
   };
 }
 
@@ -139,9 +117,6 @@ function checkpoint(value: unknown): RunCheckpoint {
         semanticSnapshotHash: text(approval["semanticSnapshotHash"]),
         expiresAt: text(approval["expiresAt"]),
       },
-      ...(raw["authority"] === undefined
-        ? {}
-        : { authority: authorityFromInput(raw["authority"]) }),
     };
   }
   if (phase === "awaiting_approval" && (!suspension || terminalStatus !== null))
@@ -160,7 +135,6 @@ function checkpoint(value: unknown): RunCheckpoint {
       toolCallId: text(raw["toolCallId"]),
       traceEventId: text(raw["traceEventId"]),
       pausedAt: text(raw["pausedAt"]),
-      authority: authorityFromInput(raw["authority"]),
     };
   }
   return {
@@ -180,24 +154,17 @@ export class SqliteRunCheckpointOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
   private readonly assertDiskHeadroom: () => void;
-  private readonly assertAuthority: (
-    ownerId: string,
-    agentId: string,
-    fence: ProductAuthorityFence,
-  ) => void;
   private readonly executionLease: ExecutionLeaseGuardFactory;
 
   constructor(
     database: Database.Database,
     fail: SqliteApplicationFailure,
     assertDiskHeadroom: () => void,
-    assertAuthority: (ownerId: string, agentId: string, fence: ProductAuthorityFence) => void,
     executionLease: ExecutionLeaseGuardFactory,
   ) {
     this.database = database;
     this.fail = fail;
     this.assertDiskHeadroom = assertDiskHeadroom;
-    this.assertAuthority = assertAuthority;
     this.executionLease = executionLease;
   }
 
@@ -228,18 +195,11 @@ export class SqliteRunCheckpointOperations {
   private compareAndSet(payload: CheckpointWrite): StoredRunCheckpoint {
     const { ownerId, agentId, runId } = this.subject(payload);
     let expectedRevision: number | null;
-    let authority: ProductAuthorityFence;
     let updatedAt: string;
     let executionLease: RunExecutionLeaseClaim | undefined;
     try {
       expectedRevision =
         payload.expectedRevision === null ? null : integer(payload.expectedRevision);
-      const rawAuthority = record(payload.authority);
-      authority = {
-        deploymentId: createDeploymentId(text(rawAuthority["deploymentId"])),
-        authorityEpoch: integer(rawAuthority["authorityEpoch"]),
-        fencingToken: integer(rawAuthority["fencingToken"]),
-      };
       updatedAt = text(payload.updatedAt);
       if (!Number.isFinite(Date.parse(updatedAt))) throw new TypeError("Invalid checkpoint time");
       executionLease = executionLeaseFromInput(payload.executionLease);
@@ -261,11 +221,6 @@ export class SqliteRunCheckpointOperations {
     this.assertDiskHeadroom();
     return this.database
       .transaction(() => {
-        this.assertAuthority(ownerId, agentId, {
-          deploymentId: text(authority["deploymentId"]) as ProductAuthorityFence["deploymentId"],
-          authorityEpoch: integer(authority["authorityEpoch"]),
-          fencingToken: integer(authority["fencingToken"]),
-        });
         if (
           !this.database
             .prepare("SELECT 1 FROM runs WHERE id = ? AND owner_id = ? AND agent_id = ?")
@@ -283,22 +238,9 @@ export class SqliteRunCheckpointOperations {
             "Execution-owned checkpoint write requires an execution lease",
             { runId },
           );
-        if (
-          executionLease.deploymentId !== authority.deploymentId ||
-          executionLease.authorityEpoch !== authority.authorityEpoch ||
-          executionLease.fencingToken !== authority.fencingToken
-        )
-          return this.fail(
-            "PORT_NOT_AUTHORITATIVE",
-            "Execution lease claim does not match checkpoint authority",
-            { runId },
-          );
         this.executionLease({
           ownerId,
           agentId,
-          authority,
-          authorityLeaseId: executionLease.authorityLeaseId,
-          authorityFencingToken: executionLease.authorityFencingToken,
           consumerId: executionLease.consumerId,
         }).assertHeldInTransaction({
           runId,
@@ -379,11 +321,32 @@ export class SqliteRunCheckpointOperations {
             next.diagnosticCode,
             updatedAt,
             next.suspension ? JSON.stringify(next.suspension) : null,
-            next.handoverPause ? JSON.stringify(next.handoverPause) : null,
+            next.handoverPause
+              ? JSON.stringify({
+                  ...next.handoverPause,
+                  authority: this.startForEarlierRelease({ ownerId, agentId }),
+                })
+              : null,
           );
         return { runId, revision, checkpoint: next };
       })
       .immediate();
+  }
+
+  private startForEarlierRelease(scope: {
+    readonly ownerId: string;
+    readonly agentId: string;
+  }): ServiceStart {
+    const { deploymentId, epoch, startNumber } = latestServiceStart(
+      this.database,
+      scope,
+      this.fail,
+    );
+    return {
+      deploymentId: createDeploymentId(deploymentId),
+      authorityEpoch: epoch,
+      fencingToken: startNumber,
+    };
   }
 
   private read(

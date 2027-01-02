@@ -135,7 +135,6 @@ describe("what the phone app sees and does with Himawari's calls", () => {
       configuration: scope,
       repository,
       authority: () => authority as never,
-      executionAuthority: () => authority as never,
       clock,
       access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
       recentAuthentication: { assertRecentAuthentication: async () => ({}) as never },

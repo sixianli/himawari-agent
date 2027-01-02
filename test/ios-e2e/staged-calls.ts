@@ -19,7 +19,7 @@ import {
   type harness,
   ownerId,
 } from "../fixtures/device-api-harness.ts";
-import { NOTHING_SHOWN, STILL_ON_ITS_WAY, sawInPicture } from "./answers.ts";
+import { LONG_TALK, NOTHING_SHOWN, STILL_ON_ITS_WAY, sawInPicture } from "./answers.ts";
 
 type VoiceParts = Parameters<NonNullable<NonNullable<Parameters<typeof harness>[0]>["voice"]>>[0];
 
@@ -38,6 +38,7 @@ interface PhotonImage {
 }
 
 const FIXTURES = new URL("../fixtures/live-view-call/", import.meta.url);
+const STANDBY_FIXTURES = new URL("../fixtures/standby-call/", import.meta.url);
 const VIEW = { keepSeconds: 5, keepPictures: 4 };
 const WAV_HEADER_BYTES = 44;
 const CHANNELS = 4;
@@ -50,10 +51,16 @@ const sources = JSON.parse(
   await readFile(new URL("sources.json", FIXTURES), "utf8"),
 ) as StagedSources;
 
+const standbyLines = JSON.parse(
+  await readFile(new URL("sources.json", STANDBY_FIXTURES), "utf8"),
+) as Readonly<Record<string, string>>;
+
 const fixture = (name: string) => new URL(name, FIXTURES);
 
-const spoken = async (question: string) =>
-  (await readFile(fixture(`${question}.wav`))).subarray(WAV_HEADER_BYTES);
+const spoken = async (line: string) =>
+  (
+    await readFile(new URL(`${line}.wav`, line in standbyLines ? STANDBY_FIXTURES : FIXTURES))
+  ).subarray(WAV_HEADER_BYTES);
 
 export function averageColour(jpeg: Uint8Array): readonly number[] {
   const photon = requireFromPi("@silvia-odwyer/photon-node") as {
@@ -97,7 +104,14 @@ function pictureAfterTheQuestion(context: unknown): Buffer | null {
 
 export const needsToLook = (context: unknown): boolean => pictureAfterTheQuestion(context) === null;
 
+let nextAnswerIsLong = false;
+
 export function answerFromPicture(context: unknown, looked: string): string {
+  const long = nextAnswerIsLong ? LONG_TALK : "";
+  return `${whatTheCallShows(context, looked)}${long}`;
+}
+
+function whatTheCallShows(context: unknown, looked: string): string {
   const picture = pictureAfterTheQuestion(context);
   if (picture) return sawInPicture(whatIsShown(picture));
   return looked.includes(TOOL_RESULT_VIEW_NOT_SHOWN.text) ? NOTHING_SHOWN : STILL_ON_ITS_WAY;
@@ -157,7 +171,7 @@ export class StagedCalls {
       judge: undefined,
       store: parts.repository.voiceCalls(),
       threads: parts.repository.threadRepository(),
-      runs: parts.repository.runLifecycle(ownerId, agentId, authority),
+      runs: parts.repository.runLifecycle(ownerId, agentId),
       commands: parts.commands,
       approvals: parts.repository.authorizationStore(),
       gateway: parts.threadGateway,
@@ -223,15 +237,27 @@ export class StagedCalls {
     return { says: sawInPicture(shown.says) };
   }
 
-  async say(question: string): Promise<void> {
-    if (!(question in sources.questions)) throw new Error("IOS_E2E_UNKNOWN_STAGED_QUESTION");
+  async say(question: string, getsLongAnswer: boolean): Promise<void> {
+    if (!(question in sources.questions) && !(question in standbyLines))
+      throw new Error("IOS_E2E_UNKNOWN_STAGED_QUESTION");
+    nextAnswerIsLong = getsLongAnswer;
     const next = path.join(this.folder, "said.next");
     await writeFile(next, await spoken(question));
     await rename(next, path.join(this.folder, "said.pcm"));
   }
 
+  async wear(headset: boolean): Promise<void> {
+    const worn = path.join(this.folder, "headset");
+    await (headset ? writeFile(worn, "") : rm(worn, { force: true }));
+  }
+
   told() {
-    return { reports: this.#reports, sights: this.#sights, conditions: this.#conditions };
+    return {
+      reports: this.#reports,
+      sights: this.#sights,
+      conditions: this.#conditions,
+      standby: (this.#harness?.warnings ?? []).filter(({ event }) => event === "device.standby"),
+    };
   }
 
   close(): Promise<void> {

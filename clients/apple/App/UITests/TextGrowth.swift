@@ -95,6 +95,21 @@ struct SeenWords {
     }
 
     var everyWordIsReadAloud: Bool { !words.isEmpty && unread.isEmpty }
+
+    private static let roomAroundALine: CGFloat = 2
+
+    static func lines(spelling name: String, in frame: CGRect, among words: [Word]) -> [CGRect]? {
+        let lines = words
+            .filter { frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+            .sorted { ($0.frame.midY, $0.frame.minX) < ($1.frame.midY, $1.frame.minX) }
+        let wanted = letters(name)
+        guard !wanted.isEmpty, letters(lines.map(\.text).joined()) == wanted else { return nil }
+        return lines.map { $0.frame.insetBy(dx: -roomAroundALine, dy: -roomAroundALine).intersection(frame) }
+    }
+
+    private static func letters(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
 }
 
 struct DrawnWords: Equatable {

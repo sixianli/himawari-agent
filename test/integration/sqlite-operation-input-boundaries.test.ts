@@ -1,4 +1,3 @@
-import { createDeploymentId } from "@himawari-agent/domain";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SqliteModelBudgetOperations } from "../../packages/persistence-sqlite/src/sqlite-model-budget-operations.ts";
@@ -45,12 +44,6 @@ function budget<T extends Record<string, unknown>>(input: T) {
     scope: {
       ownerId: "owner-budget",
       agentId: "agent-budget",
-      authority: {
-        deploymentId: createDeploymentId("deployment-budget"),
-        authorityEpoch: 1,
-        fencingToken: 1,
-      },
-      authorityLease: { leaseId: "lease-budget", fencingToken: 1 },
     },
     input,
   };
@@ -63,11 +56,6 @@ function reserve() {
       executionLease: {
         executionLeaseId: "execution-budget",
         expectedLeaseRevision: 1,
-        authorityLeaseId: "lease-budget",
-        authorityFencingToken: 1,
-        deploymentId: "deployment-budget",
-        authorityEpoch: 1,
-        fencingToken: 1,
         consumerId: "consumer-budget",
       },
     },
@@ -83,8 +71,6 @@ describe("model budget IPC validation", () => {
     ["scope", null, "scope"],
     ["scope.ownerId", "contains space", "ownerId"],
     ["scope.agentId", "", "agentId"],
-    ["scope.authority.authorityEpoch", 0, "authorityEpoch"],
-    ["scope.authorityLease.fencingToken", 0, "lease.fencingToken"],
     ["input", [], "model budget input"],
     ["input.parent.kind", "other", "parent kind"],
     ["input.parent.executionLease", null, "executionLease"],
@@ -161,8 +147,6 @@ function modelBegin() {
       ordinal: 1,
       pricing: { input: 1, output: 1, cacheRead: 0.5, cacheWrite: 1 },
       executionLease: base.input.parent.executionLease,
-      authority: base.scope.authority,
-      authorityLease: base.scope.authorityLease,
     },
   };
 }
@@ -170,7 +154,6 @@ describe("model invocation durable boundary parsing", () => {
   it.each([
     ["scope", null, "scope"],
     ["scope.ownerId", "contains spaces", "ownerId"],
-    ["scope.authorityLease.fencingToken", 0, "authorityLease.fencingToken"],
     ["input", null, "input"],
     ["input.runId", "invalid run", "runId"],
     ["input.modelVersion", 42, "modelVersion"],
@@ -189,9 +172,6 @@ describe("model invocation durable boundary parsing", () => {
     ["input.executionLease", null, "executionLease"],
     ["input.executionLease.expectedLeaseRevision", -1, "expectedLeaseRevision"],
     ["input.executionLease.consumerId", "bad consumer", "consumerId"],
-    ["input.authority", null, "authority"],
-    ["input.authority.fencingToken", 0, "fencingToken"],
-    ["input.authorityLease", null, "authorityLease"],
     ["input.reservedAt", "invalid", "reservedAt"],
     ["input.reservedAt", "2026-09-14", "reservedAt"],
   ])("rejects invalid model identity %s before writing a reservation", (field, value, label) => {

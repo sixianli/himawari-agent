@@ -499,7 +499,7 @@ function boundNames(code) {
       names.add(name);
   }
   for (const [, list] of code.matchAll(
-    /\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^)]*\)|[\w\s,]+?)(?:\s*(?:async|throws))*(?:\s*->\s*[^\n]*?)?\s+in\b/gu,
+    /\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^)]*\)|[\w\s,$]+?)(?:\s*(?:async|throws))*(?:\s*->\s*[^\n]*?)?\s+in\b/gu,
   ))
     add(list);
   for (const [, list] of code.matchAll(/\{\s*(?:@\w+\s+)*\[([^\]]*)\]/gu)) add(list);

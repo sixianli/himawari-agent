@@ -17,7 +17,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
@@ -94,7 +94,7 @@ async function fixture(
     createProductionApprovalGateway({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       repository,
-      authority: () => SERVICE_AUTHORITY.product,
+      authority: () => SERVICE_START,
       clock,
       ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
       onApprovalResolved: async (resolvedApproval) => {
@@ -136,7 +136,7 @@ async function fixture(
       risk: "high",
       authorizationRef: "owner-session",
       scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      authority: SERVICE_AUTHORITY.product,
+      authority: SERVICE_START,
       actor: { actorType: "owner", actorId: OWNER_ID },
       idempotencyKey: key,
       payload: {
@@ -211,14 +211,13 @@ async function fixture(
       return { entered: entered.promise, release: resume.resolve };
     },
     async cancel() {
-      const runs = second.runLifecycle(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY.product);
+      const runs = second.runLifecycle(OWNER_ID, AGENT_ID);
       const current = await runs.readRun(RUN_ID);
       if (!current) throw new Error("Missing real Run");
       return runs.cancelRun({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         runId: RUN_ID,
-        authority: SERVICE_AUTHORITY.lease,
         expectedRevision: current.revision,
         idempotencyKey: createIdempotencyKey("cancel-approval-race"),
         commandFingerprint: "cancel-approval-race",
@@ -260,7 +259,7 @@ it("[ADR-0388] names the chat app an approval was asked from, and none for one a
       risk: "high",
       authorizationRef: "owner-session",
       scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      authority: SERVICE_AUTHORITY.product,
+      authority: SERVICE_START,
       actor: { actorType: "owner", actorId: OWNER_ID },
       payload: { approvalRequestId: f.approval.id },
     });

@@ -79,3 +79,17 @@
 "macChrome.openMyself" = "我自己打开网站";
 "macApp.always" = "以后都行";
 "macApp.elsewhere" = "想以后都不问，在那台 Mac 上回答时点“以后都行”。";
+"permission.status.switchedOff" = "关着";
+"access.line.allowed" = "已允许：%@";
+"access.line.refused" = "没有允许：%@";
+"access.line.chosen" = "已选：%@";
+"access.line.asked" = "问过了：%@";
+"access.inSettings" = "要在%@里打开，开好回来就接着办。";
+"access.inHealth" = "看哪几项，在“健康”里改。改完回来就接着办。";
+"access.onDevice" = "在 %@ 上点一下。";
+"access.chooseFolder" = "选文件夹";
+"access.openSettings" = "去设置打开";
+"access.openHealth" = "打开“健康”";
+"access.turnOn" = "打开";
+"access.drop" = "去掉";
+"access.systemAsksNext" = "点同意后，系统会问一次“%@”权限。";

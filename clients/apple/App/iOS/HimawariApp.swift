@@ -20,3 +20,14 @@ struct HimawariAppIntents: AppIntentsPackage {
         [HimawariListenIntents.self]
     }
 }
+
+struct HimawariShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: TalkToHimawariIntent(),
+            phrases: ["和 \(.applicationName) 说话", "叫 \(.applicationName)", "\(.applicationName)"],
+            shortTitle: "和 Himawari 说话",
+            systemImageName: "waveform"
+        )
+    }
+}

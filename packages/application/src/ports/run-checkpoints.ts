@@ -1,4 +1,4 @@
-import type { ProductAuthorityFence, RunId } from "@himawari-agent/domain";
+import type { RunId } from "@himawari-agent/domain";
 import type { PayloadRef, TraceEventId } from "./common.js";
 import type { RuntimeApprovalWait, RuntimeEvent, RuntimeSuccessfulOutput } from "./intelligence.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
@@ -22,7 +22,6 @@ export interface RunCheckpoint {
     readonly suspendedAt?: string;
     readonly resumedAt?: string;
     readonly pausedMs?: number;
-    readonly authority?: ProductAuthorityFence;
   };
   readonly handoverPause?: RunHandoverPause;
   readonly phase: RunCheckpointPhase;
@@ -40,7 +39,6 @@ export interface RunHandoverPause {
   readonly toolCallId: string;
   readonly traceEventId: TraceEventId;
   readonly pausedAt: string;
-  readonly authority: ProductAuthorityFence;
 }
 
 export function activeHandoverPause(
@@ -60,7 +58,6 @@ export type RunStopKind = Extract<RuntimeEvent, { readonly continuationRef: Payl
 export interface RunStop {
   readonly kind: RunStopKind;
   readonly continuationRef: PayloadRef;
-  readonly authority: ProductAuthorityFence | null;
 }
 
 export const RUN_STOPS: {
@@ -71,7 +68,7 @@ export const RUN_STOPS: {
     suspension &&
     terminalStatus === null &&
     (phase === "awaiting_approval" || phase === "runtime_running")
-      ? { continuationRef: suspension.continuationRef, authority: suspension.authority ?? null }
+      ? { continuationRef: suspension.continuationRef }
       : undefined,
 };
 
@@ -79,7 +76,7 @@ export function latestRunStop(checkpoint: RunCheckpoint | undefined): RunStop | 
   if (!checkpoint) return undefined;
   for (const kind of Object.keys(RUN_STOPS) as RunStopKind[]) {
     const stop = RUN_STOPS[kind](checkpoint);
-    if (stop) return { kind, continuationRef: stop.continuationRef, authority: stop.authority };
+    if (stop) return { kind, continuationRef: stop.continuationRef };
   }
   return undefined;
 }

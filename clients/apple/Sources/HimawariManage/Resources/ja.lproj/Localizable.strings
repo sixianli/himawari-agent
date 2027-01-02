@@ -79,3 +79,17 @@
 "macChrome.openMyself" = "自分でサイトを開く";
 "macApp.always" = "今後も許可";
 "macApp.elsewhere" = "今後確認しないようにするには、その Mac で「今後も許可」を選んでください。";
+"permission.status.switchedOff" = "オフ";
+"access.line.allowed" = "許可しました：%@";
+"access.line.refused" = "許可しませんでした：%@";
+"access.line.chosen" = "選びました：%@";
+"access.line.asked" = "確認しました：%@";
+"access.inSettings" = "%@でオンにして戻ると、続きを行います。";
+"access.inHealth" = "見せる項目は「ヘルスケア」で変えられます。戻ると続きを行います。";
+"access.onDevice" = "%@ でタップしてください。";
+"access.chooseFolder" = "フォルダを選ぶ";
+"access.openSettings" = "設定でオンにする";
+"access.openHealth" = "「ヘルスケア」を開く";
+"access.turnOn" = "オンにする";
+"access.drop" = "閉じる";
+"access.systemAsksNext" = "同意すると、システムが「%@」について一度確認します。";

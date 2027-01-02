@@ -1,8 +1,4 @@
-import type {
-  AuthorityFence,
-  DurableMemoryService,
-  ProductAuthorityFence,
-} from "@himawari-agent/application";
+import type { DurableMemoryService } from "@himawari-agent/application";
 import type { MacPlacement } from "./mac-placement.js";
 import type { ProductionMemoryComposition } from "./production-memory-composition.js";
 import type { ProductionConfiguredModelComposition } from "./production-model-composition.js";
@@ -21,8 +17,6 @@ import type { startWorkspace } from "./tenant-workspace.js";
 export interface OwnerChannelsNeeds {
   readonly ownerMemory: Awaited<ReturnType<typeof startDurableMemory>>;
   readonly durableMemory: DurableMemoryService;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
   readonly memoryComposition: ProductionMemoryComposition;
   readonly toolbox: OwnerTools["toolbox"];
   readonly conversationSearch: OwnerTools["conversationSearch"];
@@ -43,8 +37,6 @@ export async function startOwnerChannels(
   {
     ownerMemory,
     durableMemory,
-    authority,
-    authorityLease,
     memoryComposition,
     toolbox,
     conversationSearch,
@@ -63,8 +55,6 @@ export async function startOwnerChannels(
   const runMemory = startRunMemory(tenant, {
     ...ownerMemory,
     durableMemory,
-    authority,
-    authorityLease,
     memoryComposition,
     admission: toolbox.admission,
     conversationTurns: conversationSearch.conversationTurns,
@@ -99,7 +89,6 @@ export async function startOwnerChannels(
     ...evalsAndPerception,
     macPlacement,
     pushPresence,
-    authority,
     subthreads: projectLines.subthreads,
     phone: browserAndComputer.phone,
     reminderInbox: remindersAndOwed.reminderInbox,

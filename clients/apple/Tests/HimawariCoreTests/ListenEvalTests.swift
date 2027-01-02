@@ -3,8 +3,6 @@ import Testing
 @testable import HimawariCore
 
 struct ListenEvalTests {
-    static let names = NameCall(names: ["Himawari", "ひまわり", "ヒマワリ", "向日葵"])
-
     static func kitData() throws -> Data {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -42,25 +40,6 @@ struct ListenEvalTests {
         #expect(kit.promptCount == 398)
     }
 
-    @Test func everyCommandAndMentionSaysTheNameSomewhere() throws {
-        let kit = try ListenEvalKit.decode(Self.kitData())
-        let spoken = kit.stages.filter { $0.purpose == .command || $0.purpose == .ownerMention }
-        for stage in spoken {
-            for prompt in stage.prompts {
-                let folded = NameCall.fold(prompt.text)
-                #expect(Self.names.names.contains { folded.contains($0) }, "\(prompt.id)")
-            }
-        }
-        let placements = kit.stages.filter { $0.purpose == .command && $0.placement != .pocket }
-        for stage in placements {
-            let notFirst = stage.prompts.filter { !NameCall.fold($0.text).hasPrefix(NameCall.fold("Himawari")) }
-            #expect(notFirst.count == 10, "\(stage.id)")
-        }
-        for line in kit.synthetic.bystander {
-            #expect(Self.names.match(line.text) != nil, "\(line.text)")
-        }
-    }
-
     @Test func sessionWalksThePromptsInOrderAndReplacesARetake() throws {
         let kit = try ListenEvalKit.decode(Self.kitData())
         var session = ListenEvalSession(kitVersion: kit.version, device: "iPhone", system: "26.1")
@@ -75,41 +54,6 @@ struct ListenEvalTests {
         #expect(session.recordedCount(in: kit.stages[0]) == 1)
         let decoded = try ListenEvalSession.decode(session.encoded())
         #expect(decoded == session)
-    }
-
-    @Test func replayRecordsWhatWasPreparedAndTheFinalRequest() {
-        let pieces = [
-            ListenEvalPiece(at: 0.3, start: 0, text: "Himawari", isFinal: false),
-            ListenEvalPiece(at: 0.8, start: 0, text: "Himawari 帮我", isFinal: false),
-            ListenEvalPiece(at: 1.4, start: 0, text: "Himawari 帮我看天气", isFinal: false),
-            ListenEvalPiece(at: 1.9, start: 0, text: "Himawari 帮我看天气", isFinal: true),
-        ]
-        let call = ListenEvalReplay.call(names: Self.names, pieces: pieces)
-        #expect(call == ListenEvalCall(nameHeard: true, request: "Himawari 帮我看天气", prepared: ["Himawari 帮我", "Himawari 帮我看天气"], heardName: "Himawari"))
-
-        var changed = pieces
-        changed[3] = ListenEvalPiece(at: 1.9, start: 0, text: "Himawari，帮我看天气。", isFinal: true)
-        let punctuated = ListenEvalReplay.call(names: Self.names, pieces: changed)
-        #expect(punctuated.request == "Himawari，帮我看天气。")
-        #expect(punctuated.prepared.last == "Himawari 帮我看天气")
-    }
-
-    @Test func replayFollowsANameOnlyCallIntoTheNextSentence() {
-        let pieces = [
-            ListenEvalPiece(at: 0.5, start: 0, text: "ひまわり", isFinal: true),
-            ListenEvalPiece(at: 2.0, start: 1.2, text: "明日の天気", isFinal: false),
-            ListenEvalPiece(at: 2.6, start: 1.2, text: "明日の天気", isFinal: true),
-        ]
-        let call = ListenEvalReplay.call(names: Self.names, pieces: pieces)
-        #expect(call == ListenEvalCall(nameHeard: true, request: "ひまわり\n明日の天気", prepared: ["ひまわり\n明日の天気"], heardName: "ひまわり"))
-    }
-
-    @Test func replayReportsNothingWhenTheNameIsNotCalled() {
-        let pieces = [
-            ListenEvalPiece(at: 0.4, start: 0, text: "今天天气", isFinal: false),
-            ListenEvalPiece(at: 1.0, start: 0, text: "今天天气不错", isFinal: true),
-        ]
-        #expect(ListenEvalReplay.call(names: Self.names, pieces: pieces) == ListenEvalCall(nameHeard: false, request: nil, prepared: []))
     }
 
     @Test func transcriptJoinsFinalPiecesAndSpansTheSpeech() {

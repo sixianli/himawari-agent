@@ -36,6 +36,7 @@ import {
   RealMemoryEvalService,
 } from "@himawari-agent/application";
 import { REAL_EVAL_QUESTION } from "@himawari-agent/prompt-catalog";
+import { THINKING_TOKENS } from "@himawari-agent/runtime-pi";
 import { maskForExport } from "./export-masking.js";
 import type { MailEmbeddingContext } from "./production-run-memory.js";
 
@@ -321,7 +322,7 @@ export function createRealEvalModel(options: {
       Math.ceil(
         new TextEncoder().encode(prompt).byteLength *
           Math.max(options.cost.input, options.cost.cacheRead, options.cost.cacheWrite) +
-          maxOutputTokens * 2 * options.cost.output,
+          (maxOutputTokens + THINKING_TOKENS) * options.cost.output,
       ),
     async generate({ invocationId, prompt, maxOutputTokens, dataClassification }) {
       const model = invokerFor(maxOutputTokens);

@@ -93,32 +93,3 @@ private func openListenSettings(_ openURL: OpenURLAction) {
     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     #endif
 }
-
-public struct ListenOverlay: View {
-    private let controller: ListeningController
-
-    public init(controller: ListeningController) {
-        self.controller = controller
-    }
-
-    public var body: some View {
-        if let live = controller.live, live.phase == .calling || live.phase == .asking {
-            Group {
-                if live.phase == .calling {
-                    ListenCallPanel(state: live, levels: controller.levels)
-                } else {
-                    ListenAskPanel(state: live) { label in
-                        Button { controller.notMe() } label: { label }
-                    } itsMe: { label in
-                        Button { Task { await controller.itsMe() } } label: { label }
-                    }
-                }
-            }
-            .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.liftBig)
-            .environment(\.colorScheme, .dark)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 34)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-}

@@ -418,6 +418,7 @@
 "voice.status.thinking" = "考え中";
 "voice.status.doing" = "作業中：%@";
 "voice.status.speaking" = "話しています、割り込めます";
+"voice.status.speaking.only" = "話しています";
 "voice.status.working" = "作業中";
 "voice.status.asking" = "確認待ち、声でもタップでも";
 "voice.status.muted" = "消音中";

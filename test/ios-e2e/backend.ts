@@ -12,6 +12,7 @@ import {
   fixedTimeZone,
   OpeningLine,
   OWNER_TELL_TOOL_NAME,
+  type OwnerNoticeWords,
   type OwnerScreenBook,
   RunAccountReader,
   type RunExecutionSourcePort,
@@ -35,6 +36,11 @@ import {
   ManualClock,
   testModelEgress,
 } from "@himawari-agent/testing";
+import {
+  alertPayload,
+  SERVER_OUTAGE_PUSH_KIND,
+  SERVER_OUTAGE_TEXT,
+} from "../../apps/admin-cli/src/outage-push-command.ts";
 import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import {
@@ -87,11 +93,11 @@ import {
   replaceWaitingCard,
   type WaitingCardScope,
 } from "../../apps/agent-service/src/production-waiting-cards.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import {
   agentId,
   authority,
-  authorityLease,
   type Harness,
   harness,
   issueSetupCode,
@@ -216,6 +222,8 @@ import {
   WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { ACCESS_ANSWERS, accessCall, accessSaid, lateAccessSaid } from "./device-access.ts";
+import { E2eMemories } from "./memories.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
 import { answerFromPicture, needsToLook, StagedCalls } from "./staged-calls.ts";
@@ -933,6 +941,9 @@ function nextToolCall(context: unknown): ScriptedCall | null {
     return event.answered === "handed_back" && results.length === 0
       ? { name: BROWSER_TOOL, input: { action: "read" } }
       : null;
+  if (lateAccessSaid(owner) !== undefined) return null;
+  const onDevice = accessCall(owner);
+  if (onDevice) return results.length === 0 ? onDevice : null;
   const steps = handOverCalls(owner, results);
   if (steps.length > 0)
     return results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
@@ -958,6 +969,10 @@ function finalAnswer(context: unknown): string {
       event,
       contentText((event.asked === signUpAsked ? results.at(-1) : results[0])?.content),
     );
+  const late = lateAccessSaid(owner);
+  if (late !== undefined) return late;
+  const asked = accessSaid(owner, contentText(results.at(-1)?.content) || "{}");
+  if (asked !== undefined) return `${ANSWER_OPENING}“${owner}”。${asked}${ANSWER_ENDING}`;
   const tool = toolOutcomeSinceOwner(context);
   if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
     return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
@@ -1182,7 +1197,6 @@ export async function seedEarlierConversation(
   await new ThreadCommandService({
     repository: h.repository.threadRepository(),
     clock: h.clock,
-    authority: () => authority,
   }).create({
     ownerId,
     agentId,
@@ -1344,7 +1358,6 @@ export async function startE2eBackend(
       ownerId,
       agentId,
       runId: input.runId,
-      authority: authorityLease,
       command: input.command,
       reasonCode: "OWNER_REQUESTED_STOP",
     });
@@ -1360,7 +1373,6 @@ export async function startE2eBackend(
       readScopedState: (...scope) => h.repository.readScopedState(...scope),
       commitStateAndEvents: (commit) => h.repository.commitStateAndEvents(commit),
     },
-    authority: () => authorityLease as never,
     clock,
   });
   let owedThings: ProductionOwed | undefined;
@@ -1391,6 +1403,7 @@ export async function startE2eBackend(
     },
   );
   let subthreads: ProductionSubthreads | undefined;
+  let memories: E2eMemories | undefined;
   const staged = new StagedCalls(root, note);
   const h = await harness({
     voice: (parts) => staged.voice(parts, origin, live, () => stoppable?.loop.wakeup()),
@@ -1423,7 +1436,6 @@ export async function startE2eBackend(
           configuration: { ownerId, agentId },
           state: repository,
           source: runSources,
-          authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
@@ -1458,6 +1470,10 @@ export async function startE2eBackend(
     browserOnMac: (session) => browser.tools.onMac(session),
     browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
+    memoryControl: (parts) => {
+      memories = new E2eMemories(parts);
+      return memories.control;
+    },
     actionControl: ({ repository }) => {
       const scope = { ownerId, agentId };
       const ledger = repository.actionLedger();
@@ -1474,7 +1490,6 @@ export async function startE2eBackend(
         hold: ownerActionHold({
           state: repository,
           configuration: scope,
-          authority: () => authorityLease,
           clock,
         }),
         threadTitle: async () => null,
@@ -1644,6 +1659,7 @@ export async function startE2eBackend(
     onFailure: (_runId, error) => failures.push(error),
   });
   const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
+    runningService: new RunningService(authority),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -1657,12 +1673,6 @@ export async function startE2eBackend(
       },
     },
     repository: h.repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => authorityLease,
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
     models: real?.models ?? model.models,
     modelRegistry: [real?.descriptor ?? model.descriptor],
     ...(real ? { recallPick: real.recallPick, conversationRecall: real.conversationRecall } : {}),
@@ -1726,6 +1736,13 @@ export async function startE2eBackend(
     },
   };
   answeredHandOvers.attach(inbox);
+  tools.access.attach(sources, {
+    inbox,
+    mainThread: {
+      read: async () =>
+        (await h.repository.threadRepository().readMain(ownerId, agentId)) ?? undefined,
+    },
+  });
   untoldResults.registerSources(sources);
   await untoldResults.attach({
     inbox,
@@ -1768,7 +1785,6 @@ export async function startE2eBackend(
     commands: new ThreadCommandService({
       repository: h.repository.threadRepository(),
       clock: h.clock,
-      authority: () => authority,
     }),
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
@@ -1812,6 +1828,7 @@ export async function startE2eBackend(
           splitActivity: SPLIT_ACTIVITY,
           splitTitle: SPLIT_TITLE,
           approvalRequest: APPROVAL_REQUEST,
+          ...ACCESS_ANSWERS,
           sent: SENT,
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
@@ -1881,8 +1898,16 @@ export async function startE2eBackend(
           ),
         );
       if (request.method === "POST" && url.pathname === "/call/say") {
-        await staged.say(url.searchParams.get("question") ?? "");
+        await staged.say(
+          url.searchParams.get("question") ?? "",
+          url.searchParams.get("answer") === "long",
+        );
         return reply(200, { said: true });
+      }
+      if (request.method === "POST" && url.pathname === "/call/wear") {
+        const headset = url.searchParams.get("headset") === "true";
+        await staged.wear(headset);
+        return reply(200, { headset });
       }
       if (route === "POST /mac-chrome/connect") {
         await ownersMac.connect();
@@ -1935,6 +1960,8 @@ export async function startE2eBackend(
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
+      if (memories && request.method === "POST" && url.pathname === "/memories")
+        return reply(200, { memories: await memories.upTo(Number(url.searchParams.get("upTo"))) });
       if (request.method === "POST" && url.pathname === "/owner-name") {
         const {
           revision,
@@ -1953,8 +1980,8 @@ export async function startE2eBackend(
       }
       if (route === "POST /notice") {
         const words = {
-          title: "Himawari 的跟写备份落后了",
-          body: `Cloudflare 跟写的那份已经 8 分钟没跟上 ${randomUUID().slice(0, 6)}`,
+          title: "备份可能恢复不出来",
+          body: `用备份试着恢复，没有成功 ${randomUUID().slice(0, 6)}`,
         };
         const landing = await ownerNotices.keep({
           kind: "backup_alert",
@@ -1967,6 +1994,41 @@ export async function startE2eBackend(
           push: JSON.stringify({
             himawari: { v: 1, kind: "backup_alert", landing, actions: [] },
           }),
+        });
+      }
+      if (route === "POST /outage") {
+        const words = SERVER_OUTAGE_TEXT["zh-CN"];
+        const push = async (state: "down" | "up", said: OwnerNoticeWords) =>
+          alertPayload(
+            {
+              kind: SERVER_OUTAGE_PUSH_KIND,
+              collapseId: "server-outage",
+              state,
+              urgent: state === "down",
+              reason: state === "down" ? "waiting_for_it" : "settled",
+              words: () => said,
+            },
+            "zh-CN",
+            await ownerNotices.keep({
+              kind: SERVER_OUTAGE_PUSH_KIND,
+              occurrence: `${state}:${randomUUID()}`,
+              at: clock.now(),
+              words: () => said,
+            }),
+          );
+        return reply(200, {
+          downTitle: words.downTitle,
+          upTitle: words.upTitle,
+          changes: JSON.stringify([
+            {
+              afterSeconds: 2,
+              push: await push("down", { title: words.downTitle, body: words.downBody }),
+            },
+            {
+              afterSeconds: 75,
+              push: await push("up", { title: words.upTitle, body: words.upBody(12) }),
+            },
+          ]),
         });
       }
       if (route === "GET /look")
@@ -2092,7 +2154,6 @@ function backgroundRuns(
   const commands = new ThreadCommandService({
     repository: threads,
     clock,
-    authority: () => authority,
   });
   const mainThread = new ProductionMainThread({
     ownerId,
@@ -2110,7 +2171,7 @@ function backgroundRuns(
     mainThread,
     threads,
     commands,
-    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    runs: h.repository.runLifecycle(ownerId, agentId),
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
     handedBack: handedBackTo(h.repository.authorizationStore(), browser),
@@ -2120,7 +2181,7 @@ function backgroundRuns(
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
     clock,
-    checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+    checkpoints: h.repository.runCheckpointStore(ownerId, agentId),
     wakeRuns,
   });
   type Entry = {

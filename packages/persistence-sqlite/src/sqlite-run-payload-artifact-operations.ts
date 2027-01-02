@@ -10,10 +10,8 @@ import type {
   RunPayloadArtifactCommitResult,
   RunPayloadArtifactPurpose,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence, RecordedClassification, RunId } from "@himawari-agent/domain";
+import type { RecordedClassification, RunId } from "@himawari-agent/domain";
 import {
-  createAuthorityLeaseId,
-  createDeploymentId,
   createRunId,
   isDataClassification,
   sameClassification,
@@ -35,19 +33,12 @@ interface ArtifactRow {
   readonly createdAt: string;
 }
 
-interface AuthorityInput {
-  readonly product: ProductAuthorityFence;
-  readonly leaseId: string;
-  readonly leaseFencingToken: number;
-}
-
 interface OperationInput {
   readonly ownerId: string;
   readonly agentId: string;
   readonly runId: RunId;
   readonly purpose: RunPayloadArtifactPurpose;
   readonly operationKey: RunArtifactKey;
-  readonly authority: AuthorityInput;
   readonly now: string;
 }
 
@@ -321,31 +312,12 @@ export class SqliteRunPayloadArtifactOperations {
   }
 
   private operationInput(input: Record<string, unknown>): OperationInput {
-    const rawAuthority = record(input["authority"], "authority");
-    const rawProduct = record(rawAuthority["product"], "authority.product");
     return {
       ownerId: text(input["ownerId"], "ownerId"),
       agentId: text(input["agentId"], "agentId"),
       runId: createRunId(text(input["runId"], "runId")),
       purpose: purpose(input["purpose"]),
       operationKey: text(input["operationKey"], "operationKey") as RunArtifactKey,
-      authority: {
-        product: {
-          deploymentId: createDeploymentId(
-            text(rawProduct["deploymentId"], "authority.product.deploymentId"),
-          ),
-          authorityEpoch: safeInteger(
-            rawProduct["authorityEpoch"],
-            "authority.product.authorityEpoch",
-          ),
-          fencingToken: safeInteger(rawProduct["fencingToken"], "authority.product.fencingToken"),
-        },
-        leaseId: createAuthorityLeaseId(text(rawAuthority["leaseId"], "authority.leaseId")),
-        leaseFencingToken: safeInteger(
-          rawAuthority["leaseFencingToken"],
-          "authority.leaseFencingToken",
-        ),
-      },
       now: dateText(input["now"], "now"),
     };
   }
@@ -354,7 +326,6 @@ export class SqliteRunPayloadArtifactOperations {
     this.assertDiskHeadroom();
     return this.database
       .transaction(() => {
-        this.assertAuthority(input);
         this.assertRun(input, false);
         const segment = this.database
           .prepare(
@@ -467,7 +438,6 @@ export class SqliteRunPayloadArtifactOperations {
   }
 
   private conversationHead(input: OperationInput): ConversationHead | undefined {
-    this.assertAuthority(input);
     this.assertRun(input, false);
     return (
       (this.database
@@ -481,7 +451,6 @@ export class SqliteRunPayloadArtifactOperations {
   }
 
   private readConversation(input: OperationInput, head: ConversationHead): ConversationList {
-    this.assertAuthority(input);
     this.assertRun(input, false);
     const items = this.database
       .prepare(
@@ -536,7 +505,6 @@ export class SqliteRunPayloadArtifactOperations {
   }
 
   private lookup(input: OperationInput): RunPayloadArtifact | undefined {
-    this.assertAuthority(input);
     this.assertRun(input, false);
     const row = this.readArtifact(input);
     if (!row) return undefined;
@@ -549,7 +517,6 @@ export class SqliteRunPayloadArtifactOperations {
     this.assertDiskHeadroom();
     return this.database
       .transaction(() => {
-        this.assertAuthority(input);
         this.assertRun(input, false);
         const existing = this.readArtifact(input);
         if (existing) {
@@ -620,38 +587,6 @@ export class SqliteRunPayloadArtifactOperations {
           : 0,
       );
     return { ref: protectedPayload.ref, replayed: false, artifact };
-  }
-
-  private assertAuthority(input: OperationInput): void {
-    const row = this.database
-      .prepare(
-        `SELECT 1 FROM authority_leases lease
-        JOIN deployments deployment ON deployment.id = lease.deployment_id
-          AND deployment.owner_id = lease.owner_id AND deployment.agent_id = lease.agent_id
-        WHERE lease.id = ? AND lease.owner_id = ? AND lease.agent_id = ?
-          AND lease.released_at IS NULL
-          AND lease.fencing_token = ? AND deployment.id = ?
-          AND deployment.status = 'active'
-          AND deployment.authority_epoch = ? AND deployment.fencing_token = ?
-          AND lease.authority_epoch = deployment.authority_epoch
-          AND lease.fencing_token = deployment.fencing_token`,
-      )
-      .get(
-        input.authority.leaseId,
-        input.ownerId,
-        input.agentId,
-        input.authority.leaseFencingToken,
-        input.authority.product.deploymentId,
-        input.authority.product.authorityEpoch,
-        input.authority.product.fencingToken,
-      );
-    if (!row) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Run Payload artifact authority is not current", {
-        runId: input.runId,
-        deploymentId: input.authority.product.deploymentId,
-        leaseId: input.authority.leaseId,
-      });
-    }
   }
 
   private assertRun(input: OperationInput, forWrite: boolean): void {

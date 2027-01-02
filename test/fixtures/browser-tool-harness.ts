@@ -72,7 +72,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
 } from "./sqlite-capability-invocation-fixture.js";
 
 export const PROGRAM = path.join(
@@ -302,14 +301,12 @@ export function installBrowserToolHarness(): void {
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: repository,
       source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      authority: () => SERVICE_AUTHORITY.lease,
       clock,
     });
     allowances = new OwnerAllowances({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: repository,
       store,
-      authority: () => SERVICE_AUTHORITY.lease,
       clock,
     });
     ownerScope = new OwnerScopeAuthorization({
@@ -320,7 +317,6 @@ export function installBrowserToolHarness(): void {
       store,
       audit: repository.auditLedger(),
       state: repository,
-      authority: () => SERVICE_AUTHORITY.lease,
       source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
       registry,
       clock,
@@ -349,7 +345,6 @@ export const storedPurchases = () =>
   purchaseRecords({
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
     state: resource.repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock: { now: () => new Date().toISOString() },
   });
 

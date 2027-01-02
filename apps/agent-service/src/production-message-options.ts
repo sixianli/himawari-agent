@@ -3,7 +3,6 @@ import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/ap
 import {
   ACTION_KIND_RISK_BASELINE,
   ApplicationPortError,
-  type AuthorityFence,
   type ClockPort,
   type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
@@ -193,7 +192,6 @@ export interface ProductionMessageOptionsOptions {
   readonly ownerId: string;
   readonly agentId: string;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-  readonly authority: () => AuthorityFence;
   readonly registry: Pick<ToolActionRegistry, "forTool">;
   readonly threads: Pick<
     ThreadRepositoryPort,
@@ -762,7 +760,6 @@ export class ProductionMessageOptions {
         idempotencyKey:
           `${key}:${expectedRevision ?? 0}:${digest(value, 16)}` as IdempotentAgentCommand["idempotencyKey"],
         commandFingerprint: digest([expectedRevision, value], 64),
-        authority: this.#options.authority(),
       },
       state: { key, expectedRevision, value },
       events: [],

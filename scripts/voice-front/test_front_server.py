@@ -21,17 +21,14 @@ http.server.test(http.server.SimpleHTTPRequestHandler, port=int(sys.argv[1]), bi
 """
 
 
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 class GivingMemoryBack(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.folder / "hoard.py").write_text(HOARD, encoding="utf-8")
-        self.port = free_port()
+        held = self.enterContext(socket.socket())
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind(("127.0.0.1", 0))
+        self.port = held.getsockname()[1]
         self.door = str(self.folder / "door")
         self.server = subprocess.Popen(
             [sys.executable, str(HERE / "front_server.py"), self.door, "hoard", str(self.port)],

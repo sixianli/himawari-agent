@@ -1,8 +1,6 @@
 import type {
   AgentId,
-  AuthorityLeaseId,
   OwnerId,
-  ProductAuthorityFence,
   RunExecutionLeaseId,
   RunId,
   RunStatus,
@@ -11,7 +9,6 @@ import type {
   TriggerId,
 } from "@himawari-agent/domain";
 import type { PayloadRef } from "./common.js";
-import type { AuthorityFence } from "./persistence.js";
 import type { RunCheckpointPhase } from "./run-checkpoints.js";
 
 export type { RunExecutionLeaseId } from "@himawari-agent/domain";
@@ -19,8 +16,6 @@ export type { RunExecutionLeaseId } from "@himawari-agent/domain";
 export interface RunDispatchScope {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
   readonly consumerId: string;
 }
 
@@ -52,10 +47,6 @@ export interface RunExecutionLease {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
-  readonly authorityLeaseId: AuthorityLeaseId;
-  readonly deploymentId: ProductAuthorityFence["deploymentId"];
-  readonly authorityEpoch: number;
-  readonly fencingToken: number;
   readonly consumerId: string;
   readonly executionLeaseId: RunExecutionLeaseId;
   readonly revision: number;
@@ -71,11 +62,6 @@ export interface RunExecutionLeaseReceipt extends RunExecutionLease {
 export interface RunExecutionLeaseClaim {
   readonly executionLeaseId: RunExecutionLeaseId;
   readonly expectedLeaseRevision: number;
-  readonly authorityLeaseId: AuthorityLeaseId;
-  readonly authorityFencingToken: number;
-  readonly deploymentId: ProductAuthorityFence["deploymentId"];
-  readonly authorityEpoch: number;
-  readonly fencingToken: number;
   readonly consumerId: string;
 }
 
@@ -85,11 +71,6 @@ export function claimFromRunExecutionLease(lease: RunExecutionLease): RunExecuti
   return Object.freeze({
     executionLeaseId: lease.executionLeaseId,
     expectedLeaseRevision: lease.revision,
-    authorityLeaseId: lease.authorityLeaseId,
-    authorityFencingToken: lease.fencingToken,
-    deploymentId: lease.deploymentId,
-    authorityEpoch: lease.authorityEpoch,
-    fencingToken: lease.fencingToken,
     consumerId: lease.consumerId,
   });
 }

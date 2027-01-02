@@ -14,8 +14,6 @@ export type RunId = Identifier<"RunId">;
 export type TurnId = Identifier<"TurnId">;
 export type TriggerId = Identifier<"TriggerId">;
 export type IdempotencyKey = Identifier<"IdempotencyKey">;
-export type AuthorityLeaseId = Identifier<"AuthorityLeaseId">;
-export type AuthorityHolderId = Identifier<"AuthorityHolderId">;
 export type DeploymentId = Identifier<"DeploymentId">;
 export type MessageId = Identifier<"MessageId">;
 export type MemoryGenerationId = Identifier<"MemoryGenerationId">;
@@ -77,14 +75,6 @@ export function createTriggerId(value: string): TriggerId {
 
 export function createIdempotencyKey(value: string): IdempotencyKey {
   return createIdentifier(value, "IdempotencyKey");
-}
-
-export function createAuthorityLeaseId(value: string): AuthorityLeaseId {
-  return createIdentifier(value, "AuthorityLeaseId");
-}
-
-export function createAuthorityHolderId(value: string): AuthorityHolderId {
-  return createIdentifier(value, "AuthorityHolderId");
 }
 
 export function createDeploymentId(value: string): DeploymentId {

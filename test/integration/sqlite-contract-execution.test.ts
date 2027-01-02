@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
+  createIdempotencyKey,
   createOwnerId,
 } from "@himawari-agent/domain";
 import {
@@ -19,9 +19,9 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-contract-execution");
 const AGENT_ID = createAgentId("agent-contract-execution");
 const DEPLOYMENT_ID = createDeploymentId("deployment-contract-execution");
-const LEASE_ID = createAuthorityLeaseId("lease-contract-execution");
+const LEASE_ID = "lease-contract-execution";
 const START = "2026-12-24T00:00:00.000Z";
-const RENEWALS = 1_000;
+const COMMITS = 1_000;
 const EVENTS = 1_000;
 
 describe("the direct SQL execution used by integration tests", () => {
@@ -61,7 +61,6 @@ describe("the direct SQL execution used by integration tests", () => {
       minimumFreeBytes: 0,
       now: () => START,
     });
-    const leases = repository.authorityLeasePort({ now: () => START } as never);
     const inbox = repository.inbox();
     try {
       await repository.payloadStore(OWNER_ID, AGENT_ID).put(
@@ -75,8 +74,21 @@ describe("the direct SQL execution used by integration tests", () => {
           createdAt: START,
         } as never),
       );
-      await leases.renew(LEASE_ID, 60_000);
-      const renewals = Array.from({ length: RENEWALS }, () => leases.renew(LEASE_ID, 60_000));
+      const commits = Array.from({ length: COMMITS }, (_, sequence) =>
+        repository.commitStateAndEvents({
+          command: {
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            idempotencyKey: createIdempotencyKey(`commit-${sequence}`),
+            commandType: "contract.execution",
+            commandFingerprint: `commit-${sequence}`,
+          },
+          state: { key: `state-${sequence}`, expectedRevision: null, value: { sequence } },
+          events: [],
+          resultRef: `state-${sequence}`,
+          committedAt: START,
+        }),
+      );
       const failures: string[] = [];
       for (let event = 0; event < EVENTS; event += 1) {
         await new Promise((resolve) => setImmediate(resolve));
@@ -97,7 +109,7 @@ describe("the direct SQL execution used by integration tests", () => {
           })
           .catch((error: unknown) => failures.push(String(error)));
       }
-      await Promise.all(renewals);
+      await Promise.all(commits);
       expect(failures).toEqual([]);
     } finally {
       await repository.close();

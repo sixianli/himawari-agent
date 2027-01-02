@@ -6,7 +6,6 @@ import {
   type ApprovalDisplayOrigin,
   type ApprovalRequest,
   ApprovalService,
-  type AuthorityFence,
   type ClockPort,
   type GatewayV2AccessPolicyPort,
   GovernanceGatewayV2ControlPlane,
@@ -15,11 +14,9 @@ import {
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type RecentAuthenticationGuardPort,
+  type ServiceStart,
   storedChangeAfter,
-  type ThreadCreateInput,
 } from "@himawari-agent/application";
-
-type ProductAuthorityFence = ThreadCreateInput["authority"];
 
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { OwnerAllowances } from "./owner-allowances.js";
@@ -101,6 +98,10 @@ import {
   type ProductionProjectsControl,
 } from "./production-projects-control.js";
 import {
+  PRODUCTION_PUSH_OPERATIONS,
+  type ProductionPushControl,
+} from "./production-push-control.js";
+import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   type ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
@@ -133,10 +134,6 @@ import {
   PRODUCTION_WAITING_OPERATIONS,
   type ProductionWaitingControl,
 } from "./production-waiting.js";
-import {
-  PRODUCTION_PUSH_OPERATIONS,
-  type ProductionPushControl,
-} from "./production-push-control.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 
 export const PRODUCTION_APPROVAL_OPERATIONS = Object.freeze([
@@ -157,12 +154,11 @@ const BETWEEN_MEMORY_LOOKS_MILLISECONDS = 1_000;
 export function createProductionApprovalGateway(options: {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId"> &
     Partial<Pick<ProductConfiguration, "modelDescriptors" | "runPolicy">>;
-  readonly executionAuthority?: () => AuthorityFence;
   readonly repository: SqliteProductStateRepository;
   readonly access: GatewayV2AccessPolicyPort;
   readonly recentAuthentication: RecentAuthenticationGuardPort;
   readonly clock: ClockPort;
-  readonly authority: () => ProductAuthorityFence;
+  readonly authority: () => ServiceStart;
   readonly memoryControl?: ProductionMemoryControl;
   readonly pushControl?: ProductionPushControl;
   readonly proactiveControl?: Pick<ProductionProactive, "query" | "execute">;
@@ -384,7 +380,7 @@ export function createProductionApprovalGateway(options: {
         const approval = await authorization.getApproval(id);
         if (!approval || approval.ownerId !== ownerId || approval.agentId !== agentId) return null;
         const checkpoint = await repository
-          .runCheckpointStore(ownerId, agentId, options.authority())
+          .runCheckpointStore(ownerId, agentId)
           .read(approval.runId);
         return checkpoint?.checkpoint.output?.kind === "assistant-answer"
           ? checkpoint.checkpoint.output.contentRef
@@ -401,7 +397,6 @@ export function createProductionApprovalGateway(options: {
     delegate: {
       execute: async ({ authentication, command }) => {
         if (
-          !options.executionAuthority ||
           authentication.ownerId !== ownerId ||
           authentication.subjectId !== command.actor.actorId
         )
@@ -410,7 +405,6 @@ export function createProductionApprovalGateway(options: {
           configuration: options.configuration,
           state: repository,
           store: authorization,
-          authority: options.executionAuthority,
           clock,
         });
         if (allowances.handles(command)) return allowances.execute(command);
@@ -464,7 +458,7 @@ export function createProductionApprovalGateway(options: {
           return options.soulControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
-        return searchAuthorization.set(command, options.executionAuthority());
+        return searchAuthorization.set(command);
       },
     },
     receipts: repository.governanceMutationReceiptStore(),
@@ -515,17 +509,6 @@ export function createProductionApprovalGateway(options: {
     ],
     reads,
     controlPlane,
-    access: {
-      authorize: async (input) => {
-        const fence = options.authority();
-        if (
-          input.message.authority.deploymentId !== fence.deploymentId ||
-          input.message.authority.authorityEpoch !== fence.authorityEpoch ||
-          input.message.authority.fencingToken !== fence.fencingToken
-        )
-          return { allowed: false, reasonCode: "GATEWAY_AUTHORITY_CHANGED" };
-        return options.access.authorize(input);
-      },
-    },
+    access: options.access,
   });
 }
