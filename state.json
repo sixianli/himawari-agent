@@ -1572,10 +1572,23 @@
         "units": [
           "audit:11/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53301110577",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:11/12",
+            "state": "passed",
+            "scenes": [],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "22-gaps-1-safari-guide": 59,
+              "22-gaps-1b-safari-on": 47,
+              "19-senses-share-entry": 31
+            }
+          }
+        ],
         "scenes": [
           "22-gaps-1-safari-guide",
           "22-gaps-1b-safari-on",
@@ -1597,6 +1610,15 @@
             "state": "passed"
           }
         ]
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
+        "state": "running",
+        "run": "53301110577",
+        "failures": 0,
+        "results": null
       }
     ],
     "replacedRuns": []
@@ -6691,7 +6713,8 @@
     "53292238182",
     "53292236325",
     "53295767712",
-    "53295488476"
+    "53295488476",
+    "53301110577"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
