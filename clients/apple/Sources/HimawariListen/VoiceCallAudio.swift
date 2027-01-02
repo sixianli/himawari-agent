@@ -61,20 +61,22 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         }
         let told: @Sendable (VoiceGearNews) -> Void = { tell.yield($0) }
         let state: @Sendable (String) -> Void = { microphone in condition.change { $0.microphone = VoiceGearCondition.plain(microphone) } }
-        sound = standby?.beginCall(hear: onMicrophone, tell: told, condition: state) ?? Self.sound(onMicrophone: onMicrophone, tell: told, condition: state)
+        let holdOn: @Sendable () -> Void = { capture.yield(.holdOn) }
+        sound = standby?.beginCall(hear: onMicrophone, someoneSpeaks: holdOn, tell: told, condition: state) ?? Self.sound(onMicrophone: onMicrophone, someoneSpeaks: holdOn, tell: told, condition: state)
     }
 
     private static func sound(
         onMicrophone: @escaping @Sendable (_ samples: [Float], _ rate: Double) -> Void,
+        someoneSpeaks: @escaping @Sendable () -> Void,
         tell: @escaping @Sendable (VoiceGearNews) -> Void,
         condition: @escaping @Sendable (String) -> Void
     ) -> any VoiceCallHearing {
         #if DEBUG
         if let senses = StagedSenses.launched() {
-            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, condition: condition)
+            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, condition: condition)
         }
         #endif
-        return VoiceCallSound(onMicrophone: onMicrophone, tell: tell, condition: condition)
+        return VoiceCallSound(onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, tell: tell, condition: condition)
     }
 
     var sentences: Int { said.count }

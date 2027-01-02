@@ -48,8 +48,9 @@ public struct VoiceCallPatience: Sendable, Equatable {
     public var answerSeconds: TimeInterval
     public var holdSeconds: TimeInterval
     public var stopSeconds: TimeInterval
+    public var longestHoldSeconds: TimeInterval
 
-    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, holdSeconds: TimeInterval = 3, stopSeconds: TimeInterval = 1) {
+    public init(giveUpSeconds: TimeInterval = 120, longestPauseSeconds: TimeInterval = 4, backlogMs: Int = 4_000, goodbyeSeconds: TimeInterval = 8, microphoneSeconds: TimeInterval = 10, answerSeconds: TimeInterval = 5, holdSeconds: TimeInterval = 2, stopSeconds: TimeInterval = 1, longestHoldSeconds: TimeInterval = 10) {
         self.giveUpSeconds = giveUpSeconds
         self.longestPauseSeconds = longestPauseSeconds
         self.backlogMs = backlogMs
@@ -58,6 +59,7 @@ public struct VoiceCallPatience: Sendable, Equatable {
         self.answerSeconds = answerSeconds
         self.holdSeconds = holdSeconds
         self.stopSeconds = stopSeconds
+        self.longestHoldSeconds = longestHoldSeconds
     }
 }
 
@@ -117,6 +119,8 @@ public actor VoiceCallLine {
     private var heardBy: VoiceHeardBy?
     private var reading: Reading?
     private var held: Task<Void, Never>?
+    private var heldSince = Date.distantPast
+    private var voices = VoiceOwnerGate()
     private var claims = 0
     private var redials = false
     private var over = false
@@ -184,6 +188,7 @@ public actor VoiceCallLine {
         switch captured {
         case let .sound(sound):
             sendSound(sound)
+            holdWhileSomeoneSpeaks(sound)
         case let .heard(piece):
             if !heardByServer.contains(where: { $0.fromMs < piece.middleMs && piece.middleMs < $0.toMs }) { publish.yield(.heard(piece)) }
             if piece.isFinal, !piece.text.isEmpty { unkept.append(Heard(piece: piece, sent: false)) }
@@ -199,6 +204,7 @@ public actor VoiceCallLine {
         case .holdOn:
             guard reading != nil, held == nil else { return }
             speaker.pause()
+            heldSince = now()
             hold(patience.holdSeconds)
         case .goOn:
             goOn()
@@ -231,6 +237,12 @@ public actor VoiceCallLine {
     private func told(_ condition: VoiceGearCondition) -> VoiceGearCondition {
         guard claims > 0 else { return condition }
         return VoiceGearCondition(microphone: condition.microphone, words: "\(condition.words)-claimed-\(claims)")
+    }
+
+    private func holdWhileSomeoneSpeaks(_ sound: Data) {
+        for case let .ask(question) in voices.take(VoicePCM.samples(sound)) { _ = voices.judged(question.id, likeness: nil) }
+        guard held != nil, voices.hearsSomeone, now().timeIntervalSince(heldSince) < patience.longestHoldSeconds else { return }
+        hold(patience.holdSeconds)
     }
 
     private func hold(_ seconds: TimeInterval) {

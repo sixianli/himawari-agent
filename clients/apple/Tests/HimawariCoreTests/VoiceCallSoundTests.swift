@@ -16,6 +16,18 @@ final class VoiceCallSoundTests: XCTestCase {
         XCTAssertEqual(ring.takeAll(), [])
     }
 
+    func testTheRingKnowsWhenTheFirstUnreadSampleWasHeard() {
+        let ring = SoundRing(capacity: 8)
+        for (samples, at) in [([1, 2, 3, 4] as [Float], 20.0), ([5, 6], 20.4)] {
+            XCTAssertTrue(samples.withUnsafeBufferPointer { ring.write($0, at: at, rate: 10) })
+        }
+        XCTAssertEqual(ring.takeAll(rate: 10).at, 20, accuracy: 0.001)
+        XCTAssertTrue([7, 8].withUnsafeBufferPointer { ring.write($0, at: 20.6, rate: 10) })
+        let (samples, at) = ring.takeAll(rate: 10)
+        XCTAssertEqual(samples, [7, 8])
+        XCTAssertEqual(at, 20.6, accuracy: 0.001)
+    }
+
     func testAFullRingRefusesNewSoundInsteadOfOverwritingWhatIsUnread() {
         let ring = SoundRing(capacity: 4)
         XCTAssertTrue(write([1, 2, 3], to: ring))

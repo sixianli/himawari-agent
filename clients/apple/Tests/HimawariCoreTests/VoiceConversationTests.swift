@@ -202,6 +202,15 @@ final class VoiceConversationTests: XCTestCase {
         await until { !conversation.hearsNothing }
     }
 
+    func testAPhoneThatCannotHearHimWhileItTalksSaysSoInTheCallUntilItCan() async {
+        let conversation = await call()
+        XCTAssertTrue(conversation.canCutIn)
+        gear.tell.yield(.canCutIn(false))
+        await until { !conversation.canCutIn }
+        gear.tell.yield(.canCutIn(true))
+        await until { conversation.canCutIn }
+    }
+
     func testAServerThatNeverAnswersIsSaidToBeOutOfReachInsteadOfListening() async {
         let conversation = conversation(gears: [StagedGear()], channels: [], patience: VoiceCallPatience(answerSeconds: 1))
         conversation.start(in: "main")

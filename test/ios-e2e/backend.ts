@@ -1893,7 +1893,10 @@ export async function startE2eBackend(
           ),
         );
       if (request.method === "POST" && url.pathname === "/call/say") {
-        await staged.say(url.searchParams.get("question") ?? "");
+        await staged.say(
+          url.searchParams.get("question") ?? "",
+          url.searchParams.get("answer") === "long",
+        );
         return reply(200, { said: true });
       }
       if (request.method === "POST" && url.pathname === "/call/wear") {

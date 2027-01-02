@@ -3,13 +3,13 @@ import HimawariDesign
 import SwiftUI
 
 extension VoiceStatus {
-    func text(doing: String?, looking: Bool = false) -> String {
+    func text(doing: String?, looking: Bool = false, canCutIn: Bool = true) -> String {
         switch self {
         case .opening: L.text("voice.status.opening")
         case .connecting: L.text("voice.status.connecting")
         case .listening: L.text(looking ? "voice.status.looking" : "voice.status.listening")
         case .thinking: L.text("voice.status.thinking")
-        case .speaking: L.text("voice.status.speaking")
+        case .speaking: L.text(canCutIn ? "voice.status.speaking" : "voice.status.speaking.only")
         case .working: doing.map { L.format("voice.status.doing", $0) } ?? L.text("voice.status.working")
         case .askingOwner: L.text("voice.status.asking")
         case .muted: L.text("voice.status.muted")
@@ -155,7 +155,7 @@ struct VoiceCallBar: View {
     private var state: some View {
         VStack(spacing: DesignTokens.Chat.callWaveGap) {
             VoiceCallWave(call: call, moves: status.hasSound)
-            Text(status.text(doing: call.doing, looking: call.sight?.seeing ?? false))
+            Text(status.text(doing: call.doing, looking: call.sight?.seeing ?? false, canCutIn: call.canCutIn))
                 .hmType(DesignTokens.TypeScale.groupLabel)
                 .foregroundStyle(status == .speaking || status == .listening ? Color.hmText : Color.hmMuted)
                 .multilineTextAlignment(.center)

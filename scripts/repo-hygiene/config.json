@@ -41,6 +41,10 @@
       "reason": "声纹用的 CAM++ 中文模型（Apache 2.0，苹果版分两个文件，共约 29MB，固定在 HuggingFace 修订 f316edb，ADR 0425）；原先点录声纹时才联网下载、没有上限，界面一直转圈（I-261129-030c），所以随 App 打包"
     },
     {
+      "path": "clients/apple/Sources/HimawariEar/EchoModel/",
+      "reason": "通话时从麦克风里去掉 Himawari 自己声音的 DTLN-aec 128 模型（MIT，约 3.6MB，半精度）：外放时苹果的消回声会把麦克风整个关掉、插不了话，要在手机上实时算，所以随 App 打包；测试用同一份"
+    },
+    {
       "path": "clients/apple/App/Brand.xcassets/",
       "reason": "App 图标和开屏图（ADR 0314）：1024 点的 105 粒种子图，立体金珠版单张约 0.55MB，改回平面后会变小，由 clients/apple/scripts/make-app-icons.mjs 生成，只在改图标时重写"
     },

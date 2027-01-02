@@ -28,6 +28,7 @@ final class StandbySound: @unchecked Sendable {
 
     private struct Call {
         let hear: Hear
+        let someoneSpeaks: @Sendable () -> Void
         let tell: @Sendable (VoiceGearNews) -> Void
         let condition: @Sendable (String) -> Void
     }
@@ -59,6 +60,7 @@ final class StandbySound: @unchecked Sendable {
         rig = Rig()
         rig.sound = Self.makeRig(
             onMicrophone: { [weak self] in self?.heard($0, rate: $1) },
+            someoneSpeaks: { [weak self] in self?.someoneSpeaks() },
             tell: { [weak self] in self?.microphone($0) },
             condition: { [weak self] in self?.condition($0) },
             happened: { [weak self] in self?.happened($0) }
@@ -67,16 +69,17 @@ final class StandbySound: @unchecked Sendable {
 
     private static func makeRig(
         onMicrophone: @escaping Hear,
+        someoneSpeaks: @escaping @Sendable () -> Void,
         tell: @escaping @Sendable (VoiceGearNews) -> Void,
         condition: @escaping @Sendable (String) -> Void,
         happened: @escaping @Sendable (StandbySoundNews) -> Void
     ) -> any StandbyHearing {
         #if DEBUG
         if let senses = StagedSenses.launched() {
-            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, condition: condition)
+            return StagedCallSound(senses: senses, onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, condition: condition)
         }
         #endif
-        return VoiceCallSound(role: .standby, onMicrophone: onMicrophone, tell: tell, condition: condition, happened: happened)
+        return VoiceCallSound(role: .standby, onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, tell: tell, condition: condition, happened: happened)
     }
 
     static func mayListen() async -> Bool {
@@ -119,9 +122,9 @@ final class StandbySound: @unchecked Sendable {
         lock.withLock { listener = hear }
     }
 
-    func beginCall(hear: @escaping Hear, tell: @escaping @Sendable (VoiceGearNews) -> Void, condition: @escaping @Sendable (String) -> Void) -> any VoiceCallHearing {
+    func beginCall(hear: @escaping Hear, someoneSpeaks: @escaping @Sendable () -> Void, tell: @escaping @Sendable (VoiceGearNews) -> Void, condition: @escaping @Sendable (String) -> Void) -> any VoiceCallHearing {
         StandbyCallSound(sound: self) { [weak self] in
-            self?.begin(Call(hear: hear, tell: tell, condition: condition))
+            self?.begin(Call(hear: hear, someoneSpeaks: someoneSpeaks, tell: tell, condition: condition))
         }
     }
 
@@ -217,8 +220,12 @@ final class StandbySound: @unchecked Sendable {
         if let call = lock.withLock({ call }) { return call.tell(news) }
         switch news {
         case .lost, .deaf(true): tell(.lost)
-        case .muted, .deaf(false): break
+        case .muted, .deaf(false), .canCutIn: break
         }
+    }
+
+    private func someoneSpeaks() {
+        lock.withLock { call }?.someoneSpeaks()
     }
 
     private func condition(_ text: String) {
