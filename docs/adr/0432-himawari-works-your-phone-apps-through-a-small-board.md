@@ -152,7 +152,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | 1 | 没做 | 差：用法说明里写了最后才用、先说大概几分钟，卡上也写几分钟；没有题集证明模型真的照做，考试用的套餐额度 2027-01-24 才恢复，本线程到时补 | 2027-02-03 |
 | 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「coveredWordsNeverTravelWithThePicture」；`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「whenNobodyCanSayWhatToCoverThePictureStaysOnThePhone」 | |
-| 3 | 没做 | 差：App 按画面比例指挥板子写好了，假手机上点中；2027-01-02 板子已装上；第一次真机没连上（事故 [I-270102-v8kq](../incidents/I-270102-v8kq.md)），改好的程序假 iPhone 走得通；第二次真机配对成功，但没退回主屏幕就停了（事故 [I-270102-pkvv](../incidents/I-270102-pkvv.md)），现在动手前先在自己的窗口里收一下手指、量落点；差在真机上点中一次，真机未验 | 2027-01-13 |
+| 3 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；2027-01-02 在 iPhone 14 Pro 上办成 3 次，点 9 下中 7 下，落点偏 0 点；次数还不够去掉“真机未验” | |
 | 4 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」（翻页之前还要先量到手指、看到自己退回主屏幕；哪一步没成就说哪一步） | |
 | 5 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
 | 6 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」 | |
@@ -163,7 +163,7 @@ flowchart TD
 | 11 | 已做 | `test/integration/phone-errand.test.ts`「[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答」 | |
 | 12 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR-0432] asks before the first use of each phone app, with the three answers on the card」；`test/integration/device-action-approval.test.ts`「[ADR-0432] remembers “以后都行” for that app only, also after outside content was read, and never for a run nobody asked for」 | |
 | 13 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn」；来电、锁屏、断开在真机上未验 | |
-| 14 | 没做 | 差：App 办完就断开、板子自己断开都写好；假 iPhone 上休息、叫醒、走掉就断开都走过（`hardware/phone-hand/virtual/phone.py`）；差在真机上核对，真机未验 | 2027-01-13 |
+| 14 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；假 iPhone 上休息、叫醒、手机忘了配对后重新配对、走掉就断开都走过（`hardware/phone-hand/virtual/phone.py`，CI 的 phone-hand/walk）；2027-01-02 真机 3 次都是 App 自己叫醒板子，约 1～2 秒，办完自己断开 | |
 | 15 | 已做 | `test/integration/phone-errand.test.ts`「手机一步步问下一步、报数字、把查到的带回来，画面不留在结果里」（结果记成外来内容）；`test/integration/phone-errand.test.ts`「[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答」 | |
 
 <a id="zoom"></a>
