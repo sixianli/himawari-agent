@@ -82,6 +82,7 @@ public final class AppModel {
     @ObservationIgnored private let heartbeat = HeartbeatSetting()
     @ObservationIgnored private let pushSync: PushTokenSync
     @ObservationIgnored private var configurationRetry: Task<Void, Never>?
+    @ObservationIgnored private var showingHandovers: Task<Void, Never>?
     private static let recordAccount = SharedVault.recordAccount
 
     public static let launched = AppModel()
@@ -438,6 +439,9 @@ public final class AppModel {
     }
 
     private func emptyStore() -> Bool {
+        showingHandovers?.cancel()
+        showingHandovers = nil
+        try? vault.handoverOutbox().removeDelivered()
         chat?.stop()
         chat = nil
         serviceLogos.forget()
@@ -612,9 +616,29 @@ public final class AppModel {
         guard let store = try? vault.handoverStore() else { return }
         HandoverLanguage.remember(in: store)
         #if canImport(UIKit)
+        showWaitingHandovers()
         HandoverDelivery.resume()
         #endif
     }
+
+    #if canImport(UIKit)
+    private func showWaitingHandovers() {
+        showingHandovers?.cancel()
+        guard let chat, let store, let outbox = try? vault.handoverOutbox() else { return }
+        chat.onSendHandedOver = { HandoverDelivery.resume() }
+        chat.onHandedOverListed = { ids in
+            Task.detached(priority: .utility) { for id in ids { outbox.remove(shareId: id) } }
+        }
+        showingHandovers = Task { [weak chat] in
+            for await _ in outbox.changes() {
+                let shares = await Task.detached(priority: .userInitiated) { outbox.waiting() }.value
+                guard !Task.isCancelled, let chat else { return }
+                guard let threadId = MainThreadLookup.remembered(in: store) else { continue }
+                await chat.showHandedOver(shares, in: threadId) { outbox.pictures(of: $0) }
+            }
+        }
+    }
+    #endif
 
     private func rememberHandoverLimits(_ configuration: DeviceConfiguration) {
         guard let limits = configuration.attachments, let store = try? vault.handoverStore() else { return }

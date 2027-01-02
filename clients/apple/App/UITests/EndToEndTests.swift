@@ -1657,6 +1657,7 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("share sheet before sending", app: app)
         send.tap()
         XCTAssertTrue(app.waitFor(10) { !send.exists }, "the share sheet stayed open after sending instead of closing at once")
+        attachScreenshot("main chat right after sending a share", app: app)
         let bareMessage = try await storedShare(bare)
         XCTAssertTrue(bareMessage.contains("kind=\"image\""), "the main conversation has the share but not as a picture: \(bareMessage)")
         XCTAssertTrue(bareMessage.hasPrefix("<file "), "a share without words carries text: \(bareMessage)")

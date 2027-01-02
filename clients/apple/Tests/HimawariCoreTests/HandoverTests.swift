@@ -277,6 +277,77 @@ struct HandoverPhone {
         #expect(sheet.pending().map(\.shareId) == [ids[1]])
     }
 
+    @Test("[I-270103-hctg] what was shared is readable by the App before the server answers, and stays until the App lets it go") func whatWasSharedIsReadableBeforeTheServerAnswers() async throws {
+        let large = Data((0..<150).map { UInt8($0) })
+        let phone = try HandoverPhone(at: moment).knowing(limits)
+        let app = try HandoverOutbox(directory: phone.folder.url)
+        #expect(app.waiting().isEmpty)
+        let contents = [HandoverContent.image(data: large, mimeType: "image/png", name: "a.png"), shot("b.png", [7]), try exported(Data("%PDF".utf8), named: "合同.pdf")]
+        #expect(await phone.desk.hand(handover(contents, request: "看看")) == .handedOver)
+        let share = try #require(app.waiting().first)
+        #expect(app.waiting().count == 1 && !share.delivered && share.sharedAt == moment)
+        let shown = MessageAttachments.shown(share.text)
+        #expect(shown.text == "看看")
+        #expect(shown.attachments.map(\.name) == ["a.png", "b.png", "合同.pdf"])
+        #expect(shown.attachments.map(\.kind) == [.image, .image, .file])
+        #expect(shown.attachments.map(\.bytes) == [150, 1, 4])
+        let pictures = app.pictures(of: share)
+        #expect(pictures[shown.attachments[0].ref] == large.prefix(ChatAttachmentPlanner.imageBudget(limits)))
+        #expect(pictures[shown.attachments[1].ref] == Data([7]))
+        #expect(pictures.count == 2)
+        for upload in phone.uploads.uploads.dropLast() { await phone.post.answered(upload.label, status: 202, body: Data()) }
+        #expect(app.waiting() == [share])
+        await phone.post.answered(phone.uploads.uploads[2].label, status: 200, body: Data())
+        #expect(app.pending().isEmpty)
+        #expect(app.waiting().map(\.delivered) == [true])
+        #expect(app.pictures(of: share) == pictures)
+        app.remove(shareId: share.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: phone.folder.url.path).isEmpty)
+    }
+
+    @Test func aShareStillBeingWrittenOrRefusedIsNotShown() async throws {
+        let phone = try HandoverPhone(at: moment).knowing(roomy)
+        _ = await phone.desk.hand(handover([shot("a.png"), shot("b.png")]))
+        let parts = phone.outbox.pending()
+        let second = try Data(contentsOf: phone.outbox.file(parts[1]))
+        try FileManager.default.removeItem(at: phone.outbox.file(parts[1]))
+        #expect(phone.outbox.waiting().isEmpty)
+        try second.write(to: phone.outbox.file(parts[1]))
+        #expect(phone.outbox.waiting().count == 1)
+        await phone.post.answered(parts[0].name, status: 202, body: Data())
+        await phone.post.answered(parts[1].name, status: 413, body: Data())
+        #expect(phone.outbox.waiting().isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: phone.folder.url.path).isEmpty)
+    }
+
+    @Test func theOpenAppSendsWhatTheSystemHasNotStartedAndALateSystemAnswerChangesNothing() async throws {
+        let sent = HTTPExchangeResponse(status: 200, body: Data(#"{"state":"sent","threadId":"t"}"#.utf8))
+        let waiting = HTTPExchangeResponse(status: 202, body: Data(#"{"state":"waiting"}"#.utf8))
+        let phone = try HandoverPhone([waiting, sent], at: moment).knowing(roomy)
+        _ = await phone.desk.hand(handover([shot("a.png"), shot("b.png")]))
+        let parts = phone.outbox.pending()
+        #expect(await phone.post.sendNow(parts[0]))
+        #expect(phone.outbox.pending() == [parts[1]])
+        #expect(await phone.post.sendNow(parts[1]))
+        #expect(phone.exchange.requests.map(\.httpBody) == phone.uploads.uploads.map(\.body))
+        #expect(phone.outbox.waiting().map(\.delivered) == [true])
+        await phone.post.answered(parts[1].name, status: nil, body: Data())
+        #expect(phone.uploads.uploads.count == 2)
+        let busy = try HandoverPhone([HTTPExchangeResponse(status: 503, body: Data())], at: moment).knowing(roomy)
+        _ = await busy.desk.hand(handover(shot("a.png")))
+        #expect(await busy.post.sendNow(busy.outbox.pending()[0]) == false)
+        #expect(busy.outbox.waiting().map(\.delivered) == [false])
+        let refused = try HandoverPhone([HTTPExchangeResponse(status: 413, body: Data())], at: moment).knowing(roomy)
+        _ = await refused.desk.hand(handover(shot("a.png")))
+        #expect(await refused.post.sendNow(refused.outbox.pending()[0]))
+        #expect(refused.outbox.waiting().isEmpty)
+        #expect(await refused.notices.told == [.failed(.tooLarge)])
+    }
+
+    @Test func theAppKnowsTheIdTheServerWillGiveTheMessage() {
+        #expect(OutgoingMessage.serverId(for: HandoverWaiting.messageId(ofShare: id), sentFrom: "dev_AAAAAAAAAAAAAAAAAAAAAA") == "message:69b2afac54c92fe4fbe4f48c80ffbacc724ea342")
+    }
+
     @Test func anExtensionThatCannotLeaveWorkBehindWaitsAndSaysWhatHappened() async throws {
         let sent = HTTPExchangeResponse(status: 200, body: Data(#"{"state":"sent"}"#.utf8))
         for (answer, outcome) in [
