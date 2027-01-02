@@ -12,7 +12,8 @@
   "settledRuns": [
     "53241770679",
     "53242705981",
-    "53246084250"
+    "53246084250",
+    "53248478398"
   ],
   "current": {
     "base": null,
@@ -79,9 +80,20 @@
         "units": [
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
         ],
-        "state": "running",
-        "run": "53248478398",
-        "failures": 1,
+        "state": "dropped",
+        "run": null,
+        "failures": 2,
+        "results": null
+      },
+      {
+        "id": "locate-1",
+        "kind": "locate",
+        "units": [
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
         "results": null
       }
     ],
