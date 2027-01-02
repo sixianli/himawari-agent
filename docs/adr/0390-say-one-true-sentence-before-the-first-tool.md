@@ -10,7 +10,6 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-22"
-implementation: in_progress
 covers: "packages/prompt-catalog/src/chat.ts, scripts/operations/production-ops.sh"
 verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 ---
@@ -46,7 +45,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 
 ## 前提
 
-1. 现在的提示词只要求多步的事先说一句。`packages/prompt-catalog/src/chat.ts` 的 `WORKLOAD_PREAMBLE`：“一两次查询就能答的事直接查，不加这句”。
+1. 写这份方案时，提示词只要求多步的事先说一句。[当时的 `packages/prompt-catalog/src/chat.ts`](https://github.com/sixianli/himawari-agent/blob/8150e3492711fd629fda3bf36c89d6e19a5c5cad/packages/prompt-catalog/src/chat.ts) 写着：“一两次查询就能答的事直接查，不加这句”。
 2. 调工具前说的字已经会当场流到手机，并和后面的答案合成同一条回答。`packages/runtime-pi/src/pi-runtime-adapter.ts` 第 2331 行的 `onAssistantText` 和第 2480 行的 `answeredTexts.join("\n\n")`。所以不用改 App。
 3. Sonnet 5.5 只有一两句以内的短话才是普通文字，更长的会变成默认为空的思考块：“Notes longer than a sentence or two come back as progress-update `thinking` blocks. Shorter remarks stay `text`.”（上面 Sonnet 5.5 那一页）。所以这句必须短。
 
@@ -88,7 +87,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 | 2 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」 |  |
 | 3 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread to say what it is about to do before its first tool call」：这句话只靠提示词，由回答的模型自己写，程序没有加固定文字 |  |
 | 4 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of rounds that need no sentence」；`apps/agent-service/test/prompt-wording.unit.test.ts`「keeps it out of a subthread, which does not talk to the user」 |  |
-| 5 | 没做 | 两个时刻已经分开记；差：给“真正的答案开始”定上限。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
+| 5 | 已做 | 两个时刻分开记、分开判：真正的答案开始，中位超过 16 秒或最慢一成超过 45 秒就红。上限取自生产：2026-12-31 00:48 JST 起 77 轮，中位 11.7 秒、最慢一成 30.9 秒起（[运行 53232414932](https://github.com/sixianli/himawari-agent/actions/runs/53232414932)）。`test/tooling/prep-time-gate.test.mjs`「[ADR-0390] 第一句话及时、真正的答案却太晚时也红；轮数不够时不判」 | |
 | 6 | 已做 | 第一次判断：`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] takes the expired opening back as the answer starts, and keeps it out of the finished message」；后面每一步动手前又说的话也这样收：`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] takes back every expired sentence said between steps, and only those」；`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] REVERSE: keeps the opening when it still matters, when nobody could judge it, and when there is no judge」；`packages/application/test/thread-execution-watch.unit.test.ts`「[ADR-0390] an opening taken back does not return when the conversation is opened again while the answer is being written」；写完后连回答再判一次：`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] once the answer is written, takes back what it already says, judged against that answer」；`packages/runtime-pi/test/opening-words.compat.test.ts`「[ADR-0390] REVERSE: keeps what the answer leaves out, and what could not be compared with it」 |  |
 
 <a id="target"></a>

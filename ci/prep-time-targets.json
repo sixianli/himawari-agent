@@ -17,8 +17,8 @@
     {
       "name": "后台来的事",
       "idPrefix": "run:inbox:",
-      "medianMs": 3500,
-      "p90Ms": 5300,
+      "medianMs": 2800,
+      "p90Ms": 4700,
       "waitedForOthersMs": 68000
     }
   ],
@@ -32,6 +32,8 @@
     "exceptPrefixes": ["run:inbox:"],
     "medianMs": 5000,
     "p90Ms": 8000,
-    "spokenFirstShare": 0.9
+    "spokenFirstShare": 0.9,
+    "answerMedianMs": 16000,
+    "answerP90Ms": 45000
   }
 }

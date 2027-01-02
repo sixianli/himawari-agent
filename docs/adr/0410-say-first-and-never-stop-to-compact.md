@@ -6,7 +6,6 @@ approved_version: "332f8bbb9ec9"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrE5TKqeDKchcTanXTskbBbX"
 approved_at: "2026-12-25T05:04:29Z"
 approved_choice: "同意，照方案改"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md, docs/adr/0390-say-one-true-sentence-before-the-first-tool.md"
@@ -98,7 +97,7 @@ verified_at: b94f8f7c8fa74c07e35fcf30b305c8120f07d8d3
 | 2 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks the main thread for one sentence and the folder before any content」；`apps/agent-service/test/prompt-wording.unit.test.ts`「REVERSE: keeps it out of a subthread, which nobody is watching」 | |
 | 3 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「starts when a round ends near the line, lets two messages through meanwhile and keeps their words after the summary」 | |
 | 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「[I-261225-yftc] 开口以后才压缩的，不算中途压缩拖慢了开口」 | |
-| 5 | 没做 | 差：上线满 3 天的读回（运维 `run-timeline`、`developer-numbers`）。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
+| 5 | 已做 | 2027-01-02 读回（[运行 53232414932](https://github.com/sixianli/himawari-agent/actions/runs/53232414932)、[运行 53226781718](https://github.com/sixianli/himawari-agent/actions/runs/53226781718)）：2026-12-31 00:48 JST 起要用工具的 77 轮里 76 轮在 10 秒内开口（12-26 到那时是 109 轮里 79 轮），76 轮先说了一句再动手；12-26 起 21 次整理都不在你等着的时候。同一时刻主对话换了模型，变快大半来自换模型，见 [ADR 0426](0426-answer-in-time-when-thinking-runs-long.md)「读回」。以后由每日核对看着：`test/tooling/prep-time-gate.test.mjs`「第一个字太晚时红，都在上限以内时通过」 | |
 
 编码时定的细节：
 
