@@ -1166,7 +1166,7 @@ struct DemoFileNoteChat: View {
     }
 
     var body: some View {
-        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
+        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId, openHerPage: {}, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
     }
 }
 

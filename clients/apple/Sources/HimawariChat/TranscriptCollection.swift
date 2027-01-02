@@ -68,6 +68,11 @@ final class TranscriptCollectionView: UICollectionView {
         }
     }
 
+    override func accessibilityHitTest(_ point: CGPoint, event: UIEvent?) -> Any? {
+        guard let window, window.hitTest(convert(point, to: window), with: event)?.isDescendant(of: self) == true else { return nil }
+        return super.accessibilityHitTest(point, event: event)
+    }
+
     func contentSizeChanged() {
         guard passes == 0 else {
             contentGrewDuringPass = true

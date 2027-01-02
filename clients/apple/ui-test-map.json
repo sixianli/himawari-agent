@@ -7,6 +7,16 @@
   ],
   "beforeMerge": [
     {
+      "why": "I-270102-x17d：形象底下压着消息时，读屏和测试摸到的是那条消息，合并前没有用例看着",
+      "changed": [
+        "clients/apple/Sources/HimawariChat/ChatPuck.swift",
+        "clients/apple/Sources/HimawariChat/TranscriptCollection.swift"
+      ],
+      "tests": [
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheAvatarIsStillReachedWhereAMessageLiesUnderneathIt"
+      ]
+    },
+    {
       "why": "I-261130-t6s2：聊天顶上的整条遮挡回来过四次。第六次是只改 App 代码、没改测试的 PR 带回来的，合并前没跑到这几条，要在真模拟器上叠好各层才看得出来",
       "changed": [
         "clients/apple/Sources/HimawariChat/BackgroundWorkView.swift",
@@ -1478,9 +1488,10 @@
     {
       "feature": "后台在办时往上翻聊天：顶上只有形象（ADR 0434 决定 6）",
       "scenes": ["next-8-background-reading-back"],
-      "checks": "停在五个位置，形象旁边、形象下面照常看得到消息文字，和形象同高的地方没有别的按钮",
+      "checks": "停在五个位置，形象旁边、形象下面照常看得到消息文字，和形象同高的地方没有别的按钮；形象底下压着消息时，读屏摸到的是形象，屏幕中间的消息照样摸得到",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testNothingStandsAtTheTopButHimawariWhileWorkGoesOn"
+        "HimawariUITests/ChatComposerTests/testNothingStandsAtTheTopButHimawariWhileWorkGoesOn",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheAvatarIsStillReachedWhereAMessageLiesUnderneathIt"
       ]
     },
     {
