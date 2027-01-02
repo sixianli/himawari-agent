@@ -5353,7 +5353,21 @@ esac
       const journalctl = path.join(directory, "journalctl-slow");
       writeFileSync(
         journalctl,
-        `#!/bin/bash\ncat <<'TEXT'\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:01:00.000Z","operation":"secret name","runMs":700}\n{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:09:00.000Z","runMs":1200}\n{"event":"sqlite.write_stuck","timestamp":"2026-12-31T08:09:00.000Z","waitedMs":600}\nTEXT\n`,
+        `#!/bin/bash
+if [[ "$*" == *_PID=1* ]]; then
+cat <<'TEXT'
+{"__REALTIME_TIMESTAMP":"${Date.UTC(2026, 11, 31, 7, 8, 30)}000","UNIT":"himawari-backup.service","MESSAGE":"Starting himawari-backup.service - Backup..."}
+{"__REALTIME_TIMESTAMP":"${Date.UTC(2026, 11, 31, 7, 9, 10)}000","UNIT":"himawari-backup.service","MESSAGE":"Finished himawari-backup.service - Backup."}
+TEXT
+exit
+fi
+cat <<'TEXT'
+{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:01:00.000Z","operation":"secret name","runMs":700}
+{"event":"sqlite.slow_operation","timestamp":"2026-12-31T07:09:00.000Z","operation":"secret name","runMs":1200}
+{"event":"sqlite.write_stuck","timestamp":"2026-12-31T08:09:00.000Z","operation":"runs.append","waitedMs":600}
+{"event":"sqlite.write_stuck","timestamp":"2026-12-31T09:09:00.000Z","operation":"runs.append","waitedMs":1600,"waitingIn":["D jbd2_log x1"],"ioPressure10s":31.5,"dirtyKb":900}
+TEXT
+`,
       );
       chmodSync(journalctl, 0o755);
       const { child } = run("backup-prove", directory, {
@@ -5373,6 +5387,10 @@ esac
     expect(good.child.stdout).toContain(
       "OPS_BACKUP_SLOW_DATABASE hour=2026-12-31T08 over500ms=1 over1000ms=0 stuckWrites=1 longestMs=600",
     );
+    expect(good.child.stdout.match(/OPS_BACKUP_SLOW_OPERATION .*/gu)).toEqual([
+      "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T07:09:00.000Z kind=slow ms=1200 operation=unknown waitingIn=none ioPressure10s=unknown dirtyKb=unknown running=himawari-backup+30s",
+      "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T09:09:00.000Z kind=stuck ms=1600 operation=runs.append waitingIn=D-jbd2_log-x1 ioPressure10s=31.5 dirtyKb=900 running=none",
+    ]);
     expect(good.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 4}');
     expect(good.child.stdout).toContain('OPS_BACKUP_SOURCES_PROVED {"newFolderIn": true}');
     expect(good.child.stdout).not.toContain("secret name");
