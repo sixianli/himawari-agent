@@ -67,6 +67,12 @@ summary 每条只给开头一小段，适合先看有什么；full 给全文，�
 ----
 到什么时候为止，写法和 from 相同；只有日期时包含那一整天。
 
+== tools.result.device-action.access-off ==
+用途：会出授权卡的设备回报这样读取被关掉或刚被收回时的说明
+位置：tool-result　输出：free-text
+----
+这样东西现在关着，这次没有读到，也没有用备用的；不要说没找到、没有数据。用户现在要的话：设备没连上时这件事已经排着，连上后授权卡会自动出现在对话里；设备连着就再发起一次同样的动作，卡会马上出来，只再发一次。不要叫用户自己去找开关。
+
 == tools.result.device-action.awaiting-device ==
 用途：device_action 设备已经领走、还没回结果时的说明
 位置：tool-result　输出：free-text
@@ -113,7 +119,7 @@ devices 是现在可用的设备，每台列出它支持的动作；actions 是�
 用途：device_action 被规则、范围或主人拒绝时的说明
 位置：tool-result　输出：free-text
 ----
-这个动作没有被允许，什么都没有做，原因见 reason。不要换个写法绕过去；需要用户放开范围时，告诉用户在设置里改。
+这个动作没有被允许，什么都没有做，原因见 reason。不要换个写法绕过去；用户自己说要放开时，用 settings_change 改，系统会先给用户一张同意卡。
 
 == tools.result.device-action.result-unknown ==
 用途：device_action 不确定做没做时的说明
@@ -157,6 +163,12 @@ devices 是现在可用的设备，每台列出它支持的动作；actions 是�
 位置：tool-result　输出：free-text
 ----
 这个动作要用户确认后才会做，确认卡已经发给用户。现在什么都还没做；告诉用户去确认，不要说已经做好了。
+
+== tools.result.files-folder-gone ==
+用途：会出授权卡的设备打不开用户选过的文件夹时的说明
+位置：tool-result　输出：free-text
+----
+这个文件夹现在打不开，可能被移走、改名，或者那家网盘没登录。照实说打不开，不说里面没有；用户现在要的话，用 access.ask 在对话里放一张卡请用户重新选一次，access 照抄 describe 里这台设备的文件夹那一样。你自己想到的事就放下，不提。
 
 == tools.result.files.changed-since ==
 用途：文件在看过之后又变了、所以没有改时的说明

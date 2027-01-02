@@ -288,7 +288,7 @@ export const TOOL_RESULT_DEVICE_ACTION_REJECTED = fixedPrompt({
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "这个动作没有被允许，什么都没有做，原因见 reason。不要换个写法绕过去；需要用户放开范围时，告诉用户在设置里改。",
+  text: "这个动作没有被允许，什么都没有做，原因见 reason。不要换个写法绕过去；用户自己说要放开时，用 settings_change 改，系统会先给用户一张同意卡。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER = fixedPrompt({
@@ -405,7 +405,7 @@ export const TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_POLICY = fixedPrompt({
   usedBy: [ACTIONS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "用户在这台设备的设置里关掉了这个动作，所以没有做。需要时请用户在设备上“它能替你做的”里打开。",
+  text: "用户把这个动作在这台设备上关掉了，所以没有做。这件事是你自己想到的就放下，不提；用户现在开口要的，就说它关着、问用户要不要打开，用户说要就用 settings_change 打开，系统会先给用户一张同意卡，打开后再发起一次。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_REVOKED = fixedPrompt({
@@ -671,6 +671,24 @@ export const TOOL_RESULT_PHOTOS_PARTIAL = templatePrompt({
       " 张，手机没认过里面的字和画面。没找到时不能说没有，要告诉用户还有这么多张没认到；知道大概时间或地点的话，用它们收窄再找一次，手机会当场认一些。",
     ),
   ],
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF = fixedPrompt({
+  id: "tools.result.device-action.access-off",
+  purpose: "会出授权卡的设备回报这样读取被关掉或刚被收回时的说明",
+  usedBy: ["apps/agent-service/src/production-perception-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这样东西现在关着，这次没有读到，也没有用备用的；不要说没找到、没有数据。用户现在要的话：设备没连上时这件事已经排着，连上后授权卡会自动出现在对话里；设备连着就再发起一次同样的动作，卡会马上出来，只再发一次。不要叫用户自己去找开关。",
+});
+
+export const TOOL_RESULT_FILES_FOLDER_GONE = fixedPrompt({
+  id: "tools.result.files-folder-gone",
+  purpose: "会出授权卡的设备打不开用户选过的文件夹时的说明",
+  usedBy: ["apps/agent-service/src/production-perception-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个文件夹现在打不开，可能被移走、改名，或者那家网盘没登录。照实说打不开，不说里面没有；用户现在要的话，用 access.ask 在对话里放一张卡请用户重新选一次，access 照抄 describe 里这台设备的文件夹那一样。你自己想到的事就放下，不提。",
 });
 
 export const TOOL_RESULT_PHOTOS_SWITCHED_OFF = fixedPrompt({

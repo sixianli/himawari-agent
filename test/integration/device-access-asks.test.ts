@@ -13,10 +13,13 @@ import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import {
   renderPrompt,
+  TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF,
   TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED,
   TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_UNASKED,
   TOOL_RESULT_DEVICE_ACTION_REASON_DEVICE_POLICY,
   TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS,
+  TOOL_RESULT_FILES_FOLDER_GONE,
+  TOOL_RESULT_FILES_NO_FOLDER,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
@@ -610,6 +613,26 @@ describe("[ADR-0449] what the owner turned off is offered back only when the own
     expect(again).toMatchObject({ state: "switched_off" });
     expect(JSON.stringify(again)).not.toContain("steps");
     await o.close();
+  });
+
+  it("when what it needs went away while it was working, says to start again for the card; an older app keeps its own words", async () => {
+    const said = async (o: Awaited<ReturnType<typeof owner>>, reason: string) => {
+      const read = { action: "files.find", arguments: {} };
+      await o.act("run-1", read, `call:${reason}`);
+      const [delivery] = await o.claim();
+      await o.finish(delivery?.["id"], { outcome: "failed", reason });
+      return (await o.act("run-1", read, `call:${reason}`))["note"];
+    };
+    const o = await owner();
+    await round(o.h, "run-1");
+    expect(await said(o, "FILES_SWITCHED_OFF")).toBe(TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text);
+    expect(await said(o, "FILES_NO_FOLDER")).toBe(TOOL_RESULT_DEVICE_ACTION_ACCESS_OFF.text);
+    expect(await said(o, "FILES_UNREACHABLE")).toBe(TOOL_RESULT_FILES_FOLDER_GONE.text);
+    await o.close();
+    const older = await owner({ access: undefined });
+    await round(older.h, "run-1");
+    expect(await said(older, "FILES_NO_FOLDER")).toBe(TOOL_RESULT_FILES_NO_FOLDER.text);
+    await older.close();
   });
 
   it("carries on by itself when it is turned on in the settings instead, and takes the card away", async () => {

@@ -455,8 +455,22 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
           dataClassification: "private",
           context: { threadId: main } as never,
         },
-        "connect_gmail",
+        "delete_chats",
       ),
+    retireLaunch: () => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle
+          .prepare(
+            `UPDATE product_state_records
+             SET value_json = replace(value_json, 'delete_chats', 'connect_gmail')
+             WHERE value_json LIKE '%launch:delete_chats%'`,
+          )
+          .run();
+      } finally {
+        handle.close();
+      }
+    },
     detail,
     choose,
     agentMessage,
@@ -645,24 +659,16 @@ describe("options under her messages", () => {
     expect((await f.agentMessage(run)).options ?? null).toBeNull();
   });
 
-  it("[OPTIONS-LAUNCH-1] shows a connect-Gmail button that is not a tool action and not an owner sentence", async () => {
+  it("[OPTIONS-LAUNCH-1][reverse] a button from before that no longer leads anywhere is not shown", async () => {
     const f: Fixture = await fixture();
     const run = await f.ownerSays("给田中发封邮件");
     expect(await f.offerLaunch(run)).toBe(true);
     await f.answer(run, "发信需要先授权。");
-    const message = await f.agentMessage(run);
-    expect(message.options?.items).toEqual([
-      {
-        optionId: "launch:connect_gmail",
-        label: "授权发邮件",
-        reason: null,
-        action: null,
-        ownerPresence: false,
-        launch: "connect_gmail",
-        chatDeletion: null,
-        state: "open",
-      },
+    expect((await f.agentMessage(run)).options?.items.map(({ launch }) => launch)).toEqual([
+      "delete_chats",
     ]);
+    f.retireLaunch();
+    expect((await f.agentMessage(run)).options).toBeNull();
   });
 
   it("[OPTIONS-LAUNCH-2] shows no button when a run has no launch offer", async () => {

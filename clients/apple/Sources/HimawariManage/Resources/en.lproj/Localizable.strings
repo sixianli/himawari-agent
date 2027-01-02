@@ -82,6 +82,9 @@
 "access.line.refused" = "Not allowed: %@";
 "access.line.chosen" = "Chosen: %@";
 "access.line.asked" = "Asked: %@";
+"access.line.connected" = "Connected: %@";
+"access.line.notConnected" = "Not connected: %@";
+"access.notEnough" = "%@ didn’t grant everything this needs. Tap again and allow all of it.";
 "access.inSettings" = "Turn it on in %@. Come back and it carries on.";
 "access.inHealth" = "Choose what to share in Health. Come back and it carries on.";
 "access.onDevice" = "Tap it on %@.";

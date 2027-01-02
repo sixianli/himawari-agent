@@ -9,6 +9,8 @@ public struct AccessLine: Codable, Sendable, Equatable, Identifiable {
         case refused
         case chosen
         case asked
+        case connected
+        case notConnected
     }
 
     public let id: String
@@ -17,12 +19,13 @@ public struct AccessLine: Codable, Sendable, Equatable, Identifiable {
     let outcome: Outcome
 
     var text: String { L.format("access.line.\(outcome.rawValue)", name) }
-    var icon: IconName { outcome == .refused ? .x : .check }
+    var icon: IconName { [.refused, .notConnected].contains(outcome) ? .x : .check }
 }
 
 enum AccessPlace: Equatable {
     case here(DeviceAccessStep?)
     case onDevice(String)
+    case signIn
     case anywhere
 }
 
@@ -42,19 +45,21 @@ public final class AccessAsks {
 
     fileprivate(set) var now: [String: Now]
     private(set) var lines: [AccessLine]
-    fileprivate(set) var asking: Set<String> = []
+    var asking: Set<String> = []
     @ObservationIgnored fileprivate var sources: [String: DevicePermission] = [:]
     @ObservationIgnored fileprivate var leftFor: Set<String> = []
     @ObservationIgnored private var tried: [String: Date] = [:]
     @ObservationIgnored private let store: LocalStore?
     @ObservationIgnored let deviceId: () -> String?
+    @ObservationIgnored let signIns: AccessSignIns?
     @ObservationIgnored public var folders: (any FolderKeeping)?
     @ObservationIgnored public var foldersChanged: (() -> Void)?
 
-    init(store: LocalStore?, now: [String: Now] = [:], lines: [AccessLine] = [], deviceId: @escaping () -> String?) {
+    init(store: LocalStore?, now: [String: Now] = [:], lines: [AccessLine] = [], signIns: AccessSignIns? = nil, deviceId: @escaping () -> String?) {
         self.store = store
         self.now = now
         self.deviceId = deviceId
+        self.signIns = signIns
         self.lines = store?.read(Self.fileName).flatMap { try? JSONDecoder().decode([AccessLine].self, from: $0) } ?? lines
     }
 
@@ -66,7 +71,7 @@ public final class AccessAsks {
         try? store.write(Self.fileName, data)
     }
 
-    fileprivate func mayTry(_ approvalId: String, at date: Date = Date()) -> Bool {
+    func mayTry(_ approvalId: String, at date: Date = Date()) -> Bool {
         if let before = tried[approvalId], date.timeIntervalSince(before) < Self.triedAgainAfter { return false }
         tried[approvalId] = date
         return true
@@ -90,7 +95,9 @@ public final class AccessAsks {
 
 extension DeviceActionsModel {
     func accessPlace(_ approval: PendingApproval) -> AccessPlace {
-        guard let ask = approval.display?.accessAsk, let deviceId = ask.deviceId else { return .anywhere }
+        guard let ask = approval.display?.accessAsk else { return .anywhere }
+        if connectTarget(approval) != nil { return .signIn }
+        guard let deviceId = ask.deviceId else { return .anywhere }
         guard deviceId == access.deviceId() else { return .onDevice(ask.deviceName) }
         return .here(access.now[ask.access]?.step)
     }
@@ -101,7 +108,7 @@ extension DeviceActionsModel {
         case .here(.settings): return access.now[ask.access].map { L.format("access.inSettings", $0.settingsPath) }
         case .here(.health): return L.text("access.inHealth")
         case let .onDevice(name): return L.format("access.onDevice", name)
-        case .here, .anywhere: return nil
+        case .here, .anywhere, .signIn: return nil
         }
     }
 
@@ -180,8 +187,8 @@ extension DeviceActionsModel {
         access.leftFor.insert(approval.id)
     }
 
-    private func settle(_ approval: PendingApproval, _ outcome: AccessLine.Outcome, name: String) async {
-        guard await respond(approval, approved: outcome != .refused) else { return }
+    func settle(_ approval: PendingApproval, _ outcome: AccessLine.Outcome, name: String) async {
+        guard await respond(approval, approved: ![.refused, .notConnected].contains(outcome)) else { return }
         access.leftFor.remove(approval.id)
         access.keep(AccessLine(id: approval.id, runId: approval.intent.runId, name: name, outcome: outcome))
     }

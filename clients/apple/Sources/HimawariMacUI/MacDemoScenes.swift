@@ -26,13 +26,14 @@ enum MacDemoScene: String, CaseIterable {
     case chatTable = "mac-8d-chat-table"
     case chatTwoQuestions = "mac-8e-chat-two-questions"
     case chatAnsweredBelow = "mac-8f-chat-answered-below"
+    case chatAccessCards = "mac-8g-chat-access-cards"
     case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
 
     var inFront: Bool { self != .chatApprovalBehind }
 
     var settles: TimeInterval {
         switch self {
-        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind, .chatTable, .chatTwoQuestions, .chatAnsweredBelow: 3
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind, .chatTable, .chatTwoQuestions, .chatAnsweredBelow, .chatAccessCards: 3
         default: 0.4
         }
     }
@@ -126,6 +127,13 @@ enum MacDemo {
         return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
     }
 
+    private static func accessCardsWindow() -> AnyView {
+        let main = try? signedInMac(chat: .demo(DemoChatFixtures.accessCards())) { _, _ in
+            .demoAccess(runIds: DemoChatFixtures.accessRunIds)
+        }
+        return main.map { AnyView(mainWindow($0)) } ?? AnyView(EmptyView())
+    }
+
     private static func settingsPage(_ page: some View) -> AnyView {
         AnyView(page.frame(width: DesignTokens.Mac.settingsWidth, height: DesignTokens.Mac.settingsHeight))
     }
@@ -176,6 +184,8 @@ enum MacDemo {
             return chatWindow(waiting: false, chat: DemoChatFixtures.twoQuestions(.bothAnswered))
         case .chatAnsweredBelow:
             return chatWindow(waiting: false, chat: DemoChatFixtures.twoQuestions(.secondAnsweredFirst))
+        case .chatAccessCards:
+            return accessCardsWindow()
         }
     }
 

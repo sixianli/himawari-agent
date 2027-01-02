@@ -5,6 +5,7 @@ import type {
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { TOOL_MAIL_SEND } from "@himawari-agent/prompt-catalog";
+import type { AskToConnectMail } from "./production-connect-asks.js";
 import { OWN_MAILBOX_ACCOUNT } from "./production-own-mailbox.js";
 
 export const MAIL_SEND_CAPABILITY_REF = "owner.mail.send";
@@ -103,6 +104,7 @@ export interface MailSendAccess {
 }
 
 export interface MailSendHooks {
+  readonly connect?: AskToConnectMail;
   readonly authorize: (access: MailSendAccess) => Promise<void>;
 }
 
@@ -276,6 +278,21 @@ export class ProductionMailSend {
   }
 
   async run(
+    invocation: RuntimeToolInvocation,
+    hooks: MailSendHooks,
+  ): Promise<Record<string, unknown>> {
+    const result = await this.#run(invocation, hooks);
+    const { status } = result;
+    if (!hooks.connect || (status !== "not_connected" && status !== "needs_permission"))
+      return result;
+    const { to, subject } = parseMailSend(invocation.arguments);
+    return {
+      ...result,
+      note: await hooks.connect(status, { kind: "send_mail", to: to.join("、"), subject }),
+    };
+  }
+
+  async #run(
     invocation: RuntimeToolInvocation,
     hooks: MailSendHooks,
   ): Promise<Record<string, unknown>> {

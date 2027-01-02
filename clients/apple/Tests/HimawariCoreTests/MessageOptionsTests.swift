@@ -28,12 +28,12 @@ import Testing
     @Test func readsALaunchOptionAndTreatsAMissingLaunchAsNone() throws {
         let message = try decode("""
         {\(base),"options":{"setId":"s1","items":[
-          {"optionId":"launch:connect_gmail","label":"授权发邮件","reason":null,"action":null,"launch":"connect_gmail","state":"open"},
+          {"optionId":"launch:delete_chats","label":"看看会删掉什么","reason":null,"action":null,"launch":"delete_chats","state":"open"},
           {"optionId":"o2","label":"先记进日历","reason":null,"action":null,"state":"open"},
           {"optionId":"o3","label":"改到周五","reason":null,"action":null,"launch":null,"state":"open"}]}}
         """)
         let options = try #require(message.options)
-        #expect(options.items.map(\.launch) == ["connect_gmail", nil, nil])
+        #expect(options.items.map(\.launch) == ["delete_chats", nil, nil])
     }
 
     @Test func readsWhatAButtonOffersToDelete() throws {

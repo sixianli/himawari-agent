@@ -852,7 +852,7 @@ public enum DemoChatFixtures {
         )
     }
 
-    public static let accessRunIds = ["run:own:demo-access-calendar", "run:own:demo-access-folder", "run:own:demo-access-settings", "run:own:demo-access-mac"]
+    public static let accessRunIds = ["run:own:demo-access-calendar", "run:own:demo-access-folder", "run:own:demo-access-settings", "run:own:demo-access-mac", "run:own:demo-access-app"]
 
     public static func accessCards() -> DemoChatState {
         let start = todayAt(10, 2)
@@ -861,6 +861,7 @@ public enum DemoChatFixtures {
             ("帮我找一下租房合同", "要先选一个文件夹。"),
             ("这周走了多少路，顺便看看附近有没有药店", "位置现在关着，开了我接着查。"),
             ("Mac 上那个简历改好了吗", "简历在 Mac 上，要在那边选文件夹。"),
+            ("把搬家清单存到 Notion", "要先连上 Notion，连好我就存。"),
         ]
         let minute: TimeInterval = 60
         let messages = accessRunIds.enumerated().flatMap { at, runId in

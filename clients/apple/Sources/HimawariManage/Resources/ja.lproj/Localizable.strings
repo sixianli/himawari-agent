@@ -82,6 +82,9 @@
 "access.line.refused" = "許可しませんでした：%@";
 "access.line.chosen" = "選びました：%@";
 "access.line.asked" = "確認しました：%@";
+"access.line.connected" = "接続しました：%@";
+"access.line.notConnected" = "接続しませんでした：%@";
+"access.notEnough" = "%@ で必要な許可が足りません。もう一度タップして、すべて許可してください。";
 "access.inSettings" = "%@でオンにして戻ると、続きを行います。";
 "access.inHealth" = "見せる項目は「ヘルスケア」で変えられます。戻ると続きを行います。";
 "access.onDevice" = "%@ でタップしてください。";

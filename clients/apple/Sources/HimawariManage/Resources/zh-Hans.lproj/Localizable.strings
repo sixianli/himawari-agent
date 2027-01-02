@@ -82,6 +82,9 @@
 "access.line.refused" = "没有允许：%@";
 "access.line.chosen" = "已选：%@";
 "access.line.asked" = "问过了：%@";
+"access.line.connected" = "已连接：%@";
+"access.line.notConnected" = "没有连接：%@";
+"access.notEnough" = "%@ 这次没有给全，要办的事还差一样。再点一次，把它要的都勾上。";
 "access.inSettings" = "要在%@里打开，开好回来就接着办。";
 "access.inHealth" = "看哪几项，在“健康”里改。改完回来就接着办。";
 "access.onDevice" = "在 %@ 上点一下。";

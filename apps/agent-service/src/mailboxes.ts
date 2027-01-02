@@ -1,4 +1,9 @@
-import type { MailSearch, MailThreadRead, MailThreadReader } from "./production-mail-read.js";
+import {
+  type MailSearch,
+  type MailThreadRead,
+  type MailThreadReader,
+  OWNERS_GMAIL_ACCOUNT,
+} from "./production-mail-read.js";
 import type { MailSender } from "./production-mail-send.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { isOwnMailId, type ProductionOwnMailbox } from "./production-own-mailbox.js";
@@ -14,10 +19,22 @@ function alsoOwn<T extends MailSearch | MailThreadRead>(result: T, own: OwnMailR
     : result;
 }
 
+function readOwners(owners: MailThreadReader): MailThreadReader {
+  const named = (account: string | undefined) =>
+    account === OWNERS_GMAIL_ACCOUNT ? undefined : account;
+  return {
+    readMailThread: (threadId, signal, account) =>
+      owners.readMailThread(threadId, signal, named(account)),
+    searchMail: (query, limit, signal, account, pageToken) =>
+      owners.searchMail(query, limit, signal, named(account), pageToken),
+  };
+}
+
 export function readEveryMailbox(
-  owners: MailThreadReader | undefined,
+  gmail: MailThreadReader | undefined,
   own: OwnMailReader | undefined,
 ): MailThreadReader | undefined {
+  const owners = gmail && readOwners(gmail);
   if (!own) return owners;
   return {
     async readMailThread(threadId, signal, account) {
@@ -29,7 +46,10 @@ export function readEveryMailbox(
     async searchMail(query, limit, signal, account, pageToken) {
       if (account !== undefined) {
         if (own.owns(account)) return own.searchMail(query, limit, signal, account, pageToken);
-        if (!owners) return { kind: "unknown_account", available: [own.address] };
+        if (!owners)
+          return account === OWNERS_GMAIL_ACCOUNT
+            ? { kind: "not_connected" }
+            : { kind: "unknown_account", available: [own.address] };
         return alsoOwn(await owners.searchMail(query, limit, signal, account, pageToken), own);
       }
       const [theirs, mine] = await Promise.all([

@@ -49,6 +49,7 @@ import {
 } from "./app-code-runner.js";
 import { type AppCallConsequence, AppToolEffects, type AppToolOf } from "./app-tool-effects.js";
 import type { AppCardText } from "./app-tool-words.js";
+import { type AskToConnect, appToConnect, connectNote } from "./production-connect-asks.js";
 
 export const APP_ACTION_CAPABILITY_REF = "app.action";
 export const APP_ACTION_EXTERNAL_ORIGIN = "app_action";
@@ -78,6 +79,7 @@ export interface AppCodeBatchRow {
 }
 
 export interface AppActionHooks {
+  readonly connect?: AskToConnect;
   readonly refuseSecrets?: (title: string, values: JsonObject) => Promise<void>;
   readonly authorize: (access: AppCallAccess, step?: string, batch?: string) => Promise<void>;
   readonly coveredByAllowance?: (access: AppCallAccess, step: string) => Promise<boolean>;
@@ -130,12 +132,15 @@ type AppCallResult = Exclude<
   NonNullable<Awaited<ReturnType<AppConnectionsForTools["call"]>>>,
   AppToolConfirmation
 >;
+const NOT_CONNECTED = "APP_ACTION_NOT_CONNECTED";
 const CONFIRMATION_ROUNDS = 3;
 const confirmationKey = (step: string, round: number) => `app-confirm:${step}:${round}`;
 const invalid = () => new AppToolError("APP_ACTION_INVALID", TOOL_RESULT_APP_ACTION_INVALID.text);
 const unknown = () => new AppToolError("APP_ACTION_UNKNOWN", TOOL_RESULT_APP_ACTION_UNKNOWN.text);
 const notConnected = () =>
-  new AppToolError("APP_ACTION_NOT_CONNECTED", TOOL_RESULT_APP_ACTION_NOT_CONNECTED.text);
+  new AppToolError(NOT_CONNECTED, TOOL_RESULT_APP_ACTION_NOT_CONNECTED.text);
+const isNotConnected = (error: unknown) =>
+  error instanceof AppToolError && error.code === NOT_CONNECTED;
 const failed = () => new AppToolError("APP_ACTION_FAILED", TOOL_RESULT_APP_ACTION_FAILED.text);
 const unsupported = () =>
   new AppToolError("APP_ACTION_UNSUPPORTED", TOOL_RESULT_APP_ACTION_UNSUPPORTED.text);
@@ -292,6 +297,19 @@ export class ProductionAppTools {
     return !asks;
   }
 
+  async #toolsOrCard(app: AppDefinition, hooks: AppActionHooks): Promise<readonly AppTool[]> {
+    try {
+      return await this.#tools(app.name);
+    } catch (error) {
+      if (!hooks.connect || !isNotConnected(error)) throw error;
+      const listed = (await this.#connections.list()).find(({ name }) => name === app.name);
+      const answer = await hooks.connect(
+        appToConnect(app, listed?.status === "disconnected" ? "never" : "expired"),
+      );
+      throw new AppToolError(NOT_CONNECTED, connectNote(answer, app.title));
+    }
+  }
+
   async #tools(app: string): Promise<readonly AppTool[]> {
     let tools: readonly AppTool[] | undefined;
     try {
@@ -312,7 +330,7 @@ export class ProductionAppTools {
     if (request.app !== undefined) {
       const definition = await this.#connections.definition(request.app);
       if (!definition) throw unknown();
-      const tools = await this.#tools(request.app);
+      const tools = await this.#toolsOrCard(definition, hooks);
       const chosen =
         request.tool === undefined ? tools : tools.filter(({ name }) => name === request.tool);
       if (chosen.length === 0) throw unknown();
@@ -376,7 +394,7 @@ export class ProductionAppTools {
     request: Request & { readonly app: string; readonly tool: string },
     hooks: AppActionHooks,
   ): Promise<unknown> {
-    const { definition, tool } = await this.#find(request.app, request.tool);
+    const { definition, tool } = await this.#find(request.app, request.tool, hooks);
     const result = await this.#invoke(definition, tool, request.arguments, hooks, toolCallId);
     return {
       note: TOOL_RESULT_APP_ACTION_RESULT.text,
@@ -387,10 +405,11 @@ export class ProductionAppTools {
     };
   }
 
-  async #find(app: string, name: string) {
+  async #find(app: string, name: string, hooks?: AppActionHooks) {
     const definition = await this.#connections.definition(app);
     if (!definition) throw unknown();
-    const tool = (await this.#tools(app)).find((entry) => entry.name === name);
+    const tools = await (hooks ? this.#toolsOrCard(definition, hooks) : this.#tools(app));
+    const tool = tools.find((entry) => entry.name === name);
     if (!tool) throw unknown();
     return { definition, tool };
   }

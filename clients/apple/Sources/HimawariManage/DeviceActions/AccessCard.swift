@@ -1,3 +1,4 @@
+import AuthenticationServices
 import HimawariCore
 import HimawariDesign
 import SwiftUI
@@ -25,7 +26,7 @@ struct AccessCard: View {
         } answers: {
             AccessButton(model: model, approval: approval)
         }
-        .modifier(SwipesAway(on: place == .page) { Task { await model.respond(approval, approved: false) } })
+        .modifier(SwipesAway(on: place == .page) { Task { await model.drop(approval) } })
     }
 }
 
@@ -71,7 +72,9 @@ struct AccessButton: View {
     let model: DeviceActionsModel
     let approval: PendingApproval
     @State private var choosing = false
+    @State private var client: AppClientRequest?
     @Environment(\.openURL) private var openURL
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     var body: some View {
         switch model.accessPlace(approval) {
@@ -79,6 +82,18 @@ struct AccessButton: View {
             EmptyView()
         case .anywhere:
             button(ApprovalWords.confirm(approval), give)
+        case .signIn:
+            button(ApprovalWords.confirm(approval), signIn)
+                .sheet(item: $client) { request in
+                    if let connections = model.access.signIns?.connections {
+                        AppClientPage(store: connections, request: request) { _ in
+                            client = nil
+                            Task { await model.settleConnectedElsewhere() }
+                        }
+                        .systemSheet(Text(approval.title)) { client = nil }
+                        .roomOnMac()
+                    }
+                }
         case .here(.chooseFolder):
             button(L.text("access.chooseFolder")) { choosing = true }
                 .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
@@ -100,6 +115,11 @@ struct AccessButton: View {
 
     private func give() {
         Task { await model.give(approval) }
+    }
+
+    private func signIn() {
+        let session = webAuthenticationSession
+        Task { client = await model.signIn(for: approval) { try await session.returnFromSignIn($0, $1) } }
     }
 
     private func leave(for page: String) {

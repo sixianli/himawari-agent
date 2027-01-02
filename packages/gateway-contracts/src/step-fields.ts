@@ -288,7 +288,6 @@ const MODEL_ONLY = [
   "hit",
   "replay",
   "replayed",
-  "authorizeButtonShown",
 ] as const;
 
 const OUTPUT_ORIGIN = ["source", "url", "retrievedAt", "provider"] as const;

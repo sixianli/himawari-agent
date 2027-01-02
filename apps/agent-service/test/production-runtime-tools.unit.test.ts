@@ -170,7 +170,6 @@ describe("ProductionRuntimeTools", () => {
         quietRun: () => quiet,
         messageOptions: {
           offer: vi.fn(async () => ({ offered: true })),
-          offerLaunch: vi.fn(),
           recordProposalOutcome: vi.fn(),
         },
       });
@@ -1634,7 +1633,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     reviews,
     owed: { run: vi.fn() },
     recovery: { run: vi.fn(), observe: vi.fn(), repeats: () => false },
-    messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
+    messageOptions: { offer: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
       conversation: async (runId) => {

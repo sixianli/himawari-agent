@@ -1548,6 +1548,20 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function connectRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    ...READ_DEFAULTS,
+    authorization: "owner_scope",
+    undo: "not_listed",
+    detail: detail({
+      zh: "请你连接一个应用",
+      en: "Ask you to connect an app",
+      ja: "アプリをつなぐお願い",
+    }),
+  };
+}
+
 export function browserMacAwayRow(row: ToolActionRow): ToolActionRow {
   return {
     ...row,

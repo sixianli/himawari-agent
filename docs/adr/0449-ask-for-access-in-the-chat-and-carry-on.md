@@ -6,7 +6,6 @@ approved_version: "e21211ec28ca"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr6ojJyLf3pf44UVwEcZCVUN"
 approved_at: "2027-01-01T14:28:53Z"
 approved_choice: "同意，照方案做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -76,7 +75,7 @@ verified_at: 8935d6bce7bfa13a2e39bb091c909f092ea9cdeb
 | 6 | 已做 | `test/integration/device-access-asks.test.ts`「puts everything that waits for the same permission on one card and does all of it once allowed」；`test/integration/device-access-asks.test.ts`「[reverse] what needs the owner's yes anyway gets that one card, not a second one to turn it on」 | |
 | 7 | 已做 | 自己想到的事不出卡、不通知，那件事不做：`test/integration/device-access-asks.test.ts`「[reverse] something Himawari thought of itself never brings up a card」 | |
 | 8 | 已做 | `test/integration/push-channels.test.ts`「[ADR-0449] asked on the Mac for something on the iPhone: the iPhone rings and the Mac in use does not」；`test/integration/push-channels.test.ts`「[ADR-0449] asked from the iPhone for something on the Mac: only that Mac rings, even when nobody used it lately」；`clients/apple/Tests/HimawariManageTests/AccessCardTests.swift`「testAnotherDevicesCardIsNeverAnsweredFromHere」 | |
-| 9 | 没做 | 应用连接并进来，删掉 `connect_gmail`（第 3 步）；由编码线程做 | 2027-01-15 |
+| 9 | 已做 | 连上以后信自己发出去：`test/integration/mail-send-tool.test.ts`「[ADR-0449] a read-only Gmail grant brings up the connect card, and the letter goes out by itself once it is connected」；`clients/apple/Tests/HimawariManageTests/AccessSignInTests.swift`「testSigningInAnswersTheCardOnlyOnceTheAppIsReallyConnectedAndLeavesOneLine」；不再叫你自己去设置里找：`apps/agent-service/test/prompts-never-send-owner-to-settings.unit.test.ts`「finds no such sentence outside the registered ones」 | |
 | 10 | 已做 | 没报过每样权限状态的设备不发卡，照旧用它自己的话：`test/integration/device-access-asks.test.ts`「[reverse] an app that never said it can show the card keeps its own words and gets no card」 | |
 
 <a id="options"></a>
