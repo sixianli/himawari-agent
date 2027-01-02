@@ -25,12 +25,13 @@ public struct LockScreenBackdrop<Content: View>: View {
                 startRadius: 0,
                 endRadius: 400
             )
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
+            ScrollView {
                 content
                     .padding(.horizontal, 12)
                     .padding(.bottom, 34)
             }
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
             .padding(.top, 78)
         }
         .ignoresSafeArea()
@@ -60,6 +61,7 @@ public struct LockNotificationCard: View {
                         .background(Color(.sRGB, red: 252 / 255, green: 252 / 255, blue: 251 / 255, opacity: 1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     Text(title)
                         .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(when)
                         .font(.footnote)

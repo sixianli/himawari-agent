@@ -91,6 +91,7 @@ public struct StandbyCard<Resume: View>: View {
                     .accessibilityIdentifier("standby.card.resume")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("standby.card")
     }
 }
