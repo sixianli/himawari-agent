@@ -1,5 +1,4 @@
 import type { RecordedClassification } from "./data-classification.ts";
-import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
 import type {
   AgentId,
   BackupId,
@@ -11,7 +10,6 @@ import type {
   OwnerId,
   RunId,
   ThreadId,
-  TransferId,
   TurnId,
 } from "./identifiers.ts";
 
@@ -33,53 +31,6 @@ export interface DeploymentAuthorityState {
   readonly status: DeploymentStatus;
   readonly authorityEpoch: number;
   readonly fencingToken: number;
-  readonly transferId: TransferId | null;
-}
-
-function invalidTransition(kind: string, current: string, next: string): never {
-  throw new DomainError(
-    DOMAIN_ERROR_CODES.INVALID_STATE_TRANSITION,
-    `${kind} cannot transition from ${current} to ${next}`,
-    { kind, current, next },
-  );
-}
-
-function assertPositiveInteger(value: number, field: string): void {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.INVALID_STATE_VALUE,
-      `${field} must be a positive safe integer`,
-      { field, value: String(value) },
-    );
-  }
-}
-
-export function activateDeployment(
-  deployment: DeploymentAuthorityState,
-  next: { readonly authorityEpoch: number; readonly fencingToken: number },
-): DeploymentAuthorityState {
-  if (deployment.status !== "inactive_ready") {
-    return invalidTransition("deployment", deployment.status, "active");
-  }
-  assertPositiveInteger(next.authorityEpoch, "authorityEpoch");
-  assertPositiveInteger(next.fencingToken, "fencingToken");
-  if (next.authorityEpoch <= deployment.authorityEpoch) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.STALE_AUTHORITY_FENCE,
-      "A deployment must activate with a monotonically higher authority epoch",
-      {
-        currentEpoch: String(deployment.authorityEpoch),
-        requestedEpoch: String(next.authorityEpoch),
-      },
-    );
-  }
-  return Object.freeze({
-    ...deployment,
-    revision: deployment.revision + 1,
-    status: "active" as const,
-    authorityEpoch: next.authorityEpoch,
-    fencingToken: next.fencingToken,
-  });
 }
 
 export interface ProductThreadMessage {

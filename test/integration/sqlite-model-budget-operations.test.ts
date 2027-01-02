@@ -2455,7 +2455,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("enforces the identity authority and lifecycle SQL checks", async () => {
+    it("enforces the identity lifecycle SQL checks", async () => {
       const fixtureState = await identityFixture();
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
@@ -2463,21 +2463,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         await fixtureState.resource.repository.close();
         const database = openQualifiedDatabase(fixtureState.resource.databasePath);
         try {
-          database
-            .prepare(
-              `INSERT INTO authority_leases (
-              id, owner_id, agent_id, deployment_id, holder_id, authority_epoch,
-              fencing_token, acquired_at, expires_at, released_at
-            ) VALUES (?, ?, ?, ?, 'second-holder', 1, 2, ?, ?, NULL)`,
-            )
-            .run("lease-model-identity-other", OWNER_ID, AGENT_ID, DEPLOYMENT_ID, NOW, FAR_FUTURE);
-          expect(() =>
-            database
-              .prepare(
-                "UPDATE model_invocation_identities SET authority_lease_id = ? WHERE invocation_id = ?",
-              )
-              .run("lease-model-identity-other", first.identity.invocationId),
-          ).toThrow();
           expect(() =>
             database
               .prepare(
@@ -2509,6 +2494,13 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         "model_budget_allocations",
         "model_invocation_identities",
       ];
+      database.exec(
+        `UPDATE model_invocation_identities SET
+           authority_deployment_id = 'deployment', execution_deployment_id = 'deployment',
+           authority_epoch = 1, execution_authority_epoch = 1,
+           authority_fencing_token = 1, execution_authority_fencing_token = 1,
+           execution_fencing_token = 1, execution_authority_lease_id = authority_lease_id`,
+      );
       const before = tables.map((table) => database.prepare(`SELECT * FROM ${table}`).all());
       const migration = (await loadBundledMigrations()).find(({ sequence }) => sequence === 49);
       if (!migration) throw new Error("MIGRATION_MISSING");

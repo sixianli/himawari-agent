@@ -3,12 +3,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { DeploymentAuthorityState } from "@himawari-agent/domain";
-import {
-  createAgentId,
-  createDeploymentId,
-  createOwnerId,
-  createTransferId,
-} from "@himawari-agent/domain";
+import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 
 export const STATE_ROOT_ERROR_CODES = Object.freeze({
   PATH_UNSAFE: "STATE_ROOT_PATH_UNSAFE",
@@ -176,7 +171,7 @@ function authorityJson(authority: DeploymentAuthorityState): string {
     status: authority.status,
     authorityEpoch: authority.authorityEpoch,
     fencingToken: authority.fencingToken,
-    transferId: authority.transferId,
+    transferId: null,
   })}\n`;
 }
 
@@ -281,7 +276,5 @@ export async function readAuthorityFile(
     status: status as DeploymentAuthorityState["status"],
     authorityEpoch,
     fencingToken,
-    transferId:
-      input["transferId"] === null ? null : createTransferId(input["transferId"] as string),
   });
 }

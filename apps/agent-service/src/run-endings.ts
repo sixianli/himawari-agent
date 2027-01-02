@@ -78,7 +78,6 @@ export function createRunEndings(
     protector,
     clock,
     ids,
-    start: () => runningService.start,
     assertActive: async (request) => {
       if (request.ownerId !== ownerId || request.agentId !== agentId)
         throw new Error("RUNTIME_SCOPE_INVALID");

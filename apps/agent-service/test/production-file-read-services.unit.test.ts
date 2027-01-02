@@ -122,7 +122,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
         ownerId,
         agentId,
         now: clock.now,
-        start: base.options.start,
         assertActive: async () => {},
         load: async (key) => saved.get(key),
         save: async (key, value) => {

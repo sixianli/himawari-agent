@@ -77,7 +77,6 @@ interface DeploymentRow {
   readonly status: DeploymentAuthorityState["status"];
   readonly authorityEpoch: number;
   readonly fencingToken: number;
-  readonly transferId: string | null;
 }
 
 const configuration = workerData as SqliteWorkerConfiguration;
@@ -178,117 +177,18 @@ function deploymentFromRow(row: DeploymentRow): DeploymentAuthorityState {
     status: row.status,
     authorityEpoch: row.authorityEpoch,
     fencingToken: row.fencingToken,
-    transferId: row.transferId as DeploymentAuthorityState["transferId"],
   };
 }
 
 const deploymentSelect = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revision,
-  status, authority_epoch AS authorityEpoch, fencing_token AS fencingToken,
-  transfer_id AS transferId FROM deployments`;
+  status, authority_epoch AS authorityEpoch, fencing_token AS fencingToken
+  FROM deployments`;
 
 function readDeployment(deploymentId: DeploymentId): DeploymentAuthorityState | undefined {
   const row = database.prepare(`${deploymentSelect} WHERE id = ?`).get(deploymentId) as
     | DeploymentRow
     | undefined;
   return row ? deploymentFromRow(row) : undefined;
-}
-
-function validDeploymentTransition(
-  current: DeploymentAuthorityState,
-  next: DeploymentAuthorityState,
-): boolean {
-  if (current.status === "inactive_ready" && next.status === "active") {
-    return (
-      next.authorityEpoch > current.authorityEpoch &&
-      next.fencingToken > 0 &&
-      next.transferId === current.transferId
-    );
-  }
-  if (current.status === "active" && next.status === "retired_pending_transfer") {
-    return (
-      next.authorityEpoch === current.authorityEpoch &&
-      next.fencingToken === current.fencingToken &&
-      next.transferId === current.transferId
-    );
-  }
-  if (current.status === "retired_pending_transfer" && next.status === "retired") {
-    return (
-      next.authorityEpoch === current.authorityEpoch &&
-      next.fencingToken === current.fencingToken &&
-      next.transferId === current.transferId
-    );
-  }
-  return false;
-}
-
-function saveDeployment(
-  deployment: DeploymentAuthorityState,
-  expectedRevision: number,
-): DeploymentAuthorityState {
-  assertDiskHeadroom();
-  const transaction = database.transaction(() => {
-    const current = readDeployment(deployment.id);
-    if (!current) {
-      if (
-        expectedRevision !== 0 ||
-        deployment.revision !== 0 ||
-        deployment.status !== "inactive_ready" ||
-        deployment.fencingToken !== 0
-      ) {
-        applicationFailure("PORT_CONFLICT", "A new deployment must start inactive at revision 0", {
-          deploymentId: deployment.id,
-          expectedRevision: String(expectedRevision),
-        });
-      }
-      database
-        .prepare(
-          `INSERT INTO deployments (
-            id, owner_id, agent_id, revision, status, authority_epoch, fencing_token, transfer_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          deployment.id,
-          deployment.ownerId,
-          deployment.agentId,
-          deployment.revision,
-          deployment.status,
-          deployment.authorityEpoch,
-          deployment.fencingToken,
-          deployment.transferId,
-        );
-      return deployment;
-    }
-    if (
-      current.revision !== expectedRevision ||
-      deployment.revision !== expectedRevision + 1 ||
-      current.ownerId !== deployment.ownerId ||
-      current.agentId !== deployment.agentId ||
-      !validDeploymentTransition(current, deployment)
-    ) {
-      applicationFailure("PORT_CONFLICT", "Deployment revision or lifecycle transition conflicts", {
-        deploymentId: deployment.id,
-        currentRevision: String(current.revision),
-        expectedRevision: String(expectedRevision),
-        currentStatus: current.status,
-        nextStatus: deployment.status,
-      });
-    }
-    database
-      .prepare(
-        `UPDATE deployments SET revision = ?, status = ?, authority_epoch = ?,
-          fencing_token = ?, transfer_id = ? WHERE id = ?`,
-      )
-      .run(
-        deployment.revision,
-        deployment.status,
-        deployment.authorityEpoch,
-        deployment.fencingToken,
-        deployment.transferId,
-        deployment.id,
-      );
-    return deployment;
-  });
-  return transaction.immediate();
 }
 
 function readState(key: string): StateRecord | undefined {
@@ -496,9 +396,8 @@ function commitStateAndEvents(input: CommitStateAndEventsInput): CommitStateAndE
       .prepare(
         `INSERT INTO command_results (
           id, owner_id, agent_id, idempotency_key, command_type, command_fingerprint,
-          deployment_id, authority_epoch, fencing_token, result_ref, state_key,
-          state_revision, committed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          fencing_token, result_ref, state_key, state_revision, committed_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         `command-result:${createHash("sha256")
@@ -515,8 +414,6 @@ function commitStateAndEvents(input: CommitStateAndEventsInput): CommitStateAndE
         input.command.idempotencyKey,
         input.command.commandType,
         input.command.commandFingerprint,
-        start.deploymentId,
-        start.epoch,
         start.startNumber,
         input.resultRef,
         input.state.key,
@@ -722,10 +619,6 @@ const connectionOperations = {
   },
   "deployment.read": (payload: { readonly deploymentId: DeploymentId }) =>
     readDeployment(payload.deploymentId),
-  "deployment.save": (payload: {
-    readonly deployment: DeploymentAuthorityState;
-    readonly expectedRevision: number;
-  }) => saveDeployment(payload.deployment, payload.expectedRevision),
   "recovery.run": (payload: { readonly now: string }) =>
     durableOperations.recoverStartup(new Date(payload.now).toISOString()),
   status: () => operationalStatus(),
