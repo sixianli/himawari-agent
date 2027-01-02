@@ -203,11 +203,14 @@ const openBefore = databaseBuiltOnce("service-start-details", async ({ database 
     authorization_ref: "authorization",
     definition_ref: "payload",
   });
-  insert(database, "authority_leases", LEASE);
-  insert(database, "run_execution_leases", RUN_LEASE);
-  insert(database, "model_invocation_identities", IDENTITY);
-  insert(database, "command_results", COMMAND);
-  insert(database, "job_occurrences", OCCURRENCE);
+  const rebuilt: readonly (readonly [string, Row])[] = [
+    ["authority_leases", LEASE],
+    ["run_execution_leases", RUN_LEASE],
+    ["model_invocation_identities", IDENTITY],
+    ["command_results", COMMAND],
+    ["job_occurrences", OCCURRENCE],
+  ];
+  for (const [table, row] of rebuilt) insert(database, table, { ...row, rowid: 2 });
   return migrations.slice(0, position + 1);
 });
 
@@ -216,11 +219,15 @@ const contents = (database: Database) =>
     (
       database
         .prepare(
-          "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' AND name NOT IN ('schema_metadata', 'schema_migration_ledger') ORDER BY name",
+          `SELECT name, wr AS keyed FROM pragma_table_list
+           WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%'
+             AND name NOT IN ('schema_metadata', 'schema_migration_ledger') ORDER BY name`,
         )
-        .pluck()
-        .all() as string[]
-    ).map((table) => [table, database.prepare(`SELECT * FROM "${table}"`).all()]),
+        .all() as { name: string; keyed: number }[]
+    ).map(({ name, keyed }) => [
+      name,
+      database.prepare(`SELECT ${keyed ? "" : "rowid AS row, "}* FROM "${name}"`).all(),
+    ]),
   );
 
 const migrate = async ({ database, directory, built }: Awaited<ReturnType<typeof openBefore>>) =>
@@ -235,7 +242,7 @@ it("keeps every row of every other table, and every value of the five tables it 
   const copy = await openBefore();
   const { authority_transfers: handovers, ...kept } = contents(copy.database);
   expect(handovers).toEqual([]);
-  expect(kept).toMatchObject({ model_invocation_identities: [IDENTITY] });
+  expect(kept).toMatchObject({ model_invocation_identities: [{ row: 2, ...IDENTITY }] });
 
   await migrate(copy);
 

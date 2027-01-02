@@ -20,11 +20,11 @@ CREATE TABLE authority_leases_rebuilt (
 ) STRICT;
 
 INSERT INTO authority_leases_rebuilt (
-  id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at,
+  rowid, id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at,
   expires_at, released_at
 )
 SELECT
-  id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at,
+  rowid, id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at,
   expires_at, released_at
 FROM authority_leases;
 
@@ -59,12 +59,12 @@ CREATE TABLE run_execution_leases_rebuilt (
 ) STRICT;
 
 INSERT INTO run_execution_leases_rebuilt (
-  owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id, authority_epoch,
+  rowid, owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id, authority_epoch,
   fencing_token, consumer_id, execution_lease_id, claimed_at, initial_expires_at, expires_at,
   released_at
 )
 SELECT
-  owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id, authority_epoch,
+  rowid, owner_id, agent_id, run_id, revision, authority_lease_id, deployment_id, authority_epoch,
   fencing_token, consumer_id, execution_lease_id, claimed_at, initial_expires_at, expires_at,
   released_at
 FROM run_execution_leases;
@@ -77,7 +77,7 @@ CREATE INDEX run_execution_leases_expiry
   ON run_execution_leases(owner_id, agent_id, expires_at)
   WHERE released_at IS NULL;
 
-CREATE TEMP TABLE saved_model_invocation_identities AS SELECT * FROM model_invocation_identities;
+CREATE TEMP TABLE saved_model_invocation_identities AS SELECT rowid AS saved_rowid, * FROM model_invocation_identities;
 
 DROP TABLE model_invocation_identities;
 
@@ -164,7 +164,28 @@ CREATE TABLE model_invocation_identities (
   )
 ) STRICT;
 
-INSERT INTO model_invocation_identities SELECT * FROM saved_model_invocation_identities;
+INSERT INTO model_invocation_identities (
+  rowid, owner_id, agent_id, run_id, logical_slot, sequence, invocation_id, model_ref, provider, model,
+  model_version, data_classification, source, ordinal, pricing_input, pricing_output,
+  pricing_cache_read, pricing_cache_write, pricing_fingerprint, estimated_cost_micros,
+  budget_account_id, budget_operation_key, authority_lease_id, authority_deployment_id,
+  authority_epoch, authority_fencing_token, execution_lease_id,
+  execution_expected_lease_revision, execution_authority_lease_id,
+  execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
+  execution_fencing_token, execution_consumer_id, status, reserved_at, started_at, observed_at,
+  settled_at, released_at, actual_cost_micros, reason_code
+)
+SELECT
+  saved_rowid, owner_id, agent_id, run_id, logical_slot, sequence, invocation_id, model_ref, provider, model,
+  model_version, data_classification, source, ordinal, pricing_input, pricing_output,
+  pricing_cache_read, pricing_cache_write, pricing_fingerprint, estimated_cost_micros,
+  budget_account_id, budget_operation_key, authority_lease_id, authority_deployment_id,
+  authority_epoch, authority_fencing_token, execution_lease_id,
+  execution_expected_lease_revision, execution_authority_lease_id,
+  execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
+  execution_fencing_token, execution_consumer_id, status, reserved_at, started_at, observed_at,
+  settled_at, released_at, actual_cost_micros, reason_code
+FROM saved_model_invocation_identities;
 
 DROP TABLE saved_model_invocation_identities;
 
@@ -195,11 +216,11 @@ CREATE TABLE command_results_rebuilt (
 ) STRICT;
 
 INSERT INTO command_results_rebuilt (
-  id, owner_id, agent_id, idempotency_key, command_type, command_fingerprint, deployment_id,
+  rowid, id, owner_id, agent_id, idempotency_key, command_type, command_fingerprint, deployment_id,
   authority_epoch, fencing_token, result_ref, state_key, state_revision, committed_at
 )
 SELECT
-  id, owner_id, agent_id, idempotency_key, command_type, command_fingerprint, deployment_id,
+  rowid, id, owner_id, agent_id, idempotency_key, command_type, command_fingerprint, deployment_id,
   authority_epoch, fencing_token, result_ref, state_key, state_revision, committed_at
 FROM command_results;
 
@@ -233,14 +254,14 @@ CREATE TABLE job_occurrences_rebuilt (
 ) STRICT;
 
 INSERT INTO job_occurrences_rebuilt (
-  id, job_id, owner_id, agent_id, stable_key, status, deployment_id, authority_epoch,
+  rowid, id, job_id, owner_id, agent_id, stable_key, status, deployment_id, authority_epoch,
   fencing_token, attempt_count, next_retry_at, deadline_at, run_id, revision, category,
   data_classification, foreground, parallel_safe, estimated_cost_micros, reserved_cost_micros,
   spent_cost_micros, work_lease_id, work_lease_holder_id, work_lease_acquired_at,
   work_lease_expires_at, last_error_code, record_json
 )
 SELECT
-  id, job_id, owner_id, agent_id, stable_key, status, deployment_id, authority_epoch,
+  rowid, id, job_id, owner_id, agent_id, stable_key, status, deployment_id, authority_epoch,
   fencing_token, attempt_count, next_retry_at, deadline_at, run_id, revision, category,
   data_classification, foreground, parallel_safe, estimated_cost_micros, reserved_cost_micros,
   spent_cost_micros, work_lease_id, work_lease_holder_id, work_lease_acquired_at,
