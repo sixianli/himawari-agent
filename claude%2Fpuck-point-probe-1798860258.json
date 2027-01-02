@@ -30,7 +30,8 @@
     "runs": [
       "53241770679",
       "53242705981",
-      "53246084250"
+      "53246084250",
+      "53248478398"
     ],
     "tasks": [
       {
@@ -78,8 +79,8 @@
         "units": [
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53248478398",
         "failures": 1,
         "results": null
       }
